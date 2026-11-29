@@ -124,3 +124,57 @@ export function bindingReadyToOpen(binding: HarnessBinding): boolean {
 export function engineParallel(entry: StackEntry | null | undefined): number {
   return Math.max(1, Number(entry?.parallel) || 1);
 }
+
+export type HarnessSeat = {
+  seatId: string;
+  slotIdx: number;
+  role: "brain" | "worker" | "engine";
+  alias: string;
+  modelName: string;
+  port: number;
+  status: string;
+  nCtx?: number;
+  vramMib?: number;
+  parallel?: number;
+  vision?: boolean;
+};
+
+/** Derive all live ENDPOINT seats for the embedded multi-agent harness. */
+export function deriveHarnessSeats(
+  stack: StackEntry[],
+  endpoints: EndpointSet = [],
+): HarnessSeat[] {
+  const brainPaths = new Set(endpointPaths(endpoints, "brain").map(normalizePath));
+  const workerPaths = new Set(endpointPaths(endpoints, "worker").map(normalizePath));
+
+  const roleRank = (r: HarnessSeat["role"]): number =>
+    r === "brain" ? 0 : r === "worker" ? 1 : 2;
+
+  return liveEngines(stack)
+    .map((e) => {
+      const fromAlias = aliasRole(e.alias);
+      const normPath = e.model_path ? normalizePath(e.model_path) : "";
+      const fromEndpoint: HarnessSeat["role"] | null = normPath
+        ? brainPaths.has(normPath)
+          ? "brain"
+          : workerPaths.has(normPath)
+            ? "worker"
+            : null
+        : null;
+      const role: HarnessSeat["role"] = fromAlias ?? fromEndpoint ?? "engine";
+      return {
+        seatId: `seat:${e.idx}`,
+        slotIdx: e.idx,
+        role,
+        alias: e.alias || e.model_name || `Slot ${e.idx}`,
+        modelName: e.model_name,
+        port: e.port,
+        status: e.status,
+        nCtx: e.n_ctx,
+        vramMib: e.vram_mib,
+        parallel: e.parallel,
+        vision: Boolean(e.vision),
+      };
+    })
+    .sort((a, b) => roleRank(a.role) - roleRank(b.role) || a.slotIdx - b.slotIdx);
+}

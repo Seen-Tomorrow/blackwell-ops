@@ -527,11 +527,6 @@
   --boc-docked-reserve: calc(var(--boc-docked-h) + var(--app-footer-h) + var(--boc-launch-gap));
 }
 
-.app-shell--console-docked .app-main-frame {
-  padding-bottom: var(--boc-docked-reserve);
-  box-sizing: border-box;
-}
-
 .app-shell--console-docked [data-config-panel] .config-launch-dock {
   padding-bottom: 0;
 }

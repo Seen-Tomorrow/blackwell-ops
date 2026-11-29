@@ -91,6 +91,26 @@ pub fn is_job_active() -> bool {
     }
 }
 
+/// Assign a spawned harness PID (e.g. codex-app-server) to the app job.
+pub fn assign_harness_pid_to_job(pid: u32, label: &str) {
+    #[cfg(windows)]
+    {
+        if pid == 0 {
+            return;
+        }
+        let Some(&job) = ENGINE_JOB.get() else {
+            return;
+        };
+        if let Err(e) = assign_pid_to_job(job, pid) {
+            log::warn!("[engine-job] Failed to assign harness {label} pid={pid}: {e}");
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (pid, label);
+    }
+}
+
 /// Assign a spawned engine PID to the app job. Emits Engines + Debug console lines.
 pub fn assign_engine_to_job(pid: u32, alias: &str, slot_idx: usize, port: u16) {
     #[cfg(windows)]

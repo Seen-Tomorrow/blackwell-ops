@@ -1259,6 +1259,11 @@ pub async fn teardown_all_for_app_exit(app_handle: &tauri::AppHandle) {
     emit_blackwell_output_console_debug_line("[teardown] fusion brains stopped");
     crate::session_log::append_session_line("[teardown] fusion brains stopped");
 
+    if let Some(hm) = app_handle.try_state::<crate::harness::HarnessManager>() {
+        hm.shutdown().await;
+        emit_blackwell_output_console_debug_line("[teardown] embedded harness stopped");
+    }
+
     if let Some(ctx) = app_handle.try_state::<AppContext>() {
         {
             let guard = ctx.fit_scan_cancel.lock().await;

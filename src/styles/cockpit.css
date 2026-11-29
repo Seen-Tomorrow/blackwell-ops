@@ -208,16 +208,16 @@
    no [data-theme] fork. Product green, adapted per theme (dark wash / arctic paper wash). */
 /* Explicit NGRAM tone (cyan, zero-VRAM context speculation) — token-driven across all themes. */
 .full-auto-cockpit__dflash-get--tone-ngram {
-  border-color: color-mix(in srgb, var(--fixed-cyan-400) 55%, transparent);
-  background: color-mix(in srgb, var(--fixed-cyan-400) 16%, transparent);
+  border-color: color-mix(in srgb, var(--theme-info) 55%, transparent);
+  background: color-mix(in srgb, var(--theme-info) 16%, transparent);
   color: var(--theme-text);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--fixed-cyan-400) 24%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--theme-info) 24%, transparent);
 }
 
 .full-auto-cockpit__dflash-get--tone-ngram .full-auto-cockpit__spec-extra-title,
 .full-auto-cockpit__dflash-get--tone-ngram .full-auto-cockpit__spec-extra-key,
 .full-auto-cockpit__dflash-get--tone-ngram .full-auto-cockpit__spec-extra-sep {
-  color: color-mix(in srgb, var(--fixed-cyan-400) 85%, var(--theme-text) 15%);
+  color: color-mix(in srgb, var(--theme-info) 85%, var(--theme-text) 15%);
 }
 
 .full-auto-cockpit__dflash-get--tone-mtp {
@@ -368,16 +368,16 @@
 
 /* Higher specificity than base so NGRAM cyan / MTP green / DFlash violet always paint */
 .full-auto-cockpit__dflash-get.full-auto-cockpit__dflash-get--tone-ngram {
-  border-color: color-mix(in srgb, var(--fixed-cyan-400) 55%, transparent);
-  background: color-mix(in srgb, var(--fixed-cyan-400) 16%, transparent);
+  border-color: color-mix(in srgb, var(--theme-info) 55%, transparent);
+  background: color-mix(in srgb, var(--theme-info) 16%, transparent);
   color: var(--theme-text);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--fixed-cyan-400) 24%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--theme-info) 24%, transparent);
 }
 
 .full-auto-cockpit__dflash-get--tone-ngram .full-auto-cockpit__spec-extra-title,
 .full-auto-cockpit__dflash-get--tone-ngram .full-auto-cockpit__spec-extra-key,
 .full-auto-cockpit__dflash-get--tone-ngram .full-auto-cockpit__spec-extra-sep {
-  color: color-mix(in srgb, var(--fixed-cyan-400) 85%, var(--theme-text) 15%);
+  color: color-mix(in srgb, var(--theme-info) 85%, var(--theme-text) 15%);
 }
 
 .full-auto-cockpit__dflash-get--tone-mtp {
@@ -928,15 +928,15 @@ html[data-harness-open="1"] .launch-rail-engine-chip.harness-engine--brain {
 }
 
 .full-auto-cockpit__ctx-swatch--learned {
-  background: var(--fixed-cyan-400);
-  box-shadow: 0 0 4px rgba(34, 211, 238, 0.75);
+  background: var(--theme-info);
+  box-shadow: 0 0 4px color-mix(in srgb, var(--theme-info) 60%, transparent);
 }
 
 .full-auto-cockpit__ctx-swatch--custom {
   width: 2px;
   background: repeating-linear-gradient(
     to bottom,
-    var(--fixed-cyan-400) 0 2px,
+    var(--theme-info) 0 2px,
     transparent 2px 3.5px
   );
 }
@@ -944,8 +944,8 @@ html[data-harness-open="1"] .launch-rail-engine-chip.harness-engine--brain {
 .full-auto-cockpit__ctx-swatch--limit {
   width: 2px;
   height: 9px;
-  background: var(--fixed-amber-400);
-  box-shadow: 0 0 4px rgba(251, 191, 36, 0.7);
+  background: var(--theme-telemetry-amber);
+  box-shadow: 0 0 4px color-mix(in srgb, var(--theme-telemetry-amber) 65%, transparent);
 }
 
 
@@ -958,8 +958,8 @@ html[data-harness-open="1"] .launch-rail-engine-chip.harness-engine--brain {
   letter-spacing: 0.08em;
   line-height: 1.2;
   text-transform: uppercase;
-  color: var(--fixed-cyan-400-a75);
-  border: 1px solid var(--fixed-cyan-400-a32);
+  color: color-mix(in srgb, var(--theme-info) 85%, transparent);
+  border: 1px solid color-mix(in srgb, var(--theme-info) 36%, transparent);
   background: color-mix(in srgb, var(--theme-panel) 55%, transparent);
   border-radius: 2px;
   cursor: pointer;
@@ -989,8 +989,8 @@ html[data-harness-open="1"] .launch-rail-engine-chip.harness-engine--brain {
 }
 
 .full-auto-cockpit__ctx-marks-toggle:hover {
-  color: var(--fixed-cyan-400);
-  border-color: var(--fixed-cyan-400-a55);
+  color: var(--theme-info);
+  border-color: color-mix(in srgb, var(--theme-info) 60%, transparent);
 }
 
 .full-auto-cockpit__ctx-value {
@@ -2242,8 +2242,8 @@ html[data-harness-open="1"] .launch-rail-engine-chip.harness-engine--brain {
 }
 
 .loadout-stop--tone-mmproj .loadout-stop__value--on {
-  border-color: var(--fixed-cyan-400);
-  background: var(--fixed-cyan-400);
+  border-color: var(--theme-info);
+  background: var(--theme-info);
 }
 
 /* Draft heads take the MTP green, the same accent the rail already uses for drafts. */

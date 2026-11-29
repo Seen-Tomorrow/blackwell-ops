@@ -27,7 +27,7 @@
    * app zoom so the reserve stays exactly the footer height on screen at 125–160%,
    * instead of the page scrolling/painting under it.
    */
-  padding-bottom: calc(var(--app-footer-h) / var(--ui-text-scale, 1));
+  padding-bottom: 0.25rem;
   /*
    * The page lives INSIDE .app-main-frame, which already applies app zoom via
    * transform. The foundry-* tokens were built for the old fixed window outside

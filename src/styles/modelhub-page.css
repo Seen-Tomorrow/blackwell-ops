@@ -9,7 +9,7 @@
    under the console. Divide by the app zoom: the reserve has to land as *visual* px
    above unscaled fixed chrome. */
 [data-model-hub] {
-  padding-bottom: calc((var(--app-footer-h) + var(--boc-launch-gap)) / var(--ui-text-scale, 1));
+  padding-bottom: 0.25rem;
 }
 
 .app-shell--console-docked [data-model-hub] {

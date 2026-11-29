@@ -1,0 +1,259 @@
+//! JSON-RPC 2.0 stdio client for `codex-app-server`.
+//!
+//! Uses `std::process::Command` + `CREATE_NO_WINDOW` + `Stdio::piped()` with OS
+//! threads for stdin/stdout/stderr (never `tokio::process` + `CREATE_NO_WINDOW`).
+
+use parking_lot::Mutex;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, BufWriter, Write};
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{mpsc, Arc};
+use tauri::{AppHandle, Emitter};
+use tokio::sync::oneshot;
+
+pub struct CodexRpcClient {
+    pid: u32,
+    stdin_tx: Mutex<Option<mpsc::Sender<String>>>,
+    pending: Arc<Mutex<HashMap<u64, oneshot::Sender<Value>>>>,
+    pending_server_requests: Arc<Mutex<HashMap<String, Value>>>,
+    next_id: AtomicU64,
+}
+
+impl CodexRpcClient {
+    pub fn spawn(
+        binary: &Path,
+        codex_home: &Path,
+        app_handle: AppHandle,
+    ) -> Result<Arc<Self>, String> {
+        let mut cmd = Command::new(binary);
+        crate::engine_utils::apply_create_no_window(&mut cmd);
+        cmd.stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .env_remove("OPENAI_API_KEY")
+            .env_remove("CODEX_API_KEY")
+            .env("CODEX_HOME", codex_home)
+            .env("LOCAL_LLAMA_API_KEY", "local");
+
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| format!("spawn codex-app-server: {e}"))?;
+        let pid = child.id();
+        crate::engine_job::assign_harness_pid_to_job(pid, "codex-app-server");
+
+        let stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| "codex-app-server stdin missing".to_string())?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| "codex-app-server stdout missing".to_string())?;
+        let stderr = child
+            .stderr
+            .take()
+            .ok_or_else(|| "codex-app-server stderr missing".to_string())?;
+
+        let (stdin_tx, stdin_rx) = mpsc::channel::<String>();
+        let pending: Arc<Mutex<HashMap<u64, oneshot::Sender<Value>>>> =
+            Arc::new(Mutex::new(HashMap::new()));
+        let pending_server_requests: Arc<Mutex<HashMap<String, Value>>> =
+            Arc::new(Mutex::new(HashMap::new()));
+
+        std::thread::Builder::new()
+            .name("codex-rpc-stdin".into())
+            .spawn(move || {
+                let mut writer = BufWriter::new(stdin);
+                while let Ok(line) = stdin_rx.recv() {
+                    if writer.write_all(line.as_bytes()).is_err() {
+                        break;
+                    }
+                    if writer.write_all(b"\n").is_err() {
+                        break;
+                    }
+                    if writer.flush().is_err() {
+                        break;
+                    }
+                }
+            })
+            .map_err(|e| format!("spawn stdin thread: {e}"))?;
+
+        let pending_out = pending.clone();
+        let server_reqs_out = pending_server_requests.clone();
+        let app_out = app_handle.clone();
+        std::thread::Builder::new()
+            .name("codex-rpc-stdout".into())
+            .spawn(move || {
+                let reader = BufReader::new(stdout);
+                let mut req_seq: u64 = 0;
+                for line in reader.lines() {
+                    let Ok(line) = line else { break };
+                    if line.trim().is_empty() {
+                        continue;
+                    }
+                    super::wire_log::log_line("rpc-out", &line);
+                    let Ok(msg) = serde_json::from_str::<Value>(&line) else {
+                        crate::external_agents::emit_dbg(&format!(
+                            "[harness] non-json stdout: {line}"
+                        ));
+                        continue;
+                    };
+
+                    let has_result_or_err =
+                        msg.get("result").is_some() || msg.get("error").is_some();
+                    if let Some(id_val) = msg.get("id") {
+                        if has_result_or_err {
+                            if let Some(id_num) = id_val.as_u64() {
+                                if let Some(tx) = pending_out.lock().remove(&id_num) {
+                                    let _ = tx.send(msg);
+                                }
+                            }
+                            continue;
+                        }
+                        if msg.get("method").is_some() {
+                            req_seq += 1;
+                            let key = format!("srv-{req_seq}");
+                            server_reqs_out.lock().insert(key.clone(), id_val.clone());
+                            let _ = app_out.emit(
+                                "harness-rpc-event",
+                                &json!({
+                                    "kind": "request",
+                                    "requestId": key,
+                                    "method": msg.get("method").cloned().unwrap_or(Value::Null),
+                                    "params": msg.get("params").cloned().unwrap_or(Value::Null),
+                                }),
+                            );
+                            continue;
+                        }
+                    }
+
+                    if let Some(method) = msg.get("method").and_then(|m| m.as_str()) {
+                        let _ = app_out.emit(
+                            "harness-rpc-event",
+                            &json!({
+                                "kind": "notification",
+                                "method": method,
+                                "params": msg.get("params").cloned().unwrap_or(Value::Null),
+                            }),
+                        );
+                    }
+                }
+                let _ = child.wait();
+            })
+            .map_err(|e| format!("spawn stdout thread: {e}"))?;
+
+        std::thread::Builder::new()
+            .name("codex-rpc-stderr".into())
+            .spawn(move || {
+                let reader = BufReader::new(stderr);
+                for line in reader.lines() {
+                    let Ok(line) = line else { break };
+                    if !line.trim().is_empty() {
+                        crate::external_agents::emit_dbg(&format!("[harness] {line}"));
+                    }
+                }
+            })
+            .map_err(|e| format!("spawn stderr thread: {e}"))?;
+
+        Ok(Arc::new(Self {
+            pid,
+            stdin_tx: Mutex::new(Some(stdin_tx)),
+            pending,
+            pending_server_requests,
+            next_id: AtomicU64::new(1),
+        }))
+    }
+
+    pub fn pid(&self) -> u32 {
+        self.pid
+    }
+
+    fn send_json(&self, val: &Value) -> Result<(), String> {
+        let s = serde_json::to_string(val).map_err(|e| format!("serialize rpc: {e}"))?;
+        super::wire_log::log_line("rpc-in", &s);
+        let guard = self.stdin_tx.lock();
+        let tx = guard
+            .as_ref()
+            .ok_or_else(|| "codex-app-server stdin closed".to_string())?;
+        tx.send(s)
+            .map_err(|_| "codex-app-server stdin channel closed".to_string())
+    }
+
+    pub async fn request(&self, method: &str, params: Value) -> Result<Value, String> {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let (tx, rx) = oneshot::channel();
+        self.pending.lock().insert(id, tx);
+
+        let payload = json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": method,
+            "params": params,
+        });
+        if let Err(e) = self.send_json(&payload) {
+            self.pending.lock().remove(&id);
+            return Err(e);
+        }
+
+        let resp = tokio::time::timeout(std::time::Duration::from_secs(30), rx)
+            .await
+            .map_err(|_| format!("RPC timeout waiting for {method}"))?
+            .map_err(|_| format!("RPC channel dropped for {method}"))?;
+
+        if let Some(err) = resp.get("error") {
+            return Err(format!("RPC {method} error: {err}"));
+        }
+        Ok(resp.get("result").cloned().unwrap_or(Value::Null))
+    }
+
+    pub fn notify(&self, method: &str, params: Option<Value>) -> Result<(), String> {
+        let mut payload = json!({
+            "jsonrpc": "2.0",
+            "method": method,
+        });
+        if let Some(p) = params {
+            payload["params"] = p;
+        }
+        self.send_json(&payload)
+    }
+
+    pub fn respond_server_request(&self, request_id: &str, result: Value) -> Result<(), String> {
+        let raw_id = self
+            .pending_server_requests
+            .lock()
+            .remove(request_id)
+            .ok_or_else(|| format!("Unknown pending approval request: {request_id}"))?;
+        self.send_json(&json!({
+            "jsonrpc": "2.0",
+            "id": raw_id,
+            "result": result,
+        }))
+    }
+
+    pub async fn handshake(&self) -> Result<Value, String> {
+        let res = self
+            .request(
+                "initialize",
+                json!({
+                    "clientInfo": {
+                        "name": "blackwell-ops",
+                        "version": env!("CARGO_PKG_VERSION"),
+                    },
+                    "capabilities": {
+                        "experimentalApi": true,
+                    },
+                }),
+            )
+            .await?;
+        self.notify("initialized", None)?;
+        Ok(res)
+    }
+
+    pub async fn stop(&self) {
+        self.stdin_tx.lock().take();
+        crate::engine_utils::kill_process_by_pid(self.pid).await;
+    }
+}

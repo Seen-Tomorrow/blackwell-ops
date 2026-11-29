@@ -89,6 +89,18 @@ export const KEYS = {
   forecastTwoPoint: `${STORAGE_PREFIX}forecast-two-point`,
   /** Harness: launch pi console elevated via gsudo ("1" = on). */
   piCodeElevated: `${STORAGE_PREFIX}pi-code-elevated`,
+  /** Embedded harness: last selected workspace directory. */
+  harnessLastWorkspace: `${STORAGE_PREFIX}harness-last-workspace`,
+  /** Embedded harness: collapsible fusion telemetry strip state ("1" = collapsed). */
+  harnessFusionCollapsed: `${STORAGE_PREFIX}harness-fusion-collapsed`,
+  /** Embedded harness: fusion telemetry layout ("side" | "stack" | "single"). */
+  harnessFusionLayout: `${STORAGE_PREFIX}harness-fusion-layout`,
+  /** Embedded harness: saved workspace project paths. */
+  harnessProjects: `${STORAGE_PREFIX}harness-projects`,
+  /** Embedded harness: pinned thread IDs. */
+  harnessPinnedThreads: `${STORAGE_PREFIX}harness-pinned-threads`,
+  /** Embedded harness: show thinking/reasoning accordions ("0" = hidden). */
+  harnessShowThinking: `${STORAGE_PREFIX}harness-show-thinking`,
 
 
   appTheme: `${STORAGE_PREFIX}app-theme`,
