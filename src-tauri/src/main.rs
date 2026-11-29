@@ -78,7 +78,6 @@ mod swap_store;
 mod foundry_toolchain;
 mod reactor_foundry;
 mod output_console;
-mod pi_code;
 mod external_agents;
 mod harness;
 mod gateway_cmds;
@@ -547,13 +546,6 @@ async fn main() {
             nsys_profile_cmd::open_nsys_profile_cmd,
             nsys_profile_cmd::nsys_profile_status,
             nsys_profile_cmd::set_nsys_profile_armed,
-            pi_code::pi_code_status,
-            pi_code::pi_code_accept_disclaimer,
-            pi_code::pi_code_set_project,
-            pi_code::pi_code_install,
-            pi_code::pi_code_update_latest,
-            pi_code::pi_code_console_running,
-            pi_code::pi_code_launch,
             // Remote control room
             gateway_cmds::remote_status,
             gateway_cmds::remote_gateway_start,

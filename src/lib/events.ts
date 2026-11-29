@@ -48,12 +48,6 @@ export const EVENTS = {
 
   /** Dev: fake update version toggled — refresh GitHub offerings. */
   updateOfferingsRefresh: `${STORAGE_PREFIX}update-offerings-refresh`,
-  /** Agentic harness open — highlight running engines (brain/worker/solo roles). */
-  harnessHighlight: `${STORAGE_PREFIX}harness-highlight`,
-  /** Open harness connect glass veil (bezel / catalog CONNECT). */
-  harnessConnectOpen: `${STORAGE_PREFIX}harness-connect-open`,
-  /** Dismiss harness connect glass veil. */
-  harnessConnectDismiss: `${STORAGE_PREFIX}harness-connect-dismiss`,
 
   /** Catalog ENDPOINTS → launch every endpoint in the active set. */
   catalogLaunchEndpoints: `${STORAGE_PREFIX}catalog-launch-endpoints`,
@@ -68,15 +62,6 @@ export const EVENTS = {
   /** Panel → strip: endpoint edit session ended (clear the row chrome). */
   catalogEndpointEditEnded: `${STORAGE_PREFIX}catalog-endpoint-edit-ended`,
 } as const;
-
-/** Detail for `EVENTS.harnessHighlight`. */
-export type HarnessHighlightDetail = {
-  open: boolean;
-  soloPort?: number | null;
-  brainPort?: number | null;
-  workerPort?: number | null;
-  selectedSlotIdx?: number | null;
-};
 
 /**
  * Detail for `EVENTS.catalogLaunchEndpoints`.

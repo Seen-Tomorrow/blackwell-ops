@@ -6,7 +6,7 @@
 
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('check', 'pack', 'ship', 'pack-link', 'ship-link', 'bump', 'bump-pi', 'ship-toolchain', 'pack-provider', 'ship-provider', 'ship-engines')]
+    [ValidateSet('check', 'pack', 'ship', 'pack-link', 'ship-link', 'bump', 'ship-toolchain', 'pack-provider', 'ship-provider', 'ship-engines')]
     [string]$Mode,
 
     [ValidateSet('app', 'full')]
@@ -762,13 +762,11 @@ function Invoke-MajesticCheck {
         Write-Majestic "Ship unlock: OFF - create scripts/majestic/.majestic-enabled before ship" -Color Yellow
     }
 
-    $ready = ($missing_artifacts.Count -eq 0) -and (-not $pi_pin_stale)
+    $ready = ($missing_artifacts.Count -eq 0)
     if ($ready) {
         Write-Majestic "READY TO PACK ($kind_label)." -Color Green
     } else {
-        if ($pi_pin_stale) {
-            Write-Majestic "NOT READY - pi pin/bundle mismatch (see above). Distribution > UPDATE HARNESS, then rebuild." -Color Red
-        } elseif ($Variant -eq 'app') {
+        if ($Variant -eq 'app') {
             Write-Majestic "NOT READY - fix provider template JSONs under src-tauri/runtime/*/config/." -Color Red
         } else {
             Write-Majestic "NOT READY - finish Foundry builds first." -Color Red
@@ -1012,70 +1010,6 @@ function Invoke-MajesticBump {
 }
 
 # ── pi harness pin ─────────────────────────────────────────────────────
-
-function Get-PiPinnedVersionPath {
-    Join-Path $root 'src-tauri\pi-pinned-version.txt'
-}
-
-function Read-PiPinnedVersion {
-    $p = Get-PiPinnedVersionPath
-    if (-not (Test-Path -LiteralPath $p)) { return '' }
-    # Get-Content -Raw returns $null for a zero-byte file, so .Trim() threw
-    # "cannot call a method on a null-valued expression" and aborted the whole script.
-    $raw = Get-Content -LiteralPath $p -Raw -ErrorAction SilentlyContinue
-    if ($null -eq $raw) { return '' }
-    return ([string]$raw).Trim()
-}
-
-function Get-DevPiInstalledVersion {
-    # The running DEV app's pi version stamp (same version the developer tested).
-    $stamp = Join-Path $root 'src-tauri\target\debug\external-tools\pi\version.txt'
-    if (Test-Path -LiteralPath $stamp) {
-        $v = (Get-Content -LiteralPath $stamp -Raw).Trim().TrimStart('v')
-        if ($v) { return $v }
-    }
-    # Fallback: probe the DEV pi binary directly.
-    $exe = Join-Path $root 'src-tauri\target\debug\external-tools\pi\pi\pi.exe'
-    if (Test-Path -LiteralPath $exe) {
-        $line = (& $exe --version 2>&1 | Select-Object -First 1).ToString().Trim().TrimStart('v')
-        if ($line) { return $line }
-    }
-    throw "Cannot determine DEV-installed pi version (no stamp at $stamp). Update pi first via Harness connect (UPDATE), then bump."
-}
-
-function Set-PiPinnedVersion {
-    param([string]$NewVersion)
-    $p = Get-PiPinnedVersionPath
-    # No trailing newline: pi_code.rs reads it verbatim via include_str!.
-    $utf8NoBom = New-Object System.Text.UTF8Encoding $false
-    [System.IO.File]::WriteAllText($p, $NewVersion, $utf8NoBom)
-}
-
-function Invoke-MajesticBumpPi {
-    $installed = Get-DevPiInstalledVersion
-    $current = Read-PiPinnedVersion
-    Write-Majestic "Bump pi pin: '$current' -> '$installed' (DEV-installed, tested)" -Color Cyan
-    Write-Majestic "Writes: src-tauri/pi-pinned-version.txt (baked into the next release binary)" -Color DarkGray
-
-    if ($DryRun) {
-        Write-Majestic "[dry-run] would set pi pin to $installed" -Color Yellow
-        return
-    }
-
-    if (-not $Force) {
-        $confirm = Read-Host "Type YES to pin pi to $installed"
-        if ($confirm -ne 'YES') {
-            Write-Majestic "Bump pi cancelled." -Color Yellow
-            return
-        }
-    } else {
-        Write-Majestic "Force: pinning pi to $installed without prompt" -Color DarkGray
-    }
-
-    Set-PiPinnedVersion -NewVersion $installed
-    Write-Majestic "pi pinned to $installed (src-tauri/pi-pinned-version.txt)." -Color Green
-    Write-Majestic "Next: pack Full/App - the release binary embeds this pin. (pi-subagents bundle should already be refreshed via Harness UPDATE.)" -Color Cyan
-}
 
 function Assert-ShipUnlocked {
     if (-not (Test-Path -LiteralPath $enabled_path)) {
@@ -1717,7 +1651,6 @@ switch ($Mode) {
     'pack-link' { Invoke-MajesticLinkPack }
     'ship-link' { Invoke-MajesticLinkShip }
     'bump' { Invoke-MajesticBump }
-    'bump-pi' { Invoke-MajesticBumpPi }
     'ship-toolchain' { Invoke-MajesticShipToolchain -Config $config }
     'pack-provider' {
         # Engine packs are built from the policy (enginePacks), not from a provider list.

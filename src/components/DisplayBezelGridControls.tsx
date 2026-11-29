@@ -33,10 +33,6 @@ export interface DisplayBezelGridControlsProps {
   showGpuDensity?: boolean;
   onRescanGpus?: () => void;
   rescanningGpus?: boolean;
-  showHarnessConnect?: boolean;
-  harnessConnectActive?: boolean;
-  harnessConnectReady?: boolean;
-  onHarnessConnect?: () => void;
 }
 
 export default function DisplayBezelGridControls({
@@ -60,10 +56,6 @@ export default function DisplayBezelGridControls({
   showGpuDensity = true,
   onRescanGpus,
   rescanningGpus = false,
-  showHarnessConnect = false,
-  harnessConnectActive = false,
-  harnessConnectReady = false,
-  onHarnessConnect,
 }: DisplayBezelGridControlsProps) {
 
   const showFusionControls = Boolean(onToggleDual || onToggleMonitor || onCycleEngine);
@@ -137,23 +129,6 @@ export default function DisplayBezelGridControls({
             ) : null}
           </div>
         ) : null}
-
-        {showHarnessConnect && onHarnessConnect ? (
-          <div className="display-bezel-grid-controls__group flex items-center gap-1.5 min-w-0">
-            <button
-              type="button"
-              onClick={onHarnessConnect}
-              title={harnessConnectActive ? "Hide harness connect" : "Show harness connect"}
-              aria-pressed={harnessConnectActive}
-              className={`display-bezel-fusion-chip font-mono uppercase tracking-wider${
-                harnessConnectActive ? " display-bezel-fusion-chip--active" : ""
-              }${harnessConnectReady && !harnessConnectActive ? " display-bezel-fusion-chip--harness-ready" : ""}`}
-            >
-              HARNESS CONNECT
-            </button>
-          </div>
-        ) : null}
-
 
         {showFusionControls ? (
           <div className="display-bezel-grid-controls__group display-bezel-grid-controls__group--fusion flex items-center gap-1.5 min-w-0 ml-auto">

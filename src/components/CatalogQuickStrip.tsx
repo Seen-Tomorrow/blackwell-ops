@@ -619,14 +619,6 @@ export default function CatalogQuickStrip({
               <span className="catalog-quick-section__endpoint-count">
                 {endpoints.length} / {CATALOG_ENDPOINTS_MAX}
               </span>
-              <button
-                type="button"
-                className="catalog-quick-section__action catalog-quick-section__action--connect"
-                title="Open harness connect veil"
-                onClick={() => dispatchAppEvent(EVENTS.harnessConnectOpen)}
-              >
-                HARNESS
-              </button>
             </div>
           ) : null}
         </section>

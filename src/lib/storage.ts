@@ -87,8 +87,6 @@ export const KEYS = {
   selectedSlotIdx: `${STORAGE_PREFIX}selected-slot-idx`,
   /** Forecast: after a fresh launch, add a second CTX point automatically (2 extra loads). */
   forecastTwoPoint: `${STORAGE_PREFIX}forecast-two-point`,
-  /** Harness: launch pi console elevated via gsudo ("1" = on). */
-  piCodeElevated: `${STORAGE_PREFIX}pi-code-elevated`,
   /** Embedded harness: last selected workspace directory. */
   harnessLastWorkspace: `${STORAGE_PREFIX}harness-last-workspace`,
   /** Embedded harness: collapsible fusion telemetry strip state ("1" = collapsed). */
