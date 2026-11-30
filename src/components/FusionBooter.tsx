@@ -1,13 +1,11 @@
 import type { GpuInfo } from "../lib/types";
-import { useFusionBooterState, phaseIndex, type GpuVramLoad } from "../hooks/useFusionBooterState";
+import { useFusionBooterState, phaseIndex } from "../hooks/useFusionBooterState";
 import {
   LOAD_PHASE_LABELS,
   LOAD_PHASE_ORDER,
   type LoadPhaseId,
 } from "../lib/fusionLoadParser";
 import FusionStopButton from "./FusionStopButton";
-
-const MAX_BOOT_GPUS = 8;
 
 interface FusionBooterProps {
   slotIdx: number;
@@ -18,13 +16,11 @@ interface FusionBooterProps {
   vramTargetMib?: number;
   modelLayerTotal?: number;
   gpuLoadTargetsMib?: Record<number, number>;
+  /** Dual-mode sync: this slot is already ready, holding boot view until its sibling finishes. */
+  readyWaiting?: boolean;
   /** Abort the in-flight model load (same stop path as the engine rail). */
   onStop?: () => void;
   stopPending?: boolean;
-}
-
-function vramLoadForGpu(loads: GpuVramLoad[], index: number): GpuVramLoad | undefined {
-  return loads.find((l) => l.index === index);
 }
 
 function formatDiskRate(n: number): string {
@@ -37,72 +33,44 @@ function formatTimer(elapsedSec: number): string {
   return `${mm}:${ss.toString().padStart(2, "0")}`;
 }
 
-function GpuLoadMap({
-  gpus,
-  activeIndices,
-  gpuVramLoads,
-}: {
-  gpus: GpuInfo[];
-  activeIndices: number[];
-  gpuVramLoads: GpuVramLoad[];
-}) {
-  if (gpus.length === 0) return null;
-
-  const activeSet = new Set(activeIndices);
-  const orderedActive = activeIndices
-    .map((idx) => gpus.find((g) => g.index === idx))
-    .filter((g): g is GpuInfo => g != null);
-  const displayGpus = (orderedActive.length > 0 ? orderedActive : gpus).slice(0, MAX_BOOT_GPUS);
-
+function BootDataStream({ active, hot }: { active: boolean; hot: boolean }) {
   return (
-    <div className="fusion-boot-gpu-bank" role="group" aria-label="GPU VRAM load">
-      <div className="fusion-boot-gpu-bank__well">
-        <span className="fusion-boot-gpu-bank__title">GPU VRAM</span>
-        <div className="fusion-boot-gpu-bank__bars">
-          {displayGpus.map((gpu) => {
-            const active = activeSet.has(gpu.index);
-            const load = vramLoadForGpu(gpuVramLoads, gpu.index);
-            const fillPct = load ? Math.min(100, load.pct) : 0;
-            const usedGb = load ? (load.usedMib / 1024).toFixed(1) : "0.0";
-            const targetGb = load && load.targetMib > 0
-              ? (load.targetMib / 1024).toFixed(0)
-              : null;
+    <svg
+      className={`fusion-boot-stream${active ? " is-flowing" : ""}${hot ? " is-hot" : ""}`}
+      viewBox="0 0 800 90"
+      preserveAspectRatio="none"
+      aria-hidden
+    >
+      <defs>
+        <linearGradient id="fusion-boot-fade" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stopColor="currentColor" stopOpacity="0" />
+          <stop offset="14%" stopColor="currentColor" stopOpacity="1" />
+          <stop offset="86%" stopColor="currentColor" stopOpacity="1" />
+          <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
+        </linearGradient>
+        <mask id="fusion-boot-edge-mask">
+          <rect x="0" y="0" width="800" height="90" fill="url(#fusion-boot-fade)" />
+        </mask>
+      </defs>
+      <g mask="url(#fusion-boot-edge-mask)">
+        <line x1="0" y1="15" x2="800" y2="15" className="fusion-boot-stream__rail" />
+        <line x1="0" y1="30" x2="800" y2="30" className="fusion-boot-stream__rail" />
+        <line x1="0" y1="45" x2="800" y2="45" className="fusion-boot-stream__rail fusion-boot-stream__rail--core" />
+        <line x1="0" y1="60" x2="800" y2="60" className="fusion-boot-stream__rail" />
+        <line x1="0" y1="75" x2="800" y2="75" className="fusion-boot-stream__rail" />
 
-            return (
-              <div
-                key={gpu.index}
-                className={`fusion-boot-gpu-col${active ? " is-active" : " is-idle"}`}
-              >
-                <div
-                  className="fusion-boot-gpu-col__track"
-                  title={
-                    targetGb
-                      ? `GPU ${gpu.index}: +${usedGb} GiB / ~${targetGb} GiB (SSE load %; NVML only if no SSE)`
-                      : `GPU ${gpu.index}: +${usedGb} GiB (SSE load %; NVML only if no SSE)`
-                  }
-                >
-                  <div
-                    className="fusion-boot-gpu-col__fill"
-                    style={{ height: `${Math.max(active ? 3 : 2, fillPct)}%` }}
-                  />
-                  <div className="fusion-boot-gpu-col__readout">
-                    <span className="fusion-boot-gpu-col__id">G{gpu.index}</span>
-                    <span className="fusion-boot-gpu-col__val">{usedGb}</span>
-                    <span className="fusion-boot-gpu-col__unit">GiB</span>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    </div>
+        <line x1="0" y1="15" x2="800" y2="15" className="fusion-boot-stream__pulse fusion-boot-stream__pulse--1" />
+        <line x1="0" y1="30" x2="800" y2="30" className="fusion-boot-stream__pulse fusion-boot-stream__pulse--2" />
+        <line x1="0" y1="45" x2="800" y2="45" className="fusion-boot-stream__pulse fusion-boot-stream__pulse--3" />
+        <line x1="0" y1="60" x2="800" y2="60" className="fusion-boot-stream__pulse fusion-boot-stream__pulse--4" />
+        <line x1="0" y1="75" x2="800" y2="75" className="fusion-boot-stream__pulse fusion-boot-stream__pulse--5" />
+      </g>
+    </svg>
   );
 }
 
 function DiskIoHero({ mibPerS }: { mibPerS: number }) {
   const value = formatDiskRate(mibPerS);
-  const mbitPerS = formatDiskRate(mibPerS * 8);
   const hot = mibPerS >= 4096;
   const warm = !hot && mibPerS > 8;
 
@@ -116,9 +84,6 @@ function DiskIoHero({ mibPerS }: { mibPerS: number }) {
         {value}
       </span>
       <span className="fusion-boot-disk__unit">MiB/s</span>
-      <span className="fusion-boot-disk__mbit fusion-disk-hero__mbit">
-        {mbitPerS} Mbit/s
-      </span>
     </div>
   );
 }
@@ -175,6 +140,7 @@ export default function FusionBooter({
   vramTargetMib,
   modelLayerTotal,
   gpuLoadTargetsMib,
+  readyWaiting = false,
   onStop,
   stopPending = false,
 }: FusionBooterProps) {
@@ -186,7 +152,7 @@ export default function FusionBooter({
     modelLayerTotal,
     gpuLoadTargetsMib,
     gpus,
-    active: true,
+    active: !readyWaiting,
   });
 
   if (state.loadFailed) {
@@ -206,7 +172,8 @@ export default function FusionBooter({
     );
   }
 
-  const mapGpus = state.liveGpus.length > 0 ? state.liveGpus : gpus;
+  const effectivePhase: LoadPhaseId = readyWaiting ? "ready" : state.phase;
+  const effectiveProgress01 = readyWaiting ? 1 : state.loadProgress01;
   const layerLabel =
     state.layerTotal > 0
       ? `${Math.min(state.layerCurrent, state.layerTotal)} / ${state.layerTotal}`
@@ -242,7 +209,9 @@ export default function FusionBooter({
       }`}
     >
       <div className="fusion-boot__header">
-        <span className="fusion-boot__title">ENGINE BOOT</span>
+        <span className="fusion-boot__title">
+          {readyWaiting ? "ENGINE READY" : "ENGINE BOOT"}
+        </span>
         <span
           className={`fusion-boot__src fusion-boot__src--${state.progressSource}`}
           title={srcTitle}
@@ -258,30 +227,26 @@ export default function FusionBooter({
       </div>
 
       <div className="fusion-boot__body">
-        <div className="fusion-boot__gpus">
-          <GpuLoadMap
-            gpus={mapGpus}
-            activeIndices={state.activeGpuIndices}
-            gpuVramLoads={state.gpuVramLoads}
-          />
-        </div>
+        <BootDataStream active={!readyWaiting} hot={!readyWaiting && state.diskReadMibPerS >= 4096} />
+        <DiskIoHero mibPerS={readyWaiting ? 0 : state.diskReadMibPerS} />
         {onStop ? (
           <FusionStopButton
-            label={stopPending ? "STOPPING…" : "STOP LOADING"}
+            label={stopPending ? "STOPPING…" : readyWaiting ? "STOP" : "STOP LOADING"}
             onClick={onStop}
             disabled={stopPending}
             title="Abort this model load and stop the engine slot"
             className="fusion-boot__stop"
           />
         ) : null}
-        <DiskIoHero mibPerS={state.diskReadMibPerS} />
       </div>
 
-      <PhaseLadder phase={state.phase} loadProgress01={state.loadProgress01} />
+      <PhaseLadder phase={effectivePhase} loadProgress01={effectiveProgress01} />
 
       <div className="fusion-boot__footer">
         <div className="fusion-boot-ticker">
-          {state.tickerLines.length === 0 ? (
+          {readyWaiting ? (
+            <p className="fusion-boot-ticker__empty">ready · waiting for pair…</p>
+          ) : state.tickerLines.length === 0 ? (
             <p className="fusion-boot-ticker__empty">awaiting SSE / stderr…</p>
           ) : (
             state.tickerLines.map((line, i) => (
@@ -302,11 +267,11 @@ export default function FusionBooter({
           <div className="fusion-boot-meta__cell">
             <span className="fusion-boot-meta__lab">LOAD</span>
             <span className="fusion-boot-meta__val">
-              {state.loadProgress01 >= 0
-                ? `${Math.round(state.loadProgress01 * 100)}%`
+              {effectiveProgress01 >= 0
+                ? `${Math.round(effectiveProgress01 * 100)}%`
                 : "—"}
             </span>
-            {state.loadStage ? (
+            {!readyWaiting && state.loadStage ? (
               <span className="fusion-boot-meta__unit" title={state.loadStage}>
                 {state.loadStage.replace(/_/g, " ").slice(0, 14)}
               </span>
@@ -314,7 +279,7 @@ export default function FusionBooter({
           </div>
           <div className="fusion-boot-meta__cell">
             <span className="fusion-boot-meta__lab">PHASE</span>
-            <span className="fusion-boot-meta__val">{LOAD_PHASE_LABELS[state.phase]}</span>
+            <span className="fusion-boot-meta__val">{LOAD_PHASE_LABELS[effectivePhase]}</span>
           </div>
           <div className="fusion-boot-meta__cell">
             <span className="fusion-boot-meta__lab">ELAPSED</span>

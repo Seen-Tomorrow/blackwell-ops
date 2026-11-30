@@ -5840,11 +5840,94 @@ html[data-industrial-bezel="brush"] {
 }
 
 .fusion-boot__body {
-  display: flex;
-  gap: 8px;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 12px;
   flex: 1 1 auto;
   min-height: 0;
-  align-items: stretch;
+  align-items: center;
+  overflow: hidden;
+}
+
+.fusion-boot-stream {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 100%;
+  height: 65%;
+  pointer-events: none;
+  z-index: 0;
+  color: var(--theme-info);
+}
+
+.fusion-boot-stream__rail {
+  stroke: color-mix(in srgb, var(--display-face-border) 65%, transparent);
+  stroke-width: 1;
+}
+
+.fusion-boot-stream__rail--core {
+  stroke: color-mix(in srgb, var(--theme-info) 24%, transparent);
+}
+
+.fusion-boot-stream__pulse {
+  stroke: color-mix(in srgb, var(--theme-info) 75%, transparent);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  opacity: 0.22;
+}
+
+.fusion-boot-stream.is-flowing .fusion-boot-stream__pulse {
+  opacity: 0.78;
+}
+
+.fusion-boot-stream.is-hot .fusion-boot-stream__pulse {
+  stroke: var(--theme-accent-bright);
+  opacity: 0.92;
+}
+
+.fusion-boot-stream__pulse--1 { stroke-dasharray: 28 190 12 130; }
+.fusion-boot-stream__pulse--2 { stroke-dasharray: 52 160 18 110; }
+.fusion-boot-stream__pulse--3 { stroke-dasharray: 76 140 24 120; stroke-width: 2; }
+.fusion-boot-stream__pulse--4 { stroke-dasharray: 40 175 14 115; }
+.fusion-boot-stream__pulse--5 { stroke-dasharray: 22 200 10 140; }
+
+.fusion-boot-stream.is-flowing .fusion-boot-stream__pulse--1 { animation: fusionBootFlow 2.6s linear infinite; }
+.fusion-boot-stream.is-flowing .fusion-boot-stream__pulse--2 { animation: fusionBootFlow 1.9s linear infinite; }
+.fusion-boot-stream.is-flowing .fusion-boot-stream__pulse--3 { animation: fusionBootFlow 1.45s linear infinite; }
+.fusion-boot-stream.is-flowing .fusion-boot-stream__pulse--4 { animation: fusionBootFlow 2.15s linear infinite; }
+.fusion-boot-stream.is-flowing .fusion-boot-stream__pulse--5 { animation: fusionBootFlow 2.9s linear infinite; }
+
+.fusion-boot-stream.is-hot .fusion-boot-stream__pulse--1 { animation-duration: 1.5s; }
+.fusion-boot-stream.is-hot .fusion-boot-stream__pulse--2 { animation-duration: 1.1s; }
+.fusion-boot-stream.is-hot .fusion-boot-stream__pulse--3 { animation-duration: 0.85s; }
+.fusion-boot-stream.is-hot .fusion-boot-stream__pulse--4 { animation-duration: 1.25s; }
+.fusion-boot-stream.is-hot .fusion-boot-stream__pulse--5 { animation-duration: 1.7s; }
+
+@keyframes fusionBootFlow {
+  from { stroke-dashoffset: 360; }
+  to { stroke-dashoffset: 0; }
+}
+
+.fusion-boot__body > .fusion-boot-disk {
+  position: relative;
+  z-index: 1;
+  grid-column: 2;
+  justify-self: center;
+  align-self: stretch;
+  min-width: 142px;
+  width: auto;
+  padding-inline: 14px;
+  background: color-mix(in srgb, var(--display-face-bg) 90%, transparent);
+}
+
+.fusion-boot__body > .fusion-boot__stop {
+  position: relative;
+  z-index: 1;
+  grid-column: 3;
+  justify-self: start;
 }
 
 .fusion-boot__gpus {
@@ -6177,8 +6260,9 @@ html[data-industrial-bezel="brush"] {
   background: color-mix(in srgb, var(--display-face-bar-bg) 58%, transparent);
   box-shadow: inset 0 1px 0 var(--fixed-white-a04);
   padding: 4px 6px;
-  min-height: 32px;
-  max-height: 42px;
+  height: 44px;
+  min-height: 44px;
+  max-height: 44px;
   overflow: hidden;
 }
 

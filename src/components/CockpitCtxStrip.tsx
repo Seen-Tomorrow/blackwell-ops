@@ -233,7 +233,7 @@ export default function CockpitCtxStrip({
               }}
               title="DEV: remove every LEARNED point for this model + kv/split/batch, so the current knob set starts clean"
             >
-              PRUNE CFG
+              PRUNE this cfg
             </button>
           ) : null}
           {onPruneCustom && customCtxs.length > 0 ? (
@@ -245,7 +245,7 @@ export default function CockpitCtxStrip({
               }}
               title={`Remove ${customCtxs.length} custom LEARNED CTX mark${customCtxs.length === 1 ? "" : "s"} for this model + kv/spec/split (preset ticks stay)`}
             >
-              PRUNE {customCtxs.length}
+              PRUNE custom {customCtxs.length}
             </button>
           ) : null}
         </span>

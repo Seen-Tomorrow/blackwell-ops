@@ -129,6 +129,7 @@ export interface MultiAgentBoosterProps {
   /** Model's trained context window — printed on the CTX scale, not a mark. */
   trainedCtx?: number | null;
   onPruneCustom?: (ctxs: number[]) => void | Promise<number | void>;
+  onPruneConfig?: () => void | Promise<number | void>;
   /**
    * Which product sliders to show. Default all on (Master).
    * Custom providers pass false for missing template keys (no Solo–Army / Think / Boost fill).
@@ -213,6 +214,7 @@ export default function MultiAgentBooster({
   forecastFreeGb,
   trainedCtx = null,
   onPruneCustom,
+  onPruneConfig,
   flagToggles = [],
   showAgents = true,
   showMemory = true,
@@ -740,6 +742,7 @@ export default function MultiAgentBooster({
         forecastFreeGb={forecastFreeGb}
         trainedCtx={trainedCtx}
         onPruneCustom={onPruneCustom}
+        onPruneConfig={onPruneConfig}
         standalone={false}
         kvUnified={kvUnified}
         onToggleKvUnified={onToggleKvUnified}

@@ -306,7 +306,10 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
       return;
     }
 
-    if (engineStatus === "LOADING") {
+    const anyBootLoading =
+      engineStatus === "LOADING" || (dualActive && secondaryPane?.engineStatus === "LOADING");
+
+    if (anyBootLoading) {
       display.setAttribute("data-fusion-boot", "");
       display.removeAttribute("data-fusion-tray-stowed");
       display.removeAttribute("data-fusion-dual");
@@ -337,6 +340,7 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
   }, [
     fusionOverlayActive,
     engineStatus,
+    secondaryPane?.engineStatus,
     benchTrayOpen,
     snapLogOpen,
     gpus,

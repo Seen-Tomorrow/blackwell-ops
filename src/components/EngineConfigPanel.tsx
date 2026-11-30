@@ -3062,11 +3062,13 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
       )
     );
 
-  // Keyboard launch — Ctrl+Enter triggers ignite (must track handleAddToStack for fresh manifest)
+  // Keyboard launch — Ctrl+Enter triggers ignite ONLY while the OPS config panel is visible
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (!e.ctrlKey || (e.key !== "Enter" && e.code !== "NumpadEnter")) return;
       if (launchDisabled) return;
+      const panel = document.querySelector("[data-config-panel]") as HTMLElement | null;
+      if (!panel || panel.offsetParent === null || panel.getBoundingClientRect().width === 0) return;
       e.preventDefault();
       e.stopPropagation();
       handleAddToStack();

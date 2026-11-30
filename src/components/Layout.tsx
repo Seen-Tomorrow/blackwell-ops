@@ -370,9 +370,11 @@ export default function Layout({
   }, []);
 
   useEffect(() => {
+    let altUsedForWheel = false;
     const onWheel = (e: WheelEvent) => {
       // Alt+wheel = text scale only; Ctrl+wheel = app zoom (layout included).
       if (e.altKey) {
+        altUsedForWheel = true;
         e.preventDefault();
         adjustTextScale(e.deltaY < 0 ? TEXT_STEP : -TEXT_STEP);
         return;
@@ -381,8 +383,25 @@ export default function Layout({
       e.preventDefault();
       adjustZoom(e.deltaY < 0 ? ZOOM_STEP : -ZOOM_STEP);
     };
+    const onKeyUp = (e: KeyboardEvent) => {
+      // Prevent Windows/WebView2 from entering phantom Alt-menu focus after Alt+wheel,
+      // which otherwise swallows subsequent Ctrl+wheel until the user clicks the page.
+      if (e.key === "Alt" && altUsedForWheel) {
+        altUsedForWheel = false;
+        e.preventDefault();
+      }
+    };
+    const onBlur = () => {
+      altUsedForWheel = false;
+    };
     window.addEventListener("wheel", onWheel, { passive: false });
-    return () => window.removeEventListener("wheel", onWheel);
+    window.addEventListener("keyup", onKeyUp, true);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("wheel", onWheel);
+      window.removeEventListener("keyup", onKeyUp, true);
+      window.removeEventListener("blur", onBlur);
+    };
   }, [adjustZoom, adjustTextScale]);
 
   const systemStatusLabel = setupGuideActive

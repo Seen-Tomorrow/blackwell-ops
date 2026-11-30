@@ -31,6 +31,8 @@ export interface FusionPaneProps {
   hwTopo?: string;
   /** Dim chrome for secondary dual pane (layout order only — still has bench). */
   secondary?: boolean;
+  /** Dual-mode boot sync: keep boot view mounted until both panes are ready. */
+  holdBoot?: boolean;
   hideBenchTray?: boolean;
   className?: string;
 }
@@ -56,6 +58,7 @@ export default function FusionPane({
   launchConfig,
   hwTopo,
   secondary = false,
+  holdBoot = false,
   hideBenchTray = false,
   className = "",
 }: FusionPaneProps) {
@@ -91,6 +94,7 @@ export default function FusionPane({
         cudaVersion={cudaVersion}
         launchConfig={launchConfig}
         hwTopo={hwTopo}
+        holdBoot={holdBoot}
         hideBenchTray={hideBenchTray}
       />
     </div>

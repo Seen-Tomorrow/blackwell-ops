@@ -973,6 +973,7 @@ html[data-harness-open="1"] .launch-rail-engine-chip.harness-engine--brain {
 }
 
 .full-auto-cockpit__ctx-marks-toggle--prune {
+  text-transform: none;
   color: color-mix(in srgb, var(--theme-telemetry-amber) 80%, transparent);
   border-color: color-mix(in srgb, var(--theme-telemetry-amber) 38%, transparent);
 }

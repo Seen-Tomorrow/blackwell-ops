@@ -42,6 +42,8 @@ interface FusionOverlayProps {
   hwTopo?: string;
   /** Dual secondary pane — no bench tray (primary owns tray height). */
   hideBenchTray?: boolean;
+  /** Dual-mode boot sync: hold boot screen until both engines are ready. */
+  holdBoot?: boolean;
 
 }
 
@@ -225,6 +227,7 @@ export default function FusionOverlay({
   launchConfig,
   hwTopo,
   hideBenchTray = false,
+  holdBoot = false,
 }: FusionOverlayProps) {
   const displayAlias = alias ?? "ENGINE";
   const displayPort = enginePort ?? 9090;
@@ -318,7 +321,7 @@ export default function FusionOverlay({
   // ── Engine `-lv` lives in CONFIG → RUNTIME now (CLI; restart to apply) ──
 
   if (!supportsFusion) {
-    const isLaunching = engineStatus === "LOADING";
+    const isLaunching = holdBoot || engineStatus === "LOADING";
 
     if (isLaunching && slotIdx >= 0) {
       return (
@@ -332,6 +335,7 @@ export default function FusionOverlay({
             vramTargetMib={vramTargetMib}
             modelLayerTotal={modelLayerTotal}
             gpuLoadTargetsMib={gpuLoadTargetsMib}
+            readyWaiting={holdBoot && engineStatus !== "LOADING"}
             onStop={handleStopEngine}
             stopPending={isStopping}
           />
@@ -395,7 +399,7 @@ export default function FusionOverlay({
     );
   }
 
-  const isLaunching = fusion.engine_state === "LOADING";
+  const isLaunching = holdBoot || fusion.engine_state === "LOADING";
   const ctxTotal = fusion.ctxTotal || 0;
   const ctxPerSlot = fusion.ctxPerSlot || 0;
 
@@ -532,6 +536,7 @@ export default function FusionOverlay({
             vramTargetMib={vramTargetMib}
             modelLayerTotal={modelLayerTotal}
             gpuLoadTargetsMib={gpuLoadTargetsMib}
+            readyWaiting={holdBoot && engineStatus !== "LOADING" && fusion.engine_state !== "LOADING"}
             onStop={handleStopEngine}
             stopPending={isStopping}
           />
@@ -560,7 +565,7 @@ export default function FusionOverlay({
                     │
                   </span>
                   <span
-                    className="fusion-identity-rail__meta"
+                    className="fusion-identity-rail__meta whitespace-nowrap flex-shrink-0"
                     title={
                       fusion.parallel > 1 && ctxPerSlot > 0
                         ? `${formatTokenCount(ctxTotal)} total · ${formatTokenCount(ctxPerSlot)} per slot`
