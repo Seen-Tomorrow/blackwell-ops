@@ -25,6 +25,7 @@ export const EVENTS = {
   navigateStack: `${STORAGE_PREFIX}navigate-stack`,
   navigateCatalog: `${STORAGE_PREFIX}navigate-catalog`,
   navigateModelHub: `${STORAGE_PREFIX}navigate-model-hub`,
+  navigateHarness: `${STORAGE_PREFIX}navigate-harness`,
   /** ENGINE build shortcut → FOUNDRY/BUILD with this provider+profile preselected. */
   navigateFoundry: `${STORAGE_PREFIX}navigate-foundry`,
   launchEngine: `${STORAGE_PREFIX}launch-engine`,

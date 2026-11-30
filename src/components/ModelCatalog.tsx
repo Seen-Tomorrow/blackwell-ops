@@ -813,6 +813,7 @@ export default function ModelCatalog(props: ModelCatalogProps) {
               Endpoints stay hidden through first-run setup: they need models to pair. */}
           <CatalogQuickStrip
             models={models}
+            stack={stack}
             endpoints={catalogEndpoints}
             activeSet={activeSet}
             pins={catalogPins}

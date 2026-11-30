@@ -23,10 +23,15 @@ function ReasoningAccordion({ text, isRunning }: { text: string; isRunning: bool
 
 function ToolCard({ item }: { item: HarnessTimelineItem }) {
   const isDone = item.status === "completed" || item.status === "failed";
+  const isInProgress = !isDone;
   const [open, setOpen] = useState(() => !isDone);
   const userToggledRef = useRef(false);
   const badge = item.type === "fileChange" ? "EDIT" : "SHELL";
   const preview = item.command || item.filePath || item.text || badge;
+  const statusLabel =
+    item.status === "inProgress"
+      ? "IN PROGRESS"
+      : (item.status ?? "running").toUpperCase();
 
   useEffect(() => {
     if (isDone && !userToggledRef.current) {
@@ -35,7 +40,15 @@ function ToolCard({ item }: { item: HarnessTimelineItem }) {
   }, [isDone]);
 
   return (
-    <div className={`harness-tool-card ${item.status === "failed" ? "harness-tool-card--failed" : ""}`}>
+    <div
+      className={`harness-tool-card ${
+        item.status === "failed"
+          ? "harness-tool-card--failed"
+          : isInProgress
+            ? "harness-tool-card--running"
+            : ""
+      }`}
+    >
       <button
         type="button"
         className="harness-tool-card__header"
@@ -46,8 +59,13 @@ function ToolCard({ item }: { item: HarnessTimelineItem }) {
       >
         <span className="harness-tool-card__badge type-tiny">{badge}</span>
         <span className="harness-tool-card__preview type-tiny">{preview}</span>
-        <span className="harness-tool-card__status type-tiny">
-          {(item.status ?? "running").toUpperCase()} {open ? "▾" : "▸"}
+        <span
+          className={`harness-tool-card__status type-tiny${
+            isInProgress ? " harness-tool-card__status--running" : ""
+          }`}
+        >
+          {isInProgress && <span className="harness-tool-card__pulse" aria-hidden="true" />}
+          {statusLabel} {open ? "▾" : "▸"}
         </span>
       </button>
       {open && (

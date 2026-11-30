@@ -1700,6 +1700,117 @@
   background: color-mix(in srgb, var(--theme-provider-pill-active-bg) 18%, transparent);
 }
 
+.catalog-quick-section__action--toggle {
+  border-color: color-mix(in srgb, var(--theme-border) 68%, transparent);
+  background: color-mix(in srgb, var(--theme-panel) 55%, transparent);
+  color: var(--theme-text-muted);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--theme-text-muted) 65%, transparent);
+  transition: color 140ms ease, border-color 140ms ease, background 140ms ease;
+}
+
+.catalog-quick-section__action--toggle.is-on {
+  border-color: color-mix(in srgb, var(--theme-harness-brain-raw) 75%, transparent);
+  background: color-mix(in srgb, var(--theme-harness-brain-raw) 16%, transparent);
+  color: var(--theme-harness-brain-text, var(--theme-accent-bright));
+  text-decoration: none;
+}
+
+.catalog-seats-api__list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.catalog-seats-api__row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 7px;
+  border-radius: 3px;
+  border: 1px solid color-mix(in srgb, var(--theme-border) 72%, transparent);
+  background: color-mix(in srgb, var(--theme-panel) 65%, transparent);
+}
+
+.catalog-seats-api__row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.catalog-seats-api__alias {
+  font-family: ui-monospace, monospace;
+  font-size: var(--type-micro);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--theme-accent-bright, var(--theme-accent));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.catalog-seats-api__status {
+  font-family: ui-monospace, monospace;
+  font-size: var(--type-hairline);
+  letter-spacing: 0.1em;
+  color: var(--theme-text-muted);
+}
+
+.catalog-seats-api__status--live {
+  color: var(--theme-harness-brain-text, var(--theme-accent));
+}
+
+.catalog-seats-api__url-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.catalog-seats-api__code {
+  font-family: ui-monospace, monospace;
+  font-size: var(--type-micro);
+  color: var(--theme-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: all;
+}
+
+.catalog-seats-api__copy {
+  flex-shrink: 0;
+  padding: 1px 5px;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--theme-border) 75%, transparent);
+  background: color-mix(in srgb, var(--theme-panel) 70%, transparent);
+  color: var(--theme-text-muted);
+  font-family: ui-monospace, monospace;
+  font-size: var(--type-hairline);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+
+.catalog-seats-api__copy:hover {
+  border-color: var(--theme-accent);
+  color: var(--theme-accent);
+}
+
+.catalog-seats-api__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1px solid color-mix(in srgb, var(--theme-border) 50%, transparent);
+  font-family: ui-monospace, monospace;
+  font-size: var(--type-hairline);
+  color: var(--theme-text-muted);
+}
+
 .catalog-quick-section__grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

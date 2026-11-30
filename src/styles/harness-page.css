@@ -489,7 +489,28 @@
 }
 
 .harness-tool-card--failed {
-  border-color: var(--theme-danger);
+  border-color: color-mix(in srgb, var(--theme-warn) 32%, var(--theme-border));
+}
+
+.harness-tool-card--running {
+  border-color: color-mix(in srgb, var(--theme-accent) 45%, var(--theme-border));
+}
+
+.harness-tool-card--running .harness-tool-card__header {
+  position: relative;
+  overflow: hidden;
+}
+
+.harness-tool-card--running .harness-tool-card__header::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  width: 35%;
+  background: linear-gradient(90deg, transparent, var(--theme-accent), transparent);
+  animation: harness-tool-sweep 1.4s ease-in-out infinite;
+  pointer-events: none;
 }
 
 .harness-tool-card__header {
@@ -527,8 +548,43 @@
 }
 
 .harness-tool-card__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   flex-shrink: 0;
   color: var(--theme-text-muted);
+}
+
+.harness-tool-card__status--running {
+  color: var(--theme-accent);
+}
+
+.harness-tool-card__pulse {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--theme-accent);
+  animation: harness-tool-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes harness-tool-pulse {
+  0%, 100% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+}
+
+@keyframes harness-tool-sweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(320%);
+  }
 }
 
 .harness-tool-card__body {
@@ -604,6 +660,42 @@
 
 .harness-cap-pill:hover {
   color: var(--theme-text);
+}
+
+.harness-cap-pill--elevated {
+  color: var(--dev-danger);
+  background: color-mix(in srgb, var(--dev-danger) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--dev-danger) 40%, transparent);
+}
+
+.harness-cap-pill--elevated:hover {
+  color: var(--dev-danger);
+  background: color-mix(in srgb, var(--dev-danger) 20%, transparent);
+}
+
+.harness-shield-icon {
+  flex-shrink: 0;
+}
+
+.harness-shield-icon--standard {
+  color: var(--theme-nv-green);
+}
+
+.harness-shield-icon--admin {
+  color: var(--dev-danger);
+}
+
+.harness-admin-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--dev-danger);
+  background: color-mix(in srgb, var(--dev-danger) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--dev-danger) 45%, transparent);
 }
 
 .harness-cap-input {

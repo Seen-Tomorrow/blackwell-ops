@@ -31,6 +31,9 @@ export interface DisplayBezelGridControlsProps {
   onToggleMonitor?: () => void;
   hwMonitorOpen?: boolean;
   onToggleHwMonitor?: () => void;
+  /** Show one-click OPEN HARNESS pill when live engine seats are ready. */
+  showHarnessOpen?: boolean;
+  onOpenHarness?: () => void;
   /** Forecast GPU-density control — hidden while fusion metrics overlay is on. */
   showGpuDensity?: boolean;
   onRescanGpus?: () => void;
@@ -57,12 +60,16 @@ export default function DisplayBezelGridControls({
   onToggleMonitor,
   hwMonitorOpen = false,
   onToggleHwMonitor,
+  showHarnessOpen = false,
+  onOpenHarness,
   showGpuDensity = true,
   onRescanGpus,
   rescanningGpus = false,
 }: DisplayBezelGridControlsProps) {
 
-  const showFusionControls = Boolean(onToggleDual || onToggleMonitor || onCycleEngine);
+  const showFusionControls = Boolean(
+    onToggleDual || onToggleMonitor || onCycleEngine || (showHarnessOpen && onOpenHarness),
+  );
 
   return (
     <div
@@ -136,6 +143,16 @@ export default function DisplayBezelGridControls({
 
         {showFusionControls ? (
           <div className="display-bezel-grid-controls__group display-bezel-grid-controls__group--fusion flex items-center gap-1.5 min-w-0 ml-auto">
+            {showHarnessOpen && onOpenHarness ? (
+              <button
+                type="button"
+                onClick={onOpenHarness}
+                title="Open Harness workspace"
+                className="display-bezel-fusion-chip display-bezel-fusion-chip--harness-ready font-mono uppercase tracking-wider"
+              >
+                HARNESS ↗
+              </button>
+            ) : null}
             {monitorFocus && onToggleHwMonitor ? (
               <button
                 type="button"

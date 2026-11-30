@@ -169,6 +169,8 @@ export const KEYS = {
   catalogListCollapsed: `${STORAGE_PREFIX}catalog-list-collapsed`,
   /** ENDPOINTS block in the catalog quick strip — "1" = expanded. Absent = closed. */
   catalogEndpointsOpen: `${STORAGE_PREFIX}catalog-endpoints-open`,
+  /** ENDPOINTS launch → auto-open Harness tab once all launched seats are READY ("1" = on). */
+  catalogEndpointsAutoHarness: `${STORAGE_PREFIX}catalog-endpoints-auto-harness`,
   /** OPERATIONS catalog pins / recents / endpoint sets (path-only). */
   catalogQuickAccess: `${STORAGE_PREFIX}catalog-quick-access`,
   /** Per-endpoint cockpit bag keyed by endpoint id — the EDIT → SAVE target. */
@@ -1120,6 +1122,15 @@ export function loadCatalogEndpointsOpen(): boolean {
 
 export function saveCatalogEndpointsOpen(open: boolean): void {
   writeStorage(KEYS.catalogEndpointsOpen, open ? "1" : "0");
+}
+
+/** Endpoints launch → auto-open Harness tab once all launched seats are READY. */
+export function loadCatalogEndpointsAutoHarness(): boolean {
+  return readStorage(KEYS.catalogEndpointsAutoHarness) === "1";
+}
+
+export function saveCatalogEndpointsAutoHarness(on: boolean): void {
+  writeStorage(KEYS.catalogEndpointsAutoHarness, on ? "1" : "0");
 }
 
 /**

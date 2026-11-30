@@ -7,6 +7,7 @@ export type HarnessStatus = {
   running: boolean;
   routerPort: number | null;
   pid: number | null;
+  elevated: boolean;
 };
 
 export type HarnessSeatTarget = {
@@ -92,7 +93,8 @@ export type HarnessApprovalPrompt = {
 export const harnessStatus = () => invoke<HarnessStatus>("harness_status");
 export const harnessInstall = () => invoke<HarnessStatus>("harness_install");
 export const harnessUninstall = () => invoke<HarnessStatus>("harness_uninstall");
-export const harnessStartServer = () => invoke<HarnessStatus>("harness_start_server");
+export const harnessStartServer = (elevated = false) =>
+  invoke<HarnessStatus>("harness_start_server", { elevated });
 export const harnessStopServer = () => invoke<HarnessStatus>("harness_stop_server");
 export const harnessListSeats = () => invoke<HarnessSeatTarget[]>("harness_list_seats");
 

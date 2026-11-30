@@ -44,6 +44,7 @@ import {
   readStorage,
   removeStorage,
   loadForecastTwoPoint,
+  loadCatalogEndpointsAutoHarness,
   writeJsonStorage,
   writeStorage,
 } from "../lib/storage";
@@ -2769,6 +2770,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
       }
 
       const ordered = orderSeatsForLaunch(plan.launch);
+      const batchSlots: number[] = plan.bind.map((b) => b.slotIdx).filter((idx) => idx >= 0);
       let selectedFirst = false;
       for (let i = 0; i < ordered.length; i++) {
         const seat = ordered[i]!;
@@ -2776,6 +2778,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
           const r = await launchSeat(seat, runningAcc);
           if (r && r.port > 0) {
             runningAcc = [...runningAcc, r.slotInfo];
+            if (r.idx >= 0) batchSlots.push(r.idx);
             if (!selectedFirst && r.idx >= 0) {
               handleSelectEngine(r.idx);
               selectedFirst = true;
@@ -2795,6 +2798,16 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
           });
         }
       }
+      const uniqueBatch = [...new Set(batchSlots)];
+      if (autoOpenTimerRef.current !== null) {
+        window.clearTimeout(autoOpenTimerRef.current);
+        autoOpenTimerRef.current = null;
+      }
+      endpointBatchRef.current =
+        uniqueBatch.length > 0
+          ? { slotIndices: uniqueBatch, autoOpened: false, startedAt: Date.now() }
+          : null;
+      setEndpointBatchTick((t) => t + 1);
     },
     [
       models,
@@ -2813,6 +2826,27 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     ],
   );
 
+  const endpointBatchRef = useRef<{
+    slotIndices: number[];
+    autoOpened: boolean;
+    startedAt: number;
+  } | null>(null);
+  const [endpointBatchTick, setEndpointBatchTick] = useState(0);
+  const autoOpenTimerRef = useRef<number | null>(null);
+  const monitorFocusLatestRef = useRef(fusionDisplay.monitorFocus);
+  monitorFocusLatestRef.current = fusionDisplay.monitorFocus;
+  const setMonitorFocusRef = useRef(fusionDisplay.setMonitorFocus);
+  setMonitorFocusRef.current = fusionDisplay.setMonitorFocus;
+
+  useEffect(() => {
+    return () => {
+      if (autoOpenTimerRef.current !== null) {
+        window.clearTimeout(autoOpenTimerRef.current);
+        autoOpenTimerRef.current = null;
+      }
+    };
+  }, []);
+
   useEffect(() => {
     const onLaunchEndpoints = (e: Event) => {
       const detail = (e as CustomEvent<CatalogLaunchEndpointsDetail>).detail;
@@ -2824,6 +2858,32 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
       window.removeEventListener(EVENTS.catalogLaunchEndpoints, onLaunchEndpoints);
     };
   }, [launchEndpointSet]);
+
+  // Auto-open Harness tab once every seat launched from ENDPOINTS finishes booting.
+  useEffect(() => {
+    const batch = endpointBatchRef.current;
+    if (!batch || batch.autoOpened) return;
+    const tracked = batch.slotIndices.map((idx) => stack.find((s) => s.idx === idx));
+    const anyLive = tracked.some((s) => s && (s.status === "LOADING" || s.status === "RUNNING"));
+    if (!anyLive) {
+      if (Date.now() - batch.startedAt > 5000) {
+        endpointBatchRef.current = null;
+      }
+      return;
+    }
+    const allReady = tracked.every((s) => s?.status === "RUNNING");
+    if (!allReady) return;
+    batch.autoOpened = true;
+    if (!loadCatalogEndpointsAutoHarness()) return;
+    if (autoOpenTimerRef.current !== null) {
+      window.clearTimeout(autoOpenTimerRef.current);
+    }
+    autoOpenTimerRef.current = window.setTimeout(() => {
+      autoOpenTimerRef.current = null;
+      if (monitorFocusLatestRef.current) setMonitorFocusRef.current(false);
+      dispatchAppEvent(EVENTS.navigateHarness);
+    }, 550);
+  }, [stack, endpointBatchTick]);
 
 
   const endEndpointEdit = useCallback(
@@ -3340,6 +3400,13 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
         }}
         hwMonitorOpen={hwMonitorOpen}
         onToggleHwMonitor={toggleHwMonitor}
+        showHarnessOpen={
+          stack.some((s) => s.status === "RUNNING") && !stack.some((s) => s.status === "LOADING")
+        }
+        onOpenHarness={() => {
+          if (fusionDisplay.monitorFocus) fusionDisplay.setMonitorFocus(false);
+          dispatchAppEvent(EVENTS.navigateHarness);
+        }}
       />
 
       {/*

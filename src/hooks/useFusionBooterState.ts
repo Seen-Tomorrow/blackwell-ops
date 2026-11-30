@@ -52,7 +52,6 @@ export interface FusionBooterState {
   pingAttempts: number;
   elapsedSec: number;
   diskReadMibPerS: number;
-  diskReadMbitPerS: number;
   activeGpuIndices: number[];
   gpuVramLoads: GpuVramLoad[];
   liveGpus: GpuInfo[];
@@ -212,7 +211,6 @@ export function useFusionBooterState({
   }, [liveGpus, activeGpuIndices, gpuLoadTargetsMib, perGpuShareMib, loadProgress01]);
 
   const diskReadMibPerS = session?.diskReadMibPerS ?? 0;
-  const diskReadMbitPerS = diskReadMibPerS * 8;
 
   if (!session) {
     return {
@@ -226,7 +224,6 @@ export function useFusionBooterState({
       pingAttempts: 0,
       elapsedSec: 0,
       diskReadMibPerS: 0,
-      diskReadMbitPerS: 0,
       activeGpuIndices: gpus.map((g) => g.index),
       gpuVramLoads: [],
       liveGpus: gpus,
@@ -246,7 +243,6 @@ export function useFusionBooterState({
     pingAttempts: session.pingAttempts,
     elapsedSec,
     diskReadMibPerS,
-    diskReadMbitPerS,
     activeGpuIndices,
     gpuVramLoads,
     liveGpus,

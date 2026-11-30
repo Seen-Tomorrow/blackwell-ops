@@ -359,6 +359,27 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
     }
   };
 
+  const handleToggleElevated = async () => {
+    if (!status?.installed || busy) return;
+    const nextElevated = !status.elevated;
+    setBusy(true);
+    setError(null);
+    try {
+      const st = await harnessStartServer(nextElevated);
+      setStatus(st);
+      await handleRefreshThreads();
+    } catch (e) {
+      setError(String(e));
+      try {
+        setStatus(await harnessStatus());
+      } catch {
+        // ignore status refresh failure
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleFork = async (threadId: string) => {
     setError(null);
     try {
@@ -689,6 +710,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
               <div className="harness-sidebar__brand">
                 <span className={`harness-dot ${status?.running ? "harness-dot--live" : ""}`} />
                 <span className="harness-sidebar__title">Codex</span>
+                {status?.elevated && <span className="harness-admin-badge">ADMIN</span>}
               </div>
               <div className="harness-sidebar__header-actions">
                 {!status?.installed ? (
@@ -1140,6 +1162,34 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                 <span>{showThinking ? "Show thinking" : "Hide thinking"}</span>
               </button>
 
+              <button
+                type="button"
+                className={`harness-cap-pill${status?.elevated ? " harness-cap-pill--elevated" : ""}`}
+                disabled={busy || !status?.installed}
+                title={
+                  status?.elevated
+                    ? "Codex is running as Administrator — click to drop back to standard privileges"
+                    : "Elevate Codex session to Administrator via gsudo (UAC) for PC service tasks"
+                }
+                onClick={() => void handleToggleElevated()}
+              >
+                <svg
+                  className={`harness-shield-icon ${status?.elevated ? "harness-shield-icon--admin" : "harness-shield-icon--standard"}`}
+                  width="13"
+                  height="13"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                </svg>
+                <span>{status?.elevated ? "Admin" : "Standard"}</span>
+              </button>
+
               <HarnessCtxGauge
                 seats={seats}
                 activeSeat={selectedSeat}
@@ -1198,7 +1248,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
 
               <textarea
                 className="harness-composer__textarea"
-                placeholder="Do anything... (Ctrl+V to paste images)"
+                placeholder={visionSeats.length > 0 ? "Do anything... (Ctrl+V to paste images)" : "Do anything..."}
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
                 onPaste={handlePaste}

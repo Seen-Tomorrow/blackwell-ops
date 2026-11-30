@@ -148,15 +148,21 @@ function App() {
     };
     const catalogNavHandler = () => setActiveTab("catalog");
     const modelHubNavHandler = () => setActiveTab("modelhub");
+    const harnessNavHandler = () => {
+      if (setupActiveRef.current) return;
+      setActiveTab("harness");
+    };
     const unsubPowerUser = subscribeStorage(KEYS.powerUser, () => requestAnimationFrame(handler));
     window.addEventListener(EVENTS.navigateStack, navHandler);
     window.addEventListener(EVENTS.navigateCatalog, catalogNavHandler);
     window.addEventListener(EVENTS.navigateModelHub, modelHubNavHandler);
+    window.addEventListener(EVENTS.navigateHarness, harnessNavHandler);
     return () => {
       unsubPowerUser();
       window.removeEventListener(EVENTS.navigateStack, navHandler);
       window.removeEventListener(EVENTS.navigateCatalog, catalogNavHandler);
       window.removeEventListener(EVENTS.navigateModelHub, modelHubNavHandler);
+      window.removeEventListener(EVENTS.navigateHarness, harnessNavHandler);
     };
   }, []);
 

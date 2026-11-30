@@ -16,6 +16,7 @@ use tokio::sync::oneshot;
 
 pub struct CodexRpcClient {
     pid: u32,
+    elevated: bool,
     stdin_tx: Mutex<Option<mpsc::Sender<String>>>,
     pending: Arc<Mutex<HashMap<u64, oneshot::Sender<Value>>>>,
     pending_server_requests: Arc<Mutex<HashMap<String, Value>>>,
@@ -26,9 +27,17 @@ impl CodexRpcClient {
     pub fn spawn(
         binary: &Path,
         codex_home: &Path,
+        elevated: bool,
         app_handle: AppHandle,
     ) -> Result<Arc<Self>, String> {
-        let mut cmd = Command::new(binary);
+        let mut cmd = if elevated {
+            let gsudo = crate::sidecar_elevate::stage_gsudo(&app_handle)?;
+            let mut c = Command::new(&gsudo);
+            c.args(["--direct", "-w", "--loglevel", "Error"]).arg(binary);
+            c
+        } else {
+            Command::new(binary)
+        };
         crate::engine_utils::apply_create_no_window(&mut cmd);
         cmd.stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -160,6 +169,7 @@ impl CodexRpcClient {
 
         Ok(Arc::new(Self {
             pid,
+            elevated,
             stdin_tx: Mutex::new(Some(stdin_tx)),
             pending,
             pending_server_requests,
@@ -169,6 +179,10 @@ impl CodexRpcClient {
 
     pub fn pid(&self) -> u32 {
         self.pid
+    }
+
+    pub fn is_elevated(&self) -> bool {
+        self.elevated
     }
 
     fn send_json(&self, val: &Value) -> Result<(), String> {
@@ -254,6 +268,6 @@ impl CodexRpcClient {
 
     pub async fn stop(&self) {
         self.stdin_tx.lock().take();
-        crate::engine_utils::kill_process_by_pid(self.pid).await;
+        let _ = crate::engine_utils::kill_process_by_pid(self.pid).await;
     }
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { ModelEntry } from "../lib/types";
+import type { ModelEntry, StackEntry } from "../lib/types";
 import {
   CATALOG_ENDPOINTS_MAX,
   CATALOG_PINS_MAX,
@@ -18,10 +18,16 @@ import {
   type CatalogEndpointEditEndedDetail,
   type CatalogLaunchEndpointsDetail,
 } from "../lib/events";
-import { loadCatalogEndpointsOpen, saveCatalogEndpointsOpen } from "../lib/storage";
+import {
+  loadCatalogEndpointsAutoHarness,
+  loadCatalogEndpointsOpen,
+  saveCatalogEndpointsAutoHarness,
+  saveCatalogEndpointsOpen,
+} from "../lib/storage";
 
 export type CatalogQuickStripProps = {
   models: ModelEntry[];
+  stack?: StackEntry[];
   endpoints: EndpointSet;
   activeSet: CatalogSetIndex;
   pins: string[];
@@ -133,6 +139,7 @@ const VISIBLE_ROWS = 3;
 
 export default function CatalogQuickStrip({
   models,
+  stack = [],
   endpoints,
   activeSet,
   pins,
@@ -147,7 +154,10 @@ export default function CatalogQuickStrip({
   onTogglePinPath,
 }: CatalogQuickStripProps) {
   const [endpointsOpen, setEndpointsOpen] = useState<boolean>(() => loadCatalogEndpointsOpen());
+  const [autoHarness, setAutoHarness] = useState<boolean>(() => loadCatalogEndpointsAutoHarness());
   const [helpOpen, setHelpOpen] = useState(false);
+  const [apiOpen, setApiOpen] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -160,15 +170,27 @@ export default function CatalogQuickStrip({
   }, []);
 
   useEffect(() => {
-    if (!helpOpen) return;
+    if (!helpOpen && !apiOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setHelpOpen(false);
+      if (e.key === "Escape") {
+        setHelpOpen(false);
+        setApiOpen(false);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [helpOpen]);
+  }, [helpOpen, apiOpen]);
 
-  // Remember the block open/closed. Opening the help panel force-expands it
+  const copyText = (key: string, text: string) => {
+    void navigator.clipboard?.writeText(text).then(() => {
+      setCopiedKey(key);
+      window.setTimeout(() => {
+        setCopiedKey((prev) => (prev === key ? null : prev));
+      }, 1200);
+    });
+  };
+
+  // Remember the block open/closed. Opening help/API force-expands it
   // without overwriting the stored preference.
   useEffect(() => {
     saveCatalogEndpointsOpen(endpointsOpen);
@@ -184,7 +206,11 @@ export default function CatalogQuickStrip({
   const atLimit = endpoints.length >= CATALOG_ENDPOINTS_MAX;
   const selectedAlreadyInSet =
     selectedKey != null && endpoints.some((e) => pathKey(e.path) === selectedKey);
-  const expanded = endpointsOpen || helpOpen;
+  const overlayOpen = helpOpen || apiOpen;
+  const expanded = endpointsOpen || overlayOpen;
+  const liveEngines = stack.filter(
+    (s) => (s.status === "RUNNING" || s.status === "LOADING") && s.port > 0,
+  );
   const hasSelection = Boolean(selectedPath);
   const rowCount = 1 + workers.length + 1;
   const scrolls = rowCount > VISIBLE_ROWS;
@@ -388,13 +414,32 @@ export default function CatalogQuickStrip({
                 <button
                   type="button"
                   className={`catalog-quick-section__help${
+                    apiOpen ? " catalog-quick-section__help--active" : ""
+                  }`}
+                  title="Local OpenAI-compatible API endpoints for external harnesses and tools"
+                  aria-label="Local API endpoints"
+                  aria-expanded={apiOpen}
+                  aria-controls="catalog-endpoints-api"
+                  onClick={() => {
+                    setApiOpen((v) => !v);
+                    setHelpOpen(false);
+                  }}
+                >
+                  API
+                </button>
+                <button
+                  type="button"
+                  className={`catalog-quick-section__help${
                     helpOpen ? " catalog-quick-section__help--active" : ""
                   }`}
                   title="What are endpoints?"
                   aria-label="What are endpoints?"
                   aria-expanded={helpOpen}
                   aria-controls="catalog-endpoints-help"
-                  onClick={() => setHelpOpen((v) => !v)}
+                  onClick={() => {
+                    setHelpOpen((v) => !v);
+                    setApiOpen(false);
+                  }}
                 >
                   ?
                 </button>
@@ -406,7 +451,14 @@ export default function CatalogQuickStrip({
                 aria-label={expanded ? "Collapse endpoints" : "Expand endpoints"}
                 aria-expanded={expanded}
                 aria-controls="catalog-endpoints-list"
-                onClick={() => setEndpointsOpen((v) => !v)}
+                onClick={() => {
+                  if (overlayOpen) {
+                    setHelpOpen(false);
+                    setApiOpen(false);
+                  } else {
+                    setEndpointsOpen((v) => !v);
+                  }
+                }}
               >
                 {expanded ? "\u25BC" : "\u25B6"}
               </button>
@@ -416,11 +468,106 @@ export default function CatalogQuickStrip({
             id="catalog-endpoints-list"
             className={[
               "catalog-quick-seat-bank",
-              helpOpen ? "catalog-quick-seat-bank--help" : "",
+              overlayOpen ? "catalog-quick-seat-bank--help" : "",
             ]
               .filter(Boolean)
               .join(" ")}
           >
+            {apiOpen ? (
+              <div
+                id="catalog-endpoints-api"
+                className="catalog-seats-help"
+                role="dialog"
+                aria-label="Local API endpoints"
+              >
+                <div className="catalog-seats-help__panel">
+                  <div className="catalog-seats-help__top">
+                    <span className="catalog-seats-help__kicker">LOCAL API · OPENAI /V1</span>
+                    <button
+                      type="button"
+                      className="catalog-seats-help__close"
+                      onClick={() => setApiOpen(false)}
+                    >
+                      CLOSE
+                    </button>
+                  </div>
+                  {liveEngines.length > 0 ? (
+                    <div className="catalog-seats-api__list">
+                      {liveEngines.map((eng) => {
+                        const baseUrl = `http://127.0.0.1:${eng.port}/v1`;
+                        const modelId = eng.alias || eng.model_name || `engine-${eng.idx + 1}`;
+                        const urlKey = `url-${eng.idx}`;
+                        const idKey = `id-${eng.idx}`;
+                        return (
+                          <div key={eng.idx} className="catalog-seats-api__row">
+                            <div className="catalog-seats-api__row-head">
+                              <span className="catalog-seats-api__alias">{modelId}</span>
+                              <span
+                                className={`catalog-seats-api__status${
+                                  eng.status === "RUNNING" ? " catalog-seats-api__status--live" : ""
+                                }`}
+                              >
+                                {eng.status} · :{eng.port}
+                              </span>
+                            </div>
+                            <div className="catalog-seats-api__url-row">
+                              <span className="catalog-seats-api__code" title={baseUrl}>
+                                {baseUrl}
+                              </span>
+                              <button
+                                type="button"
+                                className="catalog-seats-api__copy"
+                                onClick={() => copyText(urlKey, baseUrl)}
+                              >
+                                {copiedKey === urlKey ? "COPIED" : "COPY URL"}
+                              </button>
+                              <button
+                                type="button"
+                                className="catalog-seats-api__copy"
+                                title={`Copy model id: ${modelId}`}
+                                onClick={() => copyText(idKey, modelId)}
+                              >
+                                {copiedKey === idKey ? "COPIED" : "ID"}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="catalog-seats-help__blurb">
+                      No running engines yet. Launch a set to expose local OpenAI-compatible
+                      endpoints (<code>http://127.0.0.1:8888/v1</code>).
+                    </p>
+                  )}
+                  <div className="catalog-seats-api__foot">
+                    <span>API KEY: local (any non-empty string)</span>
+                    {liveEngines.length > 0 ? (
+                      <button
+                        type="button"
+                        className="catalog-seats-api__copy"
+                        onClick={() => {
+                          const payload = JSON.stringify(
+                            {
+                              endpoints: liveEngines.map((e) => ({
+                                model: e.alias || e.model_name || `engine-${e.idx + 1}`,
+                                base_url: `http://127.0.0.1:${e.port}/v1`,
+                                api_key: "local",
+                              })),
+                            },
+                            null,
+                            2,
+                          );
+                          copyText("all-json", payload);
+                        }}
+                      >
+                        {copiedKey === "all-json" ? "COPIED" : "COPY JSON"}
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+            ) : null}
             {helpOpen ? (
               <div
                 id="catalog-endpoints-help"
@@ -440,8 +587,7 @@ export default function CatalogQuickStrip({
                     </button>
                   </div>
                   <p className="catalog-seats-help__blurb">
-                    A model pairing for the catalog quick launch. BRAIN is fixed; every
-                    other row is a WORKER.
+                    A model pairing for harness. One BRAIN + single/multiple WORKERs.
                   </p>
                   <div className="catalog-seats-help__flow" aria-hidden>
                     <div className="catalog-seats-help__step">
@@ -469,7 +615,7 @@ export default function CatalogQuickStrip({
                       <span className="catalog-seats-help__n">3</span>
                       <span className="catalog-seats-help__step-title">CONNECT</span>
                       <span className="catalog-seats-help__connect">HARNESS</span>
-                      <span className="catalog-seats-help__step-copy">open pi on BRAIN + first worker</span>
+                      <span className="catalog-seats-help__step-copy">open CODEX on BRAIN + first worker</span>
                     </div>
                   </div>
                   <p className="catalog-seats-help__foot">
@@ -479,7 +625,7 @@ export default function CatalogQuickStrip({
                 </div>
               </div>
             ) : null}
-            {!helpOpen ? (
+            {!overlayOpen ? (
               <>
                 <div
                   className={[
@@ -597,7 +743,7 @@ export default function CatalogQuickStrip({
               </>
             ) : null}
           </div>
-          {expanded && !helpOpen ? (
+          {expanded && !overlayOpen ? (
             <div className="catalog-quick-section__actions-row">
               <div className="catalog-quick-section__launch-actions">
                 <button
@@ -614,6 +760,25 @@ export default function CatalogQuickStrip({
                   onClick={launch}
                 >
                   ▶
+                </button>
+                <button
+                  type="button"
+                  className={`catalog-quick-section__action catalog-quick-section__action--toggle${
+                    autoHarness ? " is-on" : ""
+                  }`}
+                  aria-pressed={autoHarness}
+                  title={
+                    autoHarness
+                      ? "Auto-open Harness ON — switches to the Harness tab once all launched endpoints are ready"
+                      : "Auto-open Harness OFF — stay on Fusion metrics when launched endpoints are ready"
+                  }
+                  onClick={() => {
+                    const next = !autoHarness;
+                    setAutoHarness(next);
+                    saveCatalogEndpointsAutoHarness(next);
+                  }}
+                >
+                  {autoHarness ? "AUTO HARNESS ON" : "AUTO HARNESS OPEN"}
                 </button>
               </div>
               <span className="catalog-quick-section__endpoint-count">

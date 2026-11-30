@@ -21,6 +21,7 @@ pub struct HarnessStatus {
     pub running: bool,
     pub router_port: Option<u16>,
     pub pid: Option<u32>,
+    pub elevated: bool,
 }
 
 struct HarnessInner {
@@ -61,6 +62,7 @@ impl HarnessManager {
             } else {
                 None
             },
+            elevated: running && guard.rpc.as_ref().is_some_and(|r| r.is_elevated()),
         }
     }
 
@@ -193,10 +195,12 @@ pub async fn harness_start_server(
     app: AppHandle,
     ctx: State<'_, AppContext>,
     mgr: State<'_, HarnessManager>,
+    elevated: Option<bool>,
 ) -> Result<HarnessStatus, String> {
     if !install::is_installed() {
         return Err("codex-app-server is not installed".to_string());
     }
+    let want_elevated = elevated.unwrap_or(false);
 
     let (seats, max_threads) = mgr.sync_seats_from_stack(&ctx.stack).await;
     let default_model = seats
@@ -219,22 +223,42 @@ pub async fn harness_start_server(
 
     let codex_home = install::ensure_codex_home(router_port, &default_model, max_threads)?;
 
-    let already_running = {
-        let guard = mgr.inner.lock().await;
-        guard
+    let (already_running, old_rpc) = {
+        let mut guard = mgr.inner.lock().await;
+        let alive = guard
             .rpc
             .as_ref()
-            .is_some_and(|r| crate::engine_utils::is_process_alive(r.pid()))
+            .is_some_and(|r| crate::engine_utils::is_process_alive(r.pid()));
+        if alive {
+            let same_mode = guard
+                .rpc
+                .as_ref()
+                .is_some_and(|r| r.is_elevated() == want_elevated);
+            if same_mode {
+                (true, None)
+            } else {
+                (false, guard.rpc.take())
+            }
+        } else {
+            (false, None)
+        }
     };
+
+    if let Some(old) = old_rpc {
+        old.stop().await;
+    }
 
     if !already_running {
         wire_log::reset();
         crate::external_agents::emit_dbg(&format!(
-            "[harness] Starting codex-app-server (router_port={router_port}, max_threads={max_threads})"
+            "[harness] Starting codex-app-server (router_port={router_port}, max_threads={max_threads}, elevated={want_elevated})"
         ));
-        let client = rpc::CodexRpcClient::spawn(&install::binary_path(), &codex_home, app)?;
+        let client = rpc::CodexRpcClient::spawn(&install::binary_path(), &codex_home, want_elevated, app)?;
         if let Err(e) = client.handshake().await {
             client.stop().await;
+            if want_elevated && !crate::engine_utils::is_process_alive(client.pid()) {
+                return Err("Elevation cancelled (UAC declined) or failed to start elevated Codex server".to_string());
+            }
             return Err(format!("codex-app-server handshake failed: {e}"));
         }
         let mut guard = mgr.inner.lock().await;
