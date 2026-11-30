@@ -514,6 +514,7 @@
   --display-face-plate-wash-end: color-mix(in srgb, var(--display-face-text) 32%, transparent);
   --display-face-gpu-trough-wash-start: color-mix(in srgb, var(--display-face-text-muted) 14%, transparent);
   --display-face-gpu-trough-wash-mid: color-mix(in srgb, var(--display-face-text-muted) 5%, transparent);
+  --display-face-bar-inset-shadow: 0 0 6px rgba(0, 0, 0, 0.75), 0 1px 0 rgba(0, 0, 0, 0.55);
   /* SOURCE hover recap — flat face (themes may override; ARCTIC reuses SLATE panel/text) */
   --display-face-recap-bg: color-mix(in srgb, var(--theme-panel) 96%, var(--theme-accent) 4%);
   --display-face-recap-text: var(--display-face-text);

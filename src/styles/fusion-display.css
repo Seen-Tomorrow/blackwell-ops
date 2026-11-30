@@ -2078,24 +2078,22 @@
   white-space: nowrap;
   color: var(--fixed-white-a92);
   -webkit-text-fill-color: currentColor;
-  text-shadow:
-    0 0 6px var(--fixed-black-a75),
-    0 1px 0 var(--fixed-black-a55);
+  text-shadow: var(--display-face-bar-inset-shadow);
 }
 
 .vram-forecast-bar__inset-label--caution {
-  color: var(--fixed-amber-300);
-  -webkit-text-fill-color: var(--fixed-amber-300);
+  color: var(--theme-tel-amber-ink);
+  -webkit-text-fill-color: var(--theme-tel-amber-ink);
 }
 
 .vram-forecast-bar__inset-label--warn {
-  color: var(--theme-telemetry-amber);
-  -webkit-text-fill-color: var(--theme-telemetry-amber);
+  color: var(--theme-tel-amber);
+  -webkit-text-fill-color: var(--theme-tel-amber);
 }
 
 .vram-forecast-bar__inset-label--hot {
-  color: var(--theme-telemetry-red);
-  -webkit-text-fill-color: var(--theme-telemetry-red);
+  color: var(--theme-tel-hot);
+  -webkit-text-fill-color: var(--theme-tel-hot);
 }
 
 .vram-forecast-bar__inset-label--ram {
@@ -5916,11 +5914,12 @@ html[data-industrial-bezel="brush"] {
   z-index: 1;
   grid-column: 2;
   justify-self: center;
-  align-self: stretch;
-  min-width: 142px;
+  align-self: center;
+  min-width: 190px;
   width: auto;
-  padding-inline: 14px;
-  background: color-mix(in srgb, var(--display-face-bg) 90%, transparent);
+  max-width: none;
+  padding: 10px 18px 9px;
+  background: color-mix(in srgb, var(--display-face-bg) 92%, var(--theme-panel));
 }
 
 .fusion-boot__body > .fusion-boot__stop {
@@ -6068,96 +6067,178 @@ html[data-industrial-bezel="brush"] {
   color: color-mix(in srgb, var(--display-face-text-muted) 62%, transparent);
 }
 
-/* NVMe disk hero */
+/* NVMe disk hero — machined HUD telemetry capsule with corner ticks & live throughput bar */
 .fusion-boot-disk {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 5px;
   flex-shrink: 0;
-  align-self: stretch;
-  min-width: 118px;
-  width: 32%;
-  max-width: 152px;
-  padding: 6px 8px 5px;
-  border-radius: 3px;
-  border: 1px solid color-mix(in srgb, var(--display-face-border) 50%, transparent);
-  background: color-mix(in srgb, var(--display-face-bar-bg) 55%, transparent);
+  min-width: 190px;
+  padding: 10px 18px 9px;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--display-face-border) 70%, transparent);
+  background: color-mix(in srgb, var(--display-face-bg) 92%, var(--theme-panel));
   box-shadow:
-    inset 0 1px 0 var(--fixed-white-a05),
-    inset 0 -1px 2px var(--fixed-black-a28);
+    inset 0 1px 0 var(--fixed-white-a06),
+    inset 0 -1px 3px var(--fixed-black-a28),
+    0 4px 16px var(--fixed-black-a3);
   overflow: hidden;
   box-sizing: border-box;
   transition: border-color 200ms ease, box-shadow 220ms ease;
 }
 
+.fusion-boot-disk__corner {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border-color: color-mix(in srgb, var(--theme-info) 55%, transparent);
+  border-style: solid;
+  border-width: 0;
+  pointer-events: none;
+}
+.fusion-boot-disk__corner--tl { top: 3px; left: 3px; border-top-width: 1.5px; border-left-width: 1.5px; }
+.fusion-boot-disk__corner--tr { top: 3px; right: 3px; border-top-width: 1.5px; border-right-width: 1.5px; }
+.fusion-boot-disk__corner--bl { bottom: 3px; left: 3px; border-bottom-width: 1.5px; border-left-width: 1.5px; }
+.fusion-boot-disk__corner--br { bottom: 3px; right: 3px; border-bottom-width: 1.5px; border-right-width: 1.5px; }
+
 .fusion-boot-disk.is-hot {
-  border-color: color-mix(in srgb, var(--theme-telemetry-cyan) 45%, transparent);
+  border-color: color-mix(in srgb, var(--theme-info) 55%, transparent);
   box-shadow:
-    inset 0 1px 0 var(--fixed-white-a06),
-    0 0 0 1px color-mix(in srgb, var(--theme-telemetry-cyan) 18%, transparent),
-    0 0 18px color-mix(in srgb, var(--theme-telemetry-cyan) 14%, transparent);
+    inset 0 1px 0 var(--fixed-white-a08),
+    0 0 0 1px color-mix(in srgb, var(--theme-info) 22%, transparent),
+    0 0 22px color-mix(in srgb, var(--theme-info) 16%, transparent);
 }
 
 .fusion-boot-disk.is-warm {
-  border-color: color-mix(in srgb, var(--theme-telemetry-cyan) 28%, transparent);
+  border-color: color-mix(in srgb, var(--theme-info) 34%, transparent);
+}
+
+.fusion-boot-disk.is-ready {
+  border-color: color-mix(in srgb, var(--theme-accent) 55%, transparent);
+}
+
+.fusion-boot-disk.is-ready .fusion-boot-disk__corner {
+  border-color: var(--theme-accent-bright);
+}
+
+.fusion-boot-disk__head {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.fusion-boot-disk__dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--theme-info) 45%, transparent);
+}
+
+.fusion-boot-disk.is-warm .fusion-boot-disk__dot,
+.fusion-boot-disk.is-hot .fusion-boot-disk__dot {
+  background: var(--theme-info);
+  box-shadow: 0 0 6px var(--theme-info);
+  animation: fusion-instrument-pulse 0.9s ease-in-out infinite;
+}
+
+.fusion-boot-disk.is-ready .fusion-boot-disk__dot {
+  background: var(--theme-accent-bright);
+  box-shadow: 0 0 6px var(--theme-accent-bright);
 }
 
 .fusion-boot-disk__lab {
   font-family: var(--font-mono);
   font-size: var(--type-hairline);
   font-weight: 700;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.16em;
   line-height: 1;
-  margin-bottom: 3px;
-  color: color-mix(in srgb, var(--display-face-control-muted, var(--display-face-text-muted)) 85%, transparent);
+  color: color-mix(in srgb, var(--display-face-control-muted, var(--display-face-text-muted)) 90%, transparent);
+}
+
+.fusion-boot-disk__readout {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 5px;
 }
 
 .fusion-boot-disk__value {
-  font-size: clamp(1.55rem, 5vh, 2.35rem);
-  line-height: 0.92;
-  min-width: 7ch;
+  font-size: clamp(1.65rem, 5vh, 2.45rem);
+  line-height: 0.94;
   text-align: center;
-  color: color-mix(in srgb, var(--theme-telemetry-cyan) 42%, transparent);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--theme-info) 48%, transparent);
   text-shadow: none;
   transition: color 180ms ease, text-shadow 220ms ease;
 }
 
 .fusion-boot-disk.is-warm .fusion-boot-disk__value {
-  color: color-mix(in srgb, var(--theme-telemetry-cyan) 78%, transparent);
-  text-shadow: 0 0 12px color-mix(in srgb, var(--theme-telemetry-cyan) 28%, transparent);
+  color: color-mix(in srgb, var(--theme-info) 84%, transparent);
+  text-shadow: 0 0 10px color-mix(in srgb, var(--theme-info) 24%, transparent);
 }
 
 .fusion-boot-disk.is-hot .fusion-boot-disk__value {
-  color: var(--theme-telemetry-cyan);
+  color: var(--theme-info);
   text-shadow:
-    0 0 12px color-mix(in srgb, var(--theme-telemetry-cyan) 45%, transparent),
-    0 0 28px color-mix(in srgb, var(--theme-telemetry-cyan) 18%, transparent);
+    0 0 12px color-mix(in srgb, var(--theme-info) 40%, transparent),
+    0 0 26px color-mix(in srgb, var(--theme-info) 16%, transparent);
 }
 
 .fusion-boot-disk__unit {
-  margin-top: 3px;
   font-family: var(--font-mono);
   font-size: var(--type-micro);
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  color: color-mix(in srgb, var(--display-face-text-muted) 70%, transparent);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: color-mix(in srgb, var(--display-face-text-muted) 80%, transparent);
 }
 
-/* Phase rail */
+.fusion-boot-disk__ready-text {
+  font-family: var(--font-mono);
+  font-size: var(--type-sm);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--theme-accent-bright);
+  padding: 5px 0 3px;
+}
+
+.fusion-boot-disk__meter {
+  width: 100%;
+  height: 4px;
+  margin-top: 2px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--display-face-bar-bg) 85%, transparent);
+}
+
+.fusion-boot-disk__meter-fill {
+  height: 100%;
+  border-radius: 2px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--theme-info) 70%, transparent), var(--theme-info));
+  transition: width 160ms linear;
+}
+
+.fusion-boot-disk.is-ready .fusion-boot-disk__meter-fill {
+  background: var(--theme-accent-bright);
+}
+
+/* Phase rail — triple-thickness stage segments + double-thickness reserved progress bar */
 .fusion-boot-phase {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 8px;
   flex-shrink: 0;
   width: 100%;
-  padding: 0 1px;
+  padding: 2px 1px;
 }
 
 .fusion-boot-phase__steps {
   display: flex;
   align-items: stretch;
-  gap: 4px;
+  gap: 6px;
   width: 100%;
 }
 
@@ -6167,50 +6248,51 @@ html[data-industrial-bezel="brush"] {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
 }
 
 .fusion-boot-phase__bar {
   width: 100%;
-  height: 3px;
-  border-radius: 1px;
+  height: 9px;
+  border-radius: 2px;
   background: color-mix(in srgb, var(--display-face-border) 55%, transparent);
+  box-shadow: inset 0 1px 2px var(--fixed-black-a25);
   transition: background 200ms ease, box-shadow 220ms ease;
 }
 
 .fusion-boot-phase__step.is-done .fusion-boot-phase__bar {
-  background: color-mix(in srgb, var(--display-face-text) 72%, transparent);
+  background: color-mix(in srgb, var(--theme-accent) 78%, var(--display-face-text));
 }
 
 .fusion-boot-phase__step.is-active .fusion-boot-phase__bar {
-  background: color-mix(in srgb, var(--display-face-text) 88%, transparent);
-  box-shadow: 0 0 8px color-mix(in srgb, var(--display-face-text) 35%, transparent);
+  background: var(--theme-accent-bright);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--theme-accent-bright) 38%, transparent);
   animation: fusion-instrument-pulse 1.15s ease-in-out infinite;
 }
 
 .fusion-boot-phase__lab {
   font-family: var(--font-mono);
-  font-size: 5.5px;
+  font-size: var(--type-hairline);
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.1em;
   line-height: 1;
   width: 100%;
   text-align: center;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: color-mix(in srgb, var(--display-face-text-muted) 48%, transparent);
+  color: color-mix(in srgb, var(--display-face-text-muted) 55%, transparent);
 }
 
 .fusion-boot-phase__step.is-done .fusion-boot-phase__lab,
 .fusion-boot-phase__step.is-active .fusion-boot-phase__lab {
-  color: color-mix(in srgb, var(--display-face-text) 82%, transparent);
+  color: color-mix(in srgb, var(--display-face-text) 88%, transparent);
 }
 
 .fusion-boot-phase__progress {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   width: 100%;
   min-width: 0;
 }
@@ -6219,18 +6301,23 @@ html[data-industrial-bezel="brush"] {
   position: relative;
   flex: 1 1 auto;
   min-width: 0;
-  height: 4px;
-  border-radius: 2px;
+  height: 8px;
+  border-radius: 3px;
   overflow: hidden;
-  background: color-mix(in srgb, var(--display-face-bar-bg) 70%, transparent);
-  border: 1px solid color-mix(in srgb, var(--display-face-border) 50%, transparent);
+  background: color-mix(in srgb, var(--display-face-bar-bg) 75%, transparent);
+  border: 1px solid color-mix(in srgb, var(--display-face-border) 55%, transparent);
+  box-shadow: inset 0 1px 2px var(--fixed-black-a25);
 }
 
 .fusion-boot-phase__progress-fill {
   height: 100%;
-  border-radius: 1px;
-  background: color-mix(in srgb, var(--display-face-text) 78%, transparent);
-  box-shadow: 0 0 8px color-mix(in srgb, var(--display-face-text) 28%, transparent);
+  border-radius: 2px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--theme-info) 75%, var(--theme-accent)),
+    var(--theme-accent-bright)
+  );
+  box-shadow: 0 0 10px color-mix(in srgb, var(--theme-info) 32%, transparent);
   transition: width 180ms linear;
 }
 

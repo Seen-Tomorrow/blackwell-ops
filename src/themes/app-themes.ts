@@ -217,6 +217,7 @@ const ARCTIC: AppTheme = {
     "--display-face-plate-wash-end": "transparent",
     "--display-face-gpu-trough-wash-start": "color-mix(in srgb, var(--display-face-text-muted) 12%, transparent)",
     "--display-face-gpu-trough-wash-mid": "color-mix(in srgb, var(--display-face-text-muted) 4%, transparent)",
+    "--display-face-bar-inset-shadow": "none",
     /* SOURCE hover recap */
     "--display-face-recap-bg": "#eef1f4",
     "--display-face-recap-text": "#232d36",

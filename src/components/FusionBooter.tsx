@@ -69,21 +69,59 @@ function BootDataStream({ active, hot }: { active: boolean; hot: boolean }) {
   );
 }
 
-function DiskIoHero({ mibPerS }: { mibPerS: number }) {
+function DiskIoHero({
+  mibPerS,
+  readyWaiting = false,
+}: {
+  mibPerS: number;
+  readyWaiting?: boolean;
+}) {
   const value = formatDiskRate(mibPerS);
-  const hot = mibPerS >= 4096;
-  const warm = !hot && mibPerS > 8;
+  const hot = !readyWaiting && mibPerS >= 4096;
+  const warm = !readyWaiting && !hot && mibPerS > 8;
+  // Normalize against a Gen5 NVMe ceiling (~14,000 MiB/s) for the live throughput meter.
+  const meterPct = readyWaiting ? 100 : Math.min(100, Math.max(0, (mibPerS / 14000) * 100));
 
   return (
     <div
-      className={`fusion-boot-disk fusion-disk-hero${hot ? " is-hot" : warm ? " is-warm" : " is-idle"}`}
-      aria-label={`NVMe read ${value} mebibytes per second`}
+      className={`fusion-boot-disk fusion-disk-hero${
+        readyWaiting ? " is-ready" : hot ? " is-hot" : warm ? " is-warm" : " is-idle"
+      }`}
+      aria-label={
+        readyWaiting
+          ? "Engine ready, waiting for pair"
+          : `NVMe read ${value} mebibytes per second`
+      }
     >
-      <span className="fusion-boot-disk__lab">NVMe READ</span>
-      <span className="fusion-boot-disk__value fusion-disk-hero__value fusion-instrument__value">
-        {value}
-      </span>
-      <span className="fusion-boot-disk__unit">MiB/s</span>
+      <span className="fusion-boot-disk__corner fusion-boot-disk__corner--tl" aria-hidden />
+      <span className="fusion-boot-disk__corner fusion-boot-disk__corner--tr" aria-hidden />
+      <span className="fusion-boot-disk__corner fusion-boot-disk__corner--bl" aria-hidden />
+      <span className="fusion-boot-disk__corner fusion-boot-disk__corner--br" aria-hidden />
+
+      <div className="fusion-boot-disk__head">
+        <span className="fusion-boot-disk__dot" aria-hidden />
+        <span className="fusion-boot-disk__lab">
+          {readyWaiting ? "ENGINE READY" : "NVMe DMA READ"}
+        </span>
+      </div>
+
+      {readyWaiting ? (
+        <span className="fusion-boot-disk__ready-text">WAITING FOR PAIR</span>
+      ) : (
+        <div className="fusion-boot-disk__readout">
+          <span className="fusion-boot-disk__value fusion-disk-hero__value fusion-instrument__value">
+            {value}
+          </span>
+          <span className="fusion-boot-disk__unit">MiB/s</span>
+        </div>
+      )}
+
+      <div className="fusion-boot-disk__meter" aria-hidden>
+        <div
+          className="fusion-boot-disk__meter-fill"
+          style={{ width: `${Math.max(readyWaiting ? 100 : warm || hot ? 4 : 0, meterPct)}%` }}
+        />
+      </div>
     </div>
   );
 }
@@ -113,20 +151,20 @@ function PhaseLadder({
           );
         })}
       </div>
-      {fillPct != null && (
-        <div
-          className="fusion-boot-phase__progress"
-          aria-label={`Load progress ${fillPct} percent`}
-        >
-          <div className="fusion-boot-phase__progress-track">
-            <div
-              className="fusion-boot-phase__progress-fill"
-              style={{ width: `${Math.max(2, fillPct)}%` }}
-            />
-          </div>
-          <span className="fusion-boot-phase__progress-val">{fillPct}%</span>
+      <div
+        className={`fusion-boot-phase__progress${fillPct == null ? " is-pending" : ""}`}
+        aria-label={fillPct != null ? `Load progress ${fillPct} percent` : "Load progress pending"}
+      >
+        <div className="fusion-boot-phase__progress-track">
+          <div
+            className="fusion-boot-phase__progress-fill"
+            style={{ width: fillPct != null ? `${Math.max(2, fillPct)}%` : "0%" }}
+          />
         </div>
-      )}
+        <span className="fusion-boot-phase__progress-val">
+          {fillPct != null ? `${fillPct}%` : "—"}
+        </span>
+      </div>
     </div>
   );
 }
@@ -228,7 +266,7 @@ export default function FusionBooter({
 
       <div className="fusion-boot__body">
         <BootDataStream active={!readyWaiting} hot={!readyWaiting && state.diskReadMibPerS >= 4096} />
-        <DiskIoHero mibPerS={readyWaiting ? 0 : state.diskReadMibPerS} />
+        <DiskIoHero mibPerS={readyWaiting ? 0 : state.diskReadMibPerS} readyWaiting={readyWaiting} />
         {onStop ? (
           <FusionStopButton
             label={stopPending ? "STOPPING…" : readyWaiting ? "STOP" : "STOP LOADING"}
@@ -243,19 +281,6 @@ export default function FusionBooter({
       <PhaseLadder phase={effectivePhase} loadProgress01={effectiveProgress01} />
 
       <div className="fusion-boot__footer">
-        <div className="fusion-boot-ticker">
-          {readyWaiting ? (
-            <p className="fusion-boot-ticker__empty">ready · waiting for pair…</p>
-          ) : state.tickerLines.length === 0 ? (
-            <p className="fusion-boot-ticker__empty">awaiting SSE / stderr…</p>
-          ) : (
-            state.tickerLines.map((line, i) => (
-              <p key={`${i}-${line.slice(0, 12)}`} className="fusion-boot-ticker__line">
-                {line}
-              </p>
-            ))
-          )}
-        </div>
         <div className="fusion-boot-meta">
           <div className="fusion-boot-meta__cell">
             <span className="fusion-boot-meta__lab">LAYER</span>
