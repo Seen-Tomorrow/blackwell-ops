@@ -1721,9 +1721,9 @@ select option {
 
 
 .ctx-slider-tick--learned {
-  background: var(--fixed-cyan-400);
-  box-shadow: 0 0 5px rgba(34, 211, 238, 0.85);
-  width: 3px;
+  background: var(--theme-info);
+  box-shadow: none;
+  width: 2px;
 }
 
 .ctx-slider-tick--learned-custom {
@@ -1731,7 +1731,7 @@ select option {
   /* height comes from inline style (hero extends full mark column) */
   background: repeating-linear-gradient(
     to bottom,
-    rgba(34, 211, 238, 0.9) 0 2px,
+    color-mix(in srgb, var(--theme-info) 85%, transparent) 0 2px,
     transparent 2px 4px
   );
   box-shadow: none;
@@ -1739,7 +1739,7 @@ select option {
 }
 
 .ctx-slider-tick--learned-active {
-  box-shadow: 0 0 7px var(--fixed-cyan-400);
+  box-shadow: 0 0 3px color-mix(in srgb, var(--theme-info) 45%, transparent);
   opacity: 1;
 }
 
@@ -1762,11 +1762,11 @@ select option {
   padding-bottom: 1px;
 }
 .ctx-slider-tick-tooltip--learned {
-  color: var(--fixed-cyan-400-a7);
+  color: color-mix(in srgb, var(--theme-info) 78%, transparent);
 }
 .ctx-slider-tick-tooltip--learned.ctx-slider-tick-tooltip--active {
-  color: var(--fixed-cyan-400);
-  text-shadow: 0 0 6px rgba(34, 211, 238, 0.55);
+  color: var(--theme-info);
+  text-shadow: none;
 }
 .ctx-slider-tick-tooltip--custom {
   font-style: italic;

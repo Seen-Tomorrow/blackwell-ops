@@ -1,18 +1,20 @@
 /** Dark-theme gunmetal bezel surface patterns (VRAM frame, launch dock, eject panel). */
 
-export const INDUSTRIAL_BEZEL_TEXTURE_ORDER = ["sandblast", "brush", "diamond"] as const;
+export const INDUSTRIAL_BEZEL_TEXTURE_ORDER = ["clean", "sandblast", "brush", "diamond"] as const;
 
 export type IndustrialBezelTexture = (typeof INDUSTRIAL_BEZEL_TEXTURE_ORDER)[number];
 
 export const INDUSTRIAL_BEZEL_TEXTURE_LABELS: Record<IndustrialBezelTexture, string> = {
+  clean: "Clean flat",
   sandblast: "Sandblast",
-  diamond: "Diamond mesh",
+  diamond: "Leather grain",
   brush: "Brushed metal",
 };
 
 export const INDUSTRIAL_BEZEL_TEXTURE_SHORT_LABELS: Record<IndustrialBezelTexture, string> = {
-  sandblast: "GRIT",
-  diamond: "DIAMOND",
+  clean: "CLEAN",
+  sandblast: "SANDBLAST",
+  diamond: "LEATHER",
   brush: "BRUSH",
 };
 

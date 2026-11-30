@@ -826,13 +826,13 @@ Section Uninstall
 
 
   ; Uninstall policy (docs/UNINSTALL.md).
-  ; Vitals kept by default: config\*.json, config\cache\, config\external-tools\pi-home\,
+  ; Vitals kept by default: config\*.json, config\cache\, config\external-tools\codex-home\,
   ; config\automation\ and model files. Everything below is installer-owned or re-downloadable.
   ; Updates run this uninstaller with /UPDATE and must never touch user data.
   ${If} $UpdateMode <> 1
   RMDir /r "$INSTDIR\runtime"
   RMDir /r "$INSTDIR\bin"
-  RMDir /r "$INSTDIR\pi-ext"
+  RMDir /r "$INSTDIR\external-tools\codex"
   RMDir /r "$INSTDIR\foundry\patches"
   RMDir /r "$INSTDIR\tmp"
   RMDir /r "$INSTDIR\.toolchain-download"

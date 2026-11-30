@@ -17,7 +17,6 @@
 }
 
 .blackwell-output-console--docked {
-  bottom: var(--app-footer-h);
   height: var(--boc-docked-h);
   min-height: var(--boc-docked-h);
   box-sizing: border-box;

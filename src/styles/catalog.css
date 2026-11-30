@@ -377,9 +377,10 @@
 
 /*
  * Quiet wing on list body only — chrome keeps full industrial chroma/texture.
+ * Toned down so unselected models recede into dark stone while the selected card anchors focus.
  */
 [data-model-catalog] .catalog-list-panel__body {
-  filter: saturate(0.42) brightness(0.97);
+  filter: saturate(0.45) brightness(0.84);
 }
 
 /* Unselected cards stay quiet; selected is boosted via .catalog-list-card-wrap--selected */
@@ -388,7 +389,7 @@
 }
 
 [data-model-catalog] .catalog-list-panel .gunmetal-card {
-  filter: saturate(1.35) brightness(1.04);
+  filter: saturate(1.45) brightness(1.18);
 }
 
 [data-model-catalog] .catalog-list-scroll.eink-scrollbar::-webkit-scrollbar-thumb {
@@ -1166,10 +1167,14 @@
 
 .catalog-quick-seat--brain.catalog-quick-seat--filled {
   border-left-color: var(--role-brain);
+  background-color: color-mix(in srgb, var(--role-brain) 14%, var(--theme-panel-accent));
+  background-image: var(--theme-industrial-texture-active, none);
 }
 
 .catalog-quick-seat--worker.catalog-quick-seat--filled {
   border-left-color: var(--role-worker);
+  background-color: color-mix(in srgb, var(--role-worker) 14%, var(--theme-panel-accent));
+  background-image: var(--theme-industrial-texture-active, none);
 }
 
 .catalog-quick-seat--selected {
@@ -2644,9 +2649,9 @@
 }
 
 .catalog-kind-bar__stop--on {
-  color: var(--theme-chip-solid-text);
-  border-color: var(--theme-accent-bright);
-  background: var(--theme-accent-bright);
+  color: var(--theme-chip-active-text);
+  border-color: var(--theme-chip-active-border);
+  background: var(--theme-chip-active-bg);
 }
 
 .catalog-kind-bar__label {

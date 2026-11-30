@@ -93,3 +93,4 @@
 .cfg-mut:hover.cfg-warn { color: var(--theme-warn); }
 /* placeholder ink (was placeholder:text-stealth-muted/50) */
 .cfg-mut::placeholder { color: color-mix(in srgb, var(--theme-text-muted) 50%, transparent); }
+.config-param-add-input::placeholder { color: color-mix(in srgb, var(--theme-text-muted) 75%, transparent); }

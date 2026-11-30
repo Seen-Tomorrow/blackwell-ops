@@ -3,7 +3,6 @@ import { unstable_batchedUpdates } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 
 import Layout from "./components/Layout";
-import HarnessVeilPreview from "./components/HarnessVeilPreview";
 import ModelCatalog from "./components/ModelCatalog";
 const StackView = lazy(() => import("./components/StackView"));
 const ConfigPage = lazy(() => import("./components/ConfigPage"));
@@ -54,10 +53,16 @@ import {
   releaseSlotLogs,
 } from "./lib/logSlotStore";
 
-export type Tab = "catalog" | "stack" | "modelhub" | "logs" | "config" | "foundry" | "remote";
+const HarnessWorkspace = lazy(() => import("./components/HarnessWorkspace"));
+
+export type Tab = "catalog" | "stack" | "harness" | "modelhub" | "logs" | "config" | "foundry" | "remote";
 
 function App() {
   const [activeTab, setActiveTab] = useState<Tab>("catalog");
+  const [harnessMounted, setHarnessMounted] = useState(false);
+  useEffect(() => {
+    if (activeTab === "harness") setHarnessMounted(true);
+  }, [activeTab]);
   const [configSubTab, setConfigSubTab] = useState<ConfigSubTab>(
     () => consumePendingConfigSubTab() ?? "providers",
   );
@@ -646,7 +651,6 @@ function App() {
         <FoundryProvider>
           <TelemetryProvider pollingActive={hwMonitorOpen || activeTab === "catalog" || hasLiveEngines} cpuPollingActive={hwMonitorOpen} gpuPollTier={gpuPollTier}>
             <StatusProvider value={statusValue}>
-            <HarnessVeilPreview />
             <Layout
               activeTab={activeTab}
               onTabChange={handleTabChange}
@@ -673,6 +677,18 @@ function App() {
             inert={activeTab !== "catalog" ? true : undefined}
           >
             <ModelCatalog models={models} extras={extras} onLaunch={handleLaunchEngine} error={catalogError} onReload={reloadModels} providers={providers} committedVramMib={committedVramMib} scanningPath={scanningPath} setScanningPath={setScanningPath} batchScanState={batchScanState} setBatchScanState={setBatchScanState} stack={stack} setupGuide={setupGuide} onModelScanned={patchScannedModel} pathScans={pathScans} catalogHfUpdates={catalogHfUpdates} catalogUpdatesBusy={catalogUpdatesBusy} onCheckModelUpdate={checkModelHfUpdate} catalogCheckVerdicts={catalogCheckVerdicts} onDismissCheckVerdict={dismissCatalogCheckVerdict} onPairModelHfRepo={pairModelHfRepo} />
+          </div>
+        )}
+
+        {harnessMounted && (
+          <div
+            className={activeTab === "harness" ? "h-full min-h-0" : "hidden"}
+            aria-hidden={activeTab !== "harness"}
+            inert={activeTab !== "harness" ? true : undefined}
+          >
+            <Suspense fallback={<TabFallback />}>
+              <HarnessWorkspace stack={stack} visible={activeTab === "harness"} />
+            </Suspense>
           </div>
         )}
 

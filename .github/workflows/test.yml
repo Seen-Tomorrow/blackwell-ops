@@ -46,22 +46,16 @@ jobs:
       - name: CSS gates
         run: npm run css:audit
 
-      # tauri.conf.json bundles four directories and two are gitignored by design:
-      # `runtime-bundle/` (engine binaries) and `pi-ext/` (the 1171-file
-      # pi-subagents tree, vendored by Harness UPDATE). tauri-build validates every
-      # resource path before compiling, so without them the crate cannot build at
-      # all — `cargo test` dies in the build script, never reaching a test.
-      # No test reads these trees, so fabricate them. This workflow publishes
-      # nothing, and the real release path (scripts/prepare-release-*.ps1) still
-      # hard-exits when the real trees are missing, so a stub can never reach an
-      # installer.
+      # tauri.conf.json bundles `runtime-bundle/`, which is gitignored by design.
+      # tauri-build validates every resource path before compiling, so without it
+      # the crate cannot build at all — `cargo test` dies in the build script,
+      # never reaching a test. No test reads this tree, so fabricate it.
       - name: Fabricate gitignored bundle resources
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force src-tauri/runtime-bundle/runtime-catalog, src-tauri/pi-ext/pi-subagents | Out-Null
+          New-Item -ItemType Directory -Force src-tauri/runtime-bundle/runtime-catalog | Out-Null
           Set-Content src-tauri/runtime-bundle/.ci-placeholder "placeholder"
           Set-Content src-tauri/runtime-bundle/runtime-catalog/.ci-placeholder "placeholder"
-          Set-Content src-tauri/pi-ext/pi-subagents/package.json '{"name":"pi-subagents","version":"0.0.0-ci"}'
 
       # Pinned, and pinned to the same version as rust-toolchain.toml. The compiler
       # is what runs the 65 build scripts + 19 proc macros in the Windows graph, so

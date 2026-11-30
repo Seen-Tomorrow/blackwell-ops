@@ -17,7 +17,7 @@ lives in `src-tauri/nsis/languages/English.nsh`.
 | `config\runtime_settings.json` | session logging, CPU affinity |
 | `config\automation\` | user automation scripts |
 | `config\cache\` | `learned-vram`, `gpu-calibration`, `model_cache`, `download_history` — measured VRAM and learned metadata; expensive to relearn, tiny on disk |
-| `config\external-tools\pi-home\` | pi harness `auth.json`, `models.json`, sessions, missions, `AGENTS.md` |
+| `config\external-tools\codex-home\` | Codex harness `config.toml`, `AGENTS.md`, sessions, state |
 | Model files | every path in `app_config.model_paths` (`C:\AI-MASTER\models` by default); never touched by the uninstaller |
 
 The vitals are ~35 MB in a typical install.
@@ -27,7 +27,7 @@ The vitals are ~35 MB in a typical install.
 | Path | What | Reinstall cost |
 |---|---|---|
 | `blackwell-ops.exe`, `uninstall.exe` | program | installer |
-| `bin\`, `pi-ext\`, `runtime\`, `foundry\patches\` | installer payload | installer |
+| `bin\`, `runtime\`, `foundry\patches\` | installer payload | installer |
 | `tmp\`, `.toolchain-download\` | scratch / interrupted-download cache | — |
 | `toolchain\` | CUDA / VS / CMake packs (~4.4 GB) | re-download via setup wizard |
 | `foundry\engines\` | llama.cpp source + build trees (~4.9 GB) | re-clone + rebuild |
@@ -42,7 +42,7 @@ That is roughly 14–17 GB on a full install.
 
 **"Also delete my settings, agent sessions and UI preferences"** (unchecked by default):
 
-- removes `config\` entirely (including `pi-home` and the learned cache),
+- removes `config\` entirely (including `codex-home` and the learned cache),
 - removes `%APPDATA%\com.blackwell-ops.app` and `%LOCALAPPDATA%\com.blackwell-ops.app`
   (WebView profile, localStorage UI prefs),
 - leaves model files and any external model folders untouched.
@@ -51,7 +51,7 @@ That is roughly 14–17 GB on a full install.
 
 Older installers only deleted the exe and files listed as resources; directory resources were
 not removed, so a "successful" uninstall could leave `runtime\`, `toolchain\`, `foundry\`,
-`bin\`, `pi-ext\` and `.toolchain-download\` behind. The current uninstaller removes those
+`bin\`, `external-tools\codex\` and `.toolchain-download\` behind. The current uninstaller removes those
 explicitly. If a machine was uninstalled with an older build, delete those folders manually
 (or reinstall then uninstall) — the current uninstaller will also clean any that remain in the
 folder it is uninstalling.

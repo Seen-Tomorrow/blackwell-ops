@@ -115,7 +115,7 @@
   z-index: 4;
   isolation: isolate;
   padding-top: var(--config-launch-dock-pad-top);
-  padding-bottom: calc(var(--config-launch-dock-pad) + var(--app-footer-h));
+  padding-bottom: var(--config-launch-dock-pad);
   gap: 0.25rem;
 }
 
@@ -252,13 +252,6 @@
 .fusion-disk-hero__value {
   font-size: clamp(1.55rem, 5vh, 2.25rem);
   min-width: 7ch;
-}
-
-.fusion-disk-hero__mbit {
-  font-size: clamp(0.65rem, 1.65vh, 0.8rem);
-  min-width: 11ch;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.02em;
 }
 
 

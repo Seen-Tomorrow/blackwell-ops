@@ -527,11 +527,6 @@
   --boc-docked-reserve: calc(var(--boc-docked-h) + var(--app-footer-h) + var(--boc-launch-gap));
 }
 
-.app-shell--console-docked .app-main-frame {
-  padding-bottom: var(--boc-docked-reserve);
-  box-sizing: border-box;
-}
-
 .app-shell--console-docked [data-config-panel] .config-launch-dock {
   padding-bottom: 0;
 }
@@ -2018,4 +2013,88 @@ button.app-status-state:hover .app-status-state__dot {
 .notes-quote {
   border-color: var(--fixed-white-a15);
   color: color-mix(in srgb, var(--theme-text-muted) 80%, transparent);
+}
+
+/* ── Header appearance roll-out menus (THEME / DISPLAY / SURFACE) ── */
+.app-appearance-menu {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.app-appearance-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 2px 6px;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--theme-chrome-control-border) 85%, transparent);
+  background: color-mix(in srgb, var(--theme-panel-accent) 72%, transparent);
+  color: var(--theme-text-muted);
+  font-size: var(--type-micro);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  line-height: 1.3;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.12s ease, border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.app-appearance-trigger:hover,
+.app-appearance-trigger[data-open="1"] {
+  color: var(--theme-chip-active-text);
+  border-color: var(--theme-chip-active-border);
+  background: var(--theme-chip-active-bg);
+}
+
+.app-appearance-trigger__caret {
+  font-size: 0.85em;
+  opacity: 0.7;
+  line-height: 1;
+}
+
+.app-appearance-popover {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 6.5rem;
+  padding: 4px;
+  border-radius: 3px;
+  border: 1px solid var(--theme-frame-border-strong);
+  background: var(--theme-panel);
+  box-shadow: 0 8px 22px var(--fixed-black-a48);
+}
+
+.app-appearance-option {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--theme-text-muted);
+  font-size: var(--type-micro);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.12s ease, border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.app-appearance-option:hover {
+  color: var(--theme-text);
+  background: color-mix(in srgb, var(--theme-text) 6%, transparent);
+}
+
+.app-appearance-option[data-active="1"] {
+  color: var(--theme-chip-active-text);
+  border-color: var(--theme-chip-active-border);
+  background: var(--theme-chip-active-bg);
 }

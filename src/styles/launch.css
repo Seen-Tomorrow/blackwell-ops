@@ -317,7 +317,7 @@
   min-height: 0;
   z-index: 1;
   padding-top: 0.45rem;
-  padding-bottom: calc(var(--config-launch-dock-pad) + var(--app-footer-h));
+  padding-bottom: var(--config-launch-dock-pad);
 }
 
 [data-config-panel][data-launch-dock-position="right"] .config-launch-rail .config-launch-dock::before {

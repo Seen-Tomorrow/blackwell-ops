@@ -56,71 +56,56 @@ function byEndpointPaths(live: StackEntry[], paths: string[]): StackEntry | null
   return live.find((e) => e.model_path && wanted.has(normalizePath(e.model_path))) ?? null;
 }
 
-/**
- * Resolution: alias prefix → endpoint path. No untagged 1-live/2-live fallback
- * (regular dock launches must not open harness).
- */
-export function deriveHarnessBinding(
+export type HarnessSeat = {
+  seatId: string;
+  slotIdx: number;
+  role: "brain" | "worker" | "engine";
+  alias: string;
+  modelName: string;
+  port: number;
+  status: string;
+  nCtx?: number;
+  vramMib?: number;
+  parallel?: number;
+  vision?: boolean;
+};
+
+/** Derive all live ENDPOINT seats for the embedded multi-agent harness. */
+export function deriveHarnessSeats(
   stack: StackEntry[],
   endpoints: EndpointSet = [],
-): HarnessBinding {
-  const live = liveEngines(stack);
-  if (live.length === 0) {
-    return { mode: "none", brain: null, worker: null, reason: "Launch endpoints from catalog" };
-  }
+): HarnessSeat[] {
+  const brainPaths = new Set(endpointPaths(endpoints, "brain").map(normalizePath));
+  const workerPaths = new Set(endpointPaths(endpoints, "worker").map(normalizePath));
 
-  const brain =
-    byAlias(live, "brain") ?? byEndpointPaths(live, endpointPaths(endpoints, "brain"));
-  const worker =
-    byAlias(live, "worker") ?? byEndpointPaths(live, endpointPaths(endpoints, "worker"));
+  const roleRank = (r: HarnessSeat["role"]): number =>
+    r === "brain" ? 0 : r === "worker" ? 1 : 2;
 
-  if (brain && worker && brain.port === worker.port) {
-    return {
-      mode: "none",
-      brain: null,
-      worker: null,
-      reason: "BRAIN and WORKER resolved to the same engine",
-    };
-  }
-
-  if (brain && worker) {
-    return { mode: "twin", brain, worker };
-  }
-  if (brain) {
-    return { mode: "solo", brain, worker: null };
-  }
-  return {
-    mode: "none",
-    brain: null,
-    worker: worker,
-    reason: "Launch endpoints from catalog ▶",
-  };
-}
-
-/** Bound engines still booting — veil should dim, not go fully opaque. */
-export function bindingHasLoading(binding: HarnessBinding): boolean {
-  if (binding.brain?.status === "LOADING") return true;
-  if (binding.worker?.status === "LOADING") return true;
-  return false;
-}
-
-/** OPEN requires RUNNING engines (not LOADING). */
-export function bindingReadyToOpen(binding: HarnessBinding): boolean {
-  if (binding.mode === "solo") {
-    return Boolean(binding.brain && binding.brain.status === "RUNNING" && binding.brain.port > 0);
-  }
-  if (binding.mode === "twin") {
-    return Boolean(
-      binding.brain
-        && binding.worker
-        && binding.brain.status === "RUNNING"
-        && binding.worker.status === "RUNNING"
-        && binding.brain.port !== binding.worker.port,
-    );
-  }
-  return false;
-}
-
-export function engineParallel(entry: StackEntry | null | undefined): number {
-  return Math.max(1, Number(entry?.parallel) || 1);
+  return liveEngines(stack)
+    .map((e) => {
+      const fromAlias = aliasRole(e.alias);
+      const normPath = e.model_path ? normalizePath(e.model_path) : "";
+      const fromEndpoint: HarnessSeat["role"] | null = normPath
+        ? brainPaths.has(normPath)
+          ? "brain"
+          : workerPaths.has(normPath)
+            ? "worker"
+            : null
+        : null;
+      const role: HarnessSeat["role"] = fromAlias ?? fromEndpoint ?? "engine";
+      return {
+        seatId: `seat:${e.idx}`,
+        slotIdx: e.idx,
+        role,
+        alias: e.alias || e.model_name || `Slot ${e.idx}`,
+        modelName: e.model_name,
+        port: e.port,
+        status: e.status,
+        nCtx: e.n_ctx,
+        vramMib: e.vram_mib,
+        parallel: e.parallel,
+        vision: Boolean(e.vision),
+      };
+    })
+    .sort((a, b) => roleRank(a.role) - roleRank(b.role) || a.slotIdx - b.slotIdx);
 }

@@ -587,26 +587,27 @@ export default function Layout({
           <div className="app-main-zoom">
             <div className="app-main-frame">
               {children}
-              <BlackwellOutputConsole
-                isOpen={isOutputConsoleExpanded}
-                isDetached={isConsoleDetached}
-                onDetachedChange={setIsConsoleDetached}
-                activeCategory={activeConsoleCategory}
-                onCategoryChange={setActiveConsoleCategory}
-                onClose={() => {
-                  setIsConsoleDetached(false);
-                  setIsOutputConsoleExpanded(false);
-                }}
-                compact={true}
-              />
             </div>
           </div>
         </div>
       </main>
 
-      {/* Bottom status bar — mini console is fixed chrome (amber header + inset live line) */}
+      <BlackwellOutputConsole
+        isOpen={isOutputConsoleExpanded}
+        isDetached={isConsoleDetached}
+        onDetachedChange={setIsConsoleDetached}
+        activeCategory={activeConsoleCategory}
+        onCategoryChange={setActiveConsoleCategory}
+        onClose={() => {
+          setIsConsoleDetached(false);
+          setIsOutputConsoleExpanded(false);
+        }}
+        compact={true}
+      />
+
+      {/* Bottom status bar — mini console is flex-flow chrome (amber header + inset live line) */}
       <footer
-        className={`app-footer fixed bottom-0 left-0 right-0 z-20${
+        className={`app-footer flex-shrink-0 relative z-20${
           isOutputConsoleExpanded && !isConsoleDetached ? " app-footer--console-expanded" : ""
         }`}
       >

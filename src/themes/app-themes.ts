@@ -21,109 +21,110 @@ const DISPLAY_PROFILE_BEZEL_CAST =
 const MATRIX: AppTheme = {
   id: "matrix",
   name: "MATRIX",
-  description: "Phosphor green on deep black",
+  description: "P31 Phosphor — muted emerald e-ink on deep obsidian",
   tokens: {
-    "--theme-bg": "#000000",
-    "--theme-text": "#e0e0e0",
-    "--theme-panel": "#111810",
-    "--theme-panel-accent": "#040b01",
-    "--theme-border": "#1a2e1a",
-    "--theme-frame-border": "rgba(74, 222, 128, 0.14)",
-    "--theme-frame-border-strong": "rgba(74, 222, 128, 0.26)",
-    "--theme-accent": "#76B900",
-    "--theme-accent-bright": "#4ade80",
-    "--theme-accent-dim": "#4a6a5a",
-    /* Distribution/App-update cyan — stays cyan on dark themes, readable teal on arctic */
-    "--theme-accent-glow": "rgba(74, 222, 128, 0.3)",
-    "--theme-accent-soft": "rgba(74, 222, 128, 0.06)",
-    "--theme-chip-border": "rgba(74, 222, 128, 0.28)",
-    "--theme-chip-text": "#4a6a5a",
-    "--theme-chip-hover-border": "rgba(74, 222, 128, 0.48)",
-    "--theme-chip-active-bg": "rgba(74, 222, 128, 0.14)",
-    "--theme-chip-active-border": "rgba(74, 222, 128, 0.62)",
-    "--theme-chip-active-text": "#4ade80",
-    "--theme-chip-solid-bg": "#4ade80",
-    "--theme-chip-solid-text": "#0c120a",
-    /* Pair seat B (WORKER) — solid with theme-correct contrast */
-    "--theme-pair-secondary-bg": "#4ade80",
-    "--theme-pair-secondary-text": "#0c120a",
-    /* Harness BRAIN/WORKER identity (wizard + running cards) */
-    /* Near-black + green tint (CLEAN + DARK share face) */
-    "--display-face-bg": "#030805",
-    "--display-face-bg-dark": "#020603",
-    "--display-face-glow": "rgba(74, 222, 128, 0.035)",
-    "--display-face-text": "#4ade80",
-    "--display-face-text-muted": "#3a6a4a",
-    "--display-face-bar-bg": "rgba(74, 222, 128, 0.08)",
-    "--display-face-border": "rgba(74, 222, 128, 0.12)",
-    "--theme-industrial-bg": "#111810",
-    "--theme-industrial-text": "#4ade80",
-    /* DFlash / DSPARK spec strip — violet tone (dark surface) */
-    /* MTP spec strip — product green (dark surface) */
-    "--theme-industrial-muted": "#4ade80",
-    "--theme-industrial-bar-track": "rgba(74, 222, 128, 0.03)",
-    "--theme-industrial-gpu-card-bg": "rgba(74, 222, 128, 0.04)",
-    "--theme-industrial-gpu-border": "rgba(74, 222, 128, 0.15)",
-    "--theme-industrial-gpu-selected": "rgba(74, 222, 128, 0.7)",
-    "--theme-gpu-topo-selected-border": "rgba(148, 163, 184, 0.5)",
-    "--theme-gpu-topo-selected-shadow": "0 0 10px rgba(148, 163, 184, 0.22)",
-    "--theme-bezel-edge-hi": "rgba(74, 222, 128, 0.07)",
-    "--theme-bezel-grain": "rgba(74, 222, 128, 0.03)",
-    "--theme-bezel-inset-hi": "rgba(74, 222, 128, 0.07)",
-    "--theme-card-selected-bg": "#111810",
-    "--theme-card-selected-accent": "#b87a00",
-    "--theme-scrollbar-track": "rgba(10, 10, 15, 0.5)",
-    "--theme-scrollbar-thumb": "rgba(118, 185, 0, 0.3)",
-    "--theme-secondary-bright": "#f5971f",
-    "--theme-selection-bg": "#76B900",
-    "--theme-selection-text": "#000000",
-    "--theme-eject-header-bg": "#000000",
-    "--theme-eject-header-text": "#b87a00",
-    "--theme-eject-card-bg": "rgba(74, 222, 128, 0.03)",
-    "--theme-eject-card-hover-bg": "rgba(74, 222, 128, 0.06)",
-    "--theme-eject-card-text": "#e8e2d6",
-    "--theme-eject-card-muted": "#9a9488",
-    "--theme-eject-badge-bg": "#000000",
-    "--theme-eject-card-hover-border": "rgba(184, 122, 0, 0.28)",
-    "--theme-eject-card-selected-bg": "rgba(184, 122, 0, 0.16)",
-    "--theme-eject-card-selected-border": "rgba(184, 122, 0, 0.55)",
-    "--theme-provider-label": "rgba(245, 151, 31, 0.8)",
-    "--theme-provider-pill-bg": "#1a1206",
-    "--theme-provider-pill-border": "#b87a00",
-    "--theme-provider-pill-text": "#b87a00",
-    "--theme-provider-pill-hover-border": "#f5971f",
-    "--theme-provider-pill-hover-text": "#f5971f",
-    "--theme-provider-pill-active-bg": "#f5971f",
-    "--theme-provider-pill-active-text": "#0a0804",
-    "--theme-header-title": "#ffffff",
-    "--theme-header-subtitle": "rgba(255, 255, 255, 0.25)",
-    "--theme-nav-hover-text": "#e0e0e0",
-    "--theme-nav-hover-bg": "rgba(255, 255, 255, 0.05)",
-    "--theme-nav-active-bg": "rgba(74, 222, 128, 0.12)",
-    "--theme-nav-active-border": "rgba(74, 222, 128, 0.5)",
-    "--theme-nav-active-text": "#4ade80",
-    "--theme-chrome-control-border": "#1a2e1a",
-    "--theme-chrome-control-text": "#4a4a5a",
-    "--theme-footer-bg": "#000000",
-    "--theme-footer-border": "#b87a00",
-    "--theme-footer-text": "rgba(255, 255, 255, 0.4)",
-    "--theme-launch-bg": "color-mix(in srgb, var(--theme-chip-solid-bg) 58%, var(--theme-industrial-bg) 42%)",
+    "--theme-bg": "#050806",
+    "--theme-text": "#c4d4c9",
+    "--theme-panel": "#0b120e",
+    "--theme-panel-accent": "#070c09",
+    "--theme-border": "#1a2b21",
+    "--theme-frame-border": "rgba(100, 196, 136, 0.13)",
+    "--theme-frame-border-strong": "rgba(100, 196, 136, 0.24)",
+    "--theme-accent": "#3d9e64",
+    "--theme-accent-bright": "#64c488",
+    "--theme-accent-dim": "#3d614b",
+    "--theme-accent-glow": "rgba(100, 196, 136, 0.20)",
+    "--theme-accent-soft": "rgba(61, 158, 100, 0.07)",
+    "--theme-chip-border": "rgba(100, 196, 136, 0.24)",
+    "--theme-chip-text": "#58856a",
+    "--theme-chip-hover-border": "rgba(100, 196, 136, 0.45)",
+    "--theme-chip-active-bg": "rgba(61, 158, 100, 0.14)",
+    "--theme-chip-active-border": "rgba(100, 196, 136, 0.55)",
+    "--theme-chip-active-text": "#8ad4a5",
+    "--theme-chip-solid-bg": "#52b076",
+    "--theme-chip-solid-text": "#06100a",
+    /* Pair seat B (WORKER) — muted sage-jade */
+    "--theme-pair-secondary-bg": "#489678",
+    "--theme-pair-secondary-text": "#06100a",
+    /* Display glass — deep obsidian-pine + calm P31 phosphor */
+    "--display-face-bg": "#050a07",
+    "--display-face-bg-dark": "#040806",
+    "--display-face-glow": "rgba(100, 196, 136, 0.03)",
+    "--display-face-text": "#68c28a",
+    "--display-face-text-muted": "#3b694d",
+    "--display-face-bar-bg": "rgba(100, 196, 136, 0.07)",
+    "--display-face-border": "rgba(100, 196, 136, 0.11)",
+    /* Green e-ink paneling — darker, neutral pine-charcoal */
+    "--theme-industrial-bg": "#0f1813",
+    "--theme-industrial-text": "#7ec99b",
+    "--theme-industrial-muted": "#4b755c",
+    "--theme-industrial-bar-track": "rgba(100, 196, 136, 0.03)",
+    "--theme-industrial-gpu-card-bg": "rgba(100, 196, 136, 0.035)",
+    "--theme-industrial-gpu-border": "rgba(100, 196, 136, 0.14)",
+    "--theme-industrial-gpu-selected": "rgba(100, 196, 136, 0.62)",
+    "--theme-gpu-topo-selected-border": "rgba(100, 196, 136, 0.55)",
+    "--theme-gpu-topo-selected-shadow": "0 0 10px rgba(100, 196, 136, 0.18)",
+    "--theme-bezel-edge-hi": "rgba(130, 210, 160, 0.08)",
+    "--theme-bezel-grain": "rgba(130, 210, 160, 0.022)",
+    "--theme-bezel-inset-hi": "rgba(130, 210, 160, 0.07)",
+    "--theme-card-selected-bg": "#0f1a14",
+    "--theme-card-selected-accent": "#52b076",
+    "--theme-scrollbar-track": "rgba(6, 10, 8, 0.55)",
+    "--theme-scrollbar-thumb": "rgba(82, 176, 118, 0.28)",
+    "--theme-secondary-bright": "#84bfa0",
+    "--theme-selection-bg": "#3d9e64",
+    "--theme-selection-text": "#050a07",
+    "--theme-eject-header-bg": "#070c09",
+    "--theme-eject-header-text": "#68c28a",
+    "--theme-eject-card-bg": "rgba(61, 158, 100, 0.035)",
+    "--theme-eject-card-hover-bg": "rgba(61, 158, 100, 0.07)",
+    "--theme-eject-card-text": "#c4d4c9",
+    "--theme-eject-card-muted": "#587864",
+    "--theme-eject-badge-bg": "#070c09",
+    "--theme-eject-card-hover-border": "rgba(100, 196, 136, 0.26)",
+    "--theme-eject-card-selected-bg": "rgba(61, 158, 100, 0.14)",
+    "--theme-eject-card-selected-border": "rgba(100, 196, 136, 0.48)",
+    /* Monochrome phosphor provider pills (replaced clashing bright orange) */
+    "--theme-provider-label": "rgba(116, 196, 148, 0.78)",
+    "--theme-provider-pill-bg": "#0b150f",
+    "--theme-provider-pill-border": "#2d6343",
+    "--theme-provider-pill-text": "#68b586",
+    "--theme-provider-pill-hover-border": "#52b076",
+    "--theme-provider-pill-hover-text": "#8ad4a5",
+    "--theme-provider-pill-active-bg": "#52b076",
+    "--theme-provider-pill-active-text": "#050d08",
+    "--theme-header-title": "#c8dbd0",
+    "--theme-header-subtitle": "rgba(196, 212, 201, 0.28)",
+    "--theme-nav-hover-text": "#c8dbd0",
+    "--theme-nav-hover-bg": "rgba(100, 196, 136, 0.05)",
+    "--theme-nav-active-bg": "rgba(61, 158, 100, 0.13)",
+    "--theme-nav-active-border": "rgba(100, 196, 136, 0.45)",
+    "--theme-nav-active-text": "#7ed49e",
+    "--theme-chrome-control-border": "#1a2b21",
+    "--theme-chrome-control-text": "#4b6b57",
+    "--theme-footer-bg": "#050806",
+    "--theme-footer-border": "#2a543b",
+    "--theme-footer-text": "rgba(196, 212, 201, 0.42)",
+    "--theme-launch-bg": "color-mix(in srgb, var(--theme-chip-solid-bg) 72%, var(--theme-industrial-bg) 28%)",
     "--theme-launch-border": "color-mix(in srgb, var(--theme-chip-active-border) 82%, transparent)",
-    "--theme-launch-text": "var(--theme-chip-active-text)",
+    "--theme-launch-text": "#050d08",
     "--theme-launch-shadow": "none",
-    "--theme-launch-hover-bg": "color-mix(in srgb, var(--theme-chip-solid-bg) 68%, var(--theme-industrial-bg) 32%)",
+    "--theme-launch-hover-bg": "color-mix(in srgb, var(--theme-chip-solid-bg) 84%, var(--theme-industrial-bg) 16%)",
     "--theme-launch-hover-border": "var(--theme-chip-active-border)",
-    "--theme-launch-hover-text": "var(--theme-chip-hover-text)",
-    "--theme-launch-active-bg": "color-mix(in srgb, var(--theme-chip-solid-bg) 72%, var(--theme-industrial-bg) 28%)",
+    "--theme-launch-hover-text": "#050d08",
+    "--theme-launch-active-bg": "color-mix(in srgb, var(--theme-chip-solid-bg) 62%, var(--theme-industrial-bg) 38%)",
     "--theme-launch-active-border": "var(--theme-chip-solid-bg)",
-    "--theme-launch-active-text": "var(--theme-chip-solid-text)",
-    /* Fused VRAM/RAM bar label chips (name/cap/need) */
-    /* Semantic alert set (de-Tailwind law: chrome paints only via these) */
-    "--theme-on-warn": "#0a0a0f",
-    "--theme-on-danger": "#ffffff",
-  
+    "--theme-launch-active-text": "#050d08",
+    /* Telemetry — calm phosphor green + muted chartreuse-amber for power */
+    "--theme-tel-amber": "#9eb058",
+    "--theme-tel-amber-deep": "#5e6b2e",
+    "--theme-tel-amber-ink": "#b8c974",
+    "--theme-tel-cpu": "#52b076",
+    "--theme-on-warn": "#070c09",
+    "--theme-on-danger": "#f0f5f2",
     "--theme-launch-hover-shadow": "none",
-    "--theme-launch-active-shadow": "none",},
+    "--theme-launch-active-shadow": "none",
+  },
 };
 
 const SLATE: AppTheme = {
@@ -132,293 +133,252 @@ const SLATE: AppTheme = {
   description: "Neutral phosphor — grey terminal, low saturation",
   tokens: {
     /* SLATE is the CSS base (tokens-base.css). Only tokens without a CSS default stay here. */
-    "--theme-on-danger": "#ffffff",
-    "--theme-pair-secondary-bg": "#8a8a9a",
+    "--theme-on-danger": "#f0ece4",
+    "--theme-pair-secondary-bg": "#85827c",
     "--theme-pair-secondary-text": "#0c0c0c",
   },
 };
 
 /*
- * ARCTIC — EXPERIMENT “Glacier Dawn”
- * Premium light default: paper-white workspace, polar sky accent, copper alerts,
- * bright aluminium industrial metal. High contrast, low mud, product-grade calm.
+ * ARCTIC — “Nordic Pine & Brushed Aluminium”
+ * Calm frosted mist workspace, deep mineral pine-teal accent, warm burnished ochre
+ * signals (clearly distinct from red STOP actions), and satin silver aluminium.
  */
 const ARCTIC: AppTheme = {
   id: "arctic",
   name: "ARCTIC",
-  description: "Glacier Dawn — paper white, polar sky, copper signal",
+  description: "Nordic Mist — frosted paper, mineral pine, burnished ochre",
   native: "light",
   tokens: {
-    /* ── Workspace ── pure cool paper, not institutional grey */
-    "--theme-bg": "#eef3f8",
-    "--theme-text": "#0b1220",
-    "--theme-panel": "#ffffff",
-    "--theme-panel-accent": "#e7eef6",
-    "--theme-border": "#a8bacd",
-    /* Ink-dark enough to read at a glance on white panels (not wash-out grey) */
-    "--theme-frame-border": "rgba(15, 40, 70, 0.22)",
-    "--theme-frame-border-strong": "rgba(12, 45, 80, 0.4)",
-    /* --theme-border-subtle omitted: tokens-base already sets it to
-       var(--theme-frame-border), so restating it here changed nothing. */
+    /* ── Workspace ── calm frosted mist, never glaring pure white */
+    "--theme-bg": "#dfe5ea",
+    "--theme-text": "#232d36",
+    "--theme-panel": "#edf0f3",
+    "--theme-panel-accent": "#d6dce2",
+    "--theme-border": "#adb8c2",
+    /* Crisp architectural hairlines without harsh black boxes */
+    "--theme-frame-border": "rgba(30, 42, 52, 0.16)",
+    "--theme-frame-border-strong": "rgba(25, 38, 48, 0.30)",
 
-    /* ── Accent — polar sky (vivid but professional) ── */
-    "--theme-accent": "#0284c7",
-    "--theme-accent-bright": "#075985",
-    "--theme-accent-dim": "#64748b",
-    /* Distribution/App-update cyan — stays cyan on dark themes, readable teal on arctic */
-    "--theme-dist-cyan": "#0e7490",
-    "--theme-accent-glow": "rgba(14, 165, 233, 0.18)",
-    "--theme-accent-soft": "rgba(14, 165, 233, 0.1)",
+    /* ── Accent — deep mineral pine-teal (fresh, calm, zero neon sky-blue) ── */
+    "--theme-accent": "#1f6c61",
+    "--theme-accent-bright": "#155048",
+    "--theme-accent-dim": "#5f6e78",
+    /* Distribution/App-update mineral teal */
+    "--theme-dist-cyan": "#256d66",
+    "--theme-accent-glow": "rgba(31, 108, 97, 0.16)",
+    "--theme-accent-soft": "rgba(31, 108, 97, 0.08)",
 
-    /* ── Chips — crisp sky glass ── */
-    "--theme-chip-border": "rgba(3, 105, 161, 0.32)",
-    "--theme-chip-text": "#0c4a6e",
-    "--theme-chip-hover-border": "rgba(3, 105, 161, 0.55)",
-    "--theme-chip-active-bg": "rgba(14, 165, 233, 0.18)",
-    "--theme-chip-active-border": "rgba(3, 105, 161, 0.72)",
-    "--theme-chip-active-text": "#0c4a6e",
-    /* Solid chip — deep sky (was #0ea5e9 wash; unreadable on aluminium bezel) */
-    "--theme-chip-solid-bg": "#0284c7",
-    "--theme-chip-solid-text": "#f8fafc",
-    "--theme-pair-secondary-bg": "#0284c7",
-    "--theme-pair-secondary-text": "#f8fafc",
-    /* Harness BRAIN/WORKER identity — arctic keeps distinct blue vs copper even
-       though its provider-pill + pair-secondary both resolve to sky. */
-    "--theme-harness-brain-raw": "#0284c7",
-    "--theme-harness-worker-raw": "#ea580c",
-    "--theme-harness-brain-text": "#0284c7",
-    /* Worker ink must be dark on the light face; the base formula mixes toward white. */
-    "--theme-harness-worker-text": "#c2410c",
+    /* ── Chips — soft mineral pine glass ── */
+    "--theme-chip-border": "rgba(31, 108, 97, 0.28)",
+    "--theme-chip-text": "#1d4f48",
+    "--theme-chip-hover-border": "rgba(31, 108, 97, 0.52)",
+    "--theme-chip-active-bg": "rgba(31, 108, 97, 0.15)",
+    "--theme-chip-active-border": "rgba(21, 80, 72, 0.65)",
+    "--theme-chip-active-text": "#154942",
+    "--theme-chip-solid-bg": "#1f6c61",
+    "--theme-chip-solid-text": "#f2f6f5",
+    "--theme-pair-secondary-bg": "#3d5a80",
+    "--theme-pair-secondary-text": "#f2f5f8",
+    /* Harness BRAIN/WORKER identity — mineral pine vs burnished ochre */
+    "--theme-harness-brain-raw": "#1f6c61",
+    "--theme-harness-worker-raw": "#9a6c1a",
+    "--theme-harness-brain-text": "#155048",
+    "--theme-harness-worker-text": "#7c5410",
 
-    /* ── CLEAN phosphor face ── cool porcelain */
-    "--display-face-bg": "#f7fafc",
-    /* DARK face = neutral like SLATE (light theme forced dark, avoid tinted banding) */
-    /*
-     * DOTTED face on a light theme: light dots would be invisible on porcelain, so
-     * ARCTIC supplies dark dots + multiply (the recipe the old `eink` rules hardcoded)
-     * and a slightly wider pitch. The separate light-LCD surface is gone by decision:
-     * texture decides the pattern, the theme decides the colour.
-     *
-     * --display-face-dotted-bg stays WHITE. The dark-dot matrix covers most of each
-     * tile and multiply-darkens it, so a porcelain (#f7fafc) base greys the whole face
-     * (DOTTED looked visibly darker than CLEAN). Starting from pure white lets the
-     * multiply land back at porcelain brightness: the face reads white with a faint
-     * dot grid, not a grey panel. texture decides the pattern, theme decides colour.
-     */
-    "--display-face-dotted-bg": "#ffffff",
-    "--display-face-grain-dot": "rgba(0, 0, 0, 0.028)",
-    "--display-face-grain-band": "rgba(0, 0, 0, 0.014)",
+    /* ── CLEAN phosphor face ── calm frosted glass */
+    "--display-face-bg": "#eff2f4",
+    "--display-face-dotted-bg": "#f5f7f8",
+    "--display-face-grain-dot": "rgba(0, 0, 0, 0.024)",
+    "--display-face-grain-band": "rgba(0, 0, 0, 0.012)",
     "--display-face-grain-cell": "3px",
     "--display-face-grain-scan": "6px",
     "--display-face-grain-blend": "multiply",
-    "--display-face-glow": "rgba(255, 255, 255, 0.85)",
-    "--display-face-text": "#0f2744",
-    "--display-face-text-muted": "#5a7088",
-    "--display-face-bar-bg": "rgba(14, 165, 233, 0.08)",
-    "--display-face-border": "rgba(3, 105, 161, 0.16)",
-    /*
-     * Bench RUN / active chips on paper face — solid sky wells + ice ink
-     * (not translucent green wash). Matches concurrency chip contrast.
-     */
-    "--display-face-control-text": "#0c4a6e",
-    "--display-face-control-muted": "#475569",
-    "--display-face-control-border": "rgba(3, 105, 161, 0.35)",
-    "--display-face-control-active-bg": "#0369a1",
-    "--display-face-control-active-border": "#0284c7",
-    "--display-face-control-active-text": "#e0f2fe",
-    /*
-     * CLEAN (and DOTTED on paper face) — same dark slate wash as DOTTED
-     * so gold LEARNED / cyan PROBE stay readable. Token path only.
-     */
-    "--display-face-source-wash-mid": "color-mix(in srgb, #0f172a 14%, transparent)",
-    "--display-face-source-wash-end": "color-mix(in srgb, #0b1220 52%, transparent)",
-    "--display-face-source-lab": "color-mix(in srgb, #e2e8f0 78%, #94a3b8)",
-    "--display-face-source-kind-bg": "color-mix(in srgb, #020617 72%, transparent)",
-    "--display-face-source-kind-border": "color-mix(in srgb, #94a3b8 32%, transparent)",
-    "--display-face-plate-wash-start": "color-mix(in srgb, #0b1220 52%, transparent)",
-    "--display-face-plate-wash-mid": "color-mix(in srgb, #0f172a 36%, transparent)",
-    "--display-face-gpu-trough-wash-start": "color-mix(in srgb, var(--display-face-text-muted) 14%, transparent)",
-    "--display-face-gpu-trough-wash-mid": "color-mix(in srgb, var(--display-face-text-muted) 5%, transparent)",
-    /* SOURCE hover recap — SLATE panel + dotted text (readable on paper UI) */
-    "--display-face-recap-bg": "#f8fafc",
-    "--display-face-recap-text": "#d0d0d8",
-    "--display-face-recap-text-muted": "#5a5a6a",
+    "--display-face-glow": "rgba(255, 255, 255, 0.65)",
+    "--display-face-text": "#1e2a30",
+    "--display-face-text-muted": "#5c6a73",
+    "--display-face-bar-bg": "rgba(31, 108, 97, 0.08)",
+    "--display-face-border": "rgba(30, 42, 52, 0.14)",
+    /* Bench RUN / active chips on light face */
+    "--display-face-control-text": "#194f47",
+    "--display-face-control-muted": "#52606a",
+    "--display-face-control-border": "rgba(31, 108, 97, 0.32)",
+    "--display-face-control-active-bg": "#1f6c61",
+    "--display-face-control-active-border": "#155048",
+    "--display-face-control-active-text": "#eef5f4",
+    /* SOURCE wash on light face */
+    "--display-face-source-wash-mid": "color-mix(in srgb, #142224 12%, transparent)",
+    "--display-face-source-wash-end": "color-mix(in srgb, #101c1e 48%, transparent)",
+    "--display-face-source-lab": "color-mix(in srgb, #e2e8ea 78%, #94a3a8)",
+    "--display-face-source-kind-bg": "color-mix(in srgb, #0c1718 72%, transparent)",
+    "--display-face-source-kind-border": "color-mix(in srgb, #94a3a8 32%, transparent)",
+    "--display-face-plate-wash-start": "color-mix(in srgb, #101c1e 48%, transparent)",
+    "--display-face-plate-wash-mid": "color-mix(in srgb, #142224 32%, transparent)",
+    "--display-face-plate-wash-end": "transparent",
+    "--display-face-gpu-trough-wash-start": "color-mix(in srgb, var(--display-face-text-muted) 12%, transparent)",
+    "--display-face-gpu-trough-wash-mid": "color-mix(in srgb, var(--display-face-text-muted) 4%, transparent)",
+    /* SOURCE hover recap */
+    "--display-face-recap-bg": "#eef1f4",
+    "--display-face-recap-text": "#232d36",
+    "--display-face-recap-text-muted": "#5c6a73",
 
-    /* ── PHOSPHOR LIGHT — bright glacier glass (light paper, soft grain) ── */
-    /*
-     * Fused VRAM/RAM label chips — solid wells (not wash).
-     * ARCTIC face is paper-light even on CLEAN → dark wells + ice ink
-     * (same language as concurrency chips). No cyan-on-skyblue mud.
-     */
-    /* Fused label chips — mid sky wells (lighter than #0c4a6e navy) + ice ink */
-    "--display-face-fc-label-bg": "#0369a1",
-    "--display-face-fc-label-border": "#0284c7",
-    "--display-face-fc-label-ram-bg": "#0e7490",
-    "--display-face-fc-label-ram-fg": "#ecfeff",
-    "--display-face-fc-label-ram-border": "#0891b2",
-    /* GPU card "38.8/96G 40%" readout — theme accent, no glow */
+    /* Fused VRAM/RAM label chips — deep pine + slate-indigo wells */
+    "--display-face-fc-label-bg": "#1f6c61",
+    "--display-face-fc-label-border": "#155048",
+    "--display-face-fc-label-ram-bg": "#3d5a80",
+    "--display-face-fc-label-ram-fg": "#eef3f8",
+    "--display-face-fc-label-ram-border": "#2f4868",
+    /* GPU card readout — theme accent, no glow */
     "--display-face-gpu-readout": "var(--theme-accent)",
 
-    /* HW monitor + OVERCLOCKING — sky VRAM, cool RAM, copper warn */
-    "--theme-tel-ram": "#0e7490",
-    "--theme-tel-amber": "#ea580c",
-    "--theme-tel-amber-deep": "#9a3412",
-    "--theme-tel-amber-ink": "#9a3412",
-    "--theme-tel-cyan": "#0891b2",
-    "--theme-tel-hot": "#e11d48",
-    "--theme-tel-cell-bg": "rgba(255, 255, 255, 0.55)",
+    /* HW monitor + OVERCLOCKING — pine VRAM, slate-indigo RAM, burnished ochre power/OC */
+    "--theme-tel-ram": "#3d5a80",
+    "--theme-tel-amber": "#9a6c1a",
+    "--theme-tel-amber-deep": "#6e4b0e",
+    "--theme-tel-amber-ink": "#734e10",
+    "--theme-tel-cyan": "#256d66",
+    "--theme-tel-cpu": "#1f6c61",
+    "--theme-tel-hot": "#c81e32",
+    "--theme-tel-cell-bg": "rgba(238, 241, 244, 0.58)",
 
-    /* Model catalog — ice slab cards + dim FIT meta */
-    "--theme-catalog-card-bg": "rgba(255, 255, 255, 0.72)",
-    "--theme-catalog-card-bg-image":
-      "linear-gradient(152deg, rgba(255,255,255,0.95) 0%, rgba(224,242,254,0.55) 42%, rgba(186,230,253,0.28) 100%)",
-    "--theme-catalog-card-border": "rgba(14, 165, 233, 0.28)",
-    "--theme-catalog-card-shadow":
-      "inset 0 1px 0 rgba(255,255,255,0.92), inset 0 -1px 0 rgba(3,105,161,0.06), 0 1px 4px rgba(15,40,70,0.07)",
-    "--theme-catalog-card-hover-bg": "rgba(255, 255, 255, 0.88)",
-    "--theme-catalog-card-hover-border": "rgba(2, 132, 199, 0.48)",
-    "--theme-catalog-card-hover-shadow":
-      "inset 0 1px 0 rgba(255,255,255,0.98), 0 2px 10px rgba(14,165,233,0.14)",
-    "--theme-catalog-card-selected-bg": "rgba(255, 255, 255, 0.96)",
+    /* Model catalog — quiet frosted mist cards (toned down so center pane leads) */
+    "--theme-catalog-card-bg": "rgba(232, 237, 240, 0.55)",
+    "--theme-catalog-card-bg-image": "none",
+    "--theme-catalog-card-border": "rgba(35, 45, 54, 0.12)",
+    "--theme-catalog-card-shadow": "none",
+    "--theme-catalog-card-hover-bg": "rgba(240, 243, 245, 0.85)",
+    "--theme-catalog-card-hover-border": "rgba(31, 108, 97, 0.36)",
+    "--theme-catalog-card-hover-shadow": "0 1px 6px rgba(20, 35, 40, 0.08)",
+    "--theme-catalog-card-selected-bg": "#f3f5f7",
     "--theme-catalog-card-selected-bg-image":
-      "linear-gradient(152deg, #ffffff 0%, rgba(224,242,254,0.75) 48%, rgba(186,230,253,0.4) 100%)",
-    "--theme-catalog-card-selected-border": "rgba(2, 132, 199, 0.62)",
+      "linear-gradient(150deg, #f6f8f9 0%, rgba(31, 108, 97, 0.08) 100%)",
+    "--theme-catalog-card-selected-border": "rgba(31, 108, 97, 0.52)",
     "--theme-catalog-card-selected-shadow":
-      "inset 0 1px 0 rgba(255,255,255,1), inset 0 0 0 1px rgba(14,165,233,0.12), 0 2px 12px rgba(14,165,233,0.18)",
-    "--theme-catalog-card-rail": "rgba(2, 132, 199, 0.85)",
-    "--theme-catalog-fit-fg": "rgba(91, 107, 124, 0.55)",
-    "--theme-catalog-fit-border": "rgba(148, 163, 184, 0.35)",
-    "--theme-catalog-fit-bg": "rgba(148, 163, 184, 0.06)",
-    "--theme-catalog-fit-opacity": "0.42",
+      "inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 2px 10px rgba(31, 108, 97, 0.12)",
+    "--theme-catalog-card-rail": "#1f6c61",
+    "--theme-catalog-fit-fg": "rgba(76, 88, 98, 0.58)",
+    "--theme-catalog-fit-border": "rgba(120, 134, 146, 0.32)",
+    "--theme-catalog-fit-bg": "rgba(120, 134, 146, 0.06)",
+    "--theme-catalog-fit-opacity": "0.45",
 
-    /* Display texture overlays on light faces */
-
-
-    /* ── Industrial metal — bright brushed aluminium ── */
-    "--theme-industrial-bg": "#c8d4e0",
-    "--theme-industrial-text": "#0c4a6e",
-    /* Quick-strip section labels — ENGRAVED (stamped into the aluminium), zero blur.
-       Dark-navy ink on a light face can't drop-shadow: any visible dark base just reads
-       as a doubled ghost and lopsides the bold text. So invert the bevel — a crisp light
-       lip catches below the glyph, a faint navy shade sits above the recess. */
-    "--theme-catalog-label-shadow": "0 1px 0 rgba(255, 255, 255, 0.7), 0 -1px 0 rgba(2, 44, 68, 0.12)",
-    /* DFlash / DSPARK spec strip — violet surface, clearly visible on paper */
-    "--theme-dflash-strip-bg": "#ddd6fe",
+    /* ── Industrial metal — neutralized satin brushed aluminium ── */
+    "--theme-industrial-bg": "#c7cfd6",
+    "--theme-industrial-text": "#1d2c32",
+    "--theme-catalog-label-shadow": "0 1px 0 rgba(255, 255, 255, 0.65), 0 -1px 0 rgba(20, 32, 38, 0.10)",
+    /* DFlash / DSPARK spec strip — soft violet surface */
+    "--theme-dflash-strip-bg": "#e4def8",
     "--theme-dflash-strip-border": "#a78bfa",
     "--theme-dflash-strip-text-soft": "color-mix(in srgb, #5b21b6 80%, transparent)",
     "--theme-dflash-strip-btn-border": "#a78bfa",
-    "--theme-dflash-strip-btn-bg": "#c4b5fd",
+    "--theme-dflash-strip-btn-bg": "#cfc2fa",
     "--theme-dflash-strip-btn-hover-bg": "#a78bfa",
     "--theme-dflash-strip-btn-ghost-text": "#5b21b6",
     "--theme-dflash-strip-btn-ghost-border": "#a78bfa",
     "--theme-dflash-strip-shadow": "none",
-    /* MTP spec strip — fresh emerald surface (clean green, not swampy, on paper) */
-    "--theme-dflash-mtp-bg": "#d1fae5",
-    "--theme-dflash-mtp-border": "#6ee7b7",
-    "--theme-dflash-mtp-text-soft": "color-mix(in srgb, #047857 80%, transparent)",
-    "--theme-dflash-mtp-btn-text": "#047857",
-    "--theme-dflash-mtp-btn-border": "#6ee7b7",
-    "--theme-dflash-mtp-btn-bg": "#a7f3d0",
-    "--theme-dflash-mtp-btn-hover-bg": "#6ee7b7",
-    "--theme-dflash-mtp-btn-hover-border": "#34d399",
+    /* MTP spec strip — soft sage-emerald surface */
+    "--theme-dflash-mtp-bg": "#d5f0e5",
+    "--theme-dflash-mtp-border": "#5ab896",
+    "--theme-dflash-mtp-text-soft": "color-mix(in srgb, #146348 80%, transparent)",
+    "--theme-dflash-mtp-btn-text": "#146348",
+    "--theme-dflash-mtp-btn-border": "#5ab896",
+    "--theme-dflash-mtp-btn-bg": "#b0e4cf",
+    "--theme-dflash-mtp-btn-hover-bg": "#7ad0b0",
+    "--theme-dflash-mtp-btn-hover-border": "#3fa580",
     "--theme-dflash-mtp-shadow": "none",
-    "--theme-industrial-muted": "#5b6b7c",
-    "--theme-industrial-bar-track": "rgba(14, 165, 233, 0.12)",
-    "--theme-industrial-gpu-card-bg": "rgba(14, 165, 233, 0.1)",
-    "--theme-industrial-gpu-border": "rgba(3, 105, 161, 0.28)",
-    "--theme-industrial-gpu-selected": "rgba(2, 132, 199, 0.7)",
-    "--theme-gpu-topo-selected-border": "rgba(2, 132, 199, 0.55)",
+    "--theme-industrial-muted": "#56636e",
+    "--theme-industrial-bar-track": "rgba(31, 108, 97, 0.10)",
+    "--theme-industrial-gpu-card-bg": "rgba(31, 108, 97, 0.07)",
+    "--theme-industrial-gpu-border": "rgba(30, 42, 52, 0.22)",
+    "--theme-industrial-gpu-selected": "rgba(31, 108, 97, 0.68)",
+    "--theme-gpu-topo-selected-border": "rgba(31, 108, 97, 0.58)",
     "--theme-gpu-topo-selected-shadow":
-      "0 4px 12px rgba(14, 165, 233, 0.18), 0 1px 4px rgba(15, 40, 70, 0.1)",
-    "--theme-bezel-edge-hi": "rgba(255, 255, 255, 0.72)",
-    "--theme-bezel-edge-lo": "rgba(100, 120, 140, 0.16)",
-    "--theme-bezel-grain": "rgba(80, 100, 120, 0.08)",
-    "--theme-bezel-bottom-shade": "color-mix(in srgb, #64748b 7%, transparent)",
-    "--theme-bezel-dot-shade": "color-mix(in srgb, #64748b 5%, transparent)",
-    "--theme-bezel-inset-hi": "rgba(255, 255, 255, 0.55)",
-    /* No inset fill on the light face: a well on ARCTIC is a *hairline* recess, not a fill.
-       The doubled inset gradient in `.full-auto-cockpit__ctx-hero` then paints nothing, so the
-       CTX strip sits on the canvas and its ruler/track carry the contrast by themselves. */
+      "0 4px 12px rgba(31, 108, 97, 0.16), 0 1px 4px rgba(20, 35, 42, 0.10)",
+    "--theme-bezel-edge-hi": "rgba(255, 255, 255, 0.68)",
+    "--theme-bezel-edge-lo": "rgba(70, 84, 96, 0.18)",
+    "--theme-bezel-grain": "rgba(60, 74, 86, 0.07)",
+    "--theme-bezel-bottom-shade": "color-mix(in srgb, #52606d 7%, transparent)",
+    "--theme-bezel-dot-shade": "color-mix(in srgb, #52606d 8%, transparent)",
+    /* Stronger grain opacity on light aluminium so SANDBLAST & BRUSH read clearly. */
+    "--theme-industrial-texture-sandblast":
+      "linear-gradient(180deg, rgba(255, 255, 255, 0.28) 0%, transparent 16%, transparent 84%, rgba(82, 96, 109, 0.08) 100%), url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.34'/%3E%3C/svg%3E\")",
+    "--theme-industrial-texture-brush":
+      "linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.22) 28%, transparent 54%, rgba(255, 255, 255, 0.16) 80%, transparent 100%), linear-gradient(180deg, rgba(255, 255, 255, 0.24) 0%, transparent 14%, transparent 86%, rgba(82, 96, 109, 0.07) 100%), url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='2400' height='96'%3E%3Cfilter id='b'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.0012 0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='2400' height='96' filter='url(%23b)' opacity='0.18'/%3E%3C/svg%3E\")",
+    "--theme-bezel-inset-hi": "rgba(255, 255, 255, 0.52)",
     "--theme-bezel-inset-lo": "transparent",
-    "--display-face-inset-top": "rgba(15, 40, 70, 0.18)",
-    "--display-face-inset-bottom": "rgba(15, 40, 70, 0.1)",
-    /* Eject panel (running engines) — stronger, longer cast than the frame so
-       the aluminium panel reads as floating above the toolbar below. Cool
-       slate (not pure black) to stay on the Glacier Dawn language. */
+    "--display-face-inset-top": "rgba(20, 34, 42, 0.16)",
+    "--display-face-inset-bottom": "rgba(20, 34, 42, 0.09)",
     "--theme-eject-cast-shadow":
-      "0 10px 28px rgba(15, 40, 70, 0.28), 0 4px 10px rgba(15, 40, 70, 0.18)",
-    "--theme-bench-inset-shadow": "rgba(15, 40, 70, 0.08)",
-    "--theme-card-selected-bg": "#ffffff",
-    "--theme-card-selected-accent": "#0ea5e9",
-    "--theme-scrollbar-track": "rgba(226, 232, 240, 0.85)",
-    "--theme-scrollbar-thumb": "rgba(14, 165, 233, 0.4)",
+      "0 10px 28px rgba(20, 34, 42, 0.24), 0 4px 10px rgba(20, 34, 42, 0.14)",
+    "--theme-bench-inset-shadow": "rgba(20, 34, 42, 0.08)",
+    "--theme-card-selected-bg": "#f3f5f7",
+    "--theme-card-selected-accent": "#1f6c61",
+    "--theme-scrollbar-track": "rgba(214, 220, 226, 0.85)",
+    "--theme-scrollbar-thumb": "rgba(31, 108, 97, 0.34)",
 
-    /* ── Secondary — copper signal (status / updates / warn) ── */
-    "--theme-secondary-bright": "#ea580c",
-    "--theme-selection-bg": "#0ea5e9",
-    "--theme-selection-text": "#f8fafc",
+    /* ── Secondary — warm burnished ochre (distinct from red STOP actions) ── */
+    "--theme-secondary-bright": "#9a6c1a",
+    "--theme-selection-bg": "#1f6c61",
+    "--theme-selection-text": "#f2f6f5",
 
-    /* ── Cards / eject ── floating white glass */
-    "--theme-eject-header-bg": "#dbe7f2",
-    "--theme-eject-header-text": "#c2410c",
-    "--theme-eject-card-bg": "rgba(255, 255, 255, 0.72)",
-    "--theme-eject-card-hover-bg": "rgba(255, 255, 255, 0.92)",
-    "--theme-eject-card-text": "#0b1220",
-    "--theme-eject-card-muted": "#5b6b7c",
-    "--theme-eject-badge-bg": "rgba(255, 255, 255, 0.9)",
-    /* --theme-eject-card-border omitted: same — base already equals
-       var(--theme-frame-border). hover/selected borders below DO differ. */
-    "--theme-eject-card-selected-bg": "#ffffff",
-    "--theme-eject-card-selected-border": "rgba(14, 165, 233, 0.55)",
+    /* ── Cards / eject ── soft frosted glass */
+    "--theme-eject-header-bg": "#d5dce2",
+    "--theme-eject-header-text": "#7c5410",
+    "--theme-eject-card-bg": "rgba(238, 241, 244, 0.78)",
+    "--theme-eject-card-hover-bg": "rgba(246, 248, 250, 0.94)",
+    "--theme-eject-card-text": "#232d36",
+    "--theme-eject-card-muted": "#56636e",
+    "--theme-eject-badge-bg": "rgba(240, 243, 246, 0.92)",
+    "--theme-eject-card-selected-bg": "#f4f6f8",
+    "--theme-eject-card-selected-border": "rgba(31, 108, 97, 0.52)",
 
-    /* ── Provider pills — sky active, soft sand idle ── */
-    "--theme-provider-label": "#c2410c",
-    "--theme-provider-pill-bg": "#fff7ed",
-    "--theme-provider-pill-border": "#ea580c",
-    "--theme-provider-pill-text": "#c2410c",
-    "--theme-provider-pill-hover-border": "#f97316",
-    "--theme-provider-pill-hover-text": "#9a3412",
-    "--theme-provider-pill-active-bg": "#0ea5e9",
-    "--theme-provider-pill-active-text": "#f8fafc",
+    /* ── Provider pills — mineral pine active, soft warm parchment idle ── */
+    "--theme-provider-label": "#7c5410",
+    "--theme-provider-pill-bg": "#f2ede2",
+    "--theme-provider-pill-border": "#a67c2e",
+    "--theme-provider-pill-text": "#7c5410",
+    "--theme-provider-pill-hover-border": "#8c651c",
+    "--theme-provider-pill-hover-text": "#5e3e08",
+    "--theme-provider-pill-active-bg": "#1f6c61",
+    "--theme-provider-pill-active-text": "#f2f6f5",
 
-    /* ── Header / nav — bright glass chrome ── */
-    "--theme-header-title": "#0b1220",
-    "--theme-header-subtitle": "rgba(11, 18, 32, 0.48)",
-    "--theme-nav-hover-text": "#0b1220",
-    "--theme-nav-hover-bg": "rgba(14, 165, 233, 0.08)",
-    "--theme-nav-active-bg": "rgba(14, 165, 233, 0.14)",
-    "--theme-nav-active-border": "rgba(2, 132, 199, 0.55)",
-    "--theme-nav-active-text": "#0369a1",
-    "--theme-chrome-control-border": "#c5d4e4",
-    "--theme-chrome-control-text": "#5b6b7c",
+    /* ── Header / nav — calm frosted chrome ── */
+    "--theme-header-title": "#1e2832",
+    "--theme-header-subtitle": "rgba(30, 40, 50, 0.48)",
+    "--theme-nav-hover-text": "#1e2832",
+    "--theme-nav-hover-bg": "rgba(31, 108, 97, 0.08)",
+    "--theme-nav-active-bg": "rgba(31, 108, 97, 0.13)",
+    "--theme-nav-active-border": "rgba(31, 108, 97, 0.52)",
+    "--theme-nav-active-text": "#155048",
+    "--theme-chrome-control-border": "#bcc6cf",
+    "--theme-chrome-control-text": "#56636e",
 
-    /* ── Footer — cool slate band, copper console signal ── */
-    "--theme-footer-bg": "#d5e0eb",
-    "--theme-footer-border": "#c2410c",
-    "--theme-footer-text": "rgba(11, 18, 32, 0.58)",
+    /* ── Footer — cool mist band, burnished ochre console signal ── */
+    "--theme-footer-bg": "#cfd7de",
+    "--theme-footer-border": "#8f651a",
+    "--theme-footer-text": "rgba(30, 40, 50, 0.58)",
 
-    /* ── Launch CTA — solid polar sky ── */
-    "--theme-launch-bg": "#0ea5e9",
-    "--theme-launch-border": "#0284c7",
-    "--theme-launch-text": "#f8fafc",
-    "--theme-launch-shadow": "0 2px 10px rgba(14, 165, 233, 0.35)",
-    "--theme-launch-hover-bg": "#38bdf8",
-    "--theme-launch-hover-border": "#0ea5e9",
-    "--theme-launch-hover-text": "#0b1220",
-    "--theme-launch-hover-shadow": "0 3px 14px rgba(14, 165, 233, 0.45)",
-    "--theme-launch-active-bg": "#0284c7",
-    "--theme-launch-active-border": "#0369a1",
-    "--theme-launch-active-text": "#f8fafc",
-    "--theme-launch-active-shadow": "0 1px 6px rgba(2, 132, 199, 0.4)",
+    /* ── Launch CTA — solid deep mineral pine ── */
+    "--theme-launch-bg": "#1f6c61",
+    "--theme-launch-border": "#155048",
+    "--theme-launch-text": "#f2f6f5",
+    "--theme-launch-shadow": "0 2px 10px rgba(31, 108, 97, 0.28)",
+    "--theme-launch-hover-bg": "#278275",
+    "--theme-launch-hover-border": "#1f6c61",
+    "--theme-launch-hover-text": "#f6f9f8",
+    "--theme-launch-hover-shadow": "0 3px 14px rgba(31, 108, 97, 0.36)",
+    "--theme-launch-active-bg": "#155048",
+    "--theme-launch-active-border": "#0f3d37",
+    "--theme-launch-active-text": "#f2f6f5",
+    "--theme-launch-active-shadow": "0 1px 6px rgba(21, 80, 72, 0.34)",
 
-    /* Bright aluminium face under grit/brush/diamond — tighter range (not glare-white) */
+    /* Neutral satin aluminium face under clean/brush/leather */
     "--theme-industrial-face-gradient":
-      "linear-gradient(168deg, #d8e2ec 0%, #c8d6e4 20%, #b4c4d4 46%, #c2d0de 70%, #dce6f0 100%)",
+      "linear-gradient(168deg, #d5dce2 0%, #c6cfd7 22%, #b7c1ca 48%, #c3ccd4 72%, #d8dfe5 100%)",
     "--theme-cockpit-well-shadow":
-      "inset 0 2px 5px color-mix(in srgb, #1b2a3d 22%, transparent), inset 0 1px 0 color-mix(in srgb, #1b2a3d 12%, transparent), inset 0 -1px 0 color-mix(in srgb, #ffffff 55%, transparent)",
+      "inset 0 2px 5px color-mix(in srgb, #1a2630 20%, transparent), inset 0 1px 0 color-mix(in srgb, #1a2630 10%, transparent), inset 0 -1px 0 color-mix(in srgb, #ffffff 50%, transparent)",
     "--theme-cockpit-header-shadow":
-      "inset 0 1px 0 color-mix(in srgb, #ffffff 75%, transparent), inset 0 -1px 0 color-mix(in srgb, #94a3b8 10%, transparent)",
-    /* Semantic alert set — glacier ink: copper warn / rose danger / teal info */
+      "inset 0 1px 0 color-mix(in srgb, #ffffff 70%, transparent), inset 0 -1px 0 color-mix(in srgb, #8a98a4 10%, transparent)",
+    /* Semantic alert set — ochre warn / crimson danger / mineral-teal info */
     "--theme-warn": "var(--theme-tel-amber)",
     "--theme-on-warn": "#f8fafc",
     "--theme-danger": "var(--theme-tel-hot)",

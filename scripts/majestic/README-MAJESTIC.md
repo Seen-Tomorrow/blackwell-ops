@@ -92,7 +92,7 @@ keep working and simply never see a half-published version.
 
 | Asset | Channel | Contents |
 |---|---|---|
-| `APP_UPDATE_Blackwell-Ops-vX.Y.Z.7z` | `app` | lean update: exe + templates + catalog + foundry patches + 7z (+ pi-ext when its hash changed) |
+| `APP_UPDATE_Blackwell-Ops-vX.Y.Z.7z` | `app` | lean update: exe + templates + catalog + foundry patches + 7z |
 | `FULL_SETUP_Blackwell-Ops-vX.Y.Z.exe` | `full` | first install: app + **EDGE seed** (~140 MB compressed) |
 | `ENGINE_ggml-master-{edge,stable}-{llamaVersion}-{build}.7z` | `engines` | engine packs, CRT included, digest-pinned by the channel manifest; independent of app builds |
 | `toolchain-rt-{13.4,12.9}-v4.7z`, `toolchain-build-v4.7z` | `toolchain` | split toolchain packs |

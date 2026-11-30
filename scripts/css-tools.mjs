@@ -63,7 +63,7 @@ const MAP_FILE_RE = /\.map$/i;
 // usage index. Guarded by MAX_SCAN_FILES as well, so this list is belt, the
 // file ceiling is braces.
 const PRUNE_DIRS = [
-  /(^|[\\/])target([\\/]|$)/, /(^|[\\/])pi-ext([\\/]|$)/, /(^|[\\/])runtime-bundle([\\/]|$)/,
+  /(^|[\\/])target([\\/]|$)/, /(^|[\\/])runtime-bundle([\\/]|$)/,
   /(^|[\\/])runtime-catalog([\\/]|$)/, /(^|[\\/])runtime([\\/]|$)/, /(^|[\\/])gen([\\/]|$)/,
   /(^|[\\/])bin([\\/]|$)/, /(^|[\\/])cache([\\/]|$)/, /(^|[\\/])config([\\/]|$)/,
 ];

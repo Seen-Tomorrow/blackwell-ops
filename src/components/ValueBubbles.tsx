@@ -340,7 +340,7 @@ export default function ValueBubbles({
           <input type="text" placeholder="+ add" value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); submitValue(); } }}
-            className="config-param-add-input w-12 bg-transparent border-b cfg-bord--a50 type-label font-mono cfg-acc focus:outline-none px-1 py-0.5 placeholder:text-white/40" />
+            className="config-param-add-input w-12 bg-transparent border-b cfg-bord--a50 type-label font-mono cfg-acc focus:outline-none px-1 py-0.5" />
         )}
       </div>
     </div>

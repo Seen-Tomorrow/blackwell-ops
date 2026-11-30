@@ -12,11 +12,12 @@
    ===================================================================== */
 
 .hw-mon {
-  /* Signal colors — theme tokens; ARCTIC overrides them in app-themes.ts. */
+  /* Signal colors — inherits theme tokens; surface matches the cockpit well. */
   --tel-vram: var(--theme-tel-vram, var(--theme-accent-bright));
   --tel-ram: var(--theme-tel-ram);
   --tel-amber: var(--theme-tel-amber);
   --tel-cyan: var(--theme-tel-cyan);
+  --tel-cpu: var(--theme-tel-cpu, var(--tel-cyan));
   --tel-hot: var(--theme-tel-hot);
   --hw-header-h: 24px;
   position: relative;
@@ -24,6 +25,8 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  background-color: color-mix(in srgb, var(--theme-panel-accent) 55%, var(--theme-industrial-bg) 45%);
+  background-image: var(--theme-industrial-texture-active, none);
   container-type: inline-size;
   container-name: hwmon;
 }
@@ -344,7 +347,7 @@
   min-width: 0;
   padding: 5px 6px;
   border-radius: 4px;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 28%, transparent);
+  border: 1px solid color-mix(in srgb, var(--theme-border) 42%, transparent);
 }
 
 .hw-cell__row {
@@ -482,7 +485,7 @@
   flex-shrink: 0;
   min-width: 0;
   border-radius: 4px;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 28%, transparent);
+  border: 1px solid color-mix(in srgb, var(--theme-border) 42%, transparent);
   overflow: hidden;
 }
 
@@ -523,7 +526,7 @@
   font-family: var(--font-sans);
   font-size: var(--type-label);
   line-height: 1.15;
-  color: color-mix(in srgb, var(--theme-text) 95%, var(--fixed-white));
+  color: var(--theme-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -577,7 +580,7 @@
   font-size: 16px;
   font-weight: 700;
   line-height: 1;
-  color: color-mix(in srgb, var(--theme-text) 92%, var(--fixed-white));
+  color: var(--theme-text);
   font-variant-numeric: tabular-nums;
 }
 
@@ -615,15 +618,15 @@
 }
 
 .hw-cpu__fill[data-fill="cpu"] {
-  background: linear-gradient(90deg, color-mix(in srgb, var(--tel-cyan) 45%, var(--fixed-near-black-blue)), var(--tel-cyan));
+  background: linear-gradient(90deg, color-mix(in srgb, var(--tel-cpu) 55%, transparent), var(--tel-cpu));
 }
 
 .hw-cpu__fill[data-fill="cpu-high"] {
-  background: linear-gradient(90deg, color-mix(in srgb, var(--tel-amber) 50%, var(--fixed-c-1a1005)), var(--tel-amber));
+  background: linear-gradient(90deg, color-mix(in srgb, var(--tel-cpu) 78%, transparent), var(--tel-cpu));
 }
 
 .hw-cpu__fill[data-fill="cpu-critical"] {
-  background: linear-gradient(90deg, color-mix(in srgb, var(--tel-hot) 55%, var(--fixed-near-black-red)), var(--fixed-c-f97316));
+  background: var(--tel-cpu);
 }
 
 .hw-cpu__grid {
@@ -651,16 +654,16 @@
 }
 
 .hw-cpu__core-fill[data-fill="core-low"] {
-  background: color-mix(in srgb, var(--tel-cyan) 22%, transparent);
+  background: color-mix(in srgb, var(--tel-cpu) 26%, transparent);
 }
 
 .hw-cpu__core-fill[data-fill="core-mid"] {
-  background: linear-gradient(90deg, color-mix(in srgb, var(--tel-cyan) 45%, var(--fixed-near-black-blue)), color-mix(in srgb, var(--tel-cyan) 72%, var(--fixed-white)));
+  background: color-mix(in srgb, var(--tel-cpu) 62%, transparent);
 }
 
 .hw-cpu__core-fill[data-fill="core-hot"] {
-  background: linear-gradient(90deg, color-mix(in srgb, var(--tel-amber) 55%, var(--fixed-c-1a1005)), var(--tel-amber));
-  box-shadow: 0 0 5px color-mix(in srgb, var(--tel-amber) 35%, transparent);
+  background: var(--tel-cpu);
+  box-shadow: 0 0 5px color-mix(in srgb, var(--tel-cpu) 35%, transparent);
 }
 
 /* Below: the card stretches to the strip row, and the average bar moves to the
@@ -712,7 +715,7 @@
   font: inherit;
   color: inherit;
   border-radius: 4px;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 28%, transparent);
+  border: 1px solid color-mix(in srgb, var(--theme-border) 42%, transparent);
   background: transparent;
   cursor: pointer;
   overflow: hidden;
@@ -720,10 +723,10 @@
 }
 
 .hw-gpu:hover:not([data-selected="true"]) {
-  border-color: color-mix(in srgb, var(--theme-border) 70%, transparent);
+  border-color: color-mix(in srgb, var(--theme-border) 75%, transparent);
 }
 
-.hw-gpu[data-selected="true"] {
+.hw-mon[data-oc-open="true"] .hw-gpu[data-selected="true"] {
   border-color: var(--theme-industrial-gpu-selected);
 }
 
@@ -760,7 +763,7 @@
   font-family: var(--font-sans);
   font-size: var(--type-label);
   line-height: 1.15;
-  color: color-mix(in srgb, var(--theme-text) 95%, var(--fixed-white));
+  color: var(--theme-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -882,7 +885,7 @@
 }
 
 .hw-gpu__value--readout {
-  color: color-mix(in srgb, var(--theme-text) 85%, var(--fixed-white));
+  color: var(--theme-text);
 }
 
 .hw-gpu__value-row {
@@ -1040,7 +1043,7 @@
   font-weight: 700;
   line-height: 1.05;
   letter-spacing: 0.02em;
-  color: color-mix(in srgb, var(--theme-text) 85%, var(--fixed-white));
+  color: var(--theme-text);
   white-space: nowrap;
 }
 
@@ -1111,7 +1114,7 @@
   right: 6px;
   max-height: calc(100% - var(--hw-header-h) - 7px);
   overflow: auto;
-  border: 1px solid color-mix(in srgb, var(--theme-text) 30%, transparent);
+  border: 1px solid color-mix(in srgb, var(--theme-text) 24%, transparent);
   border-radius: 5px;
   background: var(--theme-panel);
   box-shadow:

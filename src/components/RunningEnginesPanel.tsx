@@ -1,10 +1,6 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import type { ModelEntry, StackEntry } from "../lib/types";
 import { DEFAULT_BINARY_PROFILE, ENV_META, type Env } from "../lib/foundry_constants";
-import {
-  EVENTS,
-  type HarnessHighlightDetail,
-} from "../lib/events";
 import { aliasRole } from "../lib/harnessBinding";
 
 function runtimeProfileLabel(binaryProfile?: string): string {
@@ -120,27 +116,6 @@ interface RunningEnginesPanelProps {
   /** Below-display cards per row (2 | 3). Ignored for rail. */
   perRow?: 2 | 3;
 }
-function harnessRoleForPort(
-  port: number,
-  hl: HarnessHighlightDetail | null,
-): "brain" | "worker" | "solo" | null {
-  if (!hl?.open) return null;
-  if (hl.brainPort != null && port === hl.brainPort) return "brain";
-  if (hl.workerPort != null && port === hl.workerPort) return "worker";
-  if (hl.soloPort != null && port === hl.soloPort && hl.brainPort == null && hl.workerPort == null) {
-    return "brain";
-  }
-  return null;
-}
-
-function seatRoleForEntry(
-  entry: StackEntry,
-  hl: HarnessHighlightDetail | null,
-): "brain" | "worker" | "solo" | null {
-  const fromAlias = aliasRole(entry.alias);
-  if (fromAlias) return fromAlias;
-  return harnessRoleForPort(entry.port, hl);
-}
 
 export default function RunningEnginesPanel({
   stack,
@@ -154,17 +129,6 @@ export default function RunningEnginesPanel({
   variant = "default",
   perRow = 2,
 }: RunningEnginesPanelProps) {
-  const [harnessHl, setHarnessHl] = useState<HarnessHighlightDetail | null>(null);
-
-  useEffect(() => {
-    const onHl = (e: Event) => {
-      const detail = (e as CustomEvent<HarnessHighlightDetail>).detail;
-      setHarnessHl(detail?.open ? detail : null);
-    };
-    window.addEventListener(EVENTS.harnessHighlight, onHl);
-    return () => window.removeEventListener(EVENTS.harnessHighlight, onHl);
-  }, []);
-
   const instances = useMemo(() => {
     const result: { entry: StackEntry; modelName: string; quant: string; sizeStr: string; vramUsedGb?: number }[] = [];
     for (const s of stack) {
@@ -197,21 +161,19 @@ export default function RunningEnginesPanel({
         <div className="launch-rail-engines__list flex flex-col gap-1">
           {instances.map((item) => {
             const isThisSelected = selectedSlotIdx === item.entry.idx;
-            const role = seatRoleForEntry(item.entry, harnessHl);
+            const role = aliasRole(item.entry.alias);
             const roleClass =
               role === "brain"
                 ? " harness-engine--brain"
                 : role === "worker"
                   ? " harness-engine--worker"
-                  : harnessHl?.open
-                    ? " harness-engine--live"
-                    : "";
+                  : "";
             return (
               <div
                 key={`slot-${item.entry.idx}`}
                 className={`launch-rail-engine-chip w-full rounded-sm px-2 py-1 border flex items-center gap-1 min-w-0 transition-colors ${
                   isThisSelected ? "launch-rail-engine-chip--selected" : ""
-                }${secondarySlotIdx === item.entry.idx ? " launch-rail-engine-chip--secondary" : ""}${roleClass}${isThisSelected && harnessHl?.open ? " harness-engine--picked" : ""}`}
+                }${secondarySlotIdx === item.entry.idx ? " launch-rail-engine-chip--secondary" : ""}${roleClass}`}
                 data-engine-port={item.entry.port}
                 data-engine-slot={item.entry.idx}
               >
@@ -306,15 +268,13 @@ export default function RunningEnginesPanel({
           const isThisSelected = selectedSlotIdx === item.entry.idx;
           const isNvfp = item.quant.toLowerCase().includes("nvfp");
           const sourceLabel = runtimeEngineSourceLabel(item.entry);
-          const role = seatRoleForEntry(item.entry, harnessHl);
+          const role = aliasRole(item.entry.alias);
           const roleClass =
             role === "brain"
               ? " harness-engine--brain"
               : role === "worker"
                 ? " harness-engine--worker"
-                : harnessHl?.open
-                  ? " harness-engine--live"
-                  : "";
+                : "";
           return (
             <div
               key={`slot-${item.entry.idx}`}
@@ -338,7 +298,7 @@ export default function RunningEnginesPanel({
                 isThisSelected
                   ? "running-engine-card-selected"
                   : ""
-              }${secondarySlotIdx === item.entry.idx ? " running-engine-card-secondary" : ""}${roleClass}${isThisSelected && harnessHl?.open ? " harness-engine--picked" : ""}`}
+              }${secondarySlotIdx === item.entry.idx ? " running-engine-card-secondary" : ""}${roleClass}`}
             >
               {/* Row 1: fixed-width alias → model names align across cards */}
               <div className="flex items-center gap-2 min-w-0 w-full">

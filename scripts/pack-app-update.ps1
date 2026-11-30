@@ -123,38 +123,6 @@ Copy-Item -LiteralPath $SevenZip -Destination (Join-Path $bin_dst '7z.exe') -For
 Copy-Item -LiteralPath $SevenZipDll -Destination (Join-Path $bin_dst '7z.dll') -Force
 Copy-Item -LiteralPath $GsudoExe -Destination (Join-Path $bin_dst 'gsudo.exe') -Force
 
-# pi-subagents extension (pi-ext). Always staged when present so every App update is
-# self-contained for users upgrading across multiple versions.
-$PiExtSrc = Join-Path $root 'src-tauri\pi-ext\pi-subagents'
-$PiExtPkg = Join-Path $PiExtSrc 'package.json'
-if (-not (Test-Path -LiteralPath $PiExtPkg)) {
-    throw "pack-app-update: missing $PiExtPkg — refresh via Harness UPDATE before packing."
-} else {
-    $piext_version = $null
-    try {
-        $piext_version = [string]((Get-Content -LiteralPath $PiExtPkg -Raw | ConvertFrom-Json).version)
-    } catch {
-        throw "pack-app-update: could not parse $PiExtPkg : $_"
-    }
-    if (-not $piext_version) {
-        throw "pack-app-update: no version field in $PiExtPkg"
-    }
-    $piext_files = @(Get-ChildItem -LiteralPath $PiExtSrc -File -Recurse -ErrorAction SilentlyContinue)
-    if ($piext_files.Count -lt 100) {
-        throw "pack-app-update: pi-ext tree looks incomplete ($($piext_files.Count) files) at $PiExtSrc"
-    }
-    $piext_dst = Join-Path $app_stage 'pi-ext\pi-subagents'
-    New-Item -ItemType Directory -Path $piext_dst -Force | Out-Null
-    Copy-Item -Path (Join-Path $PiExtSrc '*') -Destination $piext_dst -Recurse -Force
-    # Never ship a link into pi's own core (see pi_code.rs strip_shadowed_pi_core_modules).
-    Get-ChildItem -LiteralPath $piext_dst -Recurse -Force -ErrorAction SilentlyContinue |
-        Where-Object { $_.Attributes -band [System.IO.FileAttributes]::ReparsePoint } |
-        Remove-Item -Force -ErrorAction SilentlyContinue
-    $stagedCount = @(Get-ChildItem -LiteralPath $piext_dst -File -Recurse -Force -ErrorAction SilentlyContinue).Count
-    $stagedMB = [math]::Round(((Get-ChildItem -LiteralPath $piext_dst -File -Recurse -Force -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum / 1MB), 2)
-    Write-Host ("[pack-app-update] Staged pi-ext/pi-subagents v{0} - {1} files, {2} MB raw" -f $piext_version, $stagedCount, $stagedMB) -ForegroundColor Cyan
-}
-
 # Foundry vendor patches - same product files NSIS gets via tauri.conf resources.
 # Extract lands at {install}/foundry/patches (app_root); Foundry apply reads there.
 $patches_src = Join-Path $root 'foundry\patches'

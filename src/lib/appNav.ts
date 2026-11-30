@@ -51,6 +51,7 @@ export const PRIMARY_NAV: { id: PrimaryNavId; label: string }[] = [
 export const OPS_SUB_NAV: { id: Tab; label: string }[] = [
   { id: "catalog", label: "OPS" },
   { id: "stack", label: "RUNNING" },
+  { id: "harness", label: "HARNESS" },
   { id: "logs", label: "LOGS" },
 ];
 
@@ -74,7 +75,7 @@ export function configSubNavOptions(includeDev = isDevBuild()) {
 }
 
 export function isOpsTab(tab: Tab): boolean {
-  return tab === "catalog" || tab === "stack" || tab === "logs";
+  return tab === "catalog" || tab === "stack" || tab === "harness" || tab === "logs";
 }
 
 export function primaryNavFromTab(tab: Tab): PrimaryNavId {

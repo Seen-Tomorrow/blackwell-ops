@@ -7,6 +7,7 @@ pub mod devices;
 pub mod gateway;
 pub mod invites;
 pub mod protocol;
+pub mod seat_router;
 pub mod state;
 
 pub use devices::DeviceView;

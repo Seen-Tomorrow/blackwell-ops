@@ -290,10 +290,10 @@
   --theme-stealth-text: #c8d4c0;
   --theme-stealth-muted: #4a6a4a;
   --theme-nv-green: #76B900;
-  --theme-telemetry-amber: #FFB800;
-  --theme-telemetry-cyan: #00e5ff;
+  --theme-telemetry-amber: #c8a55c;
+  --theme-telemetry-cyan: #7ba69e;
   --theme-telemetry-red: #ff3333;
-  --theme-electric-blue: #4da3ff;
+  --theme-electric-blue: #6b93bd;
   /* Semantic aliases consumed by CSS; derived so they survive theme switch. */
   --theme-bg-elevated: var(--theme-panel);
   --theme-surface-inset: var(--theme-panel-accent);
@@ -306,9 +306,9 @@
    * Values below are the pre-theme floor; app-themes.ts supplies per-theme deltas.
    * Retired names on the right must not be used by new code.
    */
-  --theme-warn: #FFB800;
+  --theme-warn: #c8a55c;
   --theme-on-warn: #080808;
-  --theme-info: #00e5ff;
+  --theme-info: #7ba69e;
   --theme-on-accent: var(--theme-chip-solid-text);
   /* Type scale — sizes are NOT a theme delta; keep them out of app-themes.ts. */
   --type-hairline: clamp(6px, calc(6px * var(--text-scale, 1)), 16px);
@@ -323,151 +323,151 @@
   --type-2xl: 22px;
 
 
-  /* App theme tokens — defaults (matrix); overridden by applyAppTheme() */
-  --theme-bg: #080808;
-  --theme-text: #d8d0d0;
+  /* App theme tokens — SLATE canonical defaults (Honed Basalt & Sculpted Gold); MATRIX/ARCTIC override via applyAppTheme() */
+  --theme-bg: #0e0e0e;
+  --theme-text: #bcbab5;
   --theme-text-muted: var(--theme-chrome-control-text);
-  --theme-panel: #121218;
-  --theme-panel-accent: #0c0c0c;
-  --theme-border: #222228;
+  --theme-panel: #141414;
+  --theme-panel-accent: #0b0b0b;
+  --theme-border: #222222;
   /*
    * Frame edges — structural cards/sections/buttons (CONFIG secrets, MODEL HUB, …).
-   * Dark: soft accent (never white glass). Light/ARCTIC: ink-dark enough to read.
+   * Dark: whisper-thin architectural stone joints. Light/ARCTIC: ink-dark enough to read.
    * Tailwind border-stealth-border/* remaps to these in surfaces.css.
    */
-  --theme-frame-border: rgba(100, 100, 120, 0.22);
-  --theme-frame-border-strong: rgba(130, 130, 150, 0.34);
+  --theme-frame-border: rgba(255, 252, 245, 0.07);
+  --theme-frame-border-strong: rgba(255, 250, 238, 0.14);
   --theme-border-subtle: var(--theme-frame-border);
-  --theme-accent: #8a8a9a;
-  --theme-accent-bright: #c8c8d0;
-  --theme-accent-dim: #5a5a6a;
-  --theme-accent-glow: rgba(160, 160, 176, 0.22);
-  --theme-accent-soft: rgba(120, 120, 140, 0.08);
-  --theme-chip-bg: color-mix(in srgb, var(--theme-accent-soft) 70%, transparent);
-  --theme-chip-border: rgba(140, 140, 160, 0.32);
-  --theme-chip-text: #7a7a8a;
-  --theme-chip-hover-border: rgba(180, 180, 200, 0.45);
-  --theme-chip-hover-text: var(--theme-accent-bright);
-  --theme-chip-active-bg: rgba(160, 160, 176, 0.14);
-  --theme-chip-active-border: rgba(200, 200, 216, 0.55);
-  --theme-chip-active-text: #e0e0e8;
-  --theme-chip-solid-bg: #8a8a9a;
+  --theme-accent: #85827c;
+  --theme-accent-bright: #b4b0a8;
+  --theme-accent-dim: #54524e;
+  --theme-accent-glow: rgba(200, 165, 92, 0.18);
+  --theme-accent-soft: rgba(255, 250, 240, 0.05);
+  --theme-chip-bg: color-mix(in srgb, var(--theme-accent-soft) 75%, transparent);
+  --theme-chip-border: rgba(255, 250, 240, 0.13);
+  --theme-chip-text: #7e7b75;
+  --theme-chip-hover-border: rgba(200, 165, 92, 0.42);
+  --theme-chip-hover-text: #d4cbb8;
+  --theme-chip-active-bg: rgba(200, 165, 92, 0.12);
+  --theme-chip-active-border: rgba(200, 165, 92, 0.46);
+  --theme-chip-active-text: #dfd5c0;
+  --theme-chip-solid-bg: #9c9890;
   --theme-chip-solid-text: #0c0c0c;
   /* PAPER face; CRT face uses --display-face-bg-dark (same on most themes; ARCTIC splits white/black) */
-  --display-face-bg: #080808;
-  --display-face-bg-dark: #080808;
-  --display-face-glow: rgba(200, 200, 200, 0.05);
-  --display-face-text: #c8c8d0;
-  --display-face-text-muted: #6a6a7a;
-  --display-face-bar-bg: rgba(200, 200, 210, 0.08);
-  --display-face-border: rgba(200, 200, 210, 0.065);
+  --display-face-bg: #090909;
+  --display-face-bg-dark: #090909;
+  --display-face-glow: rgba(200, 165, 92, 0.035);
+  --display-face-text: #b8b5ae;
+  --display-face-text-muted: #6b6964;
+  --display-face-bar-bg: rgba(255, 250, 240, 0.055);
+  --display-face-border: rgba(255, 250, 240, 0.065);
   --display-face-gpu-readout: var(--theme-accent-bright, var(--theme-accent));
   --display-face-gpu-readout-muted: var(--display-face-text-muted);
-  --theme-industrial-bg: #1a1a1e;
-  --theme-industrial-text: #c8c8d0;
-  --theme-industrial-muted: #8a8a9a;
-  --theme-industrial-bar-track: rgba(200, 200, 210, 0.025);
-  --theme-industrial-gpu-card-bg: rgba(200, 200, 210, 0.025);
-  --theme-industrial-gpu-border: rgba(200, 200, 210, 0.15);
-  --theme-industrial-gpu-selected: rgba(200, 200, 210, 0.55);
-  /* Face gradient under bezel texture (arctic aluminium; none on dark themes) */
-  --theme-industrial-face-gradient: none;
+  --theme-industrial-bg: #181818;
+  --theme-industrial-text: #b8b5ae;
+  --theme-industrial-muted: #78756f;
+  --theme-industrial-bar-track: rgba(255, 250, 240, 0.025);
+  --theme-industrial-gpu-card-bg: rgba(255, 250, 240, 0.022);
+  --theme-industrial-gpu-border: rgba(255, 250, 240, 0.09);
+  --theme-industrial-gpu-selected: rgba(200, 165, 92, 0.62);
+  /* Satin matte stone sheen under bezel texture (ARCTIC overrides with bright aluminium) */
+  --theme-industrial-face-gradient:
+    linear-gradient(
+      166deg,
+      rgba(255, 252, 244, 0.032) 0%,
+      rgba(255, 252, 244, 0.008) 36%,
+      rgba(0, 0, 0, 0.08) 72%,
+      rgba(255, 252, 244, 0.018) 100%
+    );
   /* Launch / ignite — overridden per theme in app-themes.ts */
   --theme-launch-bg: var(--theme-provider-pill-active-bg);
   --theme-launch-border: var(--theme-provider-pill-active-border);
   --theme-launch-text: var(--theme-provider-pill-active-text);
-  --theme-launch-shadow: 0 0 6px color-mix(in srgb, var(--theme-provider-pill-active-bg) 40%, transparent);
-  --theme-launch-hover-bg: color-mix(in srgb, var(--theme-provider-pill-active-bg) 82%, #ffffff 18%);
+  --theme-launch-shadow: 0 2px 12px color-mix(in srgb, var(--theme-provider-pill-active-bg) 28%, transparent);
+  --theme-launch-hover-bg: color-mix(in srgb, var(--theme-provider-pill-active-bg) 82%, #f2e0b4 18%);
   --theme-launch-hover-border: var(--theme-provider-pill-hover-border);
   --theme-launch-hover-text: var(--theme-provider-pill-active-text);
   --theme-launch-active-bg: color-mix(in srgb, var(--theme-provider-pill-active-bg) 78%, var(--theme-provider-pill-active-text) 22%);
   --theme-launch-active-border: color-mix(in srgb, var(--theme-provider-pill-active-border) 70%, var(--theme-provider-pill-active-text) 30%);
   --theme-launch-active-text: var(--theme-provider-pill-active-text);
-  --theme-launch-hover-shadow: 0 0 8px color-mix(in srgb, var(--theme-provider-pill-active-bg) 48%, transparent);
-  --theme-launch-active-shadow: 0 0 4px color-mix(in srgb, var(--theme-provider-pill-active-bg) 28%, transparent);
+  --theme-launch-hover-shadow: 0 3px 16px color-mix(in srgb, var(--theme-provider-pill-active-bg) 38%, transparent);
+  --theme-launch-active-shadow: 0 1px 6px color-mix(in srgb, var(--theme-provider-pill-active-bg) 24%, transparent);
   /* Full Auto cockpit wells — dark default; ARCTIC overrides lighter */
-  --theme-cockpit-well-shadow: inset 0 3px 8px color-mix(in srgb, #000000 55%, transparent), inset 0 1px 0 color-mix(in srgb, #000000 40%, transparent), inset 0 -1px 0 color-mix(in srgb, var(--theme-bezel-edge-hi) 35%, transparent), 0 1px 0 color-mix(in srgb, var(--theme-bezel-edge-hi) 25%, transparent);
-  --theme-cockpit-header-shadow: inset 0 1px 0 color-mix(in srgb, #ffffff 6%, transparent), inset 0 -1px 0 color-mix(in srgb, #000000 28%, transparent);
-  --theme-gpu-topo-selected-border: rgba(200, 200, 210, 0.55);
-  --theme-gpu-topo-selected-shadow: 0 0 10px rgba(200, 200, 210, 0.24);
-  --theme-bezel-edge-hi: rgba(210, 210, 220, 0.12);
-  --theme-bezel-edge-lo: rgba(0, 0, 0, 0.28);
-  --theme-bezel-grain: rgba(255, 255, 255, 0.022);
+  --theme-cockpit-well-shadow: inset 0 3px 8px color-mix(in srgb, #000000 58%, transparent), inset 0 1px 0 color-mix(in srgb, #000000 44%, transparent), inset 0 -1px 0 color-mix(in srgb, var(--theme-bezel-edge-hi) 40%, transparent), 0 1px 0 color-mix(in srgb, var(--theme-bezel-edge-hi) 24%, transparent);
+  --theme-cockpit-header-shadow: inset 0 1px 0 color-mix(in srgb, #fff8e8 5%, transparent), inset 0 -1px 0 color-mix(in srgb, #000000 32%, transparent);
+  --theme-gpu-topo-selected-border: rgba(200, 165, 92, 0.62);
+  --theme-gpu-topo-selected-shadow: 0 0 14px rgba(200, 165, 92, 0.16);
+  --theme-bezel-edge-hi: rgba(255, 250, 238, 0.075);
+  --theme-bezel-edge-lo: rgba(0, 0, 0, 0.38);
+  --theme-bezel-grain: rgba(255, 250, 238, 0.017);
   /* Bottom vignette in grit/brush/diamond — ARCTIC softens (hard black looks like a drop shadow) */
-  --theme-bezel-bottom-shade: color-mix(in srgb, #000000 26%, transparent);
-  --theme-bezel-dot-shade: color-mix(in srgb, #000000 14%, transparent);
-  /* Bezel pattern variants — grain tokens adapt per theme (incl. ARCTIC). */
+  --theme-bezel-bottom-shade: color-mix(in srgb, #000000 32%, transparent);
+  --theme-bezel-dot-shade: color-mix(in srgb, #000000 18%, transparent);
+  /* Bezel pattern variants — pure gradients / SVG noise (no shorthand pos/size) so every
+     pattern works identically in both `background` and `background-image` at any zoom.
+     clean = flat none, sandblast = SANDBLAST (grainy noise), brush = BRUSH, diamond = LEATHER. */
   --theme-industrial-texture-sandblast:
     linear-gradient(
       180deg,
-      color-mix(in srgb, var(--theme-bezel-edge-hi) 20%, transparent) 0%,
-      transparent 14%,
-      transparent 86%,
+      color-mix(in srgb, var(--theme-bezel-edge-hi) 32%, transparent) 0%,
+      transparent 16%,
+      transparent 84%,
       var(--theme-bezel-bottom-shade) 100%
     ),
-    radial-gradient(
-      circle,
-      color-mix(in srgb, var(--theme-bezel-grain) 110%, transparent) 0.55px,
-      transparent 0.65px
-    )
-      0 0 / 3px 3px,
-    radial-gradient(
-      circle,
-      var(--theme-bezel-dot-shade) 0.4px,
-      transparent 0.5px
-    )
-      1.5px 1.5px / 3px 3px;
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.062'/%3E%3C/svg%3E");
   --theme-industrial-texture-diamond:
     linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--theme-bezel-edge-hi) 18%, transparent) 0%,
-      transparent 12%,
-      transparent 88%,
+      168deg,
+      color-mix(in srgb, var(--theme-bezel-edge-hi) 45%, transparent) 0%,
+      transparent 24%,
+      transparent 76%,
       var(--theme-bezel-bottom-shade) 100%
     ),
     repeating-linear-gradient(
-      60deg,
+      127deg,
       transparent 0px,
       transparent 2px,
-      color-mix(in srgb, var(--theme-bezel-grain) 95%, transparent) 2px,
-      transparent 3px,
+      color-mix(in srgb, var(--theme-bezel-edge-hi) 38%, transparent) 2.5px,
+      transparent 3.5px,
+      transparent 6px
+    ),
+    repeating-linear-gradient(
+      37deg,
+      transparent 0px,
+      transparent 2px,
+      var(--theme-bezel-dot-shade) 2.5px,
+      transparent 3.5px,
       transparent 5px
     ),
     repeating-linear-gradient(
-      -60deg,
+      -19deg,
       transparent 0px,
-      transparent 2px,
-      color-mix(in srgb, var(--theme-bezel-grain) 95%, transparent) 2px,
       transparent 3px,
-      transparent 5px
+      color-mix(in srgb, var(--theme-bezel-edge-hi) 28%, transparent) 3.5px,
+      transparent 4.5px,
+      transparent 9px
     );
   /*
-   * Horizontal brush — soft grain strokes only (no dark black line layer).
+   * Satin-brushed gunmetal — anisotropic SVG turbulence (horizontal CNC brush streaks,
+   * zero moiré banding at any app zoom) under a wide lateral specular sheen.
    */
   --theme-industrial-texture-brush:
     linear-gradient(
+      90deg,
+      transparent 0%,
+      color-mix(in srgb, var(--theme-bezel-edge-hi) 26%, transparent) 28%,
+      transparent 54%,
+      color-mix(in srgb, var(--theme-bezel-edge-hi) 20%, transparent) 80%,
+      transparent 100%
+    ),
+    linear-gradient(
       180deg,
-      color-mix(in srgb, var(--theme-bezel-edge-hi) 14%, transparent) 0%,
+      color-mix(in srgb, var(--theme-bezel-edge-hi) 28%, transparent) 0%,
       transparent 14%,
       transparent 86%,
       var(--theme-bezel-bottom-shade) 100%
     ),
-    repeating-linear-gradient(
-      0deg,
-      transparent 0px,
-      transparent 7px,
-      color-mix(in srgb, var(--theme-bezel-grain) 55%, transparent) 7px,
-      transparent 8px,
-      transparent 15px
-    ),
-    repeating-linear-gradient(
-      0deg,
-      transparent 0px,
-      transparent 11px,
-      color-mix(in srgb, var(--theme-bezel-grain) 28%, transparent) 11px,
-      transparent 12px,
-      transparent 22px
-    );
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='2400' height='96'%3E%3Cfilter id='b'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.0012 0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='2400' height='96' filter='url(%23b)' opacity='0.065'/%3E%3C/svg%3E");
   --theme-industrial-texture-active: var(--theme-industrial-texture-sandblast);
   --theme-bezel-inset-hi: rgba(255, 255, 255, 0.055);
   --theme-bezel-inset-lo: rgba(0, 0, 0, 0.22);
@@ -479,19 +479,15 @@
      floating above the toolbar below (dark-theme parity). */
   --theme-eject-cast-shadow: var(--theme-bezel-cast-shadow);
   --theme-bench-inset-shadow: rgba(0, 0, 0, 0.22);
-  /* DOTTED grain — texture on/off only; colour from theme tokens. ARCTIC: dark dots + multiply. */
+  /* DOTTED grain — crisp micro-matrix on the theme's exact display-face bg (never lightens it). */
   --display-face-grain-cell: 2.5px;
   --display-face-grain-scan: 5px;
-  --display-face-grain-dot: rgba(200, 200, 208, 0.04);
+  --display-face-grain-dot: rgba(220, 216, 208, 0.022);
   --display-face-grain-band: rgba(0, 0, 0, 0.06);
   /* Scan bands stay off on every theme — dot matrix only. */
   --display-face-grain-band-opacity: 0;
   --display-face-grain-blend: normal;
-  /*
-   * Surface the DOTTED grain sits on. Defaults to the theme's own face colour, so a
-   * theme that overrides nothing gets "its own panel, with dots" — no separate
-   * light/dark screen colour. Themes may override; CSS must not special-case a theme.
-   */
+  /* Always inherit the theme's own face bg so MATRIX stays #030805 and SLATE stays #090909. */
   --display-face-dotted-bg: var(--display-face-bg);
 
   /*
@@ -504,17 +500,18 @@
    * Light-paper themes (ARCTIC) override these to the dark slate wash so PAPER
    * matches EINK without a CSS theme fork.
    */
-  --display-face-source-wash-mid: color-mix(in srgb, var(--display-face-text-muted) 6%, transparent);
-  --display-face-source-wash-end: color-mix(in srgb, var(--display-face-text-muted) 14%, transparent);
+  --display-face-source-wash-mid: color-mix(in srgb, var(--display-face-text) 14%, transparent);
+  --display-face-source-wash-end: color-mix(in srgb, var(--display-face-text) 32%, transparent);
   --display-face-source-lab: color-mix(
     in srgb,
-    var(--display-face-text) 68%,
-    var(--display-face-text-muted)
+    var(--display-face-text) 88%,
+    #ffffff 12%
   );
-  --display-face-source-kind-bg: var(--theme-chip-bg, color-mix(in srgb, var(--theme-panel) 70%, transparent));
-  --display-face-source-kind-border: var(--theme-chip-border, color-mix(in srgb, var(--theme-border) 80%, transparent));
-  --display-face-plate-wash-start: color-mix(in srgb, var(--display-face-text-muted) 16%, transparent);
-  --display-face-plate-wash-mid: color-mix(in srgb, var(--display-face-text-muted) 7%, transparent);
+  --display-face-source-kind-bg: color-mix(in srgb, var(--theme-panel-accent) 88%, transparent);
+  --display-face-source-kind-border: color-mix(in srgb, var(--display-face-text) 34%, transparent);
+  --display-face-plate-wash-start: transparent;
+  --display-face-plate-wash-mid: color-mix(in srgb, var(--display-face-text) 14%, transparent);
+  --display-face-plate-wash-end: color-mix(in srgb, var(--display-face-text) 32%, transparent);
   --display-face-gpu-trough-wash-start: color-mix(in srgb, var(--display-face-text-muted) 14%, transparent);
   --display-face-gpu-trough-wash-mid: color-mix(in srgb, var(--display-face-text-muted) 5%, transparent);
   /* SOURCE hover recap — flat face (themes may override; ARCTIC reuses SLATE panel/text) */
@@ -526,41 +523,45 @@
    * Themes override for palette cohesion; CSS falls back to these.
    */
   --theme-tel-vram: var(--display-face-gpu-readout);
-  --theme-tel-ram: #4da3ff;
-  --theme-tel-amber: #f59e0b;
-  --theme-tel-amber-deep: #b45309;
-  --theme-tel-amber-ink: color-mix(in srgb, #fbbf24 78%, #fff 22%);
-  --theme-tel-cyan: #22d3ee;
+  --theme-tel-ram: #6b93bd;
+  --theme-tel-amber: #c8a55c;
+  --theme-tel-amber-deep: #8f6b2e;
+  --theme-tel-amber-ink: color-mix(in srgb, #dfc078 82%, #fff 18%);
+  --theme-tel-cyan: #7ba69e;
+  --theme-tel-cpu: #c8a55c;
   --theme-tel-hot: #ef4444;
   /* Widget face wash under display texture (dark themes: soft black) */
   --theme-tel-cell-bg: color-mix(in srgb, #000 20%, transparent);
   /*
-   * Model catalog cards — transparent wing by default; ARCTIC sets ice-slab face.
+   * Model catalog cards — quiet honed basalt wing by default; ARCTIC sets ice-slab face.
    */
-  --theme-catalog-card-bg: transparent;
+  --theme-catalog-card-bg: color-mix(in srgb, var(--theme-panel) 55%, transparent);
   --theme-catalog-card-bg-image: none;
-  --theme-catalog-card-border: color-mix(in srgb, var(--theme-border) 78%, var(--theme-text-muted) 22%);
+  --theme-catalog-card-border: color-mix(in srgb, var(--theme-border) 62%, transparent);
   --theme-catalog-card-shadow: none;
-  --theme-catalog-card-hover-bg: color-mix(in srgb, var(--theme-text) 4%, transparent);
-  --theme-catalog-card-hover-border: color-mix(in srgb, var(--theme-border) 50%, var(--theme-accent) 50%);
+  --theme-catalog-card-hover-bg: color-mix(in srgb, var(--theme-text) 4%, var(--theme-panel));
+  --theme-catalog-card-hover-border: color-mix(in srgb, var(--theme-provider-pill-active-bg) 32%, var(--theme-border));
   --theme-catalog-card-hover-shadow: none;
   /* Catalog quick-strip section labels (HARNESS SEATS / FAVORITE) — two-tone emboss.
      Dark themes: none (a hard offset dark shadow only ghosts; black-on-black is inert).
      ARCTIC overrides in app-themes.ts with a face-correct engraved bevel. */
   --theme-catalog-label-shadow: none;
-  --theme-catalog-card-selected-bg: color-mix(in srgb, var(--theme-accent) 14%, var(--theme-panel-accent) 86%);
-  --theme-catalog-card-selected-bg-image: none;
-  --theme-catalog-card-selected-border: color-mix(in srgb, var(--theme-accent) 72%, var(--theme-border));
+  --theme-catalog-card-selected-bg: color-mix(in srgb, var(--theme-provider-pill-active-bg) 11%, var(--theme-panel) 89%);
+  --theme-catalog-card-selected-bg-image:
+    linear-gradient(
+      148deg,
+      color-mix(in srgb, var(--theme-provider-pill-active-bg) 9%, transparent) 0%,
+      transparent 55%
+    );
+  --theme-catalog-card-selected-border: color-mix(in srgb, var(--theme-provider-pill-active-bg) 52%, var(--theme-border));
   --theme-catalog-card-selected-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--theme-accent) 28%, transparent),
-    inset 0 1px 0 color-mix(in srgb, var(--theme-accent-bright, var(--theme-accent)) 18%, transparent),
-    0 0 0 1px color-mix(in srgb, var(--theme-accent) 22%, transparent),
-    0 2px 10px color-mix(in srgb, #000 35%, transparent);
-  --theme-catalog-card-rail: var(--theme-accent-bright, var(--theme-accent));
-  --theme-catalog-fit-fg: color-mix(in srgb, var(--theme-text-muted) 72%, transparent);
-  --theme-catalog-fit-border: color-mix(in srgb, var(--theme-border) 55%, transparent);
-  --theme-catalog-fit-bg: color-mix(in srgb, var(--theme-text) 3%, transparent);
-  --theme-catalog-fit-opacity: 0.55;
+    inset 0 1px 0 color-mix(in srgb, var(--theme-provider-pill-active-bg) 16%, transparent),
+    0 2px 12px color-mix(in srgb, #000 48%, transparent);
+  --theme-catalog-card-rail: var(--theme-provider-pill-active-bg);
+  --theme-catalog-fit-fg: color-mix(in srgb, var(--theme-text-muted) 68%, transparent);
+  --theme-catalog-fit-border: color-mix(in srgb, var(--theme-border) 50%, transparent);
+  --theme-catalog-fit-bg: color-mix(in srgb, var(--theme-text) 2.5%, transparent);
+  --theme-catalog-fit-opacity: 0.5;
   /* EINK face readout ink — per-theme overrides in app-themes.ts */
   /*
    * Display-face CONTROL ink (fusion/bench buttons, labels, chips) — decoupled
@@ -568,67 +569,61 @@
    * every theme (SLATE's muted grey otherwise renders these invisible). Derived
    * from --display-face-text but clamped to a brightness floor that survives
    * dark faces. Override per-theme to re-tint. */
-  --display-face-control-text: color-mix(in srgb, var(--display-face-text) 55%, #e8edf4);
-  --display-face-control-muted: color-mix(in srgb, var(--display-face-text-muted) 50%, #a8b4c4);
-  --display-face-control-border: color-mix(in srgb, var(--display-face-text) 34%, transparent);
-  --display-face-control-active-bg: color-mix(in srgb, var(--display-face-text) 16%, transparent);
-  --display-face-control-active-border: color-mix(in srgb, var(--display-face-text) 65%, transparent);
-  --display-face-control-active-text: var(--display-face-text);
-  --theme-card-selected-bg: #1a1a1e;
-  --theme-card-selected-accent: #8a8a9a;
-  --theme-scrollbar-track: rgba(15, 15, 18, 0.5);
-  --theme-scrollbar-thumb: rgba(138, 138, 154, 0.35);
+  --display-face-control-text: color-mix(in srgb, var(--display-face-text) 82%, #d8d4cc);
+  --display-face-control-muted: color-mix(in srgb, var(--display-face-text-muted) 75%, #9c9890);
+  --display-face-control-border: color-mix(in srgb, var(--display-face-text) 24%, transparent);
+  --display-face-control-active-bg: color-mix(in srgb, var(--theme-provider-pill-active-bg) 14%, transparent);
+  --display-face-control-active-border: color-mix(in srgb, var(--theme-provider-pill-active-bg) 55%, transparent);
+  --display-face-control-active-text: #dfd5c0;
+  --theme-card-selected-bg: #171614;
+  --theme-card-selected-accent: #c8a55c;
+  --theme-scrollbar-track: rgba(12, 12, 12, 0.55);
+  --theme-scrollbar-thumb: rgba(133, 130, 124, 0.30);
   --theme-secondary: var(--theme-footer-border);
-  --theme-secondary-bright: #a0a0b0;
-  --theme-selection-bg: #8a8a9a;
-  --theme-selection-text: #0c0c0c;
-  --theme-eject-header-bg: #141418;
-  --theme-eject-header-text: #a0a0b0;
-  --theme-eject-card-bg: rgba(120, 120, 140, 0.05);
-  --theme-eject-card-hover-bg: rgba(140, 140, 160, 0.1);
-  --theme-eject-card-text: #d0d0d8;
-  --theme-eject-card-muted: #6a6a7a;
-  --theme-eject-badge-bg: #141418;
+  --theme-secondary-bright: #b0aa9e;
+  --theme-selection-bg: #c8a55c;
+  --theme-selection-text: #0c0a06;
+  --theme-eject-header-bg: #131313;
+  --theme-eject-header-text: #b89852;
+  --theme-eject-card-bg: rgba(255, 250, 240, 0.03);
+  --theme-eject-card-hover-bg: rgba(255, 250, 240, 0.06);
+  --theme-eject-card-text: #bcbab5;
+  --theme-eject-card-muted: #6b6964;
+  --theme-eject-badge-bg: #111111;
   --theme-eject-card-border: var(--theme-border-subtle);
   /* frame-border-strong available for buttons / inputs */
   --theme-eject-card-hover-border: var(--theme-frame-border-strong);
-  --theme-eject-card-selected-bg: rgba(160, 160, 176, 0.16);
-  --theme-eject-card-selected-border: rgba(200, 200, 216, 0.5);
-  --theme-provider-label: rgba(200, 170, 100, 0.8);
-  --theme-provider-pill-bg: #1a1810;
-  --theme-provider-pill-border: #a08840;
-  --theme-provider-pill-text: #a08840;
-  --theme-provider-pill-hover-border: #c8a860;
-  --theme-provider-pill-hover-text: #c8a860;
-  --theme-provider-pill-active-bg: #c8a860;
+  --theme-eject-card-selected-bg: rgba(200, 165, 92, 0.12);
+  --theme-eject-card-selected-border: rgba(200, 165, 92, 0.48);
+  --theme-provider-label: rgba(200, 165, 92, 0.85);
+  --theme-provider-pill-bg: #15120c;
+  --theme-provider-pill-border: #8a703a;
+  --theme-provider-pill-text: #b89852;
+  --theme-provider-pill-hover-border: #dfc078;
+  --theme-provider-pill-hover-text: #e2c580;
+  --theme-provider-pill-active-bg: #c8a55c;
   --theme-provider-pill-active-border: var(--theme-harness-brain-raw);
-  --theme-provider-pill-active-text: #1a1408;
+  --theme-provider-pill-active-text: #0f0c06;
   --theme-header-border: var(--theme-chrome-control-border);
-  --theme-header-title: #d0d0d8;
-  --theme-header-subtitle: rgba(208, 208, 216, 0.35);
+  --theme-header-title: #c4c0b8;
+  --theme-header-subtitle: rgba(196, 192, 184, 0.34);
   --theme-header-logo: var(--theme-accent);
   --theme-nav-text: var(--theme-chrome-control-text);
-  --theme-nav-hover-text: #d0d0d8;
-  --theme-nav-hover-bg: rgba(200, 200, 210, 0.06);
-  --theme-nav-active-bg: rgba(200, 200, 210, 0.065);
-  --theme-nav-active-border: rgba(200, 200, 210, 0.45);
-  --theme-nav-active-text: #c8c8d0;
-  --theme-chrome-control-border: #222228;
-  --theme-chrome-control-text: #5a5a6a;
+  --theme-nav-hover-text: #cbc7be;
+  --theme-nav-hover-bg: rgba(255, 250, 240, 0.045);
+  --theme-nav-active-bg: rgba(200, 165, 92, 0.09);
+  --theme-nav-active-border: rgba(200, 165, 92, 0.46);
+  --theme-nav-active-text: #dfd2b5;
+  --theme-chrome-control-border: #222222;
+  --theme-chrome-control-text: #6a6863;
   --theme-chrome-control-hover: var(--display-face-gpu-readout);
-  --theme-footer-bg: #0c0c0c;
-  --theme-footer-border: #7a7a8a;
-  --theme-footer-text: rgba(208, 208, 216, 0.45);
+  --theme-footer-bg: #0b0b0b;
+  --theme-footer-border: #4a4844;
+  --theme-footer-text: rgba(188, 186, 181, 0.46);
   --theme-status-nominal: var(--theme-nav-active-text);
-}
-
-* {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
 
   /* Dark defaults — shared MATRIX/SLATE face (moved from themes); ARCTIC overrides */
-  --theme-dist-cyan: #22d3ee;
+  --theme-dist-cyan: #7ba69e;
   --theme-harness-brain-raw: var(--theme-provider-pill-active-bg);
   --theme-harness-worker-raw: var(--theme-pair-secondary-bg);
   --theme-harness-brain-text: var(--theme-secondary-bright, var(--theme-provider-pill-hover-text));
@@ -656,15 +651,15 @@
      hairlines only: these are labels on a card, not card fills. */
   --theme-attach-engram-line: var(--fixed-amber-400-a35);
   --theme-attach-engram-wash: var(--fixed-amber-400-a1);
-  --theme-attach-mmproj-line: var(--fixed-cyan-400-a4);
-  --theme-attach-mmproj-wash: var(--fixed-cyan-400-a1);
+  --theme-attach-mmproj-line: color-mix(in srgb, var(--theme-info) 42%, transparent);
+  --theme-attach-mmproj-wash: color-mix(in srgb, var(--theme-info) 12%, transparent);
   --theme-attach-adapter-line: var(--fixed-emerald-400-a4);
   --theme-attach-adapter-wash: var(--fixed-emerald-400-a22);
   /* Card fills: flat washes only — a pattern read as a glitched screen, the hue carries
      the role. Hatch lines stay for the glass face, which has room for them. */
   --theme-attach-draft-fill: color-mix(in srgb, var(--theme-dflash-strip-bg) 65%, transparent);
   --theme-attach-engram-fill: var(--fixed-amber-500-a12);
-  --theme-attach-mmproj-fill: var(--fixed-cyan-400-a1);
+  --theme-attach-mmproj-fill: color-mix(in srgb, var(--theme-info) 12%, transparent);
   --theme-attach-adapter-fill: var(--fixed-emerald-400-a22);
   --theme-dflash-mtp-bg: color-mix(in srgb, #040b06 88%, #4ade80 12%);
   --theme-dflash-mtp-border: color-mix(in srgb, #4ade80 50%, transparent);
@@ -676,12 +671,18 @@
   --theme-dflash-mtp-btn-hover-bg: color-mix(in srgb, #22c55e 18%, transparent);
   --theme-dflash-mtp-btn-hover-border: color-mix(in srgb, #4ade80 75%, transparent);
   --theme-dflash-mtp-shadow: inset 0 1px 0 color-mix(in srgb, #4ade80 14%, transparent);
-  --display-face-fc-label-bg: color-mix(in srgb, var(--theme-accent) 16%, transparent);
+  --display-face-fc-label-bg: color-mix(in srgb, var(--theme-accent) 34%, var(--theme-panel));
   --display-face-fc-label-fg: var(--display-face-control-active-text);
-  --display-face-fc-label-border: color-mix(in srgb, var(--theme-accent) 28%, transparent);
-  --display-face-fc-label-ram-bg: color-mix(in srgb, #60a5fa 14%, transparent);
-  --display-face-fc-label-ram-fg: #93c5fd;
-  --display-face-fc-label-ram-border: color-mix(in srgb, #60a5fa 30%, transparent);
+  --display-face-fc-label-border: color-mix(in srgb, var(--theme-accent) 52%, transparent);
+  --display-face-fc-label-ram-bg: color-mix(in srgb, var(--theme-tel-ram) 36%, var(--theme-panel));
+  --display-face-fc-label-ram-fg: #cfe2f7;
+  --display-face-fc-label-ram-border: color-mix(in srgb, var(--theme-tel-ram) 55%, transparent);
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
 }
 
 html, body, #root {

@@ -50,8 +50,7 @@ try {
         'bin\7z.dll',
         'bin\gsudo.exe',
         'runtime\ggml-master\config\ggml-master-default-config.json',
-        'runtime-catalog\plugins.json',
-        'pi-ext\pi-subagents\package.json'
+        'runtime-catalog\plugins.json'
     )) {
         if (-not (Test-Path -LiteralPath (Join-Path $appRoot $rel))) {
             throw "App archive missing required payload '$rel': $ArchivePath"

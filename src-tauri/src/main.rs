@@ -78,8 +78,8 @@ mod swap_store;
 mod foundry_toolchain;
 mod reactor_foundry;
 mod output_console;
-mod pi_code;
 mod external_agents;
+mod harness;
 mod gateway_cmds;
 mod gpu_control;
 mod nvml_oc;
@@ -474,6 +474,7 @@ async fn main() {
             });
 
             app.manage(download_mgr);
+            app.manage(harness::HarnessManager::new());
 
             log::info!(
                 "[startup] setup total: {:.0}ms",
@@ -545,13 +546,6 @@ async fn main() {
             nsys_profile_cmd::open_nsys_profile_cmd,
             nsys_profile_cmd::nsys_profile_status,
             nsys_profile_cmd::set_nsys_profile_armed,
-            pi_code::pi_code_status,
-            pi_code::pi_code_accept_disclaimer,
-            pi_code::pi_code_set_project,
-            pi_code::pi_code_install,
-            pi_code::pi_code_update_latest,
-            pi_code::pi_code_console_running,
-            pi_code::pi_code_launch,
             // Remote control room
             gateway_cmds::remote_status,
             gateway_cmds::remote_gateway_start,
@@ -727,6 +721,23 @@ async fn main() {
             distribution::run_local_rel_refresh,
             distribution::run_dev_release_action,
             distribution::get_dev_release_job_status,
+            // Embedded Codex harness + Seat Router
+            harness::harness_status,
+            harness::harness_install,
+            harness::harness_uninstall,
+            harness::harness_start_server,
+            harness::harness_stop_server,
+            harness::harness_list_seats,
+            harness::harness_thread_start,
+            harness::harness_thread_fork,
+            harness::harness_thread_list,
+            harness::harness_thread_resume,
+            harness::harness_thread_archive,
+            harness::harness_thread_compact,
+            harness::harness_turn_start,
+            harness::harness_turn_steer,
+            harness::harness_turn_interrupt,
+            harness::harness_respond_approval,
 
         ])
         .run(tauri::generate_context!())

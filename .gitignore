@@ -34,7 +34,6 @@ src-tauri/binaries/*
 !src-tauri/binaries/.gitkeep
 src-tauri/runtime-bundle/
 src-tauri/bin/git/
-src-tauri/pi-ext/
 
 # --- Engine binaries (published as 7z release assets by majestic pack:engines) ---
 # Engine binaries live in foundry/artifacts/ (gitignored) and are packed from there;

@@ -31,6 +31,7 @@ export interface FusionPaneProps {
   hwTopo?: string;
   /** Dim chrome for secondary dual pane (layout order only — still has bench). */
   secondary?: boolean;
+  hideBenchTray?: boolean;
   className?: string;
 }
 
@@ -55,6 +56,7 @@ export default function FusionPane({
   launchConfig,
   hwTopo,
   secondary = false,
+  hideBenchTray = false,
   className = "",
 }: FusionPaneProps) {
   const fusion = useFusionSlot(active ? slotIdx : null);
@@ -89,7 +91,7 @@ export default function FusionPane({
         cudaVersion={cudaVersion}
         launchConfig={launchConfig}
         hwTopo={hwTopo}
-        hideBenchTray={false}
+        hideBenchTray={hideBenchTray}
       />
     </div>
   );

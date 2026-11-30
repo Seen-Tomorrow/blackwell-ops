@@ -224,7 +224,7 @@
    disappeared under it. Reserve the footer here (layout px = screen px ÷ zoom);
    the docked console already reserves the whole footprint on .app-main-frame. */
 [data-config-page] .dist-panel {
-  padding-bottom: calc(var(--app-footer-h) / var(--ui-text-scale, 1));
+  padding-bottom: 0.25rem;
   box-sizing: border-box;
 }
 

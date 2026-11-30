@@ -57,11 +57,11 @@ export function ribbonCssGradient(stops: RibbonStop[]): string {
   const color = (tone: RibbonTone): string => {
     switch (tone) {
       case "hot":
-        return "var(--theme-telemetry-red)";
+        return "#8c4328";
       case "warn":
-        return "var(--theme-telemetry-amber)";
+        return "#b87634";
       case "caution":
-        return "#fcd34d";
+        return "#c8a55c";
       default:
         return "var(--theme-accent)";
     }

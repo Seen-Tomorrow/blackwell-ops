@@ -34,7 +34,6 @@ interface ArtifactStatus {
 interface Preflight {
   shipUnlocked: boolean;
   releaseExe: boolean;
-  piPinned: string;
   foundryReady: string[];
   foundryMissing: string[];
 }
@@ -511,7 +510,6 @@ export default function DistributionDevPanel() {
           <div className="dist-preflight flex flex-wrap gap-1.5">
             <Chip ok={preflight.shipUnlocked} label="ship unlock" />
             <Chip ok={preflight.releaseExe} label="REL exe" />
-            <Chip ok={!!preflight.piPinned} label={`pi ${preflight.piPinned || "?"}`} />
             <Chip
               ok={preflight.foundryMissing.length === 0}
               label={

@@ -3,15 +3,18 @@
    the background process, the target selector, and the cache controls. */
 
 [data-foundry-page] {
+  /* Foundry signature accent — follows each theme's primary pill accent
+     (gold on SLATE, phosphor emerald on MATRIX, Nordic pine on ARCTIC). */
+  --fnd-accent: var(--theme-provider-pill-active-bg);
   /* Margin furniture — a drafting-sheet frame for the 1080 column. */
   --fnd-rail: color-mix(in srgb, var(--theme-text) 14%, transparent);
   --fnd-tick: color-mix(in srgb, var(--theme-text) 10%, transparent);
-  /* Warm workbench light under the header band, visible in the side margins. */
+  /* Subtle workbench light under the header band, visible in the side margins. */
   background-color: transparent;
   background-image:
     radial-gradient(
       55% 24% at 50% 0%,
-      color-mix(in srgb, var(--theme-warn) 8%, transparent) 0%,
+      color-mix(in srgb, var(--fnd-accent) 8%, transparent) 0%,
       transparent 72%
     ),
     /* Verticals complete the shell's 40px horizontal lines into a drafting grid. */
@@ -27,7 +30,7 @@
    * app zoom so the reserve stays exactly the footer height on screen at 125–160%,
    * instead of the page scrolling/painting under it.
    */
-  padding-bottom: calc(var(--app-footer-h) / var(--ui-text-scale, 1));
+  padding-bottom: 0.25rem;
   /*
    * The page lives INSIDE .app-main-frame, which already applies app zoom via
    * transform. The foundry-* tokens were built for the old fixed window outside
@@ -231,12 +234,12 @@
   border-radius: 2px 2px 0 0;
   box-shadow:
     inset 0 1px 0 color-mix(in srgb, var(--theme-text) 7%, transparent),
-    inset 0 -1px 0 color-mix(in srgb, var(--theme-warn) 18%, transparent);
+    inset 0 -1px 0 color-mix(in srgb, var(--fnd-accent) 18%, transparent);
   background:
     /* heat rising off the seam */
     linear-gradient(
       0deg,
-      color-mix(in srgb, var(--theme-warn) 8%, transparent) 0%,
+      color-mix(in srgb, var(--fnd-accent) 8%, transparent) 0%,
       transparent 52%
     ),
     repeating-linear-gradient(
@@ -261,7 +264,7 @@
   height: 1px;
   background: linear-gradient(
     90deg,
-    color-mix(in srgb, var(--theme-warn) 70%, transparent) 0%,
+    color-mix(in srgb, var(--fnd-accent) 70%, transparent) 0%,
     transparent 45%
   );
 }
@@ -297,7 +300,7 @@
 .fnd-form__input:focus,
 .fnd-form__textarea:focus {
   outline: none;
-  border-color: color-mix(in srgb, var(--fixed-brand-amber) 60%, transparent);
+  border-color: color-mix(in srgb, var(--fnd-accent) 60%, transparent);
 }
 
 .fnd-form__meta {
@@ -344,8 +347,8 @@
 }
 
 .fnd-engine-picker__btn--active {
-  background: color-mix(in srgb, var(--fixed-brand-amber) 20%, transparent);
-  color: var(--theme-warn);
+  background: color-mix(in srgb, var(--fnd-accent) 18%, transparent);
+  color: var(--fnd-accent);
 }
 
 .fnd-mode__btn {
@@ -358,8 +361,8 @@
 }
 
 .fnd-mode__btn--active {
-  background: color-mix(in srgb, var(--fixed-brand-amber) 20%, transparent);
-  color: var(--theme-warn);
+  background: color-mix(in srgb, var(--fnd-accent) 18%, transparent);
+  color: var(--fnd-accent);
 }
 
 .fnd-form__section {
@@ -494,7 +497,7 @@
   padding: 0.5rem;
   border: 1px solid var(--theme-border);
   border-radius: 2px;
-  background: color-mix(in srgb, var(--fixed-black) 55%, var(--theme-panel-accent));
+  background: color-mix(in srgb, var(--theme-text) 4%, var(--theme-panel-accent));
   color: var(--theme-text);
   font-family: ui-monospace, monospace;
   font-size: var(--type-label);
@@ -582,10 +585,10 @@
 
 .fnd-form__build {
   padding: 0.5rem 1.1rem;
-  border: 1px solid color-mix(in srgb, var(--fixed-brand-amber) 70%, transparent);
+  border: 1px solid color-mix(in srgb, var(--fnd-accent) 70%, transparent);
   border-radius: 2px;
-  background: color-mix(in srgb, var(--fixed-brand-amber) 16%, transparent);
-  color: var(--theme-warn);
+  background: color-mix(in srgb, var(--fnd-accent) 16%, transparent);
+  color: var(--fnd-accent);
   font-family: ui-monospace, monospace;
   font-size: var(--type-label);
   font-weight: 700;
@@ -595,8 +598,8 @@
 }
 
 .fnd-form__build:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--fixed-brand-amber) 26%, transparent);
-  border-color: var(--fixed-brand-amber);
+  background: color-mix(in srgb, var(--fnd-accent) 26%, transparent);
+  border-color: var(--fnd-accent);
 }
 
 .fnd-form__build:disabled {
@@ -642,9 +645,9 @@
 }
 
 .fnd-arch__chip--active {
-  border-color: color-mix(in srgb, var(--fixed-brand-amber) 60%, transparent);
-  background: color-mix(in srgb, var(--fixed-brand-amber) 14%, transparent);
-  color: var(--theme-warn);
+  border-color: color-mix(in srgb, var(--fnd-accent) 60%, transparent);
+  background: color-mix(in srgb, var(--fnd-accent) 14%, transparent);
+  color: var(--fnd-accent);
 }
 
 .fnd-arch__name {
@@ -683,9 +686,9 @@
 }
 
 .fnd-cores__btn--active {
-  border-color: color-mix(in srgb, var(--fixed-brand-amber) 60%, transparent);
-  background: color-mix(in srgb, var(--fixed-brand-amber) 14%, transparent);
-  color: var(--theme-warn);
+  border-color: color-mix(in srgb, var(--fnd-accent) 60%, transparent);
+  background: color-mix(in srgb, var(--fnd-accent) 14%, transparent);
+  color: var(--fnd-accent);
 }
 
 .fnd-pr-history {
@@ -717,8 +720,8 @@
 }
 
 .fnd-pr-history__chip--active {
-  border-color: color-mix(in srgb, var(--fixed-brand-amber) 55%, transparent);
-  color: var(--theme-warn);
+  border-color: color-mix(in srgb, var(--fnd-accent) 55%, transparent);
+  color: var(--fnd-accent);
 }
 
 /* Source hero — local vs remote vs installed is the decision surface. */
@@ -1276,7 +1279,7 @@
 
 .fnd-build-view__env {
   padding: 0 0.35rem;
-  border: 1px solid color-mix(in srgb, var(--fixed-brand-amber) 55%, transparent);
+  border: 1px solid color-mix(in srgb, var(--fnd-accent) 55%, transparent);
   border-radius: 2px;
   color: var(--theme-warn);
   letter-spacing: 0.1em;
@@ -1307,7 +1310,7 @@
 
 .fnd-build-view__log-link:hover {
   color: var(--theme-warn);
-  border-color: color-mix(in srgb, var(--fixed-brand-amber) 55%, transparent);
+  border-color: color-mix(in srgb, var(--fnd-accent) 55%, transparent);
 }
 
 .fnd-build-view__hero {

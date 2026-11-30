@@ -148,8 +148,8 @@
 
 /* Scroll pane — fixed footer/console overlays bottom; reserve space so tail line stays visible */
 [data-engine-logs] .engine-logs-scroll {
-  padding-bottom: calc(var(--app-footer-h) + 0.5rem);
-  scroll-padding-bottom: calc(var(--app-footer-h) + 0.5rem);
+  padding-bottom: 0.5rem;
+  scroll-padding-bottom: 0.5rem;
 }
 
 [data-engine-logs] .text-white,

@@ -38,7 +38,6 @@ import DisplayBezelGridControls from "./DisplayBezelGridControls";
 import VramBadge from "./VramBadge";
 import FitLaunchToggle from "./FitLaunchToggle";
 import RunningEnginesPanel from "./RunningEnginesPanel";
-import { useHarnessConnectHost } from "./HarnessConnectHost";
 
 
 import type { FusionPaneIdentity } from "./FusionDualStage";
@@ -187,16 +186,6 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
     },
     [onRelaunchSeatProp, onHotSwap, stack],
   );
-
-
-  const harness = useHarnessConnectHost({
-    stack,
-    onRelaunchSeat,
-    onSelectEngine,
-    parallelValues,
-  });
-
-
 
   /** Live (RUNNING/LOADING) seats — monitor-mode model switcher (eject + bezel CYCLE). */
   const liveEngineSlots = useMemo(
@@ -509,8 +498,6 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
               onSetMoeCacheAuto={onSetMoeCacheAuto}
               onSetMoeCacheMib={onSetMoeCacheMib}
             />
-            {/* Overlay veil — does not change VramBadge face law */}
-            {harness.veilNode}
           </div>
 
           <DisplayBezelGridControls
@@ -540,10 +527,6 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
             onToggleMonitor={onToggleMonitor}
             liveEngineCount={liveEngineSlots.length}
             onCycleEngine={onCycleLiveEngine}
-            showHarnessConnect={harness.showConnectChip}
-            harnessConnectActive={harness.veilOpen}
-            harnessConnectReady={harness.connectReady}
-            onHarnessConnect={harness.toggleVeil}
           />
 
         </div>

@@ -260,7 +260,7 @@ export default function BlackwellOutputConsole({
       className={`blackwell-output-console flex flex-col font-mono ${
         isDetached
           ? "blackwell-output-console--detached fixed z-[110] rounded overflow-hidden type-body"
-          : `blackwell-output-console--docked fixed left-0 right-0 z-[40]${compact ? " blackwell-output-console--compact" : " type-body"}`
+          : `blackwell-output-console--docked flex-shrink-0 relative w-full z-20${compact ? " blackwell-output-console--compact" : " type-body"}`
       } ${isDetached && (isDragging || isResizing) ? "blackwell-output-console--interacting" : ""}`}
       style={{
         ...(isDetached
