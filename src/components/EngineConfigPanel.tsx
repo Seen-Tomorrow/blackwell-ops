@@ -477,10 +477,10 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     applyHwPlacement(hwMonitorOpen, nextDock);
   }, [applyHwPlacement, hwMonitorOpen, hwMonitorDock]);
 
-  // Focus HUD: stacked fusion + HW below. Dual is user's choice.
+  // Focus HUD: right rail is hidden, so keep HW monitor docked below when open.
   useEffect(() => {
     if (!fusionDisplay.monitorFocus) return;
-    if (!hwMonitorOpen || hwMonitorDock !== "below") {
+    if (hwMonitorOpen && hwMonitorDock !== "below") {
       applyHwPlacement(true, "below");
     }
   }, [fusionDisplay.monitorFocus, hwMonitorOpen, hwMonitorDock, applyHwPlacement]);
@@ -3338,6 +3338,8 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
           const next = !fusionDisplay.monitorFocus;
           fusionDisplay.setMonitorFocus(next);
         }}
+        hwMonitorOpen={hwMonitorOpen}
+        onToggleHwMonitor={toggleHwMonitor}
       />
 
       {/*

@@ -4646,8 +4646,25 @@ html[data-industrial-bezel="brush"] {
 }
 
 .monitor-focus-exit-bar {
-  background: var(--fixed-black-a55);
+  background: color-mix(in srgb, var(--theme-bg-elevated) 92%, var(--theme-bg));
   border-bottom: 1px solid color-mix(in srgb, var(--theme-border) 70%, transparent);
+}
+
+/* Lock hero figures to fixed rem in FOCUS so cropping window height (HW/Engines off) never shrinks them via vh */
+.app-shell[data-monitor-focus="1"] .fusion-instrument__value {
+  font-size: 2.75rem;
+}
+
+.app-shell[data-monitor-focus="1"] .fusion-per-slot-meter__value {
+  font-size: 1.25rem;
+}
+
+.app-shell[data-monitor-focus="1"] .fusion-bench-ghost__value {
+  font-size: 2.25rem;
+}
+
+.app-shell[data-monitor-focus="1"] .fusion-boot-disk__value {
+  font-size: 2.15rem;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════
@@ -4668,6 +4685,35 @@ html[data-industrial-bezel="brush"] {
 .fusion-ops-chip,
 .fusion-mode-seg__btn {
   font-family: var(--font-mono);
+}
+
+.fusion-identity-rail {
+  padding-bottom: 3px;
+  border-bottom: 1px solid color-mix(in srgb, var(--display-face-border) 62%, transparent);
+}
+
+.fusion-instrument-slots > * {
+  --slot-corner: color-mix(in srgb, var(--display-face-text-muted) 22%, transparent);
+  background-image:
+    linear-gradient(var(--slot-corner), var(--slot-corner)),
+    linear-gradient(var(--slot-corner), var(--slot-corner)),
+    linear-gradient(var(--slot-corner), var(--slot-corner)),
+    linear-gradient(var(--slot-corner), var(--slot-corner)),
+    linear-gradient(var(--slot-corner), var(--slot-corner)),
+    linear-gradient(var(--slot-corner), var(--slot-corner)),
+    linear-gradient(var(--slot-corner), var(--slot-corner)),
+    linear-gradient(var(--slot-corner), var(--slot-corner));
+  background-position:
+    3px 3px, 3px 3px,
+    calc(100% - 3px) 3px, calc(100% - 3px) 3px,
+    3px calc(100% - 3px), 3px calc(100% - 3px),
+    calc(100% - 3px) calc(100% - 3px), calc(100% - 3px) calc(100% - 3px);
+  background-size:
+    5px 1px, 1px 5px,
+    5px 1px, 1px 5px,
+    5px 1px, 1px 5px,
+    5px 1px, 1px 5px;
+  background-repeat: no-repeat;
 }
 
 .fusion-identity-rail__label {
@@ -4756,25 +4802,37 @@ html[data-industrial-bezel="brush"] {
   animation: fusion-instrument-pulse 1.1s ease-in-out infinite;
 }
 
-/* Instrument wells */
+/* Instrument wells — machined HUD capsules with corner ticks & top status hairline */
 .fusion-instrument {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: stretch;
   justify-content: flex-start;
-  padding: 5px 8px 4px;
+  padding: 6px 9px 5px;
   border-radius: 4px;
-  border: 1px solid color-mix(in srgb, var(--display-face-border) 70%, transparent);
+  border: 1px solid color-mix(in srgb, var(--display-face-border) 78%, transparent);
+  --inst-corner: color-mix(in srgb, var(--display-face-text-muted) 22%, transparent);
+  --inst-rail: transparent;
   background:
+    linear-gradient(var(--inst-rail), var(--inst-rail)) top left / 100% 2px no-repeat,
+    linear-gradient(var(--inst-corner), var(--inst-corner)) 3px 3px / 5px 1px no-repeat,
+    linear-gradient(var(--inst-corner), var(--inst-corner)) 3px 3px / 1px 5px no-repeat,
+    linear-gradient(var(--inst-corner), var(--inst-corner)) calc(100% - 3px) 3px / 5px 1px no-repeat,
+    linear-gradient(var(--inst-corner), var(--inst-corner)) calc(100% - 3px) 3px / 1px 5px no-repeat,
+    linear-gradient(var(--inst-corner), var(--inst-corner)) 3px calc(100% - 3px) / 5px 1px no-repeat,
+    linear-gradient(var(--inst-corner), var(--inst-corner)) 3px calc(100% - 3px) / 1px 5px no-repeat,
+    linear-gradient(var(--inst-corner), var(--inst-corner)) calc(100% - 3px) calc(100% - 3px) / 5px 1px no-repeat,
+    linear-gradient(var(--inst-corner), var(--inst-corner)) calc(100% - 3px) calc(100% - 3px) / 1px 5px no-repeat,
     linear-gradient(
       180deg,
-      color-mix(in srgb, var(--display-face-text) 3.5%, transparent) 0%,
-      transparent 42%
+      color-mix(in srgb, var(--display-face-text) 4%, transparent) 0%,
+      transparent 44%
     ),
-    color-mix(in srgb, var(--display-face-bar-bg) 55%, transparent);
+    color-mix(in srgb, var(--display-face-bar-bg) 58%, transparent);
   box-shadow:
-    inset 0 1px 0 var(--fixed-white-a05),
-    inset 0 -1px 0 var(--fixed-black-a28);
+    inset 0 1px 0 var(--fixed-white-a06),
+    inset 0 -1px 2px var(--fixed-black-a25);
   transition:
     border-color 200ms ease,
     box-shadow 220ms ease,
@@ -4783,25 +4841,29 @@ html[data-industrial-bezel="brush"] {
 }
 
 .fusion-instrument--live {
-  border-color: color-mix(in srgb, var(--display-face-text) 38%, transparent);
+  --inst-corner: color-mix(in srgb, var(--theme-info) 44%, transparent);
+  --inst-rail: color-mix(in srgb, var(--theme-info) 75%, transparent);
+  border-color: color-mix(in srgb, var(--theme-info) 45%, transparent);
   box-shadow:
     inset 0 1px 0 var(--fixed-white-a07),
     inset 0 -1px 0 var(--fixed-black-a32),
-    0 0 0 1px color-mix(in srgb, var(--display-face-text) 12%, transparent),
-    0 0 18px color-mix(in srgb, var(--display-face-text) 10%, transparent);
+    0 0 0 1px color-mix(in srgb, var(--theme-info) 14%, transparent),
+    0 0 18px color-mix(in srgb, var(--theme-info) 12%, transparent);
 }
 
 .fusion-instrument--pp.fusion-instrument--live {
-  border-color: color-mix(in srgb, var(--fixed-amber-500) 42%, var(--display-face-border));
+  --inst-corner: color-mix(in srgb, var(--theme-tel-amber) 48%, transparent);
+  --inst-rail: color-mix(in srgb, var(--theme-tel-amber) 80%, transparent);
+  border-color: color-mix(in srgb, var(--theme-tel-amber) 48%, var(--display-face-border));
   box-shadow:
     inset 0 1px 0 var(--fixed-white-a06),
     inset 0 -1px 0 var(--fixed-black-a3),
-    0 0 0 1px var(--fixed-amber-500-a16),
-    0 0 16px var(--fixed-amber-500-a1);
+    0 0 0 1px color-mix(in srgb, var(--theme-tel-amber) 18%, transparent),
+    0 0 16px color-mix(in srgb, var(--theme-tel-amber) 12%, transparent);
 }
 
 .fusion-instrument__chrome {
-  margin-bottom: 1px;
+  margin-bottom: 2px;
   min-height: 16px;
 }
 
@@ -4812,16 +4874,17 @@ html[data-industrial-bezel="brush"] {
   letter-spacing: 0.12em;
   line-height: 1;
   flex-shrink: 0;
-  padding: 2px 4px;
+  padding: 2px 5px;
   border: 1px solid color-mix(in srgb, var(--display-face-text-muted) 30%, transparent);
   border-radius: 2px;
   color: color-mix(in srgb, var(--display-face-text-muted) 80%, transparent);
 }
 
 .fusion-instrument__source--sse {
-  color: var(--fixed-telemetry-green, var(--fixed-amber-500));
-  border-color: color-mix(in srgb, var(--fixed-telemetry-green, var(--fixed-amber-500)) 55%, transparent);
-  text-shadow: 0 0 8px color-mix(in srgb, var(--fixed-telemetry-green, var(--fixed-amber-500)) 40%, transparent);
+  color: var(--theme-info);
+  background: color-mix(in srgb, var(--theme-info) 11%, transparent);
+  border-color: color-mix(in srgb, var(--theme-info) 45%, transparent);
+  text-shadow: none;
 }
 
 .fusion-instrument__phase {
@@ -4833,13 +4896,13 @@ html[data-industrial-bezel="brush"] {
 }
 
 .fusion-instrument__phase--pp {
-  color: var(--fixed-amber-500);
-  text-shadow: 0 0 8px var(--fixed-amber-500-a35);
+  color: var(--theme-tel-amber);
+  text-shadow: none;
 }
 
 .fusion-instrument__phase--tg {
   color: var(--display-face-text);
-  text-shadow: 0 0 8px color-mix(in srgb, var(--display-face-text) 40%, transparent);
+  text-shadow: none;
 }
 
 .fusion-instrument__phase--tg-dim {
@@ -4898,7 +4961,7 @@ html[data-industrial-bezel="brush"] {
 }
 
 .fusion-mode-seg__btn.is-active {
-  background: color-mix(in srgb, var(--display-face-text) 16%, transparent);
+  background: color-mix(in srgb, var(--theme-accent) 26%, transparent);
   color: var(--display-face-text);
 }
 

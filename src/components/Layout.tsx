@@ -184,36 +184,92 @@ export default function Layout({
     return () => window.removeEventListener("keydown", onKey);
   }, [monitorFocus]);
 
-  // MONITOR window memory (physical px, OUTER frame — inner/client coords
-  // mismatch with setPosition, so outer is used for both snapshot + restore).
+  // MONITOR window memory (physical px: innerSize for setSize, outerPosition for setPosition).
   // cockpitSnap: session-only ref — HWND geometry when entering monitor.
   // monitorSnap: last geometry while in monitor — persisted across sessions.
   const cockpitSnapRef = useRef<MonitorWindowSnap | null>(null);
+  const monitorFocusRef = useRef(monitorFocus);
+  monitorFocusRef.current = monitorFocus;
+
+  const focusFitWindowHeight = useCallback(async () => {
+    try {
+      if (!monitorFocusRef.current) return;
+      const displayEl = document.querySelector<HTMLElement>(
+        ".app-shell[data-monitor-focus='1'] .config-display-stack",
+      );
+      const hwEl = document.querySelector<HTMLElement>(
+        ".app-shell[data-monitor-focus='1'] .config-hw-below-display",
+      );
+      const fallbackEl = document.querySelector<HTMLElement>(
+        ".app-shell[data-monitor-focus='1'] .config-panel-center-stack",
+      );
+      let maxBottom = 0;
+      for (const el of [displayEl, hwEl]) {
+        if (!el) continue;
+        const r = el.getBoundingClientRect();
+        if (r.height > 0 && r.bottom > maxBottom) maxBottom = r.bottom;
+      }
+      if (maxBottom <= 0 && fallbackEl) {
+        const r = fallbackEl.getBoundingClientRect();
+        if (r.height > 0) maxBottom = r.bottom;
+      }
+      if (maxBottom <= 0) return;
+      const targetCssH = Math.ceil(maxBottom + 5);
+      const { getCurrentWindow, currentMonitor } = await import("@tauri-apps/api/window");
+      const { PhysicalSize } = await import("@tauri-apps/api/dpi");
+      const win = getCurrentWindow();
+      const [inner, outer, dpr, mon] = await Promise.all([
+        win.innerSize(),
+        win.outerSize(),
+        win.scaleFactor(),
+        currentMonitor(),
+      ]);
+      if (!monitorFocusRef.current) return;
+      const chromeH = Math.max(0, outer.height - inner.height);
+      const maxInnerH = mon
+        ? Math.max(300, mon.workArea.size.height - chromeH)
+        : Math.max(300, Math.floor(window.screen.availHeight * dpr) - chromeH);
+      const minInnerH = Math.round(240 * dpr);
+      const targetPhysicalH = Math.max(minInnerH, Math.min(maxInnerH, Math.ceil(targetCssH * dpr)));
+      if (Math.abs(targetPhysicalH - inner.height) <= 3) return;
+      await win.setSize(new PhysicalSize(inner.width, targetPhysicalH));
+    } catch {
+      // non-Tauri / API failure — no-op
+    }
+  }, []);
 
   useEffect(() => {
     if (monitorFocus) {
-      // Enter: snapshot cockpit once, then restore persisted monitor size (if any).
+      // Enter: snapshot cockpit once, relax minHeight so FOCUS can crop below 768px,
+      // restore persisted monitor width/position, then fit height to rendered content.
       if (cockpitSnapRef.current) return;
       // Dynamic import (not static): this file also runs in non-Tauri Vite.
       void (async () => {
         try {
           const { getCurrentWindow } = await import("@tauri-apps/api/window");
+          const { LogicalSize, PhysicalSize, PhysicalPosition } = await import("@tauri-apps/api/dpi");
           const win = getCurrentWindow();
-          const [size, pos] = await Promise.all([win.outerSize(), win.outerPosition()]);
+          const [size, pos] = await Promise.all([win.innerSize(), win.outerPosition()]);
           cockpitSnapRef.current = {
             w: size.width,
             h: size.height,
             x: pos.x,
             y: pos.y,
           };
+          await win.setMinSize(new LogicalSize(640, 240)).catch(() => {});
           const saved = loadMonitorWindow();
           if (saved) {
-            const { PhysicalSize, PhysicalPosition } = await import("@tauri-apps/api/dpi");
-            await win.setSize(new PhysicalSize(saved.w, saved.h));
+            await win.setSize(new PhysicalSize(saved.w, size.height)).catch(() => {});
             if (typeof saved.x === "number" && typeof saved.y === "number") {
-              await win.setPosition(new PhysicalPosition(saved.x, saved.y));
+              await win.setPosition(new PhysicalPosition(saved.x, saved.y)).catch(() => {});
             }
           }
+          // Snap height tightly to rendered FOCUS content after layout settles.
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              void focusFitWindowHeight();
+            });
+          });
         } catch {
           // non-Tauri / API failure — no-op, window stays as-is
         }
@@ -221,7 +277,7 @@ export default function Layout({
       return;
     }
 
-    // Exit: persist current monitor geometry, restore cockpit, keep monitorSnap.
+    // Exit: persist current monitor geometry, restore cockpit minSize + geometry, keep monitorSnap.
     // First mount (never entered) has no cockpit snap — do nothing.
     const cockpit = cockpitSnapRef.current;
     if (!cockpit) return;
@@ -229,9 +285,9 @@ export default function Layout({
     void (async () => {
       try {
         const { getCurrentWindow } = await import("@tauri-apps/api/window");
-        const { PhysicalSize, PhysicalPosition } = await import("@tauri-apps/api/dpi");
+        const { LogicalSize, PhysicalSize, PhysicalPosition } = await import("@tauri-apps/api/dpi");
         const win = getCurrentWindow();
-        const [size, pos] = await Promise.all([win.outerSize(), win.outerPosition()]);
+        const [size, pos] = await Promise.all([win.innerSize(), win.outerPosition()]);
         const monitorSnap: MonitorWindowSnap = {
           w: size.width,
           h: size.height,
@@ -239,17 +295,61 @@ export default function Layout({
           y: pos.y,
         };
         saveMonitorWindow(monitorSnap);
+        await win.setMinSize(new LogicalSize(960, 768)).catch(() => {});
         if (cockpit) {
-          await win.setSize(new PhysicalSize(cockpit.w, cockpit.h));
+          await win.setSize(new PhysicalSize(cockpit.w, cockpit.h)).catch(() => {});
           if (typeof cockpit.x === "number" && typeof cockpit.y === "number") {
-            await win.setPosition(new PhysicalPosition(cockpit.x, cockpit.y));
+            await win.setPosition(new PhysicalPosition(cockpit.x, cockpit.y)).catch(() => {});
           }
         }
       } catch {
         // non-Tauri / API failure — no-op
       }
     })();
-  }, [monitorFocus]);
+  }, [monitorFocus, focusFitWindowHeight]);
+
+  // Auto-fit FOCUS window height whenever visible content height changes (SIDE/STACK,
+  // benchmark tray, running engines, HW monitor, zoom, or text scale).
+  useEffect(() => {
+    if (!monitorFocus) return;
+    let timer: number | null = null;
+    const scheduleFit = () => {
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        timer = null;
+        requestAnimationFrame(() => {
+          void focusFitWindowHeight();
+        });
+      }, 48);
+    };
+
+    const ro = new ResizeObserver(() => {
+      scheduleFit();
+    });
+    const observeTarget = () => {
+      const target =
+        document.querySelector<HTMLElement>(".app-shell[data-monitor-focus='1'] .config-panel-center-stack") ??
+        document.querySelector<HTMLElement>(".app-shell[data-monitor-focus='1'] .config-panel-body") ??
+        document.querySelector<HTMLElement>(".app-shell[data-monitor-focus='1'] .config-display-stack");
+      if (target) ro.observe(target);
+      return Boolean(target);
+    };
+    let rafRetry = 0;
+    if (!observeTarget()) {
+      rafRetry = requestAnimationFrame(() => {
+        observeTarget();
+        scheduleFit();
+      });
+    } else {
+      scheduleFit();
+    }
+
+    return () => {
+      if (timer !== null) window.clearTimeout(timer);
+      if (rafRetry) cancelAnimationFrame(rafRetry);
+      ro.disconnect();
+    };
+  }, [monitorFocus, zoom, textScale, focusFitWindowHeight]);
 
   useEffect(() => {
     if (__BUILD_MODE__ !== "dev") return;
@@ -443,32 +543,64 @@ export default function Layout({
           <span className="shell-focus-hud type-label font-mono uppercase tracking-wider">
             Focus HUD · Esc to exit
           </span>
-          <div className="flex items-center gap-1 flex-shrink-0" title="Ctrl+scroll zoom · Alt+scroll text">
-            <span className="shell-focus-hud--dim type-tiny font-mono uppercase tracking-wider">
-              Ctrl+scroll zoom · Alt+scroll text
+          <div className="flex items-center gap-2 flex-shrink-0">
+            <div className="flex items-center gap-1" title="App zoom (Ctrl+scroll)">
+              <span className="shell-focus-hud--dim type-tiny font-mono uppercase tracking-wider">
+                Ctrl+scroll zoom
+              </span>
+              <button
+                type="button"
+                onClick={() => adjustZoom(-ZOOM_STEP)}
+                className="shell-focus-btn type-label font-mono leading-none px-1 rounded-sm border"
+                title="Decrease zoom (Ctrl+scroll)"
+              >
+                −
+              </button>
+              <span
+                className="shell-focus-readout type-label font-mono leading-none w-9 text-center"
+                title="Zoom (Ctrl+scroll)"
+              >
+                {Math.round(zoom * 100)}%
+              </span>
+              <button
+                type="button"
+                onClick={() => adjustZoom(ZOOM_STEP)}
+                className="shell-focus-btn type-label font-mono leading-none px-1 rounded-sm border"
+                title="Increase zoom (Ctrl+scroll)"
+              >
+                +
+              </button>
+            </div>
+            <span className="shell-focus-hud--dim type-tiny font-mono" aria-hidden>
+              ·
             </span>
-            <button
-              type="button"
-              onClick={() => adjustZoom(-ZOOM_STEP)}
-              className="shell-focus-btn type-label font-mono leading-none px-1 rounded-sm border"
-              title="Decrease zoom (Ctrl+scroll)"
-            >
-              −
-            </button>
-            <span
-              className="shell-focus-readout type-label font-mono leading-none w-9 text-center"
-              title="Zoom (Ctrl+scroll)"
-            >
-              {Math.round(zoom * 100)}%
-            </span>
-            <button
-              type="button"
-              onClick={() => adjustZoom(ZOOM_STEP)}
-              className="shell-focus-btn type-label font-mono leading-none px-1 rounded-sm border"
-              title="Increase zoom (Ctrl+scroll)"
-            >
-              +
-            </button>
+            <div className="flex items-center gap-1" title="Text size (Alt+scroll)">
+              <span className="shell-focus-hud--dim type-tiny font-mono uppercase tracking-wider">
+                Alt+scroll text
+              </span>
+              <button
+                type="button"
+                onClick={() => adjustTextScale(-TEXT_STEP)}
+                className="shell-focus-btn type-label font-mono leading-none px-1 rounded-sm border"
+                title="Decrease text size (Alt+scroll)"
+              >
+                −
+              </button>
+              <span
+                className="shell-focus-readout type-label font-mono leading-none w-9 text-center"
+                title="Text size (Alt+scroll)"
+              >
+                {Math.round(textScale * 100)}%
+              </span>
+              <button
+                type="button"
+                onClick={() => adjustTextScale(TEXT_STEP)}
+                className="shell-focus-btn type-label font-mono leading-none px-1 rounded-sm border"
+                title="Increase text size (Alt+scroll)"
+              >
+                +
+              </button>
+            </div>
           </div>
           <button
             type="button"

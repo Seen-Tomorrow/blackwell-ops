@@ -29,6 +29,8 @@ export interface DisplayBezelGridControlsProps {
   onToggleOrient?: () => void;
   monitorFocus?: boolean;
   onToggleMonitor?: () => void;
+  hwMonitorOpen?: boolean;
+  onToggleHwMonitor?: () => void;
   /** Forecast GPU-density control — hidden while fusion metrics overlay is on. */
   showGpuDensity?: boolean;
   onRescanGpus?: () => void;
@@ -53,6 +55,8 @@ export default function DisplayBezelGridControls({
   onToggleOrient,
   monitorFocus = false,
   onToggleMonitor,
+  hwMonitorOpen = false,
+  onToggleHwMonitor,
   showGpuDensity = true,
   onRescanGpus,
   rescanningGpus = false,
@@ -132,6 +136,22 @@ export default function DisplayBezelGridControls({
 
         {showFusionControls ? (
           <div className="display-bezel-grid-controls__group display-bezel-grid-controls__group--fusion flex items-center gap-1.5 min-w-0 ml-auto">
+            {monitorFocus && onToggleHwMonitor ? (
+              <button
+                type="button"
+                onClick={onToggleHwMonitor}
+                title={
+                  hwMonitorOpen
+                    ? "Hide HW monitor"
+                    : "Show HW monitor"
+                }
+                className={`display-bezel-fusion-chip font-mono uppercase tracking-wider${
+                  hwMonitorOpen ? " display-bezel-fusion-chip--active" : ""
+                }`}
+              >
+                HW
+              </button>
+            ) : null}
             {onToggleDual ? (
               <button
                 type="button"

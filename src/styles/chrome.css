@@ -1955,33 +1955,35 @@ button.app-status-state:hover .app-status-state__dot {
 
 /* Focus HUD exit bar (Layout.tsx) — bar surface lives in fusion-display.css */
 .shell-focus-hud {
-  color: color-mix(in srgb, var(--theme-text-muted) 70%, transparent);
+  color: var(--theme-text-muted);
 }
 
 .shell-focus-hud--dim {
-  color: color-mix(in srgb, var(--theme-text-muted) 50%, transparent);
+  color: color-mix(in srgb, var(--theme-text-muted) 84%, transparent);
 }
 
 .shell-focus-btn {
-  border-color: color-mix(in srgb, var(--theme-border) 40%, transparent);
-  color: color-mix(in srgb, var(--theme-text-muted) 80%, transparent);
+  border-color: color-mix(in srgb, var(--theme-border) 68%, transparent);
+  color: var(--theme-text);
 }
 
 .shell-focus-btn:hover {
   color: var(--theme-accent);
+  border-color: var(--theme-accent);
 }
 
 .shell-focus-readout {
-  color: color-mix(in srgb, var(--theme-text-muted) 70%, transparent);
+  color: var(--theme-text);
 }
 
 .shell-focus-exit {
-  border-color: color-mix(in srgb, var(--theme-border) 50%, transparent);
-  color: color-mix(in srgb, var(--theme-accent) 90%, transparent);
+  border-color: color-mix(in srgb, var(--theme-border) 75%, transparent);
+  color: var(--theme-accent);
 }
 
 .shell-focus-exit:hover {
   color: var(--theme-accent);
+  border-color: var(--theme-accent);
 }
 
 /* Quick-settings zoom scale (Layout.tsx) — colors inherit .app-chrome-control-btn */

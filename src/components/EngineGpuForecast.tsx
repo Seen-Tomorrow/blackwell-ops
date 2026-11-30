@@ -141,6 +141,8 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
     onPinSecondary,
     monitorFocus = false,
     onToggleMonitor,
+    hwMonitorOpen = false,
+    onToggleHwMonitor,
     expertNudge = false,
     onEnableOverdrive,
     onDisableOverdrive,
@@ -529,6 +531,8 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
             onToggleOrient={onToggleOrient}
             monitorFocus={monitorFocus}
             onToggleMonitor={onToggleMonitor}
+            hwMonitorOpen={hwMonitorOpen}
+            onToggleHwMonitor={onToggleHwMonitor}
             liveEngineCount={liveEngineSlots.length}
             onCycleEngine={onCycleLiveEngine}
           />
@@ -655,6 +659,8 @@ export interface EngineGpuForecastProps {
   onPinSecondary?: (slotIdx: number) => void;
   monitorFocus?: boolean;
   onToggleMonitor?: () => void;
+  hwMonitorOpen?: boolean;
+  onToggleHwMonitor?: () => void;
 
   expertNudge?: boolean;
   onEnableOverdrive?: () => void;

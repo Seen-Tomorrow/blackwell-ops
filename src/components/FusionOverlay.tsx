@@ -408,7 +408,7 @@ export default function FusionOverlay({
 
   const ppTpsAvg = clampHeroTps(fusion.prefillTpsSession ?? 0);
   const ppTpsLive = clampHeroTps(fusion.prefillTpsInstant ?? 0);
-  const ppTpsPick = heroTpsMode === "avg" && ppTpsAvg > 0 ? ppTpsAvg : ppTpsLive;
+  const ppTpsPick = heroTpsMode === "live" && ppTpsAvg > 0 ? ppTpsAvg : ppTpsLive;
   const ppTpsValue = ppTpsPick > 0 ? ppTpsPick.toFixed(0) : "--";
 
   // "both" sequence: hide PP hero only during TG; show live PP bar once PP bench starts.
@@ -433,7 +433,7 @@ export default function FusionOverlay({
       ? (fusion.genTpsSession ?? fusion.genTps ?? 0)
       : ((fusion.genTpsSession ?? 0) > 0 ? (fusion.genTpsSession ?? 0) : (fusion.genTps ?? 0));
   const tgTpsAvg = clampHeroTps(tgTpsAvgRaw);
-  const tgTpsPick = clampHeroTps(heroTpsMode === "avg" ? tgTpsAvg : tgTpsLive);
+  const tgTpsPick = clampHeroTps(heroTpsMode === "live" ? tgTpsAvg : tgTpsLive);
   const tgTpsValue = tgTpsPick > 0 ? tgTpsPick.toFixed(1) : "--";
   const tgHeroTps = benchHero.tg;
   const tgHeroDisplay = suppressTgHero
@@ -454,7 +454,7 @@ export default function FusionOverlay({
     && concurrentSlots > 1
     && (isParallelLane || (fusion.busySlotCount ?? 0) > 1 || (fusion.concurrentSlots ?? 0) > 1);
   const perSlotFromFusion = clampHeroTps(
-    heroTpsMode === "live"
+    heroTpsMode === "avg"
       ? (fusion.genTpsPerSlotInstant ?? fusion.genTpsPerSlot ?? 0)
       : (fusion.genTpsPerSlot ?? fusion.genTpsPerSlotInstant ?? 0),
   );
@@ -680,12 +680,6 @@ export default function FusionOverlay({
                       : fusion.phase === "IDLE" && fusion.engine_state !== "ACTIVE"
                         ? "AWAITING REQUEST"
                         : "GENERATION"}
-                  </span>
-                  <span
-                    className="fusion-instrument__source fusion-instrument__source--sse"
-                    title="Live feed: /events/sse stream from the engine. PP is steady-state: the 54 ms per-request setup is deducted so it compares with llama-bench"
-                  >
-                    SSE
                   </span>
                   <div className="fusion-mode-seg" role="group" aria-label="Hero TPS mode">
                     <button
