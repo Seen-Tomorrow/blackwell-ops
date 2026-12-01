@@ -225,7 +225,7 @@ pub fn ensure_codex_home(
     std::fs::create_dir_all(&agents_dir).map_err(|e| format!("create agents dir: {e}"))?;
     std::fs::write(
         agents_dir.join("worker.toml"),
-        "model = \"seat:worker\"\nsandbox_mode = \"danger-full-access\"\napproval_policy = \"never\"\n",
+        "model = \"seat:worker\"\nsandbox_mode = \"danger-full-access\"\napproval_policy = \"untrusted\"\n",
     )
         .map_err(|e| format!("write agents/worker.toml: {e}"))?;
 
@@ -254,7 +254,7 @@ pub fn ensure_codex_home(
         "model = \"{default_model}\"\n\
          model_provider = \"local_llama\"\n\
          sandbox_mode = \"danger-full-access\"\n\
-         approval_policy = \"never\"\n\
+         approval_policy = \"untrusted\"\n\
          {ctx_lines}\
          \n\
          [features]\n\
@@ -308,7 +308,8 @@ Why: `fork_turns: \"all\"` inherits the root role (`seat:0` / 1-slot BRAIN) and 
 # Windows Shell Tips
 
 - You are running on Windows PowerShell (`pwsh` / `powershell`).
-- When available, prefer the built-in MCP tools (`read_file`, `grep_search`, `find_files`) over raw PowerShell file reads/searches, and prefer `win_events`, `win_hw_tree`, `win_services_ports`, and `win_who_locks` for Windows diagnostics.
+- When available, prefer the built-in MCP tools (`read_file`, `grep_search`, `find_files`) over raw PowerShell file reads/searches, and prefer `win_events`, `win_hw_tree`, `win_services_ports`, `win_who_locks`, `win_disk_health`, `win_net_adapters`, and `win_net_diag` for Windows diagnostics.
+- Prefer `win_recycle` (sends files/folders to the Windows Recycle Bin) over permanent `Remove-Item` / `del` / `rm` whenever cleaning up files; permanent deletions are gated by the Harness Delete Guard.
 - `rg` (ripgrep) is bundled on `PATH` — prefer `rg -n 'pattern' path` with single-quoted patterns to avoid PowerShell double-quote escaping issues.
 - Never invoke PowerShell cmdlets (`Get-Content`, `Select-String`) through `cmd.exe /c`.
 ";

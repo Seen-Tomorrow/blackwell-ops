@@ -1,5 +1,6 @@
 //! Embedded Codex (`codex-app-server`) harness + in-process Seat Router.
 
+pub mod guard;
 pub mod install;
 pub mod rpc;
 pub mod wire_log;
@@ -28,6 +29,8 @@ pub struct HarnessStatus {
     pub mcp_web: bool,
     pub dev_mcp_running: bool,
     pub dev_mcp_elevated: bool,
+    pub delete_guard: String,
+    pub delete_guard_rules_path: String,
 }
 
 struct HarnessInner {
@@ -43,6 +46,7 @@ struct HarnessInner {
 
 pub struct HarnessManager {
     inner: Mutex<HarnessInner>,
+    delete_guard: Arc<guard::DeleteGuard>,
 }
 
 impl HarnessManager {
@@ -58,6 +62,7 @@ impl HarnessManager {
                 dev_mcp_elevated: false,
                 last_workspace_root: None,
             }),
+            delete_guard: Arc::new(guard::DeleteGuard::new(guard::default_rules_path())),
         }
     }
 
@@ -91,6 +96,8 @@ impl HarnessManager {
                 && guard
                     .dev_mcp_pid
                     .is_some_and(crate::engine_utils::is_process_alive),
+            delete_guard: self.delete_guard.mode().as_str().to_string(),
+            delete_guard_rules_path: self.delete_guard.rules_path().display().to_string(),
         }
     }
 
@@ -307,7 +314,13 @@ pub async fn harness_start_server(
         crate::external_agents::emit_dbg(&format!(
             "[harness] Starting codex-app-server (router_port={router_port}, max_threads={max_threads}, elevated={want_elevated})"
         ));
-        let client = rpc::CodexRpcClient::spawn(&install::binary_path(), &codex_home, want_elevated, app.clone())?;
+        let client = rpc::CodexRpcClient::spawn(
+            &install::binary_path(),
+            &codex_home,
+            want_elevated,
+            mgr.delete_guard.clone(),
+            app.clone(),
+        )?;
         if let Err(e) = client.handshake().await {
             client.stop().await;
             if want_elevated && !crate::engine_utils::is_process_alive(client.pid()) {
@@ -596,6 +609,20 @@ pub async fn harness_set_mcp_config(
 }
 
 #[tauri::command]
+pub async fn harness_set_delete_guard(
+    mgr: State<'_, HarnessManager>,
+    mode: String,
+) -> Result<HarnessStatus, String> {
+    let parsed = guard::DeleteGuardMode::parse(&mode);
+    mgr.delete_guard.set_mode(parsed);
+    crate::external_agents::emit_dbg(&format!(
+        "[harness-guard] mode -> {}",
+        parsed.as_str()
+    ));
+    Ok(mgr.status_snapshot().await)
+}
+
+#[tauri::command]
 pub async fn harness_list_seats(
     ctx: State<'_, AppContext>,
     mgr: State<'_, HarnessManager>,
@@ -630,7 +657,7 @@ pub async fn harness_thread_start(
             "cwd": cwd,
             "model": seat_id,
             "sandbox": sandbox.unwrap_or_else(|| "danger-full-access".to_string()),
-            "approvalPolicy": approval_policy.unwrap_or_else(|| "never".to_string()),
+            "approvalPolicy": approval_policy.unwrap_or_else(|| "untrusted".to_string()),
         }),
     )
     .await

@@ -1,0 +1,346 @@
+//! Deterministic MITM command gate ("Delete Guard") for the embedded Codex harness.
+//!
+//! When Codex runs with `approval_policy = "untrusted"`, every shell execution or file
+//! change sends a JSON-RPC `requestApproval` server request before executing.
+//! This module inspects that request against an external, user-editable rules file
+//! (`{app_root}/config/harness-delete-guard.json`, hot-reloaded on mtime change):
+//! - Safe commands are auto-approved immediately in Rust (<1 ms, zero UI interruption).
+//! - Destructive commands follow `DeleteGuardMode`:
+//!   - `Ask` (default): forward to the UI approval banner with the matched rule label.
+//!   - `Block`: immediately decline before Codex executes it.
+//!   - `Allow`: auto-approve everything (pure YOLO).
+
+use parking_lot::Mutex;
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DeleteGuardMode {
+    Ask,
+    Block,
+    Allow,
+}
+
+impl DeleteGuardMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Ask => "ask",
+            Self::Block => "block",
+            Self::Allow => "allow",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "block" => Self::Block,
+            "allow" => Self::Allow,
+            _ => Self::Ask,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GuardRuleEntry {
+    pub id: String,
+    pub label: String,
+    pub pattern: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GuardRulesFile {
+    pub rules: Vec<GuardRuleEntry>,
+}
+
+struct CompiledRule {
+    label: String,
+    regex: Regex,
+}
+
+struct CachedRules {
+    mtime: Option<SystemTime>,
+    compiled: Vec<CompiledRule>,
+}
+
+pub struct DeleteGuard {
+    mode: Mutex<DeleteGuardMode>,
+    rules_path: PathBuf,
+    cache: Mutex<CachedRules>,
+}
+
+pub fn default_rules_path() -> PathBuf {
+    crate::config::app_root_dir()
+        .join("config")
+        .join("harness-delete-guard.json")
+}
+
+pub fn default_rules() -> GuardRulesFile {
+    GuardRulesFile {
+        rules: vec![
+            GuardRuleEntry {
+                id: "ps-remove-item".into(),
+                label: "PowerShell/CMD file delete".into(),
+                pattern: r#"(?i)(?:^|[\s;|&("'])(?:remove-item|ri|del|erase|rmdir|rd|clear-content|clc)\b"#.into(),
+            },
+            GuardRuleEntry {
+                id: "posix-rm".into(),
+                label: "Shell rm/unlink".into(),
+                pattern: r#"(?i)(?:^|[\s;|&("'])(?:rm|unlink|shred)(?:\s+|$)"#.into(),
+            },
+            GuardRuleEntry {
+                id: "dotnet-io-delete".into(),
+                label: ".NET File/Directory Delete".into(),
+                pattern: r"(?i)\[(?:system\.)?io\.(?:file|directory)\]::delete\b".into(),
+            },
+            GuardRuleEntry {
+                id: "disk-destruction".into(),
+                label: "Disk / partition / volume modification".into(),
+                pattern: r#"(?i)(?:^|[\s;|&("'])(?:diskpart|format-volume|clear-disk|remove-partition|format\.com)\b"#.into(),
+            },
+            GuardRuleEntry {
+                id: "registry-delete".into(),
+                label: "Registry deletion".into(),
+                pattern: r#"(?i)(?:^|[\s;|&("'])(?:reg(?:\.exe)?\s+delete|remove-itemproperty)\b"#.into(),
+            },
+            GuardRuleEntry {
+                id: "system-service-delete".into(),
+                label: "System service / boot / shadow deletion".into(),
+                pattern: r#"(?i)(?:^|[\s;|&("'])(?:sc(?:\.exe)?\s+delete|remove-service|bcdedit(?:\.exe)?\s+/delete|vssadmin(?:\.exe)?\s+delete|cipher(?:\.exe)?\s+/w)\b"#.into(),
+            },
+            GuardRuleEntry {
+                id: "firewall-net-delete".into(),
+                label: "Firewall / network rule deletion".into(),
+                pattern: r#"(?i)(?:^|[\s;|&("'])(?:remove-netfirewallrule|netsh(?:\.exe)?\s+.*\bdelete\b)"#.into(),
+            },
+            GuardRuleEntry {
+                id: "git-destructive".into(),
+                label: "Destructive git operation".into(),
+                pattern: r"(?i)\bgit\s+(?:reset\s+--hard|clean\s+-[a-z]*f|push\s+(?:--force|-f)\b|branch\s+-D\b)".into(),
+            },
+        ],
+    }
+}
+
+fn compile_rules(file: &GuardRulesFile) -> Vec<CompiledRule> {
+    file.rules
+        .iter()
+        .filter_map(|entry| match Regex::new(&entry.pattern) {
+            Ok(regex) => Some(CompiledRule {
+                label: entry.label.clone(),
+                regex,
+            }),
+            Err(e) => {
+                log::warn!(
+                    "[harness-guard] invalid regex in rule '{}': {e}",
+                    entry.id
+                );
+                None
+            }
+        })
+        .collect()
+}
+
+fn ensure_rules_file(path: &Path) {
+    if path.is_file() {
+        return;
+    }
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(json) = serde_json::to_string_pretty(&default_rules()) {
+        let _ = std::fs::write(path, format!("{json}\n"));
+    }
+}
+
+impl DeleteGuard {
+    pub fn new(rules_path: PathBuf) -> Self {
+        ensure_rules_file(&rules_path);
+        let initial = compile_rules(&default_rules());
+        let guard = Self {
+            mode: Mutex::new(DeleteGuardMode::Ask),
+            rules_path,
+            cache: Mutex::new(CachedRules {
+                mtime: None,
+                compiled: initial,
+            }),
+        };
+        guard.reload_if_changed();
+        guard
+    }
+
+    pub fn mode(&self) -> DeleteGuardMode {
+        *self.mode.lock()
+    }
+
+    pub fn set_mode(&self, mode: DeleteGuardMode) {
+        *self.mode.lock() = mode;
+    }
+
+    pub fn rules_path(&self) -> &Path {
+        &self.rules_path
+    }
+
+    fn reload_if_changed(&self) {
+        let mtime = std::fs::metadata(&self.rules_path)
+            .and_then(|m| m.modified())
+            .ok();
+        let mut cache = self.cache.lock();
+        if mtime.is_some() && cache.mtime == mtime {
+            return;
+        }
+        if let Ok(raw) = std::fs::read_to_string(&self.rules_path) {
+            match serde_json::from_str::<GuardRulesFile>(&raw) {
+                Ok(parsed) => {
+                    cache.compiled = compile_rules(&parsed);
+                    cache.mtime = mtime;
+                }
+                Err(e) => {
+                    log::warn!(
+                        "[harness-guard] failed to parse {}: {e} (keeping active rules)",
+                        self.rules_path.display()
+                    );
+                }
+            }
+        }
+    }
+
+    /// Returns `Some(reason)` if the approval request matches a destructive rule.
+    pub fn check_approval(&self, method: &str, params: &Value) -> Option<String> {
+        if method.contains("fileChange") {
+            if has_file_delete(params) {
+                return Some("File deletion patch".to_string());
+            }
+            return None;
+        }
+
+        let cmd = extract_command_text(params)?;
+        self.match_command(&cmd)
+    }
+
+    pub fn match_command(&self, cmd: &str) -> Option<String> {
+        let trimmed = cmd.trim();
+        // Pure unchained search commands (rg / git grep) should not false-positive on search patterns.
+        if (trimmed.starts_with("rg ") || trimmed.starts_with("git grep "))
+            && !trimmed.contains(';')
+            && !trimmed.contains('|')
+            && !trimmed.contains('&')
+        {
+            return None;
+        }
+        self.reload_if_changed();
+        let cache = self.cache.lock();
+        for rule in &cache.compiled {
+            if rule.regex.is_match(cmd) {
+                return Some(rule.label.clone());
+            }
+        }
+        None
+    }
+}
+
+fn extract_command_text(params: &Value) -> Option<String> {
+    if let Some(s) = params.get("command").and_then(|v| v.as_str()) {
+        return Some(s.to_string());
+    }
+    if let Some(arr) = params.get("command").and_then(|v| v.as_array()) {
+        let joined = arr
+            .iter()
+            .filter_map(|v| v.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !joined.is_empty() {
+            return Some(joined);
+        }
+    }
+    if let Some(arr) = params.get("parsedCmd").and_then(|v| v.as_array()) {
+        let joined = arr
+            .iter()
+            .filter_map(|v| v.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !joined.is_empty() {
+            return Some(joined);
+        }
+    }
+    None
+}
+
+fn has_file_delete(params: &Value) -> bool {
+    if params
+        .get("kind")
+        .and_then(|v| v.as_str())
+        .is_some_and(|k| k.eq_ignore_ascii_case("delete"))
+    {
+        return true;
+    }
+    if let Some(changes) = params.get("changes").and_then(|v| v.as_array()) {
+        for ch in changes {
+            if ch
+                .get("kind")
+                .and_then(|v| v.as_str())
+                .is_some_and(|k| k.eq_ignore_ascii_case("delete"))
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_guard() -> DeleteGuard {
+        let tmp = std::env::temp_dir().join(format!(
+            "blackwell-guard-test-{}.json",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&tmp);
+        let g = DeleteGuard::new(tmp.clone());
+        let _ = std::fs::remove_file(&tmp);
+        g
+    }
+
+    #[test]
+    fn safe_commands_pass_without_prompt() {
+        let g = test_guard();
+        assert_eq!(g.match_command("cargo test --locked"), None);
+        assert_eq!(g.match_command("git status"), None);
+        assert_eq!(g.match_command("rg -n 'Remove-Item' src/"), None);
+        assert_eq!(
+            g.match_command(r#""C:\Program Files\PowerShell\7\pwsh.exe" -Command 'Get-Volume | Format-Table'"#),
+            None
+        );
+        assert_eq!(g.match_command("npm run check"), None);
+    }
+
+    #[test]
+    fn destructive_commands_are_caught() {
+        let g = test_guard();
+        assert!(g
+            .match_command(r#"pwsh.exe -Command "Remove-Item -Recurse -Force C:\temp\foo""#)
+            .is_some());
+        assert!(g.match_command("cmd /c del /f /q foo.txt").is_some());
+        assert!(g.match_command("rm -rf ./dist").is_some());
+        assert!(g.match_command("reg delete HKCU\\Software\\Test /f").is_some());
+        assert!(g.match_command("sc delete MySvc").is_some());
+        assert!(g.match_command("git reset --hard HEAD~1").is_some());
+        assert!(g.match_command("git clean -fd").is_some());
+        assert!(g.match_command("Remove-NetFirewallRule -DisplayName Test").is_some());
+    }
+
+    #[test]
+    fn file_change_delete_is_caught_while_edit_passes() {
+        let g = test_guard();
+        let edit = serde_json::json!({ "changes": [{ "path": "a.rs", "kind": "update" }] });
+        let del = serde_json::json!({ "changes": [{ "path": "a.rs", "kind": "delete" }] });
+        assert_eq!(g.check_approval("item/fileChange/requestApproval", &edit), None);
+        assert!(g
+            .check_approval("item/fileChange/requestApproval", &del)
+            .is_some());
+    }
+}

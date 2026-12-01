@@ -133,6 +133,18 @@ pub fn tool_definitions() -> Vec<Value> {
                 "properties": {}
             }
         }),
+        json!({
+            "name": "win_recycle",
+            "description": "Safely move a file or folder to the Windows Recycle Bin (recoverable, never permanent delete). Refuses drive roots and Windows system directories.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "Absolute or workspace-relative file or folder path to move to Recycle Bin" },
+                    "root": { "type": "string", "description": "Optional workspace root for resolving relative paths" }
+                },
+                "required": ["path"]
+            }
+        }),
     ]
 }
 
@@ -1539,6 +1551,111 @@ ConvertTo-Json -InputObject $disks -Depth 3 -Compress
     Ok(lines.join("\n"))
 }
 
+// ---------------------------------------------------------------------------
+// 10. win_recycle — Native Win32 Recycle Bin (shell32.dll SHFileOperationW)
+// ---------------------------------------------------------------------------
+
+#[cfg(windows)]
+mod win_shell_recycle {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use std::path::Path;
+
+    const FO_DELETE: u32 = 0x0003;
+    const FOF_SILENT: u16 = 0x0004;
+    const FOF_NOCONFIRMATION: u16 = 0x0010;
+    const FOF_ALLOWUNDO: u16 = 0x0040;
+    const FOF_NOERRORUI: u16 = 0x0400;
+
+    #[repr(C)]
+    struct SHFILEOPSTRUCTW {
+        hwnd: *mut core::ffi::c_void,
+        w_func: u32,
+        p_from: *const u16,
+        p_to: *const u16,
+        f_flags: u16,
+        f_any_operations_aborted: i32,
+        h_name_mappings: *mut core::ffi::c_void,
+        lpsz_progress_title: *const u16,
+    }
+
+    #[link(name = "shell32")]
+    extern "system" {
+        fn SHFileOperationW(lp_file_op: *mut SHFILEOPSTRUCTW) -> i32;
+    }
+
+    pub fn move_to_recycle_bin(path: &Path) -> Result<(), String> {
+        let mut wide: Vec<u16> = OsStr::new(path).encode_wide().collect();
+        // SHFileOperationW requires a double-NUL-terminated string.
+        wide.push(0);
+        wide.push(0);
+
+        let mut op = SHFILEOPSTRUCTW {
+            hwnd: core::ptr::null_mut(),
+            w_func: FO_DELETE,
+            p_from: wide.as_ptr(),
+            p_to: core::ptr::null(),
+            f_flags: FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI,
+            f_any_operations_aborted: 0,
+            h_name_mappings: core::ptr::null_mut(),
+            lpsz_progress_title: core::ptr::null(),
+        };
+
+        let rc = unsafe { SHFileOperationW(&mut op) };
+        if rc != 0 {
+            return Err(format!(
+                "SHFileOperationW failed with code {rc} (0x{rc:X}) for {}",
+                path.display()
+            ));
+        }
+        if op.f_any_operations_aborted != 0 {
+            return Err(format!("Recycle Bin operation aborted for {}", path.display()));
+        }
+        Ok(())
+    }
+}
+
+pub fn run_win_recycle(args: &Value, default_root: Option<&Path>) -> Result<String, String> {
+    let raw = args
+        .get("path")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| "missing required string argument 'path'".to_string())?;
+    let root = crate::mcp_fs::resolve_root_for_win(args, default_root)?;
+    let target = crate::mcp_fs::resolve_path_for_win(raw, &root)?;
+
+    if !target.exists() {
+        return Err(format!("path does not exist: {}", target.display()));
+    }
+
+    // Refuse drive roots (e.g. C:\) and Windows system root.
+    let norm = target.to_string_lossy().replace('/', "\\");
+    let trimmed = norm.trim_end_matches('\\');
+    if trimmed.len() <= 2 && trimmed.ends_with(':') {
+        return Err(format!("refusing to recycle drive root: {}", target.display()));
+    }
+    let sys_root = std::env::var("SystemRoot")
+        .unwrap_or_else(|_| "C:\\Windows".to_string())
+        .to_ascii_lowercase();
+    let lower = trimmed.to_ascii_lowercase();
+    if lower == sys_root || lower.starts_with(&format!("{sys_root}\\")) {
+        return Err(format!(
+            "refusing to recycle protected Windows system path: {}",
+            target.display()
+        ));
+    }
+
+    #[cfg(windows)]
+    {
+        win_shell_recycle::move_to_recycle_bin(&target)?;
+        Ok(format!("Moved to Windows Recycle Bin: {}", target.display()))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = target;
+        Err("win_recycle is only available on Windows".to_string())
+    }
+}
+
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
@@ -1609,5 +1726,11 @@ mod tests {
             xml_unescape("Line1&#13;&#10;&#9;Line2 &amp; &#x41;"),
             "Line1   Line2 & A"
         );
+    }
+
+    #[test]
+    fn win_recycle_refuses_drive_root_and_system_path() {
+        assert!(run_win_recycle(&json!({ "path": "C:\\" }), None).is_err());
+        assert!(run_win_recycle(&json!({ "path": "C:\\Windows\\System32\\notepad.exe" }), None).is_err());
     }
 }

@@ -805,6 +805,7 @@ pub async fn handle_mcp_with_config(
                         | "win_reg_read"
                         | "win_reg_snapshot"
                         | "win_disk_health"
+                        | "win_recycle"
                             if !mcp_cfg.win =>
                         {
                             Err(format!(
@@ -837,6 +838,7 @@ pub async fn handle_mcp_with_config(
                         "win_reg_read" => crate::mcp_win::run_win_reg_read(&args),
                         "win_reg_snapshot" => crate::mcp_win::run_win_reg_snapshot(&args),
                         "win_disk_health" => crate::mcp_win::run_win_disk_health(),
+                        "win_recycle" => crate::mcp_win::run_win_recycle(&args, root_ref),
                         "win_net_adapters" => crate::mcp_net::run_win_net_adapters(&args),
                         "win_net_diag" => crate::mcp_net::run_win_net_diag(&args),
                         "win_firewall_rules" => crate::mcp_net::run_win_firewall_rules(&args),

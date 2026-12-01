@@ -14,6 +14,8 @@ export type HarnessStatus = {
   mcpWeb?: boolean;
   devMcpRunning?: boolean;
   devMcpElevated?: boolean;
+  deleteGuard?: "ask" | "block" | "allow";
+  deleteGuardRulesPath?: string;
 };
 
 export type HarnessSeatTarget = {
@@ -118,6 +120,8 @@ export const harnessSetMcpConfig = (
   });
 export const harnessDevRestartMcp = () =>
   invoke<HarnessStatus>("harness_dev_restart_mcp");
+export const harnessSetDeleteGuard = (mode: "ask" | "block" | "allow") =>
+  invoke<HarnessStatus>("harness_set_delete_guard", { mode });
 export const harnessListSeats = () => invoke<HarnessSeatTarget[]>("harness_list_seats");
 
 export const openWorkspaceFolderDialog = () =>

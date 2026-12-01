@@ -28,6 +28,7 @@ impl CodexRpcClient {
         binary: &Path,
         codex_home: &Path,
         elevated: bool,
+        guard: Arc<super::guard::DeleteGuard>,
         app_handle: AppHandle,
     ) -> Result<Arc<Self>, String> {
         let mut cmd = if elevated {
@@ -112,6 +113,7 @@ impl CodexRpcClient {
 
         let pending_out = pending.clone();
         let server_reqs_out = pending_server_requests.clone();
+        let auto_tx = stdin_tx.clone();
         let app_out = app_handle.clone();
         std::thread::Builder::new()
             .name("codex-rpc-stdout".into())
@@ -142,7 +144,56 @@ impl CodexRpcClient {
                             }
                             continue;
                         }
-                        if msg.get("method").is_some() {
+                        if let Some(method_str) = msg.get("method").and_then(|m| m.as_str()) {
+                            let mut params_val =
+                                msg.get("params").cloned().unwrap_or_else(|| json!({}));
+
+                            if method_str.ends_with("requestApproval") {
+                                let mode = guard.mode();
+                                let matched = guard.check_approval(method_str, &params_val);
+                                match (mode, matched) {
+                                    (super::guard::DeleteGuardMode::Allow, _) | (_, None) => {
+                                        let payload = json!({
+                                            "jsonrpc": "2.0",
+                                            "id": id_val,
+                                            "result": { "decision": "accept" },
+                                        });
+                                        if let Ok(s) = serde_json::to_string(&payload) {
+                                            super::wire_log::log_line("rpc-in", &s);
+                                            let _ = auto_tx.send(s);
+                                        }
+                                        continue;
+                                    }
+                                    (super::guard::DeleteGuardMode::Block, Some(reason)) => {
+                                        crate::external_agents::emit_dbg(&format!(
+                                            "[harness-guard] BLOCKED ({reason}): {}",
+                                            params_val
+                                                .get("command")
+                                                .and_then(|v| v.as_str())
+                                                .unwrap_or(method_str)
+                                        ));
+                                        let payload = json!({
+                                            "jsonrpc": "2.0",
+                                            "id": id_val,
+                                            "result": { "decision": "decline" },
+                                        });
+                                        if let Ok(s) = serde_json::to_string(&payload) {
+                                            super::wire_log::log_line("rpc-in", &s);
+                                            let _ = auto_tx.send(s);
+                                        }
+                                        continue;
+                                    }
+                                    (super::guard::DeleteGuardMode::Ask, Some(reason)) => {
+                                        if let Some(obj) = params_val.as_object_mut() {
+                                            obj.insert(
+                                                "guardReason".to_string(),
+                                                Value::String(reason),
+                                            );
+                                        }
+                                    }
+                                }
+                            }
+
                             req_seq += 1;
                             let key = format!("srv-{req_seq}");
                             server_reqs_out.lock().insert(key.clone(), id_val.clone());
@@ -151,8 +202,8 @@ impl CodexRpcClient {
                                 &json!({
                                     "kind": "request",
                                     "requestId": key,
-                                    "method": msg.get("method").cloned().unwrap_or(Value::Null),
-                                    "params": msg.get("params").cloned().unwrap_or(Value::Null),
+                                    "method": method_str,
+                                    "params": params_val,
                                 }),
                             );
                             continue;

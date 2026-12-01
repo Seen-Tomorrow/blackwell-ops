@@ -113,6 +113,8 @@ export const KEYS = {
   harnessSidebarWidth: `${STORAGE_PREFIX}harness-sidebar-width`,
   /** Embedded harness: main chat pane font size in px (11-20, default 14). */
   harnessChatFontSize: `${STORAGE_PREFIX}harness-chat-font-size`,
+  /** Embedded harness: MITM Delete Guard mode ("ask" | "block" | "allow", default "ask"). */
+  harnessDeleteGuard: `${STORAGE_PREFIX}harness-delete-guard`,
 
 
   appTheme: `${STORAGE_PREFIX}app-theme`,

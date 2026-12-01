@@ -1131,7 +1131,8 @@
 .harness-md-inline-code {
   padding: 1px 5px;
   border-radius: 4px;
-  background: color-mix(in srgb, var(--theme-text) 9%, transparent);
+  background: var(--theme-bg);
+  border: 1px solid color-mix(in srgb, var(--theme-border) 75%, transparent);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.9em;
 }
@@ -1863,4 +1864,33 @@
 .harness-hw-card__arrow {
   color: var(--theme-accent);
   opacity: 0.7;
+}
+
+.harness-approval-bar__info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.harness-approval-bar__guard {
+  color: var(--theme-warn);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.harness-approval-bar__cmd {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  word-break: break-all;
+}
+
+.harness-cap-pill--guard-block {
+  border-color: color-mix(in srgb, var(--theme-danger) 55%, var(--theme-border));
+  color: var(--theme-danger);
+}
+
+.harness-cap-pill--guard-allow {
+  border-color: color-mix(in srgb, var(--theme-warn) 55%, var(--theme-border));
+  color: var(--theme-warn);
 }

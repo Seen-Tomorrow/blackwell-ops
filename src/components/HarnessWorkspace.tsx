@@ -10,6 +10,7 @@ import {
   harnessStatus,
   harnessStopServer,
   harnessSetMcpConfig,
+  harnessSetDeleteGuard,
   harnessDevRestartMcp,
   harnessThreadArchive,
   harnessThreadCompact,
@@ -156,7 +157,10 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
   const [selectedSeatId, setSelectedSeatId] = useState<string>("");
   const [visionSeatId, setVisionSeatId] = useState<string>("");
   const [effort, setEffort] = useState<string>("");
-  const [approvalPolicy, setApprovalPolicy] = useState<"never" | "on-request">("never");
+  const [deleteGuard, setDeleteGuard] = useState<"ask" | "block" | "allow">(() => {
+    const saved = readStorage(KEYS.harnessDeleteGuard);
+    return saved === "block" || saved === "allow" ? saved : "ask";
+  });
   const [showThinking, setShowThinking] = useState<boolean>(
     () => readStorage(KEYS.harnessShowThinking) !== "0",
   );
@@ -222,7 +226,8 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
 
   useEffect(() => {
     void harnessSetMcpConfig(mcpFs, mcpWin, mcpNet, mcpWeb, braveApiKey).catch(() => {});
-  }, []); // sync initial persisted MCP toggles on mount
+    void harnessSetDeleteGuard(deleteGuard).catch(() => {});
+  }, []); // sync initial persisted MCP toggles & Delete Guard on mount
 
   const [threads, setThreads] = useState<Record<string, HarnessThreadState>>({});
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
@@ -691,7 +696,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
           cwd: targetCwd,
           seatId,
           sandbox: "danger-full-access",
-          approvalPolicy,
+          approvalPolicy: "untrusted",
         });
         const threadObj = (res.thread as Record<string, unknown> | undefined) ?? {};
         const newId = typeof threadObj.id === "string" ? threadObj.id : "";
@@ -1355,27 +1360,38 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
             />
           )}
 
-          {activeApprovals.map((req) => (
-            <div key={req.requestId} className="harness-approval-bar">
-              <span>{req.summary}</span>
-              <div className="harness-topbar__group">
-                <button
-                  type="button"
-                  className="harness-btn harness-btn--primary"
-                  onClick={() => void handleApproval(req, true)}
-                >
-                  Approve
-                </button>
-                <button
-                  type="button"
-                  className="harness-btn harness-btn--danger"
-                  onClick={() => void handleApproval(req, false)}
-                >
-                  Decline
-                </button>
+          {activeApprovals.map((req) => {
+            const guardReason =
+              typeof req.params?.guardReason === "string" ? req.params.guardReason : null;
+            return (
+              <div key={req.requestId} className="harness-approval-bar">
+                <div className="harness-approval-bar__info">
+                  {guardReason && (
+                    <span className="harness-approval-bar__guard type-tiny">
+                      DELETE GUARD · {guardReason}
+                    </span>
+                  )}
+                  <span className="harness-approval-bar__cmd">{req.summary}</span>
+                </div>
+                <div className="harness-topbar__group">
+                  <button
+                    type="button"
+                    className="harness-btn harness-btn--primary"
+                    onClick={() => void handleApproval(req, true)}
+                  >
+                    Approve
+                  </button>
+                  <button
+                    type="button"
+                    className="harness-btn harness-btn--danger"
+                    onClick={() => void handleApproval(req, false)}
+                  >
+                    Decline
+                  </button>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
 
           <div className="harness-composer-dock">
             <div className="harness-composer-cap">
@@ -1392,18 +1408,34 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
 
               <button
                 type="button"
-                className="harness-cap-pill"
+                className={`harness-cap-pill${
+                  deleteGuard === "block"
+                    ? " harness-cap-pill--guard-block"
+                    : deleteGuard === "allow"
+                      ? " harness-cap-pill--guard-allow"
+                      : ""
+                }`}
                 title={
-                  approvalPolicy === "never"
-                    ? "YOLO mode: auto-run all commands without confirmation prompts"
-                    : "Confirm mode: ask for approval before running commands"
+                  deleteGuard === "ask"
+                    ? `Delete Guard: ASK — safe commands auto-run; destructive/delete commands ask before running (rules: ${status?.deleteGuardRulesPath ?? "config/harness-delete-guard.json"}). Click to cycle.`
+                    : deleteGuard === "block"
+                      ? `Delete Guard: BLOCK — safe commands auto-run; destructive/delete commands are hard-blocked (use win_recycle). Click to cycle.`
+                      : "Delete Guard: ALLOW (YOLO) — all commands auto-run without confirmation. Click to cycle."
                 }
-                onClick={() =>
-                  setApprovalPolicy((p) => (p === "never" ? "on-request" : "never"))
-                }
+                onClick={() => {
+                  const next: "ask" | "block" | "allow" =
+                    deleteGuard === "ask" ? "block" : deleteGuard === "block" ? "allow" : "ask";
+                  setDeleteGuard(next);
+                  writeStorage(KEYS.harnessDeleteGuard, next);
+                  void harnessSetDeleteGuard(next).then(setStatus).catch(() => {});
+                }}
               >
                 <span>
-                  {approvalPolicy === "never" ? "Full access · YOLO" : "Full access · Confirm"}
+                  {deleteGuard === "ask"
+                    ? "Delete Guard: Ask"
+                    : deleteGuard === "block"
+                      ? "Delete Guard: Block"
+                      : "Delete Guard: Allow"}
                 </span>
               </button>
 
