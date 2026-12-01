@@ -1655,19 +1655,26 @@ pub fn run_win_recycle(args: &Value, default_root: Option<&Path>) -> Result<Stri
         if !target.exists() {
             return Err(format!("path does not exist: {}", target.display()));
         }
-        let norm = target.to_string_lossy().replace('/', "\\");
-        let trimmed = norm.trim_end_matches('\\');
+        // Canonicalize via GetFinalPathNameByHandleW to resolve junctions, symlinks,
+        // 8.3 short names, and `..` before checking protected paths.
+        let canon = std::fs::canonicalize(&target).unwrap_or_else(|_| target.clone());
+        let canon_str = canon.to_string_lossy().replace('/', "\\");
+        let stripped = canon_str
+            .strip_prefix(r"\\?\UNC\")
+            .map(|rest| format!(r"\\{rest}"))
+            .or_else(|| canon_str.strip_prefix(r"\\?\").map(|s| s.to_string()))
+            .unwrap_or_else(|| canon_str.clone());
+        let trimmed = stripped.trim_end_matches('\\');
         if trimmed.len() <= 2 && trimmed.ends_with(':') {
-            return Err(format!("refusing to recycle drive root: {}", target.display()));
+            return Err(format!("refusing to recycle drive root: {trimmed}"));
         }
         let lower = trimmed.to_ascii_lowercase();
         if lower == sys_root || lower.starts_with(&format!("{sys_root}\\")) {
             return Err(format!(
-                "refusing to recycle protected Windows system path: {}",
-                target.display()
+                "refusing to recycle protected Windows system path: {trimmed}"
             ));
         }
-        targets.push(target);
+        targets.push(std::path::PathBuf::from(trimmed));
     }
 
     #[cfg(windows)]

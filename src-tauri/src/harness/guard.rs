@@ -92,8 +92,28 @@ pub fn default_rules() -> GuardRulesFile {
             },
             GuardRuleEntry {
                 id: "dotnet-io-delete".into(),
-                label: ".NET File/Directory Delete".into(),
-                pattern: r"(?i)\[(?:system\.)?io\.(?:file|directory)\]::delete\b".into(),
+                label: ".NET / Object .Delete() call".into(),
+                pattern: r"(?i)(?:\[(?:system\.)?io\.(?:file|directory)\]::delete\b|\.delete\s*\(|-name\s+['\x22]?delete\b)".into(),
+            },
+            GuardRuleEntry {
+                id: "robocopy-purge".into(),
+                label: "Robocopy mirror/purge".into(),
+                pattern: r"(?i)\brobocopy(?:\.exe)?\b[^\r\n]*(?:/mir\b|/purge\b)".into(),
+            },
+            GuardRuleEntry {
+                id: "recycle-bin-purge".into(),
+                label: "Recycle Bin / cleanup purge".into(),
+                pattern: r#"(?i)(?:^|[\s;|&("'])(?:clear-recyclebin|cleanmgr(?:\.exe)?)\b"#.into(),
+            },
+            GuardRuleEntry {
+                id: "encoded-or-iex".into(),
+                label: "Opaque PowerShell (-EncodedCommand / iex)".into(),
+                pattern: r#"(?i)(?:-(?:enc|encodedcommand)\b|(?:^|[\s;|&("'])(?:invoke-expression|iex)\b)"#.into(),
+            },
+            GuardRuleEntry {
+                id: "runtime-inline-delete".into(),
+                label: "Script runtime file delete (Node/Python)".into(),
+                pattern: r"(?i)\b(?:fs\.(?:unlink|rm)(?:sync)?|os\.(?:remove|unlink)|shutil\.rmtree|\.unlink\s*\()".into(),
             },
             GuardRuleEntry {
                 id: "disk-destruction".into(),
@@ -107,8 +127,8 @@ pub fn default_rules() -> GuardRulesFile {
             },
             GuardRuleEntry {
                 id: "system-service-delete".into(),
-                label: "System service / boot / shadow deletion".into(),
-                pattern: r#"(?i)(?:^|[\s;|&("'])(?:sc(?:\.exe)?\s+delete|remove-service|bcdedit(?:\.exe)?\s+/delete|vssadmin(?:\.exe)?\s+delete|cipher(?:\.exe)?\s+/w)\b"#.into(),
+                label: "System service / recovery / ACL destruction".into(),
+                pattern: r#"(?i)(?:^|[\s;|&("'])(?:sc(?:\.exe)?\s+delete|remove-service|bcdedit(?:\.exe)?\s+(?:/delete|/set\b[^\r\n]*recoveryenabled\s+no)|vssadmin(?:\.exe)?\s+delete|wbadmin(?:\.exe)?\s+delete|reagentc(?:\.exe)?\s+/disable|disable-computerrestore|cipher(?:\.exe)?\s+/w|icacls(?:\.exe)?\b[^\r\n]*/deny\b)"#.into(),
             },
             GuardRuleEntry {
                 id: "firewall-net-delete".into(),
@@ -118,7 +138,7 @@ pub fn default_rules() -> GuardRulesFile {
             GuardRuleEntry {
                 id: "git-destructive".into(),
                 label: "Destructive git operation".into(),
-                pattern: r"(?i)\bgit\s+(?:reset\s+--hard|clean\s+-[a-z]*f|push\s+(?:--force|-f)\b|branch\s+-D\b)".into(),
+                pattern: r"(?i)\bgit\s+(?:reset\s+--hard|clean\s+-[a-z]*f|rm\b|worktree\s+remove\b|push\s+(?:--force|-f)\b|branch\s+-D\b)".into(),
             },
         ],
     }
@@ -331,6 +351,13 @@ mod tests {
         assert!(g.match_command("git reset --hard HEAD~1").is_some());
         assert!(g.match_command("git clean -fd").is_some());
         assert!(g.match_command("Remove-NetFirewallRule -DisplayName Test").is_some());
+        assert!(g.match_command("Get-ChildItem | ForEach-Object { $_.Delete() }").is_some());
+        assert!(g.match_command("robocopy C:\\empty C:\\target /MIR").is_some());
+        assert!(g.match_command("Clear-RecycleBin -Force").is_some());
+        assert!(g.match_command("pwsh -EncodedCommand SQBFAFgA").is_some());
+        assert!(g.match_command("node -e \"fs.unlinkSync('a.txt')\"").is_some());
+        assert!(g.match_command("vssadmin delete shadows /all /quiet").is_some());
+        assert!(g.match_command("icacls C:\\foo /deny Everyone:F").is_some());
     }
 
     #[test]

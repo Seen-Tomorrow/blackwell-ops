@@ -309,7 +309,8 @@ Why: `fork_turns: \"all\"` inherits the root role (`seat:0` / 1-slot BRAIN) and 
 
 - You are running on Windows PowerShell (`pwsh` / `powershell`).
 - When available, prefer the built-in MCP tools (`read_file`, `grep_search`, `find_files`) over raw PowerShell file reads/searches, and prefer `win_events`, `win_hw_tree`, `win_services_ports`, `win_who_locks`, `win_disk_health`, `win_net_adapters`, and `win_net_diag` for Windows diagnostics.
-- Prefer `win_recycle` (sends files/folders to the Windows Recycle Bin) over permanent `Remove-Item` / `del` / `rm` whenever cleaning up files; permanent deletions are gated by the Harness Delete Guard.
+- Prefer `win_recycle` (sends files/folders to the Windows Recycle Bin, accepts `path` or `paths` array for batch cleanup) over permanent `Remove-Item` / `del` / `rm` whenever cleaning up files; permanent deletions are gated by the Harness Delete Guard.
+- **User DENY is terminal:** If the user declines an approval prompt or the Delete Guard blocks an action, STOP immediately for that destructive objective and ask the user how to proceed. Never attempt to route around a decline via alternate shell verbs, scripts, `-EncodedCommand`, or spawned worker agents.
 - `rg` (ripgrep) is bundled on `PATH` — prefer `rg -n 'pattern' path` with single-quoted patterns to avoid PowerShell double-quote escaping issues.
 - Never invoke PowerShell cmdlets (`Get-Content`, `Select-String`) through `cmd.exe /c`.
 ";
