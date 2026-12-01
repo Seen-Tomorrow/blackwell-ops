@@ -135,14 +135,18 @@ pub fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "win_recycle",
-            "description": "Safely move a file or folder to the Windows Recycle Bin (recoverable, never permanent delete). Refuses drive roots and Windows system directories.",
+            "description": "Safely move one or more files/folders to the Windows Recycle Bin (recoverable, never permanent delete). Pass either `path` (single) or `paths` (array for batch cleanup in one approval). Refuses drive roots and Windows system directories.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "path": { "type": "string", "description": "Absolute or workspace-relative file or folder path to move to Recycle Bin" },
+                    "path": { "type": "string", "description": "Single absolute or workspace-relative file or folder path" },
+                    "paths": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "Batch list of file or folder paths to move to Recycle Bin in one call"
+                    },
                     "root": { "type": "string", "description": "Optional workspace root for resolving relative paths" }
-                },
-                "required": ["path"]
+                }
             }
         }),
     ]
@@ -1559,7 +1563,6 @@ ConvertTo-Json -InputObject $disks -Depth 3 -Compress
 mod win_shell_recycle {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
-    use std::path::Path;
 
     const FO_DELETE: u32 = 0x0003;
     const FOF_SILENT: u16 = 0x0004;
@@ -1584,10 +1587,16 @@ mod win_shell_recycle {
         fn SHFileOperationW(lp_file_op: *mut SHFILEOPSTRUCTW) -> i32;
     }
 
-    pub fn move_to_recycle_bin(path: &Path) -> Result<(), String> {
-        let mut wide: Vec<u16> = OsStr::new(path).encode_wide().collect();
-        // SHFileOperationW requires a double-NUL-terminated string.
-        wide.push(0);
+    pub fn move_many_to_recycle_bin(paths: &[std::path::PathBuf]) -> Result<(), String> {
+        if paths.is_empty() {
+            return Ok(());
+        }
+        // SHFileOperationW accepts multiple NUL-separated paths terminated by an extra NUL.
+        let mut wide: Vec<u16> = Vec::new();
+        for p in paths {
+            wide.extend(OsStr::new(p).encode_wide());
+            wide.push(0);
+        }
         wide.push(0);
 
         let mut op = SHFILEOPSTRUCTW {
@@ -1604,54 +1613,90 @@ mod win_shell_recycle {
         let rc = unsafe { SHFileOperationW(&mut op) };
         if rc != 0 {
             return Err(format!(
-                "SHFileOperationW failed with code {rc} (0x{rc:X}) for {}",
-                path.display()
+                "SHFileOperationW failed with code {rc} (0x{rc:X}) for {} path(s)",
+                paths.len()
             ));
         }
         if op.f_any_operations_aborted != 0 {
-            return Err(format!("Recycle Bin operation aborted for {}", path.display()));
+            return Err("Recycle Bin operation was aborted".to_string());
         }
         Ok(())
     }
 }
 
 pub fn run_win_recycle(args: &Value, default_root: Option<&Path>) -> Result<String, String> {
-    let raw = args
-        .get("path")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| "missing required string argument 'path'".to_string())?;
+    let mut raw_paths: Vec<String> = Vec::new();
+    if let Some(single) = args.get("path").and_then(|v| v.as_str()) {
+        if !single.trim().is_empty() {
+            raw_paths.push(single.to_string());
+        }
+    }
+    if let Some(arr) = args.get("paths").and_then(|v| v.as_array()) {
+        for item in arr {
+            if let Some(s) = item.as_str() {
+                if !s.trim().is_empty() {
+                    raw_paths.push(s.to_string());
+                }
+            }
+        }
+    }
+    if raw_paths.is_empty() {
+        return Err("missing required argument 'path' or non-empty 'paths' array".to_string());
+    }
+
     let root = crate::mcp_fs::resolve_root_for_win(args, default_root)?;
-    let target = crate::mcp_fs::resolve_path_for_win(raw, &root)?;
-
-    if !target.exists() {
-        return Err(format!("path does not exist: {}", target.display()));
-    }
-
-    // Refuse drive roots (e.g. C:\) and Windows system root.
-    let norm = target.to_string_lossy().replace('/', "\\");
-    let trimmed = norm.trim_end_matches('\\');
-    if trimmed.len() <= 2 && trimmed.ends_with(':') {
-        return Err(format!("refusing to recycle drive root: {}", target.display()));
-    }
     let sys_root = std::env::var("SystemRoot")
         .unwrap_or_else(|_| "C:\\Windows".to_string())
         .to_ascii_lowercase();
-    let lower = trimmed.to_ascii_lowercase();
-    if lower == sys_root || lower.starts_with(&format!("{sys_root}\\")) {
-        return Err(format!(
-            "refusing to recycle protected Windows system path: {}",
-            target.display()
-        ));
+
+    let mut targets: Vec<std::path::PathBuf> = Vec::with_capacity(raw_paths.len());
+    for raw in &raw_paths {
+        let target = crate::mcp_fs::resolve_path_for_win(raw, &root)?;
+        if !target.exists() {
+            return Err(format!("path does not exist: {}", target.display()));
+        }
+        let norm = target.to_string_lossy().replace('/', "\\");
+        let trimmed = norm.trim_end_matches('\\');
+        if trimmed.len() <= 2 && trimmed.ends_with(':') {
+            return Err(format!("refusing to recycle drive root: {}", target.display()));
+        }
+        let lower = trimmed.to_ascii_lowercase();
+        if lower == sys_root || lower.starts_with(&format!("{sys_root}\\")) {
+            return Err(format!(
+                "refusing to recycle protected Windows system path: {}",
+                target.display()
+            ));
+        }
+        targets.push(target);
     }
 
     #[cfg(windows)]
     {
-        win_shell_recycle::move_to_recycle_bin(&target)?;
-        Ok(format!("Moved to Windows Recycle Bin: {}", target.display()))
+        win_shell_recycle::move_many_to_recycle_bin(&targets)?;
+        if targets.len() == 1 {
+            Ok(format!("Moved to Windows Recycle Bin: {}", targets[0].display()))
+        } else {
+            let preview: Vec<String> = targets
+                .iter()
+                .take(10)
+                .map(|p| format!("  - {}", p.display()))
+                .collect();
+            let extra = if targets.len() > 10 {
+                format!("\n  ... and {} more", targets.len() - 10)
+            } else {
+                String::new()
+            };
+            Ok(format!(
+                "Moved {} items to Windows Recycle Bin:\n{}{}",
+                targets.len(),
+                preview.join("\n"),
+                extra
+            ))
+        }
     }
     #[cfg(not(windows))]
     {
-        let _ = target;
+        let _ = targets;
         Err("win_recycle is only available on Windows".to_string())
     }
 }

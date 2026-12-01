@@ -20,6 +20,7 @@ pub struct CodexRpcClient {
     stdin_tx: Mutex<Option<mpsc::Sender<String>>>,
     pending: Arc<Mutex<HashMap<u64, oneshot::Sender<Value>>>>,
     pending_server_requests: Arc<Mutex<HashMap<String, Value>>>,
+    turn_recycle_override: Arc<Mutex<HashMap<String, bool>>>,
     next_id: AtomicU64,
 }
 
@@ -92,6 +93,8 @@ impl CodexRpcClient {
             Arc::new(Mutex::new(HashMap::new()));
         let pending_server_requests: Arc<Mutex<HashMap<String, Value>>> =
             Arc::new(Mutex::new(HashMap::new()));
+        let turn_recycle_override: Arc<Mutex<HashMap<String, bool>>> =
+            Arc::new(Mutex::new(HashMap::new()));
 
         std::thread::Builder::new()
             .name("codex-rpc-stdin".into())
@@ -113,6 +116,7 @@ impl CodexRpcClient {
 
         let pending_out = pending.clone();
         let server_reqs_out = pending_server_requests.clone();
+        let turn_override_out = turn_recycle_override.clone();
         let auto_tx = stdin_tx.clone();
         let app_out = app_handle.clone();
         std::thread::Builder::new()
@@ -161,12 +165,37 @@ impl CodexRpcClient {
                                     .unwrap_or("");
                                 let is_mutating_mcp = tool_name == "win_recycle";
                                 let mode = guard.mode();
+                                let turn_id = params_val
+                                    .get("turnId")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("");
+                                let turn_decision = if is_mutating_mcp && !turn_id.is_empty() {
+                                    turn_override_out.lock().get(turn_id).copied()
+                                } else {
+                                    None
+                                };
 
-                                if !is_mutating_mcp || mode == super::guard::DeleteGuardMode::Allow {
+                                if !is_mutating_mcp
+                                    || mode == super::guard::DeleteGuardMode::Allow
+                                    || turn_decision == Some(true)
+                                {
                                     let payload = json!({
                                         "jsonrpc": "2.0",
                                         "id": id_val,
                                         "result": { "action": "accept" },
+                                    });
+                                    if let Ok(s) = serde_json::to_string(&payload) {
+                                        super::wire_log::log_line("rpc-in", &s);
+                                        let _ = auto_tx.send(s);
+                                    }
+                                    continue;
+                                }
+
+                                if turn_decision == Some(false) {
+                                    let payload = json!({
+                                        "jsonrpc": "2.0",
+                                        "id": id_val,
+                                        "result": { "action": "decline" },
                                     });
                                     if let Ok(s) = serde_json::to_string(&payload) {
                                         super::wire_log::log_line("rpc-in", &s);
@@ -312,6 +341,16 @@ impl CodexRpcClient {
                     }
 
                     if let Some(method) = msg.get("method").and_then(|m| m.as_str()) {
+                        if method == "turn/completed" {
+                            if let Some(tid) = msg
+                                .get("params")
+                                .and_then(|p| p.get("turn"))
+                                .and_then(|t| t.get("id"))
+                                .and_then(|v| v.as_str())
+                            {
+                                turn_override_out.lock().remove(tid);
+                            }
+                        }
                         let _ = app_out.emit(
                             "harness-rpc-event",
                             &json!({
@@ -345,6 +384,7 @@ impl CodexRpcClient {
             stdin_tx: Mutex::new(Some(stdin_tx)),
             pending,
             pending_server_requests,
+            turn_recycle_override,
             next_id: AtomicU64::new(1),
         }))
     }
@@ -404,6 +444,14 @@ impl CodexRpcClient {
             payload["params"] = p;
         }
         self.send_json(&payload)
+    }
+
+    pub fn set_turn_recycle_override(&self, turn_id: &str, allow: bool) {
+        if !turn_id.trim().is_empty() {
+            self.turn_recycle_override
+                .lock()
+                .insert(turn_id.to_string(), allow);
+        }
     }
 
     pub fn respond_server_request(&self, request_id: &str, result: Value) -> Result<(), String> {

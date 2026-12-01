@@ -172,6 +172,8 @@ export const harnessTurnInterrupt = (args: { threadId: string; turnId: string })
 export const harnessRespondApproval = (args: {
   requestId: string;
   decision: Record<string, unknown>;
+  turnId?: string;
+  applyToTurn?: boolean;
 }) => invoke<void>("harness_respond_approval", args);
 
 function extractArrayText(val: unknown): string {
@@ -226,10 +228,18 @@ function extractMcpToolCall(item: Record<string, unknown>): {
   let argHint = "";
   if (item.arguments && typeof item.arguments === "object") {
     const a = item.arguments as Record<string, unknown>;
-    const pick =
-      a.path ?? a.query ?? a.url ?? a.host ?? a.pattern ?? a.key ?? a.log ?? a.filter;
-    if (typeof pick === "string" && pick.trim()) {
-      argHint = ` · ${pick.trim()}`;
+    if (Array.isArray(a.paths) && a.paths.length > 0) {
+      const first = typeof a.paths[0] === "string" ? a.paths[0] : "";
+      argHint =
+        a.paths.length === 1
+          ? ` · ${first}`
+          : ` · ${a.paths.length} items (${first}, ...)`;
+    } else {
+      const pick =
+        a.path ?? a.query ?? a.url ?? a.host ?? a.pattern ?? a.key ?? a.log ?? a.filter;
+      if (typeof pick === "string" && pick.trim()) {
+        argHint = ` · ${pick.trim()}`;
+      }
     }
   }
   const command = `${base}${argHint}`;

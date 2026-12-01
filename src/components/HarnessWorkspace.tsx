@@ -134,6 +134,177 @@ const SLASH_COMMANDS: SlashCommandDef[] = [
   { id: "net-triage", label: "/net-triage", desc: "Triage NIC link state, DNS/TCP latency, ports, and firewall rules", kind: "prompt", promptPrefix: "Run the win-network-triage playbook: check win_net_adapters, win_net_diag, win_services_ports, and win_firewall_rules. " },
 ];
 
+function formatApprovalHuman(req: HarnessApprovalPrompt): {
+  headline: string;
+  badge: string;
+  targets: string[];
+  rawCmd: string | null;
+  isRecycle: boolean;
+} {
+  const params = req.params ?? {};
+  const guardReason = typeof params.guardReason === "string" ? params.guardReason : null;
+  const meta = params._meta as Record<string, unknown> | undefined;
+  const toolName = typeof meta?.tool_name === "string" ? meta.tool_name : "";
+  const isRecycle = req.method === "mcpServer/elicitation/request" && toolName === "win_recycle";
+
+  if (isRecycle) {
+    const tp = meta?.tool_params as Record<string, unknown> | undefined;
+    const targets: string[] = [];
+    if (typeof tp?.path === "string" && tp.path.trim()) targets.push(tp.path.trim());
+    if (Array.isArray(tp?.paths)) {
+      for (const p of tp.paths) {
+        if (typeof p === "string" && p.trim()) targets.push(p.trim());
+      }
+    }
+    const count = targets.length || 1;
+    return {
+      headline:
+        count === 1
+          ? "Agent wants to move 1 item to the Recycle Bin (recoverable)"
+          : `Agent wants to move ${count.toLocaleString()} items to the Recycle Bin (recoverable)`,
+      badge: "RECYCLE BIN",
+      targets,
+      rawCmd: null,
+      isRecycle: true,
+    };
+  }
+
+  const raw = typeof params.command === "string" ? params.command : req.summary;
+  // Strip outer pwsh/powershell -Command wrapper for readable inspection.
+  let cleanCmd = raw
+    .replace(/^"?[^"\s]*(?:pwsh|powershell)(?:\.exe)?"?\s+(?:-\w+\s+)*-Command\s+/i, "")
+    .trim();
+  if (
+    (cleanCmd.startsWith("'") && cleanCmd.endsWith("'")) ||
+    (cleanCmd.startsWith('"') && cleanCmd.endsWith('"'))
+  ) {
+    cleanCmd = cleanCmd.slice(1, -1);
+  }
+  cleanCmd = cleanCmd.replace(/;\s+/g, ";\n");
+
+  // Extract unique Windows drive paths mentioned in the command for quick human context.
+  const pathMatches = raw.match(/[A-Za-z]:\\[^\s'";|&)]+/g) ?? [];
+  const targets = Array.from(
+    new Set(
+      pathMatches
+        .map((p) => p.replace(/\\\\/g, "\\"))
+        .filter((p) => !/\\powershell\\7\\pwsh\.exe$/i.test(p) && !/\\windowspowershell\\/i.test(p)),
+    ),
+  );
+
+  const r = (guardReason ?? "").toLowerCase();
+  let headline = "Agent wants to run a protected command";
+  if (r.includes("file delete") || r.includes("rm/unlink") || r.includes("directory delete")) {
+    headline = "Agent wants to permanently delete files (cannot be undone)";
+  } else if (r.includes("registry")) {
+    headline = "Agent wants to delete Windows Registry entries";
+  } else if (r.includes("disk")) {
+    headline = "Agent wants to modify disks or partitions";
+  } else if (r.includes("service") || r.includes("boot")) {
+    headline = "Agent wants to delete a Windows service or system entry";
+  } else if (r.includes("firewall")) {
+    headline = "Agent wants to delete a firewall or network rule";
+  } else if (r.includes("git")) {
+    headline = "Agent wants to run a destructive Git command";
+  } else if (r.includes("file deletion patch")) {
+    headline = "Agent wants to delete a workspace file";
+  }
+
+  return {
+    headline,
+    badge: guardReason ? `DELETE GUARD · ${guardReason}` : "APPROVAL REQUIRED",
+    targets,
+    rawCmd: cleanCmd || raw,
+    isRecycle: false,
+  };
+}
+
+function ApprovalCard({
+  req,
+  onRespond,
+}: {
+  req: HarnessApprovalPrompt;
+  onRespond: (approved: boolean, applyToTurn?: boolean) => void;
+}) {
+  const [showRaw, setShowRaw] = useState(false);
+  const info = formatApprovalHuman(req);
+
+  return (
+    <div className="harness-approval-bar">
+      <div className="harness-approval-bar__info">
+        <span className="harness-approval-bar__guard type-tiny">{info.badge}</span>
+        <span className="harness-approval-bar__headline">{info.headline}</span>
+        {info.targets.length > 0 && (
+          <div className="harness-approval-bar__targets type-tiny">
+            {info.targets.slice(0, 6).map((t, i) => (
+              <span key={i} className="harness-approval-bar__target" title={t}>
+                {t}
+              </span>
+            ))}
+            {info.targets.length > 6 && (
+              <span className="harness-approval-bar__more">
+                +{info.targets.length - 6} more
+              </span>
+            )}
+          </div>
+        )}
+        {info.rawCmd && (
+          <div className="harness-approval-bar__raw-wrap">
+            <button
+              type="button"
+              className="harness-approval-bar__raw-toggle type-tiny"
+              onClick={() => setShowRaw((v) => !v)}
+            >
+              {showRaw ? "▾ Hide command" : "▸ Show command"}
+            </button>
+            {showRaw && (
+              <pre className="harness-approval-bar__raw type-tiny">{info.rawCmd}</pre>
+            )}
+          </div>
+        )}
+      </div>
+      <div className="harness-approval-bar__actions">
+        <div className="harness-topbar__group">
+          <button
+            type="button"
+            className="harness-btn harness-btn--primary"
+            onClick={() => onRespond(true, false)}
+          >
+            Approve
+          </button>
+          <button
+            type="button"
+            className="harness-btn harness-btn--danger"
+            onClick={() => onRespond(false, false)}
+          >
+            Decline
+          </button>
+        </div>
+        {info.isRecycle && (
+          <div className="harness-topbar__group">
+            <button
+              type="button"
+              className="harness-ghost-btn type-tiny"
+              title="Approve this and all remaining Recycle Bin calls in this turn"
+              onClick={() => onRespond(true, true)}
+            >
+              Approve all
+            </button>
+            <button
+              type="button"
+              className="harness-ghost-btn type-tiny"
+              title="Decline this and all remaining Recycle Bin calls in this turn"
+              onClick={() => onRespond(false, true)}
+            >
+              Decline all
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function HarnessWorkspace({ stack, visible = true }: Props) {
   const seats = useMemo(() => deriveHarnessSeats(stack), [stack]);
   const [status, setStatus] = useState<HarnessStatus | null>(null);
@@ -783,16 +954,24 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
     }
   };
 
-  const handleApproval = async (req: HarnessApprovalPrompt, approved: boolean) => {
+  const handleApproval = async (
+    req: HarnessApprovalPrompt,
+    approved: boolean,
+    applyToTurn = false,
+  ) => {
     setApprovals((prev) => prev.filter((a) => a.requestId !== req.requestId));
     try {
       const decision =
         req.method === "mcpServer/elicitation/request"
           ? { action: approved ? "accept" : "decline" }
           : { decision: approved ? "accept" : "decline" };
+      const turnId =
+        typeof req.params?.turnId === "string" ? req.params.turnId : undefined;
       await harnessRespondApproval({
         requestId: req.requestId,
         decision,
+        turnId,
+        applyToTurn,
       });
     } catch (e) {
       setError(String(e));
@@ -1384,38 +1563,15 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
             />
           )}
 
-          {activeApprovals.map((req) => {
-            const guardReason =
-              typeof req.params?.guardReason === "string" ? req.params.guardReason : null;
-            return (
-              <div key={req.requestId} className="harness-approval-bar">
-                <div className="harness-approval-bar__info">
-                  {guardReason && (
-                    <span className="harness-approval-bar__guard type-tiny">
-                      DELETE GUARD · {guardReason}
-                    </span>
-                  )}
-                  <span className="harness-approval-bar__cmd">{req.summary}</span>
-                </div>
-                <div className="harness-topbar__group">
-                  <button
-                    type="button"
-                    className="harness-btn harness-btn--primary"
-                    onClick={() => void handleApproval(req, true)}
-                  >
-                    Approve
-                  </button>
-                  <button
-                    type="button"
-                    className="harness-btn harness-btn--danger"
-                    onClick={() => void handleApproval(req, false)}
-                  >
-                    Decline
-                  </button>
-                </div>
-              </div>
-            );
-          })}
+          {activeApprovals.map((req) => (
+            <ApprovalCard
+              key={req.requestId}
+              req={req}
+              onRespond={(approved, applyToTurn) =>
+                void handleApproval(req, approved, Boolean(applyToTurn))
+              }
+            />
+          ))}
 
           <div className="harness-composer-dock">
             <div className="harness-composer-cap">

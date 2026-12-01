@@ -1880,9 +1880,64 @@
   letter-spacing: 0.04em;
 }
 
-.harness-approval-bar__cmd {
+.harness-approval-bar__headline {
+  color: var(--theme-text);
+  font-weight: 600;
+}
+
+.harness-approval-bar__targets {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 2px;
+}
+
+.harness-approval-bar__target {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--theme-text-muted);
   word-break: break-all;
+}
+
+.harness-approval-bar__more {
+  color: var(--theme-accent);
+  font-weight: 600;
+}
+
+.harness-approval-bar__raw-wrap {
+  margin-top: 4px;
+}
+
+.harness-approval-bar__raw-toggle {
+  border: none;
+  background: transparent;
+  color: var(--theme-text-muted);
+  cursor: pointer;
+  padding: 0;
+}
+
+.harness-approval-bar__raw-toggle:hover {
+  color: var(--theme-text);
+}
+
+.harness-approval-bar__raw {
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--theme-border);
+  background: var(--theme-bg);
+  max-height: 140px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.harness-approval-bar__actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .harness-cap-pill--guard-block {
