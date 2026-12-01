@@ -1810,3 +1810,57 @@
   color: var(--theme-text-muted);
   padding-left: 6px;
 }
+
+.harness-hw-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px 8px;
+  border-radius: 4px;
+  border-left: 2px solid var(--theme-border);
+  background: color-mix(in srgb, var(--theme-text) 3%, transparent);
+}
+
+.harness-hw-card__top {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.harness-hw-card__cls {
+  padding: 0 5px;
+  border-radius: 3px;
+  border: 1px solid var(--theme-border);
+  color: var(--theme-accent);
+  flex-shrink: 0;
+}
+
+.harness-hw-card__name {
+  color: var(--theme-text);
+  font-weight: 600;
+}
+
+.harness-hw-card__meta {
+  color: var(--theme-text-muted);
+}
+
+.harness-hw-card__chain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  color: var(--theme-text-muted);
+  padding-left: 2px;
+}
+
+.harness-hw-card__hop {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.harness-hw-card__arrow {
+  color: var(--theme-accent);
+  opacity: 0.7;
+}

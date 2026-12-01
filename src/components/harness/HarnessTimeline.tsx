@@ -21,6 +21,47 @@ function ReasoningAccordion({ text, isRunning }: { text: string; isRunning: bool
   );
 }
 
+type HwDeviceRow = {
+  cls: string;
+  name: string;
+  meta: string;
+  instanceId: string;
+  tone: "ok" | "warn" | "err" | "neutral";
+  chain: string[];
+};
+
+function parseHwTree(output: string): { header: string; devices: HwDeviceRow[] } | null {
+  const rawLines = output.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (rawLines.length === 0) return null;
+  const header = rawLines[0];
+  const devices: HwDeviceRow[] = [];
+  for (let i = 1; i < rawLines.length; i++) {
+    const line = rawLines[i];
+    const m = line.match(/^-\s*\[([^\]]+)\]\s*(.+?)\s*\(([^)]*)\)\s*\|\s*(.+)$/);
+    if (m) {
+      const [, cls, name, meta, instanceId] = m;
+      const lower = meta.toLowerCase();
+      const tone: HwDeviceRow["tone"] =
+        lower.includes("error") || lower.includes("cm_prob=")
+          ? "err"
+          : lower.includes("degraded") || lower.includes("unknown")
+            ? "warn"
+            : lower.includes("status=ok")
+              ? "ok"
+              : "neutral";
+      devices.push({ cls, name, meta, instanceId, tone, chain: [] });
+    } else if (line.startsWith("parent chain:") && devices.length > 0) {
+      const rest = line.slice("parent chain:".length).trim();
+      const hops = rest
+        .split(/\s*(?:<-|←)\s*/)
+        .map((h) => h.replace(/\s*\[[^\]]+\]\s*$/, "").trim())
+        .filter(Boolean);
+      devices[devices.length - 1].chain = hops;
+    }
+  }
+  return devices.length > 0 ? { header, devices } : null;
+}
+
 function WinInstrumentWidget({
   kind,
   output,
@@ -52,6 +93,8 @@ function WinInstrumentWidget({
     );
   }
 
+  const parsedHw = kind === "hw" ? parseHwTree(output) : null;
+
   return (
     <div className="harness-win-widget">
       <div className="harness-win-widget__bar">
@@ -62,7 +105,9 @@ function WinInstrumentWidget({
               ? "EVENT LOGS"
               : kind === "net"
                 ? "NETWORK STACK"
-                : "HARDWARE TREE"}
+                : parsedHw
+                  ? `HARDWARE TREE · ${parsedHw.header}`
+                  : "HARDWARE TREE"}
         </span>
         <button
           type="button"
@@ -72,37 +117,71 @@ function WinInstrumentWidget({
           Raw
         </button>
       </div>
-      <div className="harness-win-widget__rows">
-        {lines.slice(0, 14).map((line, i) => {
-          const lower = line.toLowerCase();
-          const tone =
-            lower.includes("critical") ||
-            lower.includes("unhealthy") ||
-            lower.includes("error") ||
-            lower.includes("fail") ||
-            lower.includes("disconnected") ||
-            lower.includes("code=")
-              ? "err"
-              : lower.includes("warning") || lower.includes("degraded")
-                ? "warn"
-                : lower.includes("healthy") ||
-                    lower.includes("[up]") ||
-                    lower.includes(" ok") ||
-                    lower.startsWith("ok")
-                  ? "ok"
-                  : "neutral";
-          return (
-            <div key={i} className={`harness-win-widget__row harness-win-widget__row--${tone} type-tiny`}>
-              {line}
+      {parsedHw ? (
+        <div className="harness-win-widget__rows">
+          {parsedHw.devices.slice(0, 10).map((dev, i) => (
+            <div
+              key={i}
+              className={`harness-hw-card harness-win-widget__row--${dev.tone}`}
+              title={dev.instanceId}
+            >
+              <div className="harness-hw-card__top">
+                <span className="harness-hw-card__cls type-tiny">{dev.cls}</span>
+                <span className="harness-hw-card__name type-tiny">{dev.name}</span>
+                <span className="harness-hw-card__meta type-tiny">{dev.meta}</span>
+              </div>
+              {dev.chain.length > 0 && (
+                <div className="harness-hw-card__chain type-tiny">
+                  {dev.chain.map((hop, j) => (
+                    <span key={j} className="harness-hw-card__hop">
+                      {j > 0 && <span className="harness-hw-card__arrow">←</span>}
+                      <span>{hop}</span>
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
-          );
-        })}
-        {lines.length > 14 && (
-          <div className="harness-win-widget__more type-tiny">
-            +{lines.length - 14} more lines (click Raw)
-          </div>
-        )}
-      </div>
+          ))}
+          {parsedHw.devices.length > 10 && (
+            <div className="harness-win-widget__more type-tiny">
+              +{parsedHw.devices.length - 10} more devices (click Raw)
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="harness-win-widget__rows">
+          {lines.slice(0, 14).map((line, i) => {
+            const lower = line.toLowerCase();
+            const tone =
+              lower.includes("critical") ||
+              lower.includes("unhealthy") ||
+              lower.includes("error") ||
+              lower.includes("fail") ||
+              lower.includes("disconnected") ||
+              lower.includes("code=")
+                ? "err"
+                : lower.includes("warning") || lower.includes("degraded")
+                  ? "warn"
+                  : lower.includes("healthy") ||
+                      lower.includes("[up,") ||
+                      lower.includes("[up]") ||
+                      lower.includes(" ok") ||
+                      lower.startsWith("ok")
+                    ? "ok"
+                    : "neutral";
+            return (
+              <div key={i} className={`harness-win-widget__row harness-win-widget__row--${tone} type-tiny`}>
+                {line}
+              </div>
+            );
+          })}
+          {lines.length > 14 && (
+            <div className="harness-win-widget__more type-tiny">
+              +{lines.length - 14} more lines (click Raw)
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -135,7 +214,8 @@ function detectWinInstrument(
 function ToolCard({ item }: { item: HarnessTimelineItem }) {
   const isDone = item.status === "completed" || item.status === "failed";
   const isInProgress = !isDone;
-  const [open, setOpen] = useState(() => !isDone);
+  const winKind = detectWinInstrument(item);
+  const [open, setOpen] = useState(() => !isDone || winKind !== null);
   const userToggledRef = useRef(false);
   const isMcpCmd =
     typeof item.command === "string" &&
@@ -154,9 +234,9 @@ function ToolCard({ item }: { item: HarnessTimelineItem }) {
 
   useEffect(() => {
     if (isDone && !userToggledRef.current) {
-      setOpen(false);
+      setOpen(winKind !== null);
     }
-  }, [isDone]);
+  }, [isDone, winKind]);
 
   return (
     <div
@@ -189,16 +269,16 @@ function ToolCard({ item }: { item: HarnessTimelineItem }) {
       </button>
       {open && (
         <div className="harness-tool-card__body">
-          {item.command && <pre className="harness-tool-card__cmd type-tiny">$ {item.command}</pre>}
+          {item.command && !isMcpCmd && (
+            <pre className="harness-tool-card__cmd type-tiny">$ {item.command}</pre>
+          )}
           {item.diff && <pre className="harness-tool-card__out type-tiny">{item.diff}</pre>}
-          {item.output && (() => {
-            const winKind = detectWinInstrument(item);
-            return winKind ? (
+          {item.output &&
+            (winKind ? (
               <WinInstrumentWidget kind={winKind} output={item.output} />
             ) : (
               <pre className="harness-tool-card__out type-tiny">{item.output}</pre>
-            );
-          })()}
+            ))}
           {!item.command && !item.diff && !item.output && item.text && (
             <pre className="harness-tool-card__out type-tiny">{item.text}</pre>
           )}
