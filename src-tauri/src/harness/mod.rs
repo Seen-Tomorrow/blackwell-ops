@@ -657,7 +657,7 @@ pub async fn harness_thread_start(
             "cwd": cwd,
             "model": seat_id,
             "sandbox": sandbox.unwrap_or_else(|| "danger-full-access".to_string()),
-            "approvalPolicy": approval_policy.unwrap_or_else(|| "untrusted".to_string()),
+            "approvalPolicy": approval_policy.unwrap_or_else(|| "on-request".to_string()),
         }),
     )
     .await

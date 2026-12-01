@@ -241,11 +241,15 @@ function ToolCard({ item }: { item: HarnessTimelineItem }) {
   return (
     <div
       className={`harness-tool-card ${
-        item.status === "failed"
-          ? "harness-tool-card--failed"
-          : isInProgress
-            ? "harness-tool-card--running"
-            : ""
+        item.guardFlag?.action === "blocked"
+          ? "harness-tool-card--guard-blocked"
+          : item.guardFlag?.action === "prompted"
+            ? "harness-tool-card--guard-prompted"
+            : item.status === "failed"
+              ? "harness-tool-card--failed"
+              : isInProgress
+                ? "harness-tool-card--running"
+                : ""
       }`}
     >
       <button
@@ -257,6 +261,18 @@ function ToolCard({ item }: { item: HarnessTimelineItem }) {
         }}
       >
         <span className="harness-tool-card__badge type-tiny">{badge}</span>
+        {item.guardFlag && (
+          <span
+            className={`harness-tool-card__guard-pill type-tiny ${
+              item.guardFlag.action === "blocked"
+                ? "harness-tool-card__guard-pill--blocked"
+                : "harness-tool-card__guard-pill--prompted"
+            }`}
+            title={`Delete Guard: ${item.guardFlag.reason}`}
+          >
+            {item.guardFlag.action === "blocked" ? "GUARD BLOCKED" : "GUARD ASK"}
+          </span>
+        )}
         <span className="harness-tool-card__preview type-tiny">{preview}</span>
         <span
           className={`harness-tool-card__status type-tiny${
@@ -269,6 +285,12 @@ function ToolCard({ item }: { item: HarnessTimelineItem }) {
       </button>
       {open && (
         <div className="harness-tool-card__body">
+          {item.guardFlag && (
+            <div className="harness-tool-card__guard-note type-tiny">
+              DELETE GUARD · {item.guardFlag.reason} (
+              {item.guardFlag.action === "blocked" ? "blocked" : "approval requested"})
+            </div>
+          )}
           {item.command && !isMcpCmd && (
             <pre className="harness-tool-card__cmd type-tiny">$ {item.command}</pre>
           )}

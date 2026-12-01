@@ -54,6 +54,10 @@ export type HarnessTimelineItem = {
   agentThreadId?: string;
   agentPath?: string;
   agentModel?: string;
+  guardFlag?: {
+    action: "blocked" | "prompted";
+    reason: string;
+  };
 };
 
 export type HarnessInstallProgress = {
@@ -494,6 +498,35 @@ export function applyHarnessRpcEvent(
           status: typeof item.status === "string" ? item.status : undefined,
           filePath: typeof item.path === "string" ? item.path : undefined,
           diff: typeof item.diff === "string" ? item.diff : undefined,
+          guardFlag: existing?.guardFlag,
+        }),
+      };
+      break;
+    }
+    case "blackwell/guardFlag": {
+      const itemId =
+        typeof params.itemId === "string" && params.itemId
+          ? params.itemId
+          : `guard-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const command = typeof params.command === "string" ? params.command : "";
+      const reason = typeof params.reason === "string" ? params.reason : "Destructive command";
+      const action = params.action === "blocked" ? "blocked" : "prompted";
+      const existing = cur.items.find((i) => i.id === itemId);
+      updated = {
+        ...cur,
+        items: upsertItem(cur.items, {
+          id: itemId,
+          type: "commandExecution",
+          text: existing?.text ?? "",
+          command: existing?.command ?? (command || undefined),
+          output:
+            existing?.output ??
+            (action === "blocked"
+              ? `Blocked by Harness Delete Guard (${reason}).`
+              : undefined),
+          status:
+            existing?.status ?? (action === "blocked" ? "failed" : "inProgress"),
+          guardFlag: { action, reason },
         }),
       };
       break;

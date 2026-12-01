@@ -165,13 +165,28 @@ impl CodexRpcClient {
                                         continue;
                                     }
                                     (super::guard::DeleteGuardMode::Block, Some(reason)) => {
+                                        let cmd_str = params_val
+                                            .get("command")
+                                            .and_then(|v| v.as_str())
+                                            .unwrap_or(method_str)
+                                            .to_string();
                                         crate::external_agents::emit_dbg(&format!(
-                                            "[harness-guard] BLOCKED ({reason}): {}",
-                                            params_val
-                                                .get("command")
-                                                .and_then(|v| v.as_str())
-                                                .unwrap_or(method_str)
+                                            "[harness-guard] BLOCKED ({reason}): {cmd_str}"
                                         ));
+                                        let _ = app_out.emit(
+                                            "harness-rpc-event",
+                                            &json!({
+                                                "kind": "notification",
+                                                "method": "blackwell/guardFlag",
+                                                "params": {
+                                                    "threadId": params_val.get("threadId").cloned().unwrap_or(Value::Null),
+                                                    "itemId": params_val.get("itemId").cloned().unwrap_or(Value::Null),
+                                                    "command": cmd_str,
+                                                    "reason": reason,
+                                                    "action": "blocked",
+                                                },
+                                            }),
+                                        );
                                         let payload = json!({
                                             "jsonrpc": "2.0",
                                             "id": id_val,
@@ -184,6 +199,25 @@ impl CodexRpcClient {
                                         continue;
                                     }
                                     (super::guard::DeleteGuardMode::Ask, Some(reason)) => {
+                                        let cmd_str = params_val
+                                            .get("command")
+                                            .and_then(|v| v.as_str())
+                                            .unwrap_or(method_str)
+                                            .to_string();
+                                        let _ = app_out.emit(
+                                            "harness-rpc-event",
+                                            &json!({
+                                                "kind": "notification",
+                                                "method": "blackwell/guardFlag",
+                                                "params": {
+                                                    "threadId": params_val.get("threadId").cloned().unwrap_or(Value::Null),
+                                                    "itemId": params_val.get("itemId").cloned().unwrap_or(Value::Null),
+                                                    "command": cmd_str,
+                                                    "reason": reason,
+                                                    "action": "prompted",
+                                                },
+                                            }),
+                                        );
                                         if let Some(obj) = params_val.as_object_mut() {
                                             obj.insert(
                                                 "guardReason".to_string(),

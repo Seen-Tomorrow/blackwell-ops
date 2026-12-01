@@ -1894,3 +1894,40 @@
   border-color: color-mix(in srgb, var(--theme-warn) 55%, var(--theme-border));
   color: var(--theme-warn);
 }
+
+.harness-tool-card--guard-blocked {
+  border-color: color-mix(in srgb, var(--theme-danger) 55%, var(--theme-border));
+}
+
+.harness-tool-card--guard-prompted {
+  border-color: color-mix(in srgb, var(--theme-warn) 55%, var(--theme-border));
+}
+
+.harness-tool-card__guard-pill {
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  flex-shrink: 0;
+}
+
+.harness-tool-card__guard-pill--blocked {
+  border: 1px solid color-mix(in srgb, var(--theme-danger) 65%, transparent);
+  background: color-mix(in srgb, var(--theme-danger) 14%, transparent);
+  color: var(--theme-danger);
+}
+
+.harness-tool-card__guard-pill--prompted {
+  border: 1px solid color-mix(in srgb, var(--theme-warn) 65%, transparent);
+  background: color-mix(in srgb, var(--theme-warn) 14%, transparent);
+  color: var(--theme-warn);
+}
+
+.harness-tool-card__guard-note {
+  padding: 4px 8px;
+  border-radius: 4px;
+  border-left: 2px solid var(--theme-warn);
+  background: color-mix(in srgb, var(--theme-warn) 10%, transparent);
+  color: var(--theme-warn);
+  font-weight: 600;
+}

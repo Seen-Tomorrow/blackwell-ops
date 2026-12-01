@@ -696,7 +696,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
           cwd: targetCwd,
           seatId,
           sandbox: "danger-full-access",
-          approvalPolicy: "untrusted",
+          approvalPolicy: "on-request",
         });
         const threadObj = (res.thread as Record<string, unknown> | undefined) ?? {};
         const newId = typeof threadObj.id === "string" ? threadObj.id : "";

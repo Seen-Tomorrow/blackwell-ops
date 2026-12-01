@@ -2,7 +2,7 @@
 
 use futures_util::StreamExt;
 use serde_json::json;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Emitter};
 
 pub const PINNED_VERSION: &str = include_str!("../../codex-pinned-version.txt");
@@ -225,7 +225,7 @@ pub fn ensure_codex_home(
     std::fs::create_dir_all(&agents_dir).map_err(|e| format!("create agents dir: {e}"))?;
     std::fs::write(
         agents_dir.join("worker.toml"),
-        "model = \"seat:worker\"\nsandbox_mode = \"danger-full-access\"\napproval_policy = \"untrusted\"\n",
+        "model = \"seat:worker\"\nsandbox_mode = \"danger-full-access\"\napproval_policy = \"on-request\"\n",
     )
         .map_err(|e| format!("write agents/worker.toml: {e}"))?;
 
@@ -254,7 +254,7 @@ pub fn ensure_codex_home(
         "model = \"{default_model}\"\n\
          model_provider = \"local_llama\"\n\
          sandbox_mode = \"danger-full-access\"\n\
-         approval_policy = \"untrusted\"\n\
+         approval_policy = \"on-request\"\n\
          {ctx_lines}\
          \n\
          [features]\n\
@@ -315,8 +315,35 @@ Why: `fork_turns: \"all\"` inherits the root role (`seat:0` / 1-slot BRAIN) and 
 ";
     std::fs::write(home.join("AGENTS.md"), agents_md)
         .map_err(|e| format!("write AGENTS.md: {e}"))?;
+    write_guard_exec_rules(&home)?;
     write_builtin_skills(&home)?;
     Ok(home)
+}
+
+/// Route shell wrappers through Codex's `requestApproval` RPC so our Rust MITM
+/// Delete Guard (`guard.rs`) can inspect every command string before execution.
+/// Safe commands are auto-approved by Rust in <1 ms; destructive ones follow Ask/Block/Allow.
+fn write_guard_exec_rules(home: &Path) -> Result<(), String> {
+    let rules_dir = home.join("rules");
+    std::fs::create_dir_all(&rules_dir).map_err(|e| format!("create rules dir: {e}"))?;
+    let rules = "\
+prefix_rule(pattern=[\"pwsh\"], decision=\"prompt\")
+prefix_rule(pattern=[\"pwsh.exe\"], decision=\"prompt\")
+prefix_rule(pattern=[\"powershell\"], decision=\"prompt\")
+prefix_rule(pattern=[\"powershell.exe\"], decision=\"prompt\")
+prefix_rule(pattern=[\"cmd\"], decision=\"prompt\")
+prefix_rule(pattern=[\"cmd.exe\"], decision=\"prompt\")
+prefix_rule(pattern=[\"bash\"], decision=\"prompt\")
+prefix_rule(pattern=[\"rm\"], decision=\"prompt\")
+prefix_rule(pattern=[\"del\"], decision=\"prompt\")
+prefix_rule(pattern=[\"rmdir\"], decision=\"prompt\")
+prefix_rule(pattern=[\"reg\"], decision=\"prompt\")
+prefix_rule(pattern=[\"sc\"], decision=\"prompt\")
+prefix_rule(pattern=[\"diskpart\"], decision=\"prompt\")
+";
+    std::fs::write(rules_dir.join("default.rules"), rules)
+        .map_err(|e| format!("write rules/default.rules: {e}"))?;
+    Ok(())
 }
 
 fn write_builtin_skills(home: &std::path::Path) -> Result<(), String> {
