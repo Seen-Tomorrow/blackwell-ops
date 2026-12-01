@@ -328,9 +328,9 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
   const [selectedSeatId, setSelectedSeatId] = useState<string>("");
   const [visionSeatId, setVisionSeatId] = useState<string>("");
   const [effort, setEffort] = useState<string>("");
-  const [deleteGuard, setDeleteGuard] = useState<"ask" | "block" | "allow">(() => {
+  const [deleteGuard, setDeleteGuard] = useState<"readonly" | "ask" | "block" | "allow">(() => {
     const saved = readStorage(KEYS.harnessDeleteGuard);
-    return saved === "block" || saved === "allow" ? saved : "ask";
+    return saved === "readonly" || saved === "block" || saved === "allow" ? saved : "ask";
   });
   const [showThinking, setShowThinking] = useState<boolean>(
     () => readStorage(KEYS.harnessShowThinking) !== "0",
@@ -1589,33 +1589,45 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
               <button
                 type="button"
                 className={`harness-cap-pill${
-                  deleteGuard === "block"
-                    ? " harness-cap-pill--guard-block"
-                    : deleteGuard === "allow"
-                      ? " harness-cap-pill--guard-allow"
-                      : ""
+                  deleteGuard === "readonly"
+                    ? " harness-cap-pill--guard-readonly"
+                    : deleteGuard === "block"
+                      ? " harness-cap-pill--guard-block"
+                      : deleteGuard === "allow"
+                        ? " harness-cap-pill--guard-allow"
+                        : ""
                 }`}
                 title={
-                  deleteGuard === "ask"
-                    ? `Delete Guard: ASK — safe commands auto-run; destructive/delete commands ask before running (rules: ${status?.deleteGuardRulesPath ?? "config/harness-delete-guard.json"}). Click to cycle.`
-                    : deleteGuard === "block"
-                      ? `Delete Guard: BLOCK — safe commands auto-run; destructive/delete commands are hard-blocked (use win_recycle). Click to cycle.`
-                      : "Delete Guard: ALLOW (YOLO) — all commands auto-run without confirmation. Click to cycle."
+                  deleteGuard === "readonly"
+                    ? "Guard: READ-ONLY — read-only MCP tools (triage/search/read) run freely; all shell executions and file writes are hard-blocked. Click to cycle."
+                    : deleteGuard === "ask"
+                      ? `Guard: ASK — safe commands auto-run; destructive/delete commands ask before running (declining locks retries for the turn). Rules: ${status?.deleteGuardRulesPath ?? "config/harness-delete-guard.json"}. Click to cycle.`
+                      : deleteGuard === "block"
+                        ? "Guard: BLOCK — safe commands auto-run; destructive/delete commands are hard-blocked. Click to cycle."
+                        : "Guard: ALLOW (YOLO) — all commands auto-run without confirmation (tamper protection stays active). Click to cycle."
                 }
                 onClick={() => {
-                  const next: "ask" | "block" | "allow" =
-                    deleteGuard === "ask" ? "block" : deleteGuard === "block" ? "allow" : "ask";
+                  const next: "readonly" | "ask" | "block" | "allow" =
+                    deleteGuard === "readonly"
+                      ? "ask"
+                      : deleteGuard === "ask"
+                        ? "block"
+                        : deleteGuard === "block"
+                          ? "allow"
+                          : "readonly";
                   setDeleteGuard(next);
                   writeStorage(KEYS.harnessDeleteGuard, next);
                   void harnessSetDeleteGuard(next).then(setStatus).catch(() => {});
                 }}
               >
                 <span>
-                  {deleteGuard === "ask"
-                    ? "Delete Guard: Ask"
-                    : deleteGuard === "block"
-                      ? "Delete Guard: Block"
-                      : "Delete Guard: Allow"}
+                  {deleteGuard === "readonly"
+                    ? "Guard: Read-Only"
+                    : deleteGuard === "ask"
+                      ? "Guard: Ask"
+                      : deleteGuard === "block"
+                        ? "Guard: Block"
+                        : "Guard: Allow"}
                 </span>
               </button>
 

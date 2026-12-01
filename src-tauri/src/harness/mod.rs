@@ -813,13 +813,15 @@ pub async fn harness_respond_approval(
     apply_to_turn: Option<bool>,
 ) -> Result<(), String> {
     let rpc = mgr.active_rpc().await?;
-    if apply_to_turn == Some(true) {
-        if let Some(tid) = turn_id.as_deref() {
-            let allow = decision
-                .get("action")
-                .or_else(|| decision.get("decision"))
-                .and_then(|v| v.as_str())
-                == Some("accept");
+    let allow = decision
+        .get("action")
+        .or_else(|| decision.get("decision"))
+        .and_then(|v| v.as_str())
+        == Some("accept");
+    // Sticky decline: declining a destructive prompt locks further destructive retries for this turn.
+    // Approving with `apply_to_turn = true` approves remaining Recycle Bin calls in this turn.
+    if let Some(tid) = turn_id.as_deref() {
+        if !allow || apply_to_turn == Some(true) {
             rpc.set_turn_recycle_override(tid, allow);
         }
     }

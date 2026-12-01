@@ -163,7 +163,8 @@ impl CodexRpcClient {
                                     .and_then(|p| p.get("path"))
                                     .and_then(|v| v.as_str())
                                     .unwrap_or("");
-                                let is_mutating_mcp = tool_name == "win_recycle";
+                                let is_mutating_mcp =
+                                    tool_name == "win_recycle" || tool_name == "win_reg_snapshot";
                                 let mode = guard.mode();
                                 let turn_id = params_val
                                     .get("turnId")
@@ -177,7 +178,8 @@ impl CodexRpcClient {
 
                                 if !is_mutating_mcp
                                     || mode == super::guard::DeleteGuardMode::Allow
-                                    || turn_decision == Some(true)
+                                    || (mode != super::guard::DeleteGuardMode::ReadOnly
+                                        && turn_decision == Some(true))
                                 {
                                     let payload = json!({
                                         "jsonrpc": "2.0",
@@ -204,14 +206,22 @@ impl CodexRpcClient {
                                     continue;
                                 }
 
-                                let reason = format!("MCP {tool_name} (Recycle Bin)");
+                                let reason = if mode == super::guard::DeleteGuardMode::ReadOnly {
+                                    format!("Read-Only mode ({tool_name} blocked)")
+                                } else if tool_name == "win_recycle" {
+                                    "MCP win_recycle (Recycle Bin)".to_string()
+                                } else {
+                                    format!("MCP {tool_name}")
+                                };
                                 let cmd_desc = if target_path.is_empty() {
                                     format!("blackwell.{tool_name}")
                                 } else {
                                     format!("blackwell.{tool_name} · {target_path}")
                                 };
 
-                                if mode == super::guard::DeleteGuardMode::Block {
+                                if mode == super::guard::DeleteGuardMode::Block
+                                    || mode == super::guard::DeleteGuardMode::ReadOnly
+                                {
                                     crate::external_agents::emit_dbg(&format!(
                                         "[harness-guard] BLOCKED ({reason}): {cmd_desc}"
                                     ));
@@ -246,7 +256,68 @@ impl CodexRpcClient {
                                 }
                             } else if method_str.ends_with("requestApproval") {
                                 let mode = guard.mode();
-                                let matched = guard.check_approval(method_str, &params_val);
+                                let turn_id = params_val
+                                    .get("turnId")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("");
+                                let turn_declined = !turn_id.is_empty()
+                                    && turn_override_out.lock().get(turn_id) == Some(&false);
+                                let tamper = guard.check_tamper(method_str, &params_val);
+                                let matched = tamper
+                                    .clone()
+                                    .or_else(|| guard.check_approval(method_str, &params_val));
+
+                                let hard_block_reason: Option<String> = if let Some(r) = tamper {
+                                    Some(r)
+                                } else if mode == super::guard::DeleteGuardMode::ReadOnly {
+                                    Some("Read-Only mode (shell & file writes disabled)".to_string())
+                                } else if let Some(ref r) = matched {
+                                    if mode == super::guard::DeleteGuardMode::Block {
+                                        Some(r.clone())
+                                    } else if turn_declined {
+                                        Some(format!("{r} (locked after decline in this turn)"))
+                                    } else {
+                                        None
+                                    }
+                                } else {
+                                    None
+                                };
+
+                                if let Some(reason) = hard_block_reason {
+                                    let cmd_str = params_val
+                                        .get("command")
+                                        .and_then(|v| v.as_str())
+                                        .unwrap_or(method_str)
+                                        .to_string();
+                                    crate::external_agents::emit_dbg(&format!(
+                                        "[harness-guard] BLOCKED ({reason}): {cmd_str}"
+                                    ));
+                                    let _ = app_out.emit(
+                                        "harness-rpc-event",
+                                        &json!({
+                                            "kind": "notification",
+                                            "method": "blackwell/guardFlag",
+                                            "params": {
+                                                "threadId": params_val.get("threadId").cloned().unwrap_or(Value::Null),
+                                                "itemId": params_val.get("itemId").cloned().unwrap_or(Value::Null),
+                                                "command": cmd_str,
+                                                "reason": reason,
+                                                "action": "blocked",
+                                            },
+                                        }),
+                                    );
+                                    let payload = json!({
+                                        "jsonrpc": "2.0",
+                                        "id": id_val,
+                                        "result": { "decision": "decline" },
+                                    });
+                                    if let Ok(s) = serde_json::to_string(&payload) {
+                                        super::wire_log::log_line("rpc-in", &s);
+                                        let _ = auto_tx.send(s);
+                                    }
+                                    continue;
+                                }
+
                                 match (mode, matched) {
                                     (super::guard::DeleteGuardMode::Allow, _) | (_, None) => {
                                         let payload = json!({
@@ -260,41 +331,7 @@ impl CodexRpcClient {
                                         }
                                         continue;
                                     }
-                                    (super::guard::DeleteGuardMode::Block, Some(reason)) => {
-                                        let cmd_str = params_val
-                                            .get("command")
-                                            .and_then(|v| v.as_str())
-                                            .unwrap_or(method_str)
-                                            .to_string();
-                                        crate::external_agents::emit_dbg(&format!(
-                                            "[harness-guard] BLOCKED ({reason}): {cmd_str}"
-                                        ));
-                                        let _ = app_out.emit(
-                                            "harness-rpc-event",
-                                            &json!({
-                                                "kind": "notification",
-                                                "method": "blackwell/guardFlag",
-                                                "params": {
-                                                    "threadId": params_val.get("threadId").cloned().unwrap_or(Value::Null),
-                                                    "itemId": params_val.get("itemId").cloned().unwrap_or(Value::Null),
-                                                    "command": cmd_str,
-                                                    "reason": reason,
-                                                    "action": "blocked",
-                                                },
-                                            }),
-                                        );
-                                        let payload = json!({
-                                            "jsonrpc": "2.0",
-                                            "id": id_val,
-                                            "result": { "decision": "decline" },
-                                        });
-                                        if let Ok(s) = serde_json::to_string(&payload) {
-                                            super::wire_log::log_line("rpc-in", &s);
-                                            let _ = auto_tx.send(s);
-                                        }
-                                        continue;
-                                    }
-                                    (super::guard::DeleteGuardMode::Ask, Some(reason)) => {
+                                    (_, Some(reason)) => {
                                         let cmd_str = params_val
                                             .get("command")
                                             .and_then(|v| v.as_str())

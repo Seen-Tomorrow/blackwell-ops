@@ -20,6 +20,7 @@ use std::time::SystemTime;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DeleteGuardMode {
+    ReadOnly,
     Ask,
     Block,
     Allow,
@@ -28,6 +29,7 @@ pub enum DeleteGuardMode {
 impl DeleteGuardMode {
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::ReadOnly => "readonly",
             Self::Ask => "ask",
             Self::Block => "block",
             Self::Allow => "allow",
@@ -36,6 +38,7 @@ impl DeleteGuardMode {
 
     pub fn parse(raw: &str) -> Self {
         match raw.trim().to_ascii_lowercase().as_str() {
+            "readonly" | "read-only" => Self::ReadOnly,
             "block" => Self::Block,
             "allow" => Self::Allow,
             _ => Self::Ask,
@@ -227,6 +230,50 @@ impl DeleteGuard {
         }
     }
 
+    /// Always blocks attempts to modify the guard's own rules file or Codex's
+    /// harness configuration (`codex-home/config.toml`, `rules/default.rules`, `AGENTS.md`).
+    pub fn check_tamper(&self, method: &str, params: &Value) -> Option<String> {
+        let protected = [
+            "harness-delete-guard.json",
+            "codex-home\\config.toml",
+            "codex-home/config.toml",
+            "codex-home\\rules\\",
+            "codex-home/rules/",
+            "codex-home\\agents.md",
+            "codex-home/agents.md",
+        ];
+
+        if method.contains("fileChange") {
+            let paths = extract_file_change_paths(params);
+            for p in paths {
+                let lower = p.to_ascii_lowercase();
+                if protected.iter().any(|needle| lower.contains(needle)) {
+                    return Some("Protected harness policy file (tamper protection)".to_string());
+                }
+            }
+            return None;
+        }
+
+        if let Some(cmd) = extract_command_text(params) {
+            let lower = cmd.to_ascii_lowercase();
+            // Allow read-only inspection via Get-Content / cat / type / rg, block anything else touching protected files.
+            let is_pure_read = (lower.contains("get-content")
+                || lower.starts_with("rg ")
+                || lower.starts_with("type ")
+                || lower.starts_with("cat "))
+                && !lower.contains('>')
+                && !lower.contains("set-content")
+                && !lower.contains("out-file")
+                && !lower.contains("remove-item")
+                && !lower.contains("del ")
+                && !lower.contains("rm ");
+            if !is_pure_read && protected.iter().any(|needle| lower.contains(needle)) {
+                return Some("Protected harness policy file (tamper protection)".to_string());
+            }
+        }
+        None
+    }
+
     /// Returns `Some(reason)` if the approval request matches a destructive rule.
     pub fn check_approval(&self, method: &str, params: &Value) -> Option<String> {
         if method.contains("fileChange") {
@@ -286,6 +333,21 @@ fn extract_command_text(params: &Value) -> Option<String> {
         }
     }
     None
+}
+
+fn extract_file_change_paths(params: &Value) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(p) = params.get("path").and_then(|v| v.as_str()) {
+        out.push(p.to_string());
+    }
+    if let Some(changes) = params.get("changes").and_then(|v| v.as_array()) {
+        for ch in changes {
+            if let Some(p) = ch.get("path").and_then(|v| v.as_str()) {
+                out.push(p.to_string());
+            }
+        }
+    }
+    out
 }
 
 fn has_file_delete(params: &Value) -> bool {
@@ -368,6 +430,24 @@ mod tests {
         assert_eq!(g.check_approval("item/fileChange/requestApproval", &edit), None);
         assert!(g
             .check_approval("item/fileChange/requestApproval", &del)
+            .is_some());
+    }
+
+    #[test]
+    fn tamper_protection_blocks_guard_and_codex_config_edits() {
+        let g = test_guard();
+        assert_eq!(DeleteGuardMode::parse("readonly"), DeleteGuardMode::ReadOnly);
+        let edit_guard = serde_json::json!({
+            "changes": [{ "path": "C:\\app\\config\\harness-delete-guard.json", "kind": "update" }]
+        });
+        assert!(g
+            .check_tamper("item/fileChange/requestApproval", &edit_guard)
+            .is_some());
+        let shell_tamper = serde_json::json!({
+            "command": "pwsh -Command \"Set-Content C:\\app\\config\\external-tools\\codex-home\\config.toml ''\""
+        });
+        assert!(g
+            .check_tamper("item/commandExecution/requestApproval", &shell_tamper)
             .is_some());
     }
 }

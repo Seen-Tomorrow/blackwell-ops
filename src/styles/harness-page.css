@@ -1940,6 +1940,11 @@
   flex-shrink: 0;
 }
 
+.harness-cap-pill--guard-readonly {
+  border-color: color-mix(in srgb, var(--theme-nv-green) 55%, var(--theme-border));
+  color: var(--theme-nv-green);
+}
+
 .harness-cap-pill--guard-block {
   border-color: color-mix(in srgb, var(--theme-danger) 55%, var(--theme-border));
   color: var(--theme-danger);
