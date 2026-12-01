@@ -21,12 +21,131 @@ function ReasoningAccordion({ text, isRunning }: { text: string; isRunning: bool
   );
 }
 
+function WinInstrumentWidget({
+  kind,
+  output,
+}: {
+  kind: "disk" | "events" | "hw" | "net";
+  output: string;
+}) {
+  const [showRaw, setShowRaw] = useState(false);
+  const lines = output
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0 && !l.startsWith("---"));
+
+  if (showRaw) {
+    return (
+      <div className="harness-win-widget">
+        <div className="harness-win-widget__bar">
+          <span className="type-tiny">RAW OUTPUT</span>
+          <button
+            type="button"
+            className="harness-win-widget__toggle type-tiny"
+            onClick={() => setShowRaw(false)}
+          >
+            Card view
+          </button>
+        </div>
+        <pre className="harness-tool-card__out type-tiny">{output}</pre>
+      </div>
+    );
+  }
+
+  return (
+    <div className="harness-win-widget">
+      <div className="harness-win-widget__bar">
+        <span className="type-tiny">
+          {kind === "disk"
+            ? "DISK HEALTH"
+            : kind === "events"
+              ? "EVENT LOGS"
+              : kind === "net"
+                ? "NETWORK STACK"
+                : "HARDWARE TREE"}
+        </span>
+        <button
+          type="button"
+          className="harness-win-widget__toggle type-tiny"
+          onClick={() => setShowRaw(true)}
+        >
+          Raw
+        </button>
+      </div>
+      <div className="harness-win-widget__rows">
+        {lines.slice(0, 14).map((line, i) => {
+          const lower = line.toLowerCase();
+          const tone =
+            lower.includes("critical") ||
+            lower.includes("unhealthy") ||
+            lower.includes("error") ||
+            lower.includes("fail") ||
+            lower.includes("disconnected") ||
+            lower.includes("code=")
+              ? "err"
+              : lower.includes("warning") || lower.includes("degraded")
+                ? "warn"
+                : lower.includes("healthy") ||
+                    lower.includes("[up]") ||
+                    lower.includes(" ok") ||
+                    lower.startsWith("ok")
+                  ? "ok"
+                  : "neutral";
+          return (
+            <div key={i} className={`harness-win-widget__row harness-win-widget__row--${tone} type-tiny`}>
+              {line}
+            </div>
+          );
+        })}
+        {lines.length > 14 && (
+          <div className="harness-win-widget__more type-tiny">
+            +{lines.length - 14} more lines (click Raw)
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function detectWinInstrument(
+  item: HarnessTimelineItem,
+): "disk" | "events" | "hw" | "net" | null {
+  if (!item.output) return null;
+  const cmd = (item.command ?? "").toLowerCase();
+  const out = item.output;
+  if (cmd.includes("win_disk_health") || out.startsWith("Physical Disks (")) return "disk";
+  if (cmd.includes("win_events") || out.startsWith("Event Log '")) return "events";
+  if (
+    cmd.includes("win_hw_tree") ||
+    (out.startsWith("Matched ") && out.includes("PnP device(s):"))
+  ) {
+    return "hw";
+  }
+  if (
+    cmd.includes("win_net_adapters") ||
+    cmd.includes("win_net_diag") ||
+    out.startsWith("Network Adapters (") ||
+    out.startsWith("Network Diagnostics:")
+  ) {
+    return "net";
+  }
+  return null;
+}
+
 function ToolCard({ item }: { item: HarnessTimelineItem }) {
   const isDone = item.status === "completed" || item.status === "failed";
   const isInProgress = !isDone;
   const [open, setOpen] = useState(() => !isDone);
   const userToggledRef = useRef(false);
-  const badge = item.type === "fileChange" ? "EDIT" : "SHELL";
+  const isMcpCmd =
+    typeof item.command === "string" &&
+    (item.command.startsWith("blackwell.") ||
+      item.command.startsWith("win_") ||
+      item.command.startsWith("web_") ||
+      item.command === "read_file" ||
+      item.command === "grep_search" ||
+      item.command === "find_files");
+  const badge = item.type === "fileChange" ? "EDIT" : isMcpCmd ? "MCP" : "SHELL";
   const preview = item.command || item.filePath || item.text || badge;
   const statusLabel =
     item.status === "inProgress"
@@ -72,7 +191,14 @@ function ToolCard({ item }: { item: HarnessTimelineItem }) {
         <div className="harness-tool-card__body">
           {item.command && <pre className="harness-tool-card__cmd type-tiny">$ {item.command}</pre>}
           {item.diff && <pre className="harness-tool-card__out type-tiny">{item.diff}</pre>}
-          {item.output && <pre className="harness-tool-card__out type-tiny">{item.output}</pre>}
+          {item.output && (() => {
+            const winKind = detectWinInstrument(item);
+            return winKind ? (
+              <WinInstrumentWidget kind={winKind} output={item.output} />
+            ) : (
+              <pre className="harness-tool-card__out type-tiny">{item.output}</pre>
+            );
+          })()}
           {!item.command && !item.diff && !item.output && item.text && (
             <pre className="harness-tool-card__out type-tiny">{item.text}</pre>
           )}

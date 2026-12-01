@@ -1,4 +1,4 @@
-# Shared filter + profile policy for release/runtime distribution binaries.
+﻿# Shared filter + profile policy for release/runtime distribution binaries.
 # Source of truth: scripts/distribution-policy.json (edited by DEV app + this file on load).
 
 $script:RuntimeDistributionPolicyPath = Join-Path $PSScriptRoot 'distribution-policy.json'
@@ -41,7 +41,7 @@ function Import-RuntimeDistributionPolicy {
     }
 
     # enginePacks = every profile that ships as a downloadable engine pack. nsisCore = the
-    # subset seeded inside the installer (docs/ENGINE-PACKS.md: EDGE only). Mirroring and
+    # subset seeded inside the installer (EDGE only). Mirroring and
     # packing follow enginePacks; only prepare-release-runtime follows nsisCore.
     $script:EnginePackProviders = @{}
     $pack_source = if ($policy.enginePacks) { $policy.enginePacks } else { $policy.nsisCore }

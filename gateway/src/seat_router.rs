@@ -38,12 +38,16 @@ pub struct SeatTarget {
 #[derive(Clone)]
 struct RouterState {
     seats: Arc<RwLock<Vec<SeatTarget>>>,
+    workspace_root: Arc<RwLock<Option<std::path::PathBuf>>>,
+    mcp_config: Arc<RwLock<crate::mcp_fs::McpToolsConfig>>,
     client: reqwest::Client,
 }
 
 pub struct SeatRouterHandle {
     port: u16,
     seats: Arc<RwLock<Vec<SeatTarget>>>,
+    workspace_root: Arc<RwLock<Option<std::path::PathBuf>>>,
+    mcp_config: Arc<RwLock<crate::mcp_fs::McpToolsConfig>>,
     shutdown_tx: Mutex<Option<oneshot::Sender<()>>>,
 }
 
@@ -55,6 +59,18 @@ impl SeatRouterHandle {
     pub fn update_seats(&self, seats: Vec<SeatTarget>) {
         if let Ok(mut guard) = self.seats.write() {
             *guard = seats;
+        }
+    }
+
+    pub fn set_workspace_root(&self, root: std::path::PathBuf) {
+        if let Ok(mut guard) = self.workspace_root.write() {
+            *guard = Some(root);
+        }
+    }
+
+    pub fn set_mcp_config(&self, cfg: crate::mcp_fs::McpToolsConfig) {
+        if let Ok(mut guard) = self.mcp_config.write() {
+            *guard = cfg;
         }
     }
 
@@ -128,6 +144,8 @@ pub async fn start_seat_router() -> Result<SeatRouterHandle, String> {
         .port();
 
     let seats = Arc::new(RwLock::new(Vec::new()));
+    let workspace_root: Arc<RwLock<Option<std::path::PathBuf>>> = Arc::new(RwLock::new(None));
+    let mcp_config = Arc::new(RwLock::new(crate::mcp_fs::McpToolsConfig::default()));
     let client = reqwest::Client::builder()
         .connect_timeout(std::time::Duration::from_secs(10))
         .build()
@@ -135,12 +153,15 @@ pub async fn start_seat_router() -> Result<SeatRouterHandle, String> {
 
     let state = RouterState {
         seats: seats.clone(),
+        workspace_root: workspace_root.clone(),
+        mcp_config: mcp_config.clone(),
         client,
     };
 
     let app = Router::new()
         .route("/v1/models", get(handle_models))
         .route("/v1/responses", post(handle_responses))
+        .route("/mcp", post(handle_mcp_route))
         .layer(DefaultBodyLimit::disable())
         .with_state(state);
 
@@ -157,8 +178,23 @@ pub async fn start_seat_router() -> Result<SeatRouterHandle, String> {
     Ok(SeatRouterHandle {
         port,
         seats,
+        workspace_root,
+        mcp_config,
         shutdown_tx: Mutex::new(Some(shutdown_tx)),
     })
+}
+
+async fn handle_mcp_route(
+    State(state): State<RouterState>,
+    Json(req): Json<Value>,
+) -> Response {
+    let default_root = state.workspace_root.read().ok().and_then(|g| g.clone());
+    let mcp_cfg = state
+        .mcp_config
+        .read()
+        .map(|g| g.clone())
+        .unwrap_or_default();
+    crate::mcp_fs::handle_mcp_with_config(req, default_root, mcp_cfg).await
 }
 
 async fn handle_models(State(state): State<RouterState>) -> Json<Value> {

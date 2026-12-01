@@ -5,6 +5,7 @@ Place executables in this folder before dev or release builds.
 Files are gitignored (*.exe, *.dll); MinGit at git/ is fully gitignored — copy or stage locally.
 
   gsudo.exe              — elevated UAC helper (https://github.com/gerardog/gsudo)
+  rg.exe                 — ripgrep search binary for embedded Codex harness & blackwell-fs MCP (https://github.com/BurntSushi/ripgrep)
   7z.exe + 7z.dll        — 7-Zip console archiver for extracting toolchain packs (.7z)
   git/                   — MinGit portable tree (cmd/git.exe + mingw64/ + usr/)
 

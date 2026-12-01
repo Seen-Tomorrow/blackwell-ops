@@ -9,6 +9,8 @@ import {
   harnessStartServer,
   harnessStatus,
   harnessStopServer,
+  harnessSetMcpConfig,
+  harnessDevRestartMcp,
   harnessThreadArchive,
   harnessThreadCompact,
   harnessThreadFork,
@@ -91,6 +93,46 @@ async function downscaleImageFile(file: File, maxEdge = 2048): Promise<string> {
   return canvas.toDataURL("image/jpeg", 0.92);
 }
 
+function FolderIcon({ size = 13 }: { size?: number }) {
+  return (
+    <svg
+      className="harness-folder-icon"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+    </svg>
+  );
+}
+
+type SlashCommandDef = {
+  id: string;
+  label: string;
+  desc: string;
+  kind: "action" | "prompt";
+  promptPrefix?: string;
+};
+
+const SLASH_COMMANDS: SlashCommandDef[] = [
+  { id: "compact", label: "/compact", desc: "Compact conversation history to free up context window", kind: "action" },
+  { id: "new", label: "/new", desc: "Start a fresh conversation in the current workspace", kind: "action" },
+  { id: "fork", label: "/fork", desc: "Fork the current conversation into a new thread", kind: "action" },
+  { id: "admin", label: "/admin", desc: "Toggle Administrator elevation (gsudo UAC)", kind: "action" },
+  { id: "plan", label: "/plan", desc: "Plan step-by-step before executing changes", kind: "prompt", promptPrefix: "Create a concise step-by-step plan before making any edits: " },
+  { id: "swarm", label: "/swarm", desc: "Fan out work in parallel across WORKER slots", kind: "prompt", promptPrefix: "Fan out this task in parallel using spawn_agent (agent_type: worker, fork_turns: none): " },
+  { id: "triage", label: "/triage", desc: "Run Windows PC/Server health triage (events, hw, disks, ports)", kind: "prompt", promptPrefix: "Run a Windows health triage using win_events, win_hw_tree (problems_only: true), win_disk_health, and win_services_ports, and summarize any issues." },
+  { id: "gpu-triage", label: "/gpu-triage", desc: "Triage GPU TDRs, driver crashes, WHEA errors, and BSODs", kind: "prompt", promptPrefix: "Run the win-gpu-bsod-triage playbook: check win_events (System, Critical/Error/Warning for nvlddmkm, Display, WHEA-Logger, BugCheck) and win_hw_tree (Display + problems_only). " },
+  { id: "storage-triage", label: "/storage-triage", desc: "Triage NVMe/SATA/USB disk health, SMART wear, and storage errors", kind: "prompt", promptPrefix: "Run the win-storage-usb-triage playbook: check win_disk_health, win_events (disk/stornvme/ntfs/USBXHCI), and win_hw_tree (problems_only: true). " },
+  { id: "net-triage", label: "/net-triage", desc: "Triage NIC link state, DNS/TCP latency, ports, and firewall rules", kind: "prompt", promptPrefix: "Run the win-network-triage playbook: check win_net_adapters, win_net_diag, win_services_ports, and win_firewall_rules. " },
+];
+
 export default function HarnessWorkspace({ stack, visible = true }: Props) {
   const seats = useMemo(() => deriveHarnessSeats(stack), [stack]);
   const [status, setStatus] = useState<HarnessStatus | null>(null);
@@ -118,6 +160,69 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
   const [showThinking, setShowThinking] = useState<boolean>(
     () => readStorage(KEYS.harnessShowThinking) !== "0",
   );
+  const [mcpFs, setMcpFs] = useState<boolean>(
+    () => readStorage(KEYS.harnessMcpFs) !== "0",
+  );
+  const [mcpWin, setMcpWin] = useState<boolean>(
+    () => readStorage(KEYS.harnessMcpWin) !== "0",
+  );
+  const [mcpNet, setMcpNet] = useState<boolean>(
+    () => readStorage(KEYS.harnessMcpNet) !== "0",
+  );
+  const [mcpWeb, setMcpWeb] = useState<boolean>(
+    () => readStorage(KEYS.harnessMcpWeb) !== "0",
+  );
+  const [braveApiKey, setBraveApiKey] = useState<string>(
+    () => readStorage(KEYS.harnessBraveApiKey) ?? "",
+  );
+  const [toolsMenuOpen, setToolsMenuOpen] = useState<boolean>(false);
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
+    const saved = Number(readStorage(KEYS.harnessSidebarWidth));
+    return Number.isFinite(saved) && saved >= 200 && saved <= 440 ? saved : 264;
+  });
+  const [chatFontSize, setChatFontSize] = useState<number>(() => {
+    const saved = Number(readStorage(KEYS.harnessChatFontSize));
+    return Number.isFinite(saved) && saved >= 11 && saved <= 20 ? saved : 14;
+  });
+  const updateChatFontSize = (next: number) => {
+    const clamped = Math.max(11, Math.min(20, next));
+    setChatFontSize(clamped);
+    writeStorage(KEYS.harnessChatFontSize, String(clamped));
+  };
+  const [collapsedProjects, setCollapsedProjects] = useState<Record<string, boolean>>({});
+  const [slashIndex, setSlashIndex] = useState<number>(0);
+  const resizingRef = useRef<{ startX: number; startW: number } | null>(null);
+
+  useEffect(() => {
+    const onMove = (e: MouseEvent) => {
+      if (!resizingRef.current) return;
+      const next = Math.max(
+        200,
+        Math.min(440, resizingRef.current.startW + (e.clientX - resizingRef.current.startX)),
+      );
+      setSidebarWidth(next);
+    };
+    const onUp = () => {
+      if (!resizingRef.current) return;
+      resizingRef.current = null;
+      document.body.style.userSelect = "";
+      document.body.style.cursor = "";
+      setSidebarWidth((w) => {
+        writeStorage(KEYS.harnessSidebarWidth, String(w));
+        return w;
+      });
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+    return () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+  }, []);
+
+  useEffect(() => {
+    void harnessSetMcpConfig(mcpFs, mcpWin, mcpNet, mcpWeb, braveApiKey).catch(() => {});
+  }, []); // sync initial persisted MCP toggles on mount
 
   const [threads, setThreads] = useState<Record<string, HarnessThreadState>>({});
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
@@ -503,6 +608,53 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
     }
   };
 
+  const slashQuery = useMemo(() => {
+    if (!prompt.startsWith("/") || prompt.includes("\n") || prompt.includes(" ")) return null;
+    return prompt.slice(1).toLowerCase();
+  }, [prompt]);
+
+  const filteredSlashCommands = useMemo(() => {
+    if (slashQuery === null) return [];
+    return SLASH_COMMANDS.filter(
+      (c) => c.id.includes(slashQuery) || c.desc.toLowerCase().includes(slashQuery),
+    );
+  }, [slashQuery]);
+
+  useEffect(() => {
+    setSlashIndex(0);
+  }, [slashQuery]);
+
+  const runSlashCommand = async (cmd: SlashCommandDef) => {
+    if (cmd.kind === "prompt") {
+      setPrompt(cmd.promptPrefix ?? "");
+      return;
+    }
+    setPrompt("");
+    if (cmd.id === "new") {
+      setActiveThreadId(null);
+    } else if (cmd.id === "compact") {
+      if (activeThreadId) void handleCompact();
+    } else if (cmd.id === "admin") {
+      void handleToggleElevated();
+    } else if (cmd.id === "fork") {
+      if (!activeThreadId) return;
+      setBusy(true);
+      setError(null);
+      try {
+        const res = await harnessThreadFork({ threadId: activeThreadId, cwd: cwd || undefined });
+        const forkedId = String(
+          (res.thread as Record<string, unknown> | undefined)?.id ?? res.threadId ?? "",
+        );
+        await handleRefreshThreads();
+        if (forkedId) setActiveThreadId(forkedId);
+      } catch (e) {
+        setError(String(e));
+      } finally {
+        setBusy(false);
+      }
+    }
+  };
+
   const handleSend = async () => {
     const text = prompt.trim();
     if (!text && attachedImages.length === 0) return;
@@ -703,76 +855,137 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
     <div className="harness-page">
       <HarnessFusionStrip stack={stack} selectedSeatId={selectedSeatId} visible={visible} />
 
+      <div className="harness-topbar">
+        <div className="harness-topbar__left">
+          <button
+            type="button"
+            className="harness-icon-btn"
+            title={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+            onClick={() => setSidebarOpen((v) => !v)}
+          >
+            ◧
+          </button>
+          <div className="harness-sidebar__brand">
+            <span className={`harness-dot ${status?.running ? "harness-dot--live" : ""}`} />
+            <span className="harness-sidebar__title">Codex</span>
+            {status?.elevated && <span className="harness-admin-badge">ADMIN</span>}
+          </div>
+          <span className="harness-topbar__sep" />
+          {!status?.installed ? (
+            <button
+              type="button"
+              className="harness-ghost-btn"
+              disabled={busy}
+              onClick={handleInstall}
+            >
+              {busy ? "Installing..." : "Install"}
+            </button>
+          ) : status.running ? (
+            <button
+              type="button"
+              className="harness-ghost-btn"
+              disabled={busy}
+              onClick={handleStop}
+            >
+              Stop
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="harness-ghost-btn"
+              disabled={busy}
+              onClick={handleStart}
+            >
+              Start
+            </button>
+          )}
+          {status?.running && (
+            <button
+              type="button"
+              className="harness-icon-btn"
+              title="Sync threads"
+              onClick={handleRefreshThreads}
+            >
+              ↻
+            </button>
+          )}
+        </div>
+
+        <div className="harness-topbar__right">
+          {cwd && (
+            <span className="harness-topbar__cwd type-tiny" title={cwd}>
+              <FolderIcon size={12} />
+              <span>{cwd}</span>
+            </span>
+          )}
+          <div className="harness-font-ctrl" title="Main chat text size (independent of app Alt+Scroll)">
+            <button
+              type="button"
+              className="harness-icon-btn"
+              disabled={chatFontSize <= 11}
+              title="Smaller chat text"
+              onClick={() => updateChatFontSize(chatFontSize - 1)}
+            >
+              A−
+            </button>
+            <button
+              type="button"
+              className="harness-font-ctrl__val type-tiny"
+              title="Reset chat text size to 14px"
+              onClick={() => updateChatFontSize(14)}
+            >
+              {chatFontSize}
+            </button>
+            <button
+              type="button"
+              className="harness-icon-btn"
+              disabled={chatFontSize >= 20}
+              title="Larger chat text"
+              onClick={() => updateChatFontSize(chatFontSize + 1)}
+            >
+              A+
+            </button>
+          </div>
+          {isDevBuild() && status?.installed && (
+            <>
+              <button
+                type="button"
+                className="harness-ghost-btn"
+                title={
+                  status?.devMcpRunning
+                    ? `DEV: Rebuild & restart mcp_dev sidecar (${status.devMcpElevated ? "Admin" : "Standard"})`
+                    : "DEV: Build & start hot-reload mcp_dev sidecar (:17777)"
+                }
+                disabled={busy}
+                onClick={() => {
+                  setBusy(true);
+                  setError(null);
+                  void harnessDevRestartMcp()
+                    .then((st) => setStatus(st))
+                    .catch((e) => setError(String(e)))
+                    .finally(() => setBusy(false));
+                }}
+              >
+                {status?.devMcpRunning ? "MCP● ↻" : "MCP ↻"}
+              </button>
+              <button
+                type="button"
+                className="harness-ghost-btn"
+                title="DEV: Uninstall Codex binary"
+                disabled={busy}
+                onClick={handleUninstall}
+              >
+                Uninstall
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
       <div className="harness-shell">
         {sidebarOpen && (
-          <aside className="harness-sidebar">
-            <div className="harness-sidebar__header">
-              <div className="harness-sidebar__brand">
-                <span className={`harness-dot ${status?.running ? "harness-dot--live" : ""}`} />
-                <span className="harness-sidebar__title">Codex</span>
-                {status?.elevated && <span className="harness-admin-badge">ADMIN</span>}
-              </div>
-              <div className="harness-sidebar__header-actions">
-                {!status?.installed ? (
-                  <button
-                    type="button"
-                    className="harness-ghost-btn"
-                    disabled={busy}
-                    onClick={handleInstall}
-                  >
-                    {busy ? "Installing..." : "Install"}
-                  </button>
-                ) : status.running ? (
-                  <button
-                    type="button"
-                    className="harness-ghost-btn"
-                    disabled={busy}
-                    onClick={handleStop}
-                  >
-                    Stop
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="harness-ghost-btn"
-                    disabled={busy}
-                    onClick={handleStart}
-                  >
-                    Start
-                  </button>
-                )}
-                {isDevBuild() && status?.installed && (
-                  <button
-                    type="button"
-                    className="harness-ghost-btn"
-                    title="DEV: Uninstall Codex binary"
-                    disabled={busy}
-                    onClick={handleUninstall}
-                  >
-                    Uninstall
-                  </button>
-                )}
-                {status?.running && (
-                  <button
-                    type="button"
-                    className="harness-icon-btn"
-                    title="Sync threads"
-                    onClick={handleRefreshThreads}
-                  >
-                    ↻
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="harness-icon-btn"
-                  title="Collapse sidebar"
-                  onClick={() => setSidebarOpen(false)}
-                >
-                  ◧
-                </button>
-              </div>
-            </div>
-
+          <>
+          <aside className="harness-sidebar" style={{ width: `${sidebarWidth}px` }}>
             {installProgress && (
               <div className="harness-install-progress">
                 <div className="harness-install-progress__text">{progressText}</div>
@@ -787,11 +1000,11 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
 
             <button
               type="button"
-              className="harness-nav-row"
+              className="harness-new-chat-btn"
               onClick={() => setActiveThreadId(null)}
             >
-              <span className="harness-nav-icon">✎</span>
-              <span>New chat</span>
+              <span className="harness-new-chat-btn__plus">+</span>
+              <span>New Conversation</span>
             </button>
 
             <div className="harness-sidebar__scroll">
@@ -845,7 +1058,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                           </div>
                         </div>
                         <div className="harness-pinned-row__sub">
-                          <span>📁</span>
+                          <FolderIcon size={11} />
                           <span>{pathBaseName(t.cwd)}</span>
                         </div>
                       </div>
@@ -867,21 +1080,55 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
               </div>
 
               <div className="harness-sidebar__group">
-                {projectGroups.map((group) => (
+                {projectGroups.map((group) => {
+                  const groupKey = normCwd(group.cwd);
+                  const isCollapsed = Boolean(collapsedProjects[groupKey]);
+                  const isActiveProject = normCwd(cwd) === groupKey;
+                  return (
                   <div key={group.cwd} className="harness-project-group">
-                    <button
-                      type="button"
-                      className={`harness-nav-row ${
-                        normCwd(cwd) === normCwd(group.cwd) ? "harness-nav-row--active" : ""
+                    <div
+                      className={`harness-project-head ${
+                        isActiveProject ? "harness-project-head--active" : ""
                       }`}
-                      title={group.cwd}
-                      onClick={() => selectWorkspace(group.cwd)}
                     >
-                      <span className="harness-nav-icon">📁</span>
-                      <span className="harness-nav-label">{group.label}</span>
-                    </button>
+                      <button
+                        type="button"
+                        className="harness-project-head__btn"
+                        title={group.cwd}
+                        onClick={() => {
+                          selectWorkspace(group.cwd);
+                          if (group.threads.length > 0) {
+                            setCollapsedProjects((prev) => ({
+                              ...prev,
+                              [groupKey]: !prev[groupKey],
+                            }));
+                          }
+                        }}
+                      >
+                        <span className="harness-project-head__chev">
+                          {group.threads.length > 0 ? (isCollapsed ? "▸" : "▾") : "·"}
+                        </span>
+                        <FolderIcon size={13} />
+                        <span className="harness-nav-label">{group.label}</span>
+                        {group.threads.length > 0 && (
+                          <span className="harness-project-head__count">{group.threads.length}</span>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        className="harness-icon-btn harness-project-head__new"
+                        title={`New conversation in ${group.label}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          selectWorkspace(group.cwd);
+                          setActiveThreadId(null);
+                        }}
+                      >
+                        +
+                      </button>
+                    </div>
 
-                    {group.threads.length > 0 && (
+                    {!isCollapsed && group.threads.length > 0 && (
                       <div className="harness-project-threads">
                         {group.threads.map((t) => {
                           const kids = childrenByParent.get(t.id) ?? [];
@@ -1005,24 +1252,30 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                       </div>
                     )}
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           </aside>
+          <div
+            className="harness-resizer"
+            role="separator"
+            aria-orientation="vertical"
+            title="Drag to resize sidebar"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              resizingRef.current = { startX: e.clientX, startW: sidebarWidth };
+              document.body.style.userSelect = "none";
+              document.body.style.cursor = "col-resize";
+            }}
+          />
+          </>
         )}
 
-        <section className="harness-canvas">
-          {!sidebarOpen && (
-            <button
-              type="button"
-              className="harness-canvas__expand-btn harness-icon-btn"
-              title="Show sidebar"
-              onClick={() => setSidebarOpen(true)}
-            >
-              ◧
-            </button>
-          )}
-
+        <section
+          className="harness-canvas"
+          style={{ ["--harness-chat-size" as string]: `${chatFontSize}px` }}
+        >
           {(error || activeThread?.lastError) && (
             <div className="harness-error">{error ?? activeThread?.lastError}</div>
           )}
@@ -1140,12 +1393,17 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
               <button
                 type="button"
                 className="harness-cap-pill"
+                title={
+                  approvalPolicy === "never"
+                    ? "YOLO mode: auto-run all commands without confirmation prompts"
+                    : "Confirm mode: ask for approval before running commands"
+                }
                 onClick={() =>
                   setApprovalPolicy((p) => (p === "never" ? "on-request" : "never"))
                 }
               >
                 <span>
-                  {approvalPolicy === "never" ? "Full access · Auto" : "Full access · Confirm"}
+                  {approvalPolicy === "never" ? "Full access · YOLO" : "Full access · Confirm"}
                 </span>
               </button>
 
@@ -1190,6 +1448,107 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                 <span>{status?.elevated ? "Admin" : "Standard"}</span>
               </button>
 
+              <div className="harness-tools-wrap">
+                <button
+                  type="button"
+                  className={`harness-cap-pill${toolsMenuOpen ? " harness-cap-pill--active" : ""}`}
+                  title="Configure built-in MCP toolsets (Filesystem & Windows Servicing)"
+                  onClick={() => setToolsMenuOpen((v) => !v)}
+                >
+                  <span>⚙ Tools</span>
+                </button>
+                {toolsMenuOpen && (
+                  <div className="harness-tools-popover">
+                    <div className="harness-tools-popover__title type-tiny">HARNESS MCP TOOLS</div>
+                    <label className="harness-tools-row">
+                      <input
+                        type="checkbox"
+                        checked={mcpFs}
+                        onChange={(e) => {
+                          const next = e.target.checked;
+                          setMcpFs(next);
+                          writeStorage(KEYS.harnessMcpFs, next ? "1" : "0");
+                          void harnessSetMcpConfig(next, mcpWin, mcpNet, mcpWeb, braveApiKey).then(setStatus).catch(() => {});
+                        }}
+                      />
+                      <span className="harness-tools-row__text">
+                        <strong>Filesystem</strong>
+                        <span className="type-tiny">read_file · grep_search · find_files</span>
+                      </span>
+                    </label>
+                    <label className="harness-tools-row">
+                      <input
+                        type="checkbox"
+                        checked={mcpWin}
+                        onChange={(e) => {
+                          const next = e.target.checked;
+                          setMcpWin(next);
+                          writeStorage(KEYS.harnessMcpWin, next ? "1" : "0");
+                          void harnessSetMcpConfig(mcpFs, next, mcpNet, mcpWeb, braveApiKey).then(setStatus).catch(() => {});
+                        }}
+                      />
+                      <span className="harness-tools-row__text">
+                        <strong>Windows Servicing</strong>
+                        <span className="type-tiny">win_events · win_hw_tree · win_services_ports · win_who_locks · win_pe · win_reg · win_disk</span>
+                      </span>
+                    </label>
+                    <label className="harness-tools-row">
+                      <input
+                        type="checkbox"
+                        checked={mcpNet}
+                        onChange={(e) => {
+                          const next = e.target.checked;
+                          setMcpNet(next);
+                          writeStorage(KEYS.harnessMcpNet, next ? "1" : "0");
+                          void harnessSetMcpConfig(mcpFs, mcpWin, next, mcpWeb, braveApiKey).then(setStatus).catch(() => {});
+                        }}
+                      />
+                      <span className="harness-tools-row__text">
+                        <strong>Network Servicing</strong>
+                        <span className="type-tiny">win_net_adapters · win_net_diag · win_firewall_rules</span>
+                      </span>
+                    </label>
+                    <label className="harness-tools-row">
+                      <input
+                        type="checkbox"
+                        checked={mcpWeb}
+                        onChange={(e) => {
+                          const next = e.target.checked;
+                          setMcpWeb(next);
+                          writeStorage(KEYS.harnessMcpWeb, next ? "1" : "0");
+                          void harnessSetMcpConfig(mcpFs, mcpWin, mcpNet, next, braveApiKey).then(setStatus).catch(() => {});
+                        }}
+                      />
+                      <span className="harness-tools-row__text">
+                        <strong>Web Search &amp; Fetch</strong>
+                        <span className="type-tiny">web_search (Brave API) · web_fetch</span>
+                      </span>
+                    </label>
+                    {mcpWeb && (
+                      <div className="harness-tools-key-row">
+                        <input
+                          type="password"
+                          className="harness-project-input"
+                          placeholder="Brave Search API key (BSA...)"
+                          value={braveApiKey}
+                          onChange={(e) => {
+                            const next = e.target.value;
+                            setBraveApiKey(next);
+                            writeStorage(KEYS.harnessBraveApiKey, next);
+                            void harnessSetMcpConfig(mcpFs, mcpWin, mcpNet, mcpWeb, next)
+                              .then(setStatus)
+                              .catch(() => {});
+                          }}
+                        />
+                      </div>
+                    )}
+                    <div className="harness-tools-popover__hint type-tiny">
+                      Active immediately on /mcp; restart Codex to refresh its cached tool list.
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <HarnessCtxGauge
                 seats={seats}
                 activeSeat={selectedSeat}
@@ -1203,6 +1562,28 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
             </div>
 
             <div className="harness-composer-card">
+              {filteredSlashCommands.length > 0 && (
+                <div className="harness-slash-menu" role="listbox" aria-label="Slash commands">
+                  {filteredSlashCommands.map((cmd, idx) => (
+                    <button
+                      key={cmd.id}
+                      type="button"
+                      role="option"
+                      aria-selected={idx === slashIndex}
+                      className={`harness-slash-item${idx === slashIndex ? " harness-slash-item--active" : ""}`}
+                      onMouseEnter={() => setSlashIndex(idx)}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        void runSlashCommand(cmd);
+                      }}
+                    >
+                      <span className="harness-slash-item__cmd">{cmd.label}</span>
+                      <span className="harness-slash-item__desc type-tiny">{cmd.desc}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
               {attachedImages.length > 0 && (
                 <div className="harness-paste-strip">
                   {attachedImages.map((img) => (
@@ -1253,6 +1634,31 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                 onChange={(e) => setPrompt(e.target.value)}
                 onPaste={handlePaste}
                 onKeyDown={(e) => {
+                  if (filteredSlashCommands.length > 0) {
+                    if (e.key === "ArrowDown") {
+                      e.preventDefault();
+                      setSlashIndex((i) => (i + 1) % filteredSlashCommands.length);
+                      return;
+                    }
+                    if (e.key === "ArrowUp") {
+                      e.preventDefault();
+                      setSlashIndex((i) =>
+                        (i - 1 + filteredSlashCommands.length) % filteredSlashCommands.length,
+                      );
+                      return;
+                    }
+                    if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
+                      e.preventDefault();
+                      const chosen = filteredSlashCommands[slashIndex] ?? filteredSlashCommands[0];
+                      if (chosen) void runSlashCommand(chosen);
+                      return;
+                    }
+                    if (e.key === "Escape") {
+                      e.preventDefault();
+                      setPrompt("");
+                      return;
+                    }
+                  }
                   if (e.key === "Enter" && !e.shiftKey) {
                     e.preventDefault();
                     void handleSend();

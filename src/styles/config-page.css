@@ -74,7 +74,7 @@
   background-color: color-mix(in srgb, var(--fnd-tone) var(--fnd-bg-mix-hover, 15%), transparent);
 }
 
-/* ── DISTRIBUTION panel (docs/DISTRIBUTION-PANEL.md) ───────────────────── */
+/* ── DISTRIBUTION panel ────────────────────────────────────────────────── */
 
 .dist-version {
   color: color-mix(in srgb, var(--theme-text-muted) 70%, transparent);

@@ -22,11 +22,6 @@ const APP_SHELL_VW_RATIO = 0.9;
  */
 const APP_SHELL_ULTRAWIDE_ASPECT = 2.05;
 
-/** @deprecated Prefer APP_SHELL_STANDARD_MAX_PX / APP_SHELL_ULTRAWIDE_MAX_PX. */
-const APP_SHELL_MAX_PX = APP_SHELL_STANDARD_MAX_PX;
-/** @deprecated Fill is min(viewport, standard/ultrawide max). */
-const APP_SHELL_FILL_MAX_PX = APP_SHELL_STANDARD_MAX_PX;
-
 /**
  * Fluid shell width in CSS pixels.
  *

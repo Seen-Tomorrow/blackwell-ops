@@ -1,7 +1,7 @@
 {
   "name": "blackwell-ops",
   "private": true,
-  "version": "1.1.33",
+  "version": "1.1.37",
   "type": "module",
   "scripts": {
     "vite": "vite --host 127.0.0.1 --port 1420",
@@ -11,6 +11,7 @@
     "sync:dev-runtime": "powershell -ExecutionPolicy Bypass -File scripts/sync-dev-runtime.ps1",
     "sync:dev-runtime:force": "powershell -ExecutionPolicy Bypass -File scripts/sync-dev-runtime.ps1 -Force",
     "dev": "tauri dev --no-watch --config src-tauri/tauri.conf.dev.json",
+    "mcp:dev": "cargo run --locked --manifest-path gateway/Cargo.toml --bin mcp_dev",
     "devbuild": "node scripts/dev-build.mjs",
     "dev:watch": "tauri dev --config src-tauri/tauri.conf.dev.json",
     "build": "tsc && vite build",

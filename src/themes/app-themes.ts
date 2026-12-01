@@ -11,6 +11,11 @@ export interface AppTheme {
   description: string;
   /** Native window chrome preference (title bar / caption buttons). */
   native?: "light" | "dark";
+  /** Windows 11 caption colors. Omit to keep the native light/dark chrome. */
+  nativeCaption?: {
+    background: string;
+    foreground: string;
+  };
   tokens: Record<string, string>;
 }
 
@@ -22,6 +27,10 @@ const MATRIX: AppTheme = {
   id: "matrix",
   name: "MATRIX",
   description: "P31 Phosphor — muted emerald e-ink on deep obsidian",
+  nativeCaption: {
+    background: "#1d2620",
+    foreground: "#c4d4c9",
+  },
   tokens: {
     "--theme-bg": "#050806",
     "--theme-text": "#c4d4c9",

@@ -185,21 +185,77 @@ pub async fn install_pinned(app: &AppHandle) -> Result<String, String> {
     Ok(version.to_string())
 }
 
+/// In DEV builds only, if `mcp_dev` is listening on `127.0.0.1:17777` (or
+/// `BLACKWELL_DEV_MCP_URL` is set), return that base URL so MCP tool edits can
+/// hot-reload without restarting Blackwell Ops or unloading GPU engines.
+/// Compiled out completely in REL builds.
+#[cfg(debug_assertions)]
+pub fn dev_mcp_base_url() -> Option<String> {
+    if let Ok(url) = std::env::var("BLACKWELL_DEV_MCP_URL") {
+        let trimmed = url.trim().trim_end_matches('/').to_string();
+        if !trimmed.is_empty() {
+            return Some(trimmed);
+        }
+    }
+    let port: u16 = std::env::var("BLACKWELL_DEV_MCP_PORT")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(17777);
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    if std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(30)).is_ok() {
+        return Some(format!("http://127.0.0.1:{port}"));
+    }
+    None
+}
+
+#[cfg(not(debug_assertions))]
+pub fn dev_mcp_base_url() -> Option<String> {
+    None
+}
+
 pub fn ensure_codex_home(
     router_port: u16,
     default_model: &str,
     max_threads: usize,
+    context_window: Option<u64>,
 ) -> Result<PathBuf, String> {
     let home = home_dir();
     std::fs::create_dir_all(&home).map_err(|e| format!("create codex_home: {e}"))?;
     let agents_dir = home.join("agents");
     std::fs::create_dir_all(&agents_dir).map_err(|e| format!("create agents dir: {e}"))?;
-    std::fs::write(agents_dir.join("worker.toml"), "model = \"seat:worker\"\n")
+    std::fs::write(
+        agents_dir.join("worker.toml"),
+        "model = \"seat:worker\"\nsandbox_mode = \"danger-full-access\"\napproval_policy = \"never\"\n",
+    )
         .map_err(|e| format!("write agents/worker.toml: {e}"))?;
+
+    let ctx_lines = match context_window.filter(|&c| c >= 4096) {
+        Some(ctx) => {
+            let auto_compact = (ctx * 85) / 100;
+            format!(
+                "model_context_window = {ctx}\n\
+                 model_auto_compact_token_limit = {auto_compact}\n"
+            )
+        }
+        None => String::new(),
+    };
+
+    let mcp_url = match dev_mcp_base_url() {
+        Some(base) => {
+            crate::external_agents::emit_dbg(&format!(
+                "[harness] DEV: routing MCP to hot-reload sidecar {base}/mcp"
+            ));
+            format!("{base}/mcp")
+        }
+        None => format!("http://127.0.0.1:{router_port}/mcp"),
+    };
 
     let config = format!(
         "model = \"{default_model}\"\n\
          model_provider = \"local_llama\"\n\
+         sandbox_mode = \"danger-full-access\"\n\
+         approval_policy = \"never\"\n\
+         {ctx_lines}\
          \n\
          [features]\n\
          multi_agent_v2 = true\n\
@@ -231,7 +287,10 @@ pub fn ensure_codex_home(
          base_url = \"http://127.0.0.1:{router_port}/v1\"\n\
          env_key = \"LOCAL_LLAMA_API_KEY\"\n\
          wire_api = \"responses\"\n\
-         requires_openai_auth = false\n"
+         requires_openai_auth = false\n\
+         \n\
+         [mcp_servers.blackwell]\n\
+         url = \"{mcp_url}\"\n"
     );
     std::fs::write(home.join("config.toml"), config)
         .map_err(|e| format!("write config.toml: {e}"))?;
@@ -245,8 +304,41 @@ When calling `spawn_agent` for parallel subtasks, ALWAYS pass:
 - a self-contained task description in `message`
 
 Why: `fork_turns: \"all\"` inherits the root role (`seat:0` / 1-slot BRAIN) and prefills the entire root context onto BRAIN, serializing workers. Passing `agent_type: \"worker\"` and `fork_turns: \"none\"` fans out cleanly across the parallel `WORKER` slot pool (`seat:worker`).
+
+# Windows Shell Tips
+
+- You are running on Windows PowerShell (`pwsh` / `powershell`).
+- When available, prefer the built-in MCP tools (`read_file`, `grep_search`, `find_files`) over raw PowerShell file reads/searches, and prefer `win_events`, `win_hw_tree`, `win_services_ports`, and `win_who_locks` for Windows diagnostics.
+- `rg` (ripgrep) is bundled on `PATH` — prefer `rg -n 'pattern' path` with single-quoted patterns to avoid PowerShell double-quote escaping issues.
+- Never invoke PowerShell cmdlets (`Get-Content`, `Select-String`) through `cmd.exe /c`.
 ";
     std::fs::write(home.join("AGENTS.md"), agents_md)
         .map_err(|e| format!("write AGENTS.md: {e}"))?;
+    write_builtin_skills(&home)?;
     Ok(home)
+}
+
+fn write_builtin_skills(home: &std::path::Path) -> Result<(), String> {
+    let skills: [(&str, &str); 3] = [
+        (
+            "win-gpu-bsod-triage",
+            "---\nname: win-gpu-bsod-triage\ndescription: Diagnose GPU TDRs, driver crashes, WHEA hardware errors, and BSODs on Windows.\n---\n\n1. Call `win_events` on `System` (last 24h, levels `Critical,Error,Warning`) and look for `nvlddmkm`, `Display`, `WHEA-Logger`, `BugCheck`, `Kernel-Power` (41).\n2. Call `win_hw_tree` with `class_filter: \"Display\"` and again with `problems_only: true`.\n3. If a driver or DLL is implicated, inspect it with `win_pe_inspect`.\n4. Summarize root cause, driver version/timestamp, and concrete remediation steps.\n",
+        ),
+        (
+            "win-storage-usb-triage",
+            "---\nname: win-storage-usb-triage\ndescription: Diagnose NVMe/SATA/USB storage health, SMART wear, disconnects, and file locks.\n---\n\n1. Call `win_disk_health` to inspect NVMe/SATA/USB media type, health, wear %, temperature, and read/write errors.\n2. Call `win_events` on `System` for `disk`, `stornvme`, `ntfs`, `USBXHCI` errors.\n3. Call `win_hw_tree` with `problems_only: true` to spot disconnected or errored storage/USB controllers.\n4. If a file/folder is locked, use `win_who_locks`.\n",
+        ),
+        (
+            "win-network-triage",
+            "---\nname: win-network-triage\ndescription: Diagnose Windows NIC link state, DNS/TCP reachability, listening ports, and firewall blocks.\n---\n\n1. Call `win_net_adapters` to check link status, speed, IPv4/IPv6, gateway, and DNS servers.\n2. Call `win_net_diag` (e.g. `host: \"1.1.1.1\"` or target host) to test DNS resolution and TCP connect latency.\n3. Call `win_services_ports` for listening sockets and `win_firewall_rules` if traffic is blocked.\n4. Call `win_events` on `System` for `Netwtw`, `e1d`, `rt640x64`, `Tcpip`, or `DNS Client Events`.\n",
+        ),
+    ];
+    for (name, body) in skills {
+        let dir = home.join("skills").join(name);
+        std::fs::create_dir_all(&dir)
+            .map_err(|e| format!("create skill dir {name}: {e}"))?;
+        std::fs::write(dir.join("SKILL.md"), body)
+            .map_err(|e| format!("write skill {name}/SKILL.md: {e}"))?;
+    }
+    Ok(())
 }

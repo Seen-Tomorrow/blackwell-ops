@@ -6,8 +6,7 @@
 #
 # Why split: engine launch needs exactly those three DLLs (verified with dumpbin:
 # ggml-cuda.dll -> cublas64_*.dll -> cublasLt64_*.dll). The build tools are only needed to
-# COMPILE in Foundry, so a user who runs engines must not be forced to download them. See
-# docs/ENGINE-PACKS.md.
+# COMPILE in Foundry, so a user who runs engines must not be forced to download them.
 #
 # Every archive keeps the `toolchain/` prefix, so resolve_toolchain_extract_dest extracts it
 # into the app root unchanged and partial packs merge instead of replacing.

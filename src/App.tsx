@@ -81,7 +81,6 @@ function App() {
   // Engine logs live in `logSlotStore`, not in App state. They used to be held here,
   // which meant every 25 ms `engine-log-batch` created a new Map, re-rendered App, and
   // reconciled the entire mounted tree — with the LOGS tab closed. See logSlotStore.ts.
-  // fusionUpdates removed — managed by useFusionData hook (single listener)
 
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [catalogUpdatesBusy, setCatalogUpdatesBusy] = useState(false);

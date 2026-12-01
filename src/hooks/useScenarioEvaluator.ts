@@ -90,7 +90,7 @@ function draftBaseName(config: Record<string, unknown>): string {
  * llama-fit-params loads model + context with no_alloc.
  * Memory actually moves with: model, n_ctx, n_ubatch, cache-type k/v, flash-attn, ngl,
  * split-mode. `n_batch` alone changes no buffer — measured 2026-11-05, batch 512 vs 2048 were
- * identical (docs/ENGINE-MEMORY-MEASUREMENTS.md) — so a batch change must not drop the probe
+ * identical — so a batch change must not drop the probe
  * session or force a re-probe.
  * Parallel is not a FIT input either, but it is part of this identity: a probe taken at one\n * slot count must not be shown as current for another.
  */

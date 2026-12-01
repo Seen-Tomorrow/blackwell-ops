@@ -785,9 +785,7 @@ fn find_case_insensitive_rfind(s: &str, pattern: &str) -> Option<usize> {
     s.to_ascii_lowercase().rfind(&pattern.to_ascii_lowercase())
 }
 
-/// Extract quant type from filename. Returns known quant string or fallback.
-/// Longest-first ordering matters: `Q2_K` is a prefix of `Q2_K_XL`, so a plain
-/// `contains` scan would truncate every Unsloth `*_XL` folder into the wrong label.
+/// Known quant tags recognized in GGUF filenames (matched longest-first in `match_known_quant_in`).
 const KNOWN_QUANTS: &[&str] = &[
     "Q8_0", "Q8_K_XL", "Q8_K", "Q6_K_XL", "Q6_K_L", "Q6_K",
     "Q5_0", "Q5_1", "Q5_K_XL", "Q5_K_M", "Q5_K_S",

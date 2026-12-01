@@ -47,6 +47,26 @@ impl CodexRpcClient {
             .env("CODEX_HOME", codex_home)
             .env("LOCAL_LLAMA_API_KEY", "local");
 
+        // Prepend bundled {app_root}/bin (rg.exe, 7z.exe, gsudo.exe) and git/cmd to PATH
+        // so Codex's shell always has fast ripgrep + git even on bare Windows boxes.
+        let bin_dir = crate::config::app_root_dir().join("bin");
+        let mut path_parts: Vec<std::path::PathBuf> = Vec::new();
+        if bin_dir.is_dir() {
+            path_parts.push(bin_dir.clone());
+            let git_cmd = bin_dir.join("git").join("cmd");
+            if git_cmd.is_dir() {
+                path_parts.push(git_cmd);
+            }
+        }
+        if !path_parts.is_empty() {
+            if let Some(existing) = std::env::var_os("PATH") {
+                path_parts.extend(std::env::split_paths(&existing));
+            }
+            if let Ok(joined) = std::env::join_paths(path_parts) {
+                cmd.env("PATH", joined);
+            }
+        }
+
         let mut child = cmd
             .spawn()
             .map_err(|e| format!("spawn codex-app-server: {e}"))?;

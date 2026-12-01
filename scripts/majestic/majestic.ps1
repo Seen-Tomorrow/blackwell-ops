@@ -446,7 +446,7 @@ function Invoke-PackAppUpdateArchive {
 }
 
 
-# The installer carries the EDGE seed only (docs/ENGINE-PACKS.md). This asserts against the
+# The installer carries the EDGE seed only. This asserts against the
 # STAGING tree, not the built exe: with NSIS compression enabled the payload is no longer
 # listable as plain paths, and a stale runtime-bundle/ is exactly how engines leak back in.
 function Assert-InstallerSeed {
@@ -490,10 +490,10 @@ function Assert-InstallerSeed {
         throw "Installer is $mb MB - below the 100 MB floor; the engine seed or bin/ is missing."
     }
     if ($mb -gt 1100) {
-        throw "Installer is $mb MB - engine payload leaked in? Expected shell + bin/ + seed (docs/ENGINE-PACKS.md)."
+        throw "Installer is $mb MB - engine payload leaked in? Expected shell + bin/ + seed."
     }
     if ($mb -gt 700) {
-        Write-Majestic "WARN: installer is $mb MB (> 700 MB). Revisit the EDGE seed once 3-arch engines land (docs/ENGINE-PACKS.md section 3)." -Color Yellow
+        Write-Majestic "WARN: installer is $mb MB (> 700 MB). Revisit the EDGE seed once 3-arch engines land." -Color Yellow
     }
     Write-Majestic ("Installer assertion passed: {0} seed(s), {1} MB" -f $staged.Count, $mb) -Color Green
 }

@@ -1,6 +1,5 @@
 /**
  * DEV-only DISTRIBUTION — release dashboard + plan runner.
- * Spec: docs/DISTRIBUTION-PANEL.md.
  *
  * Artifact state comes from get_distribution_state (staged vs published); every pack/ship
  * action is a ReleasePlan executed by the detached runner, never an ad-hoc action string.

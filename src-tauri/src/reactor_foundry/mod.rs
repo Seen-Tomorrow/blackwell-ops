@@ -1902,19 +1902,7 @@ async fn run_single_build(
         stopped.len()
     };
 
-    // === DIRECTORY MODEL (see FOUNDRY_DIRECTORY_STRUCTURE_MAP.md §5) ===
-    //
-    // engine_root = foundry/engines/<provider_id>
-    //   src_dir     = engine_root/llama.cpp          (kept for git reuse — never touched by cleanup)
-    //   work_root   = engine_root/work               (DISPOSABLE in release; cached in DEV)
-    //     build_dir = work_root/build-{env}        (CMake tree — reused in DEV when flags match)
-    //
-    // cmake_build_output_dir = build_dir/bin/Release  ← where cmake puts binaries during build
-    // sacred_binary_path     = foundry/artifacts/<provider>/<env>/Release  ← permanent, never nuked
-    //
-    // Flow: cmake builds into work/build-{env}/bin/Release → validated → copied to sacred artifacts
     let work_root = crate::config::foundry_work_dir(provider_id);
-    // NOTE: bin_bak / rename dance removed entirely from normal build flow. Sacred artifacts are never touched during a build attempt.
 
     // Keep work/ between builds (fingerprint decides reuse of build-{profile}/). Ensure root exists.
     if let Err(e) = tokio::fs::create_dir_all(&work_root).await {
@@ -2944,11 +2932,8 @@ fn rollback_build<'a>(
     }
 }
 
-/// Perform rollback without emitting an event — use when caller needs custom error message.
-    /// In the new directory model this is a no-op (work/ is nuked on exit).
-    async fn do_rollback(_cmake_build_output_dir: &PathBuf) {
-    // Sacred artifacts untouched on failure. Disposable work tree cleaned by caller exit paths.
-}
+/// No-op: sacred artifacts are untouched on failure and disposable `work/` is cleaned on exit.
+async fn do_rollback(_cmake_build_output_dir: &PathBuf) {}
 
 #[tauri::command]
 pub async fn foundry_check_toolchain() -> Result<Vec<foundry_toolchain::ProfileCheck>, String> {

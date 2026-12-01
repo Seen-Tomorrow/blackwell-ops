@@ -1,11 +1,11 @@
-# Pack engine binaries for in-app download and pin their digests in src-tauri/runtime-catalog/engines.json.
+﻿# Pack engine binaries for in-app download and pin their digests in src-tauri/runtime-catalog/engines.json.
 #
 #   ENGINE_{provider}-{profile}-{buildId}.7z   stage: runtime/{provider}/{profile} + config
 #
 # The installer seeds only the profiles listed under `nsisCore` in distribution-policy.json
 # (EDGE). Everything else - STABLE, forks - is a pack, so an engine update stops re-shipping the
 # whole installer. The digest lives in a committed file that the Rust side embeds, so a swapped
-# pack is refused (docs/ENGINE-PACKS.md).
+# pack is refused.
 #
 # Usage:
 #   .\scripts\pack-provider-runtime.ps1                      # every enginePacks provider

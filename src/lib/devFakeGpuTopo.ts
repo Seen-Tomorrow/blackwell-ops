@@ -207,8 +207,3 @@ export function applyDevGpuTopo(real: GpuInfo[]): GpuInfo[] {
   }
   return appendDevFakeGpus(sliceVisibleReals(real), plan);
 }
-
-/** @deprecated Use getDevFakeGpuTotal / plan — kept for button label helpers. */
-function getDevFakeGpuExtra(): number {
-  return getDevFakeGpuTotal();
-}

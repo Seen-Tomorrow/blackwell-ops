@@ -1,5 +1,5 @@
 ﻿#requires -Version 7.0
-# Plan-driven release runner (docs/DISTRIBUTION-PANEL.md §7).
+# Plan-driven release runner.
 #
 # DISTRIBUTION writes `.majestic-out/release-plan.json` and spawns this windowless with
 # -PlanFile. Progress is job-log.txt (+ @@STEP markers) and job-status.json (state + steps);

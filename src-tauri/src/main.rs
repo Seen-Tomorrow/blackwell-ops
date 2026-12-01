@@ -59,6 +59,7 @@ mod engine_utils;
 mod engine_deps;
 mod engine_job;
 mod app_lifecycle;
+mod native_chrome;
 mod trash_util;
 mod fs_util;
 mod engine_port_lock;
@@ -617,6 +618,7 @@ async fn main() {
             runtime_settings::set_runtime_settings,
             startup_frontend_ping,
             frontend_will_unload,
+            native_chrome::set_native_window_caption,
             gpu_control::get_gpu_control_devices,
             gpu_control::is_gpu_control_elevated,
             gpu_control::apply_gpu_control_presets,
@@ -727,6 +729,8 @@ async fn main() {
             harness::harness_uninstall,
             harness::harness_start_server,
             harness::harness_stop_server,
+            harness::harness_set_mcp_config,
+            harness::harness_dev_restart_mcp,
             harness::harness_list_seats,
             harness::harness_thread_start,
             harness::harness_thread_fork,

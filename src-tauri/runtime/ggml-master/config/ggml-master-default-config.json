@@ -558,7 +558,10 @@
         12,
         14,
         16,
-        20
+        20,
+        24,
+        32,
+        64
       ]
     },
     {
@@ -641,7 +644,7 @@
       ],
       "flag": "--spec-draft-n-max",
       "flag_pair": [],
-      "hidden_default": true,
+      "hidden_default": false,
       "key": "dflash_n_max",
       "label": "DRAFT-N-MAX",
       "note": "DFlash: maximum draft tokens per speculative step.",
@@ -673,7 +676,7 @@
       ],
       "flag": "--spec-draft-n-min",
       "flag_pair": [],
-      "hidden_default": true,
+      "hidden_default": false,
       "key": "dflash_n_min",
       "label": "DRAFT-N-MIN",
       "note": "DFlash: minimum draft tokens per speculative step.",
@@ -695,7 +698,7 @@
       "dock": "",
       "flag": "--spec-draft-p-min",
       "flag_pair": [],
-      "hidden_default": true,
+      "hidden_default": false,
       "key": "dflash_p_min",
       "label": "DRAFT-P-MIN",
       "note": "DFlash/DFlash2/LiliCorr: minimum speculative probability (greedy only; omitted when probabilistic sampling is active).",
@@ -715,7 +718,7 @@
       "dock": "",
       "flag": "--spec-draft-model",
       "flag_pair": [],
-      "hidden_default": true,
+      "hidden_default": false,
       "key": "dflash_draft_model",
       "label": "DRAFT-MODEL",
       "note": "External DFlash draft GGUF path. Set via Boost Get/Change draft.",
@@ -734,7 +737,7 @@
       "dock": "",
       "flag": "--spec-draft-sampling",
       "flag_pair": [],
-      "hidden_default": true,
+      "hidden_default": false,
       "key": "dflash_sampling",
       "label": "DRAFT-SAMPLING",
       "note": "DFlash2 only: greedy argmax or probabilistic draft sampling with target rejection.",
@@ -982,6 +985,6 @@
       "4"
     ]
   },
-  "templateVersion": 69,
+  "templateVersion": 70,
   "template_type": "ggml-llama"
 }

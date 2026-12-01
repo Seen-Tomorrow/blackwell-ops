@@ -5,11 +5,11 @@
       "provider": "ggml-master",
       "profile": "edge",
       "label": "EDGE",
-      "asset": "ENGINE_ggml-master-edge-1.1.0-dev-b12798-98cc730c.7z",
-      "sha256": "7f1705f748cb4a848ec233b796313efbde393674b3a0fe15e8723e3900624908",
-      "sizeBytes": 144398532,
+      "asset": "ENGINE_ggml-master-edge-1.1.0-dev-b12875-559afe38.7z",
+      "sha256": "ce37606badb9939f215cea5025bb19719d296103548c45ed46e052b981b05fbf",
+      "sizeBytes": 147705239,
       "cuda": "13.4",
-      "build": "b12798-98cc730c",
+      "build": "b12875-559afe38",
       "llamaVersion": "1.1.0-dev",
       "recommended": true
     },
@@ -17,12 +17,12 @@
       "provider": "ggml-master",
       "profile": "stable",
       "label": "STABLE",
-      "asset": "ENGINE_ggml-master-stable-1.0.0-dev-b12746-2e2f5a03.7z",
-      "sha256": "ed6709d4a397d09d5f951c412fe8d908b87af7b72710087a8dc6caa929625462",
-      "sizeBytes": 144662283,
+      "asset": "ENGINE_ggml-master-stable-1.1.0-dev-b12867-0f72a869.7z",
+      "sha256": "b4b39e43085c2b6f0ef296916bc0cfdf1e6b9905a989fe9a6ce380cceea6f764",
+      "sizeBytes": 149423209,
       "cuda": "12.9",
-      "build": "b12746-2e2f5a03",
-      "llamaVersion": "1.0.0-dev",
+      "build": "b12867-0f72a869",
+      "llamaVersion": "1.1.0-dev",
       "recommended": false
     }
   ]

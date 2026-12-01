@@ -94,9 +94,6 @@ export interface ForecastInput {
   fitProbeMeasuredAt?: string;
 }
 
-/** Compat alias — old scenario call sites. */
-type ScenarioInput = ForecastInput;
-
 export interface ForecastAdapter {
   /** Provider ids this adapter owns (lowercase). */
   readonly ids: readonly string[];

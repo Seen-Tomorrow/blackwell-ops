@@ -13,15 +13,8 @@ const DEFAULT_CMAKE_FLAGS: &[(&str, &str)] = &[
         concat!(
             "-DLLAMA_CURL=OFF ",
             "-DGGML_CUDA=ON ",
-            // Default is a **local** build: NATIVE makes MSVC run FindSIMD try_compile
-            // probes and target this machine (`/arch:AVX2` or `/arch:AVX512`), at 1×
-            // build cost. That is what a user building an engine for themselves wants.
-            // A pack that leaves this machine must instead be built with
-            // `-DGGML_NATIVE=OFF -DGGML_CPU_ALL_VARIANTS=ON -DGGML_BACKEND_DL=ON`
-            // (one CPU backend per ISA, picked at load time); the pack scripts refuse
-            // a single-ISA artifact, so native can never ship by accident.
+            // Local build default (see FOUNDRY_MANDATORY_CMAKE_FLAGS below for ship-pack ISA policy).
             "-DGGML_NATIVE=ON ",
-            // Portable CPU + CUDA (not host-only); GPU SMs still set via CMAKE_CUDA_ARCHITECTURES.
             // Ship llama-server (HTTP API engine) — not a separate "web UI" product.
             "-DLLAMA_BUILD_SERVER=ON ",
             // llama-bench lives under tools/ (not examples/).

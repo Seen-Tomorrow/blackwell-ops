@@ -1,14 +1,3 @@
-/*
- * border-stealth-border/* remap — REMOVED with the de-Tailwind paint migration.
- * The utilities no longer exist anywhere under src/, so these name hooks had no
- * live target. Every migrated border site now paints through its own surface
- * class at its exact color-mix step (e.g. GpuTopology's RAM divider paints
- * through .gpu-ram-divider at its own 20% color-mix), and the .divide-*
- * selectors below keep their own live utilities.
- */
-
-
-
 /* ── Shared theme surfaces — reusable across tabs ─── */
 .theme-surface {
   background: var(--theme-panel);

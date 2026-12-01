@@ -8,6 +8,12 @@ export type HarnessStatus = {
   routerPort: number | null;
   pid: number | null;
   elevated: boolean;
+  mcpFs?: boolean;
+  mcpWin?: boolean;
+  mcpNet?: boolean;
+  mcpWeb?: boolean;
+  devMcpRunning?: boolean;
+  devMcpElevated?: boolean;
 };
 
 export type HarnessSeatTarget = {
@@ -96,6 +102,22 @@ export const harnessUninstall = () => invoke<HarnessStatus>("harness_uninstall")
 export const harnessStartServer = (elevated = false) =>
   invoke<HarnessStatus>("harness_start_server", { elevated });
 export const harnessStopServer = () => invoke<HarnessStatus>("harness_stop_server");
+export const harnessSetMcpConfig = (
+  mcpFs: boolean,
+  mcpWin: boolean,
+  mcpNet = true,
+  mcpWeb = true,
+  braveApiKey?: string,
+) =>
+  invoke<HarnessStatus>("harness_set_mcp_config", {
+    mcpFs,
+    mcpWin,
+    mcpNet,
+    mcpWeb,
+    braveApiKey: braveApiKey ?? "",
+  });
+export const harnessDevRestartMcp = () =>
+  invoke<HarnessStatus>("harness_dev_restart_mcp");
 export const harnessListSeats = () => invoke<HarnessSeatTarget[]>("harness_list_seats");
 
 export const openWorkspaceFolderDialog = () =>
@@ -179,6 +201,44 @@ function extractItemImages(item: Record<string, unknown>): string[] | undefined 
     })
     .filter((u): u is string => Boolean(u));
   return urls.length > 0 ? urls : undefined;
+}
+
+function extractMcpToolCall(item: Record<string, unknown>): {
+  command: string;
+  output?: string;
+} {
+  const server = typeof item.server === "string" && item.server ? item.server : "";
+  const tool =
+    typeof item.tool === "string" && item.tool
+      ? item.tool
+      : typeof item.name === "string" && item.name
+        ? item.name
+        : "mcp";
+  const command = server ? `${server}.${tool}` : tool;
+
+  let output: string | undefined;
+  const result = item.result;
+  if (typeof result === "string" && result) {
+    output = result;
+  } else if (result && typeof result === "object") {
+    const r = result as Record<string, unknown>;
+    const text = extractArrayText(r.content);
+    if (text) {
+      output = text;
+    } else if (typeof r.text === "string" && r.text) {
+      output = r.text;
+    }
+  }
+  if (!output && item.error) {
+    if (typeof item.error === "string") {
+      output = item.error;
+    } else if (typeof item.error === "object") {
+      const errObj = item.error as Record<string, unknown>;
+      output =
+        typeof errObj.message === "string" ? errObj.message : JSON.stringify(item.error);
+    }
+  }
+  return { command, output };
 }
 
 function upsertItem(
@@ -394,6 +454,7 @@ export function applyHarnessRpcEvent(
         }
         return { threads: nextThreads, approvals };
       }
+      const isMcpCall = rawType === "mcpToolCall";
       const mappedType: HarnessTimelineItem["type"] =
         rawType === "userMessage" ||
         rawType === "agentMessage" ||
@@ -401,7 +462,10 @@ export function applyHarnessRpcEvent(
         rawType === "commandExecution" ||
         rawType === "fileChange"
           ? rawType
-          : "other";
+          : isMcpCall
+            ? "commandExecution"
+            : "other";
+      const mcpInfo = isMcpCall ? extractMcpToolCall(item) : null;
       const extracted = extractItemText(item);
       const existing = cur.items.find((i) => i.id === item.id);
       const finalText = extracted || existing?.text || "";
@@ -417,8 +481,12 @@ export function applyHarnessRpcEvent(
           type: mappedType,
           text: finalText,
           images: extractItemImages(item),
-          command: typeof item.command === "string" ? item.command : undefined,
-          output: typeof item.aggregatedOutput === "string" ? item.aggregatedOutput : undefined,
+          command:
+            mcpInfo?.command ??
+            (typeof item.command === "string" ? item.command : undefined),
+          output:
+            mcpInfo?.output ??
+            (typeof item.aggregatedOutput === "string" ? item.aggregatedOutput : undefined),
           status: typeof item.status === "string" ? item.status : undefined,
           filePath: typeof item.path === "string" ? item.path : undefined,
           diff: typeof item.diff === "string" ? item.diff : undefined,
@@ -503,6 +571,7 @@ export function applyHarnessRpcEvent(
 function mapRawItem(item: Record<string, unknown>): HarnessTimelineItem | null {
   if (typeof item.id !== "string") return null;
   const rawType = typeof item.type === "string" ? item.type : "other";
+  const isMcpCall = rawType === "mcpToolCall";
   const mappedType: HarnessTimelineItem["type"] =
     rawType === "userMessage" ||
     rawType === "agentMessage" ||
@@ -511,14 +580,21 @@ function mapRawItem(item: Record<string, unknown>): HarnessTimelineItem | null {
     rawType === "fileChange" ||
     rawType === "subAgentActivity"
       ? rawType
-      : "other";
+      : isMcpCall
+        ? "commandExecution"
+        : "other";
+  const mcpInfo = isMcpCall ? extractMcpToolCall(item) : null;
   return {
     id: item.id,
     type: mappedType,
     text: extractItemText(item),
     images: extractItemImages(item),
-    command: typeof item.command === "string" ? item.command : undefined,
-    output: typeof item.aggregatedOutput === "string" ? item.aggregatedOutput : undefined,
+    command:
+      mcpInfo?.command ??
+      (typeof item.command === "string" ? item.command : undefined),
+    output:
+      mcpInfo?.output ??
+      (typeof item.aggregatedOutput === "string" ? item.aggregatedOutput : undefined),
     status:
       typeof item.status === "string"
         ? item.status

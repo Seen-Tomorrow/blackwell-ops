@@ -9,8 +9,7 @@
 //! `BLACKWELL_ENGINE_SSE=0|false|off|no` disables the reader (legacy escape hatch); otherwise it is
 //! on and an engine without `/events/sse` answers one 404 and stops the reader cleanly.
 //!
-//! Event shapes are defined by the engine patch `foundry/patches/ggml-master-telemetry-sse.patch`
-//! (`docs/ENGINE-TELEMETRY-SSE-HANDOFF.md`).
+//! Event shapes are defined by the engine patch `foundry/patches/ggml-master-telemetry-sse.patch`.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};

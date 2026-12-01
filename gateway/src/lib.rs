@@ -7,6 +7,10 @@ pub mod devices;
 pub mod gateway;
 pub mod invites;
 pub mod protocol;
+pub mod mcp_fs;
+pub mod mcp_net;
+pub mod mcp_web;
+pub mod mcp_win;
 pub mod seat_router;
 pub mod state;
 

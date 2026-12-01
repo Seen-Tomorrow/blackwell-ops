@@ -1066,11 +1066,13 @@ pub fn apply_app_update_archive(
         }
     }
 
-    // Ensure 7z is always available next to the app
+    // Ensure bin/ helpers (7z, gsudo, rg) are available next to the app.
+    // Skip identical or in-use binaries (e.g. gsudo.exe locked by an elevated Codex session)
+    // so an active helper never blocks an App update.
     let staged_bin = payload.join("bin");
     if staged_bin.is_dir() {
         let bin_dst = app_root.join("bin");
-        crate::archive_util::copy_dir_merge(&staged_bin, &bin_dst)?;
+        merge_bin_helpers(&staged_bin, &bin_dst)?;
         log::info!("[app-update] Merged bin/ helpers");
     }
 
@@ -1279,6 +1281,44 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
             std::fs::copy(entry.path(), &to).map_err(|e| {
                 format!("copy {} → {}: {e}", entry.path().display(), to.display())
             })?;
+        }
+    }
+    Ok(())
+}
+
+/// Copy `bin/` helper files from a staged app update into `{app_root}/bin/`.
+/// Skips files that already exist with the same size, and logs+skips if an existing
+/// binary is locked by a running process (e.g. `gsudo.exe` during an elevated Codex session).
+fn merge_bin_helpers(src_dir: &std::path::Path, dst_dir: &std::path::Path) -> Result<(), String> {
+    std::fs::create_dir_all(dst_dir)
+        .map_err(|e| format!("Failed to create {}: {e}", dst_dir.display()))?;
+    let entries = std::fs::read_dir(src_dir)
+        .map_err(|e| format!("Failed to read {}: {e}", src_dir.display()))?;
+    for entry in entries.flatten() {
+        let src = entry.path();
+        let dst = dst_dir.join(entry.file_name());
+        if src.is_dir() {
+            merge_bin_helpers(&src, &dst)?;
+            continue;
+        }
+        if let (Ok(sm), Ok(dm)) = (std::fs::metadata(&src), std::fs::metadata(&dst)) {
+            if sm.len() == dm.len() {
+                continue;
+            }
+        }
+        if let Err(e) = std::fs::copy(&src, &dst) {
+            if dst.is_file() && matches!(e.raw_os_error(), Some(32) | Some(5)) {
+                log::warn!(
+                    "[app-update] Skipped in-use helper {} ({e})",
+                    dst.display()
+                );
+                continue;
+            }
+            return Err(format!(
+                "Failed to copy {} -> {}: {e}",
+                src.display(),
+                dst.display()
+            ));
         }
     }
     Ok(())

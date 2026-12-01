@@ -4867,7 +4867,7 @@ html[data-industrial-bezel="brush"] {
   min-height: 16px;
 }
 
-/* Live-feed badge: SSE = metres come straight off the engine stream, POLL = legacy path. */
+/* Live-feed badge: SSE = metrics come straight off the engine stream, POLL = legacy path. */
 .fusion-instrument__source {
   font-size: var(--type-micro);
   font-weight: 700;
@@ -5978,18 +5978,16 @@ html[data-industrial-bezel="brush"] {
   grid-column: 2;
   justify-self: center;
   align-self: center;
-  min-width: 190px;
   width: auto;
   max-width: none;
-  padding: 10px 18px 9px;
-  background: color-mix(in srgb, var(--display-face-bg) 92%, var(--theme-panel));
 }
 
 .fusion-boot__body > .fusion-boot__stop {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   grid-column: 3;
   justify-self: start;
+  background: color-mix(in srgb, var(--display-face-bg) 94%, var(--theme-tel-amber) 14%);
 }
 
 .fusion-boot__gpus {
@@ -6130,7 +6128,7 @@ html[data-industrial-bezel="brush"] {
   color: color-mix(in srgb, var(--display-face-text-muted) 62%, transparent);
 }
 
-/* NVMe disk hero — machined HUD telemetry capsule with corner ticks & live throughput bar */
+/* NVMe disk hero — wide side-dissolving telemetry visor over the data stream */
 .fusion-boot-disk {
   position: relative;
   display: flex;
@@ -6139,52 +6137,54 @@ html[data-industrial-bezel="brush"] {
   justify-content: center;
   gap: 5px;
   flex-shrink: 0;
-  min-width: 190px;
-  padding: 10px 18px 9px;
-  border-radius: 4px;
-  border: 1px solid color-mix(in srgb, var(--display-face-border) 70%, transparent);
-  background: color-mix(in srgb, var(--display-face-bg) 92%, var(--theme-panel));
-  box-shadow:
-    inset 0 1px 0 var(--fixed-white-a06),
-    inset 0 -1px 3px var(--fixed-black-a28),
-    0 4px 16px var(--fixed-black-a3);
+  min-width: 260px;
+  padding: 11px 44px 10px;
+  border: 0;
+  border-radius: 0;
+  --boot-visor-edge: color-mix(in srgb, var(--display-face-border) 72%, transparent);
+  --boot-visor-glow: transparent;
+  background:
+    linear-gradient(
+      90deg,
+      transparent 0%,
+      var(--boot-visor-edge) 22%,
+      var(--boot-visor-edge) 78%,
+      transparent 100%
+    ) top left / 100% 1px no-repeat,
+    linear-gradient(
+      90deg,
+      transparent 0%,
+      var(--boot-visor-edge) 22%,
+      var(--boot-visor-edge) 78%,
+      transparent 100%
+    ) bottom left / 100% 1px no-repeat,
+    radial-gradient(ellipse 56% 78% at 50% 50%, var(--boot-visor-glow) 0%, transparent 72%),
+    linear-gradient(
+      90deg,
+      transparent 0%,
+      color-mix(in srgb, var(--display-face-bg) 82%, transparent) 18%,
+      color-mix(in srgb, var(--display-face-bg) 92%, transparent) 50%,
+      color-mix(in srgb, var(--display-face-bg) 82%, transparent) 82%,
+      transparent 100%
+    );
   overflow: hidden;
   box-sizing: border-box;
-  transition: border-color 200ms ease, box-shadow 220ms ease;
+  transition: background 220ms ease;
 }
-
-.fusion-boot-disk__corner {
-  position: absolute;
-  width: 6px;
-  height: 6px;
-  border-color: color-mix(in srgb, var(--theme-info) 55%, transparent);
-  border-style: solid;
-  border-width: 0;
-  pointer-events: none;
-}
-.fusion-boot-disk__corner--tl { top: 3px; left: 3px; border-top-width: 1.5px; border-left-width: 1.5px; }
-.fusion-boot-disk__corner--tr { top: 3px; right: 3px; border-top-width: 1.5px; border-right-width: 1.5px; }
-.fusion-boot-disk__corner--bl { bottom: 3px; left: 3px; border-bottom-width: 1.5px; border-left-width: 1.5px; }
-.fusion-boot-disk__corner--br { bottom: 3px; right: 3px; border-bottom-width: 1.5px; border-right-width: 1.5px; }
 
 .fusion-boot-disk.is-hot {
-  border-color: color-mix(in srgb, var(--theme-info) 55%, transparent);
-  box-shadow:
-    inset 0 1px 0 var(--fixed-white-a08),
-    0 0 0 1px color-mix(in srgb, var(--theme-info) 22%, transparent),
-    0 0 22px color-mix(in srgb, var(--theme-info) 16%, transparent);
+  --boot-visor-edge: color-mix(in srgb, var(--theme-info) 74%, transparent);
+  --boot-visor-glow: color-mix(in srgb, var(--theme-info) 16%, transparent);
 }
 
 .fusion-boot-disk.is-warm {
-  border-color: color-mix(in srgb, var(--theme-info) 34%, transparent);
+  --boot-visor-edge: color-mix(in srgb, var(--theme-info) 46%, transparent);
+  --boot-visor-glow: color-mix(in srgb, var(--theme-info) 10%, transparent);
 }
 
 .fusion-boot-disk.is-ready {
-  border-color: color-mix(in srgb, var(--theme-accent) 55%, transparent);
-}
-
-.fusion-boot-disk.is-ready .fusion-boot-disk__corner {
-  border-color: var(--theme-accent-bright);
+  --boot-visor-edge: color-mix(in srgb, var(--theme-accent-bright) 68%, transparent);
+  --boot-visor-glow: color-mix(in srgb, var(--theme-accent) 14%, transparent);
 }
 
 .fusion-boot-disk__head {

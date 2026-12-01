@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import type { AppTheme } from "../themes/app-themes";
 
 
@@ -7,6 +8,10 @@ export async function applyNativeWindowTheme(theme: AppTheme): Promise<void> {
   try {
     const { getCurrentWindow } = await import("@tauri-apps/api/window");
     await getCurrentWindow().setTheme(theme.native === "light" ? "light" : "dark");
+    await invoke("set_native_window_caption", {
+      captionColor: theme.nativeCaption?.background ?? null,
+      textColor: theme.nativeCaption?.foreground ?? null,
+    });
   } catch {
     // Non-Tauri surfaces (plain Vite) — no-op.
   }

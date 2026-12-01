@@ -364,7 +364,7 @@ function Invoke-ChannelAssetVerify {
     }
 }
 
-# Post-publish verification (docs/DISTRIBUTION-PANEL.md §7): re-download channel.json from
+# Post-publish verification: re-download channel.json from
 # GitHub and assert the manifest matches what we just published.
 function Invoke-ChannelManifestVerify {
     param(

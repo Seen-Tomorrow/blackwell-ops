@@ -1,7 +1,6 @@
 /* ── Config room · Model Hub search / downloads / progress ─────────
    Paint here, not in TSX. Color = var(--theme-*) only (no #hex, no
-   var(--x,#hex) fallback). Sizes = var(--type-*).
-   Owner: de-Tailwind pass 1B. */
+   var(--x,#hex) fallback). Sizes = var(--type-*). */
 
 /* ── HeaderMaintenanceStrip — background metadata / VRAM fit pass ───────── */
 

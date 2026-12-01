@@ -93,11 +93,6 @@ function DiskIoHero({
           : `NVMe read ${value} mebibytes per second`
       }
     >
-      <span className="fusion-boot-disk__corner fusion-boot-disk__corner--tl" aria-hidden />
-      <span className="fusion-boot-disk__corner fusion-boot-disk__corner--tr" aria-hidden />
-      <span className="fusion-boot-disk__corner fusion-boot-disk__corner--bl" aria-hidden />
-      <span className="fusion-boot-disk__corner fusion-boot-disk__corner--br" aria-hidden />
-
       <div className="fusion-boot-disk__head">
         <span className="fusion-boot-disk__dot" aria-hidden />
         <span className="fusion-boot-disk__lab">

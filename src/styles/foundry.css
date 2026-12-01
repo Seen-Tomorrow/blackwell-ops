@@ -549,33 +549,150 @@
   color: var(--theme-accent);
 }
 
-/* Engines-on-profile warning (red-400/30 border, /5 fill) */
+/* Engines-on-profile gate. The engine list is data, not prose: a solid danger bar
+   so the block reads as a stop before the words do, a header row with the count,
+   then one aligned row per engine (alias / provider / profile tag / GPU). */
 .fnd-engine-warn {
-  border: 1px solid color-mix(in srgb, var(--theme-danger) 30%, transparent);
-  background: color-mix(in srgb, var(--theme-danger) 5%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: calc(0.5rem * var(--foundry-scale));
+  padding: calc(0.6rem * var(--foundry-scale)) calc(0.75rem * var(--foundry-scale));
+  border: 1px solid color-mix(in srgb, var(--theme-danger) 40%, transparent);
+  border-left: 3px solid var(--theme-danger);
+  border-radius: 2px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--theme-danger) 12%, var(--theme-panel-accent)) 0%,
+    color-mix(in srgb, var(--theme-danger) 4%, var(--theme-panel-accent)) 60%,
+    color-mix(in srgb, var(--theme-danger) 2%, var(--theme-panel-accent)) 100%
+  );
+}
+
+.fnd-engine-warn__head {
+  display: flex;
+  align-items: center;
+  gap: calc(0.5rem * var(--foundry-scale));
+}
+
+.fnd-engine-warn__icon {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: calc(15px * var(--foundry-scale));
+  height: calc(15px * var(--foundry-scale));
+  border: 1px solid color-mix(in srgb, var(--theme-danger) 55%, transparent);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--theme-danger) 18%, transparent);
+  color: var(--theme-danger);
+  font-family: ui-monospace, monospace;
+  font-size: var(--type-tiny);
+  font-weight: 700;
+  line-height: 1;
+}
+
+.fnd-engine-warn__heading {
+  min-width: 0;
 }
 
 .fnd-engine-warn__title {
+  margin: 0;
   color: var(--theme-danger);
-}
-
-.fnd-engine-warn__list {
-  color: color-mix(in srgb, var(--theme-text) 70%, transparent);
+  font-family: ui-monospace, monospace;
+  font-size: var(--type-label);
+  font-weight: 700;
+  letter-spacing: 0.16em;
 }
 
 .fnd-engine-warn__note {
+  margin: 0;
+  color: var(--theme-text-muted);
+  font-family: ui-monospace, monospace;
+  font-size: var(--type-micro);
+  line-height: 1.45;
+}
+
+.fnd-engine-warn__count {
+  margin-left: auto;
+  flex-shrink: 0;
+  padding: 0.05rem 0.35rem;
+  border: 1px solid color-mix(in srgb, var(--theme-danger) 45%, transparent);
+  border-radius: 2px;
+  color: var(--theme-danger);
+  font-family: ui-monospace, monospace;
+  font-size: var(--type-micro);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 1px gaps: the grid background shows through as the row separator. */
+.fnd-engine-warn__list {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--theme-danger) 25%, transparent);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--theme-danger) 25%, transparent);
+}
+
+.fnd-engine-warn__row {
+  display: flex;
+  align-items: center;
+  gap: calc(0.5rem * var(--foundry-scale));
+  min-width: 0;
+  padding: calc(0.28rem * var(--foundry-scale)) calc(0.5rem * var(--foundry-scale));
+  background: color-mix(in srgb, var(--theme-text) 4%, var(--theme-panel-accent));
+  font-family: ui-monospace, monospace;
+  font-size: var(--type-label);
+}
+
+.fnd-engine-warn__alias {
+  flex-shrink: 0;
+  color: var(--theme-text);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.fnd-engine-warn__provider {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--theme-text-muted);
 }
 
+.fnd-engine-warn__tag {
+  margin-left: auto;
+  flex-shrink: 0;
+  padding: 0 0.3rem;
+  border: 1px solid color-mix(in srgb, var(--theme-warn) 45%, transparent);
+  border-radius: 2px;
+  color: var(--theme-warn);
+  font-size: var(--type-micro);
+  letter-spacing: 0.1em;
+}
+
+.fnd-engine-warn__gpu {
+  flex-shrink: 0;
+  min-width: 5ch;
+  text-align: right;
+  color: var(--theme-text-muted);
+  font-size: var(--type-micro);
+  letter-spacing: 0.1em;
+  font-variant-numeric: tabular-nums;
+}
+
+.fnd-engine-warn__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: calc(0.5rem * var(--foundry-scale));
+}
+
 /* ── DistributionDevPanel ──────────────────────────────────── */
-
-/* Header rule (white/[0.06]) */
-
-/* Description highlights (white/70, white/60) */
-
-/* Version line (stealth-muted/50) */
-
-/* Job status banners */
 
 /* Primitive: Foundry dev button — tone via --fnd-*; variants only set props. */
 .fnd-dev-btn {
@@ -592,21 +709,6 @@
 .fnd-dev-btn--info-ghost { --fnd-tone: var(--theme-info); --fnd-border-mix: 25%; --fnd-color-mix: 70%; --fnd-bg-mix: 0%; --fnd-bg-mix-hover: 10%; }
 .fnd-dev-btn--accent { --fnd-tone: var(--theme-accent); }
 .fnd-dev-btn--accent-ghost { --fnd-tone: var(--theme-accent); --fnd-border-mix: 30%; --fnd-color-mix: 80%; --fnd-bg-mix: 0%; --fnd-bg-mix-hover: 10%; }
-
-
-/* Current version note (white/80) */
-
-/* Workflow notes */
-
-/* Provider card (white/10 border) */
-
-/* Provider name (white/90) + id (stealth-muted/50) */
-
-/* Role badges (core = nv-green/40, plugin = yellow/40, local = white/20) */
-
-/* Factory / no-factory (nv-green/70, telemetry-red/80) */
-
-/* Readiness spans (nv-green/80, stealth-muted/50) */
 
 /* Provider notes (yellow-400/70) */
 

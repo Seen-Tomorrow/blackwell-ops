@@ -99,6 +99,20 @@ export const KEYS = {
   harnessPinnedThreads: `${STORAGE_PREFIX}harness-pinned-threads`,
   /** Embedded harness: show thinking/reasoning accordions ("0" = hidden). */
   harnessShowThinking: `${STORAGE_PREFIX}harness-show-thinking`,
+  /** Embedded harness: built-in Filesystem MCP toggle ("0" = off, default on). */
+  harnessMcpFs: `${STORAGE_PREFIX}harness-mcp-fs`,
+  /** Embedded harness: built-in Windows Servicing MCP toggle ("0" = off, default on). */
+  harnessMcpWin: `${STORAGE_PREFIX}harness-mcp-win`,
+  /** Embedded harness: built-in Network Servicing MCP toggle ("0" = off, default on). */
+  harnessMcpNet: `${STORAGE_PREFIX}harness-mcp-net`,
+  /** Embedded harness: built-in Web MCP toggle ("0" = off, default on). */
+  harnessMcpWeb: `${STORAGE_PREFIX}harness-mcp-web`,
+  /** Embedded harness: user-supplied Brave Search API key (stored locally). */
+  harnessBraveApiKey: `${STORAGE_PREFIX}harness-brave-api-key`,
+  /** Embedded harness: left sidebar width in pixels. */
+  harnessSidebarWidth: `${STORAGE_PREFIX}harness-sidebar-width`,
+  /** Embedded harness: main chat pane font size in px (11-20, default 14). */
+  harnessChatFontSize: `${STORAGE_PREFIX}harness-chat-font-size`,
 
 
   appTheme: `${STORAGE_PREFIX}app-theme`,

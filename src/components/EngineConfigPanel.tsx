@@ -2232,7 +2232,6 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
 
   }, [model, effectiveBackendType, resolvedProviders]);
 
-  // ── Name helpers ───────────────────────────────────────────────────────────
   // ── Launch handler ───────────────────────────────────────────────────────
   const pulseLaunchAck = useCallback(() => {
     setLaunchAck(true);

@@ -177,7 +177,7 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
 export default function HarnessMarkdown({ content }: { content: string }) {
   const blocks = parseMarkdownBlocks(content);
   return (
-    <div className="harness-md type-body">
+    <div className="harness-md">
       {blocks.map((block, idx) => {
         switch (block.type) {
           case "heading": {

@@ -414,8 +414,6 @@ async fn run_nvidia_smi() -> Result<Vec<GpuInfo>, String> {
             "Unknown GPU".to_string()
         };
 
-        // driver_version, memory.total, mem.used, mem.free, temp.gpu,
-        //   power.draw, power.limit, util.gpu, util.mem
         let base = name_end;
         let driver_raw = parts[base].trim();
         let driver_version = if driver_raw.is_empty() || driver_raw == "[N/A]" {
@@ -583,10 +581,8 @@ fn manufactured_vram(name: &str) -> u64 {
     else if lower.contains("titan v") { 32768 }                                               // 32 GB
     else if lower.contains("titan rtx") { 24576 }                                             // 24 GB
     else if lower.contains("tesla") || lower.contains("data center") { memory_total_from_name(name) }
-    else { 
-        // Fallback: BIOS-reported is typically ~98% of manufactured for NVIDIA cards
-        // Use a rough estimate based on the BIOS value
-        0 // will fall back to BIOS in frontend
+    else {
+        0 // unknown model; frontend falls back to BIOS-reported total
     }
 }
 

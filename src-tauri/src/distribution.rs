@@ -123,7 +123,7 @@ pub fn save_policy(policy: &DistributionPolicy) -> Result<(), String> {
 }
 
 
-// ── Release state + plans (docs/DISTRIBUTION-PANEL.md) ─────────────────────
+// ── Release state + plans ──────────────────────────────────────────────────
 
 /// Engine identity found on disk (build-info.txt beside the binaries).
 #[derive(Debug, Clone)]
@@ -994,7 +994,7 @@ pub async fn run_local_rel_refresh(
     Ok(planned)
 }
 /// Inline DEV actions only: `check_app`, `check_full`, `bump`, `bump_pi`, `update_harness`.
-/// Pack/ship run through `run_release_plan` (docs/DISTRIBUTION-PANEL.md).
+/// Pack/ship run through `run_release_plan`.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DevReleaseAction {

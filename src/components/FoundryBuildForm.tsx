@@ -172,7 +172,7 @@ export default function FoundryBuildForm({
   const [toolchainReady, setToolchainReady] = useState(false);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
-  const [engineWarning, setEngineWarning] = useState<string | null>(null);
+  const [engineWarning, setEngineWarning] = useState<StackEngineStatus[] | null>(null);
 
   // Provider change re-seeds the form (the page owns the target). Keyed on the
   // fields that actually define the saved build, so a provider-list refresh that
@@ -371,11 +371,7 @@ export default function FoundryBuildForm({
     try {
       const matching = await matchingEngines();
       if (matching.length > 0) {
-        setEngineWarning(
-          matching.map((engine) =>
-            `${engine.alias} (${engine.provider_name || engine.provider_type}) · ${(engine.binaryProfile || "edge").toUpperCase()} on GPU ${engine.gpu ?? "?"}`,
-          ).join("\n"),
-        );
+        setEngineWarning(matching);
         return;
       }
       await doStart();
@@ -697,19 +693,44 @@ export default function FoundryBuildForm({
       )}
 
       {engineWarning && (
-        <section className="fnd-engine-warn">
-          <p className="fnd-engine-warn__title">
-            {mode === "both" ? "ENGINES ON BOTH PROFILES" : "RUNNING ENGINES"}
-          </p>
-          <pre className="fnd-engine-warn__list">{engineWarning}</pre>
-          <p className="fnd-engine-warn__note">
-            Only these engines will stop. Others keep running.
-          </p>
-          <div className="fnd-form__actions">
+        <section className="fnd-engine-warn" aria-label="Engines that will stop">
+          <header className="fnd-engine-warn__head">
+            <span className="fnd-engine-warn__icon" aria-hidden="true">!</span>
+            <div className="fnd-engine-warn__heading">
+              <p className="fnd-engine-warn__title">
+                {mode === "both" ? "ENGINES ON BOTH PROFILES" : "RUNNING ENGINES"}
+              </p>
+              <p className="fnd-engine-warn__note">
+                Only these engines will stop. Others keep running.
+              </p>
+            </div>
+            <span className="fnd-engine-warn__count">
+              {engineWarning.length} {engineWarning.length === 1 ? "ENGINE" : "ENGINES"}
+            </span>
+          </header>
+          <ul className="fnd-engine-warn__list">
+            {engineWarning.map((engine) => (
+              <li key={`${engine.alias}|${engine.provider_type}`} className="fnd-engine-warn__row">
+                <span className="fnd-engine-warn__alias">{engine.alias}</span>
+                <span className="fnd-engine-warn__provider">
+                  {engine.provider_name || engine.provider_type}
+                </span>
+                <span className="fnd-engine-warn__tag">
+                  {(engine.binaryProfile || "edge").toUpperCase()}
+                </span>
+                <span className="fnd-engine-warn__gpu">GPU {engine.gpu ?? "?"}</span>
+              </li>
+            ))}
+          </ul>
+          <div className="fnd-engine-warn__actions">
             <button type="button" className="fnd-form__btn" onClick={() => setEngineWarning(null)}>
               CANCEL
             </button>
-            <button type="button" className="fnd-form__btn fnd-form__btn--danger" onClick={() => void doStart()}>
+            <button
+              type="button"
+              className="fnd-form__btn fnd-form__btn--danger"
+              onClick={() => void doStart()}
+            >
               STOP ENGINES &amp; BUILD
             </button>
           </div>

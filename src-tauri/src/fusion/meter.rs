@@ -23,7 +23,7 @@ pub fn clamp_display_tps(tps: f64) -> f64 {
 ///
 /// Measured on b11841: 54 ms for IQ3_XXS, 46-55 ms for Q4_K_M / Q6_K, quant-independent, split
 /// as ~18 ms HTTP/slot floor plus ~40 ms first-prefill setup inside `t_p_eval`. llama-bench pays
-/// it once during warmup, so its numbers exclude it. See `docs/ENGINE-TELEMETRY-SSE-HANDOFF.md`.
+/// it once during warmup, so its numbers exclude it.
 pub const PREFILL_SETUP_MS: f64 = 54.0;
 
 /// Prefill tok/s with the per-request setup deducted — the figure comparable to llama-bench.
