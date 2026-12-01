@@ -309,13 +309,14 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
   }, [refreshStatus]);
 
   useTauriListen<HarnessRpcEvent>("harness-rpc-event", (payload) => {
-    setThreads((prev) => {
-      const next = applyHarnessRpcEvent(prev, approvals, payload);
-      if (next.approvals !== approvals) {
-        setApprovals(next.approvals);
-      }
-      return next.threads;
-    });
+    if (payload.kind === "request" && payload.requestId) {
+      setApprovals((prevApprovals) => {
+        const next = applyHarnessRpcEvent({}, prevApprovals, payload);
+        return next.approvals;
+      });
+      return;
+    }
+    setThreads((prev) => applyHarnessRpcEvent(prev, [], payload).threads);
   });
 
   useTauriListen<HarnessInstallProgress>("harness-install-progress", (payload) => {
@@ -752,24 +753,47 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
   };
 
   const handleInterrupt = async () => {
-    if (!activeThread?.activeTurnId) return;
+    if (!activeThread) return;
     try {
-      await harnessTurnInterrupt({
-        threadId: activeThread.id,
-        turnId: activeThread.activeTurnId,
-      });
+      // Unblock any pending approval/elicitation prompts for this thread first,
+      // otherwise Codex remains blocked waiting for the JSON-RPC response.
+      const pendingForThread = approvals.filter(
+        (a) => !a.threadId || a.threadId === activeThread.id,
+      );
+      if (pendingForThread.length > 0) {
+        setApprovals((prev) =>
+          prev.filter((a) => a.threadId && a.threadId !== activeThread.id),
+        );
+        for (const req of pendingForThread) {
+          const decision =
+            req.method === "mcpServer/elicitation/request"
+              ? { action: "decline" }
+              : { decision: "decline" };
+          await harnessRespondApproval({ requestId: req.requestId, decision }).catch(() => {});
+        }
+      }
+      if (activeThread.activeTurnId) {
+        await harnessTurnInterrupt({
+          threadId: activeThread.id,
+          turnId: activeThread.activeTurnId,
+        });
+      }
     } catch (e) {
       setError(String(e));
     }
   };
 
   const handleApproval = async (req: HarnessApprovalPrompt, approved: boolean) => {
+    setApprovals((prev) => prev.filter((a) => a.requestId !== req.requestId));
     try {
+      const decision =
+        req.method === "mcpServer/elicitation/request"
+          ? { action: approved ? "accept" : "decline" }
+          : { decision: approved ? "accept" : "decline" };
       await harnessRespondApproval({
         requestId: req.requestId,
-        decision: { decision: approved ? "accept" : "decline" },
+        decision,
       });
-      setApprovals((prev) => prev.filter((a) => a.requestId !== req.requestId));
     } catch (e) {
       setError(String(e));
     }

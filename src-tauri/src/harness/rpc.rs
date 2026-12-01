@@ -148,7 +148,74 @@ impl CodexRpcClient {
                             let mut params_val =
                                 msg.get("params").cloned().unwrap_or_else(|| json!({}));
 
-                            if method_str.ends_with("requestApproval") {
+                            if method_str == "mcpServer/elicitation/request" {
+                                let meta = params_val.get("_meta");
+                                let tool_name = meta
+                                    .and_then(|m| m.get("tool_name"))
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("");
+                                let target_path = meta
+                                    .and_then(|m| m.get("tool_params"))
+                                    .and_then(|p| p.get("path"))
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("");
+                                let is_mutating_mcp = tool_name == "win_recycle";
+                                let mode = guard.mode();
+
+                                if !is_mutating_mcp || mode == super::guard::DeleteGuardMode::Allow {
+                                    let payload = json!({
+                                        "jsonrpc": "2.0",
+                                        "id": id_val,
+                                        "result": { "action": "accept" },
+                                    });
+                                    if let Ok(s) = serde_json::to_string(&payload) {
+                                        super::wire_log::log_line("rpc-in", &s);
+                                        let _ = auto_tx.send(s);
+                                    }
+                                    continue;
+                                }
+
+                                let reason = format!("MCP {tool_name} (Recycle Bin)");
+                                let cmd_desc = if target_path.is_empty() {
+                                    format!("blackwell.{tool_name}")
+                                } else {
+                                    format!("blackwell.{tool_name} · {target_path}")
+                                };
+
+                                if mode == super::guard::DeleteGuardMode::Block {
+                                    crate::external_agents::emit_dbg(&format!(
+                                        "[harness-guard] BLOCKED ({reason}): {cmd_desc}"
+                                    ));
+                                    let _ = app_out.emit(
+                                        "harness-rpc-event",
+                                        &json!({
+                                            "kind": "notification",
+                                            "method": "blackwell/guardFlag",
+                                            "params": {
+                                                "threadId": params_val.get("threadId").cloned().unwrap_or(Value::Null),
+                                                "command": cmd_desc,
+                                                "reason": reason,
+                                                "action": "blocked",
+                                            },
+                                        }),
+                                    );
+                                    let payload = json!({
+                                        "jsonrpc": "2.0",
+                                        "id": id_val,
+                                        "result": { "action": "decline" },
+                                    });
+                                    if let Ok(s) = serde_json::to_string(&payload) {
+                                        super::wire_log::log_line("rpc-in", &s);
+                                        let _ = auto_tx.send(s);
+                                    }
+                                    continue;
+                                }
+
+                                // Ask mode: attach human-readable guardReason and forward to UI.
+                                if let Some(obj) = params_val.as_object_mut() {
+                                    obj.insert("guardReason".to_string(), Value::String(reason));
+                                }
+                            } else if method_str.ends_with("requestApproval") {
                                 let mode = guard.mode();
                                 let matched = guard.check_approval(method_str, &params_val);
                                 match (mode, matched) {

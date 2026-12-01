@@ -222,7 +222,17 @@ function extractMcpToolCall(item: Record<string, unknown>): {
       : typeof item.name === "string" && item.name
         ? item.name
         : "mcp";
-  const command = server ? `${server}.${tool}` : tool;
+  const base = server ? `${server}.${tool}` : tool;
+  let argHint = "";
+  if (item.arguments && typeof item.arguments === "object") {
+    const a = item.arguments as Record<string, unknown>;
+    const pick =
+      a.path ?? a.query ?? a.url ?? a.host ?? a.pattern ?? a.key ?? a.log ?? a.filter;
+    if (typeof pick === "string" && pick.trim()) {
+      argHint = ` · ${pick.trim()}`;
+    }
+  }
+  const command = `${base}${argHint}`;
 
   let output: string | undefined;
   const result = item.result;
@@ -269,24 +279,46 @@ export function applyHarnessRpcEvent(
   const threadId = typeof params.threadId === "string" ? params.threadId : "";
 
   if (event.kind === "request" && event.requestId) {
-    const summary =
-      typeof params.command === "string"
-        ? params.command
-        : typeof params.reason === "string"
-          ? params.reason
-          : event.method;
+    let summary = "";
+    if (typeof params.command === "string" && params.command.trim()) {
+      summary = params.command;
+    } else if (event.method === "mcpServer/elicitation/request") {
+      const meta = params._meta as Record<string, unknown> | undefined;
+      const toolName = typeof meta?.tool_name === "string" ? meta.tool_name : "MCP tool";
+      const display = Array.isArray(meta?.tool_params_display)
+        ? (meta.tool_params_display as Record<string, unknown>[])
+            .map((p) => {
+              const k = typeof p.display_name === "string" ? p.display_name : String(p.name ?? "");
+              const v = typeof p.value === "string" ? p.value : JSON.stringify(p.value ?? "");
+              return k ? `${k}: ${v}` : v;
+            })
+            .filter(Boolean)
+            .join(" · ")
+        : "";
+      const fallbackMsg = typeof params.message === "string" ? params.message : "";
+      summary = display ? `${toolName} — ${display}` : fallbackMsg || toolName;
+    } else if (typeof params.message === "string" && params.message.trim()) {
+      summary = params.message;
+    } else if (typeof params.reason === "string" && params.reason.trim()) {
+      summary = params.reason;
+    } else {
+      summary = event.method;
+    }
+    const alreadyQueued = approvals.some((a) => a.requestId === event.requestId);
     return {
       threads,
-      approvals: [
-        ...approvals,
-        {
-          requestId: event.requestId,
-          threadId,
-          method: event.method,
-          summary,
-          params,
-        },
-      ],
+      approvals: alreadyQueued
+        ? approvals
+        : [
+            ...approvals,
+            {
+              requestId: event.requestId,
+              threadId,
+              method: event.method,
+              summary,
+              params,
+            },
+          ],
     };
   }
 
