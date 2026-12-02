@@ -1,6 +1,6 @@
 import { Fragment, type ReactNode } from "react";
 import { open } from "@tauri-apps/plugin-shell";
-import type { FoundryChangelog } from "../lib/types";
+import type { FoundryChangelog, FoundryCommitChangelog } from "../lib/types";
 
 function openExternal(url: string): void {
   if (!/^https?:\/\//i.test(url)) return;
@@ -208,6 +208,91 @@ export default function FoundryChangelogPane({ changelog }: { changelog: Foundry
         {changelog.body.trim()
           ? renderMarkdown(changelog.body)
           : <p className="fnd-changelog__empty">This release has no notes.</p>}
+      </div>
+    </div>
+  );
+}
+
+function formatShortDate(iso: string): string {
+  if (!iso) return "";
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return "";
+  return parsed.toLocaleDateString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+/**
+ * In-app reader for commit-level upstream changes (every commit between LOCAL and REMOTE,
+ * or the single HEAD commit when already up to date).
+ */
+export function FoundryCommitChangelogPane({
+  changelog,
+}: {
+  changelog: FoundryCommitChangelog;
+}) {
+  const baseShort = changelog.baseCommit ? changelog.baseCommit.slice(0, 8) : null;
+  const headShort = changelog.headCommit.slice(0, 8);
+  const rangeLabel = baseShort ? `${baseShort} → ${headShort}` : headShort;
+  const countLabel =
+    changelog.totalCommits > changelog.commits.length
+      ? `LATEST ${changelog.commits.length} OF ${changelog.totalCommits} COMMITS`
+      : changelog.totalCommits === 1
+        ? "1 COMMIT"
+        : `${changelog.totalCommits} COMMITS`;
+
+  return (
+    <div className="fnd-changelog">
+      <div className="fnd-changelog__head">
+        <div className="fnd-changelog__title">
+          <span className="fnd-changelog__tag">{rangeLabel}</span>
+          <span className="fnd-changelog__date">{countLabel}</span>
+        </div>
+        <button
+          type="button"
+          className="fnd-changelog__open"
+          onClick={() => openExternal(changelog.compareUrl)}
+        >
+          OPEN ON GITHUB ↗
+        </button>
+      </div>
+      <div className="fnd-changelog__body fnd-commit-list">
+        {changelog.commits.length === 0 ? (
+          <p className="fnd-changelog__empty">No commit details available.</p>
+        ) : (
+          changelog.commits.map((commit) => {
+            const commitDate = formatShortDate(commit.date);
+            return (
+              <article key={commit.sha} className="fnd-commit-item">
+                <div className="fnd-commit-item__head">
+                  <button
+                    type="button"
+                    className="fnd-commit-item__sha"
+                    onClick={() => openExternal(commit.htmlUrl)}
+                    title={commit.htmlUrl}
+                  >
+                    {commit.shortSha}
+                  </button>
+                  <strong className="fnd-commit-item__subject">
+                    {commit.subject || "(no subject)"}
+                  </strong>
+                  {(commit.author || commitDate) && (
+                    <span className="fnd-commit-item__meta">
+                      {[commit.author, commitDate].filter(Boolean).join(" · ")}
+                    </span>
+                  )}
+                </div>
+                {commit.body.trim() && (
+                  <div className="fnd-commit-item__body">
+                    {renderMarkdown(commit.body)}
+                  </div>
+                )}
+              </article>
+            );
+          })
+        )}
       </div>
     </div>
   );

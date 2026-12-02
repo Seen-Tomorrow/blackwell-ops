@@ -365,7 +365,7 @@ export interface ProviderConfig {
     verbose?: boolean;
     /** Free-form, e.g. "-lv 4" or "--verbose" */
     verboseArgs?: string;
-    /** Fusion adapter: `ggml_master` (full log belt), `ggml_quiet` (silent /slots-only), `ggml_tom`. */
+    /** Fusion adapter: `ggml_master` (full log belt) or `ggml_quiet` (silent /slots-only). */
     fusionAdapter?: string;
   };
   display_order?: number;
@@ -553,6 +553,28 @@ export interface FoundryChangelog {
   /** Markdown body from the GitHub release. */
   body: string;
   publishedAt: string;
+}
+
+/** Single commit entry in the FOUNDRY per-commit changelog. */
+export interface FoundryCommitEntry {
+  sha: string;
+  shortSha: string;
+  subject: string;
+  /** Commit description truncated before any Requirements section. */
+  body: string;
+  author: string;
+  date: string;
+  htmlUrl: string;
+}
+
+/** Commit-level changelog between LOCAL and REMOTE (or single HEAD commit). */
+export interface FoundryCommitChangelog {
+  repo: string;
+  baseCommit: string | null;
+  headCommit: string;
+  totalCommits: number;
+  compareUrl: string;
+  commits: FoundryCommitEntry[];
 }
 
 /** Build metadata extracted from a compiled binary via --version + file mtime. */

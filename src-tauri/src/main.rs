@@ -640,6 +640,7 @@ async fn main() {
             reactor_foundry::foundry_clear_work_cache,
             reactor_foundry::foundry_clear_sccache,
             reactor_foundry::foundry_remote_changelog,
+            reactor_foundry::foundry_commit_changelog,
             reactor_foundry::foundry_pr_titles,
             foundry_toolchain::foundry_get_toolchain_install_info,
             foundry_toolchain::foundry_open_toolchain_install_folder,

@@ -3137,6 +3137,34 @@ pub async fn foundry_remote_changelog(
     crate::github_releases::fetch_repo_latest_release(&repo).await
 }
 
+/// Commit-level changelog for the provider's GitHub repo (FOUNDRY commit changelog).
+/// When `base_commit` and `head_commit` differ, fetches every commit in `base..head`
+/// in a single cached GitHub compare call; otherwise fetches `head_commit`.
+#[tauri::command]
+pub async fn foundry_commit_changelog(
+    app: tauri::State<'_, crate::engine::AppContext>,
+    provider_id: String,
+    base_commit: Option<String>,
+    head_commit: String,
+) -> Result<crate::github_releases::RepoCommitChangelog, String> {
+    let git_url = {
+        let cfg = app.config.lock().map_err(|e| e.to_string())?;
+        cfg.providers
+            .iter()
+            .find(|p| p.id == provider_id)
+            .map(|p| p.git_url.clone())
+            .unwrap_or_default()
+    };
+    let repo = git::extract_github_owner_repo(&git_url)
+        .ok_or_else(|| "No GitHub repository for this engine — commit log unavailable.".to_string())?;
+    crate::github_releases::fetch_repo_commit_changelog(
+        &repo,
+        base_commit.as_deref(),
+        &head_commit,
+    )
+    .await
+}
+
 /// Fetch PR titles for HISTORY chip tooltips (confirm modal).
 ///
 /// Calls the GitHub REST API via the Rust reqwest client (the browser `fetch` from the

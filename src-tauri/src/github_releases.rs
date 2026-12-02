@@ -103,6 +103,8 @@ fn github_pat_present() -> bool {
 /// (unauthenticated, zero `api.github.com` rate-limit usage).
 const CHANNEL_MANIFEST_TTL: Duration = Duration::from_secs(5 * 60);
 const LATEST_TAG_CACHE_TTL: Duration = Duration::from_secs(6 * 60 * 60);
+/// Concrete commit SHAs and `base...head` ranges are immutable; cache for 7 days on disk.
+const COMMIT_LOG_CACHE_TTL: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 /// `force` re-fetches issued within this window share one round-trip (the Updates tab
 /// fires 3 parallel force calls; without this they'd be 3 separate fetches).
 const FORCE_DEDUP_WINDOW: Duration = Duration::from_secs(10);
@@ -622,6 +624,229 @@ pub async fn fetch_repo_latest_release(repo: &str) -> Result<RepoReleaseNotes, S
         html_url,
         body: release_body,
         published_at,
+    })
+}
+
+/// Single commit entry for the FOUNDRY per-commit changelog.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoCommitEntry {
+    pub sha: String,
+    pub short_sha: String,
+    pub subject: String,
+    /// Commit description up to (and excluding) any `Requirements` section.
+    pub body: String,
+    pub author: String,
+    pub date: String,
+    pub html_url: String,
+}
+
+/// Per-commit changelog for a provider's upstream repo: every commit in `base..head`
+/// (newest first, capped) or the single `head_commit` when up to date.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoCommitChangelog {
+    pub repo: String,
+    pub base_commit: Option<String>,
+    pub head_commit: String,
+    pub total_commits: usize,
+    pub compare_url: String,
+    pub commits: Vec<RepoCommitEntry>,
+}
+
+fn is_requirements_heading(line: &str, next_line: Option<&str>) -> bool {
+    let trimmed = line.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    // Markdown ATX heading: `# Requirements`, `## Requirements`, etc.
+    let stripped_hashes = trimmed.trim_start_matches('#');
+    if stripped_hashes.len() < trimmed.len()
+        && stripped_hashes.starts_with(char::is_whitespace)
+    {
+        let label = stripped_hashes.trim().trim_end_matches('#').trim().trim_end_matches(':').trim();
+        if label.eq_ignore_ascii_case("requirements") {
+            return true;
+        }
+    }
+    // Bold or plain label: `**Requirements**`, `**Requirements:**`, `Requirements:`
+    let unbolded = trimmed.trim_matches('*').trim_matches('_').trim();
+    if unbolded.eq_ignore_ascii_case("requirements:") {
+        return true;
+    }
+    if (trimmed.starts_with("**") && trimmed.ends_with("**"))
+        && unbolded.trim_end_matches(':').trim().eq_ignore_ascii_case("requirements")
+    {
+        return true;
+    }
+    // Setext heading: `Requirements` underlined with `---` or `===`
+    if trimmed.trim_end_matches(':').trim().eq_ignore_ascii_case("requirements") {
+        if let Some(next) = next_line {
+            let n = next.trim();
+            if n.len() >= 2 && (n.chars().all(|c| c == '-') || n.chars().all(|c| c == '=')) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Split a git commit message into `(subject, body)` and cut `body` before any
+/// `Requirements` section (the llama.cpp PR checklist boilerplate).
+pub fn split_and_trim_commit_message(raw: &str) -> (String, String) {
+    let lines: Vec<&str> = raw.lines().collect();
+    let Some(first_idx) = lines.iter().position(|l| !l.trim().is_empty()) else {
+        return (String::new(), String::new());
+    };
+    let subject = lines[first_idx].trim().to_string();
+    let rest = &lines[first_idx + 1..];
+
+    let mut kept: Vec<&str> = Vec::with_capacity(rest.len());
+    for (i, line) in rest.iter().enumerate() {
+        let next = rest.get(i + 1).copied();
+        if is_requirements_heading(line, next) {
+            break;
+        }
+        kept.push(*line);
+    }
+
+    // Trim leading/trailing blank lines.
+    while kept.first().map(|l| l.trim().is_empty()).unwrap_or(false) {
+        kept.remove(0);
+    }
+    while kept.last().map(|l| l.trim().is_empty()).unwrap_or(false) {
+        kept.pop();
+    }
+
+    (subject, kept.join("\n"))
+}
+
+fn parse_commit_entry(repo: &str, item: &serde_json::Value) -> RepoCommitEntry {
+    let sha = item
+        .get("sha")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_string();
+    let short_sha: String = sha.chars().take(8).collect();
+    let commit = item.get("commit");
+    let raw_msg = commit
+        .and_then(|c| c.get("message"))
+        .and_then(|v| v.as_str())
+        .unwrap_or_default();
+    let (subject, body) = split_and_trim_commit_message(raw_msg);
+    let author = item
+        .get("author")
+        .and_then(|a| a.get("login"))
+        .and_then(|v| v.as_str())
+        .or_else(|| {
+            commit
+                .and_then(|c| c.get("author"))
+                .and_then(|a| a.get("name"))
+                .and_then(|v| v.as_str())
+        })
+        .unwrap_or_default()
+        .to_string();
+    let date = commit
+        .and_then(|c| c.get("committer"))
+        .and_then(|a| a.get("date"))
+        .and_then(|v| v.as_str())
+        .or_else(|| {
+            commit
+                .and_then(|c| c.get("author"))
+                .and_then(|a| a.get("date"))
+                .and_then(|v| v.as_str())
+        })
+        .unwrap_or_default()
+        .to_string();
+    let html_url = item
+        .get("html_url")
+        .and_then(|v| v.as_str())
+        .map(String::from)
+        .unwrap_or_else(|| format!("https://github.com/{repo}/commit/{sha}"));
+
+    RepoCommitEntry {
+        sha,
+        short_sha,
+        subject,
+        body,
+        author,
+        date,
+        html_url,
+    }
+}
+
+/// Fetch every commit between `base_commit` and `head_commit` (newest first, capped at 30)
+/// via a single cached GitHub compare call, or the single `head_commit` when up to date.
+pub async fn fetch_repo_commit_changelog(
+    repo: &str,
+    base_commit: Option<&str>,
+    head_commit: &str,
+) -> Result<RepoCommitChangelog, String> {
+    const MAX_COMMITS: usize = 30;
+    let head = head_commit.trim();
+    if head.is_empty() {
+        return Err("No commit hash available yet.".to_string());
+    }
+    let base = base_commit.map(str::trim).filter(|s| !s.is_empty());
+
+    let same_commit = base
+        .map(|b| {
+            b.eq_ignore_ascii_case(head)
+                || head.to_ascii_lowercase().starts_with(&b.to_ascii_lowercase())
+                || b.to_ascii_lowercase().starts_with(&head.to_ascii_lowercase())
+        })
+        .unwrap_or(false);
+
+    if let Some(b) = base.filter(|_| !same_commit) {
+        let url = format!("https://api.github.com/repos/{repo}/compare/{b}...{head}");
+        if let Ok(val) = github_get_json_cached(&url, COMMIT_LOG_CACHE_TTL, false).await {
+            if let Some(arr) = val.get("commits").and_then(|v| v.as_array()) {
+                if !arr.is_empty() {
+                    let total_commits = val
+                        .get("total_commits")
+                        .and_then(|v| v.as_u64())
+                        .map(|n| n as usize)
+                        .unwrap_or(arr.len());
+                    let commits: Vec<RepoCommitEntry> = arr
+                        .iter()
+                        .rev()
+                        .take(MAX_COMMITS)
+                        .map(|item| parse_commit_entry(repo, item))
+                        .collect();
+                    let compare_url = val
+                        .get("html_url")
+                        .and_then(|v| v.as_str())
+                        .map(String::from)
+                        .unwrap_or_else(|| format!("https://github.com/{repo}/compare/{b}...{head}"));
+                    return Ok(RepoCommitChangelog {
+                        repo: repo.to_string(),
+                        base_commit: Some(b.to_string()),
+                        head_commit: head.to_string(),
+                        total_commits,
+                        compare_url,
+                        commits,
+                    });
+                }
+            }
+        }
+    }
+
+    let url = format!("https://api.github.com/repos/{repo}/commits/{head}");
+    let val = github_get_json_cached(&url, COMMIT_LOG_CACHE_TTL, false).await?;
+    let entry = parse_commit_entry(repo, &val);
+    let compare_url = entry.html_url.clone();
+    let resolved_head = if entry.sha.is_empty() {
+        head.to_string()
+    } else {
+        entry.sha.clone()
+    };
+    Ok(RepoCommitChangelog {
+        repo: repo.to_string(),
+        base_commit: None,
+        head_commit: resolved_head,
+        total_commits: 1,
+        compare_url,
+        commits: vec![entry],
     })
 }
 
@@ -1489,5 +1714,35 @@ mod tests {
             "kept"
         );
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn commit_message_cuts_at_requirements_heading() {
+        let raw = "app : set distinct PDB_NAME (#33156)\n\n## Overview\n\nFixes PDB collision.\n\n## Additional information\n\nRefs #23296\n\n## Requirements\n\n- I have read the guidelines\n";
+        let (subject, body) = split_and_trim_commit_message(raw);
+        assert_eq!(subject, "app : set distinct PDB_NAME (#33156)");
+        assert!(body.contains("## Overview"));
+        assert!(body.contains("Refs #23296"));
+        assert!(!body.contains("Requirements"));
+        assert!(!body.contains("guidelines"));
+    }
+
+    #[test]
+    fn commit_message_without_requirements_keeps_full_body() {
+        let raw = "CUDA: fix grid-stride loop (#33140)\n\nEach thread processes 2 elements.\n";
+        let (subject, body) = split_and_trim_commit_message(raw);
+        assert_eq!(subject, "CUDA: fix grid-stride loop (#33140)");
+        assert_eq!(body, "Each thread processes 2 elements.");
+    }
+
+    #[test]
+    fn commit_message_handles_setext_and_subject_only() {
+        let setext = "fix: something\n\nSummary line.\n\nRequirements\n---\n- checklist\n";
+        let (_, body) = split_and_trim_commit_message(setext);
+        assert_eq!(body, "Summary line.");
+
+        let (subject, empty_body) = split_and_trim_commit_message("chore: bump");
+        assert_eq!(subject, "chore: bump");
+        assert!(empty_body.is_empty());
     }
 }

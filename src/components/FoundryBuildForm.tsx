@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import type { FoundryChangelog, FoundryFlagDefaults, FoundrySourcePreview, ProviderConfig } from "../lib/types";
+import type { FoundryChangelog, FoundryCommitChangelog, FoundryFlagDefaults, FoundrySourcePreview, ProviderConfig } from "../lib/types";
 import { profileEnvLookup } from "../lib/types";
 import { useTelemetry } from "../context/TelemetryContext";
 import { ENV_META, type Env } from "../lib/foundry_constants";
@@ -9,7 +9,7 @@ import { engineVersionParts } from "../lib/engineOverview";
 import { useFoundry } from "../hooks/useFoundry";
 import FoundryToolchainPanel from "./FoundryToolchainPanel";
 import FoundryCachePanel from "./FoundryCachePanel";
-import FoundryChangelogPane from "./FoundryChangelog";
+import FoundryChangelogPane, { FoundryCommitChangelogPane } from "./FoundryChangelog";
 import FoundryEnginePicker from "./FoundryEnginePicker";
 import {
   CUDA_ARCH_BUILD_OPTIONS,
@@ -60,6 +60,7 @@ function sourceVerdict(
   preview: FoundrySourcePreview | null,
   loading: boolean,
   env: Env,
+  releaseTag?: string | null,
 ): Verdict {
   const envLabel = ENV_META[env].label;
   if (loading) {
@@ -84,7 +85,7 @@ function sourceVerdict(
     case "update_available":
       return {
         tone: "amber",
-        badge: "NEW SOURCE",
+        badge: releaseTag ? `NEW CHANGES IN ${releaseTag}` : "NEW CHANGES",
         line: "Origin is ahead — rebuild to pick it up.",
       };
     case "binary_stale":
@@ -169,6 +170,10 @@ export default function FoundryBuildForm({
   const [changelog, setChangelog] = useState<FoundryChangelog | null>(null);
   const [changelogLoading, setChangelogLoading] = useState(false);
   const [changelogError, setChangelogError] = useState<string | null>(null);
+  const [commitLogOpen, setCommitLogOpen] = useState(false);
+  const [commitLog, setCommitLog] = useState<FoundryCommitChangelog | null>(null);
+  const [commitLogLoading, setCommitLogLoading] = useState(false);
+  const [commitLogError, setCommitLogError] = useState<string | null>(null);
   const [toolchainReady, setToolchainReady] = useState(false);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
@@ -195,7 +200,17 @@ export default function FoundryBuildForm({
     setChangelogOpen(false);
     setChangelog(null);
     setChangelogError(null);
+    setCommitLogOpen(false);
+    setCommitLog(null);
+    setCommitLogError(null);
   }, [provider.id, provider.build_profile, provider.foundry_generator]);
+
+  // Reset cached commit log when the observed local/remote commits change.
+  const commitRangeKey = `${provider.id}|${sourcePreview?.local_commit ?? ""}|${sourcePreview?.remote_commit ?? ""}`;
+  useEffect(() => {
+    setCommitLog(null);
+    setCommitLogError(null);
+  }, [commitRangeKey]);
 
   useEffect(() => {
     let cancelled = false;
@@ -209,6 +224,18 @@ export default function FoundryBuildForm({
       .finally(() => { if (!cancelled) setSourceLoading(false); });
     return () => { cancelled = true; };
   }, [provider.id, environment]);
+
+  // Quietly prefetch the 6h-cached major release tag so the SOURCE header can show
+  // e.g. "NEW CHANGES IN v1.1.0" and opening the major changelog is instant.
+  useEffect(() => {
+    let cancelled = false;
+    void invoke<FoundryChangelog>("foundry_remote_changelog", {
+      providerId: provider.id,
+    })
+      .then((data) => { if (!cancelled) setChangelog(data); })
+      .catch(() => { /* silent — user-triggered open still surfaces any error */ });
+    return () => { cancelled = true; };
+  }, [provider.id]);
 
   const prHistory = useMemo(
     () =>
@@ -241,7 +268,8 @@ export default function FoundryBuildForm({
     setBuildProfile((current) => (current.trim() ? current : flagDefaults.defaultProfile));
   }, [flagDefaults]);
 
-  const verdict = sourceVerdict(sourcePreview, sourceLoading, environment);
+  const releaseTag = changelog?.tag?.trim() || null;
+  const verdict = sourceVerdict(sourcePreview, sourceLoading, environment, releaseTag);
   const summaryLine = [
     sourcePreview?.local_commit ? `local ${sourcePreview.local_commit}` : null,
     sourcePreview?.remote_commit ? `remote ${sourcePreview.remote_commit}` : null,
@@ -287,6 +315,7 @@ export default function FoundryBuildForm({
       setChangelogOpen(false);
       return;
     }
+    setCommitLogOpen(false);
     setChangelogOpen(true);
     if (changelog || changelogLoading) return;
     setChangelogLoading(true);
@@ -304,6 +333,40 @@ export default function FoundryBuildForm({
       setChangelogLoading(false);
     }
   }, [changelogOpen, changelog, changelogLoading, provider.id]);
+
+  const headCommitForLog = sourcePreview?.remote_commit || sourcePreview?.local_commit || "";
+  const toggleCommitLog = useCallback(async () => {
+    if (commitLogOpen) {
+      setCommitLogOpen(false);
+      return;
+    }
+    setChangelogOpen(false);
+    setCommitLogOpen(true);
+    if (commitLog || commitLogLoading || !headCommitForLog) return;
+    setCommitLogLoading(true);
+    setCommitLogError(null);
+    try {
+      const data = await invoke<FoundryCommitChangelog>("foundry_commit_changelog", {
+        providerId: provider.id,
+        baseCommit: sourcePreview?.local_commit ?? null,
+        headCommit: headCommitForLog,
+      });
+      setCommitLog(data);
+    } catch (err) {
+      setCommitLogError(
+        typeof err === "string" ? err : "Could not load the commit changelog.",
+      );
+    } finally {
+      setCommitLogLoading(false);
+    }
+  }, [
+    commitLogOpen,
+    commitLog,
+    commitLogLoading,
+    headCommitForLog,
+    provider.id,
+    sourcePreview?.local_commit,
+  ]);
 
   const toggleArch = (code: string) => {
     setSelectedArchs(prev => {
@@ -417,8 +480,15 @@ export default function FoundryBuildForm({
         <div className="fnd-source__top">
           <span className="fnd-source__label">SOURCE</span>
           <span className="fnd-source__badge">{verdict.badge}</span>
-          {sourcePreview?.branch && (
-            <span className="fnd-source__branch">{sourcePreview.branch}</span>
+          {(sourcePreview?.branch || (releaseTag && sourcePreview?.status !== "update_available")) && (
+            <span className="fnd-source__branch">
+              {[
+                sourcePreview?.status !== "update_available" ? releaseTag : null,
+                sourcePreview?.branch ?? null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
           )}
         </div>
 
@@ -453,16 +523,17 @@ export default function FoundryBuildForm({
             aria-expanded={changelogOpen}
             onClick={() => void toggleChangelog()}
           >
-            {changelogOpen ? "HIDE CHANGELOG" : "VIEW CHANGELOG"}
+            {changelogOpen ? "HIDE MAJOR RELEASE" : "CHANGELOG - MAJOR RELEASE"}
           </button>
-          {sourcePreview?.message && (
-            <details className="fnd-source__details">
-              <summary>DETAILS</summary>
-              <span>
-                {sourcePreview.message}
-                {summaryLine ? ` · ${summaryLine}` : ""}
-              </span>
-            </details>
+          {(sourcePreview?.message || headCommitForLog) && (
+            <button
+              type="button"
+              className="fnd-form__btn fnd-source__changelog-btn"
+              aria-expanded={commitLogOpen}
+              onClick={() => void toggleCommitLog()}
+            >
+              {commitLogOpen ? "HIDE COMMIT CHANGELOG" : "CHANGELOG FOR THIS COMMIT"}
+            </button>
           )}
         </div>
 
@@ -474,6 +545,24 @@ export default function FoundryBuildForm({
               <p className="fnd-source__changelog-error">{changelogError}</p>
             ) : changelog ? (
               <FoundryChangelogPane changelog={changelog} />
+            ) : null}
+          </div>
+        )}
+
+        {commitLogOpen && (
+          <div className="fnd-source__changelog">
+            {sourcePreview?.message && (
+              <p className="fnd-source__commit-details-line">
+                {sourcePreview.message}
+                {summaryLine ? ` · ${summaryLine}` : ""}
+              </p>
+            )}
+            {commitLogLoading ? (
+              <p className="fnd-source__changelog-status">LOADING COMMIT CHANGELOG…</p>
+            ) : commitLogError ? (
+              <p className="fnd-source__changelog-error">{commitLogError}</p>
+            ) : commitLog ? (
+              <FoundryCommitChangelogPane changelog={commitLog} />
             ) : null}
           </div>
         )}

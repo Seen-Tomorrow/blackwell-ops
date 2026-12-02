@@ -221,6 +221,8 @@ ipc_registry! {
     "DenialsView" => crate::engine_denials::DenialsView,
     "DenialRuleView" => crate::engine_denials::DenialRuleView,
     "FoundryChangelog" => crate::github_releases::RepoReleaseNotes,
+    "FoundryCommitChangelog" => crate::github_releases::RepoCommitChangelog,
+    "FoundryCommitEntry" => crate::github_releases::RepoCommitEntry,
     "GpuControlDeviceInfo" => crate::gpu_control::GpuControlDeviceInfo,
     "GpuControlStepResult" => crate::gpu_control::GpuControlStepResult,
     "GpuControlApplyResult" => crate::gpu_control::GpuControlApplyResult,

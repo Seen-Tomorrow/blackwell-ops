@@ -19,6 +19,8 @@
   "ExportFactoryTemplateResult": ["templateVersion", "paths"],
   "ExtraFileEntry": ["path", "fileName", "role", "roleEvidence", "sizeBytes", "sizeStr", "lookupDims", "splitNo", "splitCount", "tensorsDeclared", "rootLabel"],
   "FoundryChangelog": ["repo", "tag", "name", "htmlUrl", "body", "publishedAt"],
+  "FoundryCommitChangelog": ["repo", "baseCommit", "headCommit", "totalCommits", "compareUrl", "commits"],
+  "FoundryCommitEntry": ["sha", "shortSha", "subject", "body", "author", "date", "htmlUrl"],
   "FoundryFlagDefaults": ["defaultProfile", "mandatory", "modes"],
   "FoundryFlagMode": ["id", "label", "profile", "hint"],
   "FoundrySourcePreview": ["status", "branch", "local_commit", "remote_commit", "installed_version", "installed_commit", "message", "banner_tone"],
