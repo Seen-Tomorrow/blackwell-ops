@@ -73,8 +73,10 @@ describe("sanitizeCatalogStore", () => {
     expect(s.sets[0]).toHaveLength(CATALOG_ENDPOINTS_MAX);
   });
 
-  it("clamps activeSet and never returns a fifth-plus index", () => {
-    expect(sanitizeCatalogStore(rawStore([], { activeSet: 9 })).activeSet).toBe(4);
+  it("clamps activeSet and never returns an out-of-range index", () => {
+    expect(sanitizeCatalogStore(rawStore([], { activeSet: 99 })).activeSet).toBe(
+      CATALOG_SET_COUNT - 1,
+    );
     expect(sanitizeCatalogStore(rawStore([], { activeSet: -3 })).activeSet).toBe(0);
     expect(clampSetIndex(2.9)).toBe(2);
   });

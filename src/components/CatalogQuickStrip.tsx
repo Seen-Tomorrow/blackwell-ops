@@ -382,39 +382,12 @@ export default function CatalogQuickStrip({
             title="Endpoints — one BRAIN plus any number of WORKER models. Launching a set starts every filled row with the cockpit's current config."
           >
             <div className="catalog-quick-section__head-row catalog-quick-section__head-row--label">
-              <div className="catalog-quick-section__sets" role="tablist" aria-label="Endpoint sets">
-                {Array.from({ length: CATALOG_SET_COUNT }, (_, i) => {
-                  const idx = i as CatalogSetIndex;
-                  const active = activeSet === idx;
-                  return (
-                    <button
-                      key={idx}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      className={`catalog-quick-set-btn${active ? " catalog-quick-set-btn--active" : ""}`}
-                      title={`Endpoint set ${idx + 1}${active ? " (active)" : ""}`}
-                      onClick={() => {
-                        if (editingId) {
-                          dispatchAppEvent(EVENTS.catalogEndpointCancel, {
-                            endpointId: editingId,
-                          });
-                          setEditingId(null);
-                        }
-                        onSelectSet(idx);
-                      }}
-                    >
-                      {idx + 1}
-                    </button>
-                  );
-                })}
-              </div>
               <div className="catalog-quick-section__title-cluster">
                 <span className="catalog-quick-section__title">ENDPOINTS</span>
                 <button
                   type="button"
-                  className={`catalog-quick-section__help${
-                    apiOpen ? " catalog-quick-section__help--active" : ""
+                  className={`catalog-quick-section__api${
+                    apiOpen ? " catalog-quick-section__api--active" : ""
                   }`}
                   title="Local OpenAI-compatible API endpoints for external harnesses and tools"
                   aria-label="Local API endpoints"
@@ -462,6 +435,33 @@ export default function CatalogQuickStrip({
               >
                 {expanded ? "\u25BC" : "\u25B6"}
               </button>
+            </div>
+            <div className="catalog-quick-section__sets" role="tablist" aria-label="Endpoint sets">
+              {Array.from({ length: CATALOG_SET_COUNT }, (_, i) => {
+                const idx = i as CatalogSetIndex;
+                const active = activeSet === idx;
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    className={`catalog-quick-set-btn${active ? " catalog-quick-set-btn--active" : ""}`}
+                    title={`Endpoint set ${idx + 1}${active ? " (active)" : ""}`}
+                    onClick={() => {
+                      if (editingId) {
+                        dispatchAppEvent(EVENTS.catalogEndpointCancel, {
+                          endpointId: editingId,
+                        });
+                        setEditingId(null);
+                      }
+                      onSelectSet(idx);
+                    }}
+                  >
+                    {idx + 1}
+                  </button>
+                );
+              })}
             </div>
           </header>
           <div
