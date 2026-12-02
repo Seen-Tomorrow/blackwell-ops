@@ -7,8 +7,20 @@ import { transform } from "lightningcss";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
-const root = process.cwd();
-const files = ["src/index.css", ...readdirSync("src/styles").filter((f) => f.endsWith(".css")).map((f) => join("src/styles", f))];
+function walkModuleCss(dir, out = []) {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) walkModuleCss(p, out);
+    else if (e.isFile() && e.name.endsWith(".module.css")) out.push(p);
+  }
+  return out;
+}
+
+const files = [
+  "src/index.css",
+  ...readdirSync("src/styles").filter((f) => f.endsWith(".css")).map((f) => join("src/styles", f)),
+  ...walkModuleCss("src"),
+];
 
 function scanEarlyTerminators(text, file) {
   const out = [];

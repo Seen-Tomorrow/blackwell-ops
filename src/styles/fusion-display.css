@@ -1288,16 +1288,6 @@
   color: var(--theme-provider-pill-active-text);
 }
 
-.vram-fc-placement__detail {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: color-mix(in srgb, var(--display-face-text-muted) 86%, transparent);
-  font-weight: 400;
-  letter-spacing: 0;
-  text-transform: none;
-}
-
 .vram-forecast-scenario-badge {
   width: auto;
   min-width: 0;
@@ -2057,9 +2047,6 @@
 }
 .vram-fc-bar__need-split-lab {
   opacity: 0.88;
-}
-.vram-fc-bar__need-split--buf {
-  opacity: 0.8;
 }
 /* NEED hero — free-pool visual paint (ok / caution / warn / hot); locked to bar fill */
 .vram-fc-bar__need-prefix {
@@ -4894,12 +4881,6 @@ html[data-industrial-bezel="brush"] {
   border-color: color-mix(in srgb, var(--display-face-text) 35%, transparent);
 }
 
-.fusion-ops-chip--quiet {
-  background: var(--fixed-amber-500-a18);
-  border-color: var(--fixed-amber-500-a42);
-  color: var(--fixed-amber-400);
-}
-
 .fusion-ops-chip--stop {
   background: var(--fixed-c-dc2626-a78);
   border-color: var(--fixed-red-500-a55);
@@ -4980,26 +4961,6 @@ html[data-industrial-bezel="brush"] {
 .fusion-instrument__chrome {
   margin-bottom: 2px;
   min-height: 16px;
-}
-
-/* Live-feed badge: SSE = metrics come straight off the engine stream, POLL = legacy path. */
-.fusion-instrument__source {
-  font-size: var(--type-micro);
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  line-height: 1;
-  flex-shrink: 0;
-  padding: 2px 5px;
-  border: 1px solid color-mix(in srgb, var(--display-face-text-muted) 30%, transparent);
-  border-radius: 2px;
-  color: color-mix(in srgb, var(--display-face-text-muted) 80%, transparent);
-}
-
-.fusion-instrument__source--sse {
-  color: var(--theme-info);
-  background: color-mix(in srgb, var(--theme-info) 11%, transparent);
-  border-color: color-mix(in srgb, var(--theme-info) 45%, transparent);
-  text-shadow: none;
 }
 
 .fusion-instrument__phase {

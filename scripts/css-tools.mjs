@@ -193,16 +193,44 @@ function buildUsage() {
           if (c === "\\") { i += 2; continue; }
           if (c === "`") { emitLiteral(t.slice(start, i), "template"); i++; return; }
           if (c === "$" && t[i + 1] === "{") {
-            emitLiteral(t.slice(start, i), "template");
+            const seg = t.slice(start, i);
+            emitLiteral(seg, "template");
+            const tail = seg.match(/([\w-]{2,64})$/);
+            if (tail) addFragment(prefixes, tail[1]);
             i += 2; scanExpression(); start = i; continue;
           }
           i++;
         }
       };
+      const scanRegex = () => {
+        let j = i + 1;
+        let inClass = false;
+        while (j < n) {
+          const ch = t[j];
+          if (ch === "\\" && j + 1 < n) { j += 2; continue; }
+          if (ch === "\n" || ch === "\r") return false;
+          if (ch === "[") { inClass = true; j++; continue; }
+          if (ch === "]") { inClass = false; j++; continue; }
+          if (ch === "/" && !inClass) {
+            i = j + 1;
+            while (i < n && /[a-z]/i.test(t[i])) i++;
+            return true;
+          }
+          j++;
+        }
+        return false;
+      };
+      const prevNonWs = (pos) => {
+        for (let k = pos - 1; k >= 0; k--) {
+          if (!/\s/.test(t[k])) return t[k];
+        }
+        return "";
+      };
       while (i < n) {
         const c = t[i];
         if (c === "/" && t[i + 1] === "/") { i = lineEnd(i + 2); continue; }
         if (c === "/" && t[i + 1] === "*") { const e = t.indexOf("*/", i + 2); i = e < 0 ? n : e + 2; continue; }
+        if (c === "/" && "(=,:[!&|?{;".includes(prevNonWs(i))) { if (scanRegex()) continue; }
         if (c === '"' || c === "'") { if (!scanString(c)) i++; continue; }
         if (c === "`") { scanTemplate(); continue; }
         i++;

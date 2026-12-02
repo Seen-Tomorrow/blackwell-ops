@@ -60,8 +60,16 @@ enough; everything here is a rule that costs real time or data when missed.
   idiom — do **not** strip those.
 - Off-theme by decision: `--boc-*`, `--dev-danger*`, `--custom-flags-amber*`.
   `--theme-nv-green` / `--theme-telemetry-*` are aliases, not a third palette.
-- Styles live in domain partials (`src/styles/*.css`); `src/index.css` is Tailwind + imports only, and
-  `type-scale.css` stays last.
+- Styles live in domain partials (`src/styles/*.css`) or co-located CSS Modules (`*.module.css`);
+  `src/index.css` is Tailwind + imports only, and `type-scale.css` stays last.
+- **Prefer co-located `Component.module.css`** for new components and components being reworked —
+  keeps styles local, avoids global cascade/hover collisions, and deletes cleanly with the component.
+  Still name `--theme-*` tokens only (no color literals, no `[data-theme]` forks). Migrate existing
+  global partials opportunistically; never bulk-rewrite them.
+- **No per-widget token sprawl:** before adding a new `--theme-*` token to `tokens-base.css` /
+  `app-themes.ts`, reuse existing surface/ink roles (`--theme-chip-solid-*`, `--theme-launch-*`,
+  `--theme-panel`/`--theme-text`, `--theme-warn`/`--theme-danger`/`--theme-info`). Add a new token
+  only for a genuinely distinct semantic role.
 - Tailwind = layout only: no color utilities, no arbitrary `text-[Npx]`.
 - `bg-black/NN` reproductions are face-unsafe; `/NN` alpha tails always
   `color-mix(in srgb, var(--x) NN%, transparent)`.

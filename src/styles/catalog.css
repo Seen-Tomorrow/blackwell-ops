@@ -1690,10 +1690,6 @@
   text-align: center;
 }
 
-.catalog-quick-section__action--connect {
-  margin-left: auto;
-}
-
 .catalog-quick-section__action--launch:hover:not(:disabled) {
   color: var(--theme-provider-pill-hover-text);
   border-color: var(--theme-provider-pill-hover-border);
@@ -1944,13 +1940,6 @@
   color: color-mix(in srgb, var(--theme-accent-bright, var(--theme-accent)) 75%, var(--theme-text-muted));
 }
 
-.catalog-sort-sep {
-  width: 1px;
-  align-self: stretch;
-  margin: 1px 2px;
-  background: color-mix(in srgb, var(--theme-border-subtle) 70%, transparent);
-}
-
 /* Card pin / seat / fit-now chips */
 [data-model-catalog] .model-card-pin {
   color: color-mix(in srgb, var(--theme-text-muted) 70%, transparent);
@@ -1975,32 +1964,6 @@
   border-color: color-mix(in srgb, var(--theme-nv-green) 45%, transparent);
   color: var(--theme-nv-green);
   background: color-mix(in srgb, var(--theme-nv-green) 10%, transparent);
-}
-
-[data-model-catalog] .model-card-fitnow {
-  letter-spacing: 0.06em;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 50%, transparent);
-  color: var(--theme-text-muted);
-  background: transparent;
-}
-
-[data-model-catalog] .model-card-fitnow--fits {
-  border-color: color-mix(in srgb, var(--theme-nv-green) 45%, transparent);
-  color: var(--theme-nv-green);
-}
-
-[data-model-catalog] .model-card-fitnow--tight {
-  border-color: var(--fixed-amber-500-a5);
-  color: var(--fixed-amber-500);
-}
-
-[data-model-catalog] .model-card-fitnow--no {
-  border-color: var(--fixed-red-500-a45);
-  color: var(--fixed-red-500-a85);
-}
-
-[data-model-catalog] .model-card-fitnow--unknown {
-  opacity: 0.7;
 }
 
 /* ── ModelCatalog (de-Tailwind surface classes) ───────────────────────────── */
@@ -2463,22 +2426,6 @@
 
 .mcard-date {
   color: color-mix(in srgb, var(--theme-text) 60%, transparent);
-}
-
-/* ⚠ SCAN button (no metadata) — warn idle, info while scanning */
-.mcard-scan {
-  border-color: color-mix(in srgb, var(--theme-warn) 30%, transparent);
-  color: var(--theme-warn);
-}
-
-.mcard-scan:hover {
-  background: color-mix(in srgb, var(--theme-warn) 10%, transparent);
-}
-
-.mcard-scan--scanning {
-  border-color: color-mix(in srgb, var(--theme-info) 40%, transparent);
-  background: color-mix(in srgb, var(--theme-info) 10%, transparent);
-  color: var(--theme-info);
 }
 
 /* Quant badge — NVFP = accent, other = info */

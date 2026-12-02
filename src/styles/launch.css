@@ -242,15 +242,6 @@
   justify-content: flex-end;
 }
 
-.config-panel-toolbar__sep {
-  align-self: stretch;
-  width: 1px;
-  min-height: 1.1rem;
-  margin: 0 2px;
-  background: color-mix(in srgb, var(--theme-border-subtle) 70%, transparent);
-  flex-shrink: 0;
-}
-
 .config-launch-rail {
   position: relative;
   z-index: 1;

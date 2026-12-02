@@ -323,13 +323,6 @@
   opacity: 0;
 }
 
-.harness-sidebar__header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 2px 6px 8px;
-}
-
 .harness-sidebar__brand {
   display: flex;
   align-items: center;
@@ -339,12 +332,6 @@
 .harness-sidebar__title {
   font-size: 14px;
   font-weight: 600;
-}
-
-.harness-sidebar__header-actions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
 }
 
 .harness-dot {
@@ -393,35 +380,6 @@
   color: var(--theme-text);
 }
 
-.harness-nav-row {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  border: none;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--theme-text);
-  font-size: 13px;
-  cursor: pointer;
-  text-align: left;
-}
-
-.harness-nav-row:hover {
-  background: color-mix(in srgb, var(--theme-text) 6%, transparent);
-}
-
-.harness-nav-row--active {
-  background: color-mix(in srgb, var(--theme-text) 9%, transparent);
-}
-
-.harness-nav-icon {
-  color: var(--theme-text-muted);
-  font-size: 13px;
-  flex-shrink: 0;
-}
-
 .harness-nav-label {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -444,23 +402,6 @@
 
 .harness-sidebar__section-head .harness-sidebar__section-label {
   padding: 0 8px;
-}
-
-.harness-sidebar__list {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.harness-sidebar__projects {
-  max-height: 150px;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
 }
 
 .harness-project-input {
@@ -495,26 +436,12 @@
   border-color: color-mix(in srgb, var(--theme-accent) 35%, var(--theme-border));
 }
 
-.harness-recent-row__text {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  min-width: 0;
-  flex: 1;
-}
-
 .harness-recent-row__title {
   font-size: 12.5px;
   color: var(--theme-text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.harness-recent-row__sub {
-  font-size: 11px;
-  color: var(--theme-text-muted);
-  flex-shrink: 0;
 }
 
 .harness-recent-row__right {
@@ -561,13 +488,6 @@
   flex-direction: column;
   padding: 12px 28px 16px;
   gap: 10px;
-}
-
-.harness-canvas__expand-btn {
-  position: absolute;
-  top: 10px;
-  left: 12px;
-  z-index: 5;
 }
 
 .harness-hero {
@@ -997,15 +917,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.harness-cap-input {
-  flex: 1;
-  border: none;
-  background: transparent;
-  color: var(--theme-text);
-  font-size: 12px;
-  outline: none;
 }
 
 .harness-caret {
@@ -1723,37 +1634,6 @@
   background: color-mix(in srgb, var(--role-worker) 15%, transparent);
   color: var(--role-worker-ink);
   cursor: pointer;
-}
-
-.harness-swarm-card {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  border: 1px solid color-mix(in srgb, var(--role-worker) 45%, var(--theme-border));
-  background: color-mix(in srgb, var(--role-worker) 8%, var(--theme-bg));
-}
-
-.harness-swarm-card__badge {
-  padding: 1px 6px;
-  border-radius: 4px;
-  border: 1px solid var(--role-worker);
-  color: var(--role-worker-ink);
-  flex-shrink: 0;
-}
-
-.harness-swarm-card__path {
-  color: var(--theme-text);
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.harness-swarm-card__model {
-  color: var(--theme-text-muted);
 }
 
 .harness-win-widget {

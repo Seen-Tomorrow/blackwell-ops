@@ -704,30 +704,9 @@
   background-color: color-mix(in srgb, var(--fnd-tone) var(--fnd-bg-mix, 10%), transparent);
 }
 .fnd-dev-btn--warn { --fnd-tone: var(--theme-warn); }
-.fnd-dev-btn--danger { --fnd-tone: var(--theme-danger); --fnd-color-mix: 70%; }
-.fnd-dev-btn--info { --fnd-tone: var(--theme-info); --fnd-color-mix: 70%; }
 .fnd-dev-btn--info-ghost { --fnd-tone: var(--theme-info); --fnd-border-mix: 25%; --fnd-color-mix: 70%; --fnd-bg-mix: 0%; --fnd-bg-mix-hover: 10%; }
 .fnd-dev-btn--accent { --fnd-tone: var(--theme-accent); }
 .fnd-dev-btn--accent-ghost { --fnd-tone: var(--theme-accent); --fnd-border-mix: 30%; --fnd-color-mix: 80%; --fnd-bg-mix: 0%; --fnd-bg-mix-hover: 10%; }
-
-/* Provider notes (yellow-400/70) */
-
-/* Catalog ON/OFF toggle (yellow/45 on, white/20 off) */
-
-.fnd-dev-catalog-btn--on {
-  border-color: color-mix(in srgb, var(--theme-warn) 45%, transparent);
-  color: var(--theme-warn);
-  background: color-mix(in srgb, var(--theme-warn) 10%, transparent);
-}
-
-.fnd-dev-catalog-btn--off {
-  border-color: color-mix(in srgb, var(--theme-text) 20%, transparent);
-  color: color-mix(in srgb, var(--theme-text) 65%, transparent);
-}
-
-.fnd-dev-catalog-btn--off:hover {
-  border-color: color-mix(in srgb, var(--theme-warn) 30%, transparent);
-}
 .eng-badge {
   display: inline-block;
   padding: 0 4px;

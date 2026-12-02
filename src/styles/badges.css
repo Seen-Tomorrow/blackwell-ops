@@ -60,13 +60,6 @@
   color: color-mix(in srgb, var(--theme-warn) 90%, transparent);
 }
 
-/* ── HarnessConnectPanel ──────────────────────────────────────── */
-
-/* UAC / close-first warnings (was text-yellow-400/90) */
-.harness-confirm-elevated {
-  color: color-mix(in srgb, var(--theme-warn) 90%, transparent);
-}
-
 /* ── VRAM forecast NEED tone (barStyleFromNeedTone) ─────────────
    State decision stays in services/vram/shared.ts; paint here.
    ok = accent (was nv-green) · caution = amber · warn = orange ·

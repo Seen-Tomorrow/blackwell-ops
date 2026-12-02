@@ -1538,11 +1538,6 @@
   padding: calc(0.55rem * var(--foundry-scale));
 }
 
-
-.app-status-nominal {
-  color: var(--theme-status-nominal);
-}
-
 .app-status-state {
   display: inline-flex;
   align-items: center;
