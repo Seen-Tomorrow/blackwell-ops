@@ -309,6 +309,13 @@
   --theme-warn: #c8a55c;
   --theme-on-warn: #080808;
   --theme-info: #7ba69e;
+  --theme-ctx-learned: var(--theme-info);
+  --theme-ctx-prune-bg: color-mix(in srgb, var(--theme-panel) 55%, transparent);
+  --theme-ctx-prune-hover-bg: color-mix(in srgb, var(--theme-panel) 78%, transparent);
+  --theme-ctx-prune-fg: color-mix(in srgb, var(--theme-tel-amber) 85%, transparent);
+  --theme-ctx-prune-hover-fg: var(--theme-tel-amber);
+  --theme-ctx-prune-border: color-mix(in srgb, var(--theme-tel-amber) 38%, transparent);
+  --theme-ctx-prune-hover-border: color-mix(in srgb, var(--theme-tel-amber) 60%, transparent);
   --theme-on-accent: var(--theme-chip-solid-text);
   /* Type scale — sizes are NOT a theme delta; keep them out of app-themes.ts. */
   --type-hairline: clamp(6px, calc(6px * var(--text-scale, 1)), 16px);

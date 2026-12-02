@@ -417,36 +417,6 @@
   flex-shrink: 0;
 }
 
-.config-params-below--multi {
-  --config-col-gutter-w: 7px;
-  display: grid;
-  align-items: stretch;
-  width: 100%;
-  min-width: 0;
-  gap: 0 0;
-}
-
-.config-params-col {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 100%;
-  overflow: hidden;
-}
-
-.config-params-col__stack {
-  flex: 1;
-  min-width: 0;
-  min-height: 2.5rem;
-}
-
-/* Reuse catalog/catalog split handle between config columns */
-.config-params-below--multi .config-col-split-handle {
-  align-self: stretch;
-  min-height: 100%;
-  height: auto;
-}
-
 /* ── Engine config group headers ─── */
 [data-config-panel] .config-group-header {
   color: var(--theme-accent-bright);
@@ -1621,23 +1591,6 @@ select option {
   }
 }
 
-/* MOE badge — reserved outer glow so gold ↔ suggest ↔ idle does not nudge bars */
-.moe-badge-root {
-  box-shadow: 0 0 15px transparent;
-}
-
-
-
-
-
-/* Orange hatched pattern for MOE_OPTIMAL RAM bar */
-.bg-orange-hatched {
-  background-image: 
-    repeating-linear-gradient(45deg, var(--fixed-orange-400) 0px, var(--fixed-orange-400) 1px, transparent 1px, transparent 3px),
-    linear-gradient(90deg, #3B82F6, var(--fixed-blue-400));
-  background-blend-mode: overlay;
-}
-
 /* ── Speculative Decoding Toggle ─── */
 
 @keyframes nuclearFlash {
@@ -1725,8 +1678,8 @@ select option {
 
 
 .ctx-slider-tick--learned {
-  background: var(--theme-info);
-  box-shadow: none;
+  background: var(--theme-ctx-learned);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--theme-panel) 72%, transparent);
   width: 2px;
 }
 
@@ -1735,15 +1688,18 @@ select option {
   /* height comes from inline style (hero extends full mark column) */
   background: repeating-linear-gradient(
     to bottom,
-    color-mix(in srgb, var(--theme-info) 85%, transparent) 0 2px,
+    var(--theme-ctx-learned) 0 2px,
     transparent 2px 4px
   );
   box-shadow: none;
-  opacity: 0.8;
+  filter: drop-shadow(0 0 1px color-mix(in srgb, var(--theme-panel) 85%, transparent));
+  opacity: 0.92;
 }
 
 .ctx-slider-tick--learned-active {
-  box-shadow: 0 0 3px color-mix(in srgb, var(--theme-info) 45%, transparent);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--theme-panel) 78%, transparent),
+    0 0 4px color-mix(in srgb, var(--theme-ctx-learned) 55%, transparent);
   opacity: 1;
 }
 
@@ -1766,10 +1722,10 @@ select option {
   padding-bottom: 1px;
 }
 .ctx-slider-tick-tooltip--learned {
-  color: color-mix(in srgb, var(--theme-info) 78%, transparent);
+  color: var(--theme-ctx-learned);
 }
 .ctx-slider-tick-tooltip--learned.ctx-slider-tick-tooltip--active {
-  color: var(--theme-info);
+  color: var(--theme-ctx-learned);
   text-shadow: none;
 }
 .ctx-slider-tick-tooltip--custom {

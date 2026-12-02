@@ -253,13 +253,30 @@ export default function CustomSliderParam({
 
   const thumbPct = thumbCenterPercent(safeValue, min, max, trackWidthPx, thumbW);
 
-  // Trained context window — printed as a label on the scale, never a tick.
+  // Trained context window — attach "T" onto the matching step (preset or learned mark)
+  // so decimal vs binary K/M (e.g. 128000 vs 131072 -> both "128K") never prints twice.
   const trainedNum =
     typeof trainedCtx === "number" && Number.isFinite(trainedCtx) ? trainedCtx : null;
   const trainedInRange = trainedNum != null && trainedNum >= min && trainedNum <= max;
-  const trainedOnPreset = trainedInRange && presetCtxSet.has(trainedNum!);
+  const trainedLabelStr = trainedInRange ? labelOf(trainedNum!) : null;
+  const trainedHostValue = useMemo(() => {
+    if (!trainedInRange || trainedNum == null) return null;
+    const candidates = [...numericValues, ...visibleLearnedMarks];
+    if (candidates.includes(trainedNum)) return trainedNum;
+    let best: number | null = null;
+    let bestDist = Infinity;
+    for (const v of candidates) {
+      if (labelOf(v) !== trainedLabelStr) continue;
+      const d = Math.abs(v - trainedNum);
+      if (d < bestDist) {
+        bestDist = d;
+        best = v;
+      }
+    }
+    return best;
+  }, [trainedInRange, trainedNum, trainedLabelStr, numericValues, visibleLearnedMarks, labelOf]);
   const trainedPct =
-    trainedInRange && trackWidthPx > 0
+    trainedInRange && trainedHostValue == null && trackWidthPx > 0
       ? thumbCenterPercent(trainedNum!, min, max, trackWidthPx)
       : null;
 
@@ -345,7 +362,7 @@ export default function CustomSliderParam({
           trackWidthPx > 0 ? thumbCenterPercent(pNum, min, max, trackWidthPx) : 0;
         const isDefault = hasDefault && pNum === defaultNumeric;
         const isSelected = safeValue === pNum && !isDefault;
-        const isTrained = trainedOnPreset && pNum === trainedNum;
+        const isTrained = trainedHostValue === pNum;
         const showLabel = isTrained || labelVisible(idx, pNum, safeValue === pNum);
         return (
           <div
@@ -404,8 +421,9 @@ export default function CustomSliderParam({
         const pct = trackWidthPx > 0 ? thumbCenterPercent(mark, min, max, trackWidthPx) : 0;
         const isCustom = !presetCtxSet.has(mark);
         const isActive = safeValue === mark || hoveredLearned === mark;
+        const isTrained = trainedHostValue === mark;
         // On presets, always show label (replaces the skipped white tick's label).
-        const showLearnedLabel = hero || isCustom;
+        const showLearnedLabel = hero || isCustom || isTrained;
         return (
           <div
             key={`${paramKey}-learned-${mark}`}
@@ -452,13 +470,14 @@ export default function CustomSliderParam({
                 className={`ctx-slider-tick-tooltip ctx-slider-tick-tooltip--learned absolute left-1/2 type-micro font-mono whitespace-nowrap pointer-events-none${isActive ? " ctx-slider-tick-tooltip--active" : ""}${isCustom ? " ctx-slider-tick-tooltip--custom" : ""}${hero ? " ctx-slider-tick-tooltip--hero" : ""}`}
                 style={{ top: "0px", transform: hero ? "translateX(-50%)" : "translate(-50%, -100%)" }}
               >
-                {formatTokenLabel(mark)}
+                {labelOf(mark)}
+                {isTrained ? <span className="ctx-slider-trained"> T</span> : null}
               </span>
             ) : null}
           </div>
         );
       })}
-      {trainedInRange && !trainedOnPreset && trainedPct != null ? (
+      {trainedPct != null ? (
         <div
           className="absolute z-[2] pointer-events-none"
           style={{
@@ -468,8 +487,11 @@ export default function CustomSliderParam({
             visibility: trackWidthPx > 0 ? "visible" : "hidden",
           }}
         >
-          <span className="ctx-slider-tick-tooltip ctx-slider-trained-label type-micro font-mono whitespace-nowrap">
-            {formatTokenLabel(trainedNum!)}
+          <span
+            className={`ctx-slider-tick-tooltip ctx-slider-trained-label absolute left-1/2 type-micro font-mono whitespace-nowrap${hero ? " ctx-slider-tick-tooltip--hero" : ""}`}
+            style={{ top: "0px", transform: hero ? "translateX(-50%)" : "translate(-50%, -100%)" }}
+          >
+            {trainedLabelStr}
             <span className="ctx-slider-trained"> T</span>
           </span>
         </div>

@@ -130,6 +130,8 @@ const MATRIX: AppTheme = {
     "--theme-tel-amber-deep": "#5e6b2e",
     "--theme-tel-amber-ink": "#b8c974",
     "--theme-tel-cpu": "#52b076",
+    /* CTX learned marks — muted phosphor cyan distinct from emerald track without neon glare */
+    "--theme-ctx-learned": "#5fb8c9",
     "--theme-on-warn": "#070c09",
     "--theme-on-danger": "#f0f5f2",
     "--theme-launch-hover-shadow": "none",
@@ -402,6 +404,15 @@ const ARCTIC: AppTheme = {
     "--theme-danger": "var(--theme-tel-hot)",
     "--theme-on-danger": "#f8fafc",
     "--theme-info": "var(--theme-tel-cyan)",
+    /* CTX learned marks — vivid cerulean contrasts with both light mist and pine track */
+    "--theme-ctx-learned": "#0277bd",
+    /* CTX prune buttons — solid mineral pine-teal pill with crisp light text */
+    "--theme-ctx-prune-bg": "#1f6c61",
+    "--theme-ctx-prune-hover-bg": "#278275",
+    "--theme-ctx-prune-fg": "#f2f6f5",
+    "--theme-ctx-prune-hover-fg": "#f6f9f8",
+    "--theme-ctx-prune-border": "#155048",
+    "--theme-ctx-prune-hover-border": "#1f6c61",
   },
 };
 
