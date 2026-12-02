@@ -127,6 +127,7 @@
   background: transparent;
   border-bottom: none;
   box-shadow: none;
+  padding-top: 14px;
   position: relative;
   z-index: 2;
 }
@@ -452,8 +453,8 @@
 
 /* ── Eject panel — running engines, gunmetal bg, flush below display bevel ─── */
 .industrial-eject-panel {
-  margin: -10px 24px 0;
-  padding: 4px 8px 0px;
+  margin: -6px 24px 8px;
+  padding: 6px 8px 2px;
   background-color: var(--theme-industrial-bg);
   background-image: none;
   border-radius: 4px;
@@ -612,10 +613,6 @@
   font-size: var(--type-hairline);
 }
 
-.running-engines-header-row {
-  background: transparent;
-}
-
 .running-engine-card {
   background: #222522;
   border-color: rgba(120, 120, 120, 0.25);
@@ -631,19 +628,6 @@
   background: #2a3020;
   border-color: rgba(118, 185, 0, 0.5);
   box-shadow: 0 0 8px rgba(118, 185, 0, 0.12);
-}
-
-/* ── Running engines — black banner + amber text ─── */
-[data-config-panel] .running-engines-header-row {
-  background: transparent;
-  padding-top: 4px;
-  padding-bottom: 2px;
-}
-
-[data-config-panel] .running-engines-header-row h3 {
-  background: var(--theme-eject-header-bg);
-  padding: 6px 12px;
-  color: var(--theme-eject-header-text);
 }
 
 /* Cards — themed glass */
@@ -1653,11 +1637,10 @@ select option {
   line-height: 1.1;
   letter-spacing: 0.02em;
   white-space: nowrap;
-  color: var(--fixed-amber-400);
-  background: color-mix(in srgb, var(--theme-panel) 88%, transparent);
-  border: 1px solid var(--fixed-amber-400-a5);
+  color: var(--theme-tel-amber);
+  background: color-mix(in srgb, var(--theme-panel) 92%, transparent);
+  border: 1px solid color-mix(in srgb, var(--theme-tel-amber) 55%, transparent);
   border-radius: 2px;
-  text-shadow: 0 0 6px var(--fixed-amber-400-a4);
 }
 
 .ctx-slider-thumb {

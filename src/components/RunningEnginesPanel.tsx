@@ -253,13 +253,8 @@ export default function RunningEnginesPanel({
   }
 
   return (
-    <div className="border-t eng-engines-divider">
-      <div className="px-3 py-2.5 running-engines-header-row flex-shrink-0">
-        <h3 className="text-xl font-mono tracking-widest uppercase block text-center eng-engines-title">
-          ▼ RUNNING ENGINES ({instances.length})
-        </h3>
-      </div>
-      <div className="running-engines-scroll px-3 pb-2 eink-scrollbar">
+    <div className="eng-engines-divider">
+      <div className="running-engines-scroll px-3 pt-1.5 pb-2 eink-scrollbar">
       <div
         className={`grid gap-1 ${perRow === 3 ? "grid-cols-3" : "grid-cols-2"}`}
         data-engines-per-row={perRow === 3 ? 3 : 2}

@@ -3,10 +3,12 @@
  * Hero layout: full-flex track + footer readout (CTX · per-slot · chevrons) + legend.
  */
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import CustomSliderParam from "./CustomSliderParam";
 import SegmentSwitch from "./SegmentSwitch";
 import CtxForecastRibbon from "./CtxForecastRibbon";
+import styles from "./CockpitCtxStrip.module.css";
 import {
   clampSteppedValue,
   formatCtxChipLabel,
@@ -114,6 +116,42 @@ export default function CockpitCtxStrip({
   const { mode, cycle } = useCtxLearnedMarkMode();
   const [ribbonPlace, setRibbonPlace] = useState<"track" | "marks">("track");
   const [ribbonHover, setRibbonHover] = useState<string | null>(null);
+  const [legendOpen, setLegendOpen] = useState(false);
+  const [legendPos, setLegendPos] = useState<{ right: number; bottom: number } | null>(null);
+  const legendBtnRef = useRef<HTMLButtonElement>(null);
+  const legendPopRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!legendOpen) return;
+    const syncPos = () => {
+      const btn = legendBtnRef.current;
+      if (!btn) return;
+      const r = btn.getBoundingClientRect();
+      setLegendPos({
+        right: Math.max(8, window.innerWidth - r.right),
+        bottom: Math.max(8, window.innerHeight - r.top + 6),
+      });
+    };
+    syncPos();
+    const onPointerDown = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (legendBtnRef.current?.contains(t) || legendPopRef.current?.contains(t)) return;
+      setLegendOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setLegendOpen(false);
+    };
+    window.addEventListener("resize", syncPos);
+    window.addEventListener("scroll", syncPos, true);
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("resize", syncPos);
+      window.removeEventListener("scroll", syncPos, true);
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [legendOpen]);
   const hasLearned = (learnedMarks?.length ?? 0) > 0;
   const customCtxs = useMemo(() => {
     const presets = new Set(parseSliderValues(ctxValues ?? []));
@@ -346,44 +384,62 @@ export default function CockpitCtxStrip({
               </span>
             )}
           </span>
-          <span
-            className={`full-auto-cockpit__ctx-legend${legendIdle ? " full-auto-cockpit__ctx-legend--idle" : ""}`}
-            title="Cyan ticks = LEARNED launches. T = trained context window. Amber ≤N = VRAM limit. Ribbon paint = need vs free."
-            aria-hidden={legendIdle || undefined}
-          >
-            {hasLearned ? (
-              <>
-                <span className="full-auto-cockpit__ctx-swatch full-auto-cockpit__ctx-swatch--learned" aria-hidden />
-                LEARNED
-                <span className="full-auto-cockpit__ctx-legend-sep">·</span>
-                <span className="full-auto-cockpit__ctx-swatch full-auto-cockpit__ctx-swatch--custom" aria-hidden />
-                custom
-                <span className="full-auto-cockpit__ctx-legend-sep">·</span>
-                snap
-              </>
-            ) : null}
-            {hasLearned && hasTrained ? (
-              <span className="full-auto-cockpit__ctx-legend-sep">·</span>
-            ) : null}
-            {hasTrained ? (
-              <>
-                <span className="full-auto-cockpit__ctx-legend-t">T</span>
-                trained
-              </>
-            ) : null}
-            {(hasLearned || hasTrained) && hasGhost ? (
-              <span className="full-auto-cockpit__ctx-legend-sep">·</span>
-            ) : null}
-            {hasGhost ? (
-              <>
-                <span className="full-auto-cockpit__ctx-swatch full-auto-cockpit__ctx-swatch--limit" aria-hidden />
-                VRAM limit
-              </>
-            ) : null}
-            {legendIdle ? (
-              <span className="full-auto-cockpit__ctx-legend-spacer">LEARNED · snap</span>
-            ) : null}
-          </span>
+          {!legendIdle ? (
+            <span className={styles.legendWrap}>
+              <button
+                ref={legendBtnRef}
+                type="button"
+                className="full-auto-cockpit__ctx-marks-toggle font-mono"
+                aria-label="CTX scale legend"
+                aria-expanded={legendOpen}
+                aria-haspopup="dialog"
+                onClick={() => setLegendOpen((v) => !v)}
+              >
+                ?
+              </button>
+              {legendOpen && legendPos
+                ? createPortal(
+                    <div
+                      ref={legendPopRef}
+                      className={`${styles.legendPopover} font-mono`}
+                      style={{ right: `${legendPos.right}px`, bottom: `${legendPos.bottom}px` }}
+                      role="dialog"
+                      aria-label="CTX scale legend"
+                    >
+                      {hasLearned ? (
+                        <>
+                          <div className={styles.legendRow}>
+                            <span className={`${styles.swatch} ${styles.swatchLearned}`} aria-hidden />
+                            <span className={styles.legendText}>LEARNED</span>
+                            <span className={styles.legendHint}>preset launch · snap</span>
+                          </div>
+                          <div className={styles.legendRow}>
+                            <span className={`${styles.swatch} ${styles.swatchCustom}`} aria-hidden />
+                            <span className={styles.legendText}>CUSTOM</span>
+                            <span className={styles.legendHint}>custom launch · snap</span>
+                          </div>
+                        </>
+                      ) : null}
+                      {hasTrained ? (
+                        <div className={styles.legendRow}>
+                          <span className={styles.swatchTrained} aria-hidden>T</span>
+                          <span className={styles.legendText}>TRAINED</span>
+                          <span className={styles.legendHint}>model context window</span>
+                        </div>
+                      ) : null}
+                      {hasGhost ? (
+                        <div className={styles.legendRow}>
+                          <span className={`${styles.swatch} ${styles.swatchLimit}`} aria-hidden />
+                          <span className={styles.legendText}>VRAM LIMIT</span>
+                          <span className={styles.legendHint}>fits in free pool</span>
+                        </div>
+                      ) : null}
+                    </div>,
+                    document.body,
+                  )
+                : null}
+            </span>
+          ) : null}
         </span>
       </div>
     </div>

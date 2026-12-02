@@ -105,27 +105,22 @@ export default function DisplayBezelGridControls({
             ) : null}
           </div>
         ) : null}
-        {showEnginesControl ? (
-          <div className="display-bezel-grid-controls__group flex items-center gap-1.5 min-w-0">
-            <span className="display-bezel-grid-controls__label font-mono uppercase tracking-wider">
-              SHOW ENGINES
-            </span>
-            {onToggleEnginesPanel ? (
-              <button
-                type="button"
-                onClick={onToggleEnginesPanel}
-                title={
-                  enginesPanelVisible
-                    ? "Hide running engines panel"
-                    : "Show running engines panel"
-                }
-                className={`display-bezel-fusion-chip font-mono uppercase tracking-wider${
-                  enginesPanelVisible ? " display-bezel-fusion-chip--active" : ""
-                }`}
-              >
-                {enginesPanelVisible ? "ON" : "OFF"}
-              </button>
-            ) : null}
+        {showEnginesControl && liveEngineCount > 0 ? (
+          <div className="display-bezel-engines-center">
+            <button
+              type="button"
+              onClick={onToggleEnginesPanel}
+              className="display-bezel-engines-banner font-mono uppercase"
+              data-open={enginesPanelVisible ? "1" : undefined}
+              aria-expanded={enginesPanelVisible}
+              title={
+                enginesPanelVisible
+                  ? "Collapse running engines tray"
+                  : "Expand running engines tray"
+              }
+            >
+              {enginesPanelVisible ? "▼" : "▶"} RUNNING ENGINES ({liveEngineCount})
+            </button>
             {enginesPanelVisible ? (
               <GpuSegmentSwitch
                 ariaLabel="Running engines cards per row"

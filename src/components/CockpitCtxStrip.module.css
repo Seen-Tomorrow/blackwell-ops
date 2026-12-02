@@ -1,0 +1,75 @@
+/* Co-located click-popover for the CTX scale legend ("?"). */
+
+.legendWrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.legendPopover {
+  position: fixed;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 12.5rem;
+  padding: 7px 9px;
+  border-radius: 3px;
+  border: 1px solid var(--theme-frame-border-strong);
+  background: var(--theme-panel);
+  box-shadow: 0 8px 22px var(--fixed-black-a48);
+  color: var(--theme-text);
+  font-size: var(--type-micro);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.legendRow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  line-height: 1.2;
+}
+
+.swatch {
+  display: inline-block;
+  width: 3px;
+  height: 10px;
+  border-radius: 1px;
+  flex-shrink: 0;
+}
+
+.swatchLearned {
+  background: var(--theme-ctx-learned);
+}
+
+.swatchCustom {
+  width: 2px;
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--theme-ctx-learned) 0 2px,
+    transparent 2px 4px
+  );
+}
+
+.swatchLimit {
+  background: var(--theme-tel-amber);
+}
+
+.swatchTrained {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 10px;
+  font-weight: 800;
+  color: var(--theme-text-muted);
+  flex-shrink: 0;
+}
+
+.legendText {
+  color: var(--theme-text);
+}
+
+.legendHint {
+  color: var(--theme-text-muted);
+}

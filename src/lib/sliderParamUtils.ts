@@ -22,10 +22,10 @@ export const TICK_HEIGHT_PX = TICK_ZONE_HEIGHT_PX;
  * CTX hero rail — taller host so value labels sit above the bar and ticks
  * run label→through-rail→below (bigger hit targets for learned marks).
  */
-export const HERO_TRACK_AREA_HEIGHT_PX = 32;
+export const HERO_TRACK_AREA_HEIGHT_PX = 37;
 /** Double the inline track thickness. */
 export const HERO_TRACK_HEIGHT_PX = 12;
-const HERO_LABEL_ZONE_PX = 10;
+const HERO_LABEL_ZONE_PX = 15;
 export const HERO_TRACK_TOP_PX = HERO_LABEL_ZONE_PX + 1;
 /** Tick bar from under label through rail and a few px below. */
 export const HERO_TICK_HEIGHT_PX = HERO_TRACK_AREA_HEIGHT_PX - HERO_LABEL_ZONE_PX;

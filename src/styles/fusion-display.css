@@ -1285,7 +1285,7 @@
 .vram-fc-placement[data-placement="auto"] .vram-fc-placement__mode {
   border-color: var(--theme-provider-pill-active-border);
   background: color-mix(in srgb, var(--theme-provider-pill-active-bg) 16%, transparent);
-  color: var(--theme-provider-pill-active-text);
+  color: var(--theme-chip-active-text);
 }
 
 .vram-forecast-scenario-badge {
@@ -3116,10 +3116,46 @@
 
 /* Full-width row so SHOW ENGINES / FOCUS don't collapse off-edge */
 .industrial-display-frame > .industrial-display-frame__bottom-chrome > .display-bezel-grid-controls {
+  position: relative;
   flex: 1 1 auto;
   width: 100%;
   min-width: 0;
   justify-content: space-between;
+}
+
+/* Embossed center bezel cluster: RUNNING ENGINES (N) toggle + 2|3 density switch */
+.display-bezel-engines-center {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.display-bezel-engines-banner {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--theme-eject-header-text);
+  font-size: var(--type-tiny);
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-shadow: var(--theme-catalog-label-shadow);
+  cursor: pointer;
+  transition: color 0.12s ease, background-color 0.12s ease;
+}
+
+.display-bezel-engines-banner:hover {
+  color: var(--theme-text);
+  background: color-mix(in srgb, var(--theme-text) 7%, transparent);
 }
 
 .industrial-display-frame > .industrial-display-frame__bottom-chrome > * {
@@ -3535,13 +3571,11 @@ mult chip. * (Do not chain unfinished selectors — a prior strip accidentally p
   background: color-mix(in srgb, var(--theme-bg) 50%, transparent);
   color: color-mix(in srgb, var(--display-face-text) 78%, transparent);
 }/* EINK + PAPER face — shared ×N multiplier chip only (not ctx / readout) */ .fusion-mult-chip,
-.bench-widget-panel .bench-concurrency-badge__mult,
-.fusion-mult-chip,
-.bench-widget-panel .bench-concurrency-badge__mult{
-  --bench-concurrency-chip-bg: color-mix(in srgb, var(--theme-bg) 76%, var(--fixed-black));
-  --bench-concurrency-chip-fg: #ffd24a;
-  --bench-concurrency-chip-border: #c99700;
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--theme-bg) 55%, transparent);
+.bench-widget-panel .bench-concurrency-badge__mult {
+  --bench-concurrency-chip-bg: var(--theme-chip-active-bg);
+  --bench-concurrency-chip-fg: var(--theme-chip-active-text);
+  --bench-concurrency-chip-border: var(--theme-chip-active-border);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--theme-bg) 40%, transparent);
 }
 
 /* Bench controls + results — recessed into engine card, lighter than phosphor screen */

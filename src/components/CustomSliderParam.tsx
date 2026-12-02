@@ -347,7 +347,7 @@ export default function CustomSliderParam({
         >
           <span
             className="ctx-slider-ghost-stem"
-            style={{ top: -10, height: areaH + 18 }}
+            style={{ top: -4, height: areaH + 4 }}
             aria-hidden
           />
           <span className="ctx-slider-ghost-label font-mono">
