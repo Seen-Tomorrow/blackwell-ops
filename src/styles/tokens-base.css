@@ -316,6 +316,11 @@
   --theme-ctx-prune-hover-fg: var(--theme-tel-amber);
   --theme-ctx-prune-border: color-mix(in srgb, var(--theme-tel-amber) 38%, transparent);
   --theme-ctx-prune-hover-border: color-mix(in srgb, var(--theme-tel-amber) 60%, transparent);
+  /* Recessed side-wing depth (left catalog + right rail) — equalized step + floor tint */
+  --theme-recess-cliff-0: rgba(0, 0, 0, 0.18);
+  --theme-recess-cliff-mid: rgba(0, 0, 0, 0.08);
+  --theme-recess-cliff-far: rgba(0, 0, 0, 0.02);
+  --theme-recess-tint: rgba(0, 0, 0, 0.14);
   --theme-on-accent: var(--theme-chip-solid-text);
   /* Type scale — sizes are NOT a theme delta; keep them out of app-themes.ts. */
   --type-hairline: clamp(6px, calc(6px * var(--text-scale, 1)), 16px);

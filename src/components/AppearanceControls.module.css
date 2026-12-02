@@ -1,0 +1,99 @@
+/* Co-located styles for the 2-column SURFACE quick-settings popover. */
+
+.surfacePopover {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 14.5rem;
+  padding: 6px;
+  border-radius: 3px;
+  border: 1px solid var(--theme-frame-border-strong);
+  background: var(--theme-panel);
+  box-shadow: 0 8px 22px var(--fixed-black-a48);
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.column + .column {
+  padding-left: 8px;
+  border-left: 1px solid color-mix(in srgb, var(--theme-border) 55%, transparent);
+}
+
+.columnHead {
+  padding: 1px 6px 4px;
+  font-size: var(--type-hairline);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--theme-text-muted);
+  white-space: nowrap;
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid color-mix(in srgb, var(--theme-border) 55%, transparent);
+}
+
+.recessBtn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 4px 8px;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--theme-border) 55%, transparent);
+  background: color-mix(in srgb, var(--theme-panel-accent) 60%, transparent);
+  color: var(--theme-text-muted);
+  font-size: var(--type-micro);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.12s ease, border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.recessBtn:hover {
+  color: var(--theme-text);
+  border-color: var(--theme-chip-hover-border);
+}
+
+.recessBtn[data-active="1"] {
+  color: var(--theme-chip-active-text);
+  border-color: var(--theme-chip-active-border);
+  background: var(--theme-chip-active-bg);
+}
+
+.recessBadge {
+  padding: 1px 5px;
+  border-radius: 2px;
+  font-size: var(--type-hairline);
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  background: color-mix(in srgb, var(--theme-text) 10%, transparent);
+  color: var(--theme-text-muted);
+}
+
+.recessBtn[data-active="1"] .recessBadge {
+  background: var(--theme-chip-solid-bg);
+  color: var(--theme-chip-solid-text);
+}

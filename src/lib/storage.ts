@@ -143,6 +143,8 @@ export const KEYS = {
   configParamLegend: `${STORAGE_PREFIX}config-param-legend`,
   displayTexture: `${STORAGE_PREFIX}display-texture`,
   industrialBezelTexture: `${STORAGE_PREFIX}industrial-bezel-texture`,
+  sidePanelTexture: `${STORAGE_PREFIX}side-panel-texture`,
+  sidePanelRecess: `${STORAGE_PREFIX}side-panel-recess`,
   /** Engine config launch dock — bottom bar or right rail (`bottom` | `right`). */
   launchDockPosition: `${STORAGE_PREFIX}launch-dock-position`,
   /** Set when user picks dock position manually — disables viewport auto-suggest. */
@@ -936,6 +938,23 @@ export function loadIndustrialBezelTexture(): IndustrialBezelTexture {
 
 export function saveIndustrialBezelTexture(texture: IndustrialBezelTexture): void {
   writeStorage(KEYS.industrialBezelTexture, texture);
+}
+
+export function loadSidePanelTexture(): IndustrialBezelTexture {
+  const v = readStorage(KEYS.sidePanelTexture);
+  return isIndustrialBezelTexture(v) ? v : loadIndustrialBezelTexture();
+}
+
+export function saveSidePanelTexture(texture: IndustrialBezelTexture): void {
+  writeStorage(KEYS.sidePanelTexture, texture);
+}
+
+export function loadSidePanelRecess(): boolean {
+  return readStorage(KEYS.sidePanelRecess) !== "0";
+}
+
+export function saveSidePanelRecess(enabled: boolean): void {
+  writeStorage(KEYS.sidePanelRecess, enabled ? "1" : "0");
 }
 
 export function loadCatalogSplitWidth(): number {

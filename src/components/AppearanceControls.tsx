@@ -12,25 +12,28 @@ import {
 import {
   INDUSTRIAL_BEZEL_TEXTURE_ORDER,
   INDUSTRIAL_BEZEL_TEXTURE_SHORT_LABELS,
-  type IndustrialBezelTexture,
 } from "../lib/industrialBezelTexture";
+import styles from "./AppearanceControls.module.css";
 
 type AppearanceMenuKey = "display" | "surface";
 
-interface AppearanceOption {
-  id: string;
-  label: string;
-  title?: string;
-}
-
 /**
  * Header Quick Settings — direct theme chips (MATRIX · SLATE · ARCTIC) plus
- * compact roll-down popovers for DISPLAY and SURFACE.
+ * compact roll-down popovers for DISPLAY and SURFACE (2-col SIDES vs CENTER + recess).
  */
 export default function AppearanceControls() {
   const { theme, setThemeId } = useTheme();
   const { texture: displayTexture, label: displayLabel, setTexture: setDisplayTexture } = useDisplayTexture();
-  const { texture: frameTexture, label: frameLabel, setTexture: setFrameTexture } = useIndustrialBezelTexture();
+  const {
+    texture: frameTexture,
+    label: frameLabel,
+    setTexture: setFrameTexture,
+    sideTexture,
+    sideLabel,
+    setSideTexture,
+    sideRecess,
+    toggleSideRecess,
+  } = useIndustrialBezelTexture();
 
   const [openMenu, setOpenMenu] = useState<AppearanceMenuKey | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -53,37 +56,8 @@ export default function AppearanceControls() {
     };
   }, [openMenu]);
 
-  const menus: Array<{
-    key: AppearanceMenuKey;
-    label: string;
-    title: string;
-    selectedId: string;
-    options: AppearanceOption[];
-    onSelect: (id: string) => void;
-  }> = [
-    {
-      key: "display",
-      label: "DISPLAY",
-      title: `Display glass: ${displayLabel}`,
-      selectedId: displayTexture,
-      options: DISPLAY_TEXTURE_ORDER.map((t) => ({
-        id: t,
-        label: DISPLAY_TEXTURE_SHORT_LABELS[t],
-      })),
-      onSelect: (id) => setDisplayTexture(id as DisplayTexture),
-    },
-    {
-      key: "surface",
-      label: "SURFACE",
-      title: `Panel surface: ${frameLabel}`,
-      selectedId: frameTexture,
-      options: INDUSTRIAL_BEZEL_TEXTURE_ORDER.map((t) => ({
-        id: t,
-        label: INDUSTRIAL_BEZEL_TEXTURE_SHORT_LABELS[t],
-      })),
-      onSelect: (id) => setFrameTexture(id as IndustrialBezelTexture),
-    },
-  ];
+  const displayOpen = openMenu === "display";
+  const surfaceOpen = openMenu === "surface";
 
   return (
     <div
@@ -109,46 +83,117 @@ export default function AppearanceControls() {
             onSelect={setThemeId}
           />
         </div>
-        {menus.map((menu) => {
-          const isOpen = openMenu === menu.key;
-          return (
-            <div key={menu.key} className="app-appearance-menu">
-              <button
-                type="button"
-                className="app-appearance-trigger font-mono"
-                data-open={isOpen ? "1" : undefined}
-                aria-expanded={isOpen}
-                aria-haspopup="listbox"
-                title={menu.title}
-                onClick={() => setOpenMenu((cur) => (cur === menu.key ? null : menu.key))}
-              >
-                <span>{menu.label}</span>
-                <span className="app-appearance-trigger__caret" aria-hidden>▾</span>
-              </button>
-              {isOpen ? (
-                <div className="app-appearance-popover" role="listbox" aria-label={menu.label}>
-                  {menu.options.map((opt) => {
-                    const active = opt.id === menu.selectedId;
+
+        <div className="app-appearance-menu">
+          <button
+            type="button"
+            className="app-appearance-trigger font-mono"
+            data-open={displayOpen ? "1" : undefined}
+            aria-expanded={displayOpen}
+            aria-haspopup="listbox"
+            title={`Display glass: ${displayLabel}`}
+            onClick={() => setOpenMenu((cur) => (cur === "display" ? null : "display"))}
+          >
+            <span>DISPLAY</span>
+            <span className="app-appearance-trigger__caret" aria-hidden>▾</span>
+          </button>
+          {displayOpen ? (
+            <div className="app-appearance-popover" role="listbox" aria-label="DISPLAY">
+              {DISPLAY_TEXTURE_ORDER.map((t) => {
+                const active = t === displayTexture;
+                return (
+                  <button
+                    key={t}
+                    type="button"
+                    role="option"
+                    aria-selected={active}
+                    className="app-appearance-option font-mono"
+                    data-active={active ? "1" : undefined}
+                    onClick={() => setDisplayTexture(t as DisplayTexture)}
+                  >
+                    {DISPLAY_TEXTURE_SHORT_LABELS[t]}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
+
+        <div className="app-appearance-menu">
+          <button
+            type="button"
+            className="app-appearance-trigger font-mono"
+            data-open={surfaceOpen ? "1" : undefined}
+            aria-expanded={surfaceOpen}
+            aria-haspopup="dialog"
+            title={`Sides: ${sideLabel} · Center: ${frameLabel} · Recess: ${sideRecess ? "ON" : "OFF"}`}
+            onClick={() => setOpenMenu((cur) => (cur === "surface" ? null : "surface"))}
+          >
+            <span>SURFACE</span>
+            <span className="app-appearance-trigger__caret" aria-hidden>▾</span>
+          </button>
+          {surfaceOpen ? (
+            <div className={styles.surfacePopover} role="dialog" aria-label="Panel surfaces">
+              <div className={styles.columns}>
+                <div className={styles.column} role="listbox" aria-label="Side panels surface">
+                  <span className={`${styles.columnHead} font-mono`} title="Left catalog + right rail">
+                    SIDES
+                  </span>
+                  {INDUSTRIAL_BEZEL_TEXTURE_ORDER.map((t) => {
+                    const active = t === sideTexture;
                     return (
                       <button
-                        key={opt.id}
+                        key={t}
                         type="button"
                         role="option"
                         aria-selected={active}
-                        title={opt.title}
                         className="app-appearance-option font-mono"
                         data-active={active ? "1" : undefined}
-                        onClick={() => menu.onSelect(opt.id)}
+                        onClick={() => setSideTexture(t)}
                       >
-                        {opt.label}
+                        {INDUSTRIAL_BEZEL_TEXTURE_SHORT_LABELS[t]}
                       </button>
                     );
                   })}
                 </div>
-              ) : null}
+                <div className={styles.column} role="listbox" aria-label="Center panels surface">
+                  <span className={`${styles.columnHead} font-mono`} title="Nav, VRAM badge, cockpit, launch block">
+                    CENTER
+                  </span>
+                  {INDUSTRIAL_BEZEL_TEXTURE_ORDER.map((t) => {
+                    const active = t === frameTexture;
+                    return (
+                      <button
+                        key={t}
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        className="app-appearance-option font-mono"
+                        data-active={active ? "1" : undefined}
+                        onClick={() => setFrameTexture(t)}
+                      >
+                        {INDUSTRIAL_BEZEL_TEXTURE_SHORT_LABELS[t]}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className={styles.footer}>
+                <button
+                  type="button"
+                  className={`${styles.recessBtn} font-mono`}
+                  data-active={sideRecess ? "1" : undefined}
+                  aria-pressed={sideRecess}
+                  title="Toggle recessed shadow depth on left and right side panels"
+                  onClick={toggleSideRecess}
+                >
+                  <span>SIDE RECESS</span>
+                  <span className={styles.recessBadge}>{sideRecess ? "ON" : "OFF"}</span>
+                </button>
+              </div>
             </div>
-          );
-        })}
+          ) : null}
+        </div>
       </div>
     </div>
   );

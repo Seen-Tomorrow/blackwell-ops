@@ -413,6 +413,11 @@ const ARCTIC: AppTheme = {
     "--theme-ctx-prune-hover-fg": "#f6f9f8",
     "--theme-ctx-prune-border": "#155048",
     "--theme-ctx-prune-hover-border": "#1f6c61",
+    /* Recessed side-wing depth on light aluminium — equalized step + floor tint */
+    "--theme-recess-cliff-0": "rgba(18, 28, 36, 0.08)",
+    "--theme-recess-cliff-mid": "rgba(18, 28, 36, 0.035)",
+    "--theme-recess-cliff-far": "rgba(18, 28, 36, 0.01)",
+    "--theme-recess-tint": "rgba(18, 28, 36, 0.06)",
   },
 };
 

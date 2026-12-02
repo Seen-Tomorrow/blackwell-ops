@@ -3892,6 +3892,7 @@ mult chip. * (Do not chain unfinished selectors — a prior strip accidentally p
 
 html {
   --theme-industrial-texture-active: var(--theme-industrial-texture-sandblast);
+  --theme-side-texture-active: var(--theme-industrial-texture-sandblast);
 }
 
 html[data-industrial-bezel="clean"] {
@@ -3905,6 +3906,18 @@ html[data-industrial-bezel="diamond"] {
 
 html[data-industrial-bezel="brush"] {
   --theme-industrial-texture-active: var(--theme-industrial-texture-brush);
+}
+
+html[data-side-bezel="clean"] {
+  --theme-side-texture-active: none;
+}
+
+html[data-side-bezel="diamond"] {
+  --theme-side-texture-active: var(--theme-industrial-texture-diamond);
+}
+
+html[data-side-bezel="brush"] {
+  --theme-side-texture-active: var(--theme-industrial-texture-brush);
 }
 
 /* ARCTIC frame textures — GRIT is smooth aluminium only; DIAMOND/BRUSH use lighter shadows. */

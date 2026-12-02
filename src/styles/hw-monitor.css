@@ -44,6 +44,7 @@
 .hw-mon[data-placement="rail"] {
   flex: 1 1 auto;
   height: 100%;
+  background: transparent;
 }
 
 .hw-mon[data-placement="below"] {
