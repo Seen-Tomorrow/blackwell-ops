@@ -215,7 +215,9 @@
 }
 
 [data-config-panel] .config-panel-toolbar-chip:hover:not(.config-panel-toolbar-chip--active) {
-  color: var(--theme-text-muted);
+  color: var(--theme-chip-hover-text, var(--theme-accent-bright));
+  border-color: color-mix(in srgb, var(--theme-accent) 48%, transparent);
+  background-color: color-mix(in srgb, var(--theme-accent) 13%, transparent);
 }
 
 [data-config-panel] .config-panel-toolbar-chip--active {
@@ -695,8 +697,10 @@
   white-space: nowrap;
 }
 
-.segment-switch__option:hover {
+.segment-switch__option:hover:not(.segment-switch__option--active):not(:disabled):not(.segment-switch__option--disabled) {
   color: var(--theme-chip-hover-text);
+  background: color-mix(in srgb, var(--theme-accent) 13%, transparent);
+  border-radius: 3px;
 }
 
 .segment-switch__option--active {
@@ -900,8 +904,10 @@
   color: var(--theme-provider-pill-text);
 }
 
-.segment-switch.segment-switch--tone-amber .segment-switch__option:hover:not(:disabled):not(.segment-switch__option--disabled) {
+.segment-switch.segment-switch--tone-amber .segment-switch__option:hover:not(.segment-switch__option--active):not(:disabled):not(.segment-switch__option--disabled) {
   color: var(--theme-provider-pill-hover-text);
+  background: color-mix(in srgb, var(--theme-provider-pill-active-bg) 14%, transparent);
+  border-radius: 3px;
 }
 
 .segment-switch.segment-switch--tone-amber .segment-switch__option--active {

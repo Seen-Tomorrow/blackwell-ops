@@ -62,6 +62,16 @@
   border-bottom: 1px solid color-mix(in srgb, var(--theme-bezel-edge-lo) 45%, transparent);
 }
 
+.hw-mon[data-placement="below"] .hw-mon__header {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+}
+
+.hw-mon[data-placement="below"] .hw-mon__controls {
+  justify-self: center;
+}
+
 .hw-mon__identity {
   display: flex;
   align-items: center;
@@ -116,8 +126,9 @@
 }
 
 .hw-mon__chip:hover {
-  color: var(--theme-text);
-  border-color: color-mix(in srgb, var(--theme-border) 75%, transparent);
+  color: var(--theme-chip-hover-text, var(--theme-accent-bright));
+  border-color: color-mix(in srgb, var(--theme-accent) 52%, transparent);
+  background-color: color-mix(in srgb, var(--theme-accent) 14%, transparent);
 }
 
 .hw-mon__chip--on {
@@ -160,7 +171,8 @@
 }
 
 .hw-mon__seg-btn:hover:not([data-active="1"]) {
-  color: var(--theme-text);
+  color: var(--theme-chip-hover-text, var(--theme-accent-bright));
+  background-color: color-mix(in srgb, var(--theme-accent) 14%, transparent);
 }
 
 .hw-mon__seg-btn[data-active="1"] {
@@ -1133,13 +1145,14 @@
   border-radius: 0;
 }
 
-/* Below: opens upward over the display, anchored to the strip header. */
+/* Below: opens upward over the display, centered page-wide above the O/C chip. */
 .hw-mon[data-placement="below"] .hw-mon__oc {
   top: auto;
   bottom: calc(100% + 4px);
-  left: auto;
-  right: 8px;
-  width: min(340px, calc(100% - 16px));
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  width: min(360px, calc(100% - 16px));
   max-height: min(66vh, 540px);
 }
 

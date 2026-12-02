@@ -1219,10 +1219,12 @@
 
 .app-chrome-control-btn {
   color: var(--theme-chrome-control-text);
+  transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
 }
 
 .app-chrome-control-btn:hover {
   color: var(--theme-chrome-control-hover);
+  background-color: color-mix(in srgb, var(--theme-accent) 13%, transparent);
 }
 
 .app-footer {

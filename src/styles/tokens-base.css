@@ -672,6 +672,13 @@
   --theme-dflash-mtp-btn-hover-bg: color-mix(in srgb, #22c55e 18%, transparent);
   --theme-dflash-mtp-btn-hover-border: color-mix(in srgb, #4ade80 75%, transparent);
   --theme-dflash-mtp-shadow: inset 0 1px 0 color-mix(in srgb, #4ade80 14%, transparent);
+  /* SPEC/SWAPS slider accents — dark themes default to vibrant green/violet; ARCTIC overrides idle */
+  --theme-cockpit-mtp: var(--fixed-green-400);
+  --theme-cockpit-mtp-idle: var(--fixed-green-400);
+  --theme-cockpit-mtp-dim: var(--fixed-green-400-a55);
+  --theme-cockpit-dflash: var(--fixed-violet-400);
+  --theme-cockpit-dflash-idle: var(--fixed-violet-400);
+  --theme-cockpit-dflash-dim: var(--fixed-violet-400-a55);
   --display-face-fc-label-bg: color-mix(in srgb, var(--theme-accent) 34%, var(--theme-panel));
   --display-face-fc-label-fg: var(--display-face-control-active-text);
   --display-face-fc-label-border: color-mix(in srgb, var(--theme-accent) 52%, transparent);

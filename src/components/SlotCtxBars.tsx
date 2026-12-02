@@ -252,8 +252,84 @@ function SlotCtxBars({ slotCtx, ctxTotal, ctxPerSlot, parallel }: SlotCtxBarsPro
       + (aggregate.maxPct > 0 ? ` · peak fill ${Math.round(aggregate.maxPct)}%` : "")
     : undefined;
 
+  const renderSoloGauge = (slot: SlotBarData) => {
+    const roundedPct = Math.round(slot.pct);
+    const usedTokens = slot.sessionDecoded > 0
+      ? slot.sessionDecoded
+      : Math.round((slot.pct / 100) * slot.capacity);
+    const stateLabel = slot.isProcessing
+      ? slot.speculative
+        ? "SPEC"
+        : "LIVE"
+      : slot.pct > 0
+        ? "CACHED"
+        : "IDLE";
+    const stateClass = slot.isProcessing
+      ? slot.speculative
+        ? "ctx-solo-gauge__state--spec"
+        : "ctx-solo-gauge__state--live"
+      : slot.pct > 0
+        ? "ctx-solo-gauge__state--cached"
+        : "";
+
+    return (
+      <div
+        className={`ctx-solo-gauge${slot.isProcessing ? " ctx-solo-gauge--live" : ""}${
+          slot.speculative ? " ctx-solo-gauge--spec" : ""
+        }`}
+        title={slotTooltip(slot)}
+      >
+        <div className="ctx-solo-gauge__readout">
+          <div className="ctx-solo-gauge__nums">
+            <span className="ctx-solo-gauge__pct">{roundedPct}%</span>
+            <span className="ctx-solo-gauge__ratio">
+              {formatTokenCount(usedTokens)} / {formatTokenCount(slot.capacity)}
+            </span>
+          </div>
+          <span className={`ctx-solo-gauge__state ${stateClass}`}>
+            {stateLabel}
+          </span>
+        </div>
+
+        <div
+          className={`ctx-solo-gauge__track ctx-bar-track ${
+            slot.isProcessing || slot.pct > 0 ? "ctx-bar-track--active" : "ctx-bar-track--empty"
+          }${slot.speculative ? " ctx-bar-track--spec" : ""}${
+            slot.isProcessing ? " ctx-bar-track--live" : ""
+          }`}
+        >
+          <span className="ctx-solo-gauge__tick" style={{ left: "25%" }} aria-hidden />
+          <span className="ctx-solo-gauge__tick" style={{ left: "50%" }} aria-hidden />
+          <span className="ctx-solo-gauge__tick" style={{ left: "75%" }} aria-hidden />
+          {slot.pct > 0 && (
+            <div
+              className={`ctx-solo-gauge__fill ctx-bar-fill ${
+                slot.isProcessing ? "ctx-bar-fill--processing" : "ctx-bar-fill--idle"
+              }${slot.speculative ? " ctx-bar-fill--spec" : ""}`}
+              style={{
+                width: `${Math.max(2, slot.pct)}%`,
+              }}
+            />
+          )}
+        </div>
+
+        <div className="ctx-solo-gauge__scale" aria-hidden>
+          <span>S1</span>
+          <span>25%</span>
+          <span>50%</span>
+          <span>75%</span>
+          <span>{formatTokenCount(slot.capacity)}</span>
+        </div>
+      </div>
+    );
+  };
+
   const renderIndividualBars = () => {
     if (!slots) return null;
+
+    if (slots.length === 1) {
+      return renderSoloGauge(slots[0]!);
+    }
 
     if (!dense) {
       return (

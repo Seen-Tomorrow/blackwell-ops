@@ -144,7 +144,7 @@ function HwMonitor({ placement }: { placement: HwMonitorPlacement }) {
                     : "Open the GPU overclock panel"
               }
             >
-              OC
+              O/C
             </button>
           )}
           <div className="hw-mon__seg" role="group" aria-label="HW monitor density">
@@ -155,7 +155,7 @@ function HwMonitor({ placement }: { placement: HwMonitorPlacement }) {
               onClick={() => setDensityMode("compact")}
               title="Compact widgets (hide GPU clocks and PCIe rows)"
             >
-              CMPT
+              COMPACT
             </button>
             <button
               type="button"

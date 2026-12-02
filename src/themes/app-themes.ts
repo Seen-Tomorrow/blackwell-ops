@@ -47,6 +47,7 @@ const MATRIX: AppTheme = {
     "--theme-chip-border": "rgba(100, 196, 136, 0.24)",
     "--theme-chip-text": "#58856a",
     "--theme-chip-hover-border": "rgba(100, 196, 136, 0.45)",
+    "--theme-chip-hover-text": "#9ee3b5",
     "--theme-chip-active-bg": "rgba(61, 158, 100, 0.14)",
     "--theme-chip-active-border": "rgba(100, 196, 136, 0.55)",
     "--theme-chip-active-text": "#8ad4a5",
@@ -181,7 +182,8 @@ const ARCTIC: AppTheme = {
     /* ── Chips — soft mineral pine glass ── */
     "--theme-chip-border": "rgba(31, 108, 97, 0.28)",
     "--theme-chip-text": "#1d4f48",
-    "--theme-chip-hover-border": "rgba(31, 108, 97, 0.52)",
+    "--theme-chip-hover-border": "rgba(31, 108, 97, 0.58)",
+    "--theme-chip-hover-text": "#155048",
     "--theme-chip-active-bg": "rgba(31, 108, 97, 0.15)",
     "--theme-chip-active-border": "rgba(21, 80, 72, 0.65)",
     "--theme-chip-active-text": "#154942",
@@ -295,6 +297,12 @@ const ARCTIC: AppTheme = {
     "--theme-dflash-mtp-btn-hover-bg": "#7ad0b0",
     "--theme-dflash-mtp-btn-hover-border": "#3fa580",
     "--theme-dflash-mtp-shadow": "none",
+    /* SPEC/SWAPS slider MTP — calmer pine when idle on light glass, crisp emerald when selected */
+    "--theme-cockpit-mtp": "#28a972",
+    "--theme-cockpit-mtp-idle": "#2b7059",
+    "--theme-cockpit-mtp-dim": "transparent",
+    "--theme-cockpit-dflash-idle": "#6f53b8",
+    "--theme-cockpit-dflash-dim": "transparent",
     "--theme-industrial-muted": "#56636e",
     "--theme-industrial-bar-track": "rgba(31, 108, 97, 0.10)",
     "--theme-industrial-gpu-card-bg": "rgba(31, 108, 97, 0.07)",
@@ -341,13 +349,13 @@ const ARCTIC: AppTheme = {
     "--theme-eject-card-selected-bg": "#f4f6f8",
     "--theme-eject-card-selected-border": "rgba(31, 108, 97, 0.52)",
 
-    /* ── Provider pills — mineral pine active, soft warm parchment idle ── */
-    "--theme-provider-label": "#7c5410",
-    "--theme-provider-pill-bg": "#f2ede2",
-    "--theme-provider-pill-border": "#a67c2e",
-    "--theme-provider-pill-text": "#7c5410",
-    "--theme-provider-pill-hover-border": "#8c651c",
-    "--theme-provider-pill-hover-text": "#5e3e08",
+    /* ── Provider pills — mineral pine active, neutral frosted grey/white idle ── */
+    "--theme-provider-label": "#4a5a68",
+    "--theme-provider-pill-bg": "#eef1f4",
+    "--theme-provider-pill-border": "#b4c0ca",
+    "--theme-provider-pill-text": "#3f4f5c",
+    "--theme-provider-pill-hover-border": "#7a8c9b",
+    "--theme-provider-pill-hover-text": "#1e2832",
     "--theme-provider-pill-active-bg": "#1f6c61",
     "--theme-provider-pill-active-text": "#f2f6f5",
 

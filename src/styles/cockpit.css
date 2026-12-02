@@ -23,12 +23,14 @@
   padding: 0.55rem 0.65rem 0.65rem;
 }
 
-/* Spec mode product colors — MTP green, DFlash violet (all themes) */
+/* Spec mode product colors — theme tokens (ARCTIC tones down idle glow on light glass) */
 .full-auto-cockpit {
-  --cockpit-mtp: var(--fixed-green-400);
-  --cockpit-mtp-dim: var(--fixed-green-400-a55);
-  --cockpit-dflash: var(--fixed-violet-400);
-  --cockpit-dflash-dim: var(--fixed-violet-400-a55);
+  --cockpit-mtp: var(--theme-cockpit-mtp);
+  --cockpit-mtp-idle: var(--theme-cockpit-mtp-idle);
+  --cockpit-mtp-dim: var(--theme-cockpit-mtp-dim);
+  --cockpit-dflash: var(--theme-cockpit-dflash);
+  --cockpit-dflash-idle: var(--theme-cockpit-dflash-idle);
+  --cockpit-dflash-dim: var(--theme-cockpit-dflash-dim);
   --cockpit-header-line: color-mix(in srgb, var(--theme-border) 55%, transparent);
   --cockpit-status-fg: color-mix(in srgb, var(--theme-industrial-text, var(--theme-accent-bright)) 92%, var(--fixed-white) 8%);
   --cockpit-status-note: color-mix(in srgb, var(--fixed-amber-400) 88%, var(--theme-industrial-text) 12%);
@@ -1255,8 +1257,8 @@ html[data-harness-open="1"] .launch-rail-engine-chip.harness-engine--brain {
 
 /* Boost accents — only when emphasize=true (capable). MTP=green, DFlash=violet */
 .cockpit-slider-mark-label--green {
-  color: var(--cockpit-mtp);
-  text-shadow: 0 0 8px var(--cockpit-mtp-dim, var(--fixed-green-400-a4));
+  color: var(--cockpit-mtp-idle);
+  text-shadow: 0 0 8px var(--cockpit-mtp-dim);
 }
 .cockpit-slider-mark-label--green.cockpit-slider-mark-label--selected {
   /* Badge keeps the semantic fill; text inverts to stay readable on it. */
@@ -1276,8 +1278,8 @@ html[data-harness-open="1"] .launch-rail-engine-chip.harness-engine--brain {
   text-shadow: none;
 }
 .cockpit-slider-mark-label--violet {
-  color: var(--cockpit-dflash);
-  text-shadow: 0 0 8px var(--cockpit-dflash-dim, var(--fixed-violet-400-a4));
+  color: var(--cockpit-dflash-idle);
+  text-shadow: 0 0 8px var(--cockpit-dflash-dim);
 }
 .cockpit-slider-mark-label--violet.cockpit-slider-mark-label--selected {
   background: var(--cockpit-dflash);
@@ -1358,12 +1360,12 @@ html[data-harness-open="1"] .launch-rail-engine-chip.harness-engine--brain {
   box-shadow: 0 0 5px color-mix(in srgb, var(--theme-info) 45%, transparent);
 }
 .cockpit-slider-mark--green {
-  background: var(--cockpit-mtp);
-  box-shadow: 0 0 5px var(--cockpit-mtp-dim, var(--fixed-green-400-a45));
+  background: var(--cockpit-mtp-idle);
+  box-shadow: 0 0 5px var(--cockpit-mtp-dim);
 }
 .cockpit-slider-mark--violet {
-  background: var(--cockpit-dflash);
-  box-shadow: 0 0 5px var(--cockpit-dflash-dim, var(--fixed-violet-400-a45));
+  background: var(--cockpit-dflash-idle);
+  box-shadow: 0 0 5px var(--cockpit-dflash-dim);
 }
 
 .cockpit-slider-above-label {
