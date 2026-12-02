@@ -1300,10 +1300,12 @@ export function saveLogsAnsiEnabled(enabled: boolean): void {
 // ── Bench control chips (global — not per-port results/runtime) ─────────────
 
 export const BENCH_TG_PREDICT_OPTIONS = [256, 512, 1024, 2048, 4096, 6144, 8192, 10000] as const;
-export const BENCH_TG_PARALLEL_OPTIONS = [1, 4, 8, 16, 32, 64, 128] as const;
+/** 0 = ENGINE MAX (follows whatever --parallel slot count the live engine started with). */
+export const BENCH_TG_PARALLEL_ENGINE_MAX = 0 as const;
+export const BENCH_TG_PARALLEL_OPTIONS = [1, 4, 8, 16, 32] as const;
 export const BENCH_PP_TOKEN_OPTIONS = [256, 512, 2048, 8192, 16384, 32768, 65536, 100000] as const;
 
-type BenchPromptMode = "unique" | "code";
+type BenchPromptMode = "prose" | "code" | "json";
 
 export interface BenchControlPrefs {
   nPredict: number;
@@ -1324,7 +1326,10 @@ export const BENCH_CONTROL_DEFAULTS: BenchControlPrefs = {
 };
 
 const BENCH_N_PREDICT_ALLOWED = new Set<number>(BENCH_TG_PREDICT_OPTIONS);
-const BENCH_TG_PARALLEL_ALLOWED = new Set<number>(BENCH_TG_PARALLEL_OPTIONS);
+const BENCH_TG_PARALLEL_ALLOWED = new Set<number>([
+  BENCH_TG_PARALLEL_ENGINE_MAX,
+  ...BENCH_TG_PARALLEL_OPTIONS,
+]);
 const BENCH_PP_TOKEN_ALLOWED = new Set<number>(BENCH_PP_TOKEN_OPTIONS);
 const BENCH_REPS_ALLOWED = new Set<number>([1, 3, 5]);
 
@@ -1343,7 +1348,7 @@ function normalizeBenchControlPrefs(raw: unknown): BenchControlPrefs | null {
     || !BENCH_PP_TOKEN_ALLOWED.has(ppTargetTokens)
     || typeof tgWarmupEnabled !== "boolean"
     || !BENCH_REPS_ALLOWED.has(reps)
-    || (promptMode !== "unique" && promptMode !== "code")
+    || (promptMode !== "prose" && promptMode !== "code" && promptMode !== "json")
   ) {
     return null;
   }

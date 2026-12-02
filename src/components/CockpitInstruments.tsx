@@ -114,7 +114,8 @@ function SamplerTask({
   const fingerprint = samplerFingerprint(sampler, config);
   const presence = Number(config.presence_penalty ?? 0);
   const repeat = Number(config.repeat_penalty ?? 1);
-  const penaltyAtLoad = (presence > 0 || repeat !== 1) && parallelSlots >= 8;
+  const frequency = Number(config.frequency_penalty ?? 0);
+  const penaltyAtLoad = (presence > 0 || repeat !== 1 || frequency > 0) && parallelSlots >= 8;
 
   /** Any task pick re-flashes the resolved values — including re-picking the
    *  already-selected task, which is the "show me what this writes" gesture. */
@@ -201,6 +202,9 @@ function SamplerTask({
               if (!allValues.some((existing) => sameParamValue(existing, value))) {
                 allValues.push(value);
               }
+            }
+            if (allValues.length > 1 && allValues.every((v) => Number.isFinite(Number(v)))) {
+              allValues.sort((a, b) => Number(a) - Number(b));
             }
             return (
               <div key={def.key} className="cockpit-instrument__drawer-row">

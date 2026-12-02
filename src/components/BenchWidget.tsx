@@ -17,6 +17,7 @@ import { benchFailureLine } from "../lib/benchErrorUtils";
 import { mergeBenchLastRun, type BenchLastRunGhost } from "../lib/benchLastRun";
 import {
   BENCH_PP_TOKEN_OPTIONS,
+  BENCH_TG_PARALLEL_ENGINE_MAX,
   BENCH_TG_PARALLEL_OPTIONS,
   BENCH_TG_PREDICT_OPTIONS,
 } from "../lib/storage";
@@ -540,9 +541,17 @@ export default function BenchWidget({
   };
 
   const cyclePromptMode = () => {
-    ps.promptMode = ps.promptMode === "unique" ? "code" : "unique";
+    ps.promptMode =
+      ps.promptMode === "prose"
+        ? "code"
+        : ps.promptMode === "code"
+          ? "json"
+          : "prose";
     bumpControls();
   };
+
+  const isEngineMax = ps.tgParallel === BENCH_TG_PARALLEL_ENGINE_MAX;
+  const effectiveTgParallel = isEngineMax ? Math.max(1, engineParallel ?? 1) : ps.tgParallel;
 
   const toggleTgWarmup = () => {
     ps.tgWarmupEnabled = !ps.tgWarmupEnabled;
@@ -706,13 +715,17 @@ export default function BenchWidget({
                   <span className="fusion-bench-bay__armed-label">ARMED</span>
                   <span className="fusion-bench-bay__armed-line">
                     TG {formatBenchK(ps.nPredict)}
-                    {ps.tgParallel > 1 ? ` · ×${ps.tgParallel}` : ""}
+                    {isEngineMax
+                      ? ` · ×${effectiveTgParallel} max`
+                      : ps.tgParallel > 1
+                        ? ` · ×${ps.tgParallel}`
+                        : ""}
                     {ps.tgWarmupEnabled ? " · W" : ""}
                   </span>
                   <span className="fusion-bench-bay__armed-line">
                     PP {formatBenchK(ps.ppTargetTokens)}
                     {" · "}
-                    {ps.promptMode === "unique" ? "uniq" : "rep"}
+                    {ps.promptMode}
                   </span>
                 </div>
                 <div className="fusion-bench-bay__last">
@@ -836,7 +849,20 @@ export default function BenchWidget({
                       </button>
                     );
                   })}
-                  {engineParallel != null && engineParallel > 0 && ps.tgParallel > engineParallel ? (
+                  <button
+                    key="par-engine-max"
+                    onClick={() => { ps.tgParallel = BENCH_TG_PARALLEL_ENGINE_MAX; bumpControls(); }}
+                    disabled={isAnyRunning}
+                    title={
+                      engineParallel != null && engineParallel > 0
+                        ? `ENGINE MAX: follows the live engine's --parallel slot count (currently ×${engineParallel})`
+                        : "ENGINE MAX: follows whatever --parallel slot count the live engine started with"
+                    }
+                    className={`font-mono rounded-sm whitespace-nowrap ${chipPadClass} ${concurrencyChipClass(isEngineMax, isAnyRunning)}`}
+                  >
+                    ENGINE MAX
+                  </button>
+                  {!isEngineMax && engineParallel != null && engineParallel > 0 && ps.tgParallel > engineParallel ? (
                     <span
                       className="fusion-bench-par-hint"
                       title={`Selected ×${ps.tgParallel} exceeds live engine --parallel ×${engineParallel}. Run caps to ×${engineParallel}. Use HS on the running engine card after raising Agents in the panel.`}
@@ -875,18 +901,20 @@ export default function BenchWidget({
                     </button>
                   </div>
                   <div className="fusion-bench-field">
-                    <span className="fusion-bench-field__lab" title="Prefill prompt vocabulary style">CONTENT style</span>
+                    <span className="fusion-bench-field__lab" title="Prompt & continuation style (Prose · Code · JSON)">CONTENT style</span>
                     <button
                       onClick={cyclePromptMode}
                       disabled={isAnyRunning}
                       className={`bench-muted-btn fusion-bench-toggle font-mono rounded-sm focus:outline-none cursor-pointer select-none disabled:opacity-30 ${chipPadClass}`}
                       title={
-                        ps.promptMode === "unique"
-                          ? "Unique: diverse technical vocabulary (512-tok prefill, token-calibrated). Conservative real-text case."
-                          : "Code: realistic source code — structs, impls, loops, conditionals. Moderate idiom repetition, so spec-decode gets a fair coding workload."
+                        ps.promptMode === "prose"
+                          ? "Prose: natural multi-domain English paragraphs — honest natural-language baseline."
+                          : ps.promptMode === "code"
+                            ? "Code: distinct idiomatic Rust systems modules — realistic coding-agent workload."
+                            : "JSON: typed structured JSON Lines stream — high-predictability schema workload showcasing peak speculative decoding."
                       }
                     >
-                      {ps.promptMode === "unique" ? "Unique" : "Code"}
+                      {ps.promptMode === "prose" ? "Prose" : ps.promptMode === "code" ? "Code" : "JSON"}
                     </button>
                   </div>
                   <div className="fusion-bench-field">
@@ -927,7 +955,7 @@ export default function BenchWidget({
                          : ps.tgRunning
                            ? (ps.tgPhase === "warmup"
                              ? `TG warmup · ${ps.tgEffectiveLength} tok`
-                             : `TG measured · ${ps.tgEffectiveLength} tok${ps.tgParallel > 1 ? ` · ×${ps.tgParallel}` : ""}`)
+                             : `TG measured · ${ps.tgEffectiveLength} tok${effectiveTgParallel > 1 ? ` · ×${effectiveTgParallel}` : ""}`)
                            : ps.ppRunning
                              ? (ps.ppPhase === "warmup"
                                ? `PP warmup · ${ps.ppEffectiveLength} tok`

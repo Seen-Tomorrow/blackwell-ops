@@ -1,6 +1,7 @@
-//! Shared synthetic prompts for TG + PP benchmarks — single source of truth for Unique/Code.
+//! Shared synthetic prompts for TG + PP benchmarks — single source of truth for Prose/Code.
 //!
-//! **Unique** — cycles a large technical vocabulary (diverse tokens, low cross-request predictability).
+//! **Prose** — natural multi-domain technical & analytical English paragraphs (realistic prose
+//!   entropy and grammar, avoiding word-salad artifacts during decode continuation).
 //! **Code** — realistic source: structs, impls, loops, conditionals (idiom repetition, not a phrase loop).
 //!
 //! Both modes calibrate via the engine `/tokenize` endpoint so prefill token counts match targets.
@@ -29,203 +30,388 @@ pub fn clamp_pp_target_to_slot_ctx(target: usize, slot_n_ctx: usize) -> usize {
     target.min(budget).max(64)
 }
 
-/// Large vocabulary of diverse English words for unique-mode bursts.
-pub const UNIQUE_WORDS: &[&str] = &[
-    "architecture", "transformer", "attention", "mechanism", "sequence", "position", "layer",
-    "dependency", "recurrent", "computational", "distributed", "cluster", "scaling", "predictably",
-    "budget", "parameter", "inference", "optimization", "quantization", "speculative", "decoding",
-    "efficient", "implementation", "fragmentation", "virtual", "paging", "reordering", "operation",
-    "access", "speedup", "reduction", "parallelism", "workload", "fundamental", "approach",
-    "artificial", "intelligence", "processing", "innovation", "capture", "previously", "difficult",
-    "massive", "resource", "involving", "thousands", "discovered", "subsequent", "researcher",
-    "performance", "improves", "dataset", "count", "exceeding", "trillion", "equally", "critical",
-    "serving", "technique", "consume", "significant", "management", "first-class", "production",
-    "revolutionized", "eliminating", "memory-like", "further", "minimize", "achieve", "essential",
-    "neural", "network", "gradient", "backpropagation", "regularization", "dropout", "batch",
-    "normalization", "activation", "relu", "sigmoid", "tanh", "embedding", "dimensionality",
-    "reduction", "principal", "component", "analysis", "clustering", "classification", "regression",
-    "supervised", "unsupervised", "reinforcement", "learning", "reward", "penalty", "exploration",
-    "exploitation", "policy", "gradient", "actor-critic", "monte-carlo", "temporal", "difference",
-    "function", "approximation", "generalization", "overfitting", "underfitting", "cross-validation",
-    "hyperparameter", "tuning", "grid", "search", "randomized", "bayesian", "optimization",
-    "transfer", "fine-tuning", "pretraining", "masked", "language", "modeling", "next-token",
-    "prediction", "autoregressive", "non-autoregressive", "bidirectional", "encoder-decoder",
-    "sequence-to-sequence", "translation", "summarization", "question-answering", "generation",
-    "coherence", "fluency", "consistency", "hallucination", "factuality", "alignment", "safety",
-    "robustness", "interpretability", "explainability", "fairness", "bias", "mitigation",
-    "differential", "privacy", "federated", "edge", "computing", "latency", "throughput",
-    "bandwidth", "concurrency", "synchronization", "asynchronous", "parallelization", "vectorization",
-    "kernel", "fusion", "tiling", "blocking", "shared-memory", "global-memory", "register",
-    "allocation", "unrolling", "inlining", "compilation", "just-in-time", "ahead-of-time",
-    "representation", "knowledge", "distillation", "compression", "pruning", "sparsity",
-    "mixture", "experts", "gating", "routing", "conditional", "computation", "adaptive",
-    "curriculum", "meta-learning", "few-shot", "zero-shot", "prompting", "chain-of-thought",
-    "retrieval-augmented", "generation", "vector-database", "similarity", "cosine", "euclidean",
-    "manhattan", "chebyshev", "minkowski", "jaccard", "levenshtein", "dynamic-programming",
-    "beam-search", "nucleus", "top-k", "sampling", "temperature", "repetition-penalty",
-    "length-normalization", "exposure-bias", "teacher-forcing", "scheduled-sampling",
-    "self-critical", "sequence-training", "reinforcement-learned", "sequence-modeling",
-    "hierarchical", "attention-is-all-you-need", "gpt", "bert", "t5", "llama", "mistral",
-    "deepseek", "claude", "gemini", "anthropic", "openai", "google", "meta", "microsoft",
-    "nvidia", "amd", "intel", "qualcomm", "apple-silicon", "tpu", "gpu", "cpu", "fpga",
-    "asic", "neuromorphic", "quantum-computing", "photonic", "memristor", "spintronic",
-    "superconducting", "topological", "error-correcting", "qubit", "entanglement", "superposition",
-    "shor-algorithm", "grover-search", "variational", "quantum-eigensolver", "quantum-approximate",
-    "optimization-algorithm", "quantum-machine-learning", "quantum-neural-network",
-    "barren-plateau", "gradient-vanishing", "expressibility", "entanglement-capacity",
-    "shadow-tomography", "randomized-benchmarking", "gate-fidelity", "coherence-time",
-    "relaxation", "dephasing", "cross-resonance", "echo-sequence", "dynamical-decoupling",
-    "pulse-shaping", "optimal-control", "gradient-ascent", "pulse-optimization",
-    "krotov-method", "crab-algorithm", "closed-loop-learning", "reinforcement-pulse-design",
+/// Natural multi-domain English prose paragraphs for realistic decode + prefill benchmarks.
+const PROSE_PARAGRAPHS: &[&str] = &[
+    "Modern memory hierarchies balance raw bandwidth against physical distance on the die. When a streaming workload outgrows on-chip cache, stalls propagate rapidly through arithmetic pipelines unless prefetched tiles arrive ahead of the wave. Engineers measure effective throughput across varied working-set sizes to separate compute ceilings from bus saturation.",
+    "Deep ocean currents transport thermal energy across entire hemispheres on timescales measured in centuries. Density gradients driven by salinity and polar cooling pull surface water downward near Greenland and Antarctica, initiating a slow return flow along abyssal plains that moderates coastal climates far from the equator.",
+    "Optimizing compilers translate high-level control structures into static single-assignment graphs before allocating hardware registers. Dead-code elimination, loop-invariant motion, and vectorization interact in subtle ways, meaning the order of transformation passes often determines whether an inner kernel hits peak instruction throughput.",
+    "High-precision optical lithography relies on extreme ultraviolet mirrors polished to sub-nanometer flatness. Because glass lenses absorb wavelengths near thirteen nanometers, the entire beam path operates inside a vacuum chamber using multilayer molybdenum-silicon reflectors that steer each exposure onto silicon wafers.",
+    "Distributed consensus protocols must tolerate dropped packets, asymmetric delays, and sudden node restarts without ever splitting leadership. Quorum intersection guarantees that any newly elected coordinator observes the latest committed log index, trading modest coordination latency for durable state replication.",
+    "Architectural acoustics treats an auditorium as a coupled resonant cavity where early reflections reinforce clarity while late reverberation supplies warmth. Diffusers carved with quadratic-residue wells scatter high-frequency glare evenly across balconies so solo instruments remain legible without electronic amplification.",
+    "Orbital station-keeping consumes far less propellant when planners exploit subtle gravitational resonances near Lagrange points. Small velocity adjustments scheduled along unstable manifolds steer spacecraft between transfer orbits that would otherwise demand heavy chemical burns.",
+    "Electrochemical cells degrade primarily through solid-electrolyte interphase growth and mechanical stress inside electrode particles during rapid charge cycles. Controlling thermal gradients across each module slows capacity fade and keeps internal impedance predictable over thousands of field hours.",
+    "Railway timetables balance headway safety margins against station dwell times during peak commuter waves. Moving-block signaling continuously computes braking curves from real-time wheel telemetry, allowing trains to run closer together without compromising emergency stopping distances.",
+    "Modern typography adapts letterform proportions for optical size as well as display density. Captions set at small point sizes benefit from taller x-heights, wider tracking, and open counters so fine strokes survive subpixel antialiasing on both low-DPI panels and dense monitors.",
+    "Cryptographic key exchange separates long-term identity verification from ephemeral session secrecy. Even if a static signing certificate is later exposed, freshly negotiated elliptic-curve secrets ensure previously recorded network transcripts remain computationally opaque.",
+    "Sedimentary basins record ancient climate shifts in alternating bands of sandstone, shale, and carbonate mud. Geologists correlate microfossil assemblages with magnetic reversals trapped inside iron-bearing minerals to reconstruct sea-level curves across millions of years.",
+    "Aerodynamicists study boundary-layer transition carefully because turbulent flow resists separation better than laminar flow despite generating higher skin friction. Subtle vortex generators mounted ahead of control surfaces energize sluggish air and preserve lift authority at steep angles of attack.",
+    "Digital audio workstations process dozens of real-time filter chains inside tight interrupt budgets measured in milliseconds. Lock-free ring buffers decouple disk streaming from the audio callback thread so background file activity never introduces audible clicks or dropouts.",
+    "Cartographers projecting a curved planet onto flat sheets must decide which geometric property to preserve for the task at hand. Conformal projections protect local angles for navigation charts, whereas equal-area projections keep continental comparisons honest in thematic atlases.",
+    "Vascular plants lift water from soil to canopy without mechanical pumps by coupling evaporation at leaf stomata to continuous hydrogen-bonded columns inside narrow xylem vessels. During drought, microscopic pit membranes isolate air embolisms before cavitation can disable adjacent conduits.",
 ];
 
+/// Build realistic natural-prose text targeting `target_words` words.
+///
+/// Cycles through distinct multi-domain paragraphs with unique section headers so both
+/// short TG continuations (512 tok) and long PP targets (2K–100K) remain fluent English prose
+/// without collapsing into word salad or verbatim phrase loops.
+pub fn build_prose_prompt(target_words: usize) -> String {
+    if target_words == 0 {
+        return String::new();
+    }
+    let mut out = String::with_capacity(target_words.saturating_mul(7).max(512));
+    let mut words_written = 0usize;
+    let mut section = 1usize;
+    let mut para_idx = 0usize;
 
-/// Build a unique-vocabulary prompt by cycling UNIQUE_WORDS in coherent-ish sentences.
-pub fn build_unique_prompt(target_words: usize) -> String {
-    let mut words = Vec::with_capacity(target_words);
-    let template_verbs = [
-        "demonstrates",
-        "utilizes",
-        "transforms",
-        "optimizes",
-        "accelerates",
-        "enables",
-        "facilitates",
-        "orchestrates",
-    ];
-    let template_connectors = [
-        "which",
-        "that",
-        "whereby",
-        "through which",
-        "by means of which",
-    ];
+    while words_written < target_words {
+        let heading = format!("Section {section}. ");
+        let body = PROSE_PARAGRAPHS[para_idx % PROSE_PARAGRAPHS.len()];
+        let remaining = target_words - words_written;
 
-    let mut word_idx = 0;
-    while words.len() < target_words {
-        if words.is_empty() || words.len() % 20 == 0 {
-            words.push("the");
+        if !out.is_empty() {
+            out.push_str("\n\n");
         }
-        if words.len() < target_words {
-            words.push(UNIQUE_WORDS[word_idx % UNIQUE_WORDS.len()]);
-            word_idx += 1;
+
+        let combined_words: Vec<&str> = heading
+            .split_whitespace()
+            .chain(body.split_whitespace())
+            .collect();
+
+        if combined_words.len() <= remaining {
+            out.push_str(&heading);
+            out.push_str(body);
+            words_written += combined_words.len();
+        } else {
+            out.push_str(&combined_words[..remaining].join(" "));
+            words_written += remaining;
         }
-        if words.len() < target_words && words.len() % 10 == 0 {
-            words.push(template_verbs[(words.len() / 10) % template_verbs.len()]);
-        }
-        if words.len() < target_words && words.len() % 15 == 0 {
-            words.push(template_connectors[(words.len() / 15) % template_connectors.len()]);
-        }
+
+        section += 1;
+        para_idx += 1;
     }
 
-    words.join(" ")
+    out
 }
-
 
 fn token_target_tolerance(target: usize) -> i64 {
     (target as i64 / 25).max(256)
 }
 
-/// What the prefill text looks like. It changes draft acceptance, so a run is only
-/// comparable to another run in the same mode.
+/// What the prefill & continuation text looks like. It changes draft acceptance, so a run is
+/// only comparable to another run in the same mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PromptMode {
-    /// Diverse technical prose — the conservative "real text" case.
-    Unique,
-    /// Realistic source code: idiom repetition, not one recycled phrase.
+    /// Natural multi-domain technical & analytical prose — honest natural-language baseline.
+    Prose,
+    /// Distinct idiomatic Rust modules — realistic coding-agent workload (no copy-pasted template loop).
     Code,
-
+    /// Structured JSON record stream — realistic schema output showcasing peak spec-decode ceiling.
+    Json,
 }
 
 impl PromptMode {
     pub fn parse(mode: &str) -> Self {
         match mode.trim().to_ascii_lowercase().as_str() {
             "code" => Self::Code,
-            "unique" => Self::Unique,
+            "json" => Self::Json,
+            "prose" => Self::Prose,
             other => {
-                log::warn!("[BENCH] unknown prompt mode {other:?} — defaulting to unique");
-                Self::Unique
+                log::warn!("[BENCH] unknown prompt mode {other:?} — defaulting to prose");
+                Self::Prose
             }
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Unique => "unique",
+            Self::Prose => "prose",
             Self::Code => "code",
+            Self::Json => "json",
         }
     }
 
     pub fn build(self, target_words: usize) -> String {
         match self {
-            Self::Unique => build_unique_prompt(target_words),
+            Self::Prose => build_prose_prompt(target_words),
             Self::Code => build_code_prompt(target_words),
+            Self::Json => build_json_prompt(target_words),
         }
     }
 }
 
-/// One realistic source block: struct + impl + loops + conditionals + error returns.
-///
-/// Deliberately idiom-repetitive rather than word-repetitive: it gives speculative decoding
-/// the predictable continuations real code offers (`for`, `if`, `Ok(`, `});`), without
-/// resorting to a single recycled phrase that would make the number meaningless.
-fn code_block(index: usize) -> String {
-    format!(
-        r#"
-#[derive(Debug, Clone)]
-struct Record{index} {{
-    id: u64,
-    name: String,
-    weight: f32,
-    tags: Vec<String>,
-}}
-
-impl Record{index} {{
-    fn new(id: u64, name: &str, weight: f32) -> Self {{
-        Self {{ id, name: name.to_string(), weight, tags: Vec::new() }}
-    }}
-
-    fn active_weight(records: &[Record{index}]) -> f32 {{
-        let mut total = 0.0f32;
-        for record in records {{
-            if record.weight > 0.0 {{
-                total += record.weight;
-            }} else {{
-                continue;
-            }}
-        }}
-        total
-    }}
-
-    fn by_name<'a>(records: &'a [Record{index}], name: &str) -> Option<&'a Record{index}> {{
-        records.iter().find(|record| record.name == name)
-    }}
-
-    fn summarize(records: &[Record{index}]) -> Result<(usize, f32), String> {{
-        if records.is_empty() {{
-            return Err("no records".to_string());
-        }}
-        let count = records.len();
-        let total = Self::active_weight(records);
-        Ok((count, total))
-    }}
-}}
-"#
-    )
+/// Eight genuinely distinct idiomatic Rust modules for realistic coding-agent benchmarks.
+/// Each module uses different data structures, control flow, and domain logic so `Code`
+/// measures honest coding throughput without repeating one copy-pasted struct template.
+const CODE_MODULES: &[&str] = &[
+    r#"
+pub struct RingBuffer<T> {
+    buf: Vec<Option<T>>,
+    head: usize,
+    len: usize,
 }
 
-/// Build a realistic code prompt by stacking distinct numbered blocks until `target_words`.
+impl<T> RingBuffer<T> {
+    pub fn with_capacity(cap: usize) -> Self {
+        let cap = cap.max(1);
+        let mut buf = Vec::with_capacity(cap);
+        buf.resize_with(cap, || None);
+        Self { buf, head: 0, len: 0 }
+    }
+
+    pub fn push(&mut self, value: T) -> Option<T> {
+        let cap = self.buf.len();
+        let idx = (self.head + self.len) % cap;
+        let evicted = self.buf[idx].replace(value);
+        if self.len == cap {
+            self.head = (self.head + 1) % cap;
+        } else {
+            self.len += 1;
+        }
+        evicted
+    }
+
+    pub fn pop(&mut self) -> Option<T> {
+        if self.len == 0 {
+            return None;
+        }
+        let value = self.buf[self.head].take();
+        self.head = (self.head + 1) % self.buf.len();
+        self.len -= 1;
+        value
+    }
+}
+"#,
+    r#"
+pub struct TokenBucket {
+    capacity: f64,
+    tokens: f64,
+    refill_per_sec: f64,
+    last_tick_ms: u64,
+}
+
+impl TokenBucket {
+    pub fn new(capacity: f64, refill_per_sec: f64, now_ms: u64) -> Self {
+        Self {
+            capacity: capacity.max(1.0),
+            tokens: capacity.max(1.0),
+            refill_per_sec: refill_per_sec.max(0.0),
+            last_tick_ms: now_ms,
+        }
+    }
+
+    pub fn allow(&mut self, cost: f64, now_ms: u64) -> bool {
+        if now_ms > self.last_tick_ms {
+            let elapsed = (now_ms - self.last_tick_ms) as f64 / 1000.0;
+            self.tokens = (self.tokens + elapsed * self.refill_per_sec).min(self.capacity);
+            self.last_tick_ms = now_ms;
+        }
+        if self.tokens >= cost {
+            self.tokens -= cost;
+            true
+        } else {
+            false
+        }
+    }
+}
+"#,
+    r#"
+pub struct RouteMatch<'a> {
+    pub handler: &'a str,
+    pub params: Vec<(&'a str, &'a str)>,
+}
+
+pub fn match_route<'a>(pattern: &'a str, path: &'a str, handler: &'a str) -> Option<RouteMatch<'a>> {
+    let mut params = Vec::new();
+    let pat_parts: Vec<&str> = pattern.split('/').filter(|s| !s.is_empty()).collect();
+    let path_parts: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+    if pat_parts.len() != path_parts.len() {
+        return None;
+    }
+    for (p, actual) in pat_parts.into_iter().zip(path_parts) {
+        if let Some(key) = p.strip_prefix(':') {
+            params.push((key, actual));
+        } else if p != actual {
+            return None;
+        }
+    }
+    Some(RouteMatch { handler, params })
+}
+"#,
+    r#"
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HealthState {
+    Healthy,
+    Degraded,
+    Down,
+}
+
+pub struct HealthWindow {
+    failures: u32,
+    successes: u32,
+    trip_threshold: u32,
+}
+
+impl HealthWindow {
+    pub fn new(trip_threshold: u32) -> Self {
+        Self { failures: 0, successes: 0, trip_threshold: trip_threshold.max(1) }
+    }
+
+    pub fn record(&mut self, ok: bool) -> HealthState {
+        if ok {
+            self.successes = self.successes.saturating_add(1);
+            self.failures = self.failures.saturating_sub(1);
+        } else {
+            self.failures = self.failures.saturating_add(1);
+        }
+        if self.failures >= self.trip_threshold {
+            HealthState::Down
+        } else if self.failures > 0 {
+            HealthState::Degraded
+        } else {
+            HealthState::Healthy
+        }
+    }
+}
+"#,
+    r#"
+pub fn parse_csv_line(line: &str) -> Result<Vec<String>, String> {
+    let mut fields = Vec::new();
+    let mut current = String::new();
+    let mut in_quotes = false;
+    let mut chars = line.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '"' if in_quotes && chars.peek() == Some(&'"') => {
+                chars.next();
+                current.push('"');
+            }
+            '"' => in_quotes = !in_quotes,
+            ',' if !in_quotes => fields.push(std::mem::take(&mut current)),
+            other => current.push(other),
+        }
+    }
+    if in_quotes {
+        return Err("unterminated quoted field".to_string());
+    }
+    fields.push(current);
+    Ok(fields)
+}
+"#,
+    r#"
+pub struct LruEntry<V> {
+    pub key: String,
+    pub value: V,
+    pub stamp: u64,
+}
+
+pub fn evict_oldest<V>(entries: &mut Vec<LruEntry<V>>, limit: usize) -> usize {
+    let mut removed = 0;
+    while entries.len() > limit {
+        if let Some((idx, _)) = entries.iter().enumerate().min_by_key(|(_, e)| e.stamp) {
+            entries.swap_remove(idx);
+            removed += 1;
+        } else {
+            break;
+        }
+    }
+    removed
+}
+"#,
+    r#"
+pub struct MovingMedian {
+    window: Vec<f64>,
+    max_len: usize,
+}
+
+impl MovingMedian {
+    pub fn new(max_len: usize) -> Self {
+        Self { window: Vec::with_capacity(max_len.max(1)), max_len: max_len.max(1) }
+    }
+
+    pub fn observe(&mut self, sample: f64) -> f64 {
+        if self.window.len() == self.max_len {
+            self.window.remove(0);
+        }
+        self.window.push(sample);
+        let mut sorted = self.window.clone();
+        sorted.sort_by(|a, b| a.total_cmp(b));
+        let mid = sorted.len() / 2;
+        if sorted.len() % 2 == 1 {
+            sorted[mid]
+        } else {
+            (sorted[mid - 1] + sorted[mid]) * 0.5
+        }
+    }
+}
+"#,
+    r#"
+pub struct WorkItem {
+    pub id: u64,
+    pub priority: u8,
+    pub retries: u8,
+}
+
+pub fn pick_next_job(queue: &mut Vec<WorkItem>, max_retries: u8) -> Option<WorkItem> {
+    queue.retain(|job| job.retries <= max_retries);
+    let best = queue
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, job)| (job.priority, job.id))
+        .map(|(idx, _)| idx)?;
+    Some(queue.swap_remove(best))
+}
+"#,
+];
+
+/// Build a realistic idiomatic code prompt by assembling distinct modules until `target_words`.
 pub fn build_code_prompt(target_words: usize) -> String {
     let mut out = String::with_capacity(target_words.saturating_mul(6).max(512));
-    out.push_str("// Reference module used for a throughput benchmark. Read only.\n");
-    out.push_str("use std::collections::HashMap;\nuse std::sync::Arc;\n");
+    out.push_str("// Reference Rust systems modules.\n");
     let mut words = out.split_whitespace().count();
     let mut index = 0usize;
     while words < target_words {
-        let block = code_block(index);
+        let cycle = index / CODE_MODULES.len();
+        let body = CODE_MODULES[index % CODE_MODULES.len()];
+        let block = if cycle == 0 {
+            body.to_string()
+        } else {
+            format!("\nmod shard_{cycle}_{} {{{body}}}\n", index % CODE_MODULES.len())
+        };
         words += block.split_whitespace().count();
         out.push_str(&block);
         index += 1;
+    }
+    out
+}
+
+/// Build a typed structured JSON Lines stream — real production schema/telemetry workload
+/// with consistent keys & syntax that lets speculative decoding reach peak throughput.
+pub fn build_json_prompt(target_words: usize) -> String {
+    if target_words == 0 {
+        return String::new();
+    }
+    const SERVICES: &[&str] = &["gateway", "planner", "worker", "router", "indexer", "cache"];
+    const REGIONS: &[&str] = &["us-east-1", "us-west-2", "eu-central-1", "ap-northeast-1"];
+    const STATUSES: &[&str] = &["ok", "ok", "ok", "cached", "degraded"];
+
+    let mut out = String::with_capacity(target_words.saturating_mul(8).max(512));
+    let mut words = 0usize;
+    let mut i = 0usize;
+    while words < target_words {
+        let id = 1000 + i;
+        let svc = SERVICES[i % SERVICES.len()];
+        let reg = REGIONS[(i / 2) % REGIONS.len()];
+        let st = STATUSES[i % STATUSES.len()];
+        let latency = 8.4 + ((i * 7) % 45) as f64 * 0.3;
+        let tokens = 256 + ((i * 64) % 1024);
+        let cached = st == "cached";
+        let line = format!(
+            "{{\"id\": {id}, \"service\": \"{svc}\", \"region\": \"{reg}\", \"status\": \"{st}\", \"latency_ms\": {latency:.1}, \"tokens\": {tokens}, \"cached\": {cached}}}\n"
+        );
+        words += line.split_whitespace().count();
+        out.push_str(&line);
+        i += 1;
     }
     out
 }
@@ -303,10 +489,10 @@ pub async fn build_prompt_for_token_target_capped(
 
     let mode_label = prompt_mode.label();
     let mut words = match prompt_mode {
-        // Code is token-dense (symbols, short identifiers) — start at the token target and let
-        // the calibration loop correct.
+        // Code is token-dense (symbols, short identifiers); JSON has ~3 tokens per space-delimited word.
         PromptMode::Code => target_tokens,
-        PromptMode::Unique => target_tokens.saturating_mul(11) / 10,
+        PromptMode::Json => (target_tokens / 3).max(16),
+        PromptMode::Prose => target_tokens.saturating_mul(8) / 10,
     };
 
     let mut best_text = build(words);
@@ -429,33 +615,46 @@ mod tests {
     use super::*;
 
     #[test]
-    fn unique_prompt_near_word_budget() {
-        let text = build_unique_prompt(120);
+    fn prose_prompt_near_word_budget_and_real_sentences() {
+        let text = build_prose_prompt(160);
         let n = text.split_whitespace().count();
-        assert!((120..=125).contains(&n));
-        assert!(text.contains("transformer"));
+        assert_eq!(n, 160);
+        assert!(text.contains("Section 1."));
+        assert!(text.contains("Modern memory hierarchies"));
+        assert!(text.matches('.').count() >= 6);
     }
 
     #[test]
-    fn mode_parsing_is_case_insensitive_and_defaults_to_unique() {
-        assert_eq!(PromptMode::parse("unique"), PromptMode::Unique);
+    fn mode_parsing_is_case_insensitive_and_defaults_to_prose() {
+        assert_eq!(PromptMode::parse("prose"), PromptMode::Prose);
         assert_eq!(PromptMode::parse("CODE"), PromptMode::Code);
-        assert_eq!(PromptMode::parse("nonsense"), PromptMode::Unique);
-        // Retired mode: old stored prefs must not blow up, they fall back to unique.
-        assert_eq!(PromptMode::parse("repetitive"), PromptMode::Unique);
+        assert_eq!(PromptMode::parse("JSON"), PromptMode::Json);
+        assert_eq!(PromptMode::parse("nonsense"), PromptMode::Prose);
     }
 
     #[test]
-    fn code_prompt_is_realistic_code_not_one_recycled_phrase() {
+    fn code_prompt_is_realistic_varied_code_not_one_template() {
         let text = build_code_prompt(400);
-        // Real code shape: structure and control flow, which is what speculative decoding
-        // can predict — but many distinct lines, so it is not a phrase loop.
-        for needle in ["struct Record", "impl Record", "fn ", "for ", "if ", "Ok(", "return Err"] {
+        for needle in ["struct RingBuffer", "struct TokenBucket", "fn match_route", "enum HealthState", "fn parse_csv_line"] {
             assert!(text.contains(needle), "code prompt missing {needle:?}");
         }
         let distinct: std::collections::HashSet<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
-        assert!(distinct.len() > 20, "code prompt should have many distinct lines, got {}", distinct.len());
+        assert!(distinct.len() > 60, "code prompt should have many distinct lines, got {}", distinct.len());
         assert!(text.split_whitespace().count() >= 400);
+    }
+
+    #[test]
+    fn json_prompt_produces_valid_structured_jsonl_records() {
+        let text = build_json_prompt(200);
+        let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+        assert!(lines.len() >= 10);
+        for line in &lines {
+            let v: serde_json::Value = serde_json::from_str(line).expect("valid JSON line");
+            assert!(v.get("id").and_then(|x| x.as_u64()).is_some());
+            assert!(v.get("service").and_then(|x| x.as_str()).is_some());
+            assert!(v.get("latency_ms").and_then(|x| x.as_f64()).is_some());
+        }
+        assert!(text.split_whitespace().count() >= 200);
     }
 
     #[test]

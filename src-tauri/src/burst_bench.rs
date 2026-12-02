@@ -108,10 +108,19 @@ fn bench_body(prompt: &str, n_predict: usize, parallel_index: Option<usize>) -> 
     } else {
         (prompt.to_string(), None)
     };
+    // Pin deterministic greedy sampling with all penalties disabled so server-level CLI
+    // sampler flags (e.g. M DEFAULTS presence_penalty or custom repeat_penalty) never leak
+    // into benchmark runs or distort speculative decoding acceptance.
     let mut body = serde_json::json!({
         "prompt": prompt,
         "n_predict": n_predict,
         "temperature": 0.0,
+        "top_k": 1,
+        "top_p": 1.0,
+        "min_p": 0.0,
+        "repeat_penalty": 1.0,
+        "presence_penalty": 0.0,
+        "frequency_penalty": 0.0,
         "stream": true,
         "return_progress": true,
         "sse_ping_interval": 1,
@@ -432,9 +441,16 @@ pub async fn cmd_burst_bench(
     bench_cancel::begin(port);
     let _guard = BenchPortGuard(port);
     let url = format!("http://127.0.0.1:{port}/completion");
-    let requested_parallel = parallel_requests.unwrap_or(1).clamp(1, 128);
-    let client = bench_cancel::bench_http_client(requested_parallel)?;
+    let raw_requested = parallel_requests.unwrap_or(1);
+    // 0 = ENGINE MAX: probe live /slots and run every slot the engine started with.
+    let probe_pool = if raw_requested == 0 { 128 } else { raw_requested.clamp(1, 256) };
+    let client = bench_cancel::bench_http_client(probe_pool)?;
     let engine_slots = engine_slot_count(&client, port).await;
+    let requested_parallel = if raw_requested == 0 {
+        engine_slots.clamp(1, 256)
+    } else {
+        raw_requested.clamp(1, 256)
+    };
     let parallel_requests = requested_parallel.min(engine_slots);
     if parallel_requests < requested_parallel {
         log::warn!(

@@ -659,7 +659,7 @@ export interface StartupUpdateStatus {
  * TG: 512-token prefill (calibrated via /tokenize); measured decode = n_predict at temp 0.
  * PP: token target from chip; prefill-only (n_predict=0).
  */
-export type bench_PromptMode = "unique" | "code";
+export type bench_PromptMode = "prose" | "code" | "json";
 
 /** TG (generation) burst benchmark result from cmd_burst_bench IPC command. */
 export interface bench_TGBenchResult {

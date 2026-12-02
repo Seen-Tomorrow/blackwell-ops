@@ -180,7 +180,7 @@ fn friendly_bench_http_error(status: reqwest::StatusCode, server_message: Option
         || lower.contains("chat_peg_parse")
         || lower.contains("unparsed")
     {
-        return "Model output didn't match the engine chat parser. Reasoning or chat-heavy models often fail Repetitive bench — try Unique mode or a base instruct model.".to_string();
+        return "Model output didn't match the engine chat parser. Reasoning or chat-heavy models can fail Code bench — try Prose mode or a base instruct model.".to_string();
     }
 
     if !msg.is_empty() {
@@ -348,7 +348,7 @@ mod tests {
             Some("The model produced output that does not match the expected Content-only format"),
         );
         assert!(err.contains("chat parser"));
-        assert!(err.contains("Unique mode"));
+        assert!(err.contains("Prose mode"));
     }
 
     #[test]

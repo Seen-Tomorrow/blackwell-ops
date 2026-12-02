@@ -92,7 +92,7 @@ export const FULL_AUTO_WORKLOADS: FullAutoWorkloadOption[] = [
   {
     id: "chat",
     label: "CHAT",
-    note: "0.7 / 0.95 · presence 0 · Jinja on",
+    note: "0.7 / 0.95 · min-p 0.05 · Jinja on",
     sampler: {
       temp: 0.7,
       top_p: 0.95,
@@ -100,6 +100,7 @@ export const FULL_AUTO_WORKLOADS: FullAutoWorkloadOption[] = [
       min_p: 0.05,
       presence_penalty: 0,
       repeat_penalty: 1,
+      frequency_penalty: 0,
     },
     tweaks: {
       jinja: "on",
@@ -112,14 +113,15 @@ export const FULL_AUTO_WORKLOADS: FullAutoWorkloadOption[] = [
   {
     id: "coding",
     label: "CODING",
-    note: "0.3 / 0.95 · presence 0 · larger cache",
+    note: "0.3 / 0.95 · min-p 0.05 · larger cache",
     sampler: {
       temp: 0.3,
       top_p: 0.95,
       top_k: 20,
-      min_p: 0,
+      min_p: 0.05,
       presence_penalty: 0,
       repeat_penalty: 1,
+      frequency_penalty: 0,
     },
     tweaks: {
       jinja: "on",
@@ -132,14 +134,15 @@ export const FULL_AUTO_WORKLOADS: FullAutoWorkloadOption[] = [
   {
     id: "longdoc",
     label: "LONG-DOC",
-    note: "0.3 / 0.9 · presence 0 · SWA full · 32K cache",
+    note: "0.3 / 0.9 · min-p 0.05 · SWA full · 32K cache",
     sampler: {
       temp: 0.3,
       top_p: 0.9,
       top_k: 20,
-      min_p: 0,
+      min_p: 0.05,
       presence_penalty: 0,
       repeat_penalty: 1,
+      frequency_penalty: 0,
     },
     tweaks: {
       jinja: "on",
@@ -152,7 +155,7 @@ export const FULL_AUTO_WORKLOADS: FullAutoWorkloadOption[] = [
   {
     id: "batch",
     label: "BATCH",
-    note: "greedy · top-k 1 · presence 0 · max TPS",
+    note: "greedy · top-k 1 · zero penalties · max TPS",
     sampler: {
       temp: 0,
       top_p: 1,
@@ -160,6 +163,7 @@ export const FULL_AUTO_WORKLOADS: FullAutoWorkloadOption[] = [
       min_p: 0,
       presence_penalty: 0,
       repeat_penalty: 1,
+      frequency_penalty: 0,
     },
     tweaks: {
       jinja: "off",
@@ -176,9 +180,13 @@ export function detectSamplerTask(
   config: Record<string, unknown>,
 ): FullAutoWorkload | "custom" {
   for (const option of FULL_AUTO_WORKLOADS) {
-    const match = Object.entries(option.sampler).every(([key, value]) =>
-      sameParamValue(config[key], value),
-    );
+    const match = Object.entries(option.sampler).every(([key, value]) => {
+      const actual =
+        config[key] === undefined && (key === "frequency_penalty" || key === "presence_penalty")
+          ? 0
+          : config[key];
+      return sameParamValue(actual, value);
+    });
     if (match) return option.id;
   }
   return "custom";
@@ -195,6 +203,9 @@ const MODEL_SAMPLING_KEYS: readonly [string, string][] = [
   ["general.sampling.top_p", "top_p"],
   ["general.sampling.top_k", "top_k"],
   ["general.sampling.min_p", "min_p"],
+  ["general.sampling.presence_penalty", "presence_penalty"],
+  ["general.sampling.frequency_penalty", "frequency_penalty"],
+  ["general.sampling.repeat_penalty", "repeat_penalty"],
 ];
 
 /**

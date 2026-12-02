@@ -21,6 +21,7 @@ export const SAMPLER_KEYS = [
   "min_p",
   "presence_penalty",
   "repeat_penalty",
+  "frequency_penalty",
 ] as const;
 
 export type SamplerKey = (typeof SAMPLER_KEYS)[number];
@@ -32,6 +33,7 @@ const SAMPLER_LABEL: Record<SamplerKey, string> = {
   min_p: "MIN P",
   presence_penalty: "PRESENCE P",
   repeat_penalty: "REPEAT P",
+  frequency_penalty: "FREQ P",
 };
 
 // ── Throughput ──────────────────────────────────────────────────────────────
@@ -194,24 +196,40 @@ export function formatParamValue(value: unknown): string {
 
 // ── Sampler state ───────────────────────────────────────────────────────────
 
+/** Canonical sampler params first, plus any additional template params in ui_group "SAMPLER". */
 export function samplerDefs(defs: UserEditedTemplateParam[]): UserEditedTemplateParam[] {
-  return SAMPLER_KEYS.map((key) => defs.find((d) => d.key === key)).filter(
-    (d): d is UserEditedTemplateParam => Boolean(d),
-  );
+  const seen = new Set<string>();
+  const out: UserEditedTemplateParam[] = [];
+  for (const key of SAMPLER_KEYS) {
+    const found = defs.find((d) => d.key === key);
+    if (found) {
+      seen.add(found.key);
+      out.push(found);
+    }
+  }
+  for (const def of defs) {
+    if (seen.has(def.key)) continue;
+    if ((def.ui_group ?? "").toUpperCase() === "SAMPLER") {
+      seen.add(def.key);
+      out.push(def);
+    }
+  }
+  return out;
 }
 
 export function samplerFingerprint(
   defs: UserEditedTemplateParam[],
   config: ParamBag,
-): Array<{ key: SamplerKey; label: string; value: string; tuned: boolean }> {
-  const out: Array<{ key: SamplerKey; label: string; value: string; tuned: boolean }> = [];
+): Array<{ key: string; label: string; value: string; tuned: boolean }> {
+  const out: Array<{ key: string; label: string; value: string; tuned: boolean }> = [];
   for (const def of defs) {
-    const key = def.key as SamplerKey;
-    if (!(SAMPLER_KEYS as readonly string[]).includes(key)) continue;
+    const knownLabel = (SAMPLER_LABEL as Record<string, string>)[def.key];
+    const isSamplerGroup = (def.ui_group ?? "").toUpperCase() === "SAMPLER";
+    if (!knownLabel && !isSamplerGroup) continue;
     out.push({
-      key,
-      label: SAMPLER_LABEL[key],
-      value: formatParamValue(config[key] ?? def.defaultValue),
+      key: def.key,
+      label: knownLabel ?? (def.label || def.key).toUpperCase(),
+      value: formatParamValue(config[def.key] ?? def.defaultValue),
       tuned: isParamTuned(def, config),
     });
   }
