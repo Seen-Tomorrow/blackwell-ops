@@ -4,6 +4,7 @@ import {
   dispatchClearLocalStorage,
   dispatchResetAppConfig,
 } from "../lib/events";
+import styles from "./RecoveryConfig.module.css";
 
 interface RecoveryModalProps {
   title: string;
@@ -95,7 +96,7 @@ export default function RecoveryConfig() {
         </p>
         {configDir && (
           <p className="type-label font-mono cfg-mut mb-6 break-all">
-            Config folder: <span className="text-white/80">{configDir}</span>
+            Config folder: <span className={styles.emphasis}>{configDir}</span>
           </p>
         )}
 
@@ -111,7 +112,7 @@ export default function RecoveryConfig() {
             <p className="type-label font-mono config-muted leading-relaxed mb-3">
               Removes BlackOps UI preferences stored in the webview (theme, zoom, density, bench chips,
               catalog overrides, split widths, log search, onboarding keys, and per-provider localStorage).
-              Does not touch files under <span className="text-white/70">config/</span> on disk.
+              Does not touch files under <span className={styles.emphasis}>config/</span> on disk.
             </p>
             <button
               type="button"
@@ -127,11 +128,11 @@ export default function RecoveryConfig() {
               RESET CONFIG
             </h3>
             <p className="type-label font-mono config-muted leading-relaxed mb-3">
-              Resets portable app data under <span className="text-white/70">config/</span>: model paths
-              (back to factory <span className="text-white/70">models/</span>), GGUF metadata cache,
+              Resets portable app data under <span className={styles.emphasis}>config/</span>: model paths
+              (back to factory <span className={styles.emphasis}>models/</span>), GGUF metadata cache,
               VRAM fit scan cache, learned VRAM, download queue state, and per-provider parameter
               overrides. Replays the setup checklist on reload. Does not clear localStorage (use CLEAR
-              LOCAL STORAGE below). Optional plugins only reappear if their engines are still on disk.
+              LOCAL STORAGE above). Optional plugins only reappear if their engines are still on disk.
             </p>
             <ul className="type-label font-mono config-muted leading-relaxed mb-3 list-disc pl-4 space-y-1">
               <li>Does <span className="cfg-acc">not</span> delete GGUF model files on disk</li>
@@ -158,12 +159,12 @@ export default function RecoveryConfig() {
           onConfirm={() => dispatchClearLocalStorage(true)}
         >
           <p>
-            This clears every <span className="text-white/80">BlackOps-*</span> key from browser
+            This clears every <span className={styles.emphasis}>BlackOps-*</span> key from browser
             localStorage: theme, zoom, UI density, bench control chips, catalog launch overrides,
             column layouts, log search, fusion tray state, and onboarding dismissal flags.
           </p>
           <p className="mt-3">
-            <span className="text-white/80">config/</span> on disk is untouched — model paths, metadata
+            <span className={styles.emphasis}>config/</span> on disk is untouched — model paths, metadata
             cache, and provider overrides remain. The app reloads immediately.
           </p>
           <p className="mt-3 cfg-mut">
@@ -182,16 +183,16 @@ export default function RecoveryConfig() {
           onConfirm={() => void handleResetConfig()}
         >
           <p>
-            This resets the portable <span className="text-white/80">config/</span> folder next to the
+            This resets the portable <span className={styles.emphasis}>config/</span> folder next to the
             app executable{configDir ? <> ({configDir})</> : null}.
           </p>
           <p className="mt-3">
-            <span className="text-white/80">Removed:</span> linked model folders (except factory{" "}
-            <span className="text-white/80">models/</span>), GGUF scan cache, VRAM fit cache, learned
+            <span className={styles.emphasis}>Removed:</span> linked model folders (except factory{" "}
+            <span className={styles.emphasis}>models/</span>), GGUF scan cache, VRAM fit cache, learned
             VRAM, download manifests, and all per-provider parameter overrides.
           </p>
           <p className="mt-3">
-            <span className="text-white/80">Kept:</span> GGUF files wherever they live on disk, foundry
+            <span className={styles.emphasis}>Kept:</span> GGUF files wherever they live on disk, foundry
             artifacts, runtime binaries, and secrets stored in the OS credential manager.
           </p>
           <p className="mt-3 cfg-warn--a80">

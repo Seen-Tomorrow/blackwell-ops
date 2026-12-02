@@ -1,5 +1,6 @@
 import { isDisplayTexture, type DisplayTexture } from "./displayTexture";
 import { isIndustrialBezelTexture, type IndustrialBezelTexture } from "./industrialBezelTexture";
+import { APP_DEFAULTS } from "./appDefaults";
 import type { LaunchDockPosition } from "./launchDockLayout";
 import {
   clampLaunchDockRailWidth,
@@ -415,8 +416,7 @@ export function loadLaunchDockPositionExplicit(): boolean {
 export function loadLaunchDockPosition(): LaunchDockPosition {
   const raw = readStorage(KEYS.launchDockPosition);
   if (raw === "bottom" || raw === "right") return raw;
-  // Fresh install / no key: bottom dock, right rail closed.
-  return LAUNCH_DOCK_POSITION_DEFAULT;
+  return APP_DEFAULTS.launchDockPosition;
 }
 
 export function saveLaunchDockPosition(position: LaunchDockPosition, explicit: boolean): void {
@@ -425,7 +425,10 @@ export function saveLaunchDockPosition(position: LaunchDockPosition, explicit: b
 }
 
 export function loadRightRailCollapsed(): boolean {
-  return readStorage(KEYS.rightRailCollapsed) === "1";
+  const raw = readStorage(KEYS.rightRailCollapsed);
+  if (raw === "1") return true;
+  if (raw === "0") return false;
+  return APP_DEFAULTS.rightRailCollapsed;
 }
 
 export function saveRightRailCollapsed(collapsed: boolean): void {
@@ -453,7 +456,10 @@ export function saveLaunchDockRailWidth(width: number): void {
 }
 
 export function loadHwMonitorOpen(): boolean {
-  return readStorage(KEYS.hwMonitorOpen) === "1";
+  const raw = readStorage(KEYS.hwMonitorOpen);
+  if (raw === "1") return true;
+  if (raw === "0") return false;
+  return APP_DEFAULTS.hwMonitorOpen;
 }
 
 export function saveHwMonitorOpen(open: boolean): void {
@@ -463,7 +469,9 @@ export function saveHwMonitorOpen(open: boolean): void {
 export type HwMonitorDock = "rail" | "below";
 
 export function loadHwMonitorDock(): HwMonitorDock {
-  return readStorage(KEYS.hwMonitorDock) === "below" ? "below" : "rail";
+  const raw = readStorage(KEYS.hwMonitorDock);
+  if (raw === "rail" || raw === "below") return raw;
+  return APP_DEFAULTS.hwMonitorDock;
 }
 
 export function saveHwMonitorDock(dock: HwMonitorDock): void {
@@ -474,7 +482,9 @@ export function saveHwMonitorDock(dock: HwMonitorDock): void {
 export type HwMonitorDensity = "full" | "compact";
 
 export function loadHwMonitorDensity(): HwMonitorDensity {
-  return readStorage(KEYS.hwMonitorDensity) === "compact" ? "compact" : "full";
+  const raw = readStorage(KEYS.hwMonitorDensity);
+  if (raw === "full" || raw === "compact") return raw;
+  return APP_DEFAULTS.hwMonitorDensity;
 }
 
 export function saveHwMonitorDensity(density: HwMonitorDensity): void {
@@ -566,7 +576,10 @@ export function savePcieThroughputEnabled(enabled: boolean): void {
 
 
 export function loadEnginesInRail(): boolean {
-  return readStorage(KEYS.enginesInRail) === "1";
+  const raw = readStorage(KEYS.enginesInRail);
+  if (raw === "1") return true;
+  if (raw === "0") return false;
+  return APP_DEFAULTS.enginesInRail;
 }
 
 export function saveEnginesInRail(inRail: boolean): void {
@@ -577,7 +590,9 @@ export function saveEnginesInRail(inRail: boolean): void {
 export type CtxCockpitDock = "cockpit" | "above";
 
 export function loadCtxCockpitDock(): CtxCockpitDock {
-  return readStorage(KEYS.ctxCockpitDock) === "above" ? "above" : "cockpit";
+  const raw = readStorage(KEYS.ctxCockpitDock);
+  if (raw === "above" || raw === "cockpit") return raw;
+  return APP_DEFAULTS.ctxCockpitDock;
 }
 
 export function saveCtxCockpitDock(dock: CtxCockpitDock): void {
@@ -609,7 +624,10 @@ export function cycleCtxLearnedMarkMode(mode: CtxLearnedMarkMode): CtxLearnedMar
 export type DisplayCardsPerRow = 2 | 3;
 
 export function loadDisplayGpuPerRow(): DisplayCardsPerRow {
-  return readStorage(KEYS.displayGpuPerRow) === "3" ? 3 : 2;
+  const raw = readStorage(KEYS.displayGpuPerRow);
+  if (raw === "2") return 2;
+  if (raw === "3") return 3;
+  return APP_DEFAULTS.gpuPerRow;
 }
 
 export function saveDisplayGpuPerRow(n: DisplayCardsPerRow): void {
@@ -617,7 +635,10 @@ export function saveDisplayGpuPerRow(n: DisplayCardsPerRow): void {
 }
 
 export function loadRunningEnginesPerRow(): DisplayCardsPerRow {
-  return readStorage(KEYS.runningEnginesPerRow) === "3" ? 3 : 2;
+  const raw = readStorage(KEYS.runningEnginesPerRow);
+  if (raw === "2") return 2;
+  if (raw === "3") return 3;
+  return APP_DEFAULTS.enginesPerRow;
 }
 
 export function saveRunningEnginesPerRow(n: DisplayCardsPerRow): void {
@@ -658,7 +679,7 @@ function configViewKey(providerId: string): string {
 
 export function loadConfigView(
   providerId: string,
-  factoryDefault: ConfigViewMode = "essentials",
+  factoryDefault: ConfigViewMode = APP_DEFAULTS.configView,
 ): ConfigViewMode {
   const stored = readStorage(configViewKey(providerId));
   if (stored === "full" || stored === "essentials") return stored;
@@ -933,7 +954,7 @@ export function saveConfigParamLegend(state: ConfigParamLegendState): void {
 
 export function loadDisplayTexture(): DisplayTexture {
   const v = readStorage(KEYS.displayTexture);
-  return isDisplayTexture(v) ? v : "dotted";
+  return isDisplayTexture(v) ? v : APP_DEFAULTS.displayTexture;
 }
 
 export function saveDisplayTexture(texture: DisplayTexture): void {
@@ -942,7 +963,7 @@ export function saveDisplayTexture(texture: DisplayTexture): void {
 
 export function loadIndustrialBezelTexture(): IndustrialBezelTexture {
   const v = readStorage(KEYS.industrialBezelTexture);
-  return isIndustrialBezelTexture(v) ? v : "diamond";
+  return isIndustrialBezelTexture(v) ? v : APP_DEFAULTS.centerSurface;
 }
 
 export function saveIndustrialBezelTexture(texture: IndustrialBezelTexture): void {
@@ -951,7 +972,7 @@ export function saveIndustrialBezelTexture(texture: IndustrialBezelTexture): voi
 
 export function loadSidePanelTexture(): IndustrialBezelTexture {
   const v = readStorage(KEYS.sidePanelTexture);
-  return isIndustrialBezelTexture(v) ? v : loadIndustrialBezelTexture();
+  return isIndustrialBezelTexture(v) ? v : APP_DEFAULTS.sideSurface;
 }
 
 export function saveSidePanelTexture(texture: IndustrialBezelTexture): void {
@@ -959,7 +980,10 @@ export function saveSidePanelTexture(texture: IndustrialBezelTexture): void {
 }
 
 export function loadSidePanelRecess(): boolean {
-  return readStorage(KEYS.sidePanelRecess) !== "0";
+  const raw = readStorage(KEYS.sidePanelRecess);
+  if (raw === "1") return true;
+  if (raw === "0") return false;
+  return APP_DEFAULTS.sideRecess;
 }
 
 export function saveSidePanelRecess(enabled: boolean): void {
@@ -1018,7 +1042,10 @@ export function saveCatalogListCollapsed(collapsed: boolean): void {
  * Absent means CLOSED — favourites are the default surface, endpoints are opened on purpose.
  */
 export function loadCatalogEndpointsOpen(): boolean {
-  return readStorage(KEYS.catalogEndpointsOpen) === "1";
+  const raw = readStorage(KEYS.catalogEndpointsOpen);
+  if (raw === "1") return true;
+  if (raw === "0") return false;
+  return APP_DEFAULTS.endpointsExpanded;
 }
 
 export function saveCatalogEndpointsOpen(open: boolean): void {
@@ -1047,7 +1074,7 @@ export function loadCatalogPresentation(): CatalogPresentation {
   if (v === "open" || v === "auto") return "open"; // auto = legacy
   // No presentation key yet — migrate from older collapsed-only flag
   if (loadCatalogListCollapsed()) return "closed";
-  return "open";
+  return APP_DEFAULTS.catalogCollapsed ? "closed" : "open";
 }
 
 export function saveCatalogPresentation(mode: CatalogPresentation): void {
@@ -1112,7 +1139,7 @@ function saveParamCreatorMode(mode: ParamCreatorMode): void {
   writeStorage(KEYS.paramCreatorMode, mode);
 }
 
-export function loadUiZoom(defaultZoom = 1.0, min = 0.7, max = 1.5): number {
+export function loadUiZoom(defaultZoom = APP_DEFAULTS.zoom, min = 0.7, max = 1.5): number {
   const stored = readStorage(KEYS.uiZoom);
   if (!stored) return defaultZoom;
   const val = parseFloat(stored);
@@ -1124,7 +1151,7 @@ export function saveUiZoom(zoom: number): void {
   writeStorage(KEYS.uiZoom, String(zoom));
 }
 
-export function loadUiTextScale(defaultScale = 1.0, min = 1.0, max = 1.6): number {
+export function loadUiTextScale(defaultScale = APP_DEFAULTS.textScale, min = 1.0, max = 1.6): number {
   const stored = readStorage(KEYS.uiTextScale);
   if (!stored) return defaultScale;
   const val = parseFloat(stored);

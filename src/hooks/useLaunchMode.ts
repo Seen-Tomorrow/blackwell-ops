@@ -13,6 +13,7 @@ import {
   saveAutoVramEnabled,
   saveConfigView,
 } from "../lib/storage";
+import { APP_DEFAULTS } from "../lib/appDefaults";
 import {
   type LaunchPolicy,
   type LaunchPolicyId,
@@ -52,8 +53,9 @@ export function useLaunchMode({
   spawnProfile,
 }: UseLaunchModeOptions): UseLaunchModeResult {
   const fitLaunchSupported = providerSupportsFitLaunch(spawnProfile);
-  const [fitLaunchEnabled, setFitLaunchEnabled] = useState(true);
-  const [configView, setConfigView] = useState<ConfigViewMode>("essentials");
+  const defaultAutopilot = APP_DEFAULTS.cockpitMode === "autopilot";
+  const [fitLaunchEnabled, setFitLaunchEnabled] = useState(defaultAutopilot);
+  const [configView, setConfigView] = useState<ConfigViewMode>(APP_DEFAULTS.configView);
 
   const essentialFactoryKeys = useMemo(
     () => resolveEssentialParamKeys(spawnProfile),
@@ -65,13 +67,11 @@ export function useLaunchMode({
       setFitLaunchEnabled(false);
       return;
     }
-    setFitLaunchEnabled(
-      loadAutoVramEnabled(providerId, spawnProfile?.auto_vram ?? true),
-    );
-  }, [providerId, fitLaunchSupported, spawnProfile?.auto_vram]);
+    setFitLaunchEnabled(loadAutoVramEnabled(providerId, defaultAutopilot));
+  }, [providerId, fitLaunchSupported, defaultAutopilot]);
 
   useEffect(() => {
-    setConfigView(loadConfigView(providerId, "essentials"));
+    setConfigView(loadConfigView(providerId, APP_DEFAULTS.configView));
   }, [providerId]);
 
   const fullAutoMode = fitLaunchSupported && fitLaunchEnabled;

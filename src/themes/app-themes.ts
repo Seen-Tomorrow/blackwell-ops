@@ -5,6 +5,8 @@
  * Pattern mirrors scenario factory: themes define tokens, renderers stay dumb.
  */
 
+import { APP_DEFAULTS } from "../lib/appDefaults";
+
 export interface AppTheme {
   id: string;
   name: string;
@@ -423,8 +425,8 @@ const ARCTIC: AppTheme = {
 
 export const APP_THEMES: AppTheme[] = [MATRIX, SLATE, ARCTIC];
 
-/** Canonical default: SLATE. Its values are the CSS base in tokens-base.css. */
-export const DEFAULT_THEME_ID = "slate";
+/** Canonical first-run default theme (from APP_DEFAULTS). */
+export const DEFAULT_THEME_ID: string = APP_DEFAULTS.theme;
 
 export function getThemeById(id: string): AppTheme {
   return APP_THEMES.find(t => t.id === id) ?? SLATE;

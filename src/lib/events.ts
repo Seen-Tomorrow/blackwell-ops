@@ -153,6 +153,21 @@ export function dispatchReplaySetupGuideOnboardingOnly(): void {
   window.location.reload();
 }
 
+/**
+ * Dev — simulate a fresh user: clear all BlackOps localStorage (snaps every UI/layout pref
+ * to APP_DEFAULTS) and replay the setup guide. Keeps model paths/cache unless fullReset=true.
+ */
+export async function dispatchSetupAsUser(fullReset = false): Promise<void> {
+  clearAllBlackOpsStorage();
+  if (fullReset) {
+    await dispatchReplayFirstRun();
+    return;
+  }
+  resetSetupGuideState();
+  enableSetupGuidePreview();
+  window.location.reload();
+}
+
 /** Remove all `BlackOps-*` localStorage keys (prefs, overrides, bench chips, dynamic provider keys). */
 export function dispatchClearLocalStorage(reload = true): number {
   const cleared = clearAllBlackOpsStorage();

@@ -34,6 +34,7 @@ import {
   dispatchNavigateRecovery,
   dispatchReplaySetupGuide,
   dispatchReplaySetupGuideOnboardingOnly,
+  dispatchSetupAsUser,
   EVENTS,
 } from "../lib/events";
 import {
@@ -724,6 +725,17 @@ export default function Layout({
                       aria-label="DEV tools"
                     >
                       <div className="app-header-dev-tools flex flex-row flex-shrink-0 items-center">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            setDevMenuOpen(false);
+                            void dispatchSetupAsUser(e.shiftKey);
+                          }}
+                          className="app-header-dev-tools__btn app-chrome-control-btn"
+                          title="Dev: wipe localStorage (resets to APP_DEFAULTS) + replay onboarding as a fresh user (keeps model paths). Shift+click: full config/ reset too."
+                        >
+                          SETUP USER
+                        </button>
                         <button
                           type="button"
                           onClick={(e) => {

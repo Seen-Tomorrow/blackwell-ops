@@ -1,3 +1,5 @@
+import { APP_DEFAULTS } from "./appDefaults";
+
 // ── Env Type ─────────────────────────────────────────────────────────
 export type Env = "edge" | "stable";
 
@@ -20,7 +22,7 @@ export type BuildPhase =
 
 // ── Environment ordering (mirrors toolchain/manifest.json) ───────────
 /** Default runtime profile for new installs / no saved preference. */
-export const DEFAULT_BINARY_PROFILE: Env = "edge";
+export const DEFAULT_BINARY_PROFILE: Env = APP_DEFAULTS.defaultRuntimeMode;
 
 /** Normalize a saved profile id. Anything unknown — including a retired id — falls
  *  back to the default. No aliasing: a stale preference is simply replaced. */
