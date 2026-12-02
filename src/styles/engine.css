@@ -140,9 +140,6 @@
 .eng-engines-divider {
   border-color: color-mix(in srgb, var(--theme-border) 50%, transparent);
 }
-.eng-engines-title {
-  color: color-mix(in srgb, var(--theme-text) 60%, transparent);
-}
 .eng-engine-alias {
   color: color-mix(in srgb, var(--theme-text) 70%, transparent);
 }
@@ -209,12 +206,6 @@
 
 .eng-assign-label {
   color: var(--theme-text-muted);
-}
-
-/* ── EngineToolbar ─────────────────────────────────────────────── */
-
-.eng-toolbar-label {
-  color: color-mix(in srgb, var(--theme-accent) 70%, transparent);
 }
 
 /* ── EngineLogsSwitcher ────────────────────────────────────────── */

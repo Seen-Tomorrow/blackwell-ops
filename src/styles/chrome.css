@@ -283,6 +283,45 @@
   50% { opacity: 1; }
 }
 
+/* Sub-row — holds left wing portal, centered sub-switch, and right toasts + layout portal */
+.app-header__sub-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  height: var(--header-sub-h);
+}
+
+.app-header__ops-slot {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.app-header__ops-slot[hidden],
+.app-header__sub-right[hidden] {
+  display: none;
+}
+
+.app-header__ops-slot--left {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 2;
+}
+
+.app-header__sub-right {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-left: 10px;
+}
+
 /* Sub — left edge aligned to the parent option's midpoint (--sub-left) */
 .app-header__sub-under {
   position: relative;
@@ -293,6 +332,19 @@
   min-width: 0;
   height: var(--header-sub-h);
   padding-left: 0;
+  flex-shrink: 0;
+}
+
+/* Emphasize OPS — primary home workspace in the Operations sub-rail */
+.app-header .app-header__sub-switch .app-header__sub-option--ops {
+  font-weight: 800;
+  letter-spacing: 0.14em;
+}
+
+.app-header .app-header__sub-switch .app-header__sub-option--ops.segment-switch__option--active {
+  background: var(--theme-chip-solid-bg);
+  color: var(--theme-chip-solid-text);
+  border-color: var(--theme-accent-bright);
 }
 
 
@@ -738,6 +790,16 @@
   color: var(--theme-chrome-control-hover);
 }
 
+.app-header__actions-sub-row {
+  height: var(--header-sub-h);
+}
+
+.app-header-dev-popover {
+  min-width: 0;
+  width: max-content;
+  padding: 4px;
+}
+
 /*
  * DEV tools — same recessed well as quick-settings; width hugs the button row.
  */
@@ -763,21 +825,6 @@
     inset 0 1px 0 var(--fixed-black-a28),
     inset 0 -1px 0 color-mix(in srgb, var(--theme-bezel-edge-hi) 28%, transparent),
     0 1px 0 color-mix(in srgb, var(--theme-bezel-edge-hi) 18%, transparent);
-}
-
-.app-header-dev-tools__label {
-  flex-shrink: 0;
-  align-self: center;
-  margin-right: calc(4px * var(--chrome-scale));
-  padding-right: calc(5px * var(--chrome-scale));
-  border-right: 1px solid color-mix(in srgb, var(--theme-chrome-control-border) 55%, transparent);
-  font-size: var(--chrome-fs-title);
-  font-weight: 700;
-  letter-spacing: 0.16em;
-  line-height: 1;
-  color: var(--theme-chrome-control-text);
-  opacity: 0.55;
-  user-select: none;
 }
 
 
@@ -1830,17 +1877,17 @@ button.app-status-state:hover .app-status-state__dot {
 }
 
 .toast-item.success {
-  background: var(--fixed-rgba-17-17-24-a95);
-  border: 1px solid var(--fixed-rgba-118-185-0-a6);
-  color: var(--fixed-nv-green);
-  box-shadow: 0 0 15px rgba(118, 185, 0, 0.2);
+  background: var(--theme-chip-solid-bg);
+  border: 1px solid color-mix(in srgb, var(--theme-accent-bright) 70%, transparent);
+  color: var(--theme-chip-solid-text);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--theme-accent) 28%, transparent);
 }
 
 .toast-item.error {
-  background: var(--fixed-rgba-17-17-24-a95);
-  border: 1px solid var(--fixed-rgba-255-51-51-a6);
-  color: var(--fixed-c-ff3333);
-  box-shadow: 0 0 15px rgba(255, 51, 51, 0.2);
+  background: color-mix(in srgb, var(--theme-panel) 94%, var(--theme-danger) 6%);
+  border: 1px solid color-mix(in srgb, var(--theme-danger) 60%, transparent);
+  color: var(--theme-danger);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--theme-danger) 22%, transparent);
 }
 
 .toast-item.removing {
@@ -1866,8 +1913,12 @@ button.app-status-state:hover .app-status-state__dot {
   animation: toastProgress linear forwards;
 }
 
-.toast-item.success .toast-progress { background: var(--fixed-rgba-118-185-0-a6); }
-.toast-item.error .toast-progress { background: var(--fixed-rgba-255-51-51-a6); }
+.toast-item.success .toast-progress {
+  background: color-mix(in srgb, var(--theme-chip-solid-text) 55%, transparent);
+}
+.toast-item.error .toast-progress {
+  background: color-mix(in srgb, var(--theme-danger) 65%, transparent);
+}
 
 @keyframes toastProgress {
   from { width: 100%; }

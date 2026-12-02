@@ -151,6 +151,8 @@ export interface MultiAgentBoosterProps {
   agentsFromTemplateOnly?: boolean;
   /** SAMPLE / THROUGHPUT rails rendered inside the cockpit footer. */
   instrumentSlot?: ReactNode;
+  /** ESSENTIALS / FULL config view switch on the left side of the Assisted cockpit header. */
+  configViewSlot?: ReactNode;
   /** Unified KV chip in the CTX strip footer. */
   kvUnified?: boolean;
   onToggleKvUnified?: () => void;
@@ -224,6 +226,7 @@ export default function MultiAgentBooster({
   batchSlot = null,
   agentsFromTemplateOnly = false,
   instrumentSlot,
+  configViewSlot,
   kvUnified,
   onToggleKvUnified,
   autoGoal,
@@ -782,11 +785,14 @@ export default function MultiAgentBooster({
       className={`full-auto-cockpit ${densityClass} ${className}`}
       data-ctx-dock={showCtxRail ? "in" : "above"}
     >
-      {/* Title left · AGENTIC HARNESS (accent) · soft note · flags */}
+      {/* Title left · ESSENTIALS/FULL · soft note · flags */}
       <div className="full-auto-cockpit__header full-auto-cockpit__header--minimal">
         <span className="full-auto-cockpit__title font-mono tracking-[0.16em] uppercase shrink-0">
           {hero ? "Autopilot" : "Assisted cockpit"}
         </span>
+        {!hero && configViewSlot ? (
+          <span className="shrink-0">{configViewSlot}</span>
+        ) : null}
         {hero ? (
           <span className="full-auto-cockpit__status-note font-mono min-w-0 truncate" title={autoOutcome}>
             {autoOutcome}

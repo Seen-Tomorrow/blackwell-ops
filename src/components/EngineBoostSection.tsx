@@ -64,6 +64,7 @@ export default function EngineBoostSection(props: EngineBoostSectionProps) {
     ctxStripProps,
     flagToggles,
     instrumentSlot,
+    configViewSlot,
     autoGoal,
     onAutoGoal,
     onAutoSpec,
@@ -146,6 +147,7 @@ export default function EngineBoostSection(props: EngineBoostSectionProps) {
         embedCtx={embedCtx}
         {...(embedCtx ? ctxStripProps : {})}
         instrumentSlot={instrumentSlot}
+        configViewSlot={configViewSlot}
         autoGoal={autoGoal}
         onAutoGoal={onAutoGoal}
         onAutoSpec={onAutoSpec}
@@ -222,6 +224,7 @@ export interface EngineBoostSectionProps {
   ctxStripProps: Omit<CockpitCtxStripProps, "className">;
   flagToggles: CockpitFlagToggle[];
   instrumentSlot?: ReactNode;
+  configViewSlot?: ReactNode;
   autoGoal?: FullAutoGoal | null;
   onAutoGoal?: (goal: FullAutoGoal) => void;
   onAutoSpec?: (speed: SpeedBoostId) => void;

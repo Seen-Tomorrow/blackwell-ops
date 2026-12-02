@@ -17,27 +17,13 @@ import {
   binaryProfileKey,
   engineAliasKey,
   normalizeModelPathKey,
-  loadCtxCockpitDock,
   loadExcludedAutoSplitGpus,
   saveExcludedAutoSplitGpus,
   loadFullAutoGoal,
-  loadEnginesInRail,
-  loadHwMonitorDock,
-  loadHwMonitorOpen,
-  loadLaunchDockPosition,
-  loadLaunchDockPositionExplicit,
   loadUiDensity,
-  type CtxCockpitDock,
-  type HwMonitorDock,
-  type LaunchDockPosition,
   normalizeUiGroup,
-  saveCtxCockpitDock,
   saveFullAutoGoal,
-  saveEnginesInRail,
-  saveHwMonitorDock,
-  saveHwMonitorOpen,
   saveLaunchDockCollapsed,
-  saveLaunchDockPosition,
   paramUiGroup,
   readJsonStorage,
   readStorage,
@@ -52,7 +38,8 @@ import {
   filterParamValuesForConfigView,
   isEssentialParam,
 } from "../lib/launchProfile";
-import EngineToolbar from "./EngineToolbar";
+import ConfigViewToggle from "./ConfigViewToggle";
+import type { WorkspaceLayoutState } from "../hooks/useWorkspaceLayout";
 import EngineBoostSection from "./EngineBoostSection";
 import EngineProviderProfileBar from "./EngineProviderProfileBar";
 import CockpitCtxStrip from "./CockpitCtxStrip";
@@ -320,6 +307,7 @@ interface EngineConfigPanelProps {
   models?: ModelEntry[]; // Full model list for running engines panel
   onSelectEngine?: (slotIdx: number) => void; // Callback to select a running engine
   setupGuide: SetupGuideState;
+  workspaceLayout: WorkspaceLayoutState;
 }
 
 export default function EngineConfigPanel(props: EngineConfigPanelProps) {
@@ -339,6 +327,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     models,
     onSelectEngine,
     setupGuide,
+    workspaceLayout,
   } = props;
   const { buildProgress } = useFoundry();
   // Catalog keeps a copy of providers from App — refresh directly so profile chips match Config after Foundry builds.
@@ -441,32 +430,25 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
   const [uiDensityCompact, setUiDensityCompact] = useState(
     () => loadUiDensity() === "compact",
   );
-  const [launchDockPosition, setLaunchDockPosition] = useState<LaunchDockPosition>(loadLaunchDockPosition);
-  const [launchDockPositionExplicit, setLaunchDockPositionExplicit] = useState(loadLaunchDockPositionExplicit);
+  const {
+    ctxCockpitDock,
+    effectiveLaunchDockPosition: launchDockPosition,
+    hwMonitorOpen,
+    hwMonitorDock,
+    applyHwPlacement,
+    enginesInRail,
+    showLaunchRail,
+    hwInRail,
+    hwBelowDisplay,
+    showRightColumn,
+    showEnginesBelowVram,
+  } = workspaceLayout;
   // Collapse removed from chrome (lost custom flags for little height). Always expanded.
   const [launchDockCollapsed, setLaunchDockCollapsed] = useState(false);
-  const [hwMonitorOpen, setHwMonitorOpen] = useState(loadHwMonitorOpen);
-  const [hwMonitorDock, setHwMonitorDock] = useState<HwMonitorDock>(loadHwMonitorDock);
   const fusionDisplay = useFusionDisplayMode(selectedSlotIdx, stack);
 
-  const applyHwPlacement = useCallback((open: boolean, dock: HwMonitorDock) => {
-    setHwMonitorOpen(open);
-    saveHwMonitorOpen(open);
-    if (dock !== hwMonitorDock) {
-      setHwMonitorDock(dock);
-      saveHwMonitorDock(dock);
-    }
-  }, [hwMonitorDock]);
-
-  /** HW monitor ON/OFF — turning it back on lands on the remembered dock (persisted). */
   const toggleHwMonitor = useCallback(() => {
     applyHwPlacement(!hwMonitorOpen, hwMonitorDock);
-  }, [applyHwPlacement, hwMonitorOpen, hwMonitorDock]);
-
-  /** Position switch — flips BELOW ↔ RAIL and remembers it even while the monitor is off. */
-  const toggleHwMonitorPosition = useCallback(() => {
-    const nextDock: HwMonitorDock = hwMonitorDock === "below" ? "rail" : "below";
-    applyHwPlacement(hwMonitorOpen, nextDock);
   }, [applyHwPlacement, hwMonitorOpen, hwMonitorDock]);
 
   // Focus HUD: right rail is hidden, so keep HW monitor docked below when open.
@@ -476,15 +458,6 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
       applyHwPlacement(true, "below");
     }
   }, [fusionDisplay.monitorFocus, hwMonitorOpen, hwMonitorDock, applyHwPlacement]);
-
-  const [enginesInRail, setEnginesInRail] = useState(loadEnginesInRail);
-  /** CTX strip: docked in cockpit vs above-config zone (near VRAM / pin-above groups). */
-  const [ctxCockpitDock, setCtxCockpitDock] = useState<CtxCockpitDock>(() => loadCtxCockpitDock());
-  const showLaunchRail = launchDockPosition === "right";
-  const hwInRail = hwMonitorOpen && hwMonitorDock === "rail";
-  const hwBelowDisplay = hwMonitorOpen && hwMonitorDock === "below";
-  const showRightColumn = hwInRail || showLaunchRail;
-  const showEnginesBelowVram = !(enginesInRail && showLaunchRail);
   const hasRunningEnginesForEject = useMemo(
     () => stack.some((s) => s.status === "RUNNING" || s.status === "LOADING"),
     [stack],
@@ -504,12 +477,6 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
   const [launchRailDisplayHeight, setLaunchRailDisplayHeight] = useState(0);
 
 
-  const toggleEnginesInRail = useCallback(() => {
-    const next = !enginesInRail;
-    setEnginesInRail(next);
-    saveEnginesInRail(next);
-  }, [enginesInRail]);
-
   const { texture: displayTexture } = useDisplayTexture();
   const { theme } = useTheme();
 
@@ -528,21 +495,6 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
   const toggleService = useCallback(() => {
     setServiceOpen((prev) => !prev);
   }, []);
-
-  const setLaunchDockPositionUser = useCallback((position: LaunchDockPosition) => {
-    setLaunchDockPosition(position);
-    setLaunchDockPositionExplicit(true);
-    saveLaunchDockPosition(position, true);
-    setLaunchDockCollapsed(false);
-    saveLaunchDockCollapsed(false);
-  }, []);
-
-  /** Single toggle like CTX — bottom ↔ right rail. */
-  const toggleLaunchDockPosition = useCallback(() => {
-    setLaunchDockPositionUser(launchDockPosition === "bottom" ? "right" : "bottom");
-  }, [launchDockPosition, setLaunchDockPositionUser]);
-
-  // Default dock is bottom. Explicit user toggle marks explicit (no height auto-flip).
 
   const toggleGroup = useCallback((groupId: string) => {
     setCollapsedGroups(prev => {
@@ -3323,43 +3275,6 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
         }}
       />
 
-      {/*
-        Toolbar host: carries the monitor-hidden class so MONITOR drops the
-        layout panel. HW-below stays a SIBLING (visible in MONITOR) and the
-        params column below keeps the main-column class.
-      */}
-      <div className="config-panel-center flex flex-col flex-shrink-0 min-h-0 min-w-0">
-      {!modelIsNonLaunchable && (
-      <EngineToolbar
-        fullAutoFixed={fullAutoFixed}
-        configView={configView}
-        onConfigViewChange={(view) => {
-          setConfigViewMode(view);
-          if (view === "essentials") {
-            setTestFlagsEnabled(false);
-            setCustomFlagsEditorOpen(false);
-          }
-        }}
-        ctxCockpitDock={ctxCockpitDock}
-        onToggleCtxDock={() => {
-          const next = ctxCockpitDock === "cockpit" ? "above" : "cockpit";
-          setCtxCockpitDock(next);
-          saveCtxCockpitDock(next);
-        }}
-        launchDockPosition={launchDockPosition}
-        launchDockPositionExplicit={launchDockPositionExplicit}
-        onToggleLaunchDockPosition={toggleLaunchDockPosition}
-        hwMonitorOpen={hwMonitorOpen}
-        hwMonitorDock={hwMonitorDock}
-        onToggleHwMonitor={toggleHwMonitor}
-        onToggleHwMonitorDock={toggleHwMonitorPosition}
-        showLaunchRail={showLaunchRail}
-        enginesInRail={enginesInRail}
-        onToggleEnginesInRail={toggleEnginesInRail}
-      />
-      )}
-      </div>
-
       {hwBelowDisplay && (
         <div className="config-hw-below-display min-h-0 flex-shrink-0">
           <HwMonitor placement="below" />
@@ -3460,6 +3375,20 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
           showBoost={cockpitShowBoost}
           modelPath={model?.path ?? null}
           batchSlot={<BatchRangeSlider defs={allParamsResolved} config={config} onChange={updateParam} />}
+          configViewSlot={
+            !fullAutoFixed ? (
+              <ConfigViewToggle
+                view={configView}
+                onChange={(view) => {
+                  setConfigViewMode(view);
+                  if (view === "essentials") {
+                    setTestFlagsEnabled(false);
+                    setCustomFlagsEditorOpen(false);
+                  }
+                }}
+              />
+            ) : undefined
+          }
           flagToggles={cockpitFlagToggles}
           agentsFromTemplateOnly={isCustomProvider}
           layout={fullAutoFixed ? "hero" : "normal"}

@@ -7,9 +7,16 @@ interface TabPageHeaderProps {
   showIcon?: boolean;
   meta?: ReactNode;
   actions?: ReactNode;
+  rightActions?: ReactNode;
 }
 
-export default function TabPageHeader({ title, showIcon = true, meta, actions }: TabPageHeaderProps) {
+export default function TabPageHeader({
+  title,
+  showIcon = true,
+  meta,
+  actions,
+  rightActions,
+}: TabPageHeaderProps) {
   return (
     <div className="tab-page-header px-4 py-1 border-b cfg-bord--a50 flex items-center gap-3 min-w-0 flex-shrink-0">
       <div className="flex items-center gap-3 shrink-0 min-w-0">
@@ -22,6 +29,9 @@ export default function TabPageHeader({ title, showIcon = true, meta, actions }:
       <ToastAnchor className="tab-page-header__toast-anchor" />
       {/* Background library passes (metadata → VRAM fit) */}
       <HeaderMaintenanceStrip />
+      {rightActions ? (
+        <div className="flex items-center gap-1.5 shrink-0">{rightActions}</div>
+      ) : null}
     </div>
   );
 }

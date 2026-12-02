@@ -30,6 +30,8 @@ import {
 import HeaderNavSegment from "./HeaderNavSegment";
 import FoundryNavBadge from "./FoundryNavBadge";
 import DownloadNavBadge from "./DownloadNavBadge";
+import { ToastAnchor } from "./Toast";
+import HeaderMaintenanceStrip from "./HeaderMaintenanceStrip";
 
 interface HeaderNavProps {
   activeTab: Tab;
@@ -165,6 +167,7 @@ function HeaderNav({
         return {
           id: o.id,
           label: o.label,
+          className: o.id === "catalog" ? "app-header__sub-option--ops" : undefined,
           disabled: locked,
           title: locked
             ? "Finish first-run setup first (OPERATIONS, DOWNLOADS, or CONFIG)"
@@ -286,65 +289,80 @@ function HeaderNav({
       />
 
       {showSubRail && (
-        <div
-          ref={subRef}
-          className="app-header__sub-under"
-          style={
-            {
-              "--sub-left": `${subAnchor.left}px`,
-              "--sub-parent-width": `${subAnchor.width}px`,
-              // Slide the rail left when the anchor was clamped at the right edge,
-              // so it stays under its parent option instead of clipping.
-              transform: subAnchor.shift ? `translateX(-${subAnchor.shift}px)` : undefined,
-            } as CSSProperties
-          }
-        >
-          {showOpsSub ? (
-            <HeaderNavSegment
-              ariaLabel="Operations section"
-              size="compact"
-              className="app-header__sub-switch"
-              options={opsOptions}
-              selectedId={activeTab}
-              onSelect={(id) => onTabChange(id as Tab)}
-            />
-          ) : showDownloadsSub ? (
-            <HeaderNavSegment
-              ariaLabel="Downloads section"
-              size="compact"
-              className="app-header__sub-switch"
-              options={downloadsOptions}
-              selectedId={downloadsSubTab}
-              onSelect={(id) => onDownloadsSubTabChange(id as DownloadsSubTab)}
-            />
-          ) : showRemoteSub ? (
-            <HeaderNavSegment
-              ariaLabel="Remote section"
-              size="compact"
-              className="app-header__sub-switch"
-              options={remoteOptions}
-              selectedId={remoteSubTab}
-              onSelect={(id) => onRemoteSubTabChange(id as RemoteSubTab)}
-            />
-          ) : showFoundrySub ? (
-            <HeaderNavSegment
-              ariaLabel="Foundry section"
-              size="compact"
-              className="app-header__sub-switch"
-              options={foundryOptions}
-              selectedId={foundrySubTab}
-              onSelect={(id) => onFoundrySubTabChange(id as FoundrySubTab)}
-            />
-          ) : (
-            <HeaderNavSegment
-              ariaLabel="Config section"
-              size="compact"
-              className="app-header__sub-switch"
-              options={configOptions}
-              selectedId={configSubTab}
-              onSelect={(id) => onConfigSubTabChange(id as ConfigSubTab)}
-            />
-          )}
+        <div className="app-header__sub-row">
+          <div
+            id="app-header-ops-left"
+            className="app-header__ops-slot app-header__ops-slot--left"
+            hidden={activeTab !== "catalog"}
+          />
+          <div
+            ref={subRef}
+            className="app-header__sub-under"
+            style={
+              {
+                "--sub-left": `${subAnchor.left}px`,
+                "--sub-parent-width": `${subAnchor.width}px`,
+                // Slide the rail left when the anchor was clamped at the right edge,
+                // so it stays under its parent option instead of clipping.
+                transform: subAnchor.shift ? `translateX(-${subAnchor.shift}px)` : undefined,
+              } as CSSProperties
+            }
+          >
+            {showOpsSub ? (
+              <HeaderNavSegment
+                ariaLabel="Operations section"
+                size="compact"
+                className="app-header__sub-switch"
+                options={opsOptions}
+                selectedId={activeTab}
+                onSelect={(id) => onTabChange(id as Tab)}
+              />
+            ) : showDownloadsSub ? (
+              <HeaderNavSegment
+                ariaLabel="Downloads section"
+                size="compact"
+                className="app-header__sub-switch"
+                options={downloadsOptions}
+                selectedId={downloadsSubTab}
+                onSelect={(id) => onDownloadsSubTabChange(id as DownloadsSubTab)}
+              />
+            ) : showRemoteSub ? (
+              <HeaderNavSegment
+                ariaLabel="Remote section"
+                size="compact"
+                className="app-header__sub-switch"
+                options={remoteOptions}
+                selectedId={remoteSubTab}
+                onSelect={(id) => onRemoteSubTabChange(id as RemoteSubTab)}
+              />
+            ) : showFoundrySub ? (
+              <HeaderNavSegment
+                ariaLabel="Foundry section"
+                size="compact"
+                className="app-header__sub-switch"
+                options={foundryOptions}
+                selectedId={foundrySubTab}
+                onSelect={(id) => onFoundrySubTabChange(id as FoundrySubTab)}
+              />
+            ) : (
+              <HeaderNavSegment
+                ariaLabel="Config section"
+                size="compact"
+                className="app-header__sub-switch"
+                options={configOptions}
+                selectedId={configSubTab}
+                onSelect={(id) => onConfigSubTabChange(id as ConfigSubTab)}
+              />
+            )}
+          </div>
+          <div className="app-header__sub-right" hidden={activeTab !== "catalog"}>
+            {activeTab === "catalog" ? (
+              <>
+                <ToastAnchor className="tab-page-header__toast-anchor" />
+                <HeaderMaintenanceStrip />
+              </>
+            ) : null}
+          </div>
         </div>
       )}
     </div>

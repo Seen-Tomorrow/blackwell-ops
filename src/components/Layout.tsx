@@ -160,6 +160,26 @@ export default function Layout({
   }, [clearAttention]);
   const [updFakeOn, setUpdFakeOn] = useState(false);
   const [updFakeVersion, setUpdFakeVersion] = useState<string | null>(null);
+  const [devMenuOpen, setDevMenuOpen] = useState(false);
+  const devMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!devMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (devMenuRef.current && !devMenuRef.current.contains(e.target as Node)) {
+        setDevMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDevMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [devMenuOpen]);
 
   useEffect(() => {
     const onFocus = (e: Event) => {
@@ -682,52 +702,75 @@ export default function Layout({
                 </div>
               </div>
             </div>
-            {__BUILD_MODE__ === "dev" && (
+            <div className="app-header__actions-sub-row flex items-center justify-end gap-2">
+              {__BUILD_MODE__ === "dev" && (
+                <div ref={devMenuRef} className="app-appearance-menu">
+                  <button
+                    type="button"
+                    className="app-appearance-trigger font-mono"
+                    data-open={devMenuOpen ? "1" : undefined}
+                    aria-expanded={devMenuOpen}
+                    aria-haspopup="dialog"
+                    title="DEV tools — SETUP / CLR / FAKE / VIEW / GPU+"
+                    onClick={() => setDevMenuOpen((v) => !v)}
+                  >
+                    <span>DEV</span>
+                    <span className="app-appearance-trigger__caret" aria-hidden>▾</span>
+                  </button>
+                  {devMenuOpen ? (
+                    <div
+                      className="app-appearance-popover app-header-dev-popover"
+                      role="dialog"
+                      aria-label="DEV tools"
+                    >
+                      <div className="app-header-dev-tools flex flex-row flex-shrink-0 items-center">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            if (e.shiftKey) {
+                              dispatchReplaySetupGuideOnboardingOnly();
+                              return;
+                            }
+                            void dispatchReplaySetupGuide();
+                          }}
+                          className="app-header-dev-tools__btn app-chrome-control-btn"
+                          title="Dev: reset config/ (user provider overrides, caches) + setup guide. Does NOT clear localStorage — use CLR. Optional plugins without binaries stay hidden. Shift+click: onboarding UI only (keeps paths + metadata cache)."
+                        >
+                          SETUP
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => dispatchClearLocalStorage(true)}
+                          className="app-header-dev-tools__btn app-chrome-control-btn"
+                          title="Dev: clear BlackOps localStorage only (UI prefs) — does NOT reset config/ or replay setup. Use SETUP for fresh-install test."
+                        >
+                          CLR
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { void toggleUpdFake(); }}
+                          className="app-header-dev-tools__btn app-chrome-control-btn"
+                          title={
+                            updFakeOn
+                              ? `Updater test ON — fake v${updFakeVersion ?? "?"} (real ${updateOfferings?.currentVersion ?? "?"}) — click to disable`
+                              : "Updater test OFF — click to fake patch-1 version so UPDATE menu appears"
+                          }
+                        >
+                          {updFakeOn ? `FAKE v${updFakeVersion ?? "?"}` : "FAKE"}
+                        </button>
+                        <DevViewportTool />
+                        <DevFakeGpuTopoTool />
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              )}
               <div
-                className="app-header-dev-tools flex flex-row flex-shrink-0 items-center"
-                title="DEV tools — SETUP / CLR / FAKE / VIEW / GPU+"
-              >
-                <span className="app-header-dev-tools__label font-mono tracking-widest uppercase shrink-0">
-                  DEV
-                </span>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    if (e.shiftKey) {
-                      dispatchReplaySetupGuideOnboardingOnly();
-                      return;
-                    }
-                    void dispatchReplaySetupGuide();
-                  }}
-                  className="app-header-dev-tools__btn app-chrome-control-btn"
-                  title="Dev: reset config/ (user provider overrides, caches) + setup guide. Does NOT clear localStorage — use CLR. Optional plugins without binaries stay hidden. Shift+click: onboarding UI only (keeps paths + metadata cache)."
-                >
-                  SETUP
-                </button>
-                <button
-                  type="button"
-                  onClick={() => dispatchClearLocalStorage(true)}
-                  className="app-header-dev-tools__btn app-chrome-control-btn"
-                  title="Dev: clear BlackOps localStorage only (UI prefs) — does NOT reset config/ or replay setup. Use SETUP for fresh-install test."
-                >
-                  CLR
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { void toggleUpdFake(); }}
-                  className="app-header-dev-tools__btn app-chrome-control-btn"
-                  title={
-                    updFakeOn
-                      ? `Updater test ON — fake v${updFakeVersion ?? "?"} (real ${updateOfferings?.currentVersion ?? "?"}) — click to disable`
-                      : "Updater test OFF — click to fake patch-1 version so UPDATE menu appears"
-                  }
-                >
-                  {updFakeOn ? `FAKE v${updFakeVersion ?? "?"}` : "FAKE"}
-                </button>
-                <DevViewportTool />
-                <DevFakeGpuTopoTool />
-              </div>
-            )}
+                id="app-header-ops-right"
+                className="app-header__ops-slot app-header__ops-slot--right"
+                hidden={activeTab !== "catalog"}
+              />
+            </div>
           </div>
         </div>
       </header>

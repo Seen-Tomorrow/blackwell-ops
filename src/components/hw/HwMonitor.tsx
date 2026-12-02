@@ -125,7 +125,7 @@ function HwMonitor({ placement }: { placement: HwMonitorPlacement }) {
       <div className="hw-mon__header">
         <div className="hw-mon__identity">
           <span className="hw-mon__pulse" aria-hidden="true" />
-          <span className="hw-mon__title">HW MONITOR</span>
+          <span className="hw-mon__title">{placement === "rail" ? "HW" : "HW MONITOR"}</span>
         </div>
         <div className="hw-mon__controls">
           {hasGpus && (

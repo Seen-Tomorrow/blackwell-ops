@@ -149,6 +149,7 @@ export const KEYS = {
   launchDockPosition: `${STORAGE_PREFIX}launch-dock-position`,
   /** Set when user picks dock position manually — disables viewport auto-suggest. */
   launchDockPositionExplicit: `${STORAGE_PREFIX}launch-dock-position-explicit`,
+  rightRailCollapsed: `${STORAGE_PREFIX}right-rail-collapsed`,
   launchDockCollapsed: `${STORAGE_PREFIX}launch-dock-collapsed`,
   launchDockRailWidth: `${STORAGE_PREFIX}launch-dock-rail-width`,
   /** Config panel — live HW monitor column (any dock layout). */
@@ -421,6 +422,14 @@ export function loadLaunchDockPosition(): LaunchDockPosition {
 export function saveLaunchDockPosition(position: LaunchDockPosition, explicit: boolean): void {
   writeStorage(KEYS.launchDockPosition, position);
   writeStorage(KEYS.launchDockPositionExplicit, explicit ? "1" : "0");
+}
+
+export function loadRightRailCollapsed(): boolean {
+  return readStorage(KEYS.rightRailCollapsed) === "1";
+}
+
+export function saveRightRailCollapsed(collapsed: boolean): void {
+  writeStorage(KEYS.rightRailCollapsed, collapsed ? "1" : "0");
 }
 
 function loadLaunchDockCollapsed(): boolean {

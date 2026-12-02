@@ -1,0 +1,140 @@
+/* Co-located styles for unified LEFT + RIGHT wing toggles & LAYOUT popover in TabPageHeader. */
+
+.group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.iconBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 24px;
+  padding: 0;
+  border-radius: 3px;
+  border: 1px solid color-mix(in srgb, var(--theme-chrome-control-border) 85%, transparent);
+  background: color-mix(in srgb, var(--theme-panel-accent) 72%, transparent);
+  color: var(--theme-text-muted);
+  cursor: pointer;
+  transition: color 0.12s ease, border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.iconBtn:hover {
+  color: var(--theme-text);
+  border-color: var(--theme-chip-hover-border);
+  background: color-mix(in srgb, var(--theme-text) 8%, transparent);
+}
+
+.iconBtn[data-active="1"] {
+  color: var(--theme-chip-active-text);
+  border-color: var(--theme-chip-active-border);
+  background: var(--theme-chip-active-bg);
+}
+
+.menuWrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.layoutTrigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 3px;
+  border: 1px solid color-mix(in srgb, var(--theme-chrome-control-border) 85%, transparent);
+  background: color-mix(in srgb, var(--theme-panel-accent) 72%, transparent);
+  color: var(--theme-text-muted);
+  font-size: var(--type-tiny);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.12s ease, border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.layoutTrigger:hover,
+.layoutTrigger[data-open="1"] {
+  color: var(--theme-chip-active-text);
+  border-color: var(--theme-chip-active-border);
+  background: var(--theme-chip-active-bg);
+}
+
+.caret {
+  font-size: 0.85em;
+  opacity: 0.7;
+  line-height: 1;
+}
+
+.popover {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 15rem;
+  padding: 8px;
+  border-radius: 3px;
+  border: 1px solid var(--theme-frame-border-strong);
+  background: var(--theme-panel);
+  box-shadow: 0 8px 22px var(--fixed-black-a48);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.rowLabel {
+  font-size: var(--type-hairline);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--theme-text-muted);
+  white-space: nowrap;
+}
+
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 3px;
+  border: 1px solid color-mix(in srgb, var(--theme-border) 65%, transparent);
+  background: color-mix(in srgb, var(--theme-panel-accent) 75%, transparent);
+}
+
+.segBtn {
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--theme-text-muted);
+  font-size: var(--type-micro);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.12s ease, border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.segBtn:hover {
+  color: var(--theme-text);
+  background: color-mix(in srgb, var(--theme-text) 6%, transparent);
+}
+
+.segBtn[data-active="1"] {
+  color: var(--theme-chip-active-text);
+  border-color: var(--theme-chip-active-border);
+  background: var(--theme-chip-active-bg);
+}

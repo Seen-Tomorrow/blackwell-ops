@@ -197,14 +197,6 @@
   min-width: 0;
 }
 
-.config-panel-toolbar {
-  background: var(--theme-panel-accent);
-}
-
-[data-config-panel] .config-panel-toolbar {
-  padding-top: calc(0.125rem + 2px);
-}
-
 [data-config-panel] .config-panel-toolbar-chip {
   border: 1px solid color-mix(in srgb, var(--theme-border) 40%, transparent);
   color: color-mix(in srgb, var(--theme-text-muted) 45%, transparent);
@@ -218,28 +210,6 @@
   color: var(--theme-chip-hover-text, var(--theme-accent-bright));
   border-color: color-mix(in srgb, var(--theme-accent) 48%, transparent);
   background-color: color-mix(in srgb, var(--theme-accent) 13%, transparent);
-}
-
-[data-config-panel] .config-panel-toolbar-chip--active {
-  border-color: color-mix(in srgb, var(--theme-accent) 45%, var(--theme-border)) !important;
-  color: color-mix(in srgb, var(--theme-accent-bright) 90%, var(--theme-text)) !important;
-  background: var(--theme-accent-soft) !important;
-}
-
-
-
-.config-panel-toolbar__label {
-  font-size: var(--type-micro);
-  font-family: ui-monospace, monospace;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: color-mix(in srgb, var(--theme-text-muted) 45%, transparent);
-  flex-shrink: 0;
-}
-
-.config-panel-toolbar__chrome {
-  flex-wrap: wrap;
-  justify-content: flex-end;
 }
 
 .config-launch-rail {

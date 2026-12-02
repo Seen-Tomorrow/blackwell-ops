@@ -1,4 +1,5 @@
 import { useRef, useEffect, useMemo, useState, useCallback } from "react";
+import { createPortal } from "react-dom";
 import type { CatalogDraftFilter } from "../lib/specDraft";
 import type { CatalogUpdateEntry, EngineConfig, ExtraFileEntry, HfModelInfo, ModelEntry, ModelPathScan, ProviderConfig, StackEntry } from "../lib/types";
 import { invoke } from "@tauri-apps/api/core";
@@ -12,9 +13,10 @@ import { useDownloadTasks } from "../hooks/useDownloadTasks";
 import type { ModelScanPatch } from "../lib/libraryJobs";
 import type { SetupGuideState } from "../hooks/useSetupGuide";
 import { useCatalogSplitResize } from "../hooks/useCatalogSplitResize";
+import { useWorkspaceLayout } from "../hooks/useWorkspaceLayout";
 import { useGpuFitTelemetry } from "../context/TelemetryContext";
 import { dispatchNavigateConfig } from "../lib/events";
-import TabPageHeader from "./TabPageHeader";
+import { LeftWingControls, RightWingControls } from "./WorkspaceWingControls";
 
 
 interface ModelCatalogProps {
@@ -145,11 +147,30 @@ export default function ModelCatalog(props: ModelCatalogProps) {
     expandCatalog,
   } = useCatalogSplitResize();
 
-  const splitRailRef = useRef<HTMLDivElement>(null);
+  const workspaceLayout = useWorkspaceLayout();
+  const [headerLeftSlot, setHeaderLeftSlot] = useState<HTMLElement | null>(null);
+  const [headerRightSlot, setHeaderRightSlot] = useState<HTMLElement | null>(null);
   const catalogSearchInputRef = useRef<HTMLInputElement>(null);
-  const [toggleTopPx, setToggleTopPx] = useState<number | null>(null);
   /** Floating search palette — only when full list is closed. */
   const [searchPaletteOpen, setSearchPaletteOpen] = useState(false);
+
+  useEffect(() => {
+    setHeaderLeftSlot(document.getElementById("app-header-ops-left"));
+    setHeaderRightSlot(document.getElementById("app-header-ops-right"));
+  }, []);
+
+  // Keyboard shortcuts for symmetric wing toggles: Ctrl+B (left) and Ctrl+Shift+B (right).
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!e.ctrlKey || e.altKey || e.metaKey) return;
+      if (e.key.toLowerCase() !== "b") return;
+      e.preventDefault();
+      if (e.shiftKey) workspaceLayout.toggleRightRailCollapsed();
+      else toggleCatalogCollapsed();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [toggleCatalogCollapsed, workspaceLayout]);
 
   /** Portable CUDA runtime required for llama-server GGUF probe (backend hard gate). */
   const scanBlockedByToolchain = !setupGuide.runtimeReady;
@@ -264,72 +285,6 @@ export default function ModelCatalog(props: ModelCatalogProps) {
   }, [catalogModels.length, models.length, pathScans, search, draftFilter, updatesOnly]);
 
 
-  useEffect(() => {
-    const workspace = splitContainerRef.current;
-    if (!workspace) return;
-
-    /** Open/close chevron aligns with top of first model card (list body). */
-    const measureToggleTop = () => {
-      const rail = splitRailRef.current;
-      if (!rail) {
-        setToggleTopPx(null);
-        return;
-      }
-      const railRect = rail.getBoundingClientRect();
-      // The DEV text scale is an ancestor transform: divide it back out before
-      // writing a layout offset.
-      const scale =
-        workspace.offsetHeight > 0
-          ? workspace.getBoundingClientRect().height / workspace.offsetHeight
-          : 1;
-      const firstCard =
-        workspace.querySelector(".catalog-list-card-wrap") ??
-        workspace.querySelector(".model-catalog-card");
-      if (firstCard) {
-        setToggleTopPx(
-          Math.max(0, Math.round((firstCard.getBoundingClientRect().top - railRect.top) / scale)),
-        );
-        return;
-      }
-      // Empty list — top of scroll pad (first-card line)
-      const scroll = workspace.querySelector(".catalog-list-scroll");
-      if (scroll) {
-        setToggleTopPx(
-          Math.max(
-            0,
-            Math.round((scroll.getBoundingClientRect().top - railRect.top) / scale + 12),
-          ),
-        );
-        return;
-      }
-      setToggleTopPx(0);
-    };
-
-    measureToggleTop();
-
-    const observer = new ResizeObserver(measureToggleTop);
-    observer.observe(workspace);
-    const catalogPanel = workspace.querySelector(".catalog-list-panel");
-    if (catalogPanel) observer.observe(catalogPanel);
-    const body = workspace.querySelector(".catalog-list-panel__body");
-    if (body) observer.observe(body);
-    const scroll = workspace.querySelector(".catalog-list-scroll");
-    if (scroll) observer.observe(scroll);
-    const rail = splitRailRef.current;
-    if (rail) observer.observe(rail);
-
-    window.addEventListener("resize", measureToggleTop);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", measureToggleTop);
-    };
-  }, [splitContainerRef, catalogCollapsed, catalogModels.length]);
-
-  const toggleTopStyle =
-    toggleTopPx != null
-      ? ({ "--catalog-toggle-top": `${toggleTopPx}px` } as React.CSSProperties)
-      : undefined;
-
   const focusFullCatalogSearch = useCallback(() => {
     const el = catalogSearchInputRef.current;
     if (!el) return;
@@ -398,28 +353,6 @@ export default function ModelCatalog(props: ModelCatalogProps) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [catalogCollapsed, openSearchPalette, openFullCatalogFromPalette, focusFullCatalogSearch]);
-
-  const renderCatalogToggle = (className: string) => (
-    <button
-      type="button"
-      className={`${className}${catalogCollapsed ? " catalog-split-toggle--collapsed-hint" : ""}`}
-      style={toggleTopStyle}
-      onClick={() => {
-        // Chevron always open/closes the full catalog (persisted) — never the / search palette.
-        toggleCatalogCollapsed();
-      }}
-      title={catalogCollapsed ? "Open full model catalog" : "Close full model catalog"}
-      aria-expanded={!catalogCollapsed}
-      aria-label={catalogCollapsed ? "Open full model catalog" : "Close full model catalog"}
-    >
-      <span
-        className={`catalog-split-toggle__glyph${catalogCollapsed ? "" : " catalog-split-toggle__glyph--collapse"}`}
-        aria-hidden
-      >
-        ▶
-      </span>
-    </button>
-  );
 
   const editTarget = panelActiveModel ?? catalogSelectedModel;
   const editTargetRunning = editTarget ? runningModelPaths.has(editTarget.path) : false;
@@ -738,47 +671,19 @@ export default function ModelCatalog(props: ModelCatalogProps) {
 
   return (
     <div className="flex flex-col h-full min-h-0 overflow-hidden" data-model-catalog>
-      <TabPageHeader
-        title="OPERATIONS"
-        actions={
-          <span className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                if (catalogCollapsed) openSearchPalette();
-                else focusFullCatalogSearch();
-              }}
-              className={`type-tiny font-mono px-1.5 py-0.5 rounded-sm border transition-colors config-catalog-search-hint ${
-                catalogCollapsed
-                  ? "config-catalog-search-hint--pulse"
-                  : "cat-header-btn border"
-              }`}
-              title={
-                catalogCollapsed
-                  ? "Search models (/ or Ctrl+K) — floating picker while list is closed"
-                  : "Focus catalog search (/ or Ctrl+K)"
-              }
-            >
-              / SEARCH
-            </button>
-            {catalogCollapsed && (
-              <button
-                type="button"
-                onClick={openFullCatalogFromPalette}
-                className="type-tiny font-mono px-1.5 py-0.5 rounded-sm border cat-header-btn transition-colors"
-                title="Open full model catalog (Ctrl+Shift+F)"
-              >
-                FULL LIST
-              </button>
-            )}
-            {zone === "config" ? (
-              <span className="type-tiny font-mono px-1.5 py-0.5 rounded-sm border cat-zone-chip">
-                CONFIG [Ctrl+Enter]
-              </span>
-            ) : null}
-          </span>
-        }
-      />
+      {headerLeftSlot
+        ? createPortal(
+            <LeftWingControls
+              catalogCollapsed={catalogCollapsed}
+              onToggleCatalog={toggleCatalogCollapsed}
+              onOpenSearchPalette={openSearchPalette}
+            />,
+            headerLeftSlot,
+          )
+        : null}
+      {headerRightSlot
+        ? createPortal(<RightWingControls layout={workspaceLayout} />, headerRightSlot)
+        : null}
 
       {/* Error banner */}
       {error && (
@@ -1087,12 +992,10 @@ export default function ModelCatalog(props: ModelCatalogProps) {
         )}
 
         <div
-          ref={splitRailRef}
           className={`catalog-split-rail flex-shrink-0${catalogCollapsed ? " catalog-split-rail--collapsed" : ""}${
             isDragging ? " is-dragging" : ""
           }`}
         >
-          {renderCatalogToggle("catalog-split-toggle")}
           <div
             role="separator"
             aria-orientation="vertical"
@@ -1134,6 +1037,7 @@ export default function ModelCatalog(props: ModelCatalogProps) {
             models={models}
             onSelectEngine={handleSelectBySlot}
             setupGuide={setupGuide}
+            workspaceLayout={workspaceLayout}
           />
         </div>
       </div>
