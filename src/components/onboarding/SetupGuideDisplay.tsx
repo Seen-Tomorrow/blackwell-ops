@@ -4,14 +4,17 @@ import { open } from "@tauri-apps/plugin-shell";
 import type { SetupPhase } from "../../lib/setupGuide";
 import { dispatchNavigateConfig } from "../../lib/events";
 import {
+  DEFAULT_BINARY_PROFILE,
   ENV_META,
-  ENV_ORDER,
   getMinDriverMajorForCuda,
   isDriverSufficientForProfile,
   NVIDIA_DRIVERS_URL,
 } from "../../lib/foundry_constants";
 import { useSetupPathsActions } from "../../hooks/useSetupPathsActions";
-import FoundryToolchainPanel from "../FoundryToolchainPanel";
+import { useDownloadTasks } from "../../hooks/useDownloadTasks";
+import { errorMessage } from "../../lib/blackwellError";
+import type { DownloadTask } from "../../lib/types";
+import type { ToolchainInstallInfo } from "../FoundryToolchainPanel";
 
 interface SetupGuideDisplayProps {
   phase: SetupPhase;
@@ -28,44 +31,31 @@ interface SetupGuideDisplayProps {
   onDismiss: () => void;
 }
 
-interface ChecklistItemProps {
-  done: boolean;
-  current: boolean;
-  title: string;
-  detail: string;
-  optional?: boolean;
-  accent?: "green" | "cyan" | "amber";
+const ACTIVE_STATUSES = ["queued", "downloading", "scanning"];
+
+function formatSize(bytes: number): string {
+  if (!bytes || bytes <= 0) return "";
+  const mb = Math.round(bytes / (1024 * 1024));
+  return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb} MB`;
 }
 
-function ChecklistItem({ done, current, title, detail, optional, accent = "green" }: ChecklistItemProps) {
-  const stateClass = done
-    ? "setup-checklist__item--done"
-    : current
-      ? `setup-checklist__item--current setup-checklist__item--accent-${accent}`
-      : "";
-  return (
-    <li className={`setup-checklist__item ${stateClass}`}>
-      <span className="setup-checklist__mark" aria-hidden="true">
-        {done ? "✓" : current ? "▶" : "○"}
-      </span>
-      <span className="setup-checklist__body">
-        <span className="setup-checklist__title">
-          {title}
-          {optional ? <span className="setup-checklist__optional"> optional</span> : null}
-        </span>
-        <span className="setup-checklist__detail">{detail}</span>
-      </span>
-    </li>
-  );
+function formatSpeed(bps: number): string {
+  if (!bps || bps <= 0) return "";
+  const mbps = bps / (1024 * 1024);
+  return mbps >= 10 ? `${mbps.toFixed(1)} MB/s` : `${mbps.toFixed(2)} MB/s`;
+}
+
+function taskForPack(tasks: DownloadTask[], packId: string): DownloadTask | undefined {
+  return tasks.find((t) => t.quantType === packId || t.quantType === `toolchain:${packId}`);
 }
 
 /**
- * First-run guide — two decisions, then finish.
+ * First-run setup checklist — contextual 2-column rows.
  *
- * Deliberately short: where the models are, and the portable CUDA runtime. The
- * metadata scan and library VRAM fit scan are background passes with their own
- * header strip, so nothing here blocks on a GPU measurement. The driver row is
- * informational — an old driver warns about EDGE but never gates FINISH.
+ * Each step puts its status on the left and its actions directly on the right:
+ * 1. Model library (link or defer)
+ * 2. Engine runtime (mandatory portable CUDA pack — live progress, cancel, clean retry)
+ * 3. NVIDIA driver (checked immediately on mount, re-checkable in place)
  */
 export default function SetupGuideDisplay({
   phase,
@@ -92,279 +82,523 @@ export default function SetupGuideDisplay({
     clearActionError,
   } = useSetupPathsActions();
 
-  const [driverVersion, setDriverVersion] = useState<string | null>(null);
-  const [driverLoading, setDriverLoading] = useState(false);
+  // Portable CUDA runtime state & live download tasks
+  const runtimeTasks = useDownloadTasks("toolchain");
+  const [tcInfo, setTcInfo] = useState<ToolchainInstallInfo | null>(null);
+  const [tcLoadError, setTcLoadError] = useState<string | null>(null);
+  const [runtimeActionError, setRuntimeActionError] = useState<string | null>(null);
+  const [startingPack, setStartingPack] = useState(false);
 
-  const runtimeStepDone = runtimeReady;
-  const runtimeStepCurrent = phase === "runtime";
-  const finishStep = phase === "finish";
-  const edgeDriverOk = isDriverSufficientForProfile(driverVersion, ENV_META.edge.cuda);
+  const refreshToolchain = useCallback(async () => {
+    try {
+      const data = await invoke<ToolchainInstallInfo>("foundry_get_toolchain_install_info");
+      setTcInfo(data);
+      setTcLoadError(null);
+    } catch (e) {
+      setTcLoadError(errorMessage(e) || "Could not read portable runtime status");
+    }
+  }, []);
 
   useEffect(() => {
-    if (!finishStep) return;
-    let mounted = true;
-    setDriverLoading(true);
-    void invoke<string | null>("get_nvidia_driver_version")
-      .then((v) => {
-        if (mounted) setDriverVersion(v ?? null);
-      })
-      .catch(() => {
-        if (mounted) setDriverVersion(null);
-      })
-      .finally(() => {
-        if (mounted) setDriverLoading(false);
-      });
-    return () => {
-      mounted = false;
-    };
-  }, [finishStep]);
+    void refreshToolchain();
+    if (runtimeReady) return;
+    const timer = window.setInterval(() => {
+      if (document.hidden) return;
+      void refreshToolchain();
+    }, 6000);
+    return () => window.clearInterval(timer);
+  }, [refreshToolchain, runtimeReady]);
 
-  const driverChecklistDetail = useMemo(() => {
-    if (!finishStep) return "Checked before launch — EDGE needs a current driver";
-    if (driverLoading) return "Checking NVIDIA driver via nvidia-smi…";
-    if (!driverVersion) return "Could not detect driver — confirm manually or install from NVIDIA";
-    if (edgeDriverOk) {
-      return `Driver ${driverVersion} — OK for EDGE (CUDA ${ENV_META.edge.cuda})`;
+  // NVIDIA driver check runs immediately on mount (and on RE-CHECK).
+  const [driverVersion, setDriverVersion] = useState<string | null>(null);
+  const [driverLoading, setDriverLoading] = useState(true);
+
+  const checkDriver = useCallback(async () => {
+    setDriverLoading(true);
+    try {
+      const v = await invoke<string | null>("get_nvidia_driver_version");
+      setDriverVersion(v ?? null);
+    } catch {
+      setDriverVersion(null);
+    } finally {
+      setDriverLoading(false);
     }
-    const stableMin = getMinDriverMajorForCuda(ENV_META.stable.cuda);
-    const driverMajor = parseInt(driverVersion.split(".")[0] ?? "0", 10);
-    if (driverMajor >= stableMin) {
-      return `Driver ${driverVersion} — below EDGE minimum (need ${getMinDriverMajorForCuda(
-        ENV_META.edge.cuda,
-      )}+); STABLE still works`;
+  }, []);
+
+  useEffect(() => {
+    void checkDriver();
+  }, [checkDriver]);
+
+  const edgeMin = getMinDriverMajorForCuda(ENV_META.edge.cuda);
+  const stableMin = getMinDriverMajorForCuda(ENV_META.stable.cuda);
+  const edgeDriverOk = isDriverSufficientForProfile(driverVersion, ENV_META.edge.cuda);
+  const driverMajor = driverVersion ? parseInt(driverVersion.split(".")[0] ?? "0", 10) : 0;
+
+  const seedRuntime = useMemo(
+    () => tcInfo?.runtime_versions.find((v) => v.id === DEFAULT_BINARY_PROFILE),
+    [tcInfo],
+  );
+  const seedPack = useMemo(
+    () => tcInfo?.packs.find((p) => p.kind === "runtime" && p.cuda === seedRuntime?.cuda),
+    [tcInfo, seedRuntime],
+  );
+  const seedTask = useMemo(
+    () => (seedPack ? taskForPack(runtimeTasks, seedPack.id) : undefined),
+    [runtimeTasks, seedPack],
+  );
+
+  const seedInstalled = runtimeReady || Boolean(seedRuntime?.ready || seedPack?.installed);
+  const seedBusy = Boolean(!seedInstalled && seedTask && ACTIVE_STATUSES.includes(seedTask.status));
+  const seedPaused = Boolean(!seedInstalled && seedTask?.status === "paused");
+  const seedFailed = Boolean(!seedInstalled && seedTask?.status === "failed");
+  const seedExtracting = Boolean(seedBusy && seedTask?.status === "scanning");
+  const packSizeLabel = seedPack ? formatSize(seedPack.size_bytes) : "";
+
+  const progressPct = useMemo(() => {
+    if (!seedTask || !seedTask.totalBytes || seedTask.totalBytes <= 0) return null;
+    return Math.min(100, Math.max(0, Math.round((seedTask.downloadedBytes / seedTask.totalBytes) * 100)));
+  }, [seedTask]);
+
+  const startRuntimeDownload = useCallback(async () => {
+    if (!seedPack || startingPack) return;
+    setRuntimeActionError(null);
+    setStartingPack(true);
+    try {
+      await invoke("start_toolchain_download", { pack: seedPack.id });
+      await refreshToolchain();
+    } catch (e) {
+      setRuntimeActionError(errorMessage(e) || "Could not start runtime download");
+    } finally {
+      setStartingPack(false);
     }
-    return `Driver ${driverVersion} — below minimum (${stableMin}+ required for STABLE, ${getMinDriverMajorForCuda(
-      ENV_META.edge.cuda,
-    )}+ for EDGE)`;
-  }, [driverLoading, driverVersion, edgeDriverOk, finishStep]);
+  }, [seedPack, startingPack, refreshToolchain]);
+
+  const resumeRuntimeDownload = useCallback(async () => {
+    if (!seedTask || startingPack) return;
+    setRuntimeActionError(null);
+    setStartingPack(true);
+    try {
+      await invoke("resume_download", { taskId: seedTask.id });
+      await refreshToolchain();
+    } catch (e) {
+      setRuntimeActionError(errorMessage(e) || "Could not resume runtime download");
+    } finally {
+      setStartingPack(false);
+    }
+  }, [seedTask, startingPack, refreshToolchain]);
+
+  const cancelRuntimeDownload = useCallback(async () => {
+    if (!seedTask) return;
+    setRuntimeActionError(null);
+    try {
+      await invoke("cancel_download", { taskId: seedTask.id });
+      await refreshToolchain();
+    } catch (e) {
+      setRuntimeActionError(errorMessage(e) || "Could not cancel download");
+    }
+  }, [seedTask, refreshToolchain]);
 
   const handleDeferModels = useCallback(() => {
     onDeferModels();
     clearActionError();
   }, [onDeferModels, clearActionError]);
 
+  const requiredDoneCount = (pathsDone ? 1 : 0) + (seedInstalled ? 1 : 0);
+  const canFinish = pathsDone && runtimeReady;
+
+  const runtimeDetail = useMemo(() => {
+    if (seedInstalled) return `CUDA ${seedRuntime?.cuda ?? ENV_META.edge.cuda} installed — bundled EDGE engine is ready.`;
+    if (!runtimeChecked && !tcInfo) return "Checking portable CUDA runtime…";
+    if (seedBusy && seedTask) {
+      if (seedTask.statusMessage) return seedTask.statusMessage;
+      if (seedTask.status === "queued") return "Queued — connecting to release host…";
+      const dl = formatSize(seedTask.downloadedBytes);
+      const tot = formatSize(seedTask.totalBytes) || packSizeLabel;
+      const spd = formatSpeed(seedTask.speedBps);
+      const parts = [
+        dl && tot ? `Downloading ${dl} / ${tot}` : "Downloading runtime…",
+        progressPct != null ? `${progressPct}%` : "",
+        spd,
+      ].filter(Boolean);
+      return parts.join(" · ");
+    }
+    if (seedPaused && seedTask) {
+      const dl = formatSize(seedTask.downloadedBytes);
+      const tot = formatSize(seedTask.totalBytes) || packSizeLabel;
+      return `Paused${dl && tot ? ` at ${dl} / ${tot}` : ""} — click RESUME to continue.`;
+    }
+    return `Required for the bundled EDGE engine (CUDA ${seedRuntime?.cuda ?? ENV_META.edge.cuda}${
+      packSizeLabel ? ` · ${packSizeLabel}` : ""
+    }).`;
+  }, [
+    seedInstalled,
+    seedRuntime?.cuda,
+    runtimeChecked,
+    tcInfo,
+    seedBusy,
+    seedTask,
+    packSizeLabel,
+    progressPct,
+    seedPaused,
+  ]);
+
+  const runtimeErrorText =
+    runtimeActionError ??
+    (seedFailed ? seedTask?.error || "Runtime download failed." : null) ??
+    tcLoadError;
+
+  const driverDetail = useMemo(() => {
+    if (driverLoading) return "Checking NVIDIA driver via nvidia-smi…";
+    if (!driverVersion) {
+      return `Driver not detected via nvidia-smi — EDGE requires ${edgeMin}+ (STABLE ${stableMin}+).`;
+    }
+    if (edgeDriverOk) {
+      return `Meets EDGE (CUDA ${ENV_META.edge.cuda}, min ${edgeMin}+) and STABLE (${stableMin}+).`;
+    }
+    if (driverMajor >= stableMin) {
+      return `Below EDGE minimum (${edgeMin}+ for CUDA ${ENV_META.edge.cuda}) — update for EDGE, or run STABLE.`;
+    }
+    return `Below minimum (${edgeMin}+ for EDGE, ${stableMin}+ for STABLE) — update NVIDIA driver before launch.`;
+  }, [driverLoading, driverVersion, edgeDriverOk, edgeMin, stableMin, driverMajor]);
+
+  const libraryDetail = useMemo(() => {
+    if (pathsDone && modelsCount > 0) {
+      return `${modelsCount} launchable ${modelsCount === 1 ? "model" : "models"} ready in your catalog.`;
+    }
+    if (pathsDone && modelsDeferred) {
+      return "Skipped for now — download models anytime in MODEL HUB.";
+    }
+    if (!catalogLoaded) return "Scanning model catalog…";
+    return "Link your local GGUF folder (LM Studio one-click or Browse), or skip for now.";
+  }, [pathsDone, modelsCount, modelsDeferred, catalogLoaded]);
+
   return (
     <div className="setup-guide">
       {/* Header row */}
       <div className="setup-guide__header">
-        <span className="setup-guide__title">FORECAST: setup</span>
-        <span className="setup-guide__eyebrow">Quick start checklist</span>
-      </div>
-
-      <ul className="setup-checklist">
-        <ChecklistItem
-          done={pathsDone}
-          current={phase === "paths"}
-          title="Link your model library"
-          detail={
-            modelsDeferred
-              ? "Skipped — use DOWNLOADS (nav stays open during setup)"
-              : "LM Studio one-click, BROWSE, or CONFIG → PATHS"
-          }
-        />
-        <ChecklistItem
-          done={runtimeStepDone}
-          current={runtimeStepCurrent}
-          title="Engine runtime"
-          detail={
-            runtimeStepDone
-              ? "Installed — the engine can launch"
-              : "One download, handled here — required to run the engine"
-          }
-        />
-        <ChecklistItem
-          done={finishStep && edgeDriverOk}
-          current={finishStep && !edgeDriverOk}
-          accent="amber"
-          optional
-          title="NVIDIA driver"
-          detail={driverChecklistDetail}
-        />
-      </ul>
-
-      {actionError && (
-        <p className="setup-guide__note setup-guide__note--error">{actionError}</p>
-      )}
-
-      {/* Folder is linked, yet nothing selectable came out of it (draft-only,
-          partial shards, filtered files). Without this the step looks broken. */}
-      {phase === "paths" && catalogLoaded && modelsCount === 0 && libraryLinked && (
-        <p className="setup-guide__note setup-guide__note--amber">
-          Library folder linked, but no launchable GGUF model was found in it. Browse to the folder
-          that actually holds your models, or download one.
-        </p>
-      )}
-
-      {phase === "runtime" && !runtimeStepDone && (
-        <p className="setup-guide__note setup-guide__note--amber">
-          The engine runtime is required for the installed engine. Download it here, or install it from cache if you already have it.
-          install from cache.{" "}
-        </p>
-      )}
-
-      {/* Recommended, never required: a key only raises the Hub rate limit and unlocks
-          gated repos. The app works without one. */}
-      <div className="setup-guide__hf">
-        <p className="setup-guide__note setup-guide__note--muted">
-          Optional: add a Hugging Face API key in CONFIG → SECRETS. Switching models, checking
-          for updates and fetching swap files all talk to the Hub — a key raises the hourly
-          request limit and opens gated repos. Everything works without one.
-        </p>
-        <button
-          type="button"
-          className="setup-guide__hf-btn font-mono uppercase"
-          onClick={() => dispatchNavigateConfig({ subTab: "secrets" })}
+        <div className="setup-guide__header-left">
+          <span className="setup-guide__title">BLACKWELL OPS · SETUP</span>
+          <span className="setup-guide__eyebrow">Quick start checklist</span>
+        </div>
+        <span
+          className={`setup-guide__progress-pill${
+            canFinish ? " setup-guide__progress-pill--ready" : ""
+          }`}
         >
-          ADD HF KEY
-        </button>
+          {canFinish ? "READY TO LAUNCH" : `${requiredDoneCount} / 2 REQUIRED`}
+        </span>
       </div>
-      <div className="setup-guide__actions">
-        {phase === "paths" && !catalogLoaded && (
-          <p className="setup-guide__note setup-guide__note--muted">Loading model catalog…</p>
-        )}
 
-        {phase === "paths" && catalogLoaded && (
-          <>
-            <button
-              type="button"
-              onClick={() => void migrateFromLmStudio()}
-              disabled={migrating || browsing}
-              title={
-                lmStudioDefaultPath
-                  ? `Try default LM Studio folder (${lmStudioDefaultPath})`
-                  : "Try default LM Studio models folder"
-              }
-              className="setup-guide__btn setup-guide__btn--cyan"
-            >
-              {migrating ? "LINKING…" : "MIGRATE FROM LM STUDIO"}
-            </button>
-            <button
-              type="button"
-              onClick={() => void browseModelLibrary()}
-              disabled={migrating || browsing}
-              className={`setup-guide__btn ${
-                needsBrowse ? "setup-guide__btn--primary" : "setup-guide__btn--neutral"
-              }`}
-            >
-              {browsing ? "BROWSING…" : "BROWSE FOR MODEL PATH"}
-            </button>
-            <button
-              type="button"
-              onClick={openPaths}
-              disabled={migrating || browsing}
-              className="setup-guide__btn setup-guide__btn--green"
-            >
-              OPEN PATHS
-            </button>
-            {/* Always offered with an empty catalog — migration can fail for
-                reasons we cannot guess (custom LM Studio folder, empty folder),
-                and the user must never be unable to leave this step. */}
-            {modelsCount === 0 && (
-              <button
-                type="button"
-                onClick={handleDeferModels}
-                disabled={migrating || browsing}
-                className="setup-guide__btn setup-guide__btn--neutral"
-              >
-                I&apos;LL DOWNLOAD LATER
-              </button>
-            )}
-          </>
-        )}
-
-        {phase === "runtime" && !runtimeStepDone && (
-          <>
-            {!runtimeChecked ? (
-              <p className="setup-guide__note setup-guide__note--muted">
-                Checking portable toolchain…
-              </p>
-            ) : (
-              <div className="setup-guide__block">
-                <FoundryToolchainPanel onboarding />
+      {/* Contextual 2-column checklist */}
+      <ul className="setup-checklist">
+        {/* 1. MODEL LIBRARY */}
+        <li
+          className={`setup-step-row${
+            pathsDone
+              ? " setup-step-row--done"
+              : phase === "paths"
+                ? " setup-step-row--current"
+                : ""
+          }`}
+        >
+          <div className="setup-step-row__info">
+            <span className="setup-checklist__mark" aria-hidden="true">
+              {pathsDone ? "✓" : phase === "paths" ? "▶" : "○"}
+            </span>
+            <div className="setup-checklist__body">
+              <div className="setup-checklist__title-line">
+                <span className="setup-checklist__title">Model library</span>
+                <span className="setup-step-tag">REQUIRED</span>
               </div>
-            )}
-          </>
-        )}
+              <span className="setup-checklist__detail">{libraryDetail}</span>
+              {actionError && (
+                <p className="setup-guide__note setup-guide__note--error">{actionError}</p>
+              )}
+              {!pathsDone && catalogLoaded && modelsCount === 0 && libraryLinked && (
+                <p className="setup-guide__note setup-guide__note--amber">
+                  Folder linked, but no launchable GGUF model was found in it — browse to the folder
+                  holding your models, or skip for now.
+                </p>
+              )}
+            </div>
+          </div>
 
-        {finishStep && (
-          <div className="setup-driver-check">
-            {driverLoading ? (
-              <p className="setup-guide__note setup-guide__note--muted">
-                Checking NVIDIA driver…
-              </p>
+          <div className="setup-step-row__actions">
+            {pathsDone ? (
+              <>
+                <span className="setup-step-badge setup-step-badge--ok">
+                  {modelsDeferred ? "DEFERRED" : "✓ LINKED"}
+                </span>
+                <button
+                  type="button"
+                  onClick={openPaths}
+                  className="setup-guide__btn setup-guide__btn--neutral"
+                >
+                  PATHS
+                </button>
+              </>
+            ) : !catalogLoaded ? (
+              <span className="setup-step-badge">SCANNING…</span>
             ) : (
               <>
-                <p className="setup-guide__note setup-guide__note--muted">
-                  Detected:{" "}
-                  <span
-                    className={
-                      edgeDriverOk
-                        ? "setup-driver-check__ok"
-                        : driverVersion
-                          ? "setup-driver-check__bad"
-                          : "setup-driver-check__warn"
-                    }
+                <button
+                  type="button"
+                  onClick={() => void migrateFromLmStudio()}
+                  disabled={migrating || browsing}
+                  title={
+                    lmStudioDefaultPath
+                      ? `Try default LM Studio folder (${lmStudioDefaultPath})`
+                      : "Try default LM Studio models folder"
+                  }
+                  className="setup-guide__btn setup-guide__btn--cyan"
+                >
+                  {migrating ? "LINKING…" : "LM STUDIO"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void browseModelLibrary()}
+                  disabled={migrating || browsing}
+                  className={`setup-guide__btn ${
+                    needsBrowse ? "setup-guide__btn--primary" : "setup-guide__btn--green"
+                  }`}
+                >
+                  {browsing ? "BROWSING…" : "BROWSE"}
+                </button>
+                <button
+                  type="button"
+                  onClick={openPaths}
+                  disabled={migrating || browsing}
+                  className="setup-guide__btn setup-guide__btn--neutral"
+                >
+                  PATHS
+                </button>
+                {modelsCount === 0 && (
+                  <button
+                    type="button"
+                    onClick={handleDeferModels}
+                    disabled={migrating || browsing}
+                    className="setup-guide__btn setup-guide__btn--neutral"
                   >
-                    {driverVersion ?? "not found (nvidia-smi)"}
-                  </span>
-                </p>
-                <ul className="setup-driver-check__list">
-                  {ENV_ORDER.map((profile) => {
-                    const meta = ENV_META[profile];
-                    const minMajor = getMinDriverMajorForCuda(meta.cuda);
-                    const ok = isDriverSufficientForProfile(driverVersion, meta.cuda);
-                    return (
-                      <li
-                        key={profile}
-                        className={`setup-driver-check__row ${
-                          ok ? "setup-driver-check__ok" : "setup-driver-check__bad"
-                        }`}
-                      >
-                        {meta.label} · CUDA {meta.cuda} · min driver {minMajor}+ —{" "}
-                        {driverVersion ? (ok ? "OK" : "TOO OLD") : "unknown"}
-                      </li>
-                    );
-                  })}
-                </ul>
-                {!edgeDriverOk && (
-                  <>
-                    <p className="setup-guide__note setup-guide__note--amber">
-                      Update NVIDIA drivers before launching EDGE engines — STABLE works below this
-                      minimum. You can finish setup now.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => void open(NVIDIA_DRIVERS_URL)}
-                      className="setup-guide__link"
-                    >
-                      Download drivers at nvidia.com
-                    </button>
-                  </>
+                    LATER
+                  </button>
                 )}
               </>
             )}
           </div>
-        )}
+        </li>
 
-        {finishStep && finishError && (
-          <p className="setup-guide__note setup-guide__note--error">{finishError}</p>
-        )}
+        {/* 2. ENGINE RUNTIME */}
+        <li
+          className={`setup-step-row${
+            seedInstalled
+              ? " setup-step-row--done"
+              : phase === "runtime" || seedBusy || seedFailed
+                ? " setup-step-row--current"
+                : ""
+          }${seedFailed || runtimeActionError ? " setup-step-row--error" : ""}`}
+        >
+          <div className="setup-step-row__info">
+            <span className="setup-checklist__mark" aria-hidden="true">
+              {seedInstalled ? "✓" : seedFailed || runtimeActionError ? "!" : "▶"}
+            </span>
+            <div className="setup-checklist__body">
+              <div className="setup-checklist__title-line">
+                <span className="setup-checklist__title">Engine runtime</span>
+                <span className="setup-step-tag setup-step-tag--meta">
+                  CUDA {seedRuntime?.cuda ?? ENV_META.edge.cuda}
+                </span>
+                <span className="setup-step-tag">REQUIRED</span>
+              </div>
+              <span className="setup-checklist__detail">{runtimeDetail}</span>
 
-        {finishStep && (
+              {(seedBusy || seedPaused) && (
+                <div
+                  className={`setup-runtime-bar${
+                    seedExtracting || progressPct == null ? " setup-runtime-bar--indeterminate" : ""
+                  }`}
+                  role="progressbar"
+                  aria-valuenow={progressPct ?? undefined}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                >
+                  <div
+                    className="setup-runtime-bar__fill"
+                    style={{
+                      width:
+                        seedExtracting || progressPct == null
+                          ? "100%"
+                          : `${Math.max(3, progressPct)}%`,
+                    }}
+                  />
+                </div>
+              )}
+
+              {runtimeErrorText && !seedInstalled && !seedBusy && (
+                <p className="setup-guide__note setup-guide__note--error">
+                  {runtimeErrorText} — check firewall or network access, then click RETRY.
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="setup-step-row__actions">
+            {seedInstalled ? (
+              <span className="setup-step-badge setup-step-badge--ok">✓ INSTALLED</span>
+            ) : seedBusy ? (
+              <>
+                <span className="setup-step-badge setup-step-badge--busy">
+                  {seedExtracting
+                    ? "EXTRACTING"
+                    : progressPct != null
+                      ? `${progressPct}%`
+                      : "STARTING"}
+                </span>
+                {!seedExtracting && seedTask && (
+                  <button
+                    type="button"
+                    onClick={() => void cancelRuntimeDownload()}
+                    className="setup-guide__btn setup-guide__btn--neutral"
+                  >
+                    CANCEL
+                  </button>
+                )}
+              </>
+            ) : seedPaused ? (
+              <>
+                <button
+                  type="button"
+                  disabled={startingPack}
+                  onClick={() => void resumeRuntimeDownload()}
+                  className="setup-guide__btn setup-guide__btn--primary"
+                >
+                  {startingPack ? "RESUMING…" : "RESUME"}
+                </button>
+                <button
+                  type="button"
+                  disabled={startingPack}
+                  onClick={() => void cancelRuntimeDownload()}
+                  className="setup-guide__btn setup-guide__btn--neutral"
+                >
+                  CANCEL
+                </button>
+              </>
+            ) : tcLoadError && !seedPack ? (
+              <button
+                type="button"
+                onClick={() => void refreshToolchain()}
+                className="setup-guide__btn setup-guide__btn--primary"
+              >
+                RETRY CHECK
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={!seedPack || startingPack}
+                onClick={() => void startRuntimeDownload()}
+                className="setup-guide__btn setup-guide__btn--primary"
+              >
+                {startingPack
+                  ? "STARTING…"
+                  : seedFailed || runtimeActionError
+                    ? `RETRY ${packSizeLabel}`.trim()
+                    : `DOWNLOAD ${packSizeLabel}`.trim()}
+              </button>
+            )}
+          </div>
+        </li>
+
+        {/* 3. NVIDIA DRIVER */}
+        <li
+          className={`setup-step-row${
+            !driverLoading && edgeDriverOk
+              ? " setup-step-row--done"
+              : !driverLoading && !edgeDriverOk
+                ? " setup-step-row--warn"
+                : ""
+          }`}
+        >
+          <div className="setup-step-row__info">
+            <span className="setup-checklist__mark" aria-hidden="true">
+              {driverLoading ? "○" : edgeDriverOk ? "✓" : "!"}
+            </span>
+            <div className="setup-checklist__body">
+              <div className="setup-checklist__title-line">
+                <span className="setup-checklist__title">NVIDIA driver</span>
+                {driverVersion && (
+                  <span
+                    className={`setup-step-tag ${
+                      edgeDriverOk ? "setup-step-tag--ok" : "setup-step-tag--warn"
+                    }`}
+                  >
+                    v{driverVersion}
+                  </span>
+                )}
+                <span className="setup-checklist__optional">check</span>
+              </div>
+              <span className="setup-checklist__detail">{driverDetail}</span>
+            </div>
+          </div>
+
+          <div className="setup-step-row__actions">
+            {!driverLoading && edgeDriverOk && (
+              <span className="setup-step-badge setup-step-badge--ok">✓ OK</span>
+            )}
+            {!driverLoading && !edgeDriverOk && (
+              <button
+                type="button"
+                onClick={() => void open(NVIDIA_DRIVERS_URL)}
+                className="setup-guide__btn setup-guide__btn--amber"
+              >
+                GET DRIVER ↗
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={driverLoading}
+              onClick={() => void checkDriver()}
+              className="setup-guide__btn setup-guide__btn--neutral"
+              title="Re-check installed NVIDIA driver via nvidia-smi"
+            >
+              {driverLoading ? "CHECKING…" : "RE-CHECK"}
+            </button>
+          </div>
+        </li>
+      </ul>
+
+      {finishError && (
+        <p className="setup-guide__note setup-guide__note--error">{finishError}</p>
+      )}
+
+      {/* Footer: quiet optional HF key left, primary FINISH SETUP right */}
+      <div className="setup-guide__footer">
+        <div className="setup-guide__hf">
+          <p className="setup-guide__note setup-guide__note--muted">
+            Optional: a Hugging Face token raises Hub rate limits &amp; opens gated repos.
+          </p>
           <button
             type="button"
-            onClick={onDismiss}
-            disabled={!runtimeReady}
-            title={
-              !runtimeReady
-                ? "Install the engine runtime before finishing setup"
-                : "Complete first-run setup"
-            }
-            className="setup-guide__btn setup-guide__btn--primary setup-guide__btn--finish"
+            className="setup-guide__hf-btn font-mono uppercase"
+            onClick={() => dispatchNavigateConfig({ subTab: "secrets" })}
           >
-            FINISH SETUP
+            ADD HF KEY
           </button>
-        )}
+        </div>
+
+        <button
+          type="button"
+          onClick={onDismiss}
+          disabled={!canFinish}
+          title={
+            !runtimeReady
+              ? "Download and install the engine runtime before finishing setup"
+              : !pathsDone
+                ? "Link your model library or click LATER before finishing setup"
+                : "Complete first-run setup"
+          }
+          className="setup-guide__btn setup-guide__btn--primary setup-guide__btn--finish"
+        >
+          FINISH SETUP
+        </button>
       </div>
     </div>
   );

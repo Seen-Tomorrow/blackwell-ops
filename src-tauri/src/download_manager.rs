@@ -687,7 +687,44 @@ impl DownloadManager {
             .trim()
             .to_lowercase();
 
+        // Idempotent: if this pack is already actively downloading/extracting, return it.
         if let Some(task_id) = self
+            .tasks
+            .iter()
+            .find(|(_, t)| {
+                is_toolchain_task(t)
+                    && t.quant_type == pack_key
+                    && matches!(
+                        t.status,
+                        DownloadStatus::Queued
+                            | DownloadStatus::Downloading
+                            | DownloadStatus::Scanning
+                    )
+            })
+            .map(|(id, _)| id.clone())
+        {
+            return Ok(task_id);
+        }
+
+        // Resume a paused task directly.
+        if let Some(task_id) = self
+            .tasks
+            .iter()
+            .find(|(_, t)| {
+                is_toolchain_task(t)
+                    && t.quant_type == pack_key
+                    && t.status == DownloadStatus::Paused
+            })
+            .map(|(id, _)| id.clone())
+        {
+            self.resume_download(task_id.clone(), self_arc).await?;
+            return Ok(task_id);
+        }
+
+        // For a previously failed task: resume in-place only if partial bytes actually
+        // exist on disk. If it failed at 0 bytes (e.g. firewall block, offline, DNS/TLS),
+        // drop the dead task and start fresh so the release URL is also refreshed.
+        if let Some((task_id, has_partial)) = self
             .tasks
             .iter()
             .find(|(_, t)| {
@@ -695,10 +732,18 @@ impl DownloadManager {
                     && t.quant_type == pack_key
                     && t.status == DownloadStatus::Failed
             })
-            .map(|(id, _)| id.clone())
+            .map(|(id, t)| (id.clone(), partial_len(&t.dest_path) > 0))
         {
-            self.resume_download(task_id.clone(), self_arc).await?;
-            return Ok(task_id);
+            if has_partial
+                && self
+                    .resume_download(task_id.clone(), Arc::clone(&self_arc))
+                    .await
+                    .is_ok()
+            {
+                return Ok(task_id);
+            }
+            self.tasks.remove(&task_id);
+            remove_task_from_manifest(&task_id);
         }
 
         let stale_ids: Vec<String> = self
@@ -707,12 +752,13 @@ impl DownloadManager {
             .filter(|(_, t)| {
                 is_toolchain_task(t)
                     && t.quant_type == pack_key
-                    && matches!(t.status, DownloadStatus::Completed)
+                    && matches!(t.status, DownloadStatus::Completed | DownloadStatus::Failed)
             })
             .map(|(id, _)| id.clone())
             .collect();
         for id in stale_ids {
             self.tasks.remove(&id);
+            remove_task_from_manifest(&id);
         }
 
         let asset = crate::foundry_toolchain::fetch_toolchain_asset(&pack_key).await?;
@@ -1479,21 +1525,16 @@ impl DownloadManager {
                     Ok(())
                 }
                 DownloadStatus::Failed if is_post_download_task(task) => {
-                    let partial = partial_download_path(&task.dest_path);
-                    let file_len = std::fs::metadata(&partial)
-                        .ok()
-                        .map(|m| m.len())
-                        .unwrap_or(0);
-                    if task.downloaded_bytes == 0 && file_len == 0 {
-                        return Err(format!(
-                            "Task {} has no partial data to resume (status: Failed)",
-                            task_id
-                        ));
-                    }
-                    task.downloaded_bytes = task.downloaded_bytes.max(file_len);
-                    task.pause_offset = task.downloaded_bytes;
+                    // Derive offset from disk: if the task failed at 0 bytes (e.g. firewall
+                    // block before any body bytes arrived), restart cleanly from byte 0
+                    // instead of trapping the user in a non-resumable Failed state.
+                    let resume_from = resume_offset(partial_len(&task.dest_path), task.total_bytes);
+                    task.downloaded_bytes = resume_from;
+                    task.pause_offset = resume_from;
+                    task.retry_count = 0;
                     task.status = DownloadStatus::Queued;
                     task.error = None;
+                    task.status_message = None;
                     task.speed_bps = 0;
                     task.eta_seconds = 0;
                     persist_task_to_manifest(task);
@@ -3191,6 +3232,64 @@ mod tests {
             dm.resume_download(task_id, Arc::clone(&manager)).await
         };
         assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn resume_failed_zero_byte_toolchain_task_restarts_cleanly() {
+        let manager = Arc::new(RwLock::new(DownloadManager::new()));
+        let task_id = "failed-fw-block-toolchain".to_string();
+        let tmp_dest = std::env::temp_dir()
+            .join("blackwell_test_nonexistent_runtime_pack.7z")
+            .to_string_lossy()
+            .to_string();
+        {
+            let mut dm = manager.write().await;
+            dm.tasks.insert(
+                task_id.clone(),
+                DownloadTask {
+                    id: task_id.clone(),
+                    hf_model_id: "CUDA 13.4 Runtime".to_string(),
+                    file_name: "runtime-cu134.7z".to_string(),
+                    download_url: "http://127.0.0.1:1/runtime-cu134.7z".to_string(),
+                    total_bytes: 383_000_000,
+                    downloaded_bytes: 0,
+                    status: DownloadStatus::Failed,
+                    dest_path: tmp_dest,
+                    speed_bps: 0,
+                    pause_offset: 0,
+                    error: Some("connection refused (firewall)".to_string()),
+                    status_message: None,
+                    retry_count: 3,
+                    eta_seconds: 0,
+                    hf_author: String::new(),
+                    quant_type: "runtime-cu134".to_string(),
+                    lfs_oid: String::new(),
+                    expected_sha256: Some("0".repeat(64)),
+                    source_tag: "v1".to_string(),
+                    batch_id: None,
+                    task_kind: TASK_KIND_TOOLCHAIN.to_string(),
+                    priority: 100,
+                },
+            );
+        }
+
+        let result = {
+            let mut dm = manager.write().await;
+            let res = dm.resume_download(task_id.clone(), Arc::clone(&manager)).await;
+            if res.is_ok() {
+                let task = dm.tasks.get(&task_id).expect("task present");
+                assert_eq!(task.status, DownloadStatus::Queued);
+                assert_eq!(task.downloaded_bytes, 0);
+                assert_eq!(task.pause_offset, 0);
+                assert_eq!(task.retry_count, 0);
+                assert!(task.error.is_none());
+            }
+            // Remove immediately so background worker exits without touching disk/network.
+            dm.tasks.remove(&task_id);
+            remove_task_from_manifest(&task_id);
+            res
+        };
+        assert!(result.is_ok(), "0-byte failed toolchain task must restart cleanly: {:?}", result);
     }
 
     fn dummy_task(id: &str, dest: &str, batch_id: Option<String>, status: DownloadStatus) -> DownloadTask {

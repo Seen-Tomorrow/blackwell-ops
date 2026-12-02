@@ -11,11 +11,25 @@ interface WelcomeAnimationProps {
 export default function WelcomeAnimation({ onComplete }: WelcomeAnimationProps) {
   useEffect(() => {
     const timer = window.setTimeout(onComplete, WELCOME_DURATION_MS);
-    return () => window.clearTimeout(timer);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" || e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        onComplete();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("keydown", onKey);
+    };
   }, [onComplete]);
 
   return (
-    <div className="setup-welcome">
+    <div
+      className="setup-welcome"
+      onClick={onComplete}
+      title="Click or press any key to continue"
+    >
       <img
         src={onboardingIntro}
         alt="Blackwell Ops"
