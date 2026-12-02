@@ -9,10 +9,7 @@ import {
   searchCatalog,
   type CatalogIdentityParam,
 } from "../lib/catalog";
-import {
-  COCKPIT_OWNED_PARAM_KEYS,
-  SYSTEM_CATALOG_PARAM_KEYS,
-} from "../lib/systemParams";
+import { CATALOG_BLOCKED_PARAM_KEYS } from "../lib/paramSurface";
 
 interface ParamCatalogSearchProps {
   providerId: string;
@@ -31,11 +28,7 @@ interface ParamCatalogSearchProps {
 }
 
 function defaultBlockedKeys(): Set<string> {
-  return new Set([
-    ...SYSTEM_CATALOG_PARAM_KEYS,
-    ...COCKPIT_OWNED_PARAM_KEYS,
-    "device",
-  ]);
+  return new Set(CATALOG_BLOCKED_PARAM_KEYS);
 }
 
 export default function ParamCatalogSearch({
@@ -61,14 +54,8 @@ export default function ParamCatalogSearch({
   const blocked = useMemo(() => {
     const s = defaultBlockedKeys();
     for (const k of blockedKeys ?? []) s.add(k);
-    // Existing SYSTEM-group / system-catalog params are also banned from re-add.
-    for (const p of identityParams) {
-      if (SYSTEM_CATALOG_PARAM_KEYS.has(p.key) || COCKPIT_OWNED_PARAM_KEYS.has(p.key)) {
-        s.add(p.key);
-      }
-    }
     return s;
-  }, [blockedKeys, identityParams]);
+  }, [blockedKeys]);
 
   useEffect(() => {
     setLoading(true);

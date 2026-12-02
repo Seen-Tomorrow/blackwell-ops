@@ -62,10 +62,10 @@ pub struct SpawnProfile {
     pub enable_metrics: bool,
     #[serde(default = "default_true")]
     pub supports_fusion: bool,
-    /// Fusion metrics adapter id (`ggml_master` | `ggml_tom`). Empty = auto from provider id.
+    /// Fusion metrics adapter id (e.g. `ggml_master`, `ggml_quiet`). Empty = auto from provider id.
     #[serde(default)]
     pub fusion_adapter: String,
-    /// FIT scanner adapter id (`ggml_master` | `ggml_tom`). Empty = auto from provider id.
+    /// FIT scanner adapter id (e.g. `ggml_master`). Empty = auto from provider id.
     #[serde(default)]
     pub fit_adapter: String,
     #[serde(default = "default_gpu_env")]
@@ -392,23 +392,6 @@ pub fn resolve_engine_slot_count() -> usize {
     clamped
 }
 
-/// Per-provider spawn_profile belt when factory JSON is stale (dev user configs without re-sync).
-fn apply_spawn_profile_overrides(provider_id: &str, tmpl: &mut ProviderTemplate) {
-    if provider_id != "ggml-tom" {
-        return;
-    }
-    let tom_verbosity = vec!["-lv".to_string(), "4".to_string()];
-    if tmpl.spawn_profile.verbosity_args != tom_verbosity {
-        tmpl.spawn_profile.verbosity_args = vec!["-lv".to_string(), "4".to_string()];
-    }
-    if tmpl.spawn_profile.fusion_adapter.is_empty() {
-        tmpl.spawn_profile.fusion_adapter = "ggml_tom".into();
-    }
-    if tmpl.spawn_profile.fit_adapter.is_empty() {
-        tmpl.spawn_profile.fit_adapter = "ggml_tom".into();
-    }
-}
-
 impl ProviderTemplate {
     pub fn template_type_for_id(id: &str) -> String {
         // Try to load from disk defaults first (has explicit template_type field)
@@ -494,11 +477,10 @@ impl ProviderTemplate {
     }
 
     /// Load template for CLI launch.
-    /// Factory providers: their JSON (+ spawn overrides). No silent fallback to master flags.
+    /// Factory providers: their JSON. No silent fallback to master flags.
     /// Missing factory → bare custom shell + optional user capability toggles from meta.
     pub fn load_for_provider(provider_id: &str) -> Result<Self, String> {
-        if let Some(mut tmpl) = load_provider_defaults(provider_id) {
-            apply_spawn_profile_overrides(provider_id, &mut tmpl);
+        if let Some(tmpl) = load_provider_defaults(provider_id) {
             return Ok(tmpl);
         }
         // Custom / unknown id: do NOT inherit ggml-master -lv/--metrics/params.

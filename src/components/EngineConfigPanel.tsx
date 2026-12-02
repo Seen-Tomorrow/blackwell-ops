@@ -16,7 +16,6 @@ import {
   KEYS,
   binaryProfileKey,
   engineAliasKey,
-  migrateGlobalSpecOutOfCatalogOverrides,
   normalizeModelPathKey,
   loadCtxCockpitDock,
   loadExcludedAutoSplitGpus,
@@ -43,6 +42,7 @@ import {
   readJsonStorage,
   readStorage,
   removeStorage,
+  resolveGroupOrder,
   loadForecastTwoPoint,
   loadCatalogEndpointsAutoHarness,
   writeJsonStorage,
@@ -53,7 +53,6 @@ import {
   isEssentialParam,
 } from "../lib/launchProfile";
 import EngineToolbar from "./EngineToolbar";
-import ParamPlaceDialog from "./ParamPlaceDialog";
 import EngineBoostSection from "./EngineBoostSection";
 import EngineProviderProfileBar from "./EngineProviderProfileBar";
 import CockpitCtxStrip from "./CockpitCtxStrip";
@@ -61,16 +60,14 @@ import {
   FULL_AUTO_COLLAPSE_GROUPS,
 } from "../lib/multiAgentBooster";
 import {
-  PANEL_CHROME_PARAM_KEYS,
-} from "../lib/paramDisplayZone";
-import {
+  CATALOG_BLOCKED_PARAM_KEYS,
   ENGINE_ONLY_PARAM_KEYS,
-  COCKPIT_OWNED_PARAM_KEYS,
+  SPEC_PROFILE_GROUP_SET,
+  USER_ADDED_UI_GROUP,
   isCockpitOwnedParam,
-  isPlacementChromeParam,
-  SYSTEM_CATALOG_PARAM_KEYS,
-  SYSTEM_UI_GROUP,
-} from "../lib/systemParams";
+  isDedicatedSurfaceParam,
+  isPanelChromeParam,
+} from "../lib/paramSurface";
 import {
   isCustomTemplateType,
   providerHasParamKey,
@@ -109,8 +106,6 @@ import {
   isCatalogEntryAlreadyActive,
   type RawCatalogEntry,
 } from "../lib/catalog";
-import ConfigBelowGroups from "./ConfigBelowGroups";
-import { useConfigColumns } from "../hooks/useConfigColumns";
 import PreflightStrip from "./PreflightStrip";
 import { CockpitInstruments } from "./CockpitInstruments";
 import { startForecastCurveRun } from "../lib/forecastCurveRun";
@@ -120,7 +115,6 @@ import {
   SAMPLER_KEYS,
   countTuned,
   isParamTuned,
-  isSurfaceParam,
   throughputPair,
   visibleParamValuesOf,
 } from "../lib/engineSurfaces";
@@ -434,9 +428,6 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
   }, []);
 
   const [showEngineCatalogSearch, setShowEngineCatalogSearch] = useState(false);
-  /** After catalog add — place the new key into a group (default USER-ADDED-FROM-CATALOG). */
-  const [catalogPlaceKey, setCatalogPlaceKey] = useState<string | null>(null);
-  const [catalogPlaceGroup, setCatalogPlaceGroup] = useState("USER-ADDED-FROM-CATALOG");
   /** Catalog endpoint being tuned: the panel holds its knobs until SAVE/CANCEL. */
   const [endpointEdit, setEndpointEdit] = useState<{
     endpointId: string;
@@ -780,9 +771,6 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     const gpuValues = gpus.map((g) => `GPU-${g.index}`);
     return defs
       .map((d) => {
-        if (d.key === "mmap") {
-          return { ...d, dock: undefined, ui_group: "FEATURE-FLAGS" };
-        }
         if (d.key !== "device" || gpus.length === 0) return d;
         const defaultStr = String(d.defaultValue);
         return {
@@ -1379,15 +1367,6 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     [hasSpecCapability, specDecodingGroupVisible],
   );
 
-  const existingGroupNames = useMemo(() => {
-    const names = new Set<string>();
-    for (const p of allParamsResolved) {
-      names.add(paramUiGroup(p.ui_group));
-    }
-    names.add("USER-ADDED-FROM-CATALOG");
-    return Array.from(names).sort((a, b) => a.localeCompare(b));
-  }, [allParamsResolved]);
-
   const handleEngineCatalogAdd = useCallback(
     async (entry: RawCatalogEntry) => {
       if (!currentProvider) return;
@@ -1395,9 +1374,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
       const identity = allParamsResolved.map((d) => ({ key: d.key, flag: d.flag, ui_group: d.ui_group }));
       if (
         isCatalogEntryAlreadyActive(entry, identity)
-        || isPlacementChromeParam({ key: entry.key })
-        || SYSTEM_CATALOG_PARAM_KEYS.has(entry.key)
-        || COCKPIT_OWNED_PARAM_KEYS.has(entry.key)
+        || CATALOG_BLOCKED_PARAM_KEYS.has(entry.key)
       ) {
         setShowEngineCatalogSearch(false);
         return;
@@ -1409,10 +1386,9 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
         order: maxOrder + 1,
         essential: configView === "essentials" ? true : undefined,
       };
-      const catalogGroup = "USER-ADDED-FROM-CATALOG";
       let groupOrder = currentProvider.groupOrder ? [...currentProvider.groupOrder] : undefined;
-      if (groupOrder && !groupOrder.some((g) => normalizeUiGroup(g) === catalogGroup)) {
-        groupOrder = [...groupOrder, catalogGroup];
+      if (groupOrder && !groupOrder.some((g) => normalizeUiGroup(g) === USER_ADDED_UI_GROUP)) {
+        groupOrder = [...groupOrder, USER_ADDED_UI_GROUP];
       }
       const updatedProvider: ProviderConfig = {
         ...currentProvider,
@@ -1428,47 +1404,12 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
         dispatchAppEvent(EVENTS.reloadProviders);
         dispatchAppEvent(EVENTS.paramConfigChanged);
         setShowEngineCatalogSearch(false);
-        setCatalogPlaceKey(entry.key);
-        setCatalogPlaceGroup(catalogGroup);
       } catch (err) {
         console.error("[engine catalog] save_provider failed:", err);
       }
     },
     [currentProvider, allParamsResolved, configView, effectiveBackendType],
   );
-
-  const handleCatalogPlaceConfirm = useCallback(async () => {
-    if (!currentProvider || !catalogPlaceKey) {
-      setCatalogPlaceKey(null);
-      return;
-    }
-    const group = normalizeUiGroup(catalogPlaceGroup || "USER-ADDED-FROM-CATALOG");
-    const currentUserParams = currentProvider.userEditedTemplateParams || [];
-    const updatedUserParams = currentUserParams.map((d) =>
-      d.key === catalogPlaceKey ? { ...d, ui_group: group } : d,
-    );
-    let groupOrder = currentProvider.groupOrder ? [...currentProvider.groupOrder] : undefined;
-    if (groupOrder && !groupOrder.some((g) => normalizeUiGroup(g) === group)) {
-      groupOrder = [...groupOrder, group];
-    }
-    const updatedProvider: ProviderConfig = {
-      ...currentProvider,
-      userEditedTemplateParams: updatedUserParams,
-      ...(groupOrder ? { groupOrder } : {}),
-    };
-    try {
-      await invoke("save_provider", { provider: updatedProvider });
-      setResolvedProviders((prev) =>
-        prev ? prev.map((p) => (p.id === effectiveBackendType ? updatedProvider : p)) : prev,
-      );
-      setUserEditedParams(updatedUserParams);
-      dispatchAppEvent(EVENTS.reloadProviders);
-      dispatchAppEvent(EVENTS.paramConfigChanged);
-    } catch (err) {
-      console.error("[engine catalog] place group failed:", err);
-    }
-    setCatalogPlaceKey(null);
-  }, [currentProvider, catalogPlaceKey, catalogPlaceGroup, effectiveBackendType]);
   const modelIsDraftOnly = model ? isExternalDraftOnly(model) : false;
   // Companion files (Engram table, projector, adapter) get the draft's fixed face —
   // they have no launch and no forecast of their own.
@@ -1914,35 +1855,18 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
   }, [effectiveBackendType]);
 
 
-  const isPanelChromeParam = useCallback((def: UserEditedTemplateParam) => {
-    return Boolean(def.dock) || PANEL_CHROME_PARAM_KEYS.has(def.key);
-  }, []);
-
-  // Grouped params — panel chrome + cockpit-owned keys rendered elsewhere
+  // Grouped free-chip params — everything owned by a dedicated cockpit/surface instrument is excluded.
   const groupedParams = useMemo(() => {
     const groups: Record<string, UserEditedTemplateParam[]> = {};
     for (const def of allParamsForDisplay) {
-      if (def.hidden || isPanelChromeParam(def)) continue;
-      // Cockpit / SYSTEM chrome — never free chip rows (ctx, parallel, …)
-      if (isCockpitOwnedParam(def.key) || isPlacementChromeParam(def)) continue;
-      // Promoted to an instrument (SAMPLE / THRU / KV / COMPAT) — not a free chip.
-      if (isSurfaceParam(def.key)) continue;
+      if (def.hidden || isDedicatedSurfaceParam(def)) continue;
       const groupId = paramUiGroup(def.ui_group);
-      // Spec profile knobs + spec-decoding live in the cockpit Boost detail.
-      if (
-        groupId === SPEC_DECODING_GROUP
-        || groupId === SPEC_PROFILE_MTP
-        || groupId === SPEC_PROFILE_DFLASH
-      ) {
-        continue;
-      }
-      // SYSTEM group is placement-only chrome; never show as a chip tile
-      if (groupId === SYSTEM_UI_GROUP) continue;
+      if (groupId === SPEC_DECODING_GROUP) continue;
       if (!groups[groupId]) groups[groupId] = [];
       groups[groupId].push(def);
     }
     return groups;
-  }, [allParamsForDisplay, isPanelChromeParam]);
+  }, [allParamsForDisplay]);
 
   /** Unified KV is the template default; only an explicit `off` disables it. */
   const kvUnified = String(config.unified_kv ?? "on").trim().toLowerCase() !== "off";
@@ -2008,20 +1932,13 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     && !ctxDockedInCockpit
     && !fullAutoFixed;
 
-  const {
-    belowGroupKeys,
-    belowGroupsByColumn,
-    columnCount,
-    columnWidths,
-    draggingGutterIndex,
-    handleGutterDragStart,
-    setBelowColumnCount,
-  } = useConfigColumns({
-    providerId: effectiveBackendType,
-    currentProvider,
-    layoutParams: allParamsResolved,
-    groupedParams,
-  });
+  const belowGroupKeys = useMemo(() => {
+    const order = resolveGroupOrder(
+      allParamsResolved,
+      currentProvider?.groupOrder?.length ? currentProvider.groupOrder.map(normalizeUiGroup) : null,
+    );
+    return order.filter((groupId) => (groupedParams[groupId]?.length ?? 0) > 0);
+  }, [allParamsResolved, currentProvider?.groupOrder, groupedParams]);
 
   useLayoutEffect(() => {
     if (!showRightColumn) return;
@@ -2073,13 +1990,11 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
           !def.hidden
           && !isPanelChromeParam(def)
           && !isCockpitOwnedParam(def.key)
-          && !isPlacementChromeParam(def)
           && groupId !== SPEC_DECODING_GROUP
-          && groupId !== SPEC_PROFILE_MTP
-          && groupId !== SPEC_PROFILE_DFLASH
+          && !SPEC_PROFILE_GROUP_SET.has(groupId)
         );
       }),
-    [allParamsResolved, isPanelChromeParam],
+    [allParamsResolved],
   );
 
   const tunedCount = useMemo(() => {
@@ -3441,12 +3356,6 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
         showLaunchRail={showLaunchRail}
         enginesInRail={enginesInRail}
         onToggleEnginesInRail={toggleEnginesInRail}
-        hasParams={allParamsForDisplay.length > 0}
-        columnCount={columnCount}
-        onSetColumnCount={(n) => {
-          setBelowColumnCount(n);
-          setServiceOpen(true);
-        }}
       />
       )}
       </div>
@@ -3656,18 +3565,17 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
                       : "You haven't added any custom parameters from the catalog yet — use + PARAM CATALOG above."}
                   </div>
                 ) : (
-                  <ConfigBelowGroups
-                    columnCount={columnCount}
-                    columnWidths={columnWidths}
-                    belowGroupsByColumn={belowGroupsByColumn}
-                    onGutterDragStart={handleGutterDragStart}
-                    draggingGutterIndex={draggingGutterIndex}
-                    renderGroup={(groupId) => {
+                  <div className="config-params-below config-params-below--1c min-w-0">
+                    {belowGroupKeys.map((groupId, groupIdx) => {
                       const group = belowGroupMetaById.get(groupId);
                       if (!group) return null;
-                      return renderParamGroup(paramGroupsCtx, group);
-                    }}
-                  />
+                      return (
+                        <div key={groupId} data-group-zone="below" data-group-idx={groupIdx} data-group-id={groupId}>
+                          {renderParamGroup(paramGroupsCtx, group)}
+                        </div>
+                      );
+                    })}
+                  </div>
                 )}
               </div>
             </div>
@@ -3876,25 +3784,10 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
             flag: d.flag,
             ui_group: d.ui_group,
           }))}
-          blockedKeys={[
-            ...SYSTEM_CATALOG_PARAM_KEYS,
-            ...COCKPIT_OWNED_PARAM_KEYS,
-            ...allParamsResolved.filter((d) => isPlacementChromeParam(d)).map((d) => d.key),
-          ]}
           onAdd={(entry) => { void handleEngineCatalogAdd(entry); }}
           onClose={() => setShowEngineCatalogSearch(false)}
         />
       )}
-
-      <ParamPlaceDialog
-        open={catalogPlaceKey != null}
-        paramKey={catalogPlaceKey}
-        group={catalogPlaceGroup}
-        groupNames={existingGroupNames}
-        onGroupChange={setCatalogPlaceGroup}
-        onClose={() => setCatalogPlaceKey(null)}
-        onConfirm={() => { void handleCatalogPlaceConfirm(); }}
-      />
     </div>
   );
 }

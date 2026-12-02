@@ -35,7 +35,7 @@ import {
 } from "../lib/launchProfile";
 import {
   COCKPIT_FLAG_PARAM_KEYS,
-} from "../lib/systemParams";
+} from "../lib/paramSurface";
 import {
   providerHasAnyCockpitBinding,
   providerHasParamKey,

@@ -50,13 +50,11 @@ pub enum BlackwellError {
     EngineSpawnFailed { message: String },
 
     // ── FIT probe ──────────────────────────────────────────────────────
-    /// Probe skipped by design — MTP/Tom/tensor-split. Not a failure; the UI
+    /// Probe skipped by design — tensor-split or adapter skip. Not a failure; the UI
     /// reports it as an informational skip rather than an error.
     FitProbeSkipped { message: String },
     /// No usable `llama-fit-params` for this provider.
     FitBinaryMissing { message: String },
-    /// A fit binary resolved, but not the one this adapter requires.
-    FitBinaryMismatch { message: String },
     /// Probe process exceeded its time budget.
     FitProbeTimeout { message: String },
     /// Probe process started and failed (crash, abort, non-zero exit).
@@ -88,7 +86,6 @@ impl BlackwellError {
             Self::EngineSpawnFailed { .. } => "engine_spawn_failed",
             Self::FitProbeSkipped { .. } => "fit_probe_skipped",
             Self::FitBinaryMissing { .. } => "fit_binary_missing",
-            Self::FitBinaryMismatch { .. } => "fit_binary_mismatch",
             Self::FitProbeTimeout { .. } => "fit_probe_timeout",
             Self::FitProbeFailed { .. } => "fit_probe_failed",
         }
@@ -107,7 +104,6 @@ impl BlackwellError {
             | Self::EngineSpawnFailed { message }
             | Self::FitProbeSkipped { message }
             | Self::FitBinaryMissing { message }
-            | Self::FitBinaryMismatch { message }
             | Self::FitProbeTimeout { message }
             | Self::FitProbeFailed { message } => message,
         }
@@ -194,8 +190,6 @@ pub fn classify_fit_probe(message: String) -> BlackwellError {
     let m = message.as_str();
     if m.contains("llama-fit-params.exe not found") {
         BlackwellError::FitBinaryMissing { message }
-    } else if m.contains("Tom FIT requires ggml-tom") {
-        BlackwellError::FitBinaryMismatch { message }
     } else if m.contains("timeout") || m.contains("no exit code (killed / timeout") {
         BlackwellError::FitProbeTimeout { message }
     } else {
@@ -221,7 +215,6 @@ mod tests {
             (BlackwellError::EngineSpawnFailed { message: String::new() }, "engine_spawn_failed"),
             (BlackwellError::FitProbeSkipped { message: String::new() }, "fit_probe_skipped"),
             (BlackwellError::FitBinaryMissing { message: String::new() }, "fit_binary_missing"),
-            (BlackwellError::FitBinaryMismatch { message: String::new() }, "fit_binary_mismatch"),
             (BlackwellError::FitProbeTimeout { message: String::new() }, "fit_probe_timeout"),
             (BlackwellError::FitProbeFailed { message: String::new() }, "fit_probe_failed"),
         ];
@@ -344,13 +337,6 @@ mod tests {
             )
             .kind(),
             "fit_binary_missing"
-        );
-        assert_eq!(
-            classify_fit_probe(
-                "Tom FIT requires ggml-tom llama-fit-params (Foundry edge). Build Tom edge in Foundry.".into()
-            )
-            .kind(),
-            "fit_binary_mismatch"
         );
         assert_eq!(
             classify_fit_probe(

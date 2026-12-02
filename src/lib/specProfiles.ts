@@ -17,7 +17,7 @@ import {
   SPEC_PROFILE_DFLASH_GROUP,
   SPEC_PROFILE_MTP_GROUP,
   SPEC_PROFILE_NGRAM_GROUP,
-} from "./systemParams";
+} from "./paramSurface";
 import {
   adapterForMethod,
   cliTypeForMethod,

@@ -1289,9 +1289,6 @@ export function useScenarioEvaluator({
           window.__blackopsToasts?.addToast(msg, "info");
           break;
         case "fit_binary_missing":
-        case "fit_binary_mismatch":
-          // No usable llama-fit-params — a setup problem, not an MTP skip. Saying
-          // "Tom does not load MTP models" here would name the wrong cause.
           window.__blackopsToasts?.addToast(`FIT probe unavailable: ${msg}`, "error");
           break;
         case "fit_probe_failed":

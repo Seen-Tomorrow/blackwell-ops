@@ -3,7 +3,13 @@
 
 import React, { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import type { UserEditedTemplateParam, ProviderConfig, ProviderTemplate, ProviderDefaultParam, ExportFactoryTemplateResult } from "../lib/types";
+import type {
+  UserEditedTemplateParam,
+  ProviderConfig,
+  ProviderTemplate,
+  ProviderDefaultParam,
+  ExportFactoryTemplateResult,
+} from "../lib/types";
 import { DEFAULT_PROVIDER_ID } from "../lib/types";
 import {
   buildParamsForFactoryExport,
@@ -21,15 +27,10 @@ import {
   saveConfigDevPreviewAsUser,
   catalogOverrideKey,
   effectiveParamDefault,
-  groupOrderKey,
-  loadGroupColumn,
-  saveGroupColumn,
   normalizeUiGroup,
   paramUiGroup,
-  readJsonStorage,
   resolveGroupOrder,
   removeStorage,
-  writeJsonStorage,
   KEYS,
   subscribeStorage,
   type PowerUserState,
@@ -39,11 +40,18 @@ import {
   removeConfigEditorDefault,
   writeConfigEditorDefault,
 } from "../lib/launchProfiles";
-import { isCockpitOwnedParam } from "../lib/systemParams";
 import {
-  dispatchAppEvent,
-  EVENTS,
-} from "../lib/events";
+  CATALOG_BLOCKED_PARAM_KEYS,
+  FACTORY_PARAM_LOCKED_TOOLTIP,
+  SPEC_PROFILE_GROUP_SET,
+  USER_ADDED_UI_GROUP,
+  groupEditCaps,
+  isCatalogVisibleParam,
+  isCockpitOwnedParam,
+  paramEditCaps,
+  type ConfigActor,
+} from "../lib/paramSurface";
+import { dispatchAppEvent, EVENTS } from "../lib/events";
 import type { RawCatalogEntry } from "../lib/catalog";
 import { catalogEntryToParam, isCatalogEntryAlreadyActive } from "../lib/catalog";
 import { isDevBuild } from "../lib/build";
@@ -52,33 +60,14 @@ import { sortParamValues } from "../lib/paramValueSort";
 import {
   isEmptyGroupDeletable,
   isGroupRenamable,
-  migrateCatalogGroupOrder,
-  pruneStaleGroupOrder,
-  renameGroupInLayout,
+  renameGroupInOrder,
   resolveGroupOrderForAdmin,
   resolveGroupOrderForExport,
-  stripGroupFromLayout,
 } from "../lib/groupLayoutUtils";
 import {
   isCustomTemplateType,
   masterParamsToUserEssentials,
-  repairCustomEssentialsGroups,
 } from "../lib/customProvider";
-import {
-  groupEditCaps,
-  isCatalogVisibleParam,
-  isPlacementChromeParam,
-  isProtectedGroup,
-  normalizeProtectedGroups,
-  paramEditCaps,
-  pinProtectedGroupsLast,
-  PROTECTED_GROUP_TOOLTIP,
-  resolveProtectedGroups,
-  SYSTEM_CATALOG_PARAM_TOOLTIP,
-  SYSTEM_UI_GROUP,
-  type ConfigActor,
-} from "../lib/systemParams";
-
 
 interface ParamConfigPanelProps {
   providers?: ProviderConfig[];
@@ -96,7 +85,7 @@ interface ParamConfigPanelProps {
 }
 
 export default function ParamConfigPanel({
-  providers,
+  providers = [],
   selectedProviderId,
   setSelectedProviderId,
   onProvidersChange,
@@ -110,6 +99,7 @@ export default function ParamConfigPanel({
   onEditorToggle,
 }: ParamConfigPanelProps) {
   const isDevActor = configActor === "dev";
+  const gCaps = groupEditCaps(configActor);
 
   useEffect(() => {
     return subscribeStorage(KEYS.powerUser, () => setPowerUserState(loadPowerUserState()));
@@ -118,7 +108,7 @@ export default function ParamConfigPanel({
   // ── Refresh providers from Rust after provider switch ──────────────
   useEffect(() => {
     invoke<ProviderConfig[]>("list_providers")
-      .then(data => { if (data && data.length > 0) onProvidersChange(data); })
+      .then((data) => { if (data && data.length > 0) onProvidersChange(data); })
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedProviderId]);
@@ -127,16 +117,12 @@ export default function ParamConfigPanel({
   const [savedFlash, setSavedFlash] = useState<string | null>(null);
   const showSaved = (msg: string) => { setSavedFlash(msg); setTimeout(() => setSavedFlash(null), 1200); };
 
-  // Reset confirm dialog
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [showExportConfirm, setShowExportConfirm] = useState(false);
-
-  // ── Param catalog search state ───────────────────────────────
   const [showCatalogSearch, setShowCatalogSearch] = useState(false);
 
   // ── Inline sub-params editor state ───────────────────────────────
-  type SubEditorTarget = SubParamsEditorTarget | null;
-  const [editingValue, setEditingValue] = useState<SubEditorTarget>(null);
+  const [editingValue, setEditingValue] = useState<SubParamsEditorTarget | null>(null);
   const [subArgsText, setSubArgsText] = useState<Record<string, string>>({});
 
   // ── Full param metadata editor state ─────────────────────────────
@@ -163,7 +149,6 @@ export default function ParamConfigPanel({
     reloadUserOverrides();
   }, [reloadUserOverrides]);
 
-  // Launch panel chip/cockpit writes also hit profiles — keep CONFIG chips in sync.
   useEffect(() => {
     const onChanged = () => reloadUserOverrides();
     window.addEventListener(EVENTS.paramConfigChanged, onChanged);
@@ -171,30 +156,21 @@ export default function ParamConfigPanel({
   }, [reloadUserOverrides]);
 
   // ── Current provider & param definitions ───────────────────────────
-  const currentProvider = useMemo(() => providers.find(p => p.id === selectedProviderId), [providers, selectedProviderId]);
+  const currentProvider = useMemo(
+    () => providers.find((p) => p.id === selectedProviderId),
+    [providers, selectedProviderId],
+  );
+  const isFactoryProvider = Boolean(currentProvider?.factory_provided);
 
-  // ── Custom group order (localStorage A + user_providers_config.json B) ───────
-  const [customGroupOrder, setCustomGroupOrder] = useState<string[] | null>(null);
-
-  useEffect(() => {
-    // Load from localStorage first (A), fall back to provider config (B)
-    try {
-      const stored = readJsonStorage<string[]>(groupOrderKey(selectedProviderId));
-      if (stored) {
-        setCustomGroupOrder(stored.map((g: string) => normalizeUiGroup(g)));
-      } else if (currentProvider?.groupOrder && currentProvider.groupOrder.length > 0) {
-        setCustomGroupOrder(currentProvider.groupOrder.map(normalizeUiGroup));
-      } else {
-        setCustomGroupOrder(null); // Use template insertion order
-      }
-    } catch {
-      setCustomGroupOrder(null);
+  const savedGroupOrder = useMemo<string[] | null>(() => {
+    if (currentProvider?.groupOrder && currentProvider.groupOrder.length > 0) {
+      return currentProvider.groupOrder.map(normalizeUiGroup);
     }
-  }, [selectedProviderId, currentProvider]);
+    return null;
+  }, [currentProvider?.groupOrder]);
 
-  /** Session-only collapse for reordering — not persisted; separate from engine config groups. */
+  /** Session-only collapse for browsing — not persisted; separate from engine config groups. */
   const [collapsedConfigGroups, setCollapsedConfigGroups] = useState<Set<string>>(() => new Set());
-
   const [renamingGroup, setRenamingGroup] = useState<string | null>(null);
   const [renameGroupDraft, setRenameGroupDraft] = useState("");
 
@@ -207,29 +183,22 @@ export default function ParamConfigPanel({
     });
   }, []);
 
-  const saveGroupOrder = useCallback(async (newOrder: string[]) => {
-    // Prefer live protectedGroups from provider; pin after reorder.
-    const prot = resolveProtectedGroups(
-      currentProvider?.protectedGroups,
-      newOrder,
-    );
-    const normalized = pinProtectedGroupsLast(
-      newOrder.map(normalizeUiGroup),
-      prot,
-    );
-    // Persist to localStorage (A)
-    writeJsonStorage(groupOrderKey(selectedProviderId), normalized);
-    setCustomGroupOrder(normalized);
-    // Persist to user_providers_config.json via save_provider (B) — keep protectedGroups intact
-    if (currentProvider) {
-      const updated = {
-        ...currentProvider,
-        groupOrder: normalized,
-        protectedGroups: prot,
-      };
-      try { await invoke("save_provider", { provider: updated }); dispatchAppEvent(EVENTS.reloadProviders); } catch {}
+  const persistProviderToConfig = useCallback(async (provider: ProviderConfig) => {
+    try {
+      await invoke("save_provider", { provider });
+      dispatchAppEvent(EVENTS.reloadProviders);
+    } catch (err) {
+      console.error("[CONFIG] save_provider FAILED:", err);
     }
-  }, [selectedProviderId, currentProvider]);
+  }, []);
+
+  const saveGroupOrder = useCallback(async (newOrder: string[]) => {
+    if (!currentProvider || !gCaps.reorder) return;
+    const normalized = newOrder.map(normalizeUiGroup).filter(Boolean);
+    const updated: ProviderConfig = { ...currentProvider, groupOrder: normalized };
+    onProvidersChange((prev) => prev.map((p) => (p.id !== selectedProviderId ? p : updated)));
+    await persistProviderToConfig(updated);
+  }, [currentProvider, gCaps.reorder, onProvidersChange, selectedProviderId, persistProviderToConfig]);
 
   const buildUserSavedParams = useCallback((provider: ProviderConfig | undefined): UserEditedTemplateParam[] => {
     if (!provider || !provider.userEditedTemplateParams) return [];
@@ -242,67 +211,45 @@ export default function ParamConfigPanel({
         factoryDefault: effectiveParamDefault(p.factoryDefault as string | number | null | undefined),
       }));
   }, []);
-  const userSavedParams = useMemo(() => buildUserSavedParams(currentProvider), [currentProvider, buildUserSavedParams]);
 
-  // ── Load raw template (for sub_params / ptype at runtime — no reset needed) ───
+  const userSavedParams = useMemo(
+    () => buildUserSavedParams(currentProvider),
+    [currentProvider, buildUserSavedParams],
+  );
+
+  // Raw factory blueprint — used only to identify factory vs user-added params and for DEV EXPORT.
   const [providerDefaultParams, setProviderDefaultParams] = useState<ProviderDefaultParam[]>([]);
   useEffect(() => {
     if (!selectedProviderId) return;
     invoke<ProviderTemplate>("get_template", { providerId: selectedProviderId })
-      .then(template => setProviderDefaultParams(template.params || []))
-      .catch(() => {});
+      .then((template) => setProviderDefaultParams(template.params || []))
+      .catch(() => setProviderDefaultParams([]));
   }, [selectedProviderId]);
 
-  // ── Merge base defs with runtime template data (sub_params, ptype) ───────────
-  const userSavedParamsWithDefaults = useMemo(() => {
-    if (!userSavedParams.length || !providerDefaultParams.length) return userSavedParams;
-    const templateMap = new Map(providerDefaultParams.map(p => [p.key, p]));
-    return userSavedParams.map(def => {
-      const tpl = templateMap.get(def.key);
-      if (!tpl) return def;
-      // Merge sub_params: disk state (user edits) takes precedence, template fills in new values
-      const diskSp = def.sub_params || {};
-      const tplSp = tpl.sub_params || {};
-      const mergedSubParams = { ...tplSp, ...diskSp };
-      return {
-        ...def,
-        sub_params: Object.keys(mergedSubParams).length > 0 ? mergedSubParams : undefined,
-        ptype: tpl.ptype || def.ptype,
-      };
-    });
-  }, [userSavedParams, providerDefaultParams]);
-
-  const catalogVisibleParams = useMemo(
-    () => userSavedParamsWithDefaults.filter(isCatalogVisibleParam),
-    [userSavedParamsWithDefaults],
+  const factoryParamKeySet = useMemo(
+    () => new Set(providerDefaultParams.map((p) => p.key)),
+    [providerDefaultParams],
   );
 
-  /** Effective protected group ids (factory flag + seed fallback). */
-  const protectedGroups = useMemo(() => {
-    const present = new Set<string>();
-    for (const d of catalogVisibleParams) present.add(paramUiGroup(d.ui_group));
-    for (const g of currentProvider?.groupOrder ?? []) present.add(normalizeUiGroup(g));
-    for (const g of customGroupOrder ?? []) present.add(normalizeUiGroup(g));
-    return resolveProtectedGroups(currentProvider?.protectedGroups, present);
-  }, [catalogVisibleParams, currentProvider?.protectedGroups, currentProvider?.groupOrder, customGroupOrder]);
+  const catalogVisibleParams = useMemo(
+    () => userSavedParams.filter(isCatalogVisibleParam),
+    [userSavedParams],
+  );
 
-  /** Auto-collapse SYSTEM PARAMS (protected) groups when opening a provider — free groups stay open. */
-  const autoCollapsedProviderRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!selectedProviderId) return;
-    if (protectedGroups.length === 0) return;
-    if (autoCollapsedProviderRef.current === selectedProviderId) return;
-    autoCollapsedProviderRef.current = selectedProviderId;
-    setCollapsedConfigGroups(new Set(protectedGroups));
-  }, [selectedProviderId, protectedGroups]);
+  const capsForParam = useCallback(
+    (key: string) =>
+      paramEditCaps(configActor, {
+        isFactoryProvider,
+        isFactoryParam: factoryParamKeySet.has(key),
+      }),
+    [configActor, isFactoryProvider, factoryParamKeySet],
+  );
 
   const visibleParamGroups = useMemo(() => {
     if (catalogVisibleParams.length === 0) return [] as string[];
-
-    const rawOrder = editorUnlocked
-      ? resolveGroupOrderForAdmin(catalogVisibleParams, customGroupOrder)
-      : resolveGroupOrder(catalogVisibleParams, customGroupOrder);
-    const groupOrder = pinProtectedGroupsLast(rawOrder, protectedGroups);
+    const groupOrder = isDevActor
+      ? resolveGroupOrderForAdmin(catalogVisibleParams, savedGroupOrder)
+      : resolveGroupOrder(catalogVisibleParams, savedGroupOrder);
 
     const groups: Record<string, UserEditedTemplateParam[]> = {};
     for (const def of catalogVisibleParams) {
@@ -311,14 +258,21 @@ export default function ParamConfigPanel({
       groups[g].push(def);
     }
 
-    return groupOrder.filter((groupName) => {
+    const filtered = groupOrder.filter((groupName) => {
       const groupParams = groups[groupName] ?? [];
       const isEmpty = groupParams.length === 0;
-      if (isEmpty && !editorUnlocked) return false;
-      if (isEmpty && !isEmptyGroupDeletable(groupName, groups, protectedGroups)) return false;
+      if (isEmpty && !isDevActor) return false;
+      if (isEmpty && !isEmptyGroupDeletable(groupName, groups)) return false;
       return true;
     });
-  }, [catalogVisibleParams, customGroupOrder, editorUnlocked, protectedGroups]);
+    // Always keep user-added catalog params first at the top when present.
+    const uaIdx = filtered.indexOf(USER_ADDED_UI_GROUP);
+    if (uaIdx > 0) {
+      filtered.splice(uaIdx, 1);
+      filtered.unshift(USER_ADDED_UI_GROUP);
+    }
+    return filtered;
+  }, [catalogVisibleParams, savedGroupOrder, isDevActor]);
 
   const allParamGroupsCollapsed = useMemo(
     () => visibleParamGroups.length > 0 && visibleParamGroups.every((g) => collapsedConfigGroups.has(g)),
@@ -332,93 +286,36 @@ export default function ParamConfigPanel({
     });
   }, [visibleParamGroups]);
 
-  // ── Hidden count for status bar ───────────────────────────────────
+  // Inactive SPECULATIVE-* groups toggle `hidden` at runtime via Boost selection, not user hide.
   const hiddenCount = useMemo(
-    () => catalogVisibleParams.filter((d) => d.hidden).length,
+    () =>
+      catalogVisibleParams.filter(
+        (d) => d.hidden && !SPEC_PROFILE_GROUP_SET.has(paramUiGroup(d.ui_group)),
+      ).length,
     [catalogVisibleParams],
   );
 
-  // ── Existing groups from user-saved + provider default params ───────────────
   const existingGroups = useMemo(() => {
-    const seen = new Set<string>([
-      paramUiGroup("Feature Flags"),
-      SYSTEM_UI_GROUP,
-      "USER-ADDED-FROM-CATALOG",
-    ]);
-    for (const def of userSavedParamsWithDefaults) {
-      seen.add(paramUiGroup(def.ui_group));
-    }
-    for (const gp of providerDefaultParams) {
-      seen.add(paramUiGroup(gp.ui_group));
-    }
+    const seen = new Set<string>([USER_ADDED_UI_GROUP]);
+    for (const def of userSavedParams) seen.add(paramUiGroup(def.ui_group));
+    for (const gp of providerDefaultParams) seen.add(paramUiGroup(gp.ui_group));
     return Array.from(seen);
-  }, [userSavedParamsWithDefaults, providerDefaultParams]);
+  }, [userSavedParams, providerDefaultParams]);
 
-  const toggleGroupProtected = useCallback(
-    async (groupName: string) => {
-      if (!isDevActor || !currentProvider) return;
-      const norm = normalizeUiGroup(groupName);
-      const set = new Set(protectedGroups);
-      if (set.has(norm)) set.delete(norm);
-      else set.add(norm);
-      const nextProt = normalizeProtectedGroups([...set]);
-      // Single atomic save — do not call saveGroupOrder after (it used stale protectedGroups and overwrote the flag).
-      const base =
-        customGroupOrder ??
-        resolveGroupOrderForAdmin(catalogVisibleParams, customGroupOrder);
-      const nextOrder = pinProtectedGroupsLast(base, nextProt);
-      writeJsonStorage(groupOrderKey(selectedProviderId), nextOrder);
-      setCustomGroupOrder(nextOrder);
-      const updated: ProviderConfig = {
-        ...currentProvider,
-        protectedGroups: nextProt,
-        groupOrder: nextOrder,
-      };
-      onProvidersChange((prev) =>
-        prev.map((p) => (p.id !== selectedProviderId ? p : updated)),
-      );
-      try {
-        await invoke("save_provider", { provider: updated });
-        dispatchAppEvent(EVENTS.reloadProviders);
-      } catch (err) {
-        console.error("[CONFIG] toggle protected failed:", err);
-      }
-      dispatchAppEvent(EVENTS.paramConfigChanged);
-      showSaved(set.has(norm) ? "PROTECTED" : "UNPROTECTED");
-    },
-    [
-      isDevActor,
-      currentProvider,
-      protectedGroups,
-      customGroupOrder,
-      catalogVisibleParams,
-      selectedProviderId,
-    ],
-  );
-
+  // ── DEV-only group rename / delete empty ───────────────────────────
   const renameGroup = useCallback(
     async (oldName: string, rawNewName: string) => {
-      if (!editorUnlocked || !currentProvider) return;
-      const gCaps = groupEditCaps(configActor, {
-        protectedGroup: isProtectedGroup(oldName, protectedGroups),
-      });
+      if (!editorUnlocked || !currentProvider || !gCaps.rename) return;
       const newName = normalizeUiGroup(rawNewName.trim());
       const oldNorm = normalizeUiGroup(oldName);
-      if (!newName || !gCaps.rename || !isGroupRenamable(oldName, protectedGroups)) {
+      if (!newName || !isGroupRenamable(oldName)) {
         showSaved("CANNOT RENAME");
         return;
       }
-      const baseOrder =
-        customGroupOrder ??
-        resolveGroupOrderForAdmin(catalogVisibleParams, customGroupOrder);
-      const renamed = renameGroupInLayout(oldName, newName, baseOrder, {});
-      const existingGroupNames = new Set(
-        catalogVisibleParams.map((d) => paramUiGroup(d.ui_group)),
-      );
-      if (
-        (existingGroupNames.has(newName) && oldNorm !== newName) ||
-        !renamed
-      ) {
+      const baseOrder = resolveGroupOrderForAdmin(catalogVisibleParams, savedGroupOrder);
+      const nextOrder = renameGroupInOrder(oldName, newName, baseOrder);
+      const existingGroupNames = new Set(catalogVisibleParams.map((d) => paramUiGroup(d.ui_group)));
+      if ((existingGroupNames.has(newName) && oldNorm !== newName) || !nextOrder) {
         showSaved("NAME IN USE");
         return;
       }
@@ -427,22 +324,15 @@ export default function ParamConfigPanel({
       const updatedUserParams = currentUserParams.map((d) =>
         paramUiGroup(d.ui_group) === oldNorm ? { ...d, ui_group: newName } : d,
       );
-      await saveGroupOrder(renamed.groupOrder);
-
       const updatedProvider: ProviderConfig = {
         ...currentProvider,
         userEditedTemplateParams: updatedUserParams,
-        groupOrder: renamed.groupOrder,
+        groupOrder: nextOrder,
       };
       onProvidersChange((prev) =>
         prev.map((p) => (p.id !== selectedProviderId ? p : updatedProvider)),
       );
-      try {
-        await invoke("save_provider", { provider: updatedProvider });
-        dispatchAppEvent(EVENTS.reloadProviders);
-      } catch {
-        /* ignore */
-      }
+      await persistProviderToConfig(updatedProvider);
       dispatchAppEvent(EVENTS.paramConfigChanged);
       setRenamingGroup(null);
       setRenameGroupDraft("");
@@ -451,65 +341,48 @@ export default function ParamConfigPanel({
     [
       editorUnlocked,
       currentProvider,
-      customGroupOrder,
+      gCaps.rename,
       catalogVisibleParams,
+      savedGroupOrder,
       selectedProviderId,
       buildUserSavedParams,
-      saveGroupOrder,
-      configActor,
-      protectedGroups,
+      onProvidersChange,
+      persistProviderToConfig,
     ],
   );
 
-  // Retired RUNTIME-CONFIG (and similar) — prune from saved order when no params use that group.
-  useEffect(() => {
-    if (!customGroupOrder?.length || catalogVisibleParams.length === 0) return;
-    const pruned = pruneStaleGroupOrder(customGroupOrder, catalogVisibleParams);
-    if (pruned.length === customGroupOrder.length) return;
-    void saveGroupOrder(pruned);
-  }, [customGroupOrder, catalogVisibleParams, saveGroupOrder]);
-
   const deleteEmptyGroup = useCallback(
     async (groupName: string) => {
-      if (!editorUnlocked || !currentProvider) return;
+      if (!editorUnlocked || !currentProvider || !gCaps.deleteEmpty) return;
       const groups: Record<string, UserEditedTemplateParam[]> = {};
       for (const def of catalogVisibleParams) {
         const g = paramUiGroup(def.ui_group);
         if (!groups[g]) groups[g] = [];
         groups[g].push(def);
       }
-      if (!isEmptyGroupDeletable(groupName, groups, protectedGroups)) return;
+      if (!isEmptyGroupDeletable(groupName, groups)) return;
 
-      const baseOrder = customGroupOrder ?? currentProvider.groupOrder ?? [];
-      const stripped = stripGroupFromLayout(groupName, baseOrder, {});
-      await saveGroupOrder(stripped.groupOrder);
-      const updated = {
-        ...currentProvider,
-        groupOrder: stripped.groupOrder,
-      };
+      const norm = normalizeUiGroup(groupName);
+      const nextOrder = (savedGroupOrder ?? []).filter((g) => normalizeUiGroup(g) !== norm);
+      const updated: ProviderConfig = { ...currentProvider, groupOrder: nextOrder };
       onProvidersChange((prev) => prev.map((p) => (p.id !== selectedProviderId ? p : updated)));
-      try {
-        await invoke("save_provider", { provider: updated });
-        dispatchAppEvent(EVENTS.reloadProviders);
-      } catch {
-        /* ignore */
-      }
+      await persistProviderToConfig(updated);
       dispatchAppEvent(EVENTS.paramConfigChanged);
       showSaved("GROUP REMOVED");
     },
     [
       editorUnlocked,
       currentProvider,
+      gCaps.deleteEmpty,
       catalogVisibleParams,
-      customGroupOrder,
+      savedGroupOrder,
       selectedProviderId,
-      saveGroupOrder,
-      protectedGroups,
+      onProvidersChange,
+      persistProviderToConfig,
     ],
   );
 
-  // Fingerprint guard: only dispatch when params content actually changed, not on reference rotation.
-  // Breaks the telemetry poll -> re-render -> dispatch -> refetch providers amplification loop.
+  // Fingerprint guard: only dispatch when params count/hidden changes.
   const lastDispatchRef = useRef<string>("");
   useEffect(() => {
     if (catalogVisibleParams.length === 0) return;
@@ -519,15 +392,7 @@ export default function ParamConfigPanel({
     dispatchAppEvent(EVENTS.paramConfigChanged, { totalParams: catalogVisibleParams.length, hiddenCount });
   }, [catalogVisibleParams, hiddenCount]);
 
-  // ── Persist provider to Rust ───────────────────────────────────────
-  const persistProviderToConfig = useCallback(async (provider: ProviderConfig) => {
-    try {
-      await invoke("save_provider", { provider });
-      dispatchAppEvent(EVENTS.reloadProviders);
-    } catch (err) { console.error("[CONFIG] save_provider FAILED:", err); }
-  }, []);
-
-  // ── User override (selecting a value for this model + provider) ───
+  // ── User override (selecting a value for this provider) ────────────
   const setOverride = useCallback((defKey: string, value: string | number) => {
     try {
       writeConfigEditorDefault(selectedProviderId, defKey, value, {
@@ -550,25 +415,29 @@ export default function ParamConfigPanel({
     dispatchAppEvent(EVENTS.paramConfigChanged);
   }, [selectedProviderId]);
 
-  // ── Reset to factory defaults (RESET TO FACTORY DEFAULTS) — instant, deletes user config file ───
+  // ── Reset to factory defaults — clean rebuild preserving binaries/Foundry state ───
   const confirmReset = useCallback(async () => {
     if (!currentProvider || !editorUnlocked) return;
     setShowResetConfirm(false);
 
-    try {
-      await invoke("reset_provider_user_config", { providerId: selectedProviderId });
-      dispatchAppEvent(EVENTS.reloadProviders);
-    } catch (err) { console.error("[CONFIG] Reset failed:", err); }
-
+    // Clear per-mode localStorage overrides FIRST so reload listeners never read stale values.
     setUserOverrides({});
     try {
       removeStorage(catalogOverrideKey(selectedProviderId));
-      removeStorage(groupOrderKey(selectedProviderId));
-    } catch {}
-    setCustomGroupOrder(null);
+    } catch { /* ignore */ }
+
+    try {
+      await invoke("reset_provider_user_config", { providerId: selectedProviderId });
+      const fresh = await invoke<ProviderConfig[]>("list_providers");
+      if (fresh && fresh.length > 0) onProvidersChange(fresh);
+    } catch (err) {
+      console.error("[CONFIG] Reset failed:", err);
+    }
+
+    dispatchAppEvent(EVENTS.reloadProviders);
     dispatchAppEvent(EVENTS.paramConfigChanged);
     showSaved("RESET TO DEFAULTS");
-  }, [currentProvider, editorUnlocked, selectedProviderId]);
+  }, [currentProvider, editorUnlocked, selectedProviderId, onProvidersChange]);
 
   const handleExportFactoryTemplate = useCallback(async () => {
     if (!currentProvider || !factoryExportEnabled) return;
@@ -576,33 +445,21 @@ export default function ParamConfigPanel({
       showSaved("EXPORT — factory providers only");
       return;
     }
-    const storedGroupOrder = readJsonStorage<string[]>(groupOrderKey(selectedProviderId));
-    const exportGroupOrderBase =
-      storedGroupOrder?.map(normalizeUiGroup) ??
-      currentProvider.groupOrder?.map(normalizeUiGroup) ??
-      customGroupOrder;
     const exportParams = buildParamsForFactoryExport(
-      userSavedParamsWithDefaults,
+      userSavedParams,
       providerDefaultParams,
       currentProvider.excludedParamKeys,
     );
-    const groupOrder = resolveGroupOrderForExport(
-      exportParams,
-      exportGroupOrderBase,
-      protectedGroups,
-    );
+    const groupOrder = resolveGroupOrderForExport(exportParams, savedGroupOrder);
     const essentialFactoryKeys = resolveEssentialParamKeys(currentProvider.spawnProfile);
-    const essentialParamKeys = computeEssentialParamKeysForExport(
-      exportParams,
-      essentialFactoryKeys,
-    );
+    const essentialParamKeys = computeEssentialParamKeysForExport(exportParams, essentialFactoryKeys);
     try {
       const result = await invoke<ExportFactoryTemplateResult>("export_provider_factory_template", {
         input: {
           providerId: selectedProviderId,
           userEditedTemplateParams: exportParams,
           groupOrder,
-          protectedGroups,
+          protectedGroups: [],
           essentialParamKeys,
         },
       });
@@ -616,10 +473,9 @@ export default function ParamConfigPanel({
     currentProvider,
     factoryExportEnabled,
     selectedProviderId,
-    userSavedParamsWithDefaults,
+    userSavedParams,
     providerDefaultParams,
-    customGroupOrder,
-    protectedGroups,
+    savedGroupOrder,
   ]);
 
   useEffect(() => {
@@ -644,6 +500,7 @@ export default function ParamConfigPanel({
     currentProvider,
     editorUnlocked,
     buildUserSavedParams,
+    onProvidersChange,
     persistProviderToConfig,
     selectedProviderId,
   ]);
@@ -653,60 +510,54 @@ export default function ParamConfigPanel({
     if (!currentProvider) return;
 
     const currentUserParams = buildUserSavedParams(currentProvider);
-    // Skip if already exists (key, flag, or reordered alias like kv_unified ↔ unified_kv)
     if (
       isCatalogEntryAlreadyActive(entry, currentUserParams)
-      || isPlacementChromeParam({ key: entry.key })
+      || CATALOG_BLOCKED_PARAM_KEYS.has(entry.key)
     ) {
       setShowCatalogSearch(false);
       showSaved("ALREADY ACTIVE");
       return;
     }
 
-    const maxOrder = Math.max(...currentUserParams.map(d => d.order), -1);
+    const maxOrder = Math.max(...currentUserParams.map((d) => d.order), -1);
     const newParam = catalogEntryToParam(entry, currentUserParams, maxOrder);
     const newUserParam: UserEditedTemplateParam = { ...newParam, order: maxOrder + 1 };
     const updatedUserParams = [...currentUserParams, newUserParam];
 
-    // Ensure "USER-ADDED-FROM-CATALOG" group exists in groupOrder
-    let updatedProvider = { ...currentProvider, userEditedTemplateParams: updatedUserParams };
-    const catalogGroup = "USER-ADDED-FROM-CATALOG";
-    if (currentProvider.groupOrder && !currentProvider.groupOrder.some(g => normalizeUiGroup(g) === catalogGroup)) {
-      updatedProvider.groupOrder = [...currentProvider.groupOrder, catalogGroup];
+    const updatedProvider: ProviderConfig = {
+      ...currentProvider,
+      userEditedTemplateParams: updatedUserParams,
+    };
+    if (
+      currentProvider.groupOrder
+      && !currentProvider.groupOrder.some((g) => normalizeUiGroup(g) === USER_ADDED_UI_GROUP)
+    ) {
+      updatedProvider.groupOrder = [...currentProvider.groupOrder, USER_ADDED_UI_GROUP];
     }
 
-    onProvidersChange(prev => prev.map(p => p.id !== selectedProviderId ? p : updatedProvider));
+    onProvidersChange((prev) => prev.map((p) => (p.id !== selectedProviderId ? p : updatedProvider)));
     dispatchAppEvent(EVENTS.paramConfigChanged);
     await persistProviderToConfig(updatedProvider);
     setShowCatalogSearch(false);
     showSaved("ADDED");
-  }, [currentProvider, buildUserSavedParams, persistProviderToConfig, selectedProviderId]);
+  }, [currentProvider, buildUserSavedParams, onProvidersChange, persistProviderToConfig, selectedProviderId]);
 
-  // ── Admin: toggle hidden row (catalog visibility) ───────────────
+  // ── Toggle hidden row ───────────────────────────────────────────
   const toggleRowHidden = useCallback(async (key: string) => {
     if (!currentProvider || !editorUnlocked) return;
+    if (!capsForParam(key).hideParam) return;
     const currentUserParams = buildUserSavedParams(currentProvider);
-    const def = currentUserParams.find((d) => d.key === key);
-    if (!def) return;
-    const caps = paramEditCaps(configActor, {
-      protectedGroup: isProtectedGroup(def.ui_group, protectedGroups),
-      placementChrome: isPlacementChromeParam(def),
-      userAddedParam: false,
-    });
-    if (!caps.hideParam) return;
-
     const updatedUserParams = currentUserParams.map((d) => {
       if (d.key !== key) return d;
       const hidden = !d.hidden;
       return { ...d, hidden, userHidden: hidden };
     });
     const updatedProvider = { ...currentProvider, userEditedTemplateParams: updatedUserParams };
-
-    onProvidersChange(prev => prev.map(p => p.id !== selectedProviderId ? p : updatedProvider));
+    onProvidersChange((prev) => prev.map((p) => (p.id !== selectedProviderId ? p : updatedProvider)));
     await persistProviderToConfig(updatedProvider);
     dispatchAppEvent(EVENTS.paramConfigChanged);
     showSaved("SAVED");
-  }, [currentProvider, editorUnlocked, buildUserSavedParams, persistProviderToConfig, selectedProviderId, configActor, protectedGroups]);
+  }, [currentProvider, editorUnlocked, capsForParam, buildUserSavedParams, onProvidersChange, persistProviderToConfig, selectedProviderId]);
 
   const essentialFactoryKeys = useMemo(
     () => resolveEssentialParamKeys(currentProvider?.spawnProfile),
@@ -715,15 +566,7 @@ export default function ParamConfigPanel({
 
   const toggleParamEssential = useCallback(async (key: string) => {
     if (!currentProvider || !editorUnlocked) return;
-    const def = buildUserSavedParams(currentProvider).find((d) => d.key === key);
-    if (!def) return;
-    const caps = paramEditCaps(configActor, {
-      protectedGroup: isProtectedGroup(def.ui_group, protectedGroups),
-      placementChrome: isPlacementChromeParam(def),
-      userAddedParam: false,
-    });
-    if (!caps.structure) return;
-
+    if (!capsForParam(key).essentialsCurate) return;
     const currentUserParams = buildUserSavedParams(currentProvider);
     const updatedUserParams = currentUserParams.map((d) => {
       if (d.key !== key) return d;
@@ -731,7 +574,6 @@ export default function ParamConfigPanel({
       return { ...d, essential: !currently };
     });
     const updatedProvider = { ...currentProvider, userEditedTemplateParams: updatedUserParams };
-
     onProvidersChange((prev) => prev.map((p) => (p.id !== selectedProviderId ? p : updatedProvider)));
     await persistProviderToConfig(updatedProvider);
     dispatchAppEvent(EVENTS.paramConfigChanged);
@@ -739,93 +581,77 @@ export default function ParamConfigPanel({
   }, [
     currentProvider,
     editorUnlocked,
+    capsForParam,
     essentialFactoryKeys,
     buildUserSavedParams,
+    onProvidersChange,
     persistProviderToConfig,
     selectedProviderId,
-    configActor,
-    protectedGroups,
   ]);
 
-  // ── Admin: toggle hidden value (hide from catalog only) ─────────
+  // ── Toggle hidden value ─────────────────────────────────────────
   const toggleHiddenValue = useCallback(async (key: string, value: string | number) => {
     if (!currentProvider || !editorUnlocked) return;
-    
     const currentUserParams = buildUserSavedParams(currentProvider);
-    const updatedUserParams = currentUserParams.map(d => {
+    const updatedUserParams = currentUserParams.map((d) => {
       if (d.key !== key) return d;
       const hv = d.hiddenValues || [];
-      const idx = hv.findIndex(v => String(v) === String(value));
-      let newHv: (string | number)[];
-      if (idx >= 0) { newHv = [...hv]; newHv.splice(idx, 1); }
-      else { newHv = [...hv, value]; }
+      const idx = hv.findIndex((v) => String(v) === String(value));
+      const newHv = idx >= 0 ? hv.filter((_, i) => i !== idx) : [...hv, value];
       return { ...d, hiddenValues: newHv.length > 0 ? newHv : undefined };
     });
     const updatedProvider = { ...currentProvider, userEditedTemplateParams: updatedUserParams };
-
-    onProvidersChange(prev => prev.map(p => p.id !== selectedProviderId ? p : updatedProvider));
+    onProvidersChange((prev) => prev.map((p) => (p.id !== selectedProviderId ? p : updatedProvider)));
     await persistProviderToConfig(updatedProvider);
     dispatchAppEvent(EVENTS.paramConfigChanged);
     showSaved("SAVED");
-  }, [currentProvider, editorUnlocked, buildUserSavedParams, persistProviderToConfig, selectedProviderId]);
+  }, [currentProvider, editorUnlocked, buildUserSavedParams, onProvidersChange, persistProviderToConfig, selectedProviderId]);
 
-  /** Hide/show a value in engine Essentials only (Full config still shows it). */
+  /** DEV: hide/show a value in engine Essentials only (Full config still shows it). */
   const toggleEssentialsHiddenValue = useCallback(async (key: string, value: string | number) => {
-    if (!currentProvider || !editorUnlocked) return;
-
+    if (!currentProvider || !editorUnlocked || !capsForParam(key).essentialsCurate) return;
     const currentUserParams = buildUserSavedParams(currentProvider);
     const updatedUserParams = currentUserParams.map((d) => {
       if (d.key !== key) return d;
       const ev = d.essentialsHiddenValues || [];
       const idx = ev.findIndex((v) => String(v) === String(value));
-      let next: (string | number)[];
-      if (idx >= 0) {
-        next = [...ev];
-        next.splice(idx, 1);
-      } else {
-        next = [...ev, value];
-      }
+      const next = idx >= 0 ? ev.filter((_, i) => i !== idx) : [...ev, value];
       return { ...d, essentialsHiddenValues: next.length > 0 ? next : undefined };
     });
     const updatedProvider = { ...currentProvider, userEditedTemplateParams: updatedUserParams };
-
     onProvidersChange((prev) => prev.map((p) => (p.id !== selectedProviderId ? p : updatedProvider)));
     await persistProviderToConfig(updatedProvider);
     dispatchAppEvent(EVENTS.paramConfigChanged);
     showSaved("SAVED");
-  }, [currentProvider, editorUnlocked, buildUserSavedParams, persistProviderToConfig, selectedProviderId]);
+  }, [currentProvider, editorUnlocked, capsForParam, buildUserSavedParams, onProvidersChange, persistProviderToConfig, selectedProviderId]);
 
-  // ── Admin: change default value for a param ─────────────────────
+  // ── Change default value ────────────────────────────────────────
   const changeDefaultValue = useCallback(async (key: string, value: string | number) => {
     if (!currentProvider || !editorUnlocked) return;
-    
     const currentUserParams = buildUserSavedParams(currentProvider);
-    const updatedUserParams = currentUserParams.map(d => d.key === key ? { ...d, defaultValue: value } : d);
+    const updatedUserParams = currentUserParams.map((d) => (d.key === key ? { ...d, defaultValue: value } : d));
     const updatedProvider = { ...currentProvider, userEditedTemplateParams: updatedUserParams };
-
-    onProvidersChange(prev => prev.map(p => p.id !== selectedProviderId ? p : updatedProvider));
+    onProvidersChange((prev) => prev.map((p) => (p.id !== selectedProviderId ? p : updatedProvider)));
     await persistProviderToConfig(updatedProvider);
     dispatchAppEvent(EVENTS.paramConfigChanged);
     showSaved("DEFAULT CHANGED");
-  }, [currentProvider, editorUnlocked, buildUserSavedParams, persistProviderToConfig, selectedProviderId]);
+  }, [currentProvider, editorUnlocked, buildUserSavedParams, onProvidersChange, persistProviderToConfig, selectedProviderId]);
 
-  // ── Admin: drag reorder ─────────────────────────────────────────
+  // ── DEV drag reorder ────────────────────────────────────────────
   const swapItems = useCallback(async (fromIdx: number, toIdx: number) => {
-    if (fromIdx === toIdx || fromIdx < 0 || !currentProvider || !editorUnlocked) return;
-    
+    if (fromIdx === toIdx || fromIdx < 0 || !currentProvider || !isDevActor) return;
     const currentUserParams = buildUserSavedParams(currentProvider);
     const d = [...currentUserParams];
     const [m] = d.splice(fromIdx, 1);
     d.splice(toIdx, 0, m);
     const updatedProvider = { ...currentProvider, userEditedTemplateParams: d.map((x, i) => ({ ...x, order: i })) };
-
-    onProvidersChange(prev => prev.map(p => p.id !== selectedProviderId ? p : updatedProvider));
+    onProvidersChange((prev) => prev.map((p) => (p.id !== selectedProviderId ? p : updatedProvider)));
     dispatchAppEvent(EVENTS.paramConfigChanged);
     await persistProviderToConfig(updatedProvider);
     showSaved("SAVED");
-  }, [currentProvider, editorUnlocked, buildUserSavedParams, persistProviderToConfig, selectedProviderId]);
+  }, [currentProvider, isDevActor, buildUserSavedParams, onProvidersChange, persistProviderToConfig, selectedProviderId]);
 
-  /** P3: seed Master-aligned essentials as regular user rows (not protected). */
+  /** Seed Master-aligned starter keys on custom providers. */
   const handleAddEssentialsPack = useCallback(async () => {
     if (!currentProvider || !editorUnlocked) return;
     try {
@@ -844,7 +670,6 @@ export default function ParamConfigPanel({
         showSaved("PACK ALREADY PRESENT");
         return;
       }
-      // Clear excluded keys for pack so merge doesn't keep them out
       const excluded = (currentProvider.excludedParamKeys || []).filter(
         (k) => !pack.some((p) => p.key === k),
       );
@@ -860,32 +685,21 @@ export default function ParamConfigPanel({
       dispatchAppEvent(EVENTS.paramConfigChanged);
       showSaved(`ADDED ${pack.length} STARTER`);
     } catch (err) {
-      console.error("[CONFIG] essentials pack failed:", err);
+      console.error("[CONFIG] starter pack failed:", err);
       showSaved("PACK FAILED");
     }
-  }, [
-    currentProvider,
-    editorUnlocked,
-    buildUserSavedParams,
-    persistProviderToConfig,
-    selectedProviderId,
-  ]);
+  }, [currentProvider, editorUnlocked, buildUserSavedParams, onProvidersChange, persistProviderToConfig, selectedProviderId]);
 
-  // ── Admin: add value to param (writes to BOTH values and userAddedValues) ───
+  // ── Add value to param ──────────────────────────────────────────
   const addValueToParam = useCallback(async (key: string, value: string | number) => {
     if (!currentProvider || !editorUnlocked) return;
-
     const currentUserParams = buildUserSavedParams(currentProvider);
-    const updatedUserParams = currentUserParams.map(d => {
+    const updatedUserParams = currentUserParams.map((d) => {
       if (d.key !== key) return d;
       const vals = [...(d.values || [])];
       const userAdded = [...(d.userAddedValues || [])];
-      if (!vals.some(v => String(v) === String(value))) {
-        vals.push(value);
-      }
-      if (!userAdded.some(v => String(v) === String(value))) {
-        userAdded.push(value);
-      }
+      if (!vals.some((v) => String(v) === String(value))) vals.push(value);
+      if (!userAdded.some((v) => String(v) === String(value))) userAdded.push(value);
       return {
         ...d,
         values: sortParamValues(vals),
@@ -893,38 +707,31 @@ export default function ParamConfigPanel({
       };
     });
     const updatedProvider = { ...currentProvider, userEditedTemplateParams: updatedUserParams };
-
-    onProvidersChange(prev => prev.map(p => p.id !== selectedProviderId ? p : updatedProvider));
+    onProvidersChange((prev) => prev.map((p) => (p.id !== selectedProviderId ? p : updatedProvider)));
     dispatchAppEvent(EVENTS.paramConfigChanged);
     await persistProviderToConfig(updatedProvider);
     showSaved("SAVED");
-  }, [currentProvider, editorUnlocked, buildUserSavedParams, persistProviderToConfig, selectedProviderId]);
+  }, [currentProvider, editorUnlocked, buildUserSavedParams, onProvidersChange, persistProviderToConfig, selectedProviderId]);
 
-  // ── Admin: remove value from param ───────────────────────────────
+  // ── Remove value from param ─────────────────────────────────────
   const removeValueFromParam = useCallback(async (key: string, value: string | number) => {
     if (!currentProvider || !editorUnlocked) return;
-
     const currentUserParams = buildUserSavedParams(currentProvider);
     const def = currentUserParams.find((d) => d.key === key);
     if (!def) return;
     const isUserVal = (def.userAddedValues || []).some((v) => String(v) === String(value));
-    const caps = paramEditCaps(configActor, {
-      protectedGroup: isProtectedGroup(def.ui_group, protectedGroups),
-      placementChrome: isPlacementChromeParam(def),
-      userAddedParam: false,
-    });
+    const caps = capsForParam(key);
     if (isUserVal ? !caps.deleteUserValue : !caps.deleteFactoryValue) return;
 
-    const updatedUserParams = currentUserParams.map(d => {
+    const updatedUserParams = currentUserParams.map((d) => {
       if (d.key !== key) return d;
-      const vals = sortParamValues((d.values || []).filter(v => String(v) !== String(value)));
-      const userAdded = (d.userAddedValues || []).filter(v => String(v) !== String(value));
-      const hiddenVals = (d.hiddenValues || []).filter(v => String(v) !== String(value));
-      const essHidden = (d.essentialsHiddenValues || []).filter(v => String(v) !== String(value));
-      let newDefault = d.defaultValue;
-      if (String(d.defaultValue) === String(value)) {
-        newDefault = vals.length > 0 ? vals[0] : undefined;
-      }
+      const vals = sortParamValues((d.values || []).filter((v) => String(v) !== String(value)));
+      const userAdded = (d.userAddedValues || []).filter((v) => String(v) !== String(value));
+      const hiddenVals = (d.hiddenValues || []).filter((v) => String(v) !== String(value));
+      const essHidden = (d.essentialsHiddenValues || []).filter((v) => String(v) !== String(value));
+      const newDefault = String(d.defaultValue) === String(value)
+        ? (vals.length > 0 ? vals[0] : undefined)
+        : d.defaultValue;
       return {
         ...d,
         values: vals,
@@ -935,137 +742,106 @@ export default function ParamConfigPanel({
       };
     });
     const updatedProvider = { ...currentProvider, userEditedTemplateParams: updatedUserParams };
-
-    onProvidersChange(prev => prev.map(p => p.id !== selectedProviderId ? p : updatedProvider));
+    onProvidersChange((prev) => prev.map((p) => (p.id !== selectedProviderId ? p : updatedProvider)));
     dispatchAppEvent(EVENTS.paramConfigChanged);
     await persistProviderToConfig(updatedProvider);
     showSaved("SAVED");
-  }, [currentProvider, editorUnlocked, buildUserSavedParams, persistProviderToConfig, selectedProviderId, configActor, protectedGroups]);
+  }, [currentProvider, editorUnlocked, capsForParam, buildUserSavedParams, onProvidersChange, persistProviderToConfig, selectedProviderId]);
 
-  // ── Admin: open sub-params editor for a value ───────────────────
+  // ── Sub-params editor ───────────────────────────────────────────
   const openSubParamsEditor = useCallback((paramKey: string, valueName: string) => {
     if (!currentProvider || !editorUnlocked) return;
     setEditingValue({ paramKey, valueName });
-    const def = userSavedParamsWithDefaults.find(d => d.key === paramKey);
+    const def = userSavedParams.find((d) => d.key === paramKey);
     const existingArgs = def?.sub_params?.[valueName]
       ? formatCliArgString(repairBrokenQuotedSubParams(def.sub_params[valueName]))
       : "";
-    setSubArgsText(prev => ({ ...prev, [paramKey + "::" + valueName]: existingArgs }));
-  }, [userSavedParamsWithDefaults, currentProvider, editorUnlocked]);
+    setSubArgsText((prev) => ({ ...prev, [paramKey + "::" + valueName]: existingArgs }));
+  }, [userSavedParams, currentProvider, editorUnlocked]);
 
-  // ── Admin: save sub-params edit for a value ─────────────────────
   const saveSubParamsEdit = useCallback(async () => {
     if (!editingValue || !currentProvider) return;
     const { paramKey, valueName } = editingValue;
     const rawText = subArgsText[paramKey + "::" + valueName] ?? "";
-    
     const args = repairBrokenQuotedSubParams(parseCliArgString(rawText.trim()));
-    
+
     const currentUserParams = buildUserSavedParams(currentProvider);
-    let updatedUserParams = currentUserParams.map(d => {
+    const updatedUserParams = currentUserParams.map((d) => {
       if (d.key !== paramKey) return d;
       const existingSubParams = d.sub_params || {};
       if (args.length > 0) {
-        return { ...d, sub_params: { ...existingSubParams, [valueName]: args } };
-      } else {
-        // Remove the key from sub_params
-        const {[valueName]: _, ...rest} = existingSubParams;
-        return { ...d, sub_params: Object.keys(rest).length > 0 ? rest : undefined };
+        const vals = [...(d.values || [])];
+        if (!vals.some((v) => String(v) === String(valueName))) vals.push(valueName);
+        const ua = [...(d.userAddedValues || [])];
+        if (!ua.some((v) => String(v) === String(valueName))) ua.push(valueName);
+        return {
+          ...d,
+          values: vals,
+          userAddedValues: ua.length > 0 ? ua : undefined,
+          sub_params: { ...existingSubParams, [valueName]: args },
+        };
       }
-    });
-    
-    // If value not in values array yet, add it
-    updatedUserParams = updatedUserParams.map(d => {
-      if (d.key !== paramKey) return d;
-      const vals = [...(d.values || [])];
-      if (!vals.includes(valueName)) { vals.push(valueName); }
-      const ua = [...(d.userAddedValues || [])];
-      if (!ua.some(v => String(v) === String(valueName))) { ua.push(valueName); }
-      return { ...d, values: vals, userAddedValues: ua.length > 0 ? ua : undefined };
-    });
-    
-    // If args empty and sub_params is now gone for this value, remove from values too
-    updatedUserParams = updatedUserParams.map(d => {
-      if (d.key !== paramKey) return d;
-      const sp = d.sub_params || {};
-      if (!sp[valueName]) {
-        return { ...d, values: (d.values || []).filter(v => String(v) !== valueName) };
-      }
-      return d;
+      const { [valueName]: _, ...rest } = existingSubParams;
+      return {
+        ...d,
+        values: (d.values || []).filter((v) => String(v) !== String(valueName)),
+        sub_params: Object.keys(rest).length > 0 ? rest : undefined,
+      };
     });
 
     const updatedProvider = { ...currentProvider, userEditedTemplateParams: updatedUserParams };
-    onProvidersChange(prev => prev.map(p => p.id !== selectedProviderId ? p : updatedProvider));
+    onProvidersChange((prev) => prev.map((p) => (p.id !== selectedProviderId ? p : updatedProvider)));
     await persistProviderToConfig(updatedProvider);
     showSaved("SAVED");
-  }, [editingValue, subArgsText, currentProvider, buildUserSavedParams, persistProviderToConfig, selectedProviderId]);
+  }, [editingValue, subArgsText, currentProvider, buildUserSavedParams, onProvidersChange, persistProviderToConfig, selectedProviderId]);
 
-  // ── Admin: delete a value's sub-params entry and remove from values ─
   const deleteSubParamsEntry = useCallback(async (paramKey: string, valueName: string) => {
     if (!currentProvider || !editorUnlocked) return;
     const currentUserParams = buildUserSavedParams(currentProvider);
-    let updatedUserParams = currentUserParams.map(d => {
+    const updatedUserParams = currentUserParams.map((d) => {
       if (d.key !== paramKey) return d;
-      const existingSubParams = d.sub_params || {};
-      const {[valueName]: _, ...rest} = existingSubParams;
-      return { ...d, sub_params: Object.keys(rest).length > 0 ? rest : undefined };
-    });
-    // Also remove from values array and userAddedValues
-    updatedUserParams = updatedUserParams.map(d => {
-      if (d.key !== paramKey) return d;
-      const sp = d.sub_params || {};
-      if (!sp[valueName]) {
-        return {
-          ...d,
-          values: (d.values || []).filter(v => String(v) !== valueName),
-          userAddedValues: ((d.userAddedValues || []) as (string | number)[]).filter(v => String(v) !== valueName).length > 0
-            ? (d.userAddedValues || []).filter(v => String(v) !== valueName)
-            : undefined,
-        };
-      }
-      return d;
+      const { [valueName]: _, ...rest } = d.sub_params || {};
+      const nextUa = (d.userAddedValues || []).filter((v) => String(v) !== String(valueName));
+      return {
+        ...d,
+        sub_params: Object.keys(rest).length > 0 ? rest : undefined,
+        values: (d.values || []).filter((v) => String(v) !== String(valueName)),
+        userAddedValues: nextUa.length > 0 ? nextUa : undefined,
+      };
     });
     const updatedProvider = { ...currentProvider, userEditedTemplateParams: updatedUserParams };
-    onProvidersChange(prev => prev.map(p => p.id !== selectedProviderId ? p : updatedProvider));
+    onProvidersChange((prev) => prev.map((p) => (p.id !== selectedProviderId ? p : updatedProvider)));
     await persistProviderToConfig(updatedProvider);
     showSaved("SAVED");
-  }, [currentProvider, editorUnlocked, buildUserSavedParams, persistProviderToConfig, selectedProviderId]);
+  }, [currentProvider, editorUnlocked, buildUserSavedParams, onProvidersChange, persistProviderToConfig, selectedProviderId]);
 
-  // ── Admin: restore param to provider default (full reset) ─────────
+  // ── Restore single factory param row ────────────────────────────
   const handleRestoreParam = useCallback(async (key: string) => {
     if (!currentProvider || !editorUnlocked) return;
     try {
-      const freshFromTemplateParam: UserEditedTemplateParam = await invoke("reset_param_to_template", {
-        providerId: selectedProviderId, paramKey: key
+      const freshParam: UserEditedTemplateParam = await invoke("reset_param_to_template", {
+        providerId: selectedProviderId,
+        paramKey: key,
       });
       const currentUserParams = buildUserSavedParams(currentProvider);
-      const updatedUserParams = currentUserParams.map(d => d.key === key ? { ...d, ...freshFromTemplateParam } : d);
+      const updatedUserParams = currentUserParams.map((d) => (d.key === key ? { ...d, ...freshParam } : d));
       const updatedProvider = { ...currentProvider, userEditedTemplateParams: updatedUserParams };
-      onProvidersChange(prev => prev.map(p => p.id !== selectedProviderId ? p : updatedProvider));
+      onProvidersChange((prev) => prev.map((p) => (p.id !== selectedProviderId ? p : updatedProvider)));
       await persistProviderToConfig(updatedProvider);
+      dispatchAppEvent(EVENTS.paramConfigChanged);
       showSaved("RESTORED");
     } catch (err) {
       console.error("[CONFIG] reset_param_to_template failed:", err);
     }
-  }, [currentProvider, editorUnlocked, buildUserSavedParams, persistProviderToConfig, selectedProviderId]);
+  }, [currentProvider, editorUnlocked, buildUserSavedParams, onProvidersChange, persistProviderToConfig, selectedProviderId]);
 
-  // ── Admin: remove user-added param entirely ──────────────────────
+  // ── Remove param row ────────────────────────────────────────────
   const handleRemoveParam = useCallback(async (key: string) => {
     if (!currentProvider || !editorUnlocked) return;
+    if (!capsForParam(key).deleteParam) return;
     try {
       const currentUserParams = buildUserSavedParams(currentProvider);
-      const def = currentUserParams.find((d) => d.key === key);
-      if (!def) return;
-      const isFactoryParam =
-        providerDefaultParams.length > 0 && providerDefaultParams.some((gp) => gp.key === key);
-      const isUserAdded =
-        providerDefaultParams.length > 0 && !providerDefaultParams.some((gp) => gp.key === key);
-      const caps = paramEditCaps(configActor, {
-        protectedGroup: isProtectedGroup(def.ui_group, protectedGroups),
-        placementChrome: isPlacementChromeParam(def),
-        userAddedParam: isUserAdded,
-      });
-      if (isFactoryParam ? !caps.deleteFactoryParam : !caps.deleteUserParam) return;
+      const isFactoryParam = factoryParamKeySet.has(key);
       const updatedUserParams = currentUserParams.filter((d) => d.key !== key);
       const excluded = [...(currentProvider.excludedParamKeys || [])];
       if (isFactoryParam) {
@@ -1087,91 +863,78 @@ export default function ParamConfigPanel({
       console.error("[CONFIG] remove param failed:", err);
     }
   }, [
-    configActor,
-    protectedGroups,
     currentProvider,
     editorUnlocked,
+    capsForParam,
+    factoryParamKeySet,
     buildUserSavedParams,
+    onProvidersChange,
     persistProviderToConfig,
     selectedProviderId,
-    providerDefaultParams,
   ]);
 
-  // ── Admin: open param metadata editor ───────────────────────────
+  // ── Param metadata editor ───────────────────────────────────────
   const openParamMetaEditor = useCallback((def: UserEditedTemplateParam) => {
     setEditingParamKey(def.key);
-    const group = paramUiGroup(def.ui_group);
+    const merged = [...(def.values || [])];
+    for (const v of def.userAddedValues || []) {
+      if (!merged.some((x) => String(x) === String(v))) merged.push(v);
+    }
     setParamMetaForm({
       label: def.label || def.key,
       ptype: def.ptype || "arg_select",
       flag: def.flag ?? "",
       pattern: def.pattern ?? "",
-      uiGroup: group,
+      uiGroup: paramUiGroup(def.ui_group),
       customGroup: "",
-      values: (() => { const merged = [...(def.values || [])]; const ua = def.userAddedValues || []; for (const v of ua) { if (!merged.some(x => String(x) === String(v))) merged.push(v); } return merged; })(),
+      values: merged,
       defaultValue: effectiveParamDefault(def.defaultValue) ?? "",
       subParams: Object.fromEntries(
         Object.entries(def.sub_params || {}).map(([k, v]) => [
           k,
           formatCliArgString(repairBrokenQuotedSubParams(v as string[])),
-        ])
+        ]),
       ),
     });
   }, []);
 
-  // ── Admin: save param metadata edit ─────────────────────────────
   const saveParamMetaEdit = useCallback(async () => {
     if (!paramMetaForm || !editingParamKey || !currentProvider) return;
     const currentUserParams = buildUserSavedParams(currentProvider);
-    const updatedUserParams = currentUserParams.map(d => {
+    const rawGroup =
+      paramMetaForm.uiGroup === "__custom__" ? paramMetaForm.customGroup : paramMetaForm.uiGroup;
+    const resolvedGroup = isDevActor && rawGroup
+      ? paramUiGroup(rawGroup)
+      : undefined;
+
+    const updatedUserParams = currentUserParams.map((d) => {
       if (d.key !== editingParamKey) return d;
       const subParams: Record<string, string[]> = {};
       for (const [k, v] of Object.entries(paramMetaForm.subParams)) {
         const args = repairBrokenQuotedSubParams(parseCliArgString(v.trim()));
         if (args.length > 0) subParams[k] = args;
       }
-      // Use form.values as source of truth — it contains merged template + user-added values
-      let vals = [...paramMetaForm.values];
-      // Add any sub_params keys not yet in the value list
+      const vals = [...paramMetaForm.values];
       for (const k of Object.keys(paramMetaForm.subParams)) {
         const n = Number.isFinite(Number(k)) ? Number(k) : k;
-        if (!vals.some(x => String(x) === String(n))) vals.push(n as string | number);
+        if (!vals.some((x) => String(x) === String(n))) vals.push(n as string | number);
       }
-      // Determine userAddedValues: anything in form.values that wasn't in original d.values
-      const origTemplateSet = new Set((d.values || []).map(v => String(v)));
-      const newUserAdded = paramMetaForm.values.filter(v => !origTemplateSet.has(String(v)));
-      // Also keep previously tracked user-added values still present
-      const existingUserAdded = (d.userAddedValues || []).filter(v => vals.some(x => String(x) === String(v)));
-      const mergedUserAdded = [...new Set([...existingUserAdded, ...newUserAdded].map(v => String(v)))].map(s => {
-        // Preserve original type: try number first
-        return Number.isFinite(Number(s)) ? Number(s) : s;
-      });
-      const placementLocked = isPlacementChromeParam(d) && !isDevActor;
-      const rawGroup =
-        paramMetaForm.uiGroup === "__custom__" ? paramMetaForm.customGroup : paramMetaForm.uiGroup;
-      const newUiGroup = placementLocked
-        ? paramUiGroup(d.ui_group)
-        : rawGroup
-          ? paramUiGroup(rawGroup)
-          : paramUiGroup("Feature Flags");
-      const nextPtype = placementLocked
-        ? d.ptype
-        : ((paramMetaForm.ptype === d.ptype ? d.ptype : paramMetaForm.ptype) as UserEditedTemplateParam["ptype"]);
+      const origTemplateSet = new Set((d.values || []).map((v) => String(v)));
+      const newUserAdded = paramMetaForm.values.filter((v) => !origTemplateSet.has(String(v)));
+      const existingUserAdded = (d.userAddedValues || []).filter((v) => vals.some((x) => String(x) === String(v)));
+      const mergedUserAdded = [...new Set([...existingUserAdded, ...newUserAdded].map((v) => String(v)))].map((s) =>
+        Number.isFinite(Number(s)) ? Number(s) : s,
+      );
       const nextDefault = paramMetaForm.defaultValue !== "" && paramMetaForm.defaultValue != null
         ? paramMetaForm.defaultValue
         : undefined;
-      const nextLabel = paramMetaForm.label.trim() || d.key;
       return {
         ...d,
-        label: nextLabel,
-        ptype: nextPtype,
-        flag: placementLocked ? d.flag : paramMetaForm.flag || null,
-        pattern: placementLocked
-          ? d.pattern
-          : paramMetaForm.ptype === "path_scanner"
-            ? paramMetaForm.pattern
-            : undefined,
-        ui_group: newUiGroup,
+        label: paramMetaForm.label.trim() || d.key,
+        ptype: paramMetaForm.ptype as UserEditedTemplateParam["ptype"],
+        flag: paramMetaForm.flag || null,
+        pattern: paramMetaForm.ptype === "path_scanner" ? paramMetaForm.pattern : undefined,
+        ui_group: resolvedGroup ?? paramUiGroup(d.ui_group),
         values: sortParamValues(vals),
         defaultValue: nextDefault,
         sub_params: Object.keys(subParams).length > 0 ? subParams : undefined,
@@ -1179,27 +942,35 @@ export default function ParamConfigPanel({
       };
     });
 
-    // Append target group to custom order (preserve existing order — never promote to first)
-    const rawGroup =
-      paramMetaForm.uiGroup === "__custom__" ? paramMetaForm.customGroup : paramMetaForm.uiGroup;
-    const newUiGroup = rawGroup ? paramUiGroup(rawGroup) : paramUiGroup("Feature Flags");
-    let updatedProvider = { ...currentProvider, userEditedTemplateParams: updatedUserParams };
-    const baseOrder = resolveGroupOrder(updatedUserParams, customGroupOrder);
-    if (!baseOrder.includes(newUiGroup)) {
-      const newOrder = [...baseOrder, newUiGroup];
-      writeJsonStorage(groupOrderKey(selectedProviderId), newOrder);
-      setCustomGroupOrder(newOrder);
-      updatedProvider = { ...updatedProvider, groupOrder: newOrder };
+    let updatedProvider: ProviderConfig = {
+      ...currentProvider,
+      userEditedTemplateParams: updatedUserParams,
+    };
+    if (resolvedGroup) {
+      const baseOrder = resolveGroupOrder(updatedUserParams, savedGroupOrder);
+      if (!baseOrder.includes(resolvedGroup)) {
+        updatedProvider = { ...updatedProvider, groupOrder: [...baseOrder, resolvedGroup] };
+      }
     }
 
-    onProvidersChange(prev => prev.map(p => p.id !== selectedProviderId ? p : updatedProvider));
+    onProvidersChange((prev) => prev.map((p) => (p.id !== selectedProviderId ? p : updatedProvider)));
     await persistProviderToConfig(updatedProvider);
     setEditingParamKey(null);
     setParamMetaForm(null);
     showSaved("SAVED");
-  }, [paramMetaForm, editingParamKey, currentProvider, buildUserSavedParams, persistProviderToConfig, selectedProviderId, customGroupOrder, isDevActor]);
+  }, [
+    paramMetaForm,
+    editingParamKey,
+    currentProvider,
+    buildUserSavedParams,
+    isDevActor,
+    savedGroupOrder,
+    onProvidersChange,
+    persistProviderToConfig,
+    selectedProviderId,
+  ]);
 
-  // ── Drag state for reorder ───────────────────────────────────────
+  // ── DEV drag state for row reorder ──────────────────────────────
   const dragKeyRef = useRef<string | null>(null);
   const hasMovedRef = useRef(false);
   const startPosRef = useRef({ x: 0, y: 0 });
@@ -1208,13 +979,7 @@ export default function ParamConfigPanel({
   const handleDragStart = (e: React.MouseEvent, idx: number) => {
     e.stopPropagation();
     const def = catalogVisibleParams[idx];
-    if (!def) return;
-    const caps = paramEditCaps(configActor, {
-      protectedGroup: isProtectedGroup(def.ui_group, protectedGroups),
-      placementChrome: isPlacementChromeParam(def),
-      userAddedParam: false,
-    });
-    if (!caps.structure) return;
+    if (!def || !capsForParam(def.key).reorderParam) return;
     startPosRef.current = { x: e.clientX, y: e.clientY };
     hasMovedRef.current = false;
     dragKeyRef.current = def.key ?? null;
@@ -1224,7 +989,8 @@ export default function ParamConfigPanel({
   useEffect(() => {
     if (!dragging) return;
     const handleMove = (e: MouseEvent) => {
-      const dx = Math.abs(e.clientX - startPosRef.current.x), dy = Math.abs(e.clientY - startPosRef.current.y);
+      const dx = Math.abs(e.clientX - startPosRef.current.x);
+      const dy = Math.abs(e.clientY - startPosRef.current.y);
       if (!hasMovedRef.current && (dx > 3 || dy > 3)) hasMovedRef.current = true;
     };
     window.addEventListener("mousemove", handleMove);
@@ -1234,49 +1000,31 @@ export default function ParamConfigPanel({
   useEffect(() => {
     if (!dragging) return;
     const h = (e: MouseEvent) => {
-      if (!hasMovedRef.current) { setDragging(false); dragKeyRef.current = null; hasMovedRef.current = false; return; }
+      const finish = () => {
+        setDragging(false);
+        dragKeyRef.current = null;
+        hasMovedRef.current = false;
+      };
+      if (!hasMovedRef.current) { finish(); return; }
       let rowEl: Element | null = document.elementFromPoint(e.clientX, e.clientY);
       while (rowEl && !rowEl.hasAttribute("data-row-idx")) rowEl = rowEl.parentElement;
-      if (!rowEl || !dragKeyRef.current) { setDragging(false); dragKeyRef.current = null; hasMovedRef.current = false; return; }
+      if (!rowEl || !dragKeyRef.current) { finish(); return; }
       const targetIdx = parseInt(rowEl.getAttribute("data-row-idx") || "-1", 10);
-      if (targetIdx < 0) { setDragging(false); dragKeyRef.current = null; hasMovedRef.current = false; return; }
+      if (targetIdx < 0) { finish(); return; }
       const sourceKey = dragKeyRef.current;
       const fromIdx = catalogVisibleParams.findIndex((d) => d.key === sourceKey);
       const targetDef = catalogVisibleParams[targetIdx];
-      const targetCaps = targetDef
-        ? paramEditCaps(configActor, {
-            protectedGroup: isProtectedGroup(targetDef.ui_group, protectedGroups),
-            placementChrome: isPlacementChromeParam(targetDef),
-            userAddedParam: false,
-          })
-        : null;
-      if (
-        fromIdx < 0 ||
-        targetIdx === fromIdx ||
-        !targetDef ||
-        !targetCaps?.structure
-      ) {
-        setDragging(false);
-        dragKeyRef.current = null;
-        hasMovedRef.current = false;
-        return;
-      }
-      const globalFromIdx = userSavedParamsWithDefaults.findIndex((d) => d.key === sourceKey);
-      const globalToIdx = userSavedParamsWithDefaults.findIndex((d) => d.key === targetDef.key);
-      if (globalFromIdx < 0 || globalToIdx < 0) {
-        setDragging(false);
-        dragKeyRef.current = null;
-        hasMovedRef.current = false;
-        return;
-      }
-      swapItems(globalFromIdx, globalToIdx);
-      setDragging(false); dragKeyRef.current = null; hasMovedRef.current = false;
+      if (fromIdx < 0 || targetIdx === fromIdx || !targetDef) { finish(); return; }
+      const globalFromIdx = userSavedParams.findIndex((d) => d.key === sourceKey);
+      const globalToIdx = userSavedParams.findIndex((d) => d.key === targetDef.key);
+      if (globalFromIdx >= 0 && globalToIdx >= 0) void swapItems(globalFromIdx, globalToIdx);
+      finish();
     };
     window.addEventListener("mouseup", h, { once: true });
     return () => window.removeEventListener("mouseup", h);
-  }, [dragging, catalogVisibleParams, userSavedParamsWithDefaults, swapItems, configActor, protectedGroups]);
+  }, [dragging, catalogVisibleParams, userSavedParams, swapItems]);
 
-  // ── Group drag state for reorder ───────────────────────────────
+  // ── DEV drag state for group reorder ────────────────────────────
   const groupDragRef = useRef<string | null>(null);
   const groupHasMovedRef = useRef(false);
   const groupStartPosRef = useRef({ x: 0, y: 0 });
@@ -1284,9 +1032,6 @@ export default function ParamConfigPanel({
 
   const handleGroupDragStart = (e: React.MouseEvent, groupName: string) => {
     e.stopPropagation();
-    const gCaps = groupEditCaps(configActor, {
-      protectedGroup: isProtectedGroup(groupName, protectedGroups),
-    });
     if (!gCaps.reorder) return;
     groupStartPosRef.current = { x: e.clientX, y: e.clientY };
     groupHasMovedRef.current = false;
@@ -1297,7 +1042,8 @@ export default function ParamConfigPanel({
   useEffect(() => {
     if (!draggingGroup) return;
     const handleMove = (e: MouseEvent) => {
-      const dx = Math.abs(e.clientX - groupStartPosRef.current.x), dy = Math.abs(e.clientY - groupStartPosRef.current.y);
+      const dx = Math.abs(e.clientX - groupStartPosRef.current.x);
+      const dy = Math.abs(e.clientY - groupStartPosRef.current.y);
       if (!groupHasMovedRef.current && (dx > 3 || dy > 3)) groupHasMovedRef.current = true;
     };
     window.addEventListener("mousemove", handleMove);
@@ -1307,625 +1053,597 @@ export default function ParamConfigPanel({
   useEffect(() => {
     if (!draggingGroup) return;
     const h = (e: MouseEvent) => {
-      if (!groupHasMovedRef.current) { setDraggingGroup(null); groupDragRef.current = null; groupHasMovedRef.current = false; return; }
-      let rowEl: Element | null = document.elementFromPoint(e.clientX, e.clientY);
-      while (rowEl && !rowEl.hasAttribute("data-group-idx")) rowEl = rowEl.parentElement;
-      if (!rowEl || !groupDragRef.current) { setDraggingGroup(null); groupDragRef.current = null; groupHasMovedRef.current = false; return; }
-      const targetIdx = parseInt(rowEl.getAttribute("data-group-idx") || "-1", 10);
-      if (targetIdx < 0) { setDraggingGroup(null); groupDragRef.current = null; groupHasMovedRef.current = false; return; }
-
-      const currentOrder = resolveGroupOrder(catalogVisibleParams, customGroupOrder);
-
-      const sourceName = groupDragRef.current;
-      const fromIdx = currentOrder.indexOf(sourceName);
-      if (fromIdx < 0 || targetIdx === fromIdx) { setDraggingGroup(null); groupDragRef.current = null; groupHasMovedRef.current = false; return; }
-
-      // Reorder groups and persist (saveGroupOrder pins protected last)
-      const newOrder = [...currentOrder];
-      const [moved] = newOrder.splice(fromIdx, 1);
-      newOrder.splice(targetIdx, 0, moved);
-      // User cannot drag protected groups; DEV can reorder within section only for UX:
-      // pin always re-applies. Block dropping a free group into protected zone for users.
-      const srcProt = isProtectedGroup(sourceName, protectedGroups);
-      const tgtName = currentOrder[targetIdx];
-      const tgtProt = tgtName ? isProtectedGroup(tgtName, protectedGroups) : false;
-      if (!isDevActor && srcProt !== tgtProt) {
+      const finish = () => {
         setDraggingGroup(null);
         groupDragRef.current = null;
         groupHasMovedRef.current = false;
-        return;
-      }
-      saveGroupOrder(newOrder);
-      setDraggingGroup(null); groupDragRef.current = null; groupHasMovedRef.current = false;
+      };
+      if (!groupHasMovedRef.current) { finish(); return; }
+      let rowEl: Element | null = document.elementFromPoint(e.clientX, e.clientY);
+      while (rowEl && !rowEl.hasAttribute("data-group-idx")) rowEl = rowEl.parentElement;
+      if (!rowEl || !groupDragRef.current) { finish(); return; }
+      const targetIdx = parseInt(rowEl.getAttribute("data-group-idx") || "-1", 10);
+      if (targetIdx < 0) { finish(); return; }
+
+      const currentOrder = resolveGroupOrderForAdmin(catalogVisibleParams, savedGroupOrder);
+      const sourceName = groupDragRef.current;
+      const fromIdx = currentOrder.indexOf(sourceName);
+      if (fromIdx < 0 || targetIdx === fromIdx) { finish(); return; }
+
+      const newOrder = [...currentOrder];
+      const [moved] = newOrder.splice(fromIdx, 1);
+      newOrder.splice(targetIdx, 0, moved);
+      void saveGroupOrder(newOrder);
+      finish();
     };
     window.addEventListener("mouseup", h, { once: true });
     return () => window.removeEventListener("mouseup", h);
-  }, [draggingGroup, catalogVisibleParams, customGroupOrder, saveGroupOrder, protectedGroups, isDevActor]);
+  }, [draggingGroup, catalogVisibleParams, savedGroupOrder, saveGroupOrder]);
 
-  const enabledProviders = useMemo(() => providers.filter(p => p.enabled), [providers]);
+  const enabledProviders = useMemo(() => providers.filter((p) => p.enabled), [providers]);
 
   // ── Render ───────────────────────────────────────────────────────
   return (
     <div className="h-full flex flex-col overflow-hidden" data-config-page>
       <div className="flex-1 flex flex-col overflow-hidden min-h-0">
-          {/* Toolbar */}
-          <div className="px-4 py-2.5 config-section-bar param-config-toolbar flex items-center justify-between flex-wrap gap-2 relative">
-            <div>
-              <div className="flex items-center gap-3">
-                <h2 className="text-xs font-mono theme-accent-text tracking-widest">PARAMETER CONFIGURATION</h2>
-                <button onClick={onEditorToggle}
+        {/* Toolbar */}
+        <div className="px-4 py-2.5 config-section-bar param-config-toolbar flex items-center justify-between flex-wrap gap-2 relative">
+          <div>
+            <div className="flex items-center gap-3">
+              <h2 className="text-xs font-mono theme-accent-text tracking-widest">PARAMETER CONFIGURATION</h2>
+              <button
+                onClick={onEditorToggle}
+                className={`value-chip type-label font-mono px-2 py-0.5 rounded-sm transition-colors ${
+                  editorUnlocked ? "value-chip-active" : ""
+                }`}
+                title="Click to toggle editor lock state"
+              >
+                {powerUserState === "permanently" ? "\u{1F511} EDITOR — PERMANENTLY UNLOCKED"
+                  : powerUserState === "unlocked" ? "\u{1F513} EDITOR — UNLOCKED"
+                  : "\u{1F512} EDITOR — LOCKED"}
+              </button>
+              {isDevBuild() && editorUnlocked && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !devPreviewAsUser;
+                    setDevPreviewAsUser(next);
+                    saveConfigDevPreviewAsUser(next);
+                  }}
                   className={`value-chip type-label font-mono px-2 py-0.5 rounded-sm transition-colors ${
-                    editorUnlocked ? "value-chip-active" : ""
+                    devPreviewAsUser ? "cfg-bord--warn cfg-warn" : "value-chip-active"
                   }`}
-                  title="Click to toggle editor lock state">
-                  {powerUserState === "permanently" ? "\u{1F511} EDITOR — PERMANENTLY UNLOCKED"
-                    : powerUserState === "unlocked" ? "\u{1F513} EDITOR — UNLOCKED"
-                    : "\u{1F512} EDITOR — LOCKED"}
+                  title={
+                    devPreviewAsUser
+                      ? "Previewing user restrictions — click for unrestricted DEV edit"
+                      : "Unrestricted DEV edit — click to preview what users can do"
+                  }
+                >
+                  {devPreviewAsUser ? "👁 USER VIEW" : "🛠 DEV EDIT"}
                 </button>
-                {isDevBuild() && editorUnlocked && (
+              )}
+              <button
+                type="button"
+                onClick={toggleAllParamGroupsCollapsed}
+                disabled={visibleParamGroups.length === 0}
+                className={`value-chip type-label font-mono px-2 py-0.5 rounded-sm transition-colors disabled:opacity-30 disabled:cursor-not-allowed ${
+                  allParamGroupsCollapsed ? "value-chip-active" : ""
+                }`}
+                title={allParamGroupsCollapsed ? "Expand all parameter groups" : "Collapse all parameter groups"}
+              >
+                {allParamGroupsCollapsed ? "▶ EXPAND ALL" : "▼ COLLAPSE ALL"}
+              </button>
+            </div>
+            <div className="h-4"></div>
+
+            {enabledProviders.length > 1 && (
+              <div className="flex items-center gap-2 mt-2">
+                <span className="type-label font-mono config-muted uppercase tracking-wider">Provider:</span>
+                {enabledProviders.map((p) => (
+                  <button
+                    key={p.id}
+                    onClick={() => setSelectedProviderId(p.id)}
+                    className={`px-2 py-0.5 type-label font-mono rounded-sm transition-all ${selectedProviderId === p.id ? "provider-pill-active border" : "provider-pill border"}`}
+                  >
+                    {p.display_name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="ml-auto flex flex-wrap gap-2 items-start justify-end">
+            <div className={`flex gap-2 transition-opacity ${editorUnlocked || factoryExportEnabled ? "opacity-100" : "opacity-0 pointer-events-none"}`}>
+              {editorUnlocked && (
+                <button
+                  type="button"
+                  onClick={() => setShowResetConfirm(true)}
+                  className="value-chip type-label font-mono px-2 py-1 rounded-sm"
+                  title="Restore this provider from factory template — preserves compiled binaries and per-model settings"
+                >
+                  RESET TO DEFAULTS
+                </button>
+              )}
+              {factoryExportEnabled && (
+                <button
+                  type="button"
+                  onClick={() => setShowExportConfirm(true)}
+                  className="value-chip-active type-label font-mono px-2 py-1 rounded-sm"
+                  title="Admin: write param defaults to factory JSON (dev build only)"
+                >
+                  EXPORT FACTORY
+                </button>
+              )}
+            </div>
+            <ConfigParamLegend editorUnlocked={editorUnlocked} isDevActor={isDevActor} />
+          </div>
+        </div>
+
+        {/* Confirm dialogs + saved flash */}
+        <div className="relative">
+          {showExportConfirm && (
+            <div className="absolute inset-0 bg-black/60 z-50" onClick={() => setShowExportConfirm(false)}>
+              <div className="config-form-panel rounded-sm p-6 max-w-sm absolute top-[85px] right-4 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+                <h3 className="text-xs font-mono theme-accent-text mb-3">EXPORT FACTORY TEMPLATE</h3>
+                <p className="type-body font-mono config-muted mb-4">
+                  Writes param defaults, groups, and Essentials list to factory JSON and bumps templateVersion. Dev build also updates src-tauri/runtime.
+                </p>
+                <div className="flex gap-2 justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setShowExportConfirm(false)}
+                    className="value-chip type-label font-mono px-3 py-1 rounded-sm"
+                  >
+                    CANCEL
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
-                      const next = !devPreviewAsUser;
-                      setDevPreviewAsUser(next);
-                      saveConfigDevPreviewAsUser(next);
+                      setShowExportConfirm(false);
+                      void handleExportFactoryTemplate();
                     }}
-                    className={`value-chip type-label font-mono px-2 py-0.5 rounded-sm transition-colors ${
-                      devPreviewAsUser ? "cfg-bord--warn cfg-warn" : "value-chip-active"
-                    }`}
-                    title={
-                      devPreviewAsUser
-                        ? "Previewing user restrictions — click for unrestricted DEV edit"
-                        : "Unrestricted DEV edit — click to preview what users can do"
-                    }
+                    className="value-chip-active type-label font-mono px-3 py-1 rounded-sm"
                   >
-                    {devPreviewAsUser ? "👁 USER VIEW" : "🛠 DEV EDIT"}
+                    YES, EXPORT
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={toggleAllParamGroupsCollapsed}
-                  disabled={visibleParamGroups.length === 0}
-                  className={`value-chip type-label font-mono px-2 py-0.5 rounded-sm transition-colors disabled:opacity-30 disabled:cursor-not-allowed ${
-                    allParamGroupsCollapsed ? "value-chip-active" : ""
-                  }`}
-                  title={allParamGroupsCollapsed ? "Expand all parameter groups" : "Collapse all parameter groups"}
-                >
-                  {allParamGroupsCollapsed ? "▶ EXPAND ALL" : "▼ COLLAPSE ALL"}
-                </button>
-              </div>
-              <div className="h-4"></div>
-
-              {enabledProviders.length > 1 && (
-                <div className="flex items-center gap-2 mt-2">
-                  <span className="type-label font-mono config-muted uppercase tracking-wider">Provider:</span>
-                  {enabledProviders.map(p => (
-                    <button key={p.id} onClick={() => setSelectedProviderId(p.id)}
-                      className={`px-2 py-0.5 type-label font-mono rounded-sm transition-all ${selectedProviderId === p.id ? "provider-pill-active border" : "provider-pill border"}`}>
-                      {p.display_name}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="ml-auto flex flex-wrap gap-2 items-start justify-end">
-              {/* Action buttons — visible when unlocked */}
-              <div className={`flex gap-2 transition-opacity ${editorUnlocked || factoryExportEnabled ? "opacity-100" : "opacity-0 pointer-events-none"}`}>
-                {editorUnlocked && (
-                  <button
-                    type="button"
-                    onClick={() => setShowResetConfirm(true)}
-                    className="value-chip type-label font-mono px-2 py-1 rounded-sm"
-                    title="Restore this provider from factory template — one-click recovery"
-                  >
-                    RESET TO DEFAULTS
-                  </button>
-                )}
-                {factoryExportEnabled && (
-                  <button
-                    type="button"
-                    onClick={() => setShowExportConfirm(true)}
-                    className="value-chip-active type-label font-mono px-2 py-1 rounded-sm"
-                    title="Admin: write param defaults to factory JSON (dev build only)"
-                  >
-                    EXPORT FACTORY
-                  </button>
-                )}
-              </div>
-              <ConfigParamLegend editorUnlocked={editorUnlocked} />
-            </div>
-          </div>
-
-          {/* Reset confirm + saved flash */}
-          <div className="relative">
-            {showExportConfirm && (
-              <div className="absolute inset-0 bg-black/60 z-50" onClick={() => setShowExportConfirm(false)}>
-                <div className="config-form-panel rounded-sm p-6 max-w-sm absolute top-[85px] right-4 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-                  <h3 className="text-xs font-mono theme-accent-text mb-3">EXPORT FACTORY TEMPLATE</h3>
-                  <p className="type-body font-mono config-muted mb-4">
-                    Writes param defaults, groups, layout, and Essentials list to factory JSON and bumps templateVersion. Dev build also updates src-tauri/runtime. Cannot be undone easily — commit the JSON if you mean it.
-                  </p>
-                  <div className="flex gap-2 justify-end">
-                    <button
-                      type="button"
-                      onClick={() => setShowExportConfirm(false)}
-                      className="value-chip type-label font-mono px-3 py-1 rounded-sm"
-                    >
-                      CANCEL
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowExportConfirm(false);
-                        void handleExportFactoryTemplate();
-                      }}
-                      className="value-chip-active type-label font-mono px-3 py-1 rounded-sm"
-                    >
-                      YES, EXPORT
-                    </button>
-                  </div>
                 </div>
               </div>
-            )}
-
-            {showResetConfirm && (
-              <div className="absolute inset-0 bg-black/60 z-50" onClick={() => setShowResetConfirm(false)}>
-                <div className="config-form-panel rounded-sm p-6 max-w-sm absolute top-[85px] right-4 shadow-2xl" onClick={e => e.stopPropagation()}>
-                  <h3 className="text-xs font-mono theme-accent-text mb-3">CONFIRM RESET TO FACTORY</h3>
-                  <p className="type-body font-mono config-muted mb-4">
-                    This is hard factory reset, remove added params and values, restore hidden items. Cannot be undone - but APP will work. APP restart is needed!
-                  </p>
-                  <div className="flex gap-2 justify-end">
-                    <button onClick={() => setShowResetConfirm(false)}
-                      className="value-chip type-label font-mono px-3 py-1 rounded-sm">CANCEL</button>
-                    <button onClick={confirmReset}
-                      className="value-chip-active type-label font-mono px-3 py-1 rounded-sm">YES, RESET</button>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Saved flash */}
-            {savedFlash && (
-              <div className="absolute top-0 right-0 px-3 py-1 value-chip-active type-label font-mono rounded-sm animate-pulse">{savedFlash}</div>
-            )}
-          </div>
-
-          {/* Template update banner — shows when factory template version bumped for a customized config */}
-          {currentProvider?.needsTemplateAttention && (
-            <div className="mx-4 mt-3 px-3 py-2 foundry-profile-row rounded-sm flex items-center justify-between gap-3">
-              <span className="type-label font-mono config-muted leading-tight">
-                Factory template updated to v{currentProvider.templateVersion} — reset to new defaults (previous custom config backed up to config/backups/).
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  if (!currentProvider) return;
-                  void persistProviderToConfig({
-                    ...currentProvider,
-                    needsTemplateAttention: false,
-                  });
-                }}
-                className="value-chip type-micro font-mono px-2 py-0.5 rounded-sm shrink-0"
-              >
-                DISMISS
-              </button>
             </div>
           )}
 
-          {/* Param rows */}
-          <div className="config-params-list flex-1 overflow-y-auto eink-scrollbar p-4 min-h-0">
-            {catalogVisibleParams.length === 0 ? (
-              <div className="flex flex-col items-center justify-center h-full gap-3 px-4 text-center">
-                <p className="cfg-mut text-xs font-mono">
-                  {editorUnlocked
-                    ? "No parameters yet — add from catalog or seed a starter pack."
-                    : "No parameters on this provider. Unlock EDITOR to add from catalog."}
+          {showResetConfirm && (
+            <div className="absolute inset-0 bg-black/60 z-50" onClick={() => setShowResetConfirm(false)}>
+              <div className="config-form-panel rounded-sm p-6 max-w-sm absolute top-[85px] right-4 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+                <h3 className="text-xs font-mono theme-accent-text mb-3">CONFIRM RESET TO FACTORY</h3>
+                <p className="type-body font-mono config-muted mb-4">
+                  Resets all parameters, custom values, hidden items, and mode overrides for this provider back to the factory template. Compiled binaries, endpoints, and per-model settings are kept.
                 </p>
-                {editorUnlocked && (
-                  <div className="flex flex-col sm:flex-row gap-2 w-full max-w-md">
+                <div className="flex gap-2 justify-end">
+                  <button
+                    onClick={() => setShowResetConfirm(false)}
+                    className="value-chip type-label font-mono px-3 py-1 rounded-sm"
+                  >
+                    CANCEL
+                  </button>
+                  <button
+                    onClick={confirmReset}
+                    className="value-chip-active type-label font-mono px-3 py-1 rounded-sm"
+                  >
+                    YES, RESET
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {savedFlash && (
+            <div className="absolute top-0 right-0 px-3 py-1 value-chip-active type-label font-mono rounded-sm animate-pulse">{savedFlash}</div>
+          )}
+        </div>
+
+        {/* Template update banner */}
+        {currentProvider?.needsTemplateAttention && (
+          <div className="mx-4 mt-3 px-3 py-2 foundry-profile-row rounded-sm flex items-center justify-between gap-3">
+            <span className="type-label font-mono config-muted leading-tight">
+              Factory template updated to v{currentProvider.templateVersion} — reset to new defaults (previous custom config backed up to config/backups/).
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                if (!currentProvider) return;
+                void persistProviderToConfig({
+                  ...currentProvider,
+                  needsTemplateAttention: false,
+                });
+              }}
+              className="value-chip type-micro font-mono px-2 py-0.5 rounded-sm shrink-0"
+            >
+              DISMISS
+            </button>
+          </div>
+        )}
+
+        {/* Param rows */}
+        <div className="config-params-list flex-1 overflow-y-auto eink-scrollbar p-4 min-h-0">
+          {catalogVisibleParams.length === 0 ? (
+            <div className="flex flex-col items-center justify-center h-full gap-3 px-4 text-center">
+              <p className="cfg-mut text-xs font-mono">
+                {editorUnlocked
+                  ? "No parameters yet — add from catalog or seed a starter pack."
+                  : "No parameters on this provider. Unlock EDITOR to add from catalog."}
+              </p>
+              {editorUnlocked && (
+                <div className="flex flex-col sm:flex-row gap-2 w-full max-w-md">
+                  <button
+                    type="button"
+                    onClick={() => setShowCatalogSearch(true)}
+                    className="flex-1 py-3 text-sm font-mono cfg-fill--a15 border cfg-bord--acc--a40 cfg-acc hover:cfg-fill--a25 transition-colors rounded tracking-wider"
+                  >
+                    + ADD FROM CATALOG
+                  </button>
+                  {isCustomTemplateType(currentProvider?.template_type) && (
                     <button
                       type="button"
-                      onClick={() => setShowCatalogSearch(true)}
-                      className="flex-1 py-3 text-sm font-mono cfg-fill--a15 border cfg-bord--acc--a40 cfg-acc hover:cfg-fill--a25 transition-colors rounded tracking-wider"
+                      onClick={() => { void handleAddEssentialsPack(); }}
+                      className="flex-1 py-3 text-sm font-mono border cfg-bord--a50 cfg-mut hover:cfg-acc hover:cfg-bord--acc--a40 transition-colors rounded tracking-wider"
+                      title="Insert Master-aligned ctx/parallel/kv/port/split/… as normal user-editable rows"
                     >
-                      + ADD FROM CATALOG
+                      + STARTER PACK
                     </button>
-                    {isCustomTemplateType(currentProvider?.template_type) && (
+                  )}
+                </div>
+              )}
+            </div>
+          ) : (
+            (() => {
+              const groups: Record<string, UserEditedTemplateParam[]> = {};
+              for (const def of catalogVisibleParams) {
+                const g = paramUiGroup(def.ui_group);
+                if (!groups[g]) groups[g] = [];
+                groups[g].push(def);
+              }
+
+              return (
+                <div className="config-param-group-block space-y-3">
+                  {editorUnlocked && (
+                    <div className="mb-3 flex flex-col gap-2">
                       <button
-                        type="button"
-                        onClick={() => { void handleAddEssentialsPack(); }}
-                        className="flex-1 py-3 text-sm font-mono border cfg-bord--a50 cfg-mut hover:cfg-acc hover:cfg-bord--acc--a40 transition-colors rounded tracking-wider"
-                        title="Insert Master-aligned ctx/parallel/kv/port/split/… as normal user-editable rows"
+                        onClick={() => setShowCatalogSearch(true)}
+                        className="w-full py-3 text-xl font-mono cfg-fill--a15 border cfg-bord--acc--a40 cfg-acc hover:cfg-fill--a25 transition-colors rounded tracking-wider"
                       >
-                        + STARTER PACK
+                        + ADD NEW FROM CATALOG
                       </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            ) : (
-              (() => {
-                const rawOrder = editorUnlocked
-                  ? resolveGroupOrderForAdmin(catalogVisibleParams, customGroupOrder)
-                  : resolveGroupOrder(catalogVisibleParams, customGroupOrder);
-                const groupOrder = pinProtectedGroupsLast(rawOrder, protectedGroups);
+                      {isCustomTemplateType(currentProvider?.template_type) && (
+                        <button
+                          type="button"
+                          onClick={() => { void handleAddEssentialsPack(); }}
+                          className="w-full py-2 type-body font-mono border cfg-bord--a40 cfg-mut hover:cfg-acc hover:cfg-bord--acc--a40 transition-colors rounded tracking-wider"
+                          title="Insert Master-aligned essentials as editable user rows"
+                        >
+                          + STARTER PACK (MASTER KEYS)
+                        </button>
+                      )}
+                    </div>
+                  )}
 
-                const groups: Record<string, UserEditedTemplateParam[]> = {};
-                for (const def of catalogVisibleParams) {
-                  const g = paramUiGroup(def.ui_group);
-                  if (!groups[g]) groups[g] = [];
-                  groups[g].push(def);
-                }
-
-                let systemSectionStarted = false;
-
-                return (
-                  <div className="config-param-group-block space-y-3">
-                      {editorUnlocked && (
-                        <div className="mb-3 flex flex-col gap-2">
-                          <button
-                            onClick={() => setShowCatalogSearch(true)}
-                            className="w-full py-3 text-xl font-mono cfg-fill--a15 border cfg-bord--acc--a40 cfg-acc hover:cfg-fill--a25 transition-colors rounded tracking-wider"
-                          >
-                            + ADD NEW FROM CATALOG
-                          </button>
-                          {isCustomTemplateType(currentProvider?.template_type) && (
+                  {visibleParamGroups.map((groupName, groupIdx) => {
+                    const groupParams = groups[groupName] ?? [];
+                    const isEmpty = groupParams.length === 0;
+                    const isGroupCollapsed = collapsedConfigGroups.has(groupName);
+                    const isRenaming = renamingGroup === groupName;
+                    const isUserAddedGroup = groupName === USER_ADDED_UI_GROUP;
+                    const isSpecGroup = SPEC_PROFILE_GROUP_SET.has(groupName);
+                    return (
+                      <div
+                        key={groupName}
+                        data-group-idx={groupIdx}
+                        className={isUserAddedGroup ? "config-param-group--user-added" : undefined}
+                      >
+                        <div
+                          className={`config-param-group-header flex items-center gap-1 type-tiny font-mono tracking-widest uppercase mb-1.5 pb-1 border-b ${
+                            isEmpty ? "border-dashed cfg-bord" : "cfg-bord"
+                          } ${
+                            isUserAddedGroup
+                              ? "config-param-group-header--user-added"
+                              : draggingGroup === groupName
+                                ? "cfg-warn"
+                                : "cfg-mut--a60"
+                          }`}
+                        >
+                          {editorUnlocked && gCaps.reorder && (
                             <button
-                              type="button"
-                              onClick={() => { void handleAddEssentialsPack(); }}
-                              className="w-full py-2 type-body font-mono border cfg-bord--a40 cfg-mut hover:cfg-acc hover:cfg-bord--acc--a40 transition-colors rounded tracking-wider"
-                              title="Insert Master-aligned essentials as editable user rows"
+                              onMouseDown={(e) => handleGroupDragStart(e, groupName)}
+                              className="select-none px-1 cursor-grab active:cursor-grabbing cfg-acc transition-colors"
+                              title="Click and drag to reorder group (DEV)"
                             >
-                              + STARTER PACK (MASTER KEYS)
+                              &#x2630;
                             </button>
                           )}
-                        </div>
-                      )}
-                    {groupOrder.map((groupName, groupIdx) => {
-                      const groupParams = groups[groupName] ?? [];
-                      const isEmpty = groupParams.length === 0;
-                      if (isEmpty && !editorUnlocked) return null;
-                      if (isEmpty && !isEmptyGroupDeletable(groupName, groups, protectedGroups)) return null;
-                      const isGroupCollapsed = collapsedConfigGroups.has(groupName);
-                      const groupProtected = isProtectedGroup(groupName, protectedGroups);
-                      const gCaps = groupEditCaps(configActor, { protectedGroup: groupProtected });
-                      const isRenaming = renamingGroup === groupName;
-                      const showSystemHeader = groupProtected && !systemSectionStarted;
-                      if (groupProtected) systemSectionStarted = true;
-                      return (
-                        <div key={groupName} data-group-idx={groupIdx}>
-                          {showSystemHeader && (
-                            <div className="mt-4 mb-2 pt-3 border-t cfg-bord--a50">
-                              <div className="type-label font-mono tracking-[0.2em] uppercase cfg-acc">
-                                SYSTEM PARAMS
-                              </div>
-                              <p className="type-micro font-mono config-muted mt-0.5">
-                                Protected factory groups — expand values and hide options; structure locked for users
-                              </p>
-                            </div>
-                          )}
-                          {/* Group header — click to collapse/expand (session only) */}
-                          <div
-                            className={`config-param-group-header flex items-center gap-1 type-tiny font-mono tracking-widest uppercase mb-1.5 pb-1 border-b ${
-                              isEmpty ? "border-dashed cfg-bord" : "cfg-bord"
-                            } ${groupProtected ? "config-param-group-header--system" : ""} ${
-                              draggingGroup === groupName ? "cfg-warn" : groupProtected ? "" : "cfg-mut--a60"
-                            }`}
-                            title={groupProtected ? PROTECTED_GROUP_TOOLTIP : undefined}
-                          >
-                            {editorUnlocked && gCaps.reorder && (
-                              <button onMouseDown={(e) => handleGroupDragStart(e, groupName)}
-                                className="select-none px-1 cursor-grab active:cursor-grabbing cfg-acc transition-colors"
-                                title="Click and drag to reorder group">
-                                &#x2630;
-                              </button>
-                            )}
-                            {isRenaming ? (
-                              <div className="flex items-center gap-1 flex-1 min-w-0">
-                                <input
-                                  type="text"
-                                  value={renameGroupDraft}
-                                  onChange={(e) => setRenameGroupDraft(e.target.value)}
-                                  onKeyDown={(e) => {
-                                    if (e.key === "Enter") void renameGroup(groupName, renameGroupDraft);
-                                    if (e.key === "Escape") {
-                                      setRenamingGroup(null);
-                                      setRenameGroupDraft("");
-                                    }
-                                  }}
-                                  className="flex-1 min-w-0 bg-transparent border-b cfg-bord--warn--a40 type-label font-mono text-white focus:outline-none px-1 py-0.5"
-                                  autoFocus
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() => void renameGroup(groupName, renameGroupDraft)}
-                                  className="px-1.5 py-0 type-micro font-mono rounded-sm border cfg-bord--acc--a40 cfg-acc--a90"
-                                >
-                                  OK
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
+                          {isRenaming ? (
+                            <div className="flex items-center gap-1 flex-1 min-w-0">
+                              <input
+                                type="text"
+                                value={renameGroupDraft}
+                                onChange={(e) => setRenameGroupDraft(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") void renameGroup(groupName, renameGroupDraft);
+                                  if (e.key === "Escape") {
                                     setRenamingGroup(null);
                                     setRenameGroupDraft("");
-                                  }}
-                                  className="px-1 py-0 type-tiny font-mono cfg-mut"
-                                >
-                                  ✕
-                                </button>
-                              </div>
-                            ) : (
+                                  }
+                                }}
+                                className="flex-1 min-w-0 bg-transparent border-b cfg-bord--warn--a40 type-label font-mono text-white focus:outline-none px-1 py-0.5"
+                                autoFocus
+                              />
+                              <button
+                                type="button"
+                                onClick={() => void renameGroup(groupName, renameGroupDraft)}
+                                className="px-1.5 py-0 type-micro font-mono rounded-sm border cfg-bord--acc--a40 cfg-acc--a90"
+                              >
+                                OK
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRenamingGroup(null);
+                                  setRenameGroupDraft("");
+                                }}
+                                className="px-1 py-0 type-tiny font-mono cfg-mut"
+                              >
+                                ✕
+                              </button>
+                            </div>
+                          ) : (
                             <button
                               type="button"
                               onClick={() => toggleConfigGroupCollapsed(groupName)}
-                              className="flex items-center gap-1 flex-1 min-w-0 text-left hover:text-white transition-colors"
+                              className="flex items-center gap-1.5 flex-1 min-w-0 text-left hover:text-white transition-colors"
                               title={isGroupCollapsed ? "Expand group" : "Collapse group"}
                             >
                               <span className="type-micro flex-shrink-0">{isGroupCollapsed ? "▶" : "▼"}</span>
                               <span className="truncate">{groupName}</span>
-                              <span className="opacity-40 flex-shrink-0">
+                              <span className="opacity-50 flex-shrink-0">
                                 {isEmpty ? "(empty)" : `(${groupParams.length})`}
                               </span>
+                              {isUserAddedGroup && (
+                                <span className="config-param-group-desc type-micro font-mono truncate ml-1">
+                                  — custom CLI flags added from catalog (full edit &amp; delete control)
+                                </span>
+                              )}
                             </button>
-                            )}
-                            {editorUnlocked && gCaps.toggleProtected && !isRenaming && (
-                              <button
-                                type="button"
-                                onClick={() => { void toggleGroupProtected(groupName); }}
-                                className={`flex-shrink-0 px-1.5 py-0 type-micro font-mono rounded-sm border transition-colors ${
-                                  groupProtected
-                                    ? "cfg-bord--acc--a50 cfg-acc--a90 cfg-fill--a10"
-                                    : "cfg-bord cfg-mut hover:cfg-mut"
-                                }`}
-                                title={
-                                  groupProtected
-                                    ? "Protected — click to unflag (DEV)"
-                                    : "Flag as protected / SYSTEM PARAMS (DEV)"
-                                }
-                              >
-                                {groupProtected ? "SYS" : "SYS?"}
-                              </button>
-                            )}
-                            {editorUnlocked && gCaps.rename && isGroupRenamable(groupName, protectedGroups) && !isRenaming && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setRenamingGroup(groupName);
-                                  setRenameGroupDraft(groupName);
-                                }}
-                                className="flex-shrink-0 px-1.5 py-0 type-micro font-mono rounded-sm border cfg-bord--a40 cfg-mut--a55 hover:cfg-mut transition-colors"
-                                title="Rename group"
-                              >
-                                REN
-                              </button>
-                            )}
-                            {editorUnlocked && isEmpty && gCaps.deleteEmpty && (
-                              <button
-                                type="button"
-                                onClick={() => { void deleteEmptyGroup(groupName); }}
-                                className="flex-shrink-0 px-1.5 py-0 type-micro font-mono rounded-sm border cfg-bord--dng--a35 cfg-dng--a75 hover:cfg-dng hover:cfg-bord--dng--a55 transition-colors"
-                                title="Remove empty group"
-                              >
-                                DEL
-                              </button>
-                            )}
-                          </div>
-                          {!isGroupCollapsed && !isEmpty && (
+                          )}
+                          {editorUnlocked && gCaps.rename && isGroupRenamable(groupName) && !isRenaming && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRenamingGroup(groupName);
+                                setRenameGroupDraft(groupName);
+                              }}
+                              className="flex-shrink-0 px-1.5 py-0 type-micro font-mono rounded-sm border cfg-bord--a40 cfg-mut--a55 hover:cfg-mut transition-colors"
+                              title="Rename group (DEV)"
+                            >
+                              REN
+                            </button>
+                          )}
+                          {editorUnlocked && isEmpty && gCaps.deleteEmpty && (
+                            <button
+                              type="button"
+                              onClick={() => { void deleteEmptyGroup(groupName); }}
+                              className="flex-shrink-0 px-1.5 py-0 type-micro font-mono rounded-sm border cfg-bord--dng--a35 cfg-dng--a75 hover:cfg-dng hover:cfg-bord--dng--a55 transition-colors"
+                              title="Remove empty group (DEV)"
+                            >
+                              DEL
+                            </button>
+                          )}
+                        </div>
+
+                        {!isGroupCollapsed && !isEmpty && (
                           <div className="space-y-1.5">
-{groupParams.map((def, localIdx) => {
-                               const catalogIdx = catalogVisibleParams.findIndex(
-                                 (d) => d.key === def.key && d.order === def.order,
-                               );
-                               const rowKey = `${def.key || "param"}-${def.order}-${localIdx}`;
-                               const defKey = def.key;
-                               const isChromeParam = isPlacementChromeParam(def);
-                               const isUserAdded = providerDefaultParams.length > 0 && !providerDefaultParams.some(gp => gp.key === def.key);
-                               const caps = paramEditCaps(configActor, {
-                                 protectedGroup: groupProtected,
-                                 placementChrome: isChromeParam,
-                                 userAddedParam: isUserAdded,
-                               });
+                            {groupParams.map((def, localIdx) => {
+                              const catalogIdx = catalogVisibleParams.findIndex(
+                                (d) => d.key === def.key && d.order === def.order,
+                              );
+                              const rowKey = `${def.key || "param"}-${def.order}-${localIdx}`;
+                              const defKey = def.key;
+                              const isFactoryParam = factoryParamKeySet.has(def.key);
+                              const isUserAdded = isFactoryProvider && !isFactoryParam;
+                              const caps = capsForParam(def.key);
 
-                               // Effective value: user override > current default
-                               const factoryDefault = effectiveParamDefault(def.factoryDefault);
-                               const effectiveDefault = effectiveParamDefault(def.defaultValue);
-                               const currentOverride = userOverrides[defKey];
-                               const currentValue = currentOverride !== undefined
-                                 ? String(currentOverride)
-                                 : (effectiveDefault !== undefined ? String(effectiveDefault) : "");
+                              const factoryDefault = effectiveParamDefault(def.factoryDefault);
+                              const effectiveDefault = effectiveParamDefault(def.defaultValue);
+                              const currentOverride = userOverrides[defKey];
+                              const currentValue = currentOverride !== undefined
+                                ? String(currentOverride)
+                                : (effectiveDefault !== undefined ? String(effectiveDefault) : "");
 
-                               const essentialActive = isEssentialParam(def, essentialFactoryKeys);
-                               const essentialForced = def.essential === true;
-                               const essentialExcluded = def.essential === false;
+                              const essentialActive = isEssentialParam(def, essentialFactoryKeys);
+                              const essentialForced = def.essential === true;
+                              const essentialExcluded = def.essential === false;
+                              const structureLocked = isFactoryProvider && isFactoryParam && !isDevActor;
+                              const isRowDimmed = def.hidden && !isSpecGroup;
 
-                                 return (
-                                    <React.Fragment key={rowKey}>
-                                    <div
-                                      data-row-idx={catalogIdx}
-                                      title={
-                                        isChromeParam
-                                          ? SYSTEM_CATALOG_PARAM_TOOLTIP
-                                          : groupProtected
-                                            ? PROTECTED_GROUP_TOOLTIP
-                                            : def.key
-                                      }
-                                      className={`config-param-row flex items-center gap-2 p-2 rounded transition-all duration-150 ${
-                                        isChromeParam || groupProtected ? "config-param-row--system" : ""
-                                      } ${
-                                       (dragging && def.key === dragKeyRef.current)
-                                         ? "cfg-bord--warn--a60 cfg-fill--warn--a10 opacity-70"
-                                         : def.hidden
-                                           ? "opacity-30 grayscale"
-                                           : `border ${isUserAdded ? 'cfg-bord--warn--a30' : 'cfg-bord'} hover:cfg-bord ${isUserAdded ? 'cfg-fill--warn--a3' : ''}`
-                                     }`}>
+                              return (
+                                <React.Fragment key={rowKey}>
+                                  <div
+                                    data-row-idx={catalogIdx}
+                                    title={structureLocked ? FACTORY_PARAM_LOCKED_TOOLTIP : def.key}
+                                    className={`config-param-row flex items-center gap-2 p-2 rounded transition-all duration-150 ${
+                                      (dragging && def.key === dragKeyRef.current)
+                                        ? "cfg-bord--warn--a60 cfg-fill--warn--a10 opacity-70"
+                                        : isRowDimmed
+                                          ? "opacity-30 grayscale"
+                                          : `border ${isUserAdded ? "cfg-bord--warn--a30" : "cfg-bord"} hover:cfg-bord ${isUserAdded ? "cfg-fill--warn--a3" : ""}`
+                                    }`}
+                                  >
+                                    {/* Drag handle (DEV only) */}
+                                    {editorUnlocked && caps.reorderParam && (
+                                      <button
+                                        onMouseDown={(e) => handleDragStart(e, catalogIdx)}
+                                        className="type-tiny cfg-mut select-none px-1 cursor-grab active:cursor-grabbing cfg-acc transition-colors"
+                                        title="Click and drag to reorder (DEV)"
+                                      >
+                                        &#x2630;
+                                      </button>
+                                    )}
 
-                                   {/* Drag handle */}
-                                   {editorUnlocked && caps.structure && (
-                                     <button onMouseDown={(e) => handleDragStart(e, catalogIdx)}
-                                       className="type-tiny cfg-mut select-none px-1 cursor-grab active:cursor-grabbing cfg-acc transition-colors"
-                                       title="Click and drag to reorder">&#x2630;</button>
-                                   )}
-                                   {editorUnlocked && !caps.structure && (
-                                     <span className="type-tiny cfg-mut--a25 select-none px-1" title={isChromeParam ? SYSTEM_CATALOG_PARAM_TOOLTIP : PROTECTED_GROUP_TOOLTIP}>&#x2630;</span>
-                                   )}
+                                    {/* Essentials toggle (DEV only) */}
+                                    {editorUnlocked && caps.essentialsCurate && (
+                                      <button
+                                        onClick={() => toggleParamEssential(def.key)}
+                                        className={`config-param-ess type-tiny font-mono px-0.5 select-none transition-colors ${
+                                          essentialExcluded
+                                            ? "cfg-mut--a30 line-through"
+                                            : essentialActive
+                                              ? essentialForced
+                                                ? "config-param-ess--forced cfg-acc"
+                                                : "cfg-acc"
+                                              : "cfg-mut hover:cfg-mut"
+                                        }`}
+                                        title={
+                                          essentialActive
+                                            ? essentialForced
+                                              ? "In Essentials (forced) — click to exclude"
+                                              : essentialExcluded
+                                                ? "Excluded from Essentials — click to include"
+                                                : "In Essentials (factory default) — click to exclude"
+                                            : "Not in Essentials — click to include"
+                                        }
+                                      >
+                                        ESS
+                                      </button>
+                                    )}
 
-                                   {/* Essentials toggle */}
-                                   {editorUnlocked && caps.structure && (
-                                     <button
-                                       onClick={() => toggleParamEssential(def.key)}
-                                       className={`config-param-ess type-tiny font-mono px-0.5 select-none transition-colors ${
-                                         essentialExcluded
-                                           ? "cfg-mut--a30 line-through"
-                                           : essentialActive
-                                             ? essentialForced
-                                               ? "config-param-ess--forced cfg-acc"
-                                               : "cfg-acc"
-                                             : "cfg-mut hover:cfg-mut"
-                                       }`}
-                                       title={
-                                         essentialActive
-                                           ? essentialForced
-                                             ? "In Essentials (forced) — click to exclude"
-                                             : essentialExcluded
-                                               ? "Excluded from Essentials — click to include"
-                                               : "In Essentials (factory default) — click to exclude"
-                                           : "Not in Essentials — click to include"
-                                       }
-                                     >
-                                       ESS
-                                     </button>
-                                   )}
-                                   {editorUnlocked && !caps.structure && (
-                                     <span className="config-param-ess type-tiny font-mono px-0.5 cfg-mut--a20 select-none" title={PROTECTED_GROUP_TOOLTIP}>ESS</span>
-                                   )}
+                                    {/* Hidden toggle — whole param row (user-added / custom / DEV) */}
+                                    {editorUnlocked && caps.hideParam && (
+                                      <button
+                                        onClick={() => toggleRowHidden(def.key)}
+                                        className={`type-body select-none transition-colors ${def.hidden ? "cfg-warn--a35" : "cfg-acc--a25 hover:cfg-acc"}`}
+                                        title={def.hidden ? "Show parameter" : "Hide parameter"}
+                                      >
+                                        {def.hidden ? "\u2713" : "\u25EF"}
+                                      </button>
+                                    )}
 
-                                   {/* Hidden toggle — whole param row (not for protected groups under user/DEV-preview) */}
-                                   {editorUnlocked && caps.hideParam && (
-                                     <button onClick={() => toggleRowHidden(def.key)}
-                                       className={`type-body select-none transition-colors ${def.hidden ? "cfg-warn--a35" : "cfg-acc--a25 hover:cfg-acc"}`}
-                                       title={
-                                         isChromeParam
-                                           ? def.hidden
-                                             ? "Show in catalog (engine panel placement unchanged)"
-                                             : "Hide from catalog (engine panel placement unchanged)"
-                                           : def.hidden
-                                             ? "Show parameter in catalog"
-                                             : "Hide from catalog"
-                                       }>
-                                       {def.hidden ? "\u2713" : "\u25EF"}
-                                     </button>
-                                   )}
-
-                                   {/* Edit meta / Restore / Delete */}
-{editorUnlocked && (caps.editMeta || caps.restore || caps.deleteFactoryParam || caps.deleteUserParam) && (
+                                    {/* Edit meta / Restore / Delete */}
+                                    {editorUnlocked && (caps.editMetadata || caps.restoreParam || caps.deleteParam) && (
                                       <div className="flex items-center gap-1 mr-2">
-                                        {caps.editMeta && (
-                                        <button onClick={() => openParamMetaEditor(def)}
-                                          className="leading-none type-lg font-mono cfg-acc--a40 hover:cfg-warn transition-colors"
-                                          title="Edit param metadata">E</button>
+                                        {caps.editMetadata && (
+                                          <button
+                                            onClick={() => openParamMetaEditor(def)}
+                                            className="leading-none type-lg font-mono cfg-acc--a40 hover:cfg-warn transition-colors"
+                                            title="Edit param metadata"
+                                          >
+                                            E
+                                          </button>
                                         )}
-                                        {caps.restore && !isUserAdded && (
-                                          <button onClick={() => handleRestoreParam(def.key)}
+                                        {caps.restoreParam && isFactoryParam && (
+                                          <button
+                                            onClick={() => handleRestoreParam(def.key)}
                                             className="leading-none type-lg font-mono cfg-inf--a50 hover:cfg-inf transition-colors"
-                                            title="Restore this parameter row to DEFAULT">R</button>
+                                            title="Restore this parameter row to factory default"
+                                          >
+                                            R
+                                          </button>
                                         )}
-                                        {((isUserAdded && caps.deleteUserParam) || (!isUserAdded && caps.deleteFactoryParam)) && (
-                                        <button onClick={() => handleRemoveParam(def.key)}
-                                          className="leading-none type-lg font-mono cfg-dng--a50 hover:cfg-dng transition-colors"
-                                          title={isUserAdded ? "Remove this parameter entirely" : "Remove factory param from config (excluded until reset)"}>D</button>
+                                        {caps.deleteParam && (
+                                          <button
+                                            onClick={() => handleRemoveParam(def.key)}
+                                            className="leading-none type-lg font-mono cfg-dng--a50 hover:cfg-dng transition-colors"
+                                            title={isUserAdded ? "Remove this parameter" : "Remove factory param from config (excluded until reset)"}
+                                          >
+                                            D
+                                          </button>
                                         )}
                                       </div>
                                     )}
-                                   {editorUnlocked && !caps.editMeta && !caps.restore && !caps.deleteFactoryParam && !caps.deleteUserParam && (
-                                     <div className="flex items-center gap-1 mr-2 w-[3.25rem]" title={isChromeParam ? SYSTEM_CATALOG_PARAM_TOOLTIP : PROTECTED_GROUP_TOOLTIP} />
-                                   )}
 
-<span className="w-32 flex flex-col gap-0.5 px-1 py-0.5 truncate" title={def.key}>
-                                       <span className={`type-md font-mono leading-tight ${isUserAdded ? 'cfg-warn' : ''}`}>
-                                         {def.label}
-                                         
-                                       </span>
-                                       <span className="type-tiny font-mono leading-tight cfg-mut">{def.key}</span>
-                                     </span>
+                                    <span className="w-32 flex flex-col gap-0.5 px-1 py-0.5 truncate" title={def.key}>
+                                      <span className={`type-md font-mono leading-tight ${isUserAdded ? "cfg-warn" : ""}`}>
+                                        {def.label}
+                                      </span>
+                                      <span className="type-tiny font-mono leading-tight cfg-mut">{def.key}</span>
+                                    </span>
 
-                                   {/* Value bubbles */}
-                                   <ValueBubbles
-                                     paramKey={def.key}
-                                     editorUnlocked={editorUnlocked}
-                                     currentValue={currentValue}
+                                    {/* Value bubbles */}
+                                    <ValueBubbles
+                                      paramKey={def.key}
+                                      editorUnlocked={editorUnlocked}
+                                      currentValue={currentValue}
                                       onOverrideChange={(val) => setOverride(defKey, val)}
                                       onClearOverride={() => clearOverride(def.key)}
-                                     addValue={editorUnlocked && caps.addValue ? (v: string | number) => addValueToParam(def.key, v) : undefined}
-                                     removeValue={editorUnlocked ? (v: string | number) => removeValueFromParam(def.key, v) : undefined}
-                                     canRemoveValue={(_v, isUa) =>
-                                       isUa ? caps.deleteUserValue : caps.deleteFactoryValue
-                                     }
-                                     toggleHiddenValue={editorUnlocked && caps.hideValue ? (_k: string, v: string | number) => toggleHiddenValue(def.key, v) : undefined}
-                                     hiddenValues={def.hiddenValues || []}
-                                     toggleEssentialsHiddenValue={
-                                       editorUnlocked && caps.structure
-                                         ? (_k: string, v: string | number) => toggleEssentialsHiddenValue(def.key, v)
-                                         : undefined
-                                     }
-                                     essentialsHiddenValues={def.essentialsHiddenValues || []}
+                                      addValue={editorUnlocked && caps.addValue ? (v: string | number) => addValueToParam(def.key, v) : undefined}
+                                      removeValue={editorUnlocked ? (v: string | number) => removeValueFromParam(def.key, v) : undefined}
+                                      canRemoveValue={(_v, isUa) =>
+                                        isUa ? caps.deleteUserValue : caps.deleteFactoryValue
+                                      }
+                                      toggleHiddenValue={editorUnlocked && caps.hideValue ? (_k: string, v: string | number) => toggleHiddenValue(def.key, v) : undefined}
+                                      hiddenValues={def.hiddenValues || []}
+                                      toggleEssentialsHiddenValue={
+                                        editorUnlocked && caps.essentialsCurate
+                                          ? (_k: string, v: string | number) => toggleEssentialsHiddenValue(def.key, v)
+                                          : undefined
+                                      }
+                                      essentialsHiddenValues={def.essentialsHiddenValues || []}
                                       availableValues={def.values || []}
                                       userAddedValues={def.userAddedValues || []}
                                       defaultValue={effectiveDefault !== undefined ? String(effectiveDefault) : undefined}
                                       factoryDefault={factoryDefault !== undefined ? String(factoryDefault) : undefined}
-                                      onChangeDefault={editorUnlocked && caps.setDefault
+                                      onChangeDefault={editorUnlocked && caps.changeDefault
                                         ? (v: string | number) => changeDefaultValue(def.key, v)
                                         : undefined}
-                                      onEditValue={editorUnlocked && caps.editMeta ? (val: string | number) => openSubParamsEditor(def.key, String(val)) : undefined}
+                                      onEditValue={editorUnlocked && caps.editMetadata ? (val: string | number) => openSubParamsEditor(def.key, String(val)) : undefined}
                                       ptype={def.ptype}
                                       subParams={def.sub_params || undefined}
-                                   />
-                                 </div>
+                                    />
+                                  </div>
 
-                                  {/* Inline editors below the row being edited */}
-{editingParamKey === def.key && caps.editMeta && (
-                                     <ParamMetaEditor
-                                       editingKey={editingParamKey}
-                                       form={paramMetaForm!}
-                                       onFieldChange={(field, val) => setParamMetaForm(prev => prev ? ({ ...prev, [field]: val }) : null)}
-                                       onSave={saveParamMetaEdit}
-                                       onCancel={() => { setEditingParamKey(null); setParamMetaForm(null); }}
-                                       existingGroups={existingGroups}
-                                       lockGroup={isChromeParam && !isDevActor}
-                                     />
-                                   )}
+                                  {editingParamKey === def.key && caps.editMetadata && (
+                                    <ParamMetaEditor
+                                      editingKey={editingParamKey}
+                                      form={paramMetaForm!}
+                                      onFieldChange={(field, val) => setParamMetaForm((prev) => (prev ? { ...prev, [field]: val } : null))}
+                                      onSave={saveParamMetaEdit}
+                                      onCancel={() => { setEditingParamKey(null); setParamMetaForm(null); }}
+                                      existingGroups={existingGroups}
+                                      lockGroup={!isDevActor}
+                                    />
+                                  )}
 
                                   {editingValue && editingValue.paramKey === def.key && (
                                     <SubParamsEditor
                                       editingValue={editingValue}
                                       subArgsText={subArgsText}
-                                      onTextChange={(k, v) => setSubArgsText(prev => ({ ...prev, [k]: v }))}
+                                      onTextChange={(k, v) => setSubArgsText((prev) => ({ ...prev, [k]: v }))}
                                       onSave={saveSubParamsEdit}
                                       onDelete={deleteSubParamsEntry}
                                       onCancel={() => setEditingValue(null)}
                                     />
-                                   )}
-                                  </React.Fragment>
-                                  );
-                             })}
+                                  )}
+                                </React.Fragment>
+                              );
+                            })}
                           </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                );
-              })()
-             )}
-            </div>
-
-          {/* Status bar footer */}
-          <div className="flex-shrink-0 px-4 py-2.5 config-section-bar flex items-center justify-between">
-            <span className="type-label font-mono config-muted">{catalogVisibleParams.length} parameter{catalogVisibleParams.length !== 1 ? "s" : ""}{hiddenCount > 0 ? ` (${hiddenCount} hidden)` : ""}</span>
-            {currentProvider && (<span className="type-label font-mono theme-accent-text">{currentProvider.display_name}</span>)}
-          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()
+          )}
         </div>
+
+        {/* Status bar footer */}
+        <div className="flex-shrink-0 px-4 py-2.5 config-section-bar flex items-center justify-between">
+          <span className="type-label font-mono config-muted">
+            {catalogVisibleParams.length} parameter{catalogVisibleParams.length !== 1 ? "s" : ""}
+            {hiddenCount > 0 ? ` (${hiddenCount} hidden)` : ""}
+          </span>
+          {currentProvider && (
+            <span className="type-label font-mono theme-accent-text">{currentProvider.display_name}</span>
+          )}
+        </div>
+      </div>
 
       {/* Param Catalog Search Modal */}
       {showCatalogSearch && (
@@ -1937,14 +1655,11 @@ export default function ParamConfigPanel({
             flag: d.flag,
             ui_group: d.ui_group,
           }))}
-          blockedKeys={catalogVisibleParams.filter((d) => isPlacementChromeParam(d)).map((d) => d.key)}
           editorUnlocked={editorUnlocked}
           onAdd={handleCatalogAdd}
           onClose={() => setShowCatalogSearch(false)}
         />
       )}
-
     </div>
   );
 }
-

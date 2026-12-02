@@ -394,7 +394,7 @@ fn fit_points(model_path: &str) -> Vec<serde_json::Value> {
     };
     let want = model_path.replace('\\', "/").to_lowercase();
     // Partition by fit adapter; behave like the scanner's default for this box.
-    for partition in ["ggml_master", "ggml_tom"] {
+    for partition in ["ggml_master"] {
         let Some(rows) = value
             .get("partitions")
             .and_then(|p| p.get(partition))

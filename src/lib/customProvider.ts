@@ -4,7 +4,7 @@
  */
 
 import type { ProviderConfig, UserEditedTemplateParam } from "./types";
-import { COCKPIT_OWNED_PARAM_KEYS } from "./systemParams";
+import { COCKPIT_OWNED_PARAM_KEYS } from "./paramSurface";
 
 /** Canonical custom type string persisted on providers. */
 const CUSTOM_TEMPLATE_TYPE = "custom";
@@ -27,7 +27,7 @@ export type CustomProviderCapabilities = {
    * Used only when verbose is true. Default "-lv 4" when empty.
    */
   verboseArgs?: string;
-  /** Fusion telemetry adapter: `ggml_master` (full log belt), `ggml_tom`, or `ggml_quiet`
+  /** Fusion telemetry adapter: `ggml_master` (full log belt) or `ggml_quiet`
    * (silent server — no stderr PP/TG logs; brain derives PP + multi-slot TG from
    * /slots + /metrics). Default `ggml_master` when fusion is on.
    */
@@ -55,22 +55,9 @@ export function resolveCustomCapabilities(
   };
 }
 
-/** Parse free-form verbose CLI into argv tokens. */
-function parseVerboseArgs(raw: string): string[] {
-  const s = raw.trim();
-  if (!s) return ["-lv", "3"];
-  return s.split(/\s+/).filter(Boolean);
-}
-
-/**
- * Master-aligned essentials for custom "starter pack".
- * Same keys Master cockpit/chrome expects — regular user-editable rows (not protected).
- * Deleting a key just hides that cockpit control (2B).
- */
 /**
  * Master-aligned **starter pack** keys (no reasoning — often incompatible across forks).
- * Placed in PERFORMANCE (not SYSTEM) so rows stay fully user-editable.
- * Named "starter" (not essentials) to avoid confusion with Essentials config view.
+ * Placed in PERFORMANCE so rows stay fully user-editable on custom providers.
  */
 const CUSTOM_ESSENTIALS_PARAM_KEYS = [
   "ctx",
@@ -82,21 +69,7 @@ const CUSTOM_ESSENTIALS_PARAM_KEYS = [
   "ubatch",
 ] as const;
 
-type CustomEssentialsKey = (typeof CUSTOM_ESSENTIALS_PARAM_KEYS)[number];
-
-/** User-facing group for essentials pack — never SYSTEM (avoids chrome lock). */
 const CUSTOM_ESSENTIALS_UI_GROUP = "PERFORMANCE";
-
-/** Cockpit surface keys — show control only if this key exists on the template. */
-const COCKPIT_BIND_KEYS = [
-  "ctx",
-  "parallel",
-  "kv_quant",
-  "reasoning",
-  "vision",
-  "flash_attn",
-  "load_mode",
-] as const;
 
 export function providerHasParamKey(
   params: Array<{ key: string }> | undefined,
@@ -110,9 +83,6 @@ export function providerHasAnyCockpitBinding(
   params: Array<{ key: string }> | undefined,
 ): boolean {
   if (!params?.length) return false;
-  for (const k of COCKPIT_BIND_KEYS) {
-    if (providerHasParamKey(params, k)) return true;
-  }
   for (const k of COCKPIT_OWNED_PARAM_KEYS) {
     if (providerHasParamKey(params, k)) return true;
   }
@@ -131,31 +101,7 @@ export function shouldSoftLaunchOnForecast(
   return isCustomTemplateType(provider?.template_type);
 }
 
-/**
- * Repair older essentials packs that were pinned into SYSTEM (locked chrome).
- * Moves known pack keys back to PERFORMANCE and clears dock.
- */
-export function repairCustomEssentialsGroups<
-  T extends { key: string; ui_group?: string; dock?: string | null },
->(params: T[]): { params: T[]; changed: boolean } {
-  let changed = false;
-  const pack = new Set<string>(CUSTOM_ESSENTIALS_PARAM_KEYS);
-  // Also repair reasoning leftovers from first pack revision
-  pack.add("reasoning");
-  pack.add("reasoning_preserve");
-  const next = params.map((p) => {
-    if (!pack.has(p.key)) return p;
-    const g = (p.ui_group || "").toUpperCase().replace(/\s+/g, "-");
-    const needs =
-      g === "SYSTEM" || Boolean(p.dock && String(p.dock).trim());
-    if (!needs && g === CUSTOM_ESSENTIALS_UI_GROUP) return p;
-    changed = true;
-    return { ...p, ui_group: CUSTOM_ESSENTIALS_UI_GROUP, dock: "" };
-  });
-  return { params: next, changed };
-}
-
-/** Clone master factory rows into user-owned params (essentials pack). */
+/** Clone master factory rows into user-owned params (starter pack for custom providers). */
 export function masterParamsToUserEssentials(
   masterParams: Array<{
     key: string;
@@ -201,7 +147,6 @@ export function masterParamsToUserEssentials(
       flag_pair: fp.flag_pair || [],
       ptype: (fp.ptype as UserEditedTemplateParam["ptype"]) || "arg_select",
       step: fp.step ?? undefined,
-      // Never copy Master SYSTEM / dock — pack rows must be normal editable params.
       ui_group: CUSTOM_ESSENTIALS_UI_GROUP,
       note: fp.note || "",
       pattern: fp.pattern || "",

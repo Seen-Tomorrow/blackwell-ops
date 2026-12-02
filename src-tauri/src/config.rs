@@ -437,7 +437,7 @@ mod merge_tests {
 
     #[test]
     fn factory_provider_rank_puts_master_first() {
-        assert!(factory_provider_rank(DEFAULT_PROVIDER_ID) < factory_provider_rank("ggml-tom"));
+        assert!(factory_provider_rank(DEFAULT_PROVIDER_ID) < factory_provider_rank("custom-engine"));
     }
 
     #[test]

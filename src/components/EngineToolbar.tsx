@@ -1,5 +1,4 @@
 import type { ConfigViewMode } from "../lib/types";
-import type { ConfigColumnCount } from "../lib/configColumnLayout";
 import type { CtxCockpitDock, HwMonitorDock, LaunchDockPosition } from "../lib/storage";
 import ConfigViewToggle from "./ConfigViewToggle";
 
@@ -145,8 +144,4 @@ export interface EngineToolbarProps {
   showLaunchRail: boolean;
   enginesInRail: boolean;
   onToggleEnginesInRail: () => void;
-  /** `allParamsForDisplay.length > 0` — gates column-count + layout mode controls. */
-  hasParams: boolean;
-  columnCount: ConfigColumnCount;
-  onSetColumnCount: (n: ConfigColumnCount) => void;
 }

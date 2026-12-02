@@ -33,7 +33,7 @@ import { isDevBuild } from "../lib/build";
 import {
   resolveConfigActor,
   type ConfigActor,
-} from "../lib/systemParams";
+} from "../lib/paramSurface";
 import type { ConfigSubTab } from "../lib/appNav";
 
 interface ConfigPageProps {

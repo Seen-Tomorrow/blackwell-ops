@@ -11,11 +11,11 @@
  */
 
 import type { ConfigViewMode, UserEditedTemplateParam } from "./types";
-import { PANEL_CHROME_PARAM_KEYS } from "./paramDisplayZone";
 import {
   COCKPIT_OWNED_PARAM_KEYS,
   isCockpitOwnedParam,
-} from "./systemParams";
+  PANEL_CHROME_PARAM_KEYS,
+} from "./paramSurface";
 import {
   isEssentialParam,
   LAUNCH_DOCK_PARAM_KEYS,

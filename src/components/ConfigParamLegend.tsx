@@ -7,6 +7,7 @@ import {
 
 interface ConfigParamLegendProps {
   editorUnlocked: boolean;
+  isDevActor?: boolean;
 }
 
 function LegendChip({
@@ -51,8 +52,11 @@ function LegendSection({
   );
 }
 
-/** CONFIG / PARAMETERS — bubble colors and editor controls. */
-export default function ConfigParamLegend({ editorUnlocked }: ConfigParamLegendProps) {
+/** CONFIG / PARAMETERS — value chip states and editor controls. */
+export default function ConfigParamLegend({
+  editorUnlocked,
+  isDevActor = false,
+}: ConfigParamLegendProps) {
   const [expanded, setExpanded] = useState(
     () => loadConfigParamLegend() === "open",
   );
@@ -69,7 +73,7 @@ export default function ConfigParamLegend({ editorUnlocked }: ConfigParamLegendP
         <p className="type-tiny font-mono config-muted leading-relaxed">
           Values shown are your catalog defaults.
           <span className="block mt-1 cfg-acc--a75">
-            Unlock <span className="cfg-acc">EDITOR</span> to add, hide, or remove options.
+            Unlock <span className="cfg-acc">EDITOR</span> to customize values or add CLI flags.
           </span>
           <span className="block mt-1 opacity-70">
             Mistake? <span className="cfg-mut">RESET TO DEFAULTS</span> restores the shipped preset.
@@ -93,7 +97,7 @@ export default function ConfigParamLegend({ editorUnlocked }: ConfigParamLegendP
   }
 
   return (
-    <div className="config-param-legend config-form-panel rounded-sm p-2.5 max-w-[420px]">
+    <div className="config-param-legend config-form-panel rounded-sm p-2.5 max-w-[440px]">
       <button
         type="button"
         onClick={() => setLegendState(false)}
@@ -111,7 +115,7 @@ export default function ConfigParamLegend({ editorUnlocked }: ConfigParamLegendP
                 32K
               </LegendChip>
             }
-            label="Default for new launches"
+            label="Factory default"
           />
           <LegendRow
             chip={
@@ -143,13 +147,13 @@ export default function ConfigParamLegend({ editorUnlocked }: ConfigParamLegendP
                 old
               </LegendChip>
             }
-            label="Hidden — click eye to show again"
+            label="Hidden — click eye to show"
           />
         </LegendSection>
 
         <LegendSection title="Controls">
           <LegendRow chip={<span className="type-sm font-mono cfg-acc--a70">*</span>} label="Set as default" />
-          <LegendRow chip={<span className="type-sm font-mono cfg-dng">×</span>} label="Remove from your catalog" />
+          <LegendRow chip={<span className="type-sm font-mono cfg-dng">×</span>} label="Delete custom value" />
           <LegendRow
             chip={
               <svg width="12" height="12" viewBox="0 0 24 24" className="cfg-acc--a50">
@@ -162,33 +166,31 @@ export default function ConfigParamLegend({ editorUnlocked }: ConfigParamLegendP
                 <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" strokeWidth="2" />
               </svg>
             }
-            label="Hide or show this value"
+            label="Hide or show value"
           />
-          <LegendRow chip={<span className="type-body font-mono cfg-mut">◯</span>} label="Hide whole parameter row" />
-          <LegendRow chip={<span className="type-body font-mono cfg-mut">☰</span>} label="Drag to reorder" />
-          <LegendRow
-            chip={<span className="type-tiny font-mono cfg-acc--a70">ESS</span>}
-            label="Include param in engine Essentials (green = on, struck = excluded)"
-          />
-          <LegendRow
-            chip={<span className="type-tiny font-mono cfg-acc--a70">ESS</span>}
-            label="On a value bubble: same ESS toggle — hide that value from Essentials only (Full still shows it)"
-          />
-          <LegendRow chip={<span className="type-md font-mono cfg-acc--a50">E</span>} label="Edit label, group, flags" />
-          <LegendRow chip={<span className="type-md font-mono cfg-dng">D</span>} label="Remove parameter" />
-          <LegendRow chip={<span className="type-md font-mono cfg-inf">R</span>} label="Restore shipped preset for row" />
-          <LegendRow chip={<span className="type-micro font-mono cfg-mut px-1 border cfg-bord rounded-sm">REN</span>} label="Rename group" />
+          <LegendRow chip={<span className="type-md font-mono cfg-inf">R</span>} label="Restore factory row" />
+          <LegendRow chip={<span className="type-body font-mono cfg-mut">◯</span>} label="Hide catalog-added row" />
+          <LegendRow chip={<span className="type-md font-mono cfg-acc--a50">E</span>} label="Edit catalog-added param" />
+          <LegendRow chip={<span className="type-md font-mono cfg-dng">D</span>} label="Delete catalog-added param" />
+          {isDevActor && (
+            <>
+              <LegendRow chip={<span className="type-body font-mono cfg-mut">☰</span>} label="Drag to reorder (DEV)" />
+              <LegendRow chip={<span className="type-tiny font-mono cfg-acc--a70">ESS</span>} label="Curate Essentials (DEV)" />
+              <LegendRow
+                chip={<span className="type-micro font-mono cfg-mut px-1 border cfg-bord rounded-sm">REN</span>}
+                label="Rename group (DEV)"
+              />
+            </>
+          )}
         </LegendSection>
       </div>
       <p className="mt-2 pt-2 border-t cfg-bord--a25 type-micro font-mono config-muted leading-relaxed">
-        <span className="cfg-acc">SYSTEM PARAMS</span> section = protected factory groups (flag, not name).
-        Expand values, set defaults, hide options; factory chips cannot be deleted (hide only). Engine chrome
-        placement is still fixed for Launch panel keys.
+        Factory parameter rows are wired to cockpit controls: add/delete your own values, hide/show shipped options, or change defaults.
       </p>
       <p className="mt-1 type-micro font-mono config-muted leading-relaxed">
-        Yellow row border = param you added from catalog. DEV builds can toggle{" "}
-        <span className="cfg-mut">DEV EDIT / USER VIEW</span> to preview restrictions.{" "}
-        <span className="cfg-mut">RESET TO DEFAULTS</span> undoes everything.
+        Params added via <span className="cfg-warn">+ ADD NEW FROM CATALOG</span> appear at the top in{" "}
+        <span className="cfg-warn">USER-ADDED-FROM-CATALOG</span> with full edit &amp; delete control.{" "}
+        <span className="cfg-mut">RESET TO DEFAULTS</span> restores the shipped template immediately while keeping binaries, endpoints, and per-model settings.
       </p>
     </div>
   );

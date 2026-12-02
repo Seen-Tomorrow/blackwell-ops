@@ -1,6 +1,6 @@
 import type { UserEditedTemplateParam } from "./types";
 import { isSpecProfileParamKey } from "./specProfiles";
-import { isCockpitOwnedParam } from "./systemParams";
+import { isCockpitOwnedParam } from "./paramSurface";
 
 /** Fingerprint visibility + defaults so config reloads when SPEC group toggles. */
 export function paramsVisibilityFingerprint(params: UserEditedTemplateParam[]): string {

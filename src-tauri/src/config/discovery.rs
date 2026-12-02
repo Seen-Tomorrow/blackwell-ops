@@ -57,11 +57,7 @@ pub fn params_for_provider(provider_id: &str) -> Vec<crate::types::UserEditedTem
 
 /// Fresh-install provider table order — user `display_order` from CONFIG overrides after reorder.
 pub fn factory_provider_rank(id: &str) -> i32 {
-    match id {
-        id if id == DEFAULT_PROVIDER_ID => 0,
-        "ggml-tom" => 1,
-        _ => 2,
-    }
+    if id == DEFAULT_PROVIDER_ID { 0 } else { 1 }
 }
 
 /// Discover providers from disk: scan runtime/ directory for default configs.

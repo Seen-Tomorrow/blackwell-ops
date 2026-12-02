@@ -1,13 +1,9 @@
 import type { ConfigViewMode, ProviderDefaultParam, SpawnProfile, UserEditedTemplateParam } from "./types";
-import { PANEL_CHROME_PARAM_KEYS } from "./paramDisplayZone";
 import {
-  COCKPIT_OWNED_PARAM_KEYS,
   ENGINE_ONLY_PARAM_KEYS,
   isCatalogVisibleParam,
-  isPlacementChromeParam,
-} from "./systemParams";
-import { isModelSpecParamKey, SPEC_DECODING_UI_GROUP } from "./specDraft";
-import { paramUiGroup } from "./storage";
+  isPanelChromeParam,
+} from "./paramSurface";
 
 /** Dock / launch chrome — always shown in essentials (alias uses separate row). */
 export const LAUNCH_DOCK_PARAM_KEYS = ["base_port"] as const;
@@ -21,50 +17,7 @@ export const SPEC_DECODING_LAUNCH_KEYS = [
   "spec_draft_p_min",
 ] as const;
 
-function skipSpecParamForLaunch(p: UserEditedTemplateParam, _specActive: boolean): boolean {
-  // Profile knobs flatten to CLI keys at launch — never emit mtp_*/dflash_* rows as raw extras.
-  const g = paramUiGroup(p.ui_group);
-  if (g === "SPECULATIVE-NGRAM" || g === "SPECULATIVE-MTP" || g === "SPECULATIVE-DFLASH") return true;
-  if (g === SPEC_DECODING_UI_GROUP || isModelSpecParamKey(p.key)) return true;
-  return false;
-}
-
 const DEFAULT_ESSENTIAL_KEYS = ["device", "ctx"] as const;
-
-/** Factory FIT whitelist (param keys only — split handled separately for multi-GPU). */
-function resolveFitLaunchKeys(profile?: SpawnProfile): string[] {
-  const raw = profile?.essentialParamKeys ?? [...DEFAULT_ESSENTIAL_KEYS];
-  return raw.filter((k) => k !== "split");
-}
-
-/** AUTO FIT launch + panel filter keys (split included when multi-GPU). */
-function resolveFitLaunchExtraKeys(opts: {
-  profile?: SpawnProfile;
-  specActive: boolean;
-  multiGpu: boolean;
-}): string[] {
-  const keys = new Set<string>([
-    ...resolveFitLaunchKeys(opts.profile),
-    ...LAUNCH_DOCK_PARAM_KEYS,
-  ]);
-  if (opts.multiGpu) keys.add("split");
-  if (opts.specActive) {
-    for (const k of SPEC_DECODING_LAUNCH_KEYS) keys.add(k);
-  }
-  return [...keys];
-}
-
-const FIT_PANEL_CHROME_SCROLL_SKIP = new Set(["device", "split", "base_port"]);
-
-/** Scroll-area params under AUTO FIT — whitelist minus GpuAssign / dock chrome. */
-function filterParamsForFitLaunchDisplay(
-  params: UserEditedTemplateParam[],
-  launchKeys: Set<string>,
-): UserEditedTemplateParam[] {
-  return params.filter(
-    (d) => !d.hidden && launchKeys.has(d.key) && !FIT_PANEL_CHROME_SCROLL_SKIP.has(d.key),
-  );
-}
 
 /** Factory baseline for Essentials view (param panel filter only). */
 export function resolveEssentialParamKeys(profile?: SpawnProfile): Set<string> {
@@ -81,23 +34,9 @@ export function isEssentialParam(
   return factoryEssentialKeys.has(def.key);
 }
 
-/** True when a value is excluded from Essentials UI only (not Full, not catalog). */
-function isEssentialsHiddenValue(
-  def: { essentialsHiddenValues?: (string | number)[] },
-  value: string | number,
-): boolean {
-  return (def.essentialsHiddenValues || []).some((v) => String(v) === String(value));
-}
-
-/**
- * Filter display values for engine Essentials mode.
- * Always drops catalog hiddenValues; in essentials also drops essentialsHiddenValues.
- */
+/** Canonical value key so numeric 8192 and string "8192" match. */
 function valueKeyForHide(v: string | number): string {
-  if (typeof v === "number" && Number.isFinite(v)) {
-    // Canonical numeric key so 8192 and "8192" match.
-    return String(v);
-  }
+  if (typeof v === "number" && Number.isFinite(v)) return String(v);
   const s = String(v).trim();
   if (/^-?\d+(\.\d+)?$/.test(s)) {
     const n = Number(s);
@@ -106,6 +45,10 @@ function valueKeyForHide(v: string | number): string {
   return s;
 }
 
+/**
+ * Filter display values for engine Essentials mode.
+ * Always drops catalog hiddenValues; in essentials also drops essentialsHiddenValues.
+ */
 export function filterParamValuesForConfigView(
   def: UserEditedTemplateParam,
   values: (string | number)[],
@@ -120,12 +63,10 @@ export function filterParamValuesForConfigView(
   return out;
 }
 
-;
-
 /**
  * Snap a single value out of essentialsHiddenValues (and catalog hiddenValues)
  * onto a still-visible chip for Essentials / Full Auto launch.
- * Assisted Full must not call this — power keeps the fat bag.
+ * Assisted Full must not call this — power keeps the full bag.
  */
 function snapValueOutOfEssentialsHide(
   def: UserEditedTemplateParam,
@@ -148,7 +89,6 @@ function snapValueOutOfEssentialsHide(
   const curKey = valueKeyForHide(asChip);
   if (visible.some((v) => valueKeyForHide(v) === curKey)) return current;
 
-  // Prefer factory / row default if still visible
   const preferred = def.defaultValue ?? def.factoryDefault;
   if (preferred !== undefined && preferred !== null && preferred !== "") {
     const pChip: string | number =
@@ -239,8 +179,8 @@ export function buildParamsForFactoryExport(
 }
 
 /**
- * Effective Essentials list for factory export — scroll-area params only (excludes
- * engine chrome / topology-owned keys). Order follows param `order`.
+ * Effective Essentials list for factory export — non-chrome params only.
+ * Order follows param `order`.
  */
 export function computeEssentialParamKeysForExport(
   params: UserEditedTemplateParam[],
@@ -250,7 +190,7 @@ export function computeEssentialParamKeysForExport(
   const keys: string[] = [];
   const seen = new Set<string>();
   for (const p of sorted) {
-    if (p.hidden || !isCatalogVisibleParam(p) || isPlacementChromeParam(p)) continue;
+    if (p.hidden || !isCatalogVisibleParam(p) || isPanelChromeParam(p)) continue;
     if (!isEssentialParam(p, factoryEssentialKeys)) continue;
     if (seen.has(p.key)) continue;
     seen.add(p.key);
@@ -261,46 +201,4 @@ export function computeEssentialParamKeysForExport(
 
 export function providerSupportsFitLaunch(profile?: SpawnProfile): boolean {
   return Boolean(profile?.auto_vram || profile?.fit_style);
-}
-
-/**
- * Keys emitted on MANUAL launch — essentials view filters; full passes all visible params.
- * Prefer `resolveLaunchKeySet` + LaunchPolicy for new code (see launchPolicy.ts).
- */
-function resolveManualLaunchKeys(opts: {
-  configView: ConfigViewMode;
-  essentialFactoryKeys: Set<string>;
-  specActive: boolean;
-  allParams: UserEditedTemplateParam[];
-}): string[] {
-  const chrome = [...PANEL_CHROME_PARAM_KEYS, ...LAUNCH_DOCK_PARAM_KEYS];
-  const keys = new Set<string>(chrome);
-
-  if (opts.configView === "full") {
-    for (const p of opts.allParams) {
-      if (!p.hidden && !skipSpecParamForLaunch(p, opts.specActive)) keys.add(p.key);
-    }
-  } else {
-    for (const p of opts.allParams) {
-      if (
-        !p.hidden
-        && isEssentialParam(p, opts.essentialFactoryKeys)
-        && !skipSpecParamForLaunch(p, opts.specActive)
-      ) {
-        keys.add(p.key);
-      }
-    }
-  }
-
-  // Cockpit-owned knobs must always reach CLI when present on the template.
-  const templateKeys = new Set(opts.allParams.map((p) => p.key));
-  for (const k of COCKPIT_OWNED_PARAM_KEYS) {
-    if (templateKeys.has(k)) keys.add(k);
-  }
-
-  if (opts.specActive) {
-    for (const k of SPEC_DECODING_LAUNCH_KEYS) keys.add(k);
-  }
-
-  return [...keys];
 }

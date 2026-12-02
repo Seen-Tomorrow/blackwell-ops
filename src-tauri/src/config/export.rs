@@ -107,9 +107,7 @@ const FACTORY_CONFIG_KEY_ORDER: &[&str] = &[
     "protectedGroups",
 ];
 
-const SYSTEM_UI_GROUP: &str = "SYSTEM";
-
-/// Factory export: preserve saved group order, dedupe, pin protected groups last.
+/// Factory export: preserve saved group order, dedupe, pin explicitly protected groups last.
 pub fn finalize_factory_group_order(order: Vec<String>, protected_groups: &[String]) -> Vec<String> {
     let prot: std::collections::HashSet<String> = protected_groups
         .iter()
@@ -124,7 +122,7 @@ pub fn finalize_factory_group_order(order: Vec<String>, protected_groups: &[Stri
         if norm.is_empty() || !seen.insert(norm.clone()) {
             continue;
         }
-        if prot.contains(&norm) || norm == SYSTEM_UI_GROUP {
+        if prot.contains(&norm) {
             locked.push(norm);
         } else {
             normal.push(norm);
@@ -136,11 +134,6 @@ pub fn finalize_factory_group_order(order: Vec<String>, protected_groups: &[Stri
             seen.insert(norm.clone());
             locked.push(norm);
         }
-    }
-    if !seen.contains(SYSTEM_UI_GROUP)
-        && order.iter().any(|g| normalize_ui_group(g) == SYSTEM_UI_GROUP)
-    {
-        locked.push(SYSTEM_UI_GROUP.to_string());
     }
     normal.extend(locked);
     normal
@@ -318,9 +311,6 @@ pub fn export_provider_factory_template(
                 continue;
             }
             out.push(norm);
-        }
-        if out.is_empty() {
-            out.push(SYSTEM_UI_GROUP.to_string());
         }
         out
     };

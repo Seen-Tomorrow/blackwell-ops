@@ -16,7 +16,6 @@ export type BlackwellErrorKind =
   | "engine_spawn_failed"
   | "fit_probe_skipped"
   | "fit_binary_missing"
-  | "fit_binary_mismatch"
   | "fit_probe_timeout"
   | "fit_probe_failed";
 

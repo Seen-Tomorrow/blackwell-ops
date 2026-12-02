@@ -8,6 +8,7 @@
  */
 
 import type { UserEditedTemplateParam } from "./types";
+import { DEDICATED_BAY_SURFACE_KEYS } from "./paramSurface";
 
 export type ParamValue = string | number;
 export type ParamBag = Record<string, unknown>;
@@ -68,24 +69,9 @@ export const COMPAT_KEYS = [
 
 // ── Surface routing ─────────────────────────────────────────────────────────
 
-/** Params promoted out of the maintenance bay. */
-const SURFACE_PARAM_KEYS: ReadonlySet<string> = new Set<string>([
-  ...SAMPLER_KEYS,
-  "batch",
-  "ubatch",
-  "unified_kv",
-  /** PROMPT CACHE lives on the TASK row — never a free chip. */
-  "cache_ram",
-  /** Expert offload/cache knobs are owned by Overdrive / Tweaks — never free chips. */
-  "cpu_moe",
-  "n_cpu_moe",
-  "moe_cache_mib",
-  "moe_cache_cpu_share",
-  ...COMPAT_KEYS,
-]);
-
+/** Params promoted out of the maintenance bay (delegates to unified paramSurface registry). */
 export function isSurfaceParam(key: string): boolean {
-  return SURFACE_PARAM_KEYS.has(key);
+  return DEDICATED_BAY_SURFACE_KEYS.has(key);
 }
 
 /**

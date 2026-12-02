@@ -64,8 +64,6 @@ pub fn reset_param_to_template(provider_id: String, param_key: String) -> Result
     Ok(user_edited_param_from_template(tp, order))
 }
 
-/// Delete provider's user config file so it regenerates from fresh factory template on next load.
-/// Called by frontend RESET TO DEFAULTS button — instant recovery to 1:1 with factory state.
 /// Dev/testing: reset first-run fields (model paths → default `models/`), clear GGUF cache,
 /// re-discover bundled providers, persist, and sync in-memory config (webview reload ≠ Rust restart).
 #[tauri::command]

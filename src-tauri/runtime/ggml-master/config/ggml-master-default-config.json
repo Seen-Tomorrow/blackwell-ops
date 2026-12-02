@@ -6,16 +6,16 @@
   "display_name": "GGML Master",
   "git_url": "https://github.com/ggml-org/llama.cpp",
   "groupOrder": [
+    "USER-ADDED-FROM-CATALOG",
+    "CORE",
     "PERFORMANCE",
     "SAMPLER",
     "DEV-WORKFLOW",
     "FEATURE-FLAGS",
     "EXPERTS",
-    "USER-ADDED-FROM-CATALOG",
     "SPECULATIVE-NGRAM",
     "SPECULATIVE-MTP",
-    "SPECULATIVE-DFLASH",
-    "SYSTEM"
+    "SPECULATIVE-DFLASH"
   ],
   "id": "ggml-master",
   "params": [
@@ -808,7 +808,7 @@
       "ptype": "arg_select_double",
       "step": null,
       "sub_params": null,
-      "ui_group": "SYSTEM",
+      "ui_group": "CORE",
       "values": [
         "q4_0",
         "q8_0",
@@ -833,7 +833,7 @@
       "ptype": "slider",
       "step": 1024.0,
       "sub_params": null,
-      "ui_group": "SYSTEM",
+      "ui_group": "CORE",
       "values": [
         4096,
         8192,
@@ -859,7 +859,7 @@
       "ptype": "arg_select",
       "step": null,
       "sub_params": null,
-      "ui_group": "SYSTEM",
+      "ui_group": "CORE",
       "values": [
         1,
         2,
@@ -911,7 +911,7 @@
           "-1"
         ]
       },
-      "ui_group": "SYSTEM",
+      "ui_group": "CORE",
       "values": [
         "on",
         "off",
@@ -933,7 +933,7 @@
       "ptype": "arg_select",
       "step": null,
       "sub_params": null,
-      "ui_group": "SYSTEM",
+      "ui_group": "CORE",
       "values": [
         "none",
         "layer",
@@ -953,7 +953,7 @@
       "ptype": "logic_only",
       "step": null,
       "sub_params": null,
-      "ui_group": "SYSTEM",
+      "ui_group": "CORE",
       "values": [
         8080,
         8180,
@@ -974,16 +974,11 @@
       "ptype": "text",
       "step": null,
       "sub_params": null,
-      "ui_group": "SYSTEM",
+      "ui_group": "CORE",
       "values": []
     }
   ],
-  "protectedGroups": [
-    "SYSTEM",
-    "SPECULATIVE-NGRAM",
-    "SPECULATIVE-MTP",
-    "SPECULATIVE-DFLASH"
-  ],
+  "protectedGroups": [],
   "spawn_profile": {
     "alias_flag": [
       "--alias"
@@ -1011,10 +1006,6 @@
     "port_flag": [
       "--port"
     ],
-    "simple_param_keys": [
-      "batch",
-      "ubatch"
-    ],
     "supports_fusion": true,
     "tensor_split": true,
     "verbosity_args": [
@@ -1022,6 +1013,6 @@
       "4"
     ]
   },
-  "templateVersion": 72,
+  "templateVersion": 73,
   "template_type": "ggml-llama"
 }

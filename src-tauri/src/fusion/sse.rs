@@ -6,7 +6,7 @@
 //! stays zero/None instead of being guessed.
 //!
 //! Selected once, at launch, by the capability probe in `start_brain`. The poll brain remains the
-//! fallback for engines without the telemetry patch (STABLE builds, ggml-tom, unpatched forks).
+//! fallback for engines without the telemetry patch (STABLE builds, unpatched forks).
 //!
 //! The request lifecycle (clock, TTFT split, freeze/latch) is the shared
 //! [`RequestLifecycle`] — this module feeds it stream numbers and never re-derives the policy.

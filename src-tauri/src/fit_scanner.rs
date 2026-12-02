@@ -134,7 +134,6 @@ pub fn resolve_fit_binary(
     binary_profile: &str,
 ) -> Result<String, String> {
     let profile = fit_scan_profile(binary_profile);
-    let fit_adapter = resolve_fit_adapter(provider_id);
 
     if let Some(fit) = foundry_fit_binary(provider_id, profile) {
         return Ok(fit);
@@ -150,46 +149,36 @@ pub fn resolve_fit_binary(
         }
     }
 
-    // Tom rejects master `--fit-print` output — never borrow ggml-master fit-params.
-    if fit_adapter != crate::fit_adapters::FitAdapterId::GgmlTom {
-        for borrow_id in fit_binary_borrow_chain(provider_id) {
-            if borrow_id.eq_ignore_ascii_case(provider_id) {
-                continue;
-            }
-            if let Some(fit) = foundry_fit_binary(&borrow_id, profile) {
+    for borrow_id in fit_binary_borrow_chain(provider_id) {
+        if borrow_id.eq_ignore_ascii_case(provider_id) {
+            continue;
+        }
+        if let Some(fit) = foundry_fit_binary(&borrow_id, profile) {
+            log::info!(
+                "[FIT] Using foundry llama-fit-params from '{}' for provider '{}'",
+                borrow_id,
+                provider_id
+            );
+            return Ok(fit);
+        }
+        if let Some(fit) = bundled_fit_binary(&borrow_id, profile) {
+            log::info!(
+                "[FIT] Using bundled llama-fit-params from '{}' for provider '{}'",
+                borrow_id,
+                provider_id
+            );
+            return Ok(fit);
+        }
+        if let Ok(borrow_server) = crate::engine_utils::find_provider_binary(cfg, &borrow_id, profile) {
+            if let Some(fit) = find_fit_binary(borrow_server.to_str().unwrap_or("")) {
                 log::info!(
-                    "[FIT] Using foundry llama-fit-params from '{}' for provider '{}'",
+                    "[FIT] Using llama-fit-params beside '{}' server for provider '{}'",
                     borrow_id,
                     provider_id
                 );
                 return Ok(fit);
-            }
-            if let Some(fit) = bundled_fit_binary(&borrow_id, profile) {
-                log::info!(
-                    "[FIT] Using bundled llama-fit-params from '{}' for provider '{}'",
-                    borrow_id,
-                    provider_id
-                );
-                return Ok(fit);
-            }
-            if let Ok(borrow_server) = crate::engine_utils::find_provider_binary(cfg, &borrow_id, profile) {
-                if let Some(fit) = find_fit_binary(borrow_server.to_str().unwrap_or("")) {
-                    log::info!(
-                        "[FIT] Using llama-fit-params beside '{}' server for provider '{}'",
-                        borrow_id,
-                        provider_id
-                    );
-                    return Ok(fit);
-                }
             }
         }
-    }
-
-    if fit_adapter == crate::fit_adapters::FitAdapterId::GgmlTom {
-        return Err(format!(
-            "Tom FIT requires ggml-tom llama-fit-params (Foundry {}). Build Tom {} in Foundry.",
-            profile, profile
-        ));
     }
 
     Err(format!(
@@ -688,16 +677,6 @@ pub async fn scan_single_anchor(
     cuda_visible_devices: &str,
     adapter: crate::fit_adapters::FitAdapterId,
 ) -> Result<FitScanRaw, String> {
-    if adapter == crate::fit_adapters::FitAdapterId::GgmlTom {
-        let norm = fit_binary.replace('\\', "/").to_lowercase();
-        if !norm.contains("ggml-tom") {
-            return Err(format!(
-                "Tom FIT requires ggml-tom llama-fit-params (Foundry {}). Resolved: {}",
-                crate::config::FIT_SCAN_BINARY_PROFILE,
-                fit_binary
-            ));
-        }
-    }
     let model_path = args
         .iter()
         .position(|a| a == "-m")

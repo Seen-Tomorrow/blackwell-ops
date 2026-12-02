@@ -58,16 +58,6 @@ function isCatalogOverrideStoreV2(raw: unknown): raw is CatalogOverrideStoreV2 {
   return true;
 }
 
-/** Flat v1 bag: plain object with no version field (or version !== 2). */
-function isFlatCatalogOverride(raw: unknown): raw is Record<string, unknown> {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
-  if (isCatalogOverrideStoreV2(raw)) return false;
-  // Reject accidental nested half-migrates without version
-  const o = raw as Record<string, unknown>;
-  if ("profiles" in o && typeof o.profiles === "object") return false;
-  return true;
-}
-
 export function readCatalogOverrideStore(
   providerId: string,
   factoryDefaults: Record<string, unknown>,
@@ -107,27 +97,6 @@ export function writeCatalogOverrideStore(
   store: CatalogOverrideStoreV2,
 ): void {
   writeJsonStorage(catalogOverrideKey(providerId), store);
-}
-
-function readProfileValues(
-  providerId: string,
-  policyId: LaunchPolicyId,
-  factoryDefaults: Record<string, unknown>,
-): LaunchProfileMap {
-  const store = readCatalogOverrideStore(providerId, factoryDefaults, policyId);
-  return { ...store.profiles[policyId] };
-}
-
-function writeProfileValues(
-  providerId: string,
-  policyId: LaunchPolicyId,
-  values: LaunchProfileMap,
-  factoryDefaults: Record<string, unknown> = {},
-): void {
-  const store = readCatalogOverrideStore(providerId, factoryDefaults, policyId);
-  store.profiles[policyId] = { ...values };
-  store.activePolicy = policyId;
-  writeCatalogOverrideStore(providerId, store);
 }
 
 /** Patch keys into one profile (durable). */

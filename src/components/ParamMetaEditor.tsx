@@ -2,7 +2,7 @@
 // Extracted from ParamConfigPanel.
 
 import { useState } from "react";
-import { SYSTEM_CATALOG_PARAM_TOOLTIP } from "../lib/systemParams";
+import { FACTORY_PARAM_LOCKED_TOOLTIP } from "../lib/paramSurface";
 
 export interface ParamMetaForm {
   label: string;
@@ -103,7 +103,7 @@ export default function ParamMetaEditor({
             <span className="type-tiny font-mono cfg-mut">group</span>
             <select
               disabled={lockGroup}
-              title={lockGroup ? SYSTEM_CATALOG_PARAM_TOOLTIP : undefined}
+              title={lockGroup ? FACTORY_PARAM_LOCKED_TOOLTIP : undefined}
               value={
                 form.uiGroup === "__custom__" ||
                 (form.uiGroup && !existingGroups.includes(form.uiGroup))

@@ -22,7 +22,7 @@ import {
   SPEC_PROFILE_DFLASH_GROUP,
   SPEC_PROFILE_MTP_GROUP,
   SPEC_PROFILE_NGRAM_GROUP,
-} from "../systemParams";
+} from "../paramSurface";
 import type { SpecProfileGroup } from "../specProfiles";
 import type { SpecBoostMethod } from "../specProfiles";
 import type { DraftRole, SpecCapability } from "../specDraft";
