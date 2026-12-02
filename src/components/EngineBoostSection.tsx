@@ -70,6 +70,9 @@ export default function EngineBoostSection(props: EngineBoostSectionProps) {
     onAutoSpec,
     autoWorkload,
     onAutoWorkload,
+    modelDefaultsAvailable,
+    modelDefaultsActive,
+    onModelDefaults,
     autoFitState,
     autoFixing,
     onAutoFix,
@@ -153,6 +156,9 @@ export default function EngineBoostSection(props: EngineBoostSectionProps) {
         onAutoSpec={onAutoSpec}
         autoWorkload={autoWorkload}
         onAutoWorkload={onAutoWorkload}
+        modelDefaultsAvailable={modelDefaultsAvailable}
+        modelDefaultsActive={modelDefaultsActive}
+        onModelDefaults={onModelDefaults}
         autoFitState={autoFitState}
         autoFixing={autoFixing}
         onAutoFix={onAutoFix}
@@ -230,6 +236,9 @@ export interface EngineBoostSectionProps {
   onAutoSpec?: (speed: SpeedBoostId) => void;
   autoWorkload?: FullAutoWorkload | null;
   onAutoWorkload?: (workload: FullAutoWorkload) => void;
+  modelDefaultsAvailable?: boolean;
+  modelDefaultsActive?: boolean;
+  onModelDefaults?: () => void;
   autoFitState?: FullAutoFitState;
   autoFixing?: boolean;
   onAutoFix?: () => void;

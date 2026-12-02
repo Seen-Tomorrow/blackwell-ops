@@ -162,6 +162,9 @@ export interface MultiAgentBoosterProps {
   onAutoSpec?: (speed: SpeedBoostId) => void;
   autoWorkload?: FullAutoWorkload | null;
   onAutoWorkload?: (workload: FullAutoWorkload) => void;
+  modelDefaultsAvailable?: boolean;
+  modelDefaultsActive?: boolean;
+  onModelDefaults?: () => void;
   autoFitState?: FullAutoFitState;
   autoFixing?: boolean;
   onAutoFix?: () => void;
@@ -233,6 +236,9 @@ export default function MultiAgentBooster({
   onAutoSpec,
   autoWorkload,
   onAutoWorkload,
+  modelDefaultsAvailable,
+  modelDefaultsActive,
+  onModelDefaults,
   autoFitState,
   autoFixing,
   onAutoFix,
@@ -862,7 +868,25 @@ export default function MultiAgentBooster({
         ) : null}
         <div className="full-auto-cockpit__header-right flex items-center gap-1.5 min-w-0 ml-auto shrink-0">
           <CockpitFlagToolbar
-            flags={hero ? flagToggles.filter((f) => f.key !== "flash_attn") : flagToggles}
+            flags={
+              hero
+                ? [
+                    ...(showThink
+                      ? [
+                          {
+                            key: "think",
+                            label: "THINK",
+                            title: "Toggle reasoning / thinking budget",
+                            values: ["on", "off"],
+                            current: think === "off" || think === "0" ? "off" : "on",
+                            onChange: (v: string) => onThink(v === "off" ? "off" : "on"),
+                          },
+                        ]
+                      : []),
+                    ...flagToggles.filter((f) => f.key !== "flash_attn"),
+                  ]
+                : flagToggles
+            }
           />
         </div>
       </div>
@@ -879,6 +903,9 @@ export default function MultiAgentBooster({
               fixing={autoFixing}
               onGoal={onAutoGoal}
               onWorkload={onAutoWorkload ?? (() => {})}
+              modelDefaultsAvailable={modelDefaultsAvailable}
+              modelDefaultsActive={modelDefaultsActive}
+              onModelDefaults={onModelDefaults}
               onFix={onAutoFix}
               onTakeControl={onTakeControl}
             />

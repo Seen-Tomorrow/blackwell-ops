@@ -78,9 +78,12 @@ import { computeGpuAvailableList } from "../services/vram/shared";
 import {
   FULL_AUTO_GOALS,
   FULL_AUTO_WORKLOADS,
+  canFitSingleGpuForFastest,
   detectSamplerTask,
   modelSamplerFrom,
   modelSamplerFromShape,
+  pickAgentsModeForVram,
+  pickSafeAutopilotCtx,
   type FullAutoGoal,
   type FullAutoWorkload,
 } from "../lib/fullAutoGoals";
@@ -1151,9 +1154,12 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     [model],
   );
 
+  const [autoModelDefaultsActive, setAutoModelDefaultsActive] = useState(false);
+
   /** M DEFAULTS: apply only what the model declares, leaving the rest of the profile. */
   const applyModelDefaults = useCallback(() => {
     if (!modelSampler) return;
+    setAutoModelDefaultsActive(true);
     for (const [key, value] of Object.entries(modelSampler)) {
       if (!allParamsResolved.some((param) => param.key === key)) continue;
       updateParam(key, value);
@@ -1163,6 +1169,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
   /** Apply a task's explicit sampler + compat values. Shared by AUTOPILOT and ASSISTED. */
   const applyWorkloadPreset = useCallback(
     (workload: FullAutoWorkload) => {
+      setAutoModelDefaultsActive(false);
       setAutoWorkload(workload);
       const option = FULL_AUTO_WORKLOADS.find((item) => item.id === workload);
       if (!option) return;
@@ -1204,38 +1211,48 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
         updateParam("flash_attn", "on");
       }
       if (goal === "fastest" && gpus.length > 0) {
-        // FASTEST starts on one card. No perf table yet — use the card with the
-        // most free VRAM in the same arch family; split only if FIT says it must.
+        // Only pin a single GPU when that GPU can actually hold the model + headroom.
         const available = computeGpuAvailableList(gpus, runningSlotsForPlan);
-        updateParam("device", fullAutoSingleDeviceLabel(gpus, available));
-        updateParam("split", "none");
+        const bestFreeMib = Math.max(0, ...available);
+        if (canFitSingleGpuForFastest(bestFreeMib, model?.metadata?.file_size_bytes)) {
+          updateParam("device", fullAutoSingleDeviceLabel(gpus, available));
+          updateParam("split", "none");
+        }
       }
-      void applyFullAutoCockpit(plan.codingMode, plan.speed, plan.brains, plan.think, cockpitOpts);
-      applyAutoWorkload(autoWorkload);
-      const pair = throughputPair(allParamsResolved, decision.throughput);
+      const effectiveCodingMode =
+        goal === "agents"
+          ? pickAgentsModeForVram(vramCalc.manifest?.forecastFreeGb)
+          : plan.codingMode;
+      void applyFullAutoCockpit(effectiveCodingMode, plan.speed, plan.brains, plan.think, cockpitOpts);
+      if (autoModelDefaultsActive && modelSampler) {
+        applyModelDefaults();
+      } else {
+        applyAutoWorkload(autoWorkload);
+      }
+      const effectiveThroughput =
+        decision.throughput === "speed" && vramCalc.manifest && !vramCalc.manifest.fits
+          ? "balance"
+          : decision.throughput;
+      const pair = throughputPair(allParamsResolved, effectiveThroughput);
       if (pair) {
         updateParam("batch", pair.batch);
         updateParam("ubatch", pair.ubatch);
       }
-      if (goal === "context") {
-        // MAX CTX must not be capped by the essentials-visible list or the
-        // previous goal's manifest. 512K is the FULL AUTO ceiling; FIT on owns
-        // the launch-side cap, and the low-VRAM probe corrects it if needed.
-        const ctxDef = allParamsResolved.find((param) => param.key === "ctx");
-        if (!ctxDef) return;
-        updateParam("ctx", 524288);
-      } else {
-        // Do not let MAX CTX's 512K leak into the other goals. Start them at
-        // the sane 64K anchor; the user can still adjust from there.
-        const ctxDef = allParamsResolved.find((param) => param.key === "ctx");
-        if (!ctxDef) return;
-        const ctxValues = visibleParamValuesOf(ctxDef)
-          .map((value) => Number(value))
-          .filter((value) => Number.isFinite(value));
-        const saneCtx = ctxValues.includes(65536)
-          ? 65536
-          : Number(ctxDef.defaultValue);
-        if (Number.isFinite(saneCtx) && saneCtx > 0) updateParam("ctx", saneCtx);
+      const ctxDef = allParamsResolved.find((param) => param.key === "ctx");
+      if (!ctxDef) return;
+      const ctxValues = visibleParamValuesOf(ctxDef)
+        .map((value) => Number(value))
+        .filter((value) => Number.isFinite(value) && value > 0);
+      const safeCtx = pickSafeAutopilotCtx({
+        goal,
+        ctxOptions: ctxValues,
+        trainedCtx: model?.metadata?.n_ctx_train ?? null,
+        forecastCurve: vramCalc.manifest?.forecastCurve,
+        forecastFreeGb: vramCalc.manifest?.forecastFreeGb,
+        defaultCtx: Number(ctxDef.defaultValue),
+      });
+      if (safeCtx != null) {
+        updateParam("ctx", safeCtx);
       }
     },
     [
@@ -1244,6 +1261,9 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
       allParamsResolved,
       updateParam,
       applyAutoWorkload,
+      applyModelDefaults,
+      autoModelDefaultsActive,
+      modelSampler,
       autoWorkload,
       gpus,
       runningSlotsForPlan,
@@ -1253,8 +1273,50 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
       cockpitKvValuesBound,
       model,
       config,
+      vramCalc.manifest,
     ],
   );
+
+  // Auto-fit CTX once per (model, goal) in AUTOPILOT as soon as the VRAM forecast
+  // lands, so switching models always lands on a green, safe CTX without overwriting
+  // manual user drags.
+  const lastAutoFitKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!fullAutoFixed || !model?.path) return;
+    const goal = autoGoal ?? "balanced";
+    const curve = vramCalc.manifest?.forecastCurve;
+    const freeGb = vramCalc.manifest?.forecastFreeGb;
+    if (!curve || curve.length === 0 || freeGb == null || freeGb <= 0) return;
+    const key = `${model.path}::${goal}`;
+    if (lastAutoFitKeyRef.current === key) return;
+    const ctxDef = allParamsResolved.find((param) => param.key === "ctx");
+    if (!ctxDef) return;
+    const ctxValues = visibleParamValuesOf(ctxDef)
+      .map((value) => Number(value))
+      .filter((value) => Number.isFinite(value) && value > 0);
+    const safeCtx = pickSafeAutopilotCtx({
+      goal,
+      ctxOptions: ctxValues,
+      trainedCtx: model.metadata?.n_ctx_train ?? null,
+      forecastCurve: curve,
+      forecastFreeGb: freeGb,
+      defaultCtx: Number(ctxDef.defaultValue),
+    });
+    lastAutoFitKeyRef.current = key;
+    if (safeCtx != null && Number(config.ctx) !== safeCtx) {
+      updateParam("ctx", safeCtx);
+    }
+  }, [
+    fullAutoFixed,
+    model?.path,
+    model?.metadata?.n_ctx_train,
+    autoGoal,
+    vramCalc.manifest?.forecastCurve,
+    vramCalc.manifest?.forecastFreeGb,
+    allParamsResolved,
+    config.ctx,
+    updateParam,
+  ]);
   const handleAutoGoal = applyAutoPlan;
   const handleAutoSpec = useCallback((speed: SpeedBoostId) => {
     setAutoSpecOverride(speed);
@@ -3426,6 +3488,9 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
           onAutoSpec={fullAutoFixed ? handleAutoSpec : undefined}
           autoWorkload={fullAutoFixed ? autoWorkload : null}
           onAutoWorkload={fullAutoFixed ? handleAutoWorkload : undefined}
+          modelDefaultsAvailable={fullAutoFixed ? Boolean(modelSampler) : false}
+          modelDefaultsActive={fullAutoFixed ? autoModelDefaultsActive : false}
+          onModelDefaults={fullAutoFixed ? applyModelDefaults : undefined}
           autoFitState={fullAutoFixed ? autoFitState : undefined}
           autoFixing={fullAutoFixed ? vramCalc.isValidating : false}
           onTakeControl={fullAutoFixed ? handleTakeControl : undefined}

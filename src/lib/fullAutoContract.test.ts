@@ -3,6 +3,11 @@ import {
   FULL_AUTO_SPEC_EXTRAS_DEFAULT,
   resolveFullAutoDecision,
 } from "./fullAutoContract";
+import {
+  canFitSingleGpuForFastest,
+  pickAgentsModeForVram,
+  pickSafeAutopilotCtx,
+} from "./fullAutoGoals";
 
 function input(overrides: Partial<Parameters<typeof resolveFullAutoDecision>[0]> = {}) {
   return {
@@ -95,5 +100,48 @@ describe("resolveFullAutoDecision", () => {
       }),
     );
     expect(dflash.spec.method).toBe("dflash");
+  });
+});
+
+describe("AUTOPILOT VRAM & metadata sizing", () => {
+  const rungs = [4096, 8192, 16384, 32768, 65536, 131072, 262144, 524288];
+
+  it("caps MAX CTX by trainedCtx and live VRAM cliff instead of blindly picking 512K", () => {
+    const curve = [
+      { ctx: 4096, gb: 10 },
+      { ctx: 65536, gb: 16 },
+      { ctx: 131072, gb: 22 },
+      { ctx: 262144, gb: 34 },
+    ];
+    expect(
+      pickSafeAutopilotCtx({
+        goal: "context",
+        ctxOptions: rungs,
+        trainedCtx: 262144,
+        forecastCurve: curve,
+        forecastFreeGb: 24, // 95% = 22.8 GB → 131072 fits, 262144 does not
+      }),
+    ).toBe(131072);
+
+    expect(
+      pickSafeAutopilotCtx({
+        goal: "context",
+        ctxOptions: rungs,
+        trainedCtx: 32768,
+        forecastCurve: curve,
+        forecastFreeGb: 96,
+      }),
+    ).toBe(32768);
+  });
+
+  it("only pins single GPU for MAX PERFORMANCE when the model fits on one card", () => {
+    const seventyB = 42 * 1024 * 1024 * 1024;
+    expect(canFitSingleGpuForFastest(24 * 1024, seventyB)).toBe(false);
+    expect(canFitSingleGpuForFastest(96 * 1024, seventyB)).toBe(true);
+  });
+
+  it("scales MAX AGENTS concurrency from free VRAM", () => {
+    expect(pickAgentsModeForVram(24)).toBe("group");
+    expect(pickAgentsModeForVram(96)).toBe("squad");
   });
 });

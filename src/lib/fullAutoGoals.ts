@@ -6,6 +6,7 @@ import {
   type SamplerKey,
   type ThroughputId,
 } from "./engineSurfaces";
+import { interpolateGbAtCtx } from "./sliderParamUtils";
 
 /** FULL AUTO outcomes — the app owns the knobs until the user takes control. */
 export type FullAutoGoal = "balanced" | "context" | "agents" | "fastest";
@@ -17,10 +18,10 @@ export interface FullAutoGoalOption {
 }
 
 export const FULL_AUTO_GOALS: FullAutoGoalOption[] = [
-  { id: "balanced", label: "BALANCED", note: "4 agents · Solid KV · BALANCE batch" },
-  { id: "context", label: "MAX CTX", note: "Solo · Light KV · LATENCY batch" },
-  { id: "agents", label: "MAX AGENTS", note: "Squad ×8 · Solid KV · BALANCE batch" },
-  { id: "fastest", label: "MAX PERFORMANCE", note: "Solo · MTP when available · SPEED batch" },
+  { id: "balanced", label: "BALANCED", note: "Solo · Solid KV · auto-fit CTX" },
+  { id: "context", label: "MAX CTX", note: "Solo · Light KV · highest safe CTX" },
+  { id: "agents", label: "MAX AGENTS", note: "4–8 agents · Solid KV · BALANCE batch" },
+  { id: "fastest", label: "MAX PERFORMANCE", note: "Solo · MTP/draft when ready · SPEED batch" },
 ];
 
 export interface FullAutoGoalPlan {
@@ -32,12 +33,12 @@ export interface FullAutoGoalPlan {
 }
 
 /**
- * Phase-1 cockpit plans. These are deliberately coarse heuristics until the
- * FIT/VRAM calibration pass lands; they set the knobs FULL AUTO already owns.
+ * Autopilot cockpit plans. Paired with VRAM/metadata-aware CTX & topology sizing
+ * (`pickSafeAutopilotCtx`, `canFitSingleGpuForFastest`, `pickAgentsModeForVram`).
  */
 export const FULL_AUTO_GOAL_PLANS: Record<FullAutoGoal, FullAutoGoalPlan> = {
   balanced: {
-    codingMode: "group",
+    codingMode: "solo",
     speed: "smart",
     brains: "solid",
     think: "on",
@@ -51,7 +52,7 @@ export const FULL_AUTO_GOAL_PLANS: Record<FullAutoGoal, FullAutoGoalPlan> = {
     throughput: "latency",
   },
   agents: {
-    codingMode: "squad",
+    codingMode: "group",
     speed: "smart",
     brains: "solid",
     think: "on",
@@ -61,10 +62,95 @@ export const FULL_AUTO_GOAL_PLANS: Record<FullAutoGoal, FullAutoGoalPlan> = {
     codingMode: "solo",
     speed: "mtp",
     brains: "solid",
-    think: "off",
+    think: "on",
     throughput: "speed",
   },
 };
+
+export interface AutopilotCtxInput {
+  goal: FullAutoGoal;
+  ctxOptions: number[];
+  trainedCtx?: number | null;
+  forecastCurve?: Array<{ ctx: number; gb: number }> | null;
+  forecastFreeGb?: number | null;
+  defaultCtx?: number;
+}
+
+/**
+ * Pick the highest safe CTX rung for an Autopilot goal, bounded by:
+ * 1. Goal ceiling (BALANCED/FASTEST ≤ 64K, MAX AGENTS ≤ 128K, MAX CTX ≤ 512K)
+ * 2. Model's `n_ctx_train` when published in GGUF metadata
+ * 3. Live VRAM forecast cliff (5% headroom margin) when available
+ */
+export function pickSafeAutopilotCtx(input: AutopilotCtxInput): number | null {
+  const sorted = [...new Set(input.ctxOptions)]
+    .filter((v) => Number.isFinite(v) && v > 0)
+    .sort((a, b) => a - b);
+  if (sorted.length === 0) return null;
+
+  const goalCap =
+    input.goal === "context"
+      ? 524288
+      : input.goal === "agents"
+        ? 131072
+        : 65536;
+  const trainedCap =
+    input.trainedCtx != null && Number.isFinite(input.trainedCtx) && input.trainedCtx > 0
+      ? input.trainedCtx
+      : null;
+  const ceiling = trainedCap != null ? Math.min(goalCap, trainedCap) : goalCap;
+
+  const withinCeiling = sorted.filter((v) => v <= ceiling);
+  const candidates = withinCeiling.length > 0 ? withinCeiling : [sorted[0]];
+
+  const curve = input.forecastCurve ?? [];
+  const freeGb = input.forecastFreeGb;
+  if (curve.length > 0 && freeGb != null && Number.isFinite(freeGb) && freeGb > 0) {
+    const safeBudgetGb = freeGb * 0.95;
+    let bestFitting: number | null = null;
+    for (const ctx of candidates) {
+      const gb = interpolateGbAtCtx(curve, ctx);
+      if (gb != null && gb <= safeBudgetGb) {
+        bestFitting = ctx;
+      }
+    }
+    return bestFitting ?? candidates[0];
+  }
+
+  if (input.goal === "context") {
+    return candidates[candidates.length - 1];
+  }
+  if (candidates.includes(65536)) return 65536;
+  if (input.defaultCtx != null && candidates.includes(input.defaultCtx)) return input.defaultCtx;
+  return candidates[candidates.length - 1];
+}
+
+/**
+ * MAX PERFORMANCE only pins a single GPU when that GPU can comfortably hold
+ * the model weights + runtime/KV headroom. Otherwise keep multi-GPU split.
+ */
+export function canFitSingleGpuForFastest(
+  bestSingleGpuFreeMib: number,
+  modelFileBytes: number | null | undefined,
+): boolean {
+  if (!Number.isFinite(bestSingleGpuFreeMib) || bestSingleGpuFreeMib <= 0) return false;
+  if (modelFileBytes == null || !Number.isFinite(modelFileBytes) || modelFileBytes <= 0) {
+    return true;
+  }
+  const weightMib = modelFileBytes / (1024 * 1024);
+  return bestSingleGpuFreeMib >= weightMib * 1.15 + 2048;
+}
+
+/**
+ * MAX AGENTS picks Squad (×8) on high-VRAM rigs (≥ 48 GB free) and Group (×4)
+ * on tighter cards so each agent keeps a usable per-slot context window.
+ */
+export function pickAgentsModeForVram(totalFreeGb: number | null | undefined): CodingModeId {
+  if (totalFreeGb != null && Number.isFinite(totalFreeGb) && totalFreeGb >= 48) {
+    return "squad";
+  }
+  return "group";
+}
 
 export function fullAutoGoalBatchLabel(goal: FullAutoGoal | null): string | null {
   if (!goal) return null;

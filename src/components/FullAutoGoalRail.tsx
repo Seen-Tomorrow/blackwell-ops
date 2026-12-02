@@ -16,6 +16,9 @@ interface FullAutoGoalRailProps {
   fixing?: boolean;
   onGoal: (goal: FullAutoGoal) => void;
   onWorkload: (workload: FullAutoWorkload) => void;
+  modelDefaultsAvailable?: boolean;
+  modelDefaultsActive?: boolean;
+  onModelDefaults?: () => void;
   onFix?: () => void;
   onTakeControl?: () => void;
   /** Compact SPEC switch, tucked under the GOAL segment. */
@@ -33,11 +36,31 @@ export default function FullAutoGoalRail({
   fixing = false,
   onGoal,
   onWorkload,
+  modelDefaultsAvailable = false,
+  modelDefaultsActive = false,
+  onModelDefaults,
   onFix,
   onTakeControl,
   specSlot,
   specExtraSlot,
 }: FullAutoGoalRailProps) {
+  const taskOptions = [
+    ...(modelDefaultsAvailable && onModelDefaults
+      ? [
+          {
+            id: "model",
+            label: "MODEL",
+            title: "Use the model author's recommended sampling values from GGUF metadata",
+          },
+        ]
+      : []),
+    ...FULL_AUTO_WORKLOADS.map((option) => ({
+      id: option.id,
+      label: option.label,
+      title: option.note,
+    })),
+  ];
+  const selectedTaskId = modelDefaultsActive && modelDefaultsAvailable ? "model" : (workload ?? "");
   return (
     <div className={`full-auto-goal-rail${hero ? " full-auto-goal-rail--hero" : ""}`}>
       <div
@@ -83,14 +106,14 @@ export default function FullAutoGoalRail({
           </span>
           <CockpitNavSegment
             ariaLabel="Autopilot task"
-            options={FULL_AUTO_WORKLOADS.map((option) => ({
-              id: option.id,
-              label: option.label,
-              title: option.note,
-            }))}
-            selectedId={workload ?? ""}
+            options={taskOptions}
+            selectedId={selectedTaskId}
             onSelect={(id) => {
-              if (id) onWorkload(id as FullAutoWorkload);
+              if (id === "model") {
+                onModelDefaults?.();
+              } else if (id) {
+                onWorkload(id as FullAutoWorkload);
+              }
             }}
             size="primary"
             className="segment-switch--auto-goal min-w-0"

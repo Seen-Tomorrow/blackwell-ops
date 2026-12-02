@@ -592,8 +592,9 @@ export function resolveFullAutoPlan(opts: {
     boostLabel = "Smart";
   }
 
-  // Header order: <boost> Boost · <memory> Memory · Agents · Think
-  const outcome = `${boostLabel} Boost · ${brainsLabel} Memory · Agents ${agentsLabel} · Think ${thinkLabel}`;
+  // Header order: <boost> · <memory> Memory · Agents · Think
+  const boostSummary = enableSpec ? `${boostLabel} Boost` : "Spec Off";
+  const outcome = `${boostSummary} · ${brainsLabel} Memory · Agents ${agentsLabel} · Think ${thinkLabel}`;
 
   return {
     parallel: agentsN,
