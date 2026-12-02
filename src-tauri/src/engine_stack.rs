@@ -1179,26 +1179,28 @@ impl EngineStack {
                 );
             }
         }
+        let fault = crate::engine_faults::classify_fault(&user_reason, stderr_tail.as_deref());
+        let display_reason = fault.format_user_message();
         log_hub.clear_stderr_tail(slot_idx);
-        let launch_err = format!("LAUNCH_ERROR: {}", user_reason);
+        let launch_err = format!("LAUNCH_ERROR: {}", display_reason);
         log_hub.emit_system_event(slot_idx, &alias, &launch_err).await;
         log_hub.emit_console_line(
             crate::output_console::BlackwellOutputConsoleCategory::Error,
-            &format!("[{}] Model load failed: {}", alias, user_reason),
+            &format!("[{}] Model load failed: {}", alias, display_reason),
             crate::output_console::BlackwellOutputConsoleLineStyle::Error,
         );
-        log_hub.emit_engine_fault(slot_idx, &alias, "engine_load_failed", &user_reason);
+        log_hub.emit_engine_fault(slot_idx, &alias, fault.code.as_str(), &display_reason);
         log_hub.emit(
             "engine-load-failed",
             &serde_json::json!({
                 "slot": slot_idx,
                 "alias": alias,
                 "modelPath": model_path,
-                "reason": user_reason,
-                // Typed discriminant for the frontend (`BlackwellError::kind`). The load
-                // path reports through this event rather than an IPC rejection, so the
-                // kind rides the payload. `App.tsx` branches on it and keeps a prose
-                // regex only as the fallback for paths that cannot classify.
+                "reason": display_reason,
+                "faultCode": fault.code.as_str(),
+                "headline": fault.headline,
+                "detail": fault.detail,
+                "hint": fault.hint,
                 "kind": BlackwellError::EngineSpawnFailed { message: String::new() }.kind(),
             }),
         );

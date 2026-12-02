@@ -1881,8 +1881,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     && !modelIsAttachment
     && providerHasParamKey(allParamsResolved, "ctx")
     && (ctxStripProps.ctxValues?.length ?? 0) > 0
-    && !ctxDockedInCockpit
-    && !fullAutoFixed;
+    && !ctxDockedInCockpit;
 
   const belowGroupKeys = useMemo(() => {
     const order = resolveGroupOrder(
@@ -3406,7 +3405,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
             });
           }}
           specDetailParams={cockpitSpecDetailParams}
-          embedCtx={ctxDockedInCockpit || fullAutoFixed}
+          embedCtx={ctxDockedInCockpit}
           ctxStripProps={ctxStripProps}
           instrumentSlot={
             <CockpitInstruments

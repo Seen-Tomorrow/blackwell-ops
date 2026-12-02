@@ -182,6 +182,65 @@ export function chooseSecondCtx(original: number, options: number[]): number | n
   return lower.length > 0 ? lower[0] : null;
 }
 
+interface LoadFailedPayload {
+  slot?: number;
+  alias?: string;
+  reason?: string;
+  faultCode?: string;
+  headline?: string;
+  hint?: string;
+}
+
+class CurveLaunchFault extends Error {
+  readonly faultCode?: string;
+  readonly headline?: string;
+  readonly hint?: string;
+
+  constructor(payload: LoadFailedPayload) {
+    super(payload.reason || payload.headline || "Model load failed");
+    this.name = "CurveLaunchFault";
+    this.faultCode = payload.faultCode;
+    this.headline = payload.headline;
+    this.hint = payload.hint;
+  }
+}
+
+function armLoadFailedListener(
+  getSlotIdx: () => number | null,
+  onFault: (fault: CurveLaunchFault) => void,
+): { cancel: () => void } {
+  let active = true;
+  let unlistenFn: (() => void) | null = null;
+  void listen<LoadFailedPayload>("engine-load-failed", (event) => {
+    if (!active) return;
+    const expectedSlot = getSlotIdx();
+    if (expectedSlot == null) return;
+    if (event.payload?.slot === expectedSlot) {
+      active = false;
+      onFault(new CurveLaunchFault(event.payload));
+    }
+  }).then((unlisten) => {
+    if (!active) {
+      unlisten();
+    } else {
+      unlistenFn = unlisten;
+    }
+  });
+  return {
+    cancel: () => {
+      active = false;
+      if (unlistenFn) {
+        try {
+          unlistenFn();
+        } catch {
+          // ignore
+        }
+        unlistenFn = null;
+      }
+    },
+  };
+}
+
 async function launchAt(
   options: CurveStartOptions,
   ctx: number,
@@ -191,10 +250,25 @@ async function launchAt(
   const config = options.buildConfig(ctx);
   if (!config) throw new Error(`no launch config at ${fmtCtx(ctx)}`);
   const waiter = armLearnedPersistWaiter(options.modelPath);
+  let activeSlot: number | null = null;
+  let loadFault: CurveLaunchFault | null = null;
+  let rejectOnFault: ((err: CurveLaunchFault) => void) | null = null;
+  const faultPromise = new Promise<never>((_, reject) => {
+    rejectOnFault = reject;
+  });
+  const faultListener = armLoadFailedListener(
+    () => activeSlot,
+    (fault) => {
+      loadFault = fault;
+      waiter.cancel();
+      rejectOnFault?.(fault);
+    },
+  );
   try {
     const launched = await invoke<{ idx: number; port: number; alias: string }>("launch_engine", {
       config,
     });
+    activeSlot = launched.idx;
     dispatchAppEvent(EVENTS.engineLaunched, {
       slotIdx: launched.idx,
       modelPath: options.modelPath,
@@ -204,13 +278,19 @@ async function launchAt(
     if (notifyTarget) {
       options.onTargetLaunched?.(launched);
     }
-    const entry = await waitForRunning(launched.idx, {
-      isAborted: () => abortRequested || (!notifyTarget && skipRequested),
-    });
+    const entry = await Promise.race([
+      waitForRunning(launched.idx, {
+        isAborted: () => abortRequested || loadFault !== null || (!notifyTarget && skipRequested),
+      }),
+      faultPromise,
+    ]);
+    if (loadFault) throw loadFault;
     set({ gpuMask: entry.gpu || snapshot.gpuMask });
-    await waiter.promise;
+    await Promise.race([waiter.promise, faultPromise]);
+    if (loadFault) throw loadFault;
     return launched.idx;
   } finally {
+    faultListener.cancel();
     waiter.cancel();
   }
 }
@@ -222,6 +302,7 @@ export async function startForecastCurveRun(options: CurveStartOptions): Promise
   running = true;
   abortRequested = false;
   skipRequested = false;
+  let anchorDone = false;
   set({
     phase: "second-load",
     message: `calibration point · ${fmtCtx(secondCtx)}`,
@@ -237,6 +318,7 @@ export async function startForecastCurveRun(options: CurveStartOptions): Promise
   try {
     try {
       const calSlot = await launchAt(options, secondCtx, false);
+      anchorDone = true;
       await stopSlot(calSlot);
       await sleep(500);
     } catch (calErr) {
@@ -260,6 +342,15 @@ export async function startForecastCurveRun(options: CurveStartOptions): Promise
     if (abortRequested) {
       set({ ...INITIAL, phase: "idle" });
     } else {
+      const isOom =
+        err instanceof CurveLaunchFault &&
+        (err.faultCode === "oom_vram" || err.faultCode === "oom_ram");
+      if (anchorDone && isOom) {
+        dispatchAppEvent(EVENTS.launchError, {
+          message: `Calibration anchor (${fmtCtx(secondCtx)}) saved, but target CTX ${fmtCtx(options.originalCtx)} ran out of memory — lower CTX, agents, or KV precision and try again.`,
+          durationMs: 14000,
+        });
+      }
       set({ phase: "error", error: errorMessage(err), message: null });
     }
   } finally {

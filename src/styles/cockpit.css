@@ -33,7 +33,7 @@
   --cockpit-dflash-dim: var(--theme-cockpit-dflash-dim);
   --cockpit-header-line: color-mix(in srgb, var(--theme-border) 55%, transparent);
   --cockpit-status-fg: color-mix(in srgb, var(--theme-industrial-text, var(--theme-accent-bright)) 92%, var(--fixed-white) 8%);
-  --cockpit-status-note: color-mix(in srgb, var(--fixed-amber-400) 88%, var(--theme-industrial-text) 12%);
+  --cockpit-status-note: var(--theme-warn);
   --cockpit-status-rail: color-mix(in srgb, var(--theme-accent-bright) 22%, transparent);
   --cockpit-status-bg: color-mix(in srgb, var(--theme-panel-accent) 40%, transparent);
 }
@@ -276,6 +276,10 @@
 .full-auto-cockpit__header--minimal .full-auto-cockpit__status-note {
   font-size: var(--type-tiny);
   opacity: 0.85;
+}
+
+.full-auto-cockpit--hero .full-auto-cockpit__status-note {
+  color: var(--theme-text);
 }
 
 .full-auto-cockpit__spec-extra {

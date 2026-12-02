@@ -449,19 +449,34 @@ function App() {
     }
   });
 
-  useTauriListen<{ slot?: number; alias?: string; modelPath?: string; reason?: string; kind?: string }>("engine-load-failed", (payload) => {
-    if (payload?.reason) {
-      const raw = payload.reason;
-      // `kind` is authoritative when the backend could classify the failure. The regex
-      // stays as the fallback for the paths that still only produce stderr prose.
+  useTauriListen<{
+    slot?: number;
+    alias?: string;
+    modelPath?: string;
+    reason?: string;
+    faultCode?: string;
+    headline?: string;
+    hint?: string;
+    kind?: string;
+  }>("engine-load-failed", (payload) => {
+    if (payload?.reason || payload?.headline) {
+      const raw = (payload.reason ?? payload.headline ?? "").replace(/\s+/g, " ").trim();
+      const faultCode = payload.faultCode;
       const isOom =
-        payload.kind === "engine_spawn_failed" ||
-        /out of memory|cudamalloc failed|cuda error|failed to allocate/i.test(raw);
+        faultCode === "oom_vram" ||
+        faultCode === "oom_ram" ||
+        (!faultCode && /out of memory|cudamalloc failed|cuda error|failed to allocate/i.test(raw));
+      const isActionableFault =
+        isOom ||
+        faultCode === "draft_incompatible" ||
+        faultCode === "draft_spec_mismatch" ||
+        faultCode === "missing_dll";
       const alias = payload.alias ? `[${payload.alias}] ` : "";
-      const message = isOom
-        ? `${alias}OOM — ${raw.replace(/\s+/g, " ").trim().slice(0, 280)}`
-        : raw;
-      dispatchAppEvent(EVENTS.launchError, { message, durationMs: isOom ? 14000 : undefined });
+      const message = `${alias}${raw.slice(0, 320)}`;
+      dispatchAppEvent(EVENTS.launchError, {
+        message,
+        durationMs: isActionableFault ? 14000 : undefined,
+      });
     }
     // A failed load must not leave the attempted manual head glued to the model.
     const failedPath =

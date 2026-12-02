@@ -7,6 +7,7 @@ mod runtime_settings;
 mod debug_flags;
 mod ipc_emit;
 mod engine;
+mod engine_faults;
 mod engine_props;
 mod engine_denials;
 mod engine_packs;

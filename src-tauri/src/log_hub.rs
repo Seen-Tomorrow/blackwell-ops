@@ -1277,22 +1277,12 @@ impl LogHub {
         if lower.contains("model loading error") {
             return "Model loading error — check VRAM, ctx size, and launch flags".to_string();
         }
-        // GGML_ASSERT(...) failed — prefer the quoted condition, which is the human
-        // explanation ("MTP input row width must match the target h_nextn width").
+        // GGML_ASSERT(...) failed — preserve quoted explanation or the assertion expression itself.
         if lower.contains("ggml_assert") || lower.contains("assertion failed") {
-            // ASCII lower keeps byte offsets aligned with the original line.
-            let ascii = line.to_ascii_lowercase();
-            let marker = ascii.find("ggml_assert").unwrap_or(0);
-            let after = &line[marker..];
-            if let Some(open) = after.find('"') {
-                if let Some(close) = after[open + 1..].find('"') {
-                    let message = after[open + 1..open + 1 + close].trim();
-                    if !message.is_empty() {
-                        return message.to_string();
-                    }
-                }
+            if let Some(detail) = crate::engine_faults::extract_ggml_assert_detail(line) {
+                return detail;
             }
-            return "Model load failed — engine assertion (GGML_ASSERT)".to_string();
+            return "Engine assertion (GGML_ASSERT)".to_string();
         }
         let stripped = crate::engine_utils::strip_ansi(line)
             .chars()

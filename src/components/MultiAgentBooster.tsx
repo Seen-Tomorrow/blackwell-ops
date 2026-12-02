@@ -27,7 +27,6 @@ import CockpitCtxStrip from "./CockpitCtxStrip";
 import LoadoutRail, { companionSlots, type LoadoutFileSlot } from "./LoadoutRail";
 import LoadoutPicker from "./LoadoutPicker";
 import CockpitSlider from "./CockpitSlider";
-import CockpitNavSegment from "./CockpitNavSegment";
 import CockpitFlagToolbar, { type CockpitFlagToggle } from "./CockpitFlagToolbar";
 import FullAutoGoalRail from "./FullAutoGoalRail";
 import {
@@ -428,16 +427,7 @@ export default function MultiAgentBooster({
   }, [specDetailParams.length, displayBoost, activeRawSpecType]);
 
   const mtpAvailable = capSet.has("mtp");
-  /**
-   * MTP is a manual lane, like DSpark: a baked-in target or a user-picked
-   * `mtp-*.gguf` head. Detection only decides the label — launch validates the
-   * head, so a missing capability must not hide the choice.
-   */
-  const mtpSelectable = true;
   const dflashAvailable = dflashLibraryReady || dflashGettable || capSet.has("dflash");
-  const heroSpecCapable = mtpSelectable || capSet.has("dflash");
-  const heroSpecAllowed = autoGoal !== "agents";
-  const heroSpecAvailable = heroSpecAllowed && heroSpecCapable;
 
   const boostMarks = useMemo((): BoostMarkParts[] => {
     const marks: BoostMarkParts[] = [];
@@ -546,40 +536,6 @@ export default function MultiAgentBooster({
     return displayBoost === "off" ? "smart" : displayBoost;
   }, [powerMode, displayBoost, activeRawSpecType]);
 
-  const heroSpecOptions = (["off", "ngram", "mtp", "dflash"] as const).map((id) => {
-    const mark = boostMarks.find((m) => m.id === id || (id === "off" && m.id === "smart"));
-    const disabled = id === "dflash" && !dflashAvailable;
-    return {
-      id,
-      label: id === "off" ? "OFF" : (mark?.label ?? id.toUpperCase()),
-      title: mark?.blurb,
-      disabled,
-    };
-  });
-  const heroSpecValue = displayBoost === "smart" ? "off" : displayBoost;
-
-  const heroSpecSwitch =
-    hero && heroSpecAvailable && onAutoGoal && onAutoSpec && showBoost ? (
-      <div
-        className="flex items-center justify-end gap-2"
-      >
-        <span
-          className="shrink-0 type-micro uppercase tracking-widest"
-          style={{ color: "var(--theme-text-muted)" }}
-        >
-          SPEC
-        </span>
-        <CockpitNavSegment
-          ariaLabel="AUTOPILOT SPEC"
-          options={heroSpecOptions}
-          selectedId={heroSpecValue}
-          onSelect={(id) => onAutoSpec(id as SpeedBoostId)}
-          size="sub"
-          className="segment-switch--auto-goal"
-        />
-      </div>
-    ) : null;
-
   // SPEC half of LOADOUT: the Boost slider, rendered inside the rail.
   // Availability is computed once and used by both the slider marks and the picker
   // table, so the two can never disagree about what is selectable.
@@ -600,23 +556,27 @@ export default function MultiAgentBooster({
     // One parent apply only — do NOT call onRawSpecType(null) before MTP/DFlash/Off.
     // That used to fire apply(off) then apply(mtp) and the off path often won the race
     // (MTP only worked after Off→MTP; raw types blocked Off).
+    const applySpeed = (speed: SpeedBoostId) => {
+      if (hero && onAutoSpec) onAutoSpec(speed);
+      else onSpeedBoost(speed);
+    };
     if (id === "off") {
-      onSpeedBoost("off");
+      applySpeed("off");
       return;
     }
     if (id === "smart") {
-      onSpeedBoost("smart");
+      applySpeed("smart");
       return;
     }
     if (id === "ngram" || id === "mtp" || id === "dflash") {
-      onSpeedBoost(id);
+      applySpeed(id);
       return;
     }
     if (id.startsWith("raw:")) {
       onRawSpecType?.(id.slice(4));
       return;
     }
-    onSpeedBoost(id as SpeedBoostId);
+    applySpeed(id as SpeedBoostId);
   };
 
   const boostCell = showBoost ? (
@@ -780,6 +740,104 @@ export default function MultiAgentBooster({
     .filter(Boolean)
     .join(" · ");
 
+  const loadoutRail = (
+    <LoadoutRail
+      specSlot={boostCell}
+      slots={[
+        ...(draftFileSlot ? [draftFileSlot] : []),
+        ...companionSlots(
+          companionReport,
+          (role) => setPickSlot({ role }),
+          (role, candidate, isDefaultAuto) => {
+            if (isDefaultAuto) void clearCompanion(role);
+            else void setCompanion(role, candidate.path);
+          },
+        ),
+      ]}
+      busy={companionBusy}
+    />
+  );
+
+  const loadoutPicker =
+    pickSlot && (companionReport || pickSlot.role === null) ? (
+      <LoadoutPicker
+        key={`${modelPath ?? ""}:${pickSlot.role ?? "draft"}`}
+        title={
+          pickSlot.role === null
+            ? "DRAFT"
+            : pickSlot.role === "mmproj"
+              ? "MMPROJ"
+              : "ENGRAM"
+        }
+        role={pickSlot.role}
+        slot={
+          pickSlot.role === null || !companionReport
+            ? null
+            : pickSlot.role === "mmproj"
+              ? companionReport.mmproj
+              : companionReport.engram
+        }
+        localRows={
+          pickSlot.role === null
+            ? specFileRows.map((row) => {
+                // meta is a free-form "author · quant · size" line — pick the parts
+                // by shape so a missing author cannot shift the columns.
+                const parts = (row.meta ?? "")
+                  .split("·")
+                  .map((s) => s.trim())
+                  .filter(Boolean);
+                return {
+                  key: row.id,
+                  quant:
+                    row.quant
+                    ?? parts.find((p) => /^(Q\d|IQ\d|BF16|F16|F8|FP8|MXFP|NVFP|Q8)/i.test(p))
+                    ?? "—",
+                  size: parts.find((p) => /(GB|MB|KB)$/i.test(p)) ?? "—",
+                  name: row.title,
+                  compatible: row.compatible,
+                  // Exact variant badge from catalog/header (DFLASH / DFLASH2 / DSPARK / LILICORR / MTP).
+                  tag:
+                    row.variantTag
+                    ?? parts.find((p) => /^(DFLASH2?|DSPARK|LILICORR|MTP)$/i.test(p))?.toUpperCase()
+                    ?? (/dspark/i.test(row.title)
+                      ? "DSPARK"
+                      : /lilicorr/i.test(row.title)
+                        ? "LILICORR"
+                        : /dflash[-_.\s]?2/i.test(row.title)
+                          ? "DFLASH2"
+                          : /dflash/i.test(row.title)
+                            ? "DFLASH"
+                            : /mtp/i.test(row.title)
+                              ? "MTP"
+                              : undefined),
+                  // The landed head is the one that will launch: mark it.
+                  active: Boolean(draftHeadPath) && row.id === draftHeadPath,
+                  onPick: () => {
+                    onPickSpecFile?.(row.id);
+                    setPickSlot(null);
+                  },
+                };
+              })
+            : undefined
+        }
+        modelHubId={modelHubId}
+        laneKind={
+          displayBoost === "mtp" || displayBoost === "dflash"
+            ? displayBoost
+            : null
+        }
+        onPickDraftFile={(item) => {
+          onPickRepoDraft?.(item);
+          setPickSlot(null);
+        }}
+        modelPath={modelPath ?? ""}
+        onAttach={(role, path) => void setCompanion(role, path)}
+        onClear={(role) => void clearCompanion(role)}
+        onDownloaded={() => void reloadCompanions()}
+        onClose={() => setPickSlot(null)}
+      />
+    ) : null;
+
   return (
     <div
       className={`full-auto-cockpit ${densityClass} ${className}`}
@@ -812,19 +870,26 @@ export default function MultiAgentBooster({
       {hero && onAutoGoal ? (
         <div className="full-auto-cockpit__body space-y-3">
           {ctxStrip}
-          <FullAutoGoalRail
-            goal={autoGoal ?? null}
-            workload={autoWorkload ?? null}
-            hero
-            fitState={autoFitState}
-            fixing={autoFixing}
-            onGoal={onAutoGoal}
-            onWorkload={onAutoWorkload ?? (() => {})}
-            onFix={onAutoFix}
-            onTakeControl={onTakeControl}
-            specSlot={heroSpecSwitch}
-            specExtraSlot={heroSpecAvailable ? violetStrip : null}
-          />
+          <div className="full-auto-cockpit__grid-stack">
+            <FullAutoGoalRail
+              goal={autoGoal ?? null}
+              workload={autoWorkload ?? null}
+              hero
+              fitState={autoFitState}
+              fixing={autoFixing}
+              onGoal={onAutoGoal}
+              onWorkload={onAutoWorkload ?? (() => {})}
+              onFix={onAutoFix}
+              onTakeControl={onTakeControl}
+            />
+            {loadoutRail}
+            {loadoutPicker}
+          </div>
+          {violetStrip ? (
+            <div className="full-auto-cockpit__footer full-auto-cockpit__footer--actions">
+              {violetStrip}
+            </div>
+          ) : null}
         </div>
       ) : null}
 
@@ -902,103 +967,9 @@ export default function MultiAgentBooster({
           )}
         </div>
 
-        {/* LOADOUT — SWAPS sockets. Spec selection still lives in the grid above; this
-            row owns the independently attachable companions. */}
-        <LoadoutRail
-          specSlot={boostCell}
-          slots={[
-            ...(draftFileSlot ? [draftFileSlot] : []),
-            ...companionSlots(
-              companionReport,
-              (role) => setPickSlot({ role }),
-              (role, candidate, isDefaultAuto) => {
-                if (isDefaultAuto) void clearCompanion(role);
-                else void setCompanion(role, candidate.path);
-              },
-            ),
-          ]}
-          busy={companionBusy}
-        />
-        {/* File picker overlay. It covers the whole body — grid, rail and strips — so
-            the lists get the cockpit's full height instead of the grid's 150px. */}
-        {pickSlot && (companionReport || pickSlot.role === null) ? (
-          <LoadoutPicker
-            key={`${modelPath ?? ""}:${pickSlot.role ?? "draft"}`}
-            title={
-              pickSlot.role === null
-                ? "DRAFT"
-                : pickSlot.role === "mmproj"
-                  ? "MMPROJ"
-                  : "ENGRAM"
-            }
-            role={pickSlot.role}
-            slot={
-              pickSlot.role === null || !companionReport
-                ? null
-                : pickSlot.role === "mmproj"
-                  ? companionReport.mmproj
-                  : companionReport.engram
-            }
-            localRows={
-              pickSlot.role === null
-                ? specFileRows.map((row) => {
-                    // meta is a free-form "author · quant · size" line — pick the parts
-                    // by shape so a missing author cannot shift the columns.
-                    const parts = (row.meta ?? "")
-                      .split("·")
-                      .map((s) => s.trim())
-                      .filter(Boolean);
-                    return {
-                      key: row.id,
-                      quant:
-                        row.quant
-                        ?? parts.find((p) => /^(Q\d|IQ\d|BF16|F16|F8|FP8|MXFP|NVFP|Q8)/i.test(p))
-                        ?? "—",
-                      size: parts.find((p) => /(GB|MB|KB)$/i.test(p)) ?? "—",
-                      name: row.title,
-                      compatible: row.compatible,
-                      // Exact variant badge from catalog/header (DFLASH / DFLASH2 / DSPARK / LILICORR / MTP).
-                      tag:
-                        row.variantTag
-                        ?? parts.find((p) => /^(DFLASH2?|DSPARK|LILICORR|MTP)$/i.test(p))?.toUpperCase()
-                        ?? (/dspark/i.test(row.title)
-                          ? "DSPARK"
-                          : /lilicorr/i.test(row.title)
-                            ? "LILICORR"
-                            : /dflash[-_.\s]?2/i.test(row.title)
-                              ? "DFLASH2"
-                              : /dflash/i.test(row.title)
-                                ? "DFLASH"
-                                : /mtp/i.test(row.title)
-                                  ? "MTP"
-                                  : undefined),
-                      // The landed head is the one that will launch: mark it.
-                      active: Boolean(draftHeadPath) && row.id === draftHeadPath,
-                      onPick: () => {
-                        onPickSpecFile?.(row.id);
-                        setPickSlot(null);
-                      },
-                    };
-                  })
-                : undefined
-            }
-            modelHubId={modelHubId}
-            laneKind={
-              displayBoost === "mtp" || displayBoost === "dflash"
-                ? displayBoost
-                : null
-            }
-            onPickDraftFile={(item) => {
-              onPickRepoDraft?.(item);
-              setPickSlot(null);
-            }}
-            modelPath={modelPath ?? ""}
-            onAttach={(role, path) => void setCompanion(role, path)}
-            onClear={(role) => void clearCompanion(role)}
-            onDownloaded={() => void reloadCompanions()}
-            onClose={() => setPickSlot(null)}
-          />
-        ) : null}        </div>
+        {loadoutRail}
+        {loadoutPicker}
+        </div>
 
         {/* SPEC-EXTRA / draft strip sits above the BATCH/UBATCH instrument row. */}
         {violetStrip ? (
