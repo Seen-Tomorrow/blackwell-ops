@@ -49,6 +49,7 @@
 
 .hw-mon[data-placement="below"] {
   height: auto;
+  background: transparent;
 }
 
 /* ── Header ─────────────────────────────────────────────────────────── */
@@ -1160,6 +1161,7 @@
 /* ── Mount: strip under the display ─────────────────────────────────── */
 
 .config-hw-below-display {
+  margin-top: 8px;
   min-height: 0;
   overflow: hidden;
   border-top: 1px solid color-mix(in srgb, var(--theme-border) 55%, transparent);

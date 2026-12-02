@@ -2239,11 +2239,13 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
         opts.parallel != null
           ? Math.max(1, opts.parallel)
           : Math.max(1, Number(config.parallel) || 1);
+      // Build from current live cockpit/panel knobs before stopping the running seat so
+      // a missing model never stops a live engine.
+      const base = buildCurrentLaunchConfig();
+      if (!base) throw new Error("No model selected in panel — pick a model first.");
       await invoke("stop_engine_slot", { slotIdx: opts.slotIdx });
       await new Promise((r) => setTimeout(r, 450));
       updateParam("parallel", parallel);
-      const base = buildCurrentLaunchConfig();
-      if (!base) throw new Error("No model selected in panel — pick a model first.");
       const extra: Record<string, unknown> = { ...(base.extra_params || {}), parallel };
       const launched = await invoke<{ idx: number; port: number; alias: string }>("launch_engine", {
         config: {

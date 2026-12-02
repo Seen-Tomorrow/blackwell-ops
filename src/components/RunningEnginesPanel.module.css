@@ -1,0 +1,60 @@
+/* Co-located HotSwap YES/NO confirmation popover hugging the HS button from below. */
+
+.hsPopover {
+  position: fixed;
+  z-index: 220;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 3px;
+  border: 1px solid var(--theme-frame-border-strong);
+  background: var(--theme-panel);
+  box-shadow: 0 8px 22px var(--fixed-black-a48);
+  color: var(--theme-text);
+  font-size: var(--type-micro);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.hsLabel {
+  color: var(--theme-text);
+  font-weight: 600;
+}
+
+.hsActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.hsBtn {
+  padding: 2px 7px;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--theme-border) 75%, transparent);
+  background: color-mix(in srgb, var(--theme-panel-accent) 70%, transparent);
+  color: var(--theme-text-muted);
+  font-size: var(--type-micro);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: color 0.12s ease, border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.hsBtn:hover {
+  color: var(--theme-text);
+  border-color: var(--theme-chip-hover-border);
+}
+
+.hsBtnYes {
+  background: var(--theme-chip-solid-bg);
+  border-color: var(--theme-accent-bright);
+  color: var(--theme-chip-solid-text);
+}
+
+.hsBtnYes:hover {
+  background: var(--theme-launch-hover-bg);
+  border-color: var(--theme-launch-hover-border);
+  color: var(--theme-launch-hover-text);
+}

@@ -1,5 +1,7 @@
-import { useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import type { ModelEntry, StackEntry } from "../lib/types";
+import styles from "./RunningEnginesPanel.module.css";
 import { DEFAULT_BINARY_PROFILE, ENV_META, type Env } from "../lib/foundry_constants";
 import { aliasRole } from "../lib/harnessBinding";
 
@@ -129,6 +131,85 @@ export default function RunningEnginesPanel({
   variant = "default",
   perRow = 2,
 }: RunningEnginesPanelProps) {
+  const [hsConfirm, setHsConfirm] = useState<{
+    entry: StackEntry;
+    top: number;
+    right: number;
+  } | null>(null);
+  const hsPopRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!hsConfirm) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (hsPopRef.current?.contains(e.target as Node)) return;
+      setHsConfirm(null);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setHsConfirm(null);
+    };
+    const onDismiss = () => setHsConfirm(null);
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    window.addEventListener("scroll", onDismiss, true);
+    window.addEventListener("resize", onDismiss);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("scroll", onDismiss, true);
+      window.removeEventListener("resize", onDismiss);
+    };
+  }, [hsConfirm]);
+
+  const openHsConfirm = (entry: StackEntry, btn: HTMLButtonElement) => {
+    if (hsConfirm?.entry.idx === entry.idx) {
+      setHsConfirm(null);
+      return;
+    }
+    const r = btn.getBoundingClientRect();
+    setHsConfirm({
+      entry,
+      top: Math.min(window.innerHeight - 40, r.bottom + 4),
+      right: Math.max(8, window.innerWidth - r.right),
+    });
+  };
+
+  const hsPopoverNode =
+    hsConfirm && onHotSwap
+      ? createPortal(
+          <div
+            ref={hsPopRef}
+            className={`${styles.hsPopover} font-mono`}
+            style={{ top: `${hsConfirm.top}px`, right: `${hsConfirm.right}px` }}
+            role="dialog"
+            aria-label={`Confirm hot-swap for ${hsConfirm.entry.alias}`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <span className={styles.hsLabel}>HotSwap {hsConfirm.entry.alias}?</span>
+            <span className={styles.hsActions}>
+              <button
+                type="button"
+                className={`${styles.hsBtn} ${styles.hsBtnYes} font-mono`}
+                onClick={() => {
+                  const target = hsConfirm.entry;
+                  setHsConfirm(null);
+                  onHotSwap(target);
+                }}
+              >
+                YES
+              </button>
+              <button
+                type="button"
+                className={`${styles.hsBtn} font-mono`}
+                onClick={() => setHsConfirm(null)}
+              >
+                NO
+              </button>
+            </span>
+          </div>,
+          document.body,
+        )
+      : null;
+
   const instances = useMemo(() => {
     const result: { entry: StackEntry; modelName: string; quant: string; sizeStr: string; vramUsedGb?: number }[] = [];
     for (const s of stack) {
@@ -238,7 +319,7 @@ export default function RunningEnginesPanel({
                     }
                     onClick={(e) => {
                       e.stopPropagation();
-                      onHotSwap(item.entry);
+                      openHsConfirm(item.entry, e.currentTarget);
                     }}
                   >
                     HS
@@ -248,6 +329,7 @@ export default function RunningEnginesPanel({
             );
           })}
         </div>
+        {hsPopoverNode}
       </div>
     );
   }
@@ -346,7 +428,7 @@ export default function RunningEnginesPanel({
                     }
                     onClick={(e) => {
                       e.stopPropagation();
-                      onHotSwap(item.entry);
+                      openHsConfirm(item.entry, e.currentTarget);
                     }}
                   >
                     HS
@@ -376,6 +458,7 @@ export default function RunningEnginesPanel({
         })}
       </div>
       </div>
+      {hsPopoverNode}
     </div>
   );
 }
