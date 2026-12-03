@@ -6,9 +6,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
-// Shares the ModelHub panel/row styling (heading, label, sub-line).
-import "../styles/modelhub-page.css";
 import TabPageHeader from "./TabPageHeader";
+import styles from "./SoftwareDownloads.module.css";
 
 import { useDownloadTasks } from "../hooks/useDownloadTasks";
 import { useTauriListen } from "../hooks/useTauriListen";
@@ -37,18 +36,65 @@ function active(task: DownloadTask): boolean {
   return ACTIVE_STATUSES.includes(task.status);
 }
 
+/* Monochrome inline SVGs — inherit currentColor across all themes */
+function IconRefresh() {
+  return (
+    <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7" />
+      <path d="M13.5 2.5v2.8h-2.8" />
+    </svg>
+  );
+}
+
+function IconApp() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="2.2" y="2.5" width="11.6" height="11" rx="1.8" />
+      <path d="M2.2 6h11.6" />
+      <path d="M5 4.25h.01M7.4 4.25h.01" />
+    </svg>
+  );
+}
+
+function IconEngine() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="4" y="4" width="8" height="8" rx="1.2" />
+      <path d="M6.5 1.8V4M9.5 1.8V4M6.5 12v2.2M9.5 12v2.2M1.8 6.5H4M1.8 9.5H4M12 6.5h2.2M12 9.5h2.2" />
+    </svg>
+  );
+}
+
+function IconFoundry() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M10.4 2.6a3.2 3.2 0 0 0-3.9 4.2L2.4 10.9a1.4 1.4 0 0 0 2 2l4.1-4.1a3.2 3.2 0 0 0 4.2-3.9l-1.9 1.9-1.7-1.7 1.3-2.5z" />
+    </svg>
+  );
+}
+
+function IconDownload() {
+  return (
+    <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M8 2.5v8M4.8 7.5 8 10.8l3.2-3.3M3 13.2h10" />
+    </svg>
+  );
+}
+
 export default function SoftwareDownloads() {
   const [appUpdate, setAppUpdate] = useState<AppUpdateInfo | null>(null);
   const [providers, setProviders] = useState<ProviderConfig[]>([]);
   const [updates, setUpdates] = useState<BinaryUpdateInfo[]>([]);
   const [toolchain, setToolchain] = useState<ToolchainInstallInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const probedRef = useRef(false);
   const providerTasks = useDownloadTasks("provider");
   const toolchainTasks = useDownloadTasks("toolchain");
   const appTasks = useDownloadTasks("app");
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (manual = false) => {
+    if (manual) setRefreshing(true);
     try {
       const [app, provs, ups, tc] = await Promise.all([
         invoke<AppUpdateInfo>("check_app_update").catch(() => null as AppUpdateInfo | null),
@@ -77,6 +123,8 @@ export default function SoftwareDownloads() {
       setToolchain(tc);
     } catch (e) {
       setError(typeof e === "string" ? e : "Could not read update state");
+    } finally {
+      if (manual) setRefreshing(false);
     }
   }, []);
 
@@ -109,6 +157,13 @@ export default function SoftwareDownloads() {
 
   const inFlight = [...appTasks, ...providerTasks, ...toolchainTasks].filter(active);
 
+  const engineUpdateCount = useMemo(() => {
+    return (overview?.modes ?? []).filter((mode) => {
+      const catalog = mode.sources.find((s) => s.id === "catalog");
+      return mode.packAvailable && packDownloadAction(mode.packVersion, catalog?.version ?? null) === "update";
+    }).length;
+  }, [overview]);
+
   const run = useCallback(
     async (fn: () => Promise<unknown>) => {
       setError(null);
@@ -125,173 +180,334 @@ export default function SoftwareDownloads() {
   return (
     <div className="flex flex-col h-full min-h-0 overflow-hidden" data-software-page>
       <TabPageHeader title="SOFTWARE" />
-      <div className="flex-1 overflow-y-auto eink-scrollbar px-4 py-3 space-y-2">
-      <section className="industrial-panel-face px-3 py-2.5">
-        <div className="dl-paths-heading">Application</div>
-        <div className="theme-surface-row flex items-center justify-between gap-3 rounded-sm px-2.5 py-1.5">
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <span className="dl-paths-label truncate font-mono">Blackwell Ops</span>
+
+      <div className={styles.pageBody}>
+        {/* Top status strip matching ModelHub's slim bar */}
+        <div className={styles.topStrip}>
+          <div className={styles.summaryRow}>
+            <span className={styles.summaryLabel}>STATUS</span>
+            <div className={styles.summaryPills}>
               {appUpdate && (
-                <span className="value-chip shrink-0 font-mono px-1.5 py-0.5">
-                  {appUpdate.currentVersion}
+                <span className={`${styles.summaryPill} ${appUpdate.available ? styles.summaryPillWarn : styles.summaryPillOk}`}>
+                  APP {appUpdate.currentVersion}
+                  {appUpdate.available ? ` → ${appUpdate.version}` : ""}
+                </span>
+              )}
+              <span className={`${styles.summaryPill} ${engineUpdateCount > 0 ? styles.summaryPillWarn : styles.summaryPillOk}`}>
+                {engineUpdateCount > 0
+                  ? `${engineUpdateCount} ENGINE UPDATE${engineUpdateCount > 1 ? "S" : ""}`
+                  : "ENGINES CURRENT"}
+              </span>
+              <span className={`${styles.summaryPill} ${foundryReady ? styles.summaryPillOk : ""}`}>
+                FOUNDRY {foundryReady ? "READY" : "NOT INSTALLED"}
+              </span>
+              {inFlight.length > 0 && (
+                <span className={`${styles.summaryPill} ${styles.summaryPillWarn}`}>
+                  {inFlight.length} ACTIVE
                 </span>
               )}
             </div>
-            <div className="dl-paths-sub truncate font-mono">
-              {!appUpdate
-                ? "Could not check for updates"
-                : appUpdate.available
-                  ? `Version ${appUpdate.version} available`
-                  : "Up to date"}
-            </div>
           </div>
-          {appUpdate?.available && (
-            <button
-              type="button"
-              className="value-chip shrink-0 px-2 py-0.5 font-mono whitespace-nowrap"
-              onClick={() => void run(() => invoke("install_app_update", { channel: "app_only" }))}
-            >
-              UPDATE {appUpdate.version}
-            </button>
-          )}
-        </div>
-      </section>
 
-      <section className="industrial-panel-face px-3 py-2.5 space-y-1.5">
-        <div className="dl-paths-heading">
-          Engine{overview?.label ? ` · ${overview.label}` : ""}
+          <button
+            type="button"
+            onClick={() => void refresh(true)}
+            disabled={refreshing}
+            className={styles.refreshBtn}
+            title="Check for application and engine pack updates"
+          >
+            <IconRefresh />
+            <span>{refreshing ? "CHECKING" : "CHECK UPDATES"}</span>
+          </button>
         </div>
-        {(overview?.modes ?? []).map((mode) => {
-          const task = providerTasks.find(
-            (t) =>
-              t.hfAuthor === DEFAULT_PROVIDER_ID &&
-              (t.quantType === mode.id || t.quantType === `${DEFAULT_PROVIDER_ID}:${mode.id}`) &&
-              active(t),
-          );
-          const catalog = mode.sources.find((s) => s.id === "catalog");
-          const action = packDownloadAction(mode.packVersion, catalog?.version ?? null);
-          return (
-            <div
-              key={mode.id}
-              className="theme-surface-row flex items-center justify-between gap-3 rounded-sm px-2.5 py-1.5"
-            >
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <span className="dl-paths-label truncate font-mono">{mode.label}</span>
-                  <span className="dl-paths-sub truncate font-mono">{mode.tagline}</span>
-                </div>
-                <div className="dl-paths-sub truncate font-mono">
-                  {mode.packAvailable ? (
-                    <>
-                      Published <EngineVersionLabel version={mode.packVersion} /> ·{" "}
-                      {formatSize(mode.downloadSizeBytes)}
-                    </>
-                  ) : (
-                    "No published pack yet"
-                  )}
-                </div>
-                <div className="dl-paths-sub truncate font-mono">
-                  {catalog?.available ? (
-                    <>
-                      Downloaded <EngineVersionLabel version={catalog.version} />
-                      {catalog.buildDate ? ` · ${catalog.buildDate}` : ""}
-                    </>
-                  ) : (
-                    "Not downloaded"
-                  )}
-                </div>
-              </div>
-              {task ? (
-                <span className="dl-paths-sub shrink-0 font-mono">{task.status}</span>
-              ) : !mode.packAvailable ? (
-                <span className="dl-paths-sub shrink-0 font-mono">not published yet</span>
-              ) : (
-                <button
-                  type="button"
-                  className="value-chip shrink-0 px-2 py-0.5 font-mono whitespace-nowrap"
-                  onClick={() =>
-                    void run(() =>
-                      invoke("download_binary_update", {
-                        providerId: DEFAULT_PROVIDER_ID,
-                        profile: mode.id,
-                        runtimeOnly: mode.runtimeMissing && !mode.engineMissing,
-                      }),
-                    )
-                  }
-                >
-                  {action === "update"
-                    ? "UPDATE"
-                    : action === "redownload"
-                      ? "RE-DOWNLOAD"
-                      : "DOWNLOAD"}{" "}
-                  {formatSize(mode.downloadSizeBytes)}
-                </button>
+
+        <div className={`${styles.scrollArea} eink-scrollbar`}>
+          {/* Application */}
+          <section className={`industrial-panel-face ${styles.section}`}>
+            <div className={styles.sectionHead}>
+              <span className={styles.sectionTitle}>
+                <span className={styles.sectionIcon}><IconApp /></span>
+                Application
+              </span>
+              {appUpdate && (
+                <span className={styles.sectionMeta}>v{appUpdate.currentVersion}</span>
               )}
             </div>
-          );
-        })}
-      </section>
-
-      <section className="industrial-panel-face px-3 py-2.5">
-        <div className="dl-paths-heading">Foundry</div>
-        <div className="theme-surface-row flex items-center justify-between gap-3 rounded-sm px-2.5 py-1.5">
-          <div className="min-w-0 flex-1">
-            <span className="dl-paths-label truncate font-mono">Build engines yourself</span>
-            <div className="dl-paths-sub truncate font-mono">
-              {foundryReady
-                ? "Installed"
-                : `Not installed · ${formatSize(buildPack?.size_bytes ?? 0)}`}
-            </div>
-          </div>
-          {!foundryReady && (
-            <button
-              type="button"
-              className="value-chip shrink-0 px-2 py-0.5 font-mono whitespace-nowrap"
-              onClick={() => void run(() => invoke("start_toolchain_download", { pack: "build" }))}
-            >
-              INSTALL
-            </button>
-          )}
-        </div>
-      </section>
-
-      {inFlight.length > 0 && (
-        <section className="industrial-panel-face px-3 py-2.5 space-y-1.5">
-          <div className="dl-paths-heading">In progress</div>
-          {inFlight.map((task) => {
-            const pct =
-              task.totalBytes > 0
-                ? Math.min(100, Math.round((task.downloadedBytes / task.totalBytes) * 100))
-                : null;
-            return (
-              <div
-                key={task.id}
-                className="theme-surface-row flex items-center justify-between gap-3 rounded-sm px-2.5 py-1.5"
-              >
-                <div className="min-w-0 flex-1">
-                  <span className="dl-paths-label truncate font-mono">
-                    {task.fileName || task.id}
-                  </span>
-                  <div className="dl-paths-sub truncate font-mono">
-                    {task.status}
-                    {pct !== null ? ` · ${pct}%` : ""}
+            <div className={styles.rowList}>
+              <div className={`${styles.row} ${appUpdate?.available ? styles.rowUpdate : ""}`}>
+                <div className={styles.rowMain}>
+                  <div className={styles.rowTitleLine}>
+                    <span className={styles.itemName}>Blackwell Ops</span>
+                    {appUpdate && (
+                      <span className={styles.versionChip}>{appUpdate.currentVersion}</span>
+                    )}
+                    <span
+                      className={`${styles.statusBadge} ${
+                        !appUpdate
+                          ? styles.statusMuted
+                          : appUpdate.available
+                            ? styles.statusWarn
+                            : styles.statusOk
+                      }`}
+                    >
+                      {!appUpdate
+                        ? "UNCHECKED"
+                        : appUpdate.available
+                          ? `v${appUpdate.version} AVAILABLE`
+                          : "UP TO DATE"}
+                    </span>
+                  </div>
+                  <div className={styles.subLine}>
+                    {!appUpdate
+                      ? "Could not check for updates"
+                      : appUpdate.available
+                        ? `Version ${appUpdate.version} is ready to install`
+                        : "Running the latest release"}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  className="value-chip shrink-0 px-2 py-0.5 font-mono whitespace-nowrap"
-                  onClick={() => void run(() => invoke("cancel_download", { taskId: task.id }))}
-                >
-                  CANCEL
-                </button>
+                {appUpdate?.available && (
+                  <div className={styles.rowActions}>
+                    <button
+                      type="button"
+                      className={`${styles.actionBtn} ${styles.actionWarn}`}
+                      onClick={() => void run(() => invoke("install_app_update", { channel: "app_only" }))}
+                    >
+                      <IconDownload />
+                      <span>UPDATE {appUpdate.version}</span>
+                    </button>
+                  </div>
+                )}
               </div>
-            );
-          })}
-        </section>
-      )}
+            </div>
+          </section>
 
-        {error && <p className="type-micro font-mono cfg-dng px-1">{error}</p>}
+          {/* Engine */}
+          <section className={`industrial-panel-face ${styles.section}`}>
+            <div className={styles.sectionHead}>
+              <span className={styles.sectionTitle}>
+                <span className={styles.sectionIcon}><IconEngine /></span>
+                Engine{overview?.label ? ` · ${overview.label}` : ""}
+              </span>
+              <span className={styles.sectionMeta}>
+                {(overview?.modes ?? []).length} PROFILES
+              </span>
+            </div>
+            <div className={styles.rowList}>
+              {(overview?.modes ?? []).map((mode) => {
+                const task = providerTasks.find(
+                  (t) =>
+                    t.hfAuthor === DEFAULT_PROVIDER_ID &&
+                    (t.quantType === mode.id || t.quantType === `${DEFAULT_PROVIDER_ID}:${mode.id}`) &&
+                    active(t),
+                );
+                const catalog = mode.sources.find((s) => s.id === "catalog");
+                const action = packDownloadAction(mode.packVersion, catalog?.version ?? null);
+                const isUpdate = mode.packAvailable && action === "update";
+                const isCurrent = mode.packAvailable && action === "redownload";
+                const sizeText = formatSize(mode.downloadSizeBytes);
+
+                return (
+                  <div
+                    key={mode.id}
+                    className={`${styles.row} ${isUpdate ? styles.rowUpdate : ""}`}
+                  >
+                    <div className={styles.rowMain}>
+                      <div className={styles.rowTitleLine}>
+                        <span className={styles.itemName}>{mode.label}</span>
+                        <span className={styles.itemTagline}>{mode.tagline}</span>
+                        {isUpdate ? (
+                          <span className={`${styles.statusBadge} ${styles.statusWarn}`}>
+                            UPDATE AVAILABLE
+                          </span>
+                        ) : isCurrent ? (
+                          <span className={`${styles.statusBadge} ${styles.statusOk}`}>
+                            CURRENT
+                          </span>
+                        ) : !catalog?.available ? (
+                          <span className={`${styles.statusBadge} ${styles.statusMuted}`}>
+                            NOT DOWNLOADED
+                          </span>
+                        ) : null}
+                      </div>
+
+                      <div className={styles.metaStack}>
+                        <div className={styles.metaRow}>
+                          <span className={styles.metaKey}>Published</span>
+                          {mode.packAvailable ? (
+                            <>
+                              <EngineVersionLabel version={mode.packVersion} />
+                              {sizeText && (
+                                <>
+                                  <span className={styles.metaSep}>·</span>
+                                  <span>{sizeText}</span>
+                                </>
+                              )}
+                            </>
+                          ) : (
+                            <span>No published pack yet</span>
+                          )}
+                        </div>
+                        <div className={styles.metaRow}>
+                          <span className={styles.metaKey}>Downloaded</span>
+                          {catalog?.available ? (
+                            <>
+                              <EngineVersionLabel version={catalog.version} />
+                              {catalog.buildDate && (
+                                <>
+                                  <span className={styles.metaSep}>·</span>
+                                  <span>{catalog.buildDate}</span>
+                                </>
+                              )}
+                            </>
+                          ) : (
+                            <span>Not downloaded</span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className={styles.rowActions}>
+                      {task ? (
+                        <span className={styles.taskStatus}>{task.status}</span>
+                      ) : !mode.packAvailable ? (
+                        <span className={styles.subLine}>Not published yet</span>
+                      ) : (
+                        <button
+                          type="button"
+                          className={`${styles.actionBtn} ${
+                            isUpdate
+                              ? styles.actionWarn
+                              : action === "redownload"
+                                ? styles.actionMuted
+                                : styles.actionPrimary
+                          }`}
+                          onClick={() =>
+                            void run(() =>
+                              invoke("download_binary_update", {
+                                providerId: DEFAULT_PROVIDER_ID,
+                                profile: mode.id,
+                                runtimeOnly: mode.runtimeMissing && !mode.engineMissing,
+                              }),
+                            )
+                          }
+                        >
+                          <IconDownload />
+                          <span>
+                            {action === "update"
+                              ? "UPDATE"
+                              : action === "redownload"
+                                ? "RE-DOWNLOAD"
+                                : "DOWNLOAD"}
+                          </span>
+                          {sizeText && <span className={styles.actionSize}>{sizeText}</span>}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Foundry */}
+          <section className={`industrial-panel-face ${styles.section}`}>
+            <div className={styles.sectionHead}>
+              <span className={styles.sectionTitle}>
+                <span className={styles.sectionIcon}><IconFoundry /></span>
+                Foundry
+              </span>
+              <span className={styles.sectionMeta}>
+                {foundryReady ? "TOOLCHAIN READY" : "OPTIONAL"}
+              </span>
+            </div>
+            <div className={styles.rowList}>
+              <div className={styles.row}>
+                <div className={styles.rowMain}>
+                  <div className={styles.rowTitleLine}>
+                    <span className={styles.itemName}>Build engines yourself</span>
+                    <span
+                      className={`${styles.statusBadge} ${
+                        foundryReady ? styles.statusOk : styles.statusMuted
+                      }`}
+                    >
+                      {foundryReady ? "INSTALLED" : "NOT INSTALLED"}
+                    </span>
+                  </div>
+                  <div className={styles.subLine}>
+                    {foundryReady
+                      ? "Portable build toolchain installed and ready"
+                      : `Portable compiler & CUDA build pack${buildPack?.size_bytes ? ` · ${formatSize(buildPack.size_bytes)}` : ""}`}
+                  </div>
+                </div>
+                {!foundryReady && (
+                  <div className={styles.rowActions}>
+                    <button
+                      type="button"
+                      className={`${styles.actionBtn} ${styles.actionPrimary}`}
+                      onClick={() => void run(() => invoke("start_toolchain_download", { pack: "build" }))}
+                    >
+                      <IconDownload />
+                      <span>INSTALL</span>
+                      {buildPack?.size_bytes ? (
+                        <span className={styles.actionSize}>{formatSize(buildPack.size_bytes)}</span>
+                      ) : null}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+
+          {/* In progress transfers */}
+          {inFlight.length > 0 && (
+            <section className={`industrial-panel-face ${styles.section}`}>
+              <div className={styles.sectionHead}>
+                <span className={styles.sectionTitle}>
+                  <span className={styles.sectionIcon}><IconDownload /></span>
+                  In progress
+                </span>
+                <span className={styles.sectionMeta}>{inFlight.length} ACTIVE</span>
+              </div>
+              <div className={styles.rowList}>
+                {inFlight.map((task) => {
+                  const pct =
+                    task.totalBytes > 0
+                      ? Math.min(100, Math.round((task.downloadedBytes / task.totalBytes) * 100))
+                      : null;
+                  return (
+                    <div key={task.id} className={styles.row}>
+                      <div className={styles.rowMain}>
+                        <div className={styles.rowTitleLine}>
+                          <span className={styles.itemName}>{task.fileName || task.id}</span>
+                          <span className={styles.taskStatus}>
+                            {task.status}
+                            {pct !== null ? ` · ${pct}%` : ""}
+                          </span>
+                        </div>
+                        {pct !== null && (
+                          <div className={styles.progressTrack}>
+                            <div className={styles.progressFill} style={{ width: `${pct}%` }} />
+                          </div>
+                        )}
+                      </div>
+                      <div className={styles.rowActions}>
+                        <button
+                          type="button"
+                          className={`${styles.actionBtn} ${styles.actionMuted}`}
+                          onClick={() => void run(() => invoke("cancel_download", { taskId: task.id }))}
+                        >
+                          CANCEL
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {error && <div className={styles.errorBanner}>{error}</div>}
+        </div>
       </div>
     </div>
   );

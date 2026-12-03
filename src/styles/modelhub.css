@@ -277,8 +277,3 @@
 .dl-row-btn--danger:hover {
   background: color-mix(in srgb, var(--theme-danger) 10%, transparent);
 }
-
-/* Result card selected accent bar (nv-green left border) */
-.hub-result--selected {
-  border-left-color: var(--theme-accent);
-}

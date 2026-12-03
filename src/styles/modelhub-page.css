@@ -27,36 +27,12 @@
   color: var(--theme-text-muted);
 }
 
-/* "Download folder" section heading (stealth-muted) */
-.dl-paths-heading {
-  font-size: var(--type-label);
-  color: var(--theme-text-muted);
-}
-
 /* Path error banner (telemetry-red/30 border, /5 fill, red text) */
 .dl-paths-error {
   border-color: color-mix(in srgb, var(--theme-danger) 30%, transparent);
   background: color-mix(in srgb, var(--theme-danger) 5%, transparent);
   color: var(--theme-danger);
   font-size: var(--type-tiny);
-}
-
-/* Folder label (theme-text) */
-.dl-paths-label {
-  font-size: var(--type-body);
-  color: var(--theme-text);
-}
-
-/* Folder path sub-line (stealth-muted) */
-.dl-paths-sub {
-  font-size: var(--type-tiny);
-  color: var(--theme-text-muted);
-}
-
-/* "In-progress downloads stay in this folder" note (stealth-muted) */
-.dl-paths-note {
-  font-size: var(--type-micro);
-  color: var(--theme-text-muted);
 }
 
 /* ── ModelHubDownloads ───────────────────────────────────── */
@@ -179,16 +155,6 @@
   background: color-mix(in srgb, var(--theme-warn) 30%, transparent);
 }
 
-/* Search bar header rule (stealth-border/50) */
-.hub-searchbar {
-  border-color: color-mix(in srgb, var(--theme-border) 50%, transparent);
-}
-
-/* Search icon (nv-green) */
-.hub-searchbar-icon {
-  color: var(--theme-accent);
-}
-
 /* SEARCH button (nv-green/20 fill, /40 border, accent text, hover /30) */
 .hub-searchbar-btn {
   background: color-mix(in srgb, var(--theme-accent) 20%, transparent);
@@ -200,28 +166,6 @@
   background: color-mix(in srgb, var(--theme-accent) 30%, transparent);
 }
 
-/* VRAM FIT / SORT filter labels (stealth-muted) */
-.hub-filter-label {
-  font-size: var(--type-label);
-  color: var(--theme-text-muted);
-}
-
-/* VRAM / GGUF / sort chips (body type) */
-.hub-filter-chip {
-  font-size: var(--type-body);
-}
-
-/* CLEAR filter button (red-400/30 border, red text, hover /10 fill) */
-.hub-filter-clear {
-  border-color: color-mix(in srgb, var(--theme-danger) 30%, transparent);
-  color: var(--theme-danger);
-  font-size: var(--type-label);
-}
-
-.hub-filter-clear:hover {
-  background: color-mix(in srgb, var(--theme-danger) 10%, transparent);
-}
-
 /* Results panel header rule (stealth-border/40) */
 .hub-results-head {
   border-color: color-mix(in srgb, var(--theme-border) 40%, transparent);
@@ -231,12 +175,6 @@
 .hub-results-count {
   font-size: var(--type-label);
   color: var(--theme-text-muted);
-}
-
-/* "NGB FILTER" tag (nv-green/60) */
-.hub-results-filter {
-  font-size: var(--type-tiny);
-  color: color-mix(in srgb, var(--theme-accent) 60%, transparent);
 }
 
 /* Empty-results placeholder (stealth-muted/50) */
@@ -251,24 +189,6 @@
 /* SEARCHING / LOADING busy pulse (nv-green) */
 .hub-busy {
   color: var(--theme-accent);
-}
-
-/* Result author (stealth-muted) */
-.hub-result-author {
-  font-size: var(--type-label);
-  color: var(--theme-text-muted);
-}
-
-/* Result meta (downloads / likes, stealth-muted) */
-.hub-result-meta {
-  font-size: var(--type-body);
-  color: var(--theme-text-muted);
-}
-
-/* "+N" quant overflow (stealth-muted/40) */
-.hub-result-more {
-  font-size: var(--type-tiny);
-  color: color-mix(in srgb, var(--theme-text-muted) 40%, transparent);
 }
 
 /* Detail header rule (stealth-border/40) */
@@ -448,18 +368,6 @@
    thing separating a launchable quant set from a draft head, a swap piece or a
    sidecar — each gets its own token so role is readable without opening a row. */
 
-/* Result-card counts (quants / extras) */
-.hub-result-counts {
-  font-size: var(--type-tiny);
-  color: var(--theme-accent);
-}
-
-/* "+N EXTRAS" on a result card (stealth-muted/60) */
-.hub-result-extra {
-  font-size: var(--type-tiny);
-  color: color-mix(in srgb, var(--theme-text-muted) 60%, transparent);
-}
-
 /* Row checkbox — accent-tinted, square, compact */
 .hub-file-check {
   width: 12px;
@@ -508,26 +416,6 @@
   color: color-mix(in srgb, var(--theme-text-muted) 80%, transparent);
   border-color: color-mix(in srgb, var(--theme-border) 60%, transparent);
   background: color-mix(in srgb, var(--theme-panel) 50%, transparent);
-}
-
-/* VRAM fit verdict — text only, and only when a tier is selected.
-   A filled dot + solid block at 9px read as an empty red rectangle and stole
-   the role slot; the verdict is a comparison, not a status light. */
-.hub-fit {
-  flex-shrink: 0;
-  color: var(--theme-text-muted);
-}
-
-.hub-fit--ok {
-  color: var(--theme-accent);
-}
-
-.hub-fit--tight {
-  color: var(--theme-warn);
-}
-
-.hub-fit--over {
-  color: color-mix(in srgb, var(--theme-danger) 80%, transparent);
 }
 
 /* Repo folder chip — the thing the user matches against the HF page */

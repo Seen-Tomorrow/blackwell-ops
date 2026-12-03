@@ -96,3 +96,11 @@ pub async fn get_default_download_path(
     let cfg = app_config.lock().map_err(|e| e.to_string())?;
     Ok(crate::config::get_default_download_path(&cfg))
 }
+
+#[tauri::command]
+pub async fn get_path_free_space(path: String) -> Option<u64> {
+    if path.trim().is_empty() {
+        return None;
+    }
+    crate::download_manager::free_space_for_path(&path)
+}

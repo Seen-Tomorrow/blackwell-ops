@@ -398,12 +398,16 @@ pub async fn search_models(
         url.push_str(&encoded_query);
     }
 
-    // Replace the default sort param with custom one if needed
-    // HF API only accepts: downloads, likes, trending. "lastModified" handled client-side.
+    // Replace the default sort param with custom one if needed.
+    // HF Hub API accepts: downloads, likes, trendingScore. "lastModified" is sorted client-side.
     if !filters.sort.is_empty() && filters.sort != "downloads" && filters.sort != "lastModified" {
+        let api_sort = match filters.sort.as_str() {
+            "trending" => "trendingScore",
+            other => other,
+        };
         let sort_param = "sort=downloads";
         if let Some(pos) = url.find(sort_param) {
-            url.replace_range(pos..pos + sort_param.len(), &format!("sort={}", filters.sort));
+            url.replace_range(pos..pos + sort_param.len(), &format!("sort={api_sort}"));
         }
     }
 

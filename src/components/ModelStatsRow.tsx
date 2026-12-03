@@ -54,9 +54,9 @@ function formatNum(n: number): string {
 }
 
 function formatSize(bytes: number): string {
-  const tb = bytes / (1024 ** 4);
+  const tb = bytes / 1e12;
   if (tb >= 1) return `${tb.toFixed(2)} TB`;
-  const gb = bytes / (1024 ** 3);
+  const gb = bytes / 1e9;
   if (gb >= 1) return `${gb.toFixed(0)} GB`;
-  return `${(bytes / (1024 ** 2)).toFixed(0)} MB`;
+  return `${(bytes / 1e6).toFixed(0)} MB`;
 }

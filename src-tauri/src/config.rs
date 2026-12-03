@@ -427,6 +427,35 @@ mod merge_tests {
             None
         )
         .is_err());
+
+        // Trending browse allows an empty query.
+        let trending = super::normalize_hf_search_inputs(
+            "".to_string(),
+            None,
+            Some("trending".to_string()),
+            Some(15),
+        )
+        .expect("empty query allowed for trending");
+        assert_eq!(trending.sort, "trending");
+        assert_eq!(trending.limit, 15);
+    }
+
+    #[test]
+    fn remove_model_path_allows_unlinking_last_folder() {
+        let mut config = AppConfig {
+            model_paths: vec![ModelPathEntry {
+                path: "C:\\models".to_string(),
+                label: "models".to_string(),
+                is_default: true,
+            }],
+            extras_paths: Vec::new(),
+            providers: Vec::new(),
+            setup_completed: false,
+            default_download_path: Some("C:\\models".to_string()),
+        };
+        remove_model_path(&mut config, "C:\\models").expect("unlink last");
+        assert!(config.model_paths.is_empty());
+        assert_eq!(config.default_download_path, None);
     }
 
     fn make_grouped_param(key: &str, ui_group: &str, order: i32) -> crate::types::UserEditedTemplateParam {

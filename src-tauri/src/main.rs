@@ -700,6 +700,7 @@ async fn main() {
             model_paths::set_default_model_path,
             model_paths::get_disk_usage,
             model_paths::get_default_download_path,
+            model_paths::get_path_free_space,
             // Llama catalog (live --help parser)
             llama_catalog::get_llama_catalog,
             // Binary update commands

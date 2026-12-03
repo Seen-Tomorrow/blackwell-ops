@@ -195,19 +195,19 @@ pub fn normalize_hf_search_inputs(
     sort: Option<String>,
     limit: Option<usize>,
 ) -> Result<crate::types::HfSearchFilters, String> {
+    let sort_key = sort.unwrap_or_else(|| "downloads".to_string());
+    if !matches!(sort_key.as_str(), "downloads" | "likes" | "lastModified" | "trending") {
+        return Err(format!("Invalid sort: {sort_key}"));
+    }
+
     let q = query.trim().to_string();
-    if q.is_empty() {
+    if q.is_empty() && sort_key != "trending" {
         return Err("Search query is required".to_string());
     }
     if q.len() > HF_SEARCH_MAX_QUERY_LEN {
         return Err(format!(
             "Search query too long (max {HF_SEARCH_MAX_QUERY_LEN} chars)"
         ));
-    }
-
-    let sort_key = sort.unwrap_or_else(|| "downloads".to_string());
-    if !matches!(sort_key.as_str(), "downloads" | "likes" | "lastModified") {
-        return Err(format!("Invalid sort: {sort_key}"));
     }
 
     let raw_limit = limit.unwrap_or(50);
