@@ -6,6 +6,7 @@ import type { ModelLibraryValidation } from "../lib/types";
 export function useSetupPathsActions() {
   const [migrating, setMigrating] = useState(false);
   const [browsing, setBrowsing] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [needsBrowse, setNeedsBrowse] = useState(false);
   const [lmStudioDefaultPath, setLmStudioDefaultPath] = useState<string | null>(null);
@@ -28,12 +29,13 @@ export function useSetupPathsActions() {
     dispatchNavigateConfig({ subTab: "paths" });
   }, []);
 
+  /** Link an existing GGUF library folder (validates that it holds GGUF files). */
   const browseModelLibrary = useCallback(async () => {
     setBrowsing(true);
     setActionError(null);
     try {
       const selected = await invoke<string | null>("open_folder_dialog", {
-        title: "Select model library folder",
+        title: "Select existing GGUF model library folder",
       });
       if (!selected) return;
 
@@ -47,7 +49,7 @@ export function useSetupPathsActions() {
       }
       if (validation.ggufCount === 0) {
         setActionError(
-          `No GGUF models found in ${validation.resolvedPath}. Pick a folder that contains your models.`,
+          `No GGUF models found in ${validation.resolvedPath}. Pick a folder with models, or use CREATE NEW for an empty folder.`,
         );
         setNeedsBrowse(true);
         return;
@@ -62,6 +64,29 @@ export function useSetupPathsActions() {
       setNeedsBrowse(true);
     } finally {
       setBrowsing(false);
+    }
+  }, []);
+
+  /** Pick or create an empty folder as a brand-new library (skips GGUF scan). */
+  const createNewLibrary = useCallback(async (): Promise<string | null> => {
+    setCreating(true);
+    setActionError(null);
+    setNeedsBrowse(false);
+    try {
+      const selected = await invoke<string | null>("open_folder_dialog", {
+        title: "Choose or create your new model library folder",
+      });
+      if (!selected) return null;
+
+      await invoke("add_model_path", { path: selected, label: null });
+      dispatchAppEvent(EVENTS.modelPathsChanged);
+      return selected;
+    } catch (err) {
+      const msg = typeof err === "string" ? err : "Could not set model library folder.";
+      setActionError(msg);
+      return null;
+    } finally {
+      setCreating(false);
     }
   }, []);
 
@@ -92,11 +117,13 @@ export function useSetupPathsActions() {
   return {
     migrating,
     browsing,
+    creating,
     actionError,
     needsBrowse,
     lmStudioDefaultPath,
     openPaths,
     browseModelLibrary,
+    createNewLibrary,
     migrateFromLmStudio,
     clearActionError,
     reportActionError,

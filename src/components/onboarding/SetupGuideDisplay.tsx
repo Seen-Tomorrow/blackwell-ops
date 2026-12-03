@@ -73,14 +73,17 @@ export default function SetupGuideDisplay({
   const {
     migrating,
     browsing,
+    creating,
     actionError,
     needsBrowse,
     lmStudioDefaultPath,
     openPaths,
     browseModelLibrary,
+    createNewLibrary,
     migrateFromLmStudio,
     clearActionError,
   } = useSetupPathsActions();
+  const pathBusy = migrating || browsing || creating;
 
   // Portable CUDA runtime state & live download tasks
   const runtimeTasks = useDownloadTasks("toolchain");
@@ -203,6 +206,14 @@ export default function SetupGuideDisplay({
     clearActionError();
   }, [onDeferModels, clearActionError]);
 
+  const handleCreateNewLibrary = useCallback(async () => {
+    const picked = await createNewLibrary();
+    if (picked) {
+      onDeferModels();
+      clearActionError();
+    }
+  }, [createNewLibrary, onDeferModels, clearActionError]);
+
   const requiredDoneCount = (pathsDone ? 1 : 0) + (seedInstalled ? 1 : 0);
   const canFinish = pathsDone && runtimeReady;
 
@@ -266,10 +277,10 @@ export default function SetupGuideDisplay({
       return `${modelsCount} launchable ${modelsCount === 1 ? "model" : "models"} ready in your catalog.`;
     }
     if (pathsDone && modelsDeferred) {
-      return "Skipped for now — download models anytime in MODEL HUB.";
+      return "Ready for your first download — grab a starter model or browse Hugging Face once setup finishes.";
     }
     if (!catalogLoaded) return "Scanning model catalog…";
-    return "Link your local GGUF folder (LM Studio one-click or Browse), or skip for now.";
+    return "Link an existing GGUF folder (LM Studio or Browse), or create a new empty library folder.";
   }, [pathsDone, modelsCount, modelsDeferred, catalogLoaded]);
 
   return (
@@ -344,7 +355,7 @@ export default function SetupGuideDisplay({
                 <button
                   type="button"
                   onClick={() => void migrateFromLmStudio()}
-                  disabled={migrating || browsing}
+                  disabled={pathBusy}
                   title={
                     lmStudioDefaultPath
                       ? `Try default LM Studio folder (${lmStudioDefaultPath})`
@@ -357,26 +368,29 @@ export default function SetupGuideDisplay({
                 <button
                   type="button"
                   onClick={() => void browseModelLibrary()}
-                  disabled={migrating || browsing}
+                  disabled={pathBusy}
+                  title="Link an existing folder that already holds GGUF models"
                   className={`setup-guide__btn ${
                     needsBrowse ? "setup-guide__btn--primary" : "setup-guide__btn--green"
                   }`}
                 >
-                  {browsing ? "BROWSING…" : "BROWSE"}
+                  {browsing ? "BROWSING…" : "LINK EXISTING"}
                 </button>
                 <button
                   type="button"
-                  onClick={openPaths}
-                  disabled={migrating || browsing}
+                  onClick={() => void handleCreateNewLibrary()}
+                  disabled={pathBusy}
+                  title="Pick or create an empty folder for future downloads (skips scan)"
                   className="setup-guide__btn setup-guide__btn--neutral"
                 >
-                  PATHS
+                  {creating ? "SETTING…" : "CREATE NEW"}
                 </button>
                 {modelsCount === 0 && (
                   <button
                     type="button"
                     onClick={handleDeferModels}
-                    disabled={migrating || browsing}
+                    disabled={pathBusy}
+                    title="Skip picking a folder for now"
                     className="setup-guide__btn setup-guide__btn--neutral"
                   >
                     LATER

@@ -13,17 +13,7 @@
   color: color-mix(in srgb, var(--theme-text-muted) 40%, transparent);
 }
 
-/* Empty library — the three actions that can actually produce a model.
-   Same accent vocabulary as the setup-guide buttons, but scoped here: the
-   `--setup-*` density vars only exist under `.setup-guide`. */
-.eng-empty__actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-}
-
+/* Empty library action buttons — shared accent vocabulary with setup-guide buttons. */
 .eng-empty__btn {
   padding: 5px 12px;
   font-family: inherit;
@@ -68,13 +58,6 @@
 
 .eng-empty__btn--primary:hover:not(:disabled) {
   background: color-mix(in srgb, var(--theme-chip-solid-bg) 88%, var(--fixed-white));
-}
-
-.eng-empty__error {
-  margin: 0;
-  font-size: var(--type-micro);
-  line-height: 1.5;
-  color: var(--theme-tel-hot);
 }
 
 /* Custom flags input — amber-tinted border + placeholder */

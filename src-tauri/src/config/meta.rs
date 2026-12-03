@@ -28,12 +28,11 @@ pub struct AppConfig {
 
 impl Default for AppConfig {
     fn default() -> Self {
-        let entry = default_model_path_entry();
         Self {
-            model_paths: vec![entry.clone()],
+            model_paths: Vec::new(),
             extras_paths: Vec::new(),
             providers: Vec::new(),
-            default_download_path: Some(entry.path),
+            default_download_path: None,
             setup_completed: false,
         }
     }

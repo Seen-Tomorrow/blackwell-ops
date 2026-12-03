@@ -225,41 +225,40 @@ function ModelPathsPanel() {
       const selected: string | null = await invoke("open_folder_dialog", { title: "Select Model Folder" });
       if (selected) {
         await invoke("add_model_path", { path: selected, label: null });
-        loadPaths();
+        void loadPaths();
+        void loadStore();
         dispatchAppEvent(EVENTS.modelPathsChanged);
       }
     } catch (e) {
       console.error("Failed to add model path:", e);
       setPathError(typeof e === "string" ? e : "Failed to add model path");
     }
-  }, [loadPaths]);
+  }, [loadPaths, loadStore]);
 
   const handleRemovePath = useCallback(async (path: string) => {
-    if (paths.length <= 1) {
-      setPathError("Add another folder before removing the last model path.");
-      return;
-    }
     try {
       setPathError(null);
       await invoke("remove_model_path", { path });
-      loadPaths();
+      void loadPaths();
+      void loadStore();
       dispatchAppEvent(EVENTS.modelPathsChanged);
     } catch (e) {
-      const msg = typeof e === "string" ? e : "Failed to remove model path";
-      console.error("Failed to remove model path:", msg);
+      const msg = typeof e === "string" ? e : "Failed to unlink model path";
+      console.error("Failed to unlink model path:", msg);
       setPathError(msg);
     }
-  }, [loadPaths, paths.length]);
+  }, [loadPaths, loadStore]);
 
   const handleSetDefault = useCallback(async (path: string) => {
     try {
       await invoke("set_default_model_path", { path });
-      loadPaths();
+      void loadPaths();
+      void loadStore();
       dispatchAppEvent(EVENTS.modelPathsChanged);
     } catch (e) {
       console.error("Failed to set default model path:", e);
     }
-  }, [loadPaths]);
+  }, [loadPaths, loadStore]);
 
   const changeStore = useCallback(async () => {
     try {
@@ -365,6 +364,20 @@ function ModelPathsPanel() {
     return diskUsage.find(d => d.path === path);
   }, [diskUsage]);
 
+  const defaultEntry = useMemo(
+    () => paths.find((p) => p.isDefault) ?? paths[0] ?? null,
+    [paths],
+  );
+  const additionalPaths = useMemo(
+    () => (defaultEntry ? paths.filter((p) => p.path !== defaultEntry.path) : []),
+    [paths, defaultEntry],
+  );
+  const storeFollowsDefault = useMemo(() => {
+    if (!defaultEntry || !store?.path) return false;
+    const expected = `${normalizeModelPathKey(defaultEntry.path)}\\model_extras`;
+    return normalizeModelPathKey(store.path).replace(/\//g, "\\") === expected.replace(/\//g, "\\");
+  }, [defaultEntry, store?.path]);
+
   if (loading) {
     return (
       <div className="flex-1 flex items-center justify-center">
@@ -373,12 +386,19 @@ function ModelPathsPanel() {
     );
   }
 
+  const defaultUsage = defaultEntry ? getUsage(defaultEntry.path) : undefined;
+
   return (
     <div className="flex-1 flex flex-col overflow-hidden min-h-0">
       {/* Header */}
       <div className="px-4 py-3 border-b cfg-bord flex items-center justify-between">
-        <h2 className="text-xs font-mono cfg-acc tracking-wider">MODEL PATHS</h2>
-        <div className="flex items-center gap-2">
+        <div>
+          <h2 className="text-xs font-mono cfg-acc tracking-wider">MODEL PATHS</h2>
+          <p className="type-tiny font-mono cfg-mut mt-0.5">
+            Unlinking a folder only removes it from Blackwell OPS — your GGUF files on disk are never modified or deleted.
+          </p>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
           <button
             onClick={verifyPairings}
             disabled={pairBusy}
@@ -409,122 +429,200 @@ function ModelPathsPanel() {
         </div>
       )}
 
-      {/* SWAP store: one place for every non-quant file. Its own row because it is not
-          a model library — it can live on a different drive and hold terabytes. */}
-      <div className="px-4 pt-4">
-        <div className="industrial-panel-face p-3 cfg-bord--acc--a40">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2 mb-1">
-                <span className="px-1.5 py-0.5 type-label font-mono cfg-fill--a15 cfg-acc cfg-bord--acc--a60">
-                  SWAP STORE
-                </span>
-                <span className="type-label font-mono cfg-mut">
-                  DRAFT HEADS · MMPROJ · ENGRAM
-                </span>
-                <span className="type-label font-mono cfg-mut opacity-70">
-                  — picking a model library or a drive root lands in its model_EXTRAS
-                </span>
-              </div>
-              <div className="type-body font-mono cfg-txt truncate">
-                {store?.path || "not created yet — first download creates it"}
-              </div>
-              <div className="type-label font-mono cfg-mut mt-1">
-                {store && store.exists
-                  ? `${store.files} FILES · ${fmtBytes(store.bytes)}`
-                  : "EMPTY"}
-              </div>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                onClick={changeStore}
-                disabled={storeBusy}
-                className="px-3 py-1 type-label font-mono border cfg-bord--acc--a60 cfg-acc hover:cfg-fill--a15 transition-colors disabled:opacity-50"
-              >
-                CHANGE
-              </button>
-              <button
-                onClick={moveStore}
-                disabled={storeBusy || !store?.exists || store.files === 0}
-                title="Move every file to another folder and re-point the setting"
-                className="px-3 py-1 type-label font-mono border cfg-bord cfg-mut hover:cfg-fill--a15 transition-colors disabled:opacity-40"
-              >
-                {storeBusy ? "WORKING…" : "MOVE…"}
-              </button>
-            </div>
+      {/* Scrollable storage body */}
+      <div className="flex-1 overflow-y-auto p-4 space-y-5">
+        {/* Section 1: ACTIVE STORAGE — Default download library paired visually with SWAP store */}
+        <section className="space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="type-tiny font-mono tracking-widest uppercase cfg-acc">
+              ACTIVE STORAGE
+            </span>
+            <span className="type-tiny font-mono cfg-mut">
+              Primary download destination &amp; shared SWAP extras store
+            </span>
           </div>
-        </div>
-      </div>
 
-      {/* Path list */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-2">
-        {paths.length === 0 && (
-          <div className="text-center py-8 type-body font-mono cfg-mut">
-            NO PATHS CONFIGURED — ADD A FOLDER TO GET STARTED
-          </div>
-        )}
-
-        {paths.map((entry) => {
-          const usage = getUsage(entry.path);
-          return (
-            <div key={entry.path}
-              className={`industrial-panel-face p-3 transition-colors ${entry.isDefault ? "cfg-bord--acc--a40" : "cfg-bord"}`}>
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 mb-1">
-                    {entry.isDefault && (
-                      <span className="type-tiny font-mono cfg-acc cfg-fill--a15 px-1.5 py-0.5 rounded-sm">DEFAULT</span>
-                    )}
-                    <span className="type-body font-mono text-white truncate">{entry.label || entry.path}</span>
-                  </div>
-                  <div className="type-label font-mono cfg-mut truncate">{displayModelPath(entry.path)}</div>
-                  {usage && (
-                    <div className="flex items-center gap-3 mt-1.5">
-                      <span className="type-tiny font-mono cfg-mut--a70">
-                        {usage.fileCount} models · {formatBytes(usage.totalGgufBytes)}
+          <div className="industrial-panel-face cfg-bord--acc--a40 divide-y cfg-bord">
+            {/* Default Download Library */}
+            <div className="p-3.5">
+              {defaultEntry ? (
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 mb-1 flex-wrap">
+                      <span className="px-1.5 py-0.5 type-label font-mono cfg-fill--a15 cfg-acc border cfg-bord--acc--a60 rounded-sm">
+                        DEFAULT LIBRARY
+                      </span>
+                      <span className="type-body font-mono cfg-text font-semibold truncate">
+                        {defaultEntry.label || defaultEntry.path}
+                      </span>
+                      <span className="type-tiny font-mono cfg-mut">
+                        — new model downloads land here
                       </span>
                     </div>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {!entry.isDefault && (
-                    <button onClick={() => handleSetDefault(entry.path)}
-                      title="Set as default for download"
-                      className="px-2 py-0.5 type-tiny font-mono border cfg-bord--warn--a30 cfg-warn--a70 hover:cfg-fill--warn--a10 transition-colors">
-                      SET AS DEFAULT FOR DOWNLOAD
+                    <div className="type-body font-mono cfg-text truncate">
+                      {displayModelPath(defaultEntry.path)}
+                    </div>
+                    <div className="type-label font-mono cfg-mut mt-1">
+                      {defaultUsage
+                        ? `${defaultUsage.fileCount} ${defaultUsage.fileCount === 1 ? "model" : "models"} · ${formatBytes(defaultUsage.totalGgufBytes)}`
+                        : "EMPTY"}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      onClick={() => handleRemovePath(defaultEntry.path)}
+                      title="Unlink this folder from Blackwell OPS (your files on disk are never touched or deleted)"
+                      className="px-2.5 py-1 type-tiny font-mono border cfg-bord cfg-mut hover:cfg-bord--warn--a50 hover:cfg-warn transition-colors"
+                    >
+                      UNLINK
                     </button>
-                  )}
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2 mb-1">
+                      <span className="px-1.5 py-0.5 type-label font-mono border cfg-bord--warn--a40 cfg-warn rounded-sm">
+                        DEFAULT LIBRARY
+                      </span>
+                      <span className="type-label font-mono cfg-mut">Not set yet</span>
+                    </div>
+                    <p className="type-tiny font-mono cfg-mut">
+                      Pick an existing GGUF folder or create a new empty folder to receive downloads.
+                    </p>
+                  </div>
                   <button
-                    onClick={() => handleRemovePath(entry.path)}
-                    disabled={paths.length <= 1}
-                    title={
-                      paths.length <= 1
-                        ? "Add another folder before removing the last model path"
-                        : "Remove this path"
-                    }
-                    className={`px-2 py-0.5 type-tiny font-mono border cfg-bord--dng--a30 cfg-dng--a70 transition-colors ${
-                      paths.length <= 1
-                        ? "opacity-30 cursor-not-allowed"
-                        : "hover:cfg-fill--dng--a10"
-                    }`}
+                    onClick={handleAddPath}
+                    className="px-3 py-1 type-label font-mono border cfg-bord--acc--a60 cfg-acc hover:cfg-fill--a15 transition-colors shrink-0"
                   >
-                    REMOVE
+                    + CHOOSE FOLDER
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* SWAP Store — paired right under Default Library */}
+            <div className="p-3.5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 mb-1 flex-wrap">
+                    <span className="px-1.5 py-0.5 type-label font-mono cfg-fill--a15 cfg-acc border cfg-bord--acc--a40 rounded-sm">
+                      SWAP STORE
+                    </span>
+                    <span className="type-tiny font-mono cfg-mut">
+                      DRAFT HEADS · MMPROJ · ENGRAM
+                    </span>
+                    {store?.path ? (
+                      <span className="px-1.5 py-0.5 type-micro font-mono border cfg-bord cfg-mut rounded-sm">
+                        {storeFollowsDefault ? "AUTO · UNDER DEFAULT" : "CUSTOM LOCATION"}
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="type-body font-mono cfg-text truncate">
+                    {store?.path
+                      ? displayModelPath(store.path)
+                      : "Waiting for a default library — auto-creates <default>\\model_EXTRAS on first download"}
+                  </div>
+                  <div className="type-label font-mono cfg-mut mt-1">
+                    {store && store.exists
+                      ? `${store.files} FILES · ${fmtBytes(store.bytes)}`
+                      : "EMPTY"}
+                    <span className="opacity-70 ml-2">
+                      · picking a model library or drive root lands in its model_EXTRAS
+                    </span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    onClick={changeStore}
+                    disabled={storeBusy}
+                    className="px-3 py-1 type-label font-mono border cfg-bord--acc--a60 cfg-acc hover:cfg-fill--a15 transition-colors disabled:opacity-50"
+                  >
+                    CHANGE
+                  </button>
+                  <button
+                    onClick={moveStore}
+                    disabled={storeBusy || !store?.exists || store.files === 0}
+                    title="Move every SWAP file to another folder and re-point the setting"
+                    className="px-3 py-1 type-label font-mono border cfg-bord cfg-mut hover:cfg-fill--a15 transition-colors disabled:opacity-40"
+                  >
+                    {storeBusy ? "WORKING…" : "MOVE…"}
                   </button>
                 </div>
               </div>
             </div>
-          );
-        })}
+          </div>
+        </section>
+
+        {/* Section 2: ADDITIONAL LINKED LIBRARIES */}
+        {additionalPaths.length > 0 && (
+          <section className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="type-tiny font-mono tracking-widest uppercase cfg-mut">
+                ADDITIONAL LINKED LIBRARIES ({additionalPaths.length})
+              </span>
+              <span className="type-tiny font-mono cfg-mut">
+                Merged into catalog alongside the default library
+              </span>
+            </div>
+
+            <div className="space-y-2">
+              {additionalPaths.map((entry) => {
+                const usage = getUsage(entry.path);
+                return (
+                  <div
+                    key={entry.path}
+                    className="industrial-panel-face p-3 cfg-bord transition-colors"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 mb-1">
+                          <span className="type-body font-mono cfg-text truncate">
+                            {entry.label || entry.path}
+                          </span>
+                        </div>
+                        <div className="type-label font-mono cfg-mut truncate">
+                          {displayModelPath(entry.path)}
+                        </div>
+                        {usage && (
+                          <div className="flex items-center gap-3 mt-1.5">
+                            <span className="type-tiny font-mono cfg-mut--a70">
+                              {usage.fileCount} {usage.fileCount === 1 ? "model" : "models"} · {formatBytes(usage.totalGgufBytes)}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          onClick={() => handleSetDefault(entry.path)}
+                          title="Make this your primary download library"
+                          className="px-2 py-0.5 type-tiny font-mono border cfg-bord--warn--a30 cfg-warn--a70 hover:cfg-fill--warn--a10 transition-colors"
+                        >
+                          SET AS DEFAULT
+                        </button>
+                        <button
+                          onClick={() => handleRemovePath(entry.path)}
+                          title="Unlink this folder from Blackwell OPS (your files on disk are never touched or deleted)"
+                          className="px-2 py-0.5 type-tiny font-mono border cfg-bord cfg-mut hover:cfg-bord--warn--a50 hover:cfg-warn transition-colors"
+                        >
+                          UNLINK
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
       </div>
 
       {/* Footer hint */}
       <div className="px-4 py-2 border-t cfg-bord type-tiny font-mono cfg-mut--a50">
         {paths.length === 0
-          ? "ADD AT LEAST ONE FOLDER — CATALOG STAYS EMPTY UNTIL A PATH IS SET"
-          : paths.length === 1
-            ? `DOWNLOADS GO TO ${paths.find(p => p.isDefault)?.label || "DEFAULT PATH"} · ADD ANOTHER FOLDER TO ENABLE REMOVE`
-            : `DOWNLOADS GO TO ${paths.find(p => p.isDefault)?.label || "DEFAULT PATH"} · CATALOG MERGES ALL PATHS`}
+          ? "NO MODEL LIBRARY LINKED — ADD OR CREATE A FOLDER TO ENABLE DOWNLOADS AND SCANNING"
+          : `DOWNLOADS GO TO ${defaultEntry?.label || "DEFAULT LIBRARY"} · CATALOG MERGES ALL ${paths.length} ${paths.length === 1 ? "FOLDER" : "FOLDERS"} · UNLINK NEVER DELETES FILES`}
       </div>
     </div>
   );

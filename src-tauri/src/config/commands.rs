@@ -103,7 +103,6 @@ pub fn dev_reset_first_run(
             let mut cfg = _config.lock().map_err(|e| e.to_string())?;
             *cfg = built;
         }
-        let _ = std::fs::create_dir_all(default_models_dir());
         log::info!(
             "[config] dev_reset_first_run: paths reset, cache cleared, {provider_count} provider(s) rediscovered",
         );
@@ -198,7 +197,6 @@ pub fn reset_app_config(
         let mut cfg = config.lock().map_err(|e| e.to_string())?;
         *cfg = built;
     }
-    let _ = std::fs::create_dir_all(default_models_dir());
     log::info!(
         "[config] reset_app_config: removed {removed_configs} user config(s), cache cleared, {provider_count} provider(s) rediscovered",
     );

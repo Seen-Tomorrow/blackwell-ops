@@ -268,14 +268,6 @@ pub fn add_lmstudio_model_path(config: &mut AppConfig) -> Result<bool, String> {
     })
 }
 
-pub fn default_model_path_entry() -> ModelPathEntry {
-    ModelPathEntry {
-        path: DEFAULT_MODEL_PATH_REL.to_string(),
-        label: DEFAULT_MODEL_PATH_LABEL.to_string(),
-        is_default: true,
-    }
-}
-
 /// Factory-seeded `<app>/models` entry — not a user-configured library for onboarding.
 pub fn is_factory_placeholder_entry(entry: &ModelPathEntry) -> bool {
     entry.label == DEFAULT_MODEL_PATH_LABEL
@@ -578,26 +570,23 @@ pub fn add_model_path(config: &mut AppConfig, path: String, label: Option<String
 }
 
 pub fn remove_model_path(config: &mut AppConfig, path: &str) -> Result<(), String> {
-    if config.model_paths.len() <= 1 {
-        return Err(
-            "Cannot remove the last model path. Add another folder first.".to_string(),
-        );
-    }
     let removed = find_model_path_index(&config.model_paths, path);
     if let Some(idx) = removed {
         config.model_paths.remove(idx);
     } else {
         return Err(format!("Model path not found: {}", path));
     }
-    // Ensure at least one path is default after removal
+    // Ensure a default exists when at least one library remains; clear memo when empty.
     if !config.model_paths.iter().any(|p| p.is_default) {
         if let Some(first) = config.model_paths.first_mut() {
             first.is_default = true;
         }
     }
-    if let Some(new_default) = config.model_paths.iter().find(|p| p.is_default) {
-        config.default_download_path = Some(new_default.path.clone());
-    }
+    config.default_download_path = config
+        .model_paths
+        .iter()
+        .find(|p| p.is_default)
+        .map(|p| p.path.clone());
     Ok(())
 }
 
@@ -712,6 +701,6 @@ pub fn get_default_download_path(config: &AppConfig) -> String {
     });
     match stored {
         Some(path) => resolve_stored_model_path(&path),
-        None => default_models_dir().to_string_lossy().to_string(),
+        None => String::new(),
     }
 }

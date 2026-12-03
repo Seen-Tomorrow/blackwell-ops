@@ -351,7 +351,6 @@ pub fn ensure_portable_structure(app_handle: &tauri::AppHandle) {
     sync_runtime_factory_configs_from_resources(app_handle, &root);
 
     let _ = std::fs::create_dir_all(&data);
-    let _ = std::fs::create_dir_all(default_models_dir());
     let _ = std::fs::create_dir_all(cache_dir().parent().unwrap_or(&data));
     let foundry_base = app_root_dir().join("foundry");
     let _ = std::fs::create_dir_all(&foundry_base);

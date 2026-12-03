@@ -182,6 +182,12 @@ pub async fn start_quant_download(
         let cfg = app_config.lock().map_err(|e| e.to_string())?;
         crate::config::get_default_download_path(&cfg)
     };
+    if default_path.trim().is_empty() {
+        return Err(
+            "No model library folder configured — add or create one in CONFIG → PATHS first."
+                .to_string(),
+        );
+    }
 
     let parts = gguf_file.download_parts();
     let mut task_ids: Vec<String> = Vec::new();

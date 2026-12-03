@@ -3122,7 +3122,13 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     // Wait for the first catalog fetch: the actions would be a lie while
     // `list_models` is still in flight.
     if ((models?.length ?? 0) === 0 && setupGuide.catalogLoaded) {
-      return <LibraryEmptyState libraryLinked={setupGuide.libraryLinked} />;
+      return (
+        <LibraryEmptyState
+          libraryLinked={setupGuide.libraryLinked}
+          gpus={gpus}
+          systemInfo={systemInfo}
+        />
+      );
     }
     return (
       <div className="flex flex-col items-center justify-center h-full eng-empty font-mono">
