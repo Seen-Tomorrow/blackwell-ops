@@ -1675,29 +1675,6 @@ button.app-status-state:hover .app-status-state__dot {
   align-items: center;
 }
 
-.download-progress-inline.download-progress-inline {
-  max-width: none;
-  overflow: visible;
-  /* Base was text-[8px] — too small on 4K / DPR1 even inside app zoom at 100%. */
-  font-size: var(--chrome-fs-dl);
-  gap: calc(0.5rem * var(--chrome-scale));
-}
-
-.download-progress-inline__name {
-  max-width: none;
-}
-
-.download-progress-inline__bar {
-  width: calc(4.5rem * var(--chrome-scale));
-  min-width: calc(3.5rem * var(--chrome-scale));
-  height: calc(0.4rem * var(--chrome-scale));
-}
-
-.download-progress-inline button {
-  font-size: var(--chrome-fs-dl);
-  padding: calc(3px * var(--chrome-scale)) calc(7px * var(--chrome-scale));
-}
-
 /* Confirm-cancel modal — dim-only overlay (no blur, per design rule) */
 .download-confirm-overlay {
   position: fixed;

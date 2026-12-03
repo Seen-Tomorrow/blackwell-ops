@@ -79,17 +79,11 @@ function statusLabel(task: DownloadTask): string {
 interface DownloadProgressRowProps {
   task: DownloadTask;
   onActionError?: (msg: string | null) => void;
-  /** Stacked card (Model Hub). */
-  compact?: boolean;
-  /** Single horizontal row for tab page header — no name truncation. */
-  inline?: boolean;
 }
 
 export default function DownloadProgressRow({
   task,
   onActionError,
-  compact = false,
-  inline = false,
 }: DownloadProgressRowProps) {
   const pct =
     task.totalBytes > 0
@@ -325,64 +319,11 @@ export default function DownloadProgressRow({
     document.body,
   ) : null;
 
-  if (inline) {
-    return (
-      <>
-      <div className="download-progress-inline flex items-center gap-2 min-w-0 font-mono">
-        <span className="download-progress-inline__name dl-row-name whitespace-nowrap">
-          {title}
-        </span>
-        {task.fileName && task.hfModelId && task.fileName !== task.hfModelId ? (
-          <span className="dl-row-file whitespace-nowrap">{task.fileName}</span>
-        ) : null}
-        <span className="dl-row-size whitespace-nowrap tabular-nums">
-          {formatSize(task.downloadedBytes)}/{formatSize(task.totalBytes)}
-        </span>
-        {task.status === "downloading" ? (
-          <>
-            <span className="dl-row-speed whitespace-nowrap">{speedStr}/s</span>
-            <span className="dl-row-eta whitespace-nowrap">{etaStr}</span>
-          </>
-        ) : null}
-        <span className={`dl-row-status uppercase whitespace-nowrap ${statusColor(task.status)}`}>
-          {statusLabel(task)}
-          {task.status !== "scanning" && task.totalBytes > 0 ? ` ${pct}%` : ""}
-        </span>
-        {showProgress ? (
-          <div className="download-progress-inline__bar dl-row-bar overflow-hidden rounded-full h-1.5 flex-shrink-0">
-            <div
-              className={`h-full transition-all duration-300 ${progressColor(task.status)}`}
-              style={{ width: `${task.status === "scanning" ? 100 : pct}%` }}
-            />
-          </div>
-        ) : null}
-        <div className="flex items-center gap-1 flex-shrink-0">{actionBtns}</div>
-        {task.status === "failed" && task.error ? (
-          <span className="dl-row-error whitespace-nowrap" title={task.error}>
-            {task.error}
-          </span>
-        ) : null}
-        {task.retryCount && task.retryCount > 0 && (
-          <span className="dl-row-retry whitespace-nowrap"
-            title={`Retried ${task.retryCount} time(s) due to transient network errors`}>
-            RETRY×{task.retryCount}
-          </span>
-        )}
-      </div>
-      {confirmModal}
-      </>
-    );
-  }
-
   return (
     <>
-    <div
-      className={`dl-row-card rounded-sm border ${
-        compact ? "dl-row-card--compact" : ""
-      }`}
-    >
+    <div className="dl-row-card rounded-sm border">
       <div className="dl-row-identity">
-        <div className={`dl-row-head flex items-center justify-between gap-2 ${compact ? 'dl-row-head--compact' : 'dl-row-head--full'}`}>
+        <div className="dl-row-head dl-row-head--full flex items-center justify-between gap-2">
           <span className="dl-row-title truncate" title={title}>{title}</span>
           <span className={`dl-row-status shrink-0 uppercase font-mono tabular-nums ${statusColor(task.status)}`}>
             {statusLabel(task)}
@@ -396,7 +337,7 @@ export default function DownloadProgressRow({
       </div>
 
       {showProgress && (
-        <div className={`dl-row-bar overflow-hidden rounded-full ${compact ? "h-1" : "h-1.5"}`}>
+        <div className="dl-row-bar overflow-hidden rounded-full h-1.5">
           <div
             className={`h-full transition-all duration-300 ${progressColor(task.status)}`}
             style={{
@@ -407,17 +348,17 @@ export default function DownloadProgressRow({
       )}
 
       {task.status === "scanning" && task.taskKind === "toolchain" && (
-        <p className={`dl-row-scan font-mono ${compact ? 'dl-row-scan--compact' : 'dl-row-scan--full'}`}>
+        <p className="dl-row-scan dl-row-scan--full font-mono">
           {task.statusMessage ?? task.error ?? "Extracting toolchain…"} (~4 GB, may take a few minutes)
         </p>
       )}
       {task.status === "scanning" && task.taskKind === "app" && (
-        <p className={`dl-row-scan font-mono ${compact ? 'dl-row-scan--compact' : 'dl-row-scan--full'}`}>
+        <p className="dl-row-scan dl-row-scan--full font-mono">
           {task.statusMessage ?? task.error ?? "Applying app update…"} (app will restart)
         </p>
       )}
       {task.status === "scanning" && task.taskKind === "provider" && (
-        <p className={`dl-row-scan font-mono ${compact ? 'dl-row-scan--compact' : 'dl-row-scan--full'}`}>
+        <p className="dl-row-scan dl-row-scan--full font-mono">
           {task.statusMessage ?? task.error ?? "Extracting engine pack…"}
         </p>
       )}
@@ -426,25 +367,25 @@ export default function DownloadProgressRow({
         task.taskKind !== "app" &&
         task.taskKind !== "provider" &&
         (task.statusMessage || task.error) && (
-        <p className={`dl-row-statusmsg font-mono ${compact ? 'dl-row-statusmsg--compact' : 'dl-row-statusmsg--full'}`}>
+        <p className="dl-row-statusmsg dl-row-statusmsg--full font-mono">
           {task.statusMessage ?? task.error}
         </p>
       )}
       {/* Non-scanning status messages (e.g. "Verifying integrity…", "Retrying…"). */}
       {task.status !== "scanning" && task.statusMessage && (
-        <p className={`dl-row-statusmsg font-mono ${compact ? 'dl-row-statusmsg--compact' : 'dl-row-statusmsg--full'}`}>
+        <p className="dl-row-statusmsg dl-row-statusmsg--full font-mono">
           {task.statusMessage}
         </p>
       )}
 
       <div className="dl-row-footer">
         <div className="dl-row-stats font-mono tabular-nums">
-          {!compact && task.totalBytes > 0 && (
+          {task.totalBytes > 0 && (
             <span className="dl-row-size">
               {formatSize(task.downloadedBytes)} / {formatSize(task.totalBytes)}
             </span>
           )}
-          {task.status === "downloading" && !compact && (
+          {task.status === "downloading" && (
             <>
               <span className="dl-row-speed">{speedStr}/s</span>
               <span className="dl-row-eta">{etaStr}</span>

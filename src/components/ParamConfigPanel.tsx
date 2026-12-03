@@ -21,6 +21,7 @@ import ValueBubbles from "./ValueBubbles";
 import ParamCatalogSearch from "./ParamCatalogSearch";
 import ConfigParamLegend from "./ConfigParamLegend";
 import ConfigTabShell, { configShellStyles } from "./ConfigTabShell";
+import { IconEye, IconFoundry, IconLock, IconUnlock } from "./UiIcons";
 import SubParamsEditor, { type SubParamsEditorTarget } from "./SubParamsEditor";
 import ParamMetaEditor, { type ParamMetaForm } from "./ParamMetaEditor";
 import {
@@ -1084,28 +1085,8 @@ export default function ParamConfigPanel({
   const enabledProviders = useMemo(() => providers.filter((p) => p.enabled), [providers]);
 
   // ── Render ───────────────────────────────────────────────────────
-  const lockIcon = editorUnlocked ? (
-    <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="3" y="7" width="10" height="7" rx="1.4" />
-      <path d="M5.5 7V5a2.5 2.5 0 0 1 4.7-1.2" />
-    </svg>
-  ) : (
-    <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="3" y="7" width="10" height="7" rx="1.4" />
-      <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
-    </svg>
-  );
-
-  const actorIcon = devPreviewAsUser ? (
-    <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M1.8 8s2.4-4 6.2-4 6.2 4 6.2 4-2.4 4-6.2 4-6.2-4-6.2-4z" />
-      <circle cx="8" cy="8" r="1.8" />
-    </svg>
-  ) : (
-    <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M10.4 2.6a3.2 3.2 0 0 0-3.9 4.2L2.4 10.9a1.4 1.4 0 0 0 2 2l4.1-4.1a3.2 3.2 0 0 0 4.2-3.9l-1.9 1.9-1.7-1.7 1.3-2.5z" />
-    </svg>
-  );
+  const lockIcon = editorUnlocked ? <IconUnlock /> : <IconLock />;
+  const actorIcon = devPreviewAsUser ? <IconEye /> : <IconFoundry size={11} />;
 
   return (
     <ConfigTabShell

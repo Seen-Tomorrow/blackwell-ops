@@ -88,13 +88,7 @@
 
 /* ── DownloadProgressRow ─────────────────────────────────── */
 
-/* Inline row name (white/85) */
-.dl-row-name {
-  font-size: var(--type-tiny);
-  color: color-mix(in srgb, var(--theme-text) 85%, transparent);
-}
-
-/* Inline file-name suffix (stealth-muted/50) */
+/* Shard file-name suffix (stealth-muted/50) */
 .dl-row-file {
   font-size: var(--type-tiny);
   color: color-mix(in srgb, var(--theme-text-muted) 50%, transparent);
@@ -197,12 +191,6 @@
   color: color-mix(in srgb, var(--theme-danger) 80%, transparent);
 }
 
-/* RETRY×N note (yellow-400/60) */
-.dl-row-retry {
-  font-size: var(--type-micro);
-  color: color-mix(in srgb, var(--theme-warn) 60%, transparent);
-}
-
 /* Card row — structured flex column with clean vertical breathing room */
 .dl-row-card {
   display: flex;
@@ -214,16 +202,7 @@
   font-family: var(--font-sans);
 }
 
-.dl-row-card--compact {
-  gap: 0.35rem;
-  padding: 0.45rem 0.55rem;
-}
-
 /* Card header row */
-.dl-row-head--compact {
-  font-size: var(--type-tiny);
-}
-
 .dl-row-head--full {
   font-size: var(--type-label);
 }
@@ -264,10 +243,6 @@
 }
 
 /* Scanning status line (blue-400/80) */
-.dl-row-scan--compact {
-  font-size: var(--type-micro);
-}
-
 .dl-row-scan--full {
   font-size: var(--type-tiny);
 }
@@ -277,10 +252,6 @@
 }
 
 /* Status message line (stealth-muted/70) */
-.dl-row-statusmsg--compact {
-  font-size: var(--type-micro);
-}
-
 .dl-row-statusmsg--full {
   font-size: var(--type-tiny);
 }

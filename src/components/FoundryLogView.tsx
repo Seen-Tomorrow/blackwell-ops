@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFoundry } from "../hooks/useFoundry";
 import { ENV_META, normalizeBinaryProfile } from "../lib/foundry_constants";
 import { phaseKey, phaseLabel } from "../lib/foundryPhases";
+import { IconCopy, IconFollow, IconSearch, IconTerminal, IconWrap } from "./UiIcons";
 import styles from "./FoundryLogView.module.css";
 
 type LogFilter = "all" | "errors" | "warnings" | "configure" | "build";
@@ -28,50 +29,6 @@ function isConfigureStep(step: string): boolean {
 function isBuildStep(step: string): boolean {
   const s = step.toLowerCase();
   return s.includes("build") || s.includes("compil") || s.includes("valid") || s.includes("publish");
-}
-
-/* Monochrome inline SVGs — inherit currentColor across all themes */
-function IconTerminal() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="1.8" y="2.5" width="12.4" height="11" rx="1.6" />
-      <path d="M4.5 6.2 7 8.4l-2.5 2.2M8.4 10.6h3.1" />
-    </svg>
-  );
-}
-
-function IconSearch() {
-  return (
-    <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="7" cy="7" r="4.6" />
-      <path d="m10.5 10.5 3.4 3.4" />
-    </svg>
-  );
-}
-
-function IconCopy() {
-  return (
-    <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="5.2" y="5.2" width="8.5" height="8.5" rx="1.4" />
-      <path d="M10.8 5.2V3.6A1.4 1.4 0 0 0 9.4 2.2H3.6A1.4 1.4 0 0 0 2.2 3.6v5.8a1.4 1.4 0 0 0 1.4 1.4h1.6" />
-    </svg>
-  );
-}
-
-function IconFollow() {
-  return (
-    <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M8 2.8v8.4M4.8 8.2 8 11.4l3.2-3.2M3.2 13.5h9.6" />
-    </svg>
-  );
-}
-
-function IconWrap() {
-  return (
-    <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M2.5 4h11M2.5 8h8.5a2 2 0 1 1 0 4H8.5M10 10.4 8.2 12 10 13.6M2.5 12h3.5" />
-    </svg>
-  );
 }
 
 /**
@@ -296,10 +253,7 @@ export default function FoundryLogView() {
       {buildLog.length === 0 ? (
         <div className={styles.emptyState}>
           <span className={styles.emptyIcon}>
-            <svg width="26" height="26" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <rect x="1.8" y="2.5" width="12.4" height="11" rx="1.6" />
-              <path d="M4.5 6.2 7 8.4l-2.5 2.2M8.4 10.6h3.1" />
-            </svg>
+            <IconTerminal size={26} />
           </span>
           <p className={styles.emptyTitle}>
             {buildProgress ? "Waiting for build output…" : "No build log captured yet"}

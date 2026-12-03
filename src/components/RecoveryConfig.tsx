@@ -137,8 +137,8 @@ export default function RecoveryConfig() {
               RESET CONFIG
             </h3>
             <p className="type-tiny font-mono config-muted leading-relaxed mb-3">
-              Resets portable app data under <span className={styles.emphasis}>config/</span>: model paths
-              (back to factory <span className={styles.emphasis}>models/</span>), GGUF metadata cache,
+              Resets portable app data under <span className={styles.emphasis}>config/</span>: linked model
+              paths (cleared so onboarding lets you link or create a folder), GGUF metadata cache,
               VRAM fit scan cache, learned VRAM, download queue state, and per-provider parameter
               overrides. Replays the setup checklist on reload. Does not clear localStorage (use CLEAR
               LOCAL STORAGE above). Optional plugins only reappear if their engines are still on disk.
@@ -195,9 +195,8 @@ export default function RecoveryConfig() {
             app executable{configDir ? <> ({configDir})</> : null}.
           </p>
           <p className="mt-3">
-            <span className={styles.emphasis}>Removed:</span> linked model folders (except factory{" "}
-            <span className={styles.emphasis}>models/</span>), GGUF scan cache, VRAM fit cache, learned
-            VRAM, download manifests, and all per-provider parameter overrides.
+            <span className={styles.emphasis}>Removed:</span> linked model folders, GGUF scan cache,
+            VRAM fit cache, learned VRAM, download manifests, and all per-provider parameter overrides.
           </p>
           <p className="mt-3">
             <span className={styles.emphasis}>Kept:</span> GGUF files wherever they live on disk, foundry

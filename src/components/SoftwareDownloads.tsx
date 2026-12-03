@@ -16,6 +16,7 @@ import EngineVersionLabel from "./EngineVersionLabel";
 import { DEFAULT_PROVIDER_ID } from "../lib/types";
 import type { BinaryUpdateInfo, DownloadTask, ProviderConfig } from "../lib/types";
 import type { ToolchainInstallInfo } from "./FoundryToolchainPanel";
+import { IconApp, IconDownload, IconEngine, IconFoundry, IconRefresh } from "./UiIcons";
 
 interface AppUpdateInfo {
   available: boolean;
@@ -34,51 +35,6 @@ function formatSize(bytes: number): string {
 
 function active(task: DownloadTask): boolean {
   return ACTIVE_STATUSES.includes(task.status);
-}
-
-/* Monochrome inline SVGs — inherit currentColor across all themes */
-function IconRefresh() {
-  return (
-    <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7" />
-      <path d="M13.5 2.5v2.8h-2.8" />
-    </svg>
-  );
-}
-
-function IconApp() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="2.2" y="2.5" width="11.6" height="11" rx="1.8" />
-      <path d="M2.2 6h11.6" />
-      <path d="M5 4.25h.01M7.4 4.25h.01" />
-    </svg>
-  );
-}
-
-function IconEngine() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="4" y="4" width="8" height="8" rx="1.2" />
-      <path d="M6.5 1.8V4M9.5 1.8V4M6.5 12v2.2M9.5 12v2.2M1.8 6.5H4M1.8 9.5H4M12 6.5h2.2M12 9.5h2.2" />
-    </svg>
-  );
-}
-
-function IconFoundry() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M10.4 2.6a3.2 3.2 0 0 0-3.9 4.2L2.4 10.9a1.4 1.4 0 0 0 2 2l4.1-4.1a3.2 3.2 0 0 0 4.2-3.9l-1.9 1.9-1.7-1.7 1.3-2.5z" />
-    </svg>
-  );
-}
-
-function IconDownload() {
-  return (
-    <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M8 2.5v8M4.8 7.5 8 10.8l3.2-3.3M3 13.2h10" />
-    </svg>
-  );
 }
 
 export default function SoftwareDownloads() {
