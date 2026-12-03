@@ -107,9 +107,9 @@
   width: 0;
   background: linear-gradient(
     90deg,
-    var(--fixed-c-b45309) 0%,
-    var(--fixed-yellow-400) 55%,
-    var(--fixed-amber-200) 100%
+    color-mix(in srgb, var(--theme-warn) 72%, var(--theme-panel-accent)) 0%,
+    var(--theme-warn) 65%,
+    color-mix(in srgb, var(--theme-warn) 70%, var(--theme-text)) 100%
   );
   transition: width 0.35s ease;
 }
@@ -398,23 +398,25 @@
 .fnd-cache-dialog {
   width: min(480px, 94vw);
   overflow: hidden;
-  border: 2px solid color-mix(in srgb, var(--fixed-brand-amber) 82%, transparent);
+  border: 2px solid color-mix(in srgb, var(--theme-warn) 75%, transparent);
   border-radius: 4px;
   background: var(--theme-panel);
   box-shadow:
-    0 12px 36px var(--fixed-black-a55),
-    0 4px 12px var(--fixed-black-a35);
+    0 12px 36px color-mix(in srgb, var(--theme-panel-accent) 70%, transparent),
+    0 4px 12px color-mix(in srgb, var(--theme-panel-accent) 50%, transparent);
   color: var(--theme-text);
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
 }
 
 .fnd-cache-dialog__header {
   padding: calc(0.45rem * var(--foundry-scale)) calc(0.8rem * var(--foundry-scale));
-  background: var(--fixed-brand-amber);
-  color: var(--fixed-black);
+  background: color-mix(in srgb, var(--theme-warn) 18%, var(--theme-panel-accent));
+  border-bottom: 1px solid color-mix(in srgb, var(--theme-warn) 45%, transparent);
+  color: var(--theme-warn);
+  font-family: var(--font-sans);
   font-size: var(--foundry-fs-title);
   font-weight: 700;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.1em;
 }
 
 .fnd-cache-dialog__body {
@@ -700,11 +702,10 @@
   border-color: color-mix(in srgb, var(--fnd-tone) var(--fnd-border-mix, 50%), transparent);
   color: color-mix(in srgb, var(--fnd-tone) var(--fnd-color-mix, 100%), transparent);
 }
-.fnd-dev-btn:not(.fnd-dev-btn--info-ghost):not(.fnd-dev-btn--accent-ghost) {
+.fnd-dev-btn:not(.fnd-dev-btn--accent-ghost) {
   background-color: color-mix(in srgb, var(--fnd-tone) var(--fnd-bg-mix, 10%), transparent);
 }
 .fnd-dev-btn--warn { --fnd-tone: var(--theme-warn); }
-.fnd-dev-btn--info-ghost { --fnd-tone: var(--theme-info); --fnd-border-mix: 25%; --fnd-color-mix: 70%; --fnd-bg-mix: 0%; --fnd-bg-mix-hover: 10%; }
 .fnd-dev-btn--accent { --fnd-tone: var(--theme-accent); }
 .fnd-dev-btn--accent-ghost { --fnd-tone: var(--theme-accent); --fnd-border-mix: 30%; --fnd-color-mix: 80%; --fnd-bg-mix: 0%; --fnd-bg-mix-hover: 10%; }
 .eng-badge {

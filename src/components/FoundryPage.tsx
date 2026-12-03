@@ -110,11 +110,9 @@ export default function FoundryPage({
           subTab === "log" ? "overflow-hidden" : "overflow-y-auto custom-scrollbar"
         }`}
       >
-        <div className={subTab === "log" ? "h-full min-h-0 p-4" : "fnd-page-scroll"}>
+        <div className={subTab === "log" ? "h-full min-h-0 flex flex-col px-4 pt-2 pb-3" : "fnd-page-scroll"}>
           {subTab === "log" ? (
-            <section className="industrial-panel-face fnd-page-card fnd-page-card--log">
-              <FoundryLogView />
-            </section>
+            <FoundryLogView />
           ) : !provider ? (
             <section className="industrial-panel-face fnd-page-card">
               <p className="fnd-page-kicker">NO ENGINES CONFIGURED</p>
@@ -128,38 +126,35 @@ export default function FoundryPage({
             </section>
           ) : subTab === "cache" ? (
             <section className="industrial-panel-face fnd-page-card">
-              <div className="fnd-page-card__head">
-                <div>
-                  <p className="fnd-page-kicker">CACHE</p>
-                  <h3 className="fnd-page-title">{providerLabel}</h3>
+              <div className="fnd-form__target">
+                <div className="fnd-form__field">
+                  <span className="fnd-form__label">ENGINE</span>
+                  <FoundryEnginePicker
+                    providers={providers}
+                    value={provider.id}
+                    onChange={setProviderId}
+                    ariaLabel="Cache engine"
+                  />
                 </div>
-                <div className="fnd-page-target">
-                  <div className="fnd-page-field">
-                    <span className="fnd-page-field__label">ENGINE</span>
-                    <FoundryEnginePicker
-                      providers={providers}
-                      value={provider.id}
-                      onChange={setProviderId}
-                      ariaLabel="Cache engine"
-                    />
-                  </div>
-                  <div className="fnd-page-field">
-                    <span className="fnd-page-field__label">PROFILE</span>
-                    <div className="fnd-mode" role="group" aria-label="Cache profile">
-                      {ENV_ORDER.map((option) => (
-                        <button
-                          key={option}
-                          type="button"
-                          className={`fnd-mode__btn${cacheProfile === option ? " fnd-mode__btn--active" : ""}`}
-                          aria-pressed={cacheProfile === option}
-                          onClick={() => setCacheProfile(option)}
-                        >
-                          {ENV_META[option].label}
-                        </button>
-                      ))}
-                    </div>
+                <div className="fnd-form__field">
+                  <span className="fnd-form__label">PROFILE</span>
+                  <div className="fnd-mode" role="group" aria-label="Cache profile">
+                    {ENV_ORDER.map((option) => (
+                      <button
+                        key={option}
+                        type="button"
+                        className={`fnd-mode__btn${cacheProfile === option ? " fnd-mode__btn--active" : ""}`}
+                        aria-pressed={cacheProfile === option}
+                        onClick={() => setCacheProfile(option)}
+                      >
+                        {ENV_META[option].label}
+                      </button>
+                    ))}
                   </div>
                 </div>
+                <span className="fnd-form__meta">
+                  CACHE · CUDA {ENV_META[cacheProfile].cuda}
+                </span>
               </div>
               <p className="fnd-page-copy">
                 The build tree is a retained CMake/ninja directory. sccache stores compiled
