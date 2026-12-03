@@ -102,35 +102,46 @@
 
 /* Card form: its own quiet line under the repo id, so five shards of one repo read as
    five files instead of five identical rows. */
-.dl-row-card > .dl-row-file {
+.dl-row-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.dl-row-identity > .dl-row-file {
   display: block;
-  margin: 0.05rem 0 0.15rem;
+  margin: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  color: color-mix(in srgb, var(--theme-text-muted) 72%, transparent);
 }
 
-/* Size readout (stealth-muted/55 inline, /40 card) */
+/* Size readout (stealth-muted/75) */
 .dl-row-size {
-  font-size: var(--type-tiny);
-  color: color-mix(in srgb, var(--theme-text-muted) 55%, transparent);
+  font-size: var(--type-micro);
+  color: color-mix(in srgb, var(--theme-text-muted) 75%, transparent);
 }
 
 /* Speed readout (nv-green) */
 .dl-row-speed {
-  font-size: var(--type-tiny);
+  font-size: var(--type-micro);
   color: var(--theme-accent);
+  font-weight: 600;
 }
 
-/* ETA readout (stealth-muted/45 inline, /40 card) */
+/* ETA readout (stealth-muted/65) */
 .dl-row-eta {
-  font-size: var(--type-tiny);
-  color: color-mix(in srgb, var(--theme-text-muted) 45%, transparent);
+  font-size: var(--type-micro);
+  color: color-mix(in srgb, var(--theme-text-muted) 65%, transparent);
 }
 
 /* Status word (per-status modifier) */
 .dl-row-status {
-  font-size: var(--type-tiny);
+  font-size: var(--type-micro);
+  font-weight: 600;
+  letter-spacing: 0.04em;
 }
 
 .dl-row-status--active {
@@ -150,12 +161,13 @@
 }
 
 .dl-row-status--idle {
-  color: color-mix(in srgb, var(--theme-text-muted) 40%, transparent);
+  color: color-mix(in srgb, var(--theme-text-muted) 55%, transparent);
 }
 
-/* Progress bar track (stealth-dark) */
+/* Progress bar track — subtle border tint so track stays legible on dark cards */
 .dl-row-bar {
-  background: var(--theme-panel);
+  background: color-mix(in srgb, var(--theme-border) 55%, var(--theme-panel));
+  margin: 0.1rem 0;
 }
 
 /* Progress bar fill (per-status modifier) */
@@ -176,13 +188,13 @@
 }
 
 .dl-progress-fill--idle {
-  background: color-mix(in srgb, var(--theme-text-muted) 20%, transparent);
+  background: color-mix(in srgb, var(--theme-text-muted) 25%, transparent);
 }
 
 /* Inline error text (red-400/70) */
 .dl-row-error {
   font-size: var(--type-tiny);
-  color: color-mix(in srgb, var(--theme-danger) 70%, transparent);
+  color: color-mix(in srgb, var(--theme-danger) 80%, transparent);
 }
 
 /* RETRY×N note (yellow-400/60) */
@@ -191,13 +203,23 @@
   color: color-mix(in srgb, var(--theme-warn) 60%, transparent);
 }
 
-/* Card row (stealth-border/60 border, stealth-surface/40 fill) */
+/* Card row — structured flex column with clean vertical breathing room */
 .dl-row-card {
-  border-color: color-mix(in srgb, var(--theme-border) 60%, transparent);
-  background: color-mix(in srgb, var(--theme-panel) 40%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.6rem 0.7rem;
+  border-color: color-mix(in srgb, var(--theme-border) 65%, transparent);
+  background: color-mix(in srgb, var(--theme-panel) 45%, transparent);
+  font-family: var(--font-sans);
 }
 
-/* Card header row — compact (8px) / full (9px) */
+.dl-row-card--compact {
+  gap: 0.35rem;
+  padding: 0.45rem 0.55rem;
+}
+
+/* Card header row */
 .dl-row-head--compact {
   font-size: var(--type-tiny);
 }
@@ -206,9 +228,39 @@
   font-size: var(--type-label);
 }
 
-/* Card title (white/80) */
+/* Card title (readable sans semibold) */
 .dl-row-title {
-  color: color-mix(in srgb, var(--theme-text) 80%, transparent);
+  font-family: var(--font-sans);
+  font-size: var(--type-tiny);
+  font-weight: 600;
+  color: var(--theme-text);
+  min-width: 0;
+}
+
+/* Footer row: transfer stats on left, action buttons on right */
+.dl-row-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  padding-top: 0.1rem;
+}
+
+.dl-row-stats {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.dl-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+  margin-left: auto;
 }
 
 /* Scanning status line (blue-400/80) */
@@ -237,9 +289,15 @@
   color: color-mix(in srgb, var(--theme-text-muted) 70%, transparent);
 }
 
-/* Action buttons — micro type, per-tone border/text/hover */
+/* Action buttons — micro sans type, per-tone border/text/hover */
 .dl-row-btn {
-  font-size: var(--type-tiny);
+  font-family: var(--font-sans);
+  font-size: var(--type-micro);
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  line-height: 1.25;
+  padding: 2px 7px;
+  cursor: pointer;
 }
 
 .dl-row-btn--idle {

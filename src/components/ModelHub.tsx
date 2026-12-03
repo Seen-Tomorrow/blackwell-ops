@@ -49,7 +49,7 @@ export default function ModelHub() {
 
       <div className={styles.pageBody}>
         {/* Slim single-row bar: active download folder selector + Queue rail toggle */}
-        <div className={styles.topStrip}>
+        <div className={`${styles.topStrip} industrial-panel-face`}>
           <ModelHubDownloadPaths downloads={downloads} />
           <button
             type="button"

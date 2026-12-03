@@ -994,45 +994,47 @@ export default function ModelHubSearch() {
               </div>
             ) : detailInfo ? (
               <div key={detailInfo.id} className={`${hubStyles.detailWrap} fade-in`}>
-                <div className="hub-detail-head flex items-start justify-between gap-3 mb-2 pb-2 border-b shrink-0">
-                  <div className="min-w-0">
-                    <h2 className={hubStyles.detailTitle}>{detailInfo.id}</h2>
-                    <span className="hub-detail-author">{detailInfo.author}</span>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={checkUpdates}
-                      disabled={checkingUpdates}
-                      className="hub-detail-check rounded-sm border px-2 py-1 font-mono transition-colors whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
-                    >
-                      {checkingUpdates ? 'CHECKING...' : 'CHECK UPDATES'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleOpenHfPage(detailInfo.id)}
-                      className="hub-detail-hf rounded-sm border px-2 py-1 font-mono transition-colors whitespace-nowrap"
-                    >
-                      VIEW ON HF ↗
-                    </button>
-                  </div>
-                </div>
-                {hfUpdates && hfUpdates.localCopyCount > 0 && hfUpdates.updateCount > 0 && (
-                  <div className="hub-detail-updates mb-2 pb-2 border-b shrink-0">
-                    <div className="hub-detail-updates-text font-mono tracking-wider">
-                      ⚠ {hfUpdates.updateCount} OF {hfUpdates.localCopyCount} LOCAL QUANT{hfUpdates.localCopyCount > 1 ? 'S' : ''} OUT OF DATE ON HF
+                <div className={`${hubStyles.detailHeaderCard} industrial-panel-face`}>
+                  <div className="hub-detail-head flex items-start justify-between gap-3 mb-2 pb-2 border-b shrink-0">
+                    <div className="min-w-0">
+                      <h2 className={hubStyles.detailTitle}>{detailInfo.id}</h2>
+                      <span className="hub-detail-author">{detailInfo.author}</span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={checkUpdates}
+                        disabled={checkingUpdates}
+                        className="hub-detail-check rounded-sm border px-2 py-1 font-mono transition-colors whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
+                      >
+                        {checkingUpdates ? 'CHECKING...' : 'CHECK UPDATES'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenHfPage(detailInfo.id)}
+                        className="hub-detail-hf rounded-sm border px-2 py-1 font-mono transition-colors whitespace-nowrap"
+                      >
+                        VIEW ON HF ↗
+                      </button>
                     </div>
                   </div>
-                )}
+                  {hfUpdates && hfUpdates.localCopyCount > 0 && hfUpdates.updateCount > 0 && (
+                    <div className="hub-detail-updates mb-2 pb-2 border-b shrink-0">
+                      <div className="hub-detail-updates-text font-mono tracking-wider">
+                        ⚠ {hfUpdates.updateCount} OF {hfUpdates.localCopyCount} LOCAL QUANT{hfUpdates.localCopyCount > 1 ? 'S' : ''} OUT OF DATE ON HF
+                      </div>
+                    </div>
+                  )}
 
-                <div className="shrink-0">
-                  <ModelStatsRow
-                    downloads={detailInfo.downloads}
-                    likes={detailInfo.likes_count}
-                    quants={quantFiles.length}
-                    extras={extraFiles.length}
-                    totalBytes={repoBytes}
-                  />
+                  <div className="shrink-0">
+                    <ModelStatsRow
+                      downloads={detailInfo.downloads}
+                      likes={detailInfo.likes_count}
+                      quants={quantFiles.length}
+                      extras={extraFiles.length}
+                      totalBytes={repoBytes}
+                    />
+                  </div>
                 </div>
 
                 {detailInfo.description && (

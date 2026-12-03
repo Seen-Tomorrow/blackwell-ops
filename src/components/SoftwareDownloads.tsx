@@ -183,7 +183,7 @@ export default function SoftwareDownloads() {
 
       <div className={styles.pageBody}>
         {/* Top status strip matching ModelHub's slim bar */}
-        <div className={styles.topStrip}>
+        <div className={`${styles.topStrip} industrial-panel-face`}>
           <div className={styles.summaryRow}>
             <span className={styles.summaryLabel}>STATUS</span>
             <div className={styles.summaryPills}>

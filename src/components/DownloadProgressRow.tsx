@@ -251,7 +251,7 @@ export default function DownloadProgressRow({
         <button
           type="button"
           onClick={(e) => { void handlePause(e); }}
-          className="dl-row-btn dl-row-btn--warn rounded-sm border px-1.5 py-0.5 font-mono transition-all whitespace-nowrap"
+          className="dl-row-btn dl-row-btn--warn rounded-sm border transition-all whitespace-nowrap"
         >
           PAUSE
         </button>
@@ -260,7 +260,7 @@ export default function DownloadProgressRow({
         <button
           type="button"
           onClick={(e) => { void handleResume(e); }}
-          className="dl-row-btn dl-row-btn--active rounded-sm border px-1.5 py-0.5 font-mono transition-all whitespace-nowrap"
+          className="dl-row-btn dl-row-btn--active rounded-sm border transition-all whitespace-nowrap"
         >
           RESUME
         </button>
@@ -272,7 +272,7 @@ export default function DownloadProgressRow({
           ref={cancelBtnRef}
           type="button"
           onClick={(e) => { handleCancelClick(e); }}
-          className="dl-row-btn dl-row-btn--danger rounded-sm border px-1.5 py-0.5 font-mono transition-all whitespace-nowrap"
+          className="dl-row-btn dl-row-btn--danger rounded-sm border transition-all whitespace-nowrap"
         >
           CANCEL
         </button>
@@ -378,32 +378,23 @@ export default function DownloadProgressRow({
     <>
     <div
       className={`dl-row-card rounded-sm border ${
-        compact ? "p-1.5" : "p-2"
+        compact ? "dl-row-card--compact" : ""
       }`}
     >
-      <div className={`dl-row-head flex items-center justify-between gap-2 font-mono ${compact ? 'dl-row-head--compact' : 'dl-row-head--full'}`}>
-        <span className="dl-row-title truncate">{title}</span>
-        {!compact && (
-          <span className="dl-row-size shrink-0">
-            {formatSize(task.downloadedBytes)} / {formatSize(task.totalBytes)}
-          </span>
-        )}
-        <div className="flex shrink-0 items-center gap-2">
-          {task.status === "downloading" && !compact && (
-            <>
-              <span className="dl-row-speed">{speedStr}/s</span>
-              <span className="dl-row-eta">{etaStr}</span>
-            </>
-          )}
-          <span className={`dl-row-status uppercase ${statusColor(task.status)}`}>
+      <div className="dl-row-identity">
+        <div className={`dl-row-head flex items-center justify-between gap-2 ${compact ? 'dl-row-head--compact' : 'dl-row-head--full'}`}>
+          <span className="dl-row-title truncate" title={title}>{title}</span>
+          <span className={`dl-row-status shrink-0 uppercase font-mono tabular-nums ${statusColor(task.status)}`}>
             {statusLabel(task)}
+            {task.status !== "scanning" && task.totalBytes > 0 ? ` ${pct}%` : ""}
           </span>
         </div>
+        {/* Shard name under the repo id: five rows of one repo are five different files. */}
+        {task.fileName && task.hfModelId && task.fileName !== task.hfModelId ? (
+          <p className="dl-row-file font-mono" title={task.fileName}>{task.fileName}</p>
+        ) : null}
       </div>
-      {/* Shard name under the repo id: five rows of one repo are five different files. */}
-      {task.fileName && task.hfModelId && task.fileName !== task.hfModelId ? (
-        <p className="dl-row-file font-mono">{task.fileName}</p>
-      ) : null}
+
       {showProgress && (
         <div className={`dl-row-bar overflow-hidden rounded-full ${compact ? "h-1" : "h-1.5"}`}>
           <div
@@ -414,6 +405,7 @@ export default function DownloadProgressRow({
           />
         </div>
       )}
+
       {task.status === "scanning" && task.taskKind === "toolchain" && (
         <p className={`dl-row-scan font-mono ${compact ? 'dl-row-scan--compact' : 'dl-row-scan--full'}`}>
           {task.statusMessage ?? task.error ?? "Extracting toolchain…"} (~4 GB, may take a few minutes)
@@ -444,9 +436,26 @@ export default function DownloadProgressRow({
           {task.statusMessage}
         </p>
       )}
-      <div className="flex items-center gap-1.5">{actionBtns}</div>
+
+      <div className="dl-row-footer">
+        <div className="dl-row-stats font-mono tabular-nums">
+          {!compact && task.totalBytes > 0 && (
+            <span className="dl-row-size">
+              {formatSize(task.downloadedBytes)} / {formatSize(task.totalBytes)}
+            </span>
+          )}
+          {task.status === "downloading" && !compact && (
+            <>
+              <span className="dl-row-speed">{speedStr}/s</span>
+              <span className="dl-row-eta">{etaStr}</span>
+            </>
+          )}
+        </div>
+        <div className="dl-row-actions">{actionBtns}</div>
+      </div>
+
       {task.status === "failed" && task.error && (
-        <span className="dl-row-error truncate font-mono">
+        <span className="dl-row-error truncate font-mono" title={task.error}>
           {task.error}
         </span>
       )}

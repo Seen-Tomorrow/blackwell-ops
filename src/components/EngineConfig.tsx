@@ -15,6 +15,7 @@ import EngineVersionLabel from "./EngineVersionLabel";
 import { DEFAULT_PROVIDER_ID } from "../lib/types";
 import type { BinaryUpdateInfo, DownloadTask, ProviderConfig } from "../lib/types";
 import type { ToolchainInstallInfo } from "./FoundryToolchainPanel";
+import styles from "./EngineConfig.module.css";
 
 interface EngineConfigProps {
   providers?: ProviderConfig[];
@@ -42,18 +43,63 @@ function taskForProfile(
   );
 }
 
+/* Monochrome inline SVGs — same set as SoftwareDownloads.tsx, inherit currentColor */
+function IconRefresh() {
+  return (
+    <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7" />
+      <path d="M13.5 2.5v2.8h-2.8" />
+    </svg>
+  );
+}
+
+function IconEngine() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="4" y="4" width="8" height="8" rx="1.2" />
+      <path d="M6.5 1.8V4M9.5 1.8V4M6.5 12v2.2M9.5 12v2.2M1.8 6.5H4M1.8 9.5H4M12 6.5h2.2M12 9.5h2.2" />
+    </svg>
+  );
+}
+
+function IconFoundry() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M10.4 2.6a3.2 3.2 0 0 0-3.9 4.2L2.4 10.9a1.4 1.4 0 0 0 2 2l4.1-4.1a3.2 3.2 0 0 0 4.2-3.9l-1.9 1.9-1.7-1.7 1.3-2.5z" />
+    </svg>
+  );
+}
+
+function IconDownload() {
+  return (
+    <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M8 2.5v8M4.8 7.5 8 10.8l3.2-3.3M3 13.2h10" />
+    </svg>
+  );
+}
+
+function IconChevron() {
+  return (
+    <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 6l4 4 4-4" />
+    </svg>
+  );
+}
+
 export default function EngineConfig({ providers: external, onProvidersChange }: EngineConfigProps) {
   const [providers, setProviders] = useState<ProviderConfig[]>(external ?? []);
   const [updates, setUpdates] = useState<BinaryUpdateInfo[]>([]);
   const [toolchain, setToolchain] = useState<ToolchainInstallInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [manage, setManage] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const { openFoundryBuild } = useFoundry();
   const providerTasks = useDownloadTasks("provider");
   const toolchainTasks = useDownloadTasks("toolchain");
   const probedRef = useRef(false);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (manual = false) => {
+    if (manual) setRefreshing(true);
     try {
       const [provs, ups, tc] = await Promise.all([
         invoke<ProviderConfig[]>("list_providers").catch(() => [] as ProviderConfig[]),
@@ -85,6 +131,8 @@ export default function EngineConfig({ providers: external, onProvidersChange }:
       setToolchain(tc);
     } catch (e) {
       setError(typeof e === "string" ? e : "Could not read the engine state");
+    } finally {
+      if (manual) setRefreshing(false);
     }
   }, [onProvidersChange]);
 
@@ -173,234 +221,339 @@ export default function EngineConfig({ providers: external, onProvidersChange }:
 
   return (
     <div className="h-full flex flex-col overflow-hidden" data-config-page>
-      <div className="px-4 py-2.5 config-section-bar flex items-center justify-between flex-wrap gap-2">
-        <div className="flex items-center gap-3">
-          <h2 className="text-xs font-mono theme-accent-text tracking-widest">ENGINE</h2>
-          <span className="type-tiny font-mono config-muted opacity-60">
-            {overview?.label ?? "GGML Master"}
-          </span>
-        </div>
-        {overview?.buildVersion ? (
-          <span className="type-micro font-mono config-muted"><EngineVersionLabel version={overview.buildVersion} /></span>
-        ) : null}
-      </div>
-
-      <div className="flex-1 overflow-y-auto eink-scrollbar p-4 min-h-0 space-y-3">
-        <p className="type-body font-mono config-muted max-w-3xl">
-          Two modes for your engine.
-        </p>
-
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-          {modes.map((mode) => {
-            const task = taskForProfile(providerTasks, DEFAULT_PROVIDER_ID, mode.id);
-            return (
-              <article key={mode.id} className="industrial-panel-face p-3 space-y-2.5">
-                <header className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="type-label font-mono uppercase tracking-wider">
-                        {mode.label}
-                      </span>
-                    </div>
-                    <div className="type-micro font-mono config-muted mt-0.5">{mode.tagline}</div>
-                  </div>
-                  <span className="type-micro font-mono uppercase config-muted shrink-0">
-                    {mode.state === "ready"
-                      ? "ready"
+      <div className={styles.pageBody}>
+        {/* Top status strip — matches DOWNLOADS / SOFTWARE & MODELS */}
+        <div className={`${styles.topStrip} industrial-panel-face`}>
+          <div className={styles.summaryRow}>
+            <span className={styles.summaryLabel}>ENGINE</span>
+            <div className={styles.summaryPills}>
+              <span className={styles.summaryPill}>
+                {(overview?.label ?? "GGML Master").toUpperCase()}
+              </span>
+              {modes.map((mode) => (
+                <span
+                  key={mode.id}
+                  className={`${styles.summaryPill} ${
+                    mode.updateAvailable
+                      ? styles.summaryPillWarn
+                      : mode.state === "ready"
+                        ? styles.summaryPillOk
+                        : ""
+                  }`}
+                >
+                  {mode.label}{" "}
+                  {mode.updateAvailable
+                    ? "UPDATE"
+                    : mode.state === "ready"
+                      ? "READY"
                       : mode.state === "driver"
-                        ? "driver too old"
-                        : "not installed"}
-                  </span>
-                </header>
+                        ? "DRIVER OLD"
+                        : "MISSING"}
+                </span>
+              ))}
+              <span className={`${styles.summaryPill} ${foundryReady ? styles.summaryPillOk : ""}`}>
+                FOUNDRY {foundryReady ? "READY" : "NOT INSTALLED"}
+              </span>
+            </div>
+          </div>
 
-                <p className="type-micro font-mono config-muted leading-relaxed">{mode.blurb}</p>
+          <button
+            type="button"
+            onClick={() => void refresh(true)}
+            disabled={refreshing}
+            className={styles.refreshBtn}
+            title="Check for engine updates and refresh installed builds"
+          >
+            <IconRefresh />
+            <span>{refreshing ? "CHECKING" : "CHECK UPDATES"}</span>
+          </button>
+        </div>
 
-                <div className="flex flex-wrap items-center gap-1.5 type-micro font-mono">
-                  <span className="cuda-badge cuda-badge type-micro font-mono px-1.5 py-0.5 rounded-sm">
-                    CUDA {mode.cuda || "—"}
-                  </span>
-                  {mode.driverFloor && (
-                    <span className="eng-badge type-micro font-mono">
-                      driver {mode.driverFloor}+
-                    </span>
-                  )}
-                  {mode.driverMajor && (
-                    <span className="eng-badge type-micro font-mono">
-                      installed {mode.driverMajor}
-                    </span>
-                  )}
-                </div>
+        <div className={`${styles.scrollArea} eink-scrollbar`}>
+          {/* Two-mode engine cards */}
+          <div className={styles.modeGrid}>
+            {modes.map((mode) => {
+              const task = taskForProfile(providerTasks, DEFAULT_PROVIDER_ID, mode.id);
+              const manageOpen = manage === mode.id;
+              const sizeText = formatSize(mode.sizeBytes);
 
-                <div className={`eng-hero${mode.installed ? "" : " eng-hero--empty"}`}>
-                  <div className="eng-hero__head">
-                    <span className="eng-hero__kicker">ACTIVE ENGINE</span>
-                    <span className="eng-hero__source">
-                      {mode.installed ? modeSourceLabel(mode.source) : "NOT INSTALLED"}
-                    </span>
-                  </div>
-                  {mode.installed ? (
-                    <>
-                      <div className="eng-hero__version">
-                        <EngineVersionLabel version={mode.version} />
-                      </div>
-                      <div className="eng-hero__meta">
-                        {mode.sourceBuildDate
-                          ? `built ${mode.sourceBuildDate}`
-                          : "build date unknown"}
-                      </div>
-                    </>
-                  ) : (
-                    <div className="eng-hero__meta">No engine installed for this mode.</div>
-                  )}
-                </div>
+              const badgeClass =
+                mode.state === "driver"
+                  ? styles.statusDanger
+                  : mode.updateAvailable
+                    ? styles.statusWarn
+                    : mode.state === "ready"
+                      ? styles.statusOk
+                      : styles.statusMuted;
 
-                <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                  {task ? (
-                    <>
-                      <span className="type-micro font-mono config-muted">{task.status}</span>
-                      <button
-                        type="button"
-                        className="foundry-toolchain-btn foundry-toolchain-btn--neutral"
-                        onClick={() => void invoke("cancel_download", { taskId: task.id })}
-                      >
-                        CANCEL
-                      </button>
-                    </>
-                  ) : mode.state === "driver" ? (
-                    <span className="type-micro font-mono config-muted">
-                      Update your NVIDIA driver to use this mode.
+              const badgeLabel =
+                mode.state === "driver"
+                  ? "DRIVER TOO OLD"
+                  : mode.updateAvailable
+                    ? "UPDATE AVAILABLE"
+                    : mode.state === "ready"
+                      ? "READY"
+                      : "NOT INSTALLED";
+
+              return (
+                <article key={mode.id} className={`industrial-panel-face ${styles.section}`}>
+                  <header className={styles.sectionHead}>
+                    <span className={styles.sectionTitle}>
+                      <span className={styles.sectionIcon}><IconEngine /></span>
+                      <span className={styles.sectionTitleStrong}>{mode.label}</span>
+                      <span className={styles.sectionTagline}>{mode.tagline}</span>
                     </span>
-                  ) : mode.state === "install" ? (
-                    mode.engineMissing && !mode.packAvailable ? (
-                      <span className="type-micro font-mono config-muted">
-                        Engine build not published yet
+                    <span className={`${styles.statusBadge} ${badgeClass}`}>
+                      {badgeLabel}
+                    </span>
+                  </header>
+
+                  <div className={styles.cardBody}>
+                    <p className={styles.blurb}>{mode.blurb}</p>
+
+                    <div className={styles.compatRow}>
+                      <span className={`${styles.compatChip} ${styles.compatChipAccent}`}>
+                        CUDA {mode.cuda || "—"}
                       </span>
-                    ) : (
+                      {mode.driverFloor && (
+                        <span className={styles.compatChip}>
+                          driver {mode.driverFloor}+
+                        </span>
+                      )}
+                      {mode.driverMajor && (
+                        <span className={styles.compatChip}>
+                          installed {mode.driverMajor}
+                        </span>
+                      )}
+                    </div>
+
+                    <div
+                      className={`${styles.activeBox} ${
+                        !mode.installed
+                          ? styles.activeBoxEmpty
+                          : mode.updateAvailable
+                            ? styles.activeBoxWarn
+                            : ""
+                      }`}
+                    >
+                      <div className={styles.activeHead}>
+                        <span className={styles.activeKicker}>ACTIVE ENGINE</span>
+                        <span className={styles.activeSource}>
+                          {mode.installed ? modeSourceLabel(mode.source) : "NOT INSTALLED"}
+                        </span>
+                      </div>
+                      {mode.installed ? (
+                        <>
+                          <div className={styles.activeVersion}>
+                            <EngineVersionLabel version={mode.version} />
+                          </div>
+                          <div className={styles.activeMeta}>
+                            {mode.sourceBuildDate
+                              ? `Built ${mode.sourceBuildDate}`
+                              : "Build date unknown"}
+                          </div>
+                        </>
+                      ) : (
+                        <div className={styles.activeMeta}>
+                          No engine installed for this mode.
+                        </div>
+                      )}
+                    </div>
+
+                    <div className={styles.actionBar}>
+                      {task ? (
+                        <>
+                          <span className={styles.taskStatus}>{task.status}</span>
+                          <button
+                            type="button"
+                            className={`${styles.actionBtn} ${styles.actionMuted}`}
+                            onClick={() => void invoke("cancel_download", { taskId: task.id })}
+                          >
+                            CANCEL
+                          </button>
+                        </>
+                      ) : mode.state === "driver" ? (
+                        <span className={styles.blurb}>
+                          Update your NVIDIA driver to use this mode.
+                        </span>
+                      ) : mode.state === "install" ? (
+                        mode.engineMissing && !mode.packAvailable ? (
+                          <span className={styles.blurb}>
+                            Engine build not published yet
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            className={`${styles.actionBtn} ${styles.actionPrimary}`}
+                            onClick={() =>
+                              void installMode(mode.id, mode.runtimeMissing && !mode.engineMissing)
+                            }
+                          >
+                            <IconDownload />
+                            <span>{mode.engineMissing ? "INSTALL" : "INSTALL RUNTIME"}</span>
+                            {sizeText && <span className={styles.actionSize}>{sizeText}</span>}
+                          </button>
+                        )
+                      ) : mode.updateAvailable ? (
+                        <button
+                          type="button"
+                          className={`${styles.actionBtn} ${styles.actionWarn}`}
+                          onClick={() => void installMode(mode.id)}
+                        >
+                          <IconDownload />
+                          <span>UPDATE</span>
+                          {sizeText && <span className={styles.actionSize}>{sizeText}</span>}
+                        </button>
+                      ) : null}
+
                       <button
                         type="button"
-                        className="foundry-toolchain-btn foundry-toolchain-btn--action"
-                        onClick={() =>
-                          void installMode(mode.id, mode.runtimeMissing && !mode.engineMissing)
-                        }
+                        className={`${styles.actionBtn} ${styles.actionMuted}`}
+                        title="Build this mode from source with Foundry"
+                        onClick={() => openFoundryBuild(DEFAULT_PROVIDER_ID, mode.id as "edge" | "stable")}
                       >
-                        {mode.engineMissing ? "INSTALL" : "INSTALL RUNTIME"}{" "}
-                        {formatSize(mode.sizeBytes)}
+                        <IconFoundry />
+                        <span>BUILD IN FOUNDRY</span>
                       </button>
-                    )
-                  ) : mode.updateAvailable ? (
+
+                      <button
+                        type="button"
+                        className={`${styles.actionBtn} ${styles.actionMuted} ${styles.actionPushRight}`}
+                        onClick={() => setManage(manageOpen ? null : mode.id)}
+                        aria-expanded={manageOpen}
+                      >
+                        <span>{manageOpen ? "HIDE SOURCES" : "SOURCES"}</span>
+                        <span className={`${styles.chevron} ${manageOpen ? styles.chevronOpen : ""}`}>
+                          <IconChevron />
+                        </span>
+                      </button>
+                    </div>
+
+                    {manageOpen && (
+                      <div className={styles.sourcesDrawer}>
+                        <div className={styles.sourcesList}>
+                          {mode.sources.map((source) => (
+                            <div
+                              key={source.id}
+                              className={`${styles.sourceRow} ${source.active ? styles.sourceRowActive : ""}`}
+                            >
+                              <div className={styles.sourceMain}>
+                                <div className={styles.sourceTitleLine}>
+                                  <span className={styles.sourceName}>{source.label}</span>
+                                  {source.newest && !source.active && (
+                                    <span className={`${styles.statusBadge} ${styles.statusOk}`}>
+                                      NEWEST
+                                    </span>
+                                  )}
+                                </div>
+                                <div className={styles.sourceIdentity}>
+                                  {source.available ? (
+                                    <EngineVersionLabel version={source.version} />
+                                  ) : (
+                                    <span>Not present on disk</span>
+                                  )}
+                                </div>
+                                <div className={styles.sourceMeta}>
+                                  Built {source.buildDate ?? "—"}
+                                </div>
+                              </div>
+                              {source.active ? (
+                                <span className={`${styles.statusBadge} ${styles.statusOk}`}>
+                                  IN USE
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={!source.available}
+                                  className={`${styles.actionBtn} ${styles.actionMuted}`}
+                                  onClick={() => void setSource(mode.id, source.id)}
+                                >
+                                  USE
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                        <p className={styles.sourcesHint}>
+                          Select which installed build source launches for {mode.label}.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+
+          {/* Foundry pack — matches SoftwareDownloads Foundry section */}
+          <section className={`industrial-panel-face ${styles.section}`}>
+            <div className={styles.sectionHead}>
+              <span className={styles.sectionTitle}>
+                <span className={styles.sectionIcon}><IconFoundry /></span>
+                Foundry
+              </span>
+              <span className={styles.sectionMeta}>
+                {foundryReady ? "TOOLCHAIN READY" : "OPTIONAL"}
+              </span>
+            </div>
+            <div className={styles.foundryRow}>
+              <div className={styles.foundryMain}>
+                <div className={styles.foundryTitleLine}>
+                  <span className={styles.foundryName}>Build engines yourself</span>
+                  <span
+                    className={`${styles.statusBadge} ${
+                      foundryBusy
+                        ? styles.statusWarn
+                        : foundryReady
+                          ? styles.statusOk
+                          : styles.statusMuted
+                    }`}
+                  >
+                    {foundryBusy
+                      ? foundryTask?.status ?? "INSTALLING"
+                      : foundryReady
+                        ? "INSTALLED"
+                        : "NOT INSTALLED"}
+                  </span>
+                </div>
+                <p className={styles.blurb}>
+                  {foundryReady
+                    ? "Portable compiler and CUDA toolchain installed — compile latest llama.cpp builds directly in Foundry."
+                    : `You only need this if you compile engines from source${buildPack?.size_bytes ? ` · ${formatSize(buildPack.size_bytes)}` : ""}.`}
+                </p>
+              </div>
+
+              <div>
+                {foundryBusy ? (
+                  foundryTask && (
                     <button
                       type="button"
-                      className="foundry-toolchain-btn foundry-toolchain-btn--action"
-                      onClick={() => void installMode(mode.id)}
+                      className={`${styles.actionBtn} ${styles.actionMuted}`}
+                      onClick={() => void invoke("cancel_download", { taskId: foundryTask.id })}
                     >
-                      UPDATE {formatSize(mode.sizeBytes)}
+                      CANCEL
                     </button>
-                  ) : null}
+                  )
+                ) : foundryReady ? null : (
                   <button
                     type="button"
-                    className="foundry-toolchain-btn foundry-toolchain-btn--neutral"
-                    title="Build this mode with Foundry"
-                    onClick={() => openFoundryBuild(DEFAULT_PROVIDER_ID, mode.id as "edge" | "stable")}
+                    className={`${styles.actionBtn} ${styles.actionPrimary}`}
+                    onClick={() => void installFoundry()}
+                    disabled={!buildPack}
                   >
-                    BUILD latest in FOUNDRY
+                    <IconDownload />
+                    <span>INSTALL</span>
+                    {buildPack?.size_bytes ? (
+                      <span className={styles.actionSize}>{formatSize(buildPack.size_bytes)}</span>
+                    ) : null}
                   </button>
-                  <button
-                    type="button"
-                    className="foundry-toolchain-btn foundry-toolchain-btn--neutral"
-                    onClick={() => setManage(manage === mode.id ? null : mode.id)}
-                  >
-                    {manage === mode.id ? "HIDE" : "MANAGE sources"}
-                  </button>
-                </div>
-
-                {manage === mode.id && (
-                  <div className="eng-src-box p-2 space-y-1.5">
-                    <div className="eng-src-list">
-                      {mode.sources.map((source) => (
-                        <div
-                          key={source.id}
-                          className={`eng-src-card${source.active ? " eng-src-card--active" : ""}`}
-                        >
-                          <div className="eng-src-card__head">
-                            <span className="eng-src-card__name">
-                              {source.label}
-                              {source.newest && !source.active && (
-                                <span className="eng-badge eng-badge--newest">newest</span>
-                              )}
-                            </span>
-                            {source.active ? (
-                              <span className="eng-src-inuse">in use</span>
-                            ) : (
-                              <button
-                                type="button"
-                                disabled={!source.available}
-                                className="foundry-toolchain-btn foundry-toolchain-btn--neutral"
-                                onClick={() => void setSource(mode.id, source.id)}
-                              >
-                                USE
-                              </button>
-                            )}
-                          </div>
-                          <div className="eng-src-card__identity">
-                            {source.available ? (
-                              <EngineVersionLabel version={source.version} />
-                            ) : (
-                              <span className="config-muted">not present on disk</span>
-                            )}
-                          </div>
-                          <div className="eng-src-card__meta">
-                            built {source.buildDate ?? "—"}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                    <p className="type-micro font-mono config-muted leading-relaxed">
-                      Select your engine's preferred source.
-                    </p>
-                  </div>
                 )}
-              </article>
-            );
-          })}
-        </div>
-
-        <section className="industrial-panel-face p-3 space-y-2">
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <p className="type-label font-mono uppercase tracking-wider">FOUNDRY pack</p>
-              <p className="type-micro font-mono config-muted mt-0.5">
-                Build the engine yourself. You only need this, if you compile engines from source.
-              </p>
+              </div>
             </div>
-            <span className="type-micro font-mono uppercase config-muted shrink-0">
-              {foundryBusy ? foundryTask?.status : foundryReady ? "installed" : "not installed"}
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
-            {foundryBusy ? (
-              foundryTask && (
-                <button
-                  type="button"
-                  className="foundry-toolchain-btn foundry-toolchain-btn--neutral"
-                  onClick={() => void invoke("cancel_download", { taskId: foundryTask.id })}
-                >
-                  CANCEL
-                </button>
-              )
-            ) : foundryReady ? null : (
-              <button
-                type="button"
-                className="foundry-toolchain-btn foundry-toolchain-btn--action"
-                onClick={() => void installFoundry()}
-                disabled={!buildPack}
-              >
-                INSTALL {formatSize(buildPack?.size_bytes ?? 0)}
-              </button>
-            )}
-          </div>
-        </section>
+          </section>
 
-        {error && <p className="type-micro font-mono cfg-dng">{error}</p>}
+          {error && <div className={styles.errorBanner}>{error}</div>}
+        </div>
       </div>
     </div>
   );

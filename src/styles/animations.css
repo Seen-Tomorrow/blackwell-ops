@@ -255,14 +255,6 @@
 }
 
 
-/* CUDA version badges — NVIDIA green in every theme */
-.cuda-badge.cuda-badge {
-  display: inline-block;
-  background: rgba(118, 185, 0, 0.22);
-  border: 1px solid rgba(118, 185, 0, 0.55);
-  color: var(--fixed-nv-green);
-}
-
 .foundry-clear-cache-btn {
   color: var(--theme-telemetry-red);
   border-color: color-mix(in srgb, var(--theme-telemetry-red) 45%, var(--theme-chip-border) 55%);
