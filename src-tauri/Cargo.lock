@@ -428,7 +428,7 @@ dependencies = [
 
 [[package]]
 name = "blackwell-ops"
-version = "1.1.37"
+version = "1.1.40"
 dependencies = [
  "chrono",
  "futures-util",
