@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { isDevBuild } from "@/lib/build";
 import { useDistributionSplitResize } from "@/hooks/useCatalogSplitResize";
+import ConfigTabShell, { configShellStyles } from "./ConfigTabShell";
 
 type Tab = "app" | "engines" | "link" | "toolchain";
 
@@ -461,51 +462,56 @@ export default function DistributionDevPanel() {
   const selectedEngineIds = engineRows.filter((a) => selected.has(a.id)).map((a) => a.id);
 
   return (
-    <div className="dist-panel flex h-full min-h-0 flex-col overflow-hidden">
-      <header className="fnd-dev-header px-4 py-2.5 space-y-1.5 shrink-0">
-        <div className="flex items-start justify-between gap-3 flex-wrap">
-          <div className="flex items-baseline gap-3 flex-wrap">
-            <h2 className="text-xs font-mono theme-accent-text tracking-widest">DISTRIBUTION</h2>
-            <span className="dist-version type-tiny font-mono">v{dash?.appVersion ?? "…"}</span>
-            {(dash?.channels ?? []).map((c) => (
-              <span key={c.tag} className="dist-channel type-tiny font-mono" title={c.title}>
-                {c.tag} {c.latestVersion}
-                {c.latestBuild ? ` · ${c.latestBuild}` : ""}
-              </span>
-            ))}
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void refresh(true)}
-              className="value-chip fnd-dev-btn fnd-dev-btn--info-ghost type-label font-mono uppercase tracking-wider px-2.5 py-1 rounded-sm border disabled:opacity-40"
-              title="Re-read staged files and channel manifests"
-            >
-              Refresh
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void runInline("check_full")}
-              className="value-chip fnd-dev-btn fnd-dev-btn--accent-ghost type-label font-mono uppercase tracking-wider px-2.5 py-1 rounded-sm border disabled:opacity-40"
-              title="Run the full release check (foundry artifacts, pi pin)"
-            >
-              Check
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void runInline("bump")}
-              className="value-chip fnd-dev-btn fnd-dev-btn--accent-ghost type-label font-mono uppercase tracking-wider px-2.5 py-1 rounded-sm border disabled:opacity-40"
-              title="Bump patch version only"
-            >
-              Bump
-            </button>
-          </div>
+    <ConfigTabShell
+      kicker="DISTRIBUTION"
+      layout="flex"
+      className="dist-panel"
+      left={
+        <div className={configShellStyles.pills}>
+          <span className={`${configShellStyles.pill} ${configShellStyles.pillOk}`}>
+            v{dash?.appVersion ?? "…"}
+          </span>
+          {(dash?.channels ?? []).map((c) => (
+            <span key={c.tag} className={configShellStyles.pill} title={c.title}>
+              {c.tag} {c.latestVersion}
+              {c.latestBuild ? ` · ${c.latestBuild}` : ""}
+            </span>
+          ))}
         </div>
-
-        {preflight && (
+      }
+      actions={
+        <>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void refresh(true)}
+            className={configShellStyles.btn}
+            title="Re-read staged files and channel manifests"
+          >
+            REFRESH
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void runInline("check_full")}
+            className={`${configShellStyles.btn} ${configShellStyles.btnActive}`}
+            title="Run the full release check (foundry artifacts, pi pin)"
+          >
+            CHECK
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void runInline("bump")}
+            className={`${configShellStyles.btn} ${configShellStyles.btnActive}`}
+            title="Bump patch version only"
+          >
+            BUMP
+          </button>
+        </>
+      }
+      subRow={
+        preflight ? (
           <div className="dist-preflight flex flex-wrap gap-1.5">
             <Chip ok={preflight.shipUnlocked} label="ship unlock" />
             <Chip ok={preflight.releaseExe} label="REL exe" />
@@ -519,11 +525,16 @@ export default function DistributionDevPanel() {
               title={`Ready: ${preflight.foundryReady.join(", ") || "none"}`}
             />
           </div>
-        )}
-
-        {error && <p className="dist-error type-label font-mono">{error}</p>}
-      </header>
-
+        ) : undefined
+      }
+      banner={
+        error ? (
+          <div className={`${configShellStyles.banner} ${configShellStyles.bannerError}`}>
+            {error}
+          </div>
+        ) : null
+      }
+    >
       <div ref={containerRef} className="catalog-split-workspace flex flex-1 overflow-hidden min-h-0">
         <div className="dist-controls flex flex-col min-h-0 overflow-hidden" style={{ width: panelWidth }}>
           <nav className="dist-tabs flex gap-1 px-3 pt-2 pb-1 shrink-0">
@@ -847,6 +858,6 @@ export default function DistributionDevPanel() {
           </div>
         </section>
       </div>
-    </div>
+    </ConfigTabShell>
   );
 }

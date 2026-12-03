@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { SecretStatus } from "../lib/types";
+import ConfigTabShell, { configShellStyles } from "./ConfigTabShell";
 
 export default function SecretsConfig() {
   const [slots, setSlots] = useState<SecretStatus[]>([]);
@@ -88,23 +89,42 @@ export default function SecretsConfig() {
     );
   }
 
-  return (
-    <div className="flex-1 flex flex-col overflow-hidden min-h-0">
-      <div className="px-4 py-3 config-section-bar border-b cfg-bord--a30 flex-shrink-0">
-        <h2 className="text-xs font-mono theme-accent-text tracking-widest">API TOKENS</h2>
-        <p className="type-label font-mono cfg-mut--a70 mt-1 max-w-[640px] leading-relaxed">
-          Stored in the OS credential manager (Windows Credential Manager). Never written to app_config.json
-          or browser storage. Add tokens here for Hugging Face Hub and GitHub — the backend reads them automatically.
-        </p>
-        {flash && (
-          <p className="type-label font-mono cfg-acc mt-2">{flash}</p>
-        )}
-        {error && (
-          <p className="type-label font-mono cfg-dng mt-2">{error}</p>
-        )}
-      </div>
+  const configuredCount = slots.filter((s) => s.configured).length;
 
-      <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3 min-h-0">
+  return (
+    <ConfigTabShell
+      kicker="API TOKENS"
+      left={
+        <>
+          <div className={configShellStyles.pills}>
+            <span className={`${configShellStyles.pill} ${configuredCount > 0 ? configShellStyles.pillOk : ""}`}>
+              {configuredCount}/{slots.length} SET
+            </span>
+            <span className={configShellStyles.pill}>OS CREDENTIAL MANAGER</span>
+          </div>
+          <span className={configShellStyles.hint}>
+            Never written to app_config.json or browser storage — backend reads them automatically.
+          </span>
+        </>
+      }
+      banner={
+        flash || error ? (
+          <div className="flex flex-col gap-1.5 shrink-0">
+            {flash && (
+              <div className={`${configShellStyles.banner} ${configShellStyles.bannerOk}`}>
+                {flash}
+              </div>
+            )}
+            {error && (
+              <div className={`${configShellStyles.banner} ${configShellStyles.bannerError}`}>
+                {error}
+              </div>
+            )}
+          </div>
+        ) : null
+      }
+    >
+      <div className="space-y-3">
         {slots.map((slot) => {
           const isEditing = editingKey === slot.key;
           const busy = busyKey === slot.key;
@@ -191,6 +211,6 @@ export default function SecretsConfig() {
           );
         })}
       </div>
-    </div>
+    </ConfigTabShell>
   );
 }

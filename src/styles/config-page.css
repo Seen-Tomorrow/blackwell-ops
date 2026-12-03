@@ -18,7 +18,6 @@
 
 .cfg-acc--a70 { color: color-mix(in srgb, var(--theme-accent) 70%, transparent); }
 
-.cfg-acc--a75 { color: color-mix(in srgb, var(--theme-accent) 75%, transparent); }
 
 .cfg-warn--a35 { color: color-mix(in srgb, var(--theme-warn) 35%, transparent); }
 
@@ -36,7 +35,6 @@
 
 .cfg-bord--acc { border-color: var(--theme-accent); }
 
-.cfg-bord--warn { border-color: var(--theme-warn); }
 
 .cfg-bord--a25 { border-color: color-mix(in srgb, var(--theme-border) 25%, transparent); }
 
@@ -62,30 +60,13 @@
 
 .cfg-fill--warn--a25 { background: color-mix(in srgb, var(--theme-warn) 25%, transparent); }
 
-.cfg-fill--dng--a5 { background: color-mix(in srgb, var(--theme-danger) 5%, transparent); }
-
 .cfg-dec--a40 { text-decoration-color: color-mix(in srgb, var(--theme-text-muted) 40%, transparent); }
-
-.fnd-dev-header {
-  border-bottom: 1px solid color-mix(in srgb, var(--theme-text) 6%, transparent);
-}
 
 .fnd-dev-btn:hover {
   background-color: color-mix(in srgb, var(--fnd-tone) var(--fnd-bg-mix-hover, 15%), transparent);
 }
 
 /* ── DISTRIBUTION panel ────────────────────────────────────────────────── */
-
-.dist-version {
-  color: color-mix(in srgb, var(--theme-text-muted) 70%, transparent);
-}
-
-.dist-channel {
-  padding: 0 4px;
-  border: 1px solid color-mix(in srgb, var(--theme-text) 12%, transparent);
-  border-radius: 2px;
-  color: color-mix(in srgb, var(--theme-text-muted) 75%, transparent);
-}
 
 .dist-chip {
   font-size: var(--type-tiny);
@@ -102,10 +83,6 @@
 
 .dist-chip--bad {
   border-color: color-mix(in srgb, var(--theme-danger) 40%, transparent);
-  color: var(--theme-danger);
-}
-
-.dist-error {
   color: var(--theme-danger);
 }
 

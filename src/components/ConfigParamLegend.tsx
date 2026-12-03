@@ -4,6 +4,7 @@ import {
   saveConfigParamLegend,
   type ConfigParamLegendState,
 } from "../lib/storage";
+import { configShellStyles } from "./ConfigTabShell";
 
 interface ConfigParamLegendProps {
   editorUnlocked: boolean;
@@ -69,17 +70,9 @@ export default function ConfigParamLegend({
 
   if (!editorUnlocked) {
     return (
-      <div className="config-param-legend config-param-legend--locked text-right max-w-[240px]">
-        <p className="type-tiny font-mono config-muted leading-relaxed">
-          Values shown are your catalog defaults.
-          <span className="block mt-1 cfg-acc--a75">
-            Unlock <span className="cfg-acc">EDITOR</span> to customize values or add CLI flags.
-          </span>
-          <span className="block mt-1 opacity-70">
-            Mistake? <span className="cfg-mut">RESET TO DEFAULTS</span> restores the shipped preset.
-          </span>
-        </p>
-      </div>
+      <span className={`${configShellStyles.hint} config-param-legend config-param-legend--locked`}>
+        Unlock EDITOR to customize values or add CLI flags · RESET TO DEFAULTS restores the shipped preset.
+      </span>
     );
   }
 
@@ -88,10 +81,11 @@ export default function ConfigParamLegend({
       <button
         type="button"
         onClick={() => setLegendState(true)}
-        className="config-param-legend config-param-legend--collapsed value-chip type-tiny font-mono px-2 py-1 rounded-sm uppercase tracking-widest transition-colors hover:cfg-bord--acc--a40"
+        className={`${configShellStyles.btn} config-param-legend config-param-legend--collapsed`}
         title="Show value chip and control legend"
       >
-        Legend <span className="ml-1 opacity-60">▶</span>
+        <span>LEGEND</span>
+        <span className="opacity-60">▶</span>
       </button>
     );
   }

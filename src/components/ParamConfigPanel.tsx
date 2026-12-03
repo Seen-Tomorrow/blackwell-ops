@@ -20,6 +20,7 @@ import {
 import ValueBubbles from "./ValueBubbles";
 import ParamCatalogSearch from "./ParamCatalogSearch";
 import ConfigParamLegend from "./ConfigParamLegend";
+import ConfigTabShell, { configShellStyles } from "./ConfigTabShell";
 import SubParamsEditor, { type SubParamsEditorTarget } from "./SubParamsEditor";
 import ParamMetaEditor, { type ParamMetaForm } from "./ParamMetaEditor";
 import {
@@ -1083,101 +1084,123 @@ export default function ParamConfigPanel({
   const enabledProviders = useMemo(() => providers.filter((p) => p.enabled), [providers]);
 
   // ── Render ───────────────────────────────────────────────────────
+  const lockIcon = editorUnlocked ? (
+    <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="7" width="10" height="7" rx="1.4" />
+      <path d="M5.5 7V5a2.5 2.5 0 0 1 4.7-1.2" />
+    </svg>
+  ) : (
+    <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="7" width="10" height="7" rx="1.4" />
+      <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
+    </svg>
+  );
+
+  const actorIcon = devPreviewAsUser ? (
+    <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M1.8 8s2.4-4 6.2-4 6.2 4 6.2 4-2.4 4-6.2 4-6.2-4-6.2-4z" />
+      <circle cx="8" cy="8" r="1.8" />
+    </svg>
+  ) : (
+    <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M10.4 2.6a3.2 3.2 0 0 0-3.9 4.2L2.4 10.9a1.4 1.4 0 0 0 2 2l4.1-4.1a3.2 3.2 0 0 0 4.2-3.9l-1.9 1.9-1.7-1.7 1.3-2.5z" />
+    </svg>
+  );
+
   return (
-    <div className="h-full flex flex-col overflow-hidden" data-config-page>
-      <div className="flex-1 flex flex-col overflow-hidden min-h-0">
-        {/* Toolbar */}
-        <div className="px-4 py-2.5 config-section-bar param-config-toolbar flex items-center justify-between flex-wrap gap-2 relative">
-          <div>
-            <div className="flex items-center gap-3">
-              <h2 className="text-xs font-mono theme-accent-text tracking-widest">PARAMETER CONFIGURATION</h2>
-              <button
-                onClick={onEditorToggle}
-                className={`value-chip type-label font-mono px-2 py-0.5 rounded-sm transition-colors ${
-                  editorUnlocked ? "value-chip-active" : ""
-                }`}
-                title="Click to toggle editor lock state"
-              >
-                {powerUserState === "permanently" ? "\u{1F511} EDITOR — PERMANENTLY UNLOCKED"
-                  : powerUserState === "unlocked" ? "\u{1F513} EDITOR — UNLOCKED"
-                  : "\u{1F512} EDITOR — LOCKED"}
-              </button>
-              {isDevBuild() && editorUnlocked && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next = !devPreviewAsUser;
-                    setDevPreviewAsUser(next);
-                    saveConfigDevPreviewAsUser(next);
-                  }}
-                  className={`value-chip type-label font-mono px-2 py-0.5 rounded-sm transition-colors ${
-                    devPreviewAsUser ? "cfg-bord--warn cfg-warn" : "value-chip-active"
-                  }`}
-                  title={
-                    devPreviewAsUser
-                      ? "Previewing user restrictions — click for unrestricted DEV edit"
-                      : "Unrestricted DEV edit — click to preview what users can do"
-                  }
-                >
-                  {devPreviewAsUser ? "👁 USER VIEW" : "🛠 DEV EDIT"}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={toggleAllParamGroupsCollapsed}
-                disabled={visibleParamGroups.length === 0}
-                className={`value-chip type-label font-mono px-2 py-0.5 rounded-sm transition-colors disabled:opacity-30 disabled:cursor-not-allowed ${
-                  allParamGroupsCollapsed ? "value-chip-active" : ""
-                }`}
-                title={allParamGroupsCollapsed ? "Expand all parameter groups" : "Collapse all parameter groups"}
-              >
-                {allParamGroupsCollapsed ? "▶ EXPAND ALL" : "▼ COLLAPSE ALL"}
-              </button>
-            </div>
-            <div className="h-4"></div>
-
-            {enabledProviders.length > 1 && (
-              <div className="flex items-center gap-2 mt-2">
-                <span className="type-label font-mono config-muted uppercase tracking-wider">Provider:</span>
-                {enabledProviders.map((p) => (
-                  <button
-                    key={p.id}
-                    onClick={() => setSelectedProviderId(p.id)}
-                    className={`px-2 py-0.5 type-label font-mono rounded-sm transition-all ${selectedProviderId === p.id ? "provider-pill-active border" : "provider-pill border"}`}
-                  >
-                    {p.display_name}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="ml-auto flex flex-wrap gap-2 items-start justify-end">
-            <div className={`flex gap-2 transition-opacity ${editorUnlocked || factoryExportEnabled ? "opacity-100" : "opacity-0 pointer-events-none"}`}>
-              {editorUnlocked && (
-                <button
-                  type="button"
-                  onClick={() => setShowResetConfirm(true)}
-                  className="value-chip type-label font-mono px-2 py-1 rounded-sm"
-                  title="Restore this provider from factory template — preserves compiled binaries and per-model settings"
-                >
-                  RESET TO DEFAULTS
-                </button>
-              )}
-              {factoryExportEnabled && (
-                <button
-                  type="button"
-                  onClick={() => setShowExportConfirm(true)}
-                  className="value-chip-active type-label font-mono px-2 py-1 rounded-sm"
-                  title="Admin: write param defaults to factory JSON (dev build only)"
-                >
-                  EXPORT FACTORY
-                </button>
-              )}
-            </div>
-            <ConfigParamLegend editorUnlocked={editorUnlocked} isDevActor={isDevActor} />
-          </div>
+    <ConfigTabShell
+      kicker="PARAMETERS"
+      layout="flex"
+      left={
+        <div className={configShellStyles.pills}>
+          <button
+            type="button"
+            onClick={onEditorToggle}
+            className={`${configShellStyles.btn} ${editorUnlocked ? configShellStyles.btnActive : ""}`}
+            title="Click to toggle editor lock state"
+          >
+            {lockIcon}
+            <span>
+              {powerUserState === "permanently" ? "EDITOR — PERMANENTLY UNLOCKED"
+                : powerUserState === "unlocked" ? "EDITOR — UNLOCKED"
+                : "EDITOR — LOCKED"}
+            </span>
+          </button>
+          {isDevBuild() && editorUnlocked && (
+            <button
+              type="button"
+              onClick={() => {
+                const next = !devPreviewAsUser;
+                setDevPreviewAsUser(next);
+                saveConfigDevPreviewAsUser(next);
+              }}
+              className={`${configShellStyles.btn} ${
+                devPreviewAsUser ? configShellStyles.btnWarn : configShellStyles.btnActive
+              }`}
+              title={
+                devPreviewAsUser
+                  ? "Previewing user restrictions — click for unrestricted DEV edit"
+                  : "Unrestricted DEV edit — click to preview what users can do"
+              }
+            >
+              {actorIcon}
+              <span>{devPreviewAsUser ? "USER VIEW" : "DEV EDIT"}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={toggleAllParamGroupsCollapsed}
+            disabled={visibleParamGroups.length === 0}
+            className={`${configShellStyles.btn} ${allParamGroupsCollapsed ? configShellStyles.btnActive : ""}`}
+            title={allParamGroupsCollapsed ? "Expand all parameter groups" : "Collapse all parameter groups"}
+          >
+            <span>{allParamGroupsCollapsed ? "▶ EXPAND ALL" : "▼ COLLAPSE ALL"}</span>
+          </button>
         </div>
+      }
+      actions={
+        <>
+          {editorUnlocked && (
+            <button
+              type="button"
+              onClick={() => setShowResetConfirm(true)}
+              className={configShellStyles.btn}
+              title="Restore this provider from factory template — preserves compiled binaries and per-model settings"
+            >
+              RESET TO DEFAULTS
+            </button>
+          )}
+          {factoryExportEnabled && (
+            <button
+              type="button"
+              onClick={() => setShowExportConfirm(true)}
+              className={`${configShellStyles.btn} ${configShellStyles.btnActive}`}
+              title="Admin: write param defaults to factory JSON (dev build only)"
+            >
+              EXPORT FACTORY
+            </button>
+          )}
+          <ConfigParamLegend editorUnlocked={editorUnlocked} isDevActor={isDevActor} />
+        </>
+      }
+      subRow={
+        enabledProviders.length > 1 ? (
+          <div className="flex items-center gap-2">
+            <span className="type-label font-mono config-muted uppercase tracking-wider">Provider:</span>
+            {enabledProviders.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => setSelectedProviderId(p.id)}
+                className={`px-2 py-0.5 type-label font-mono rounded-sm transition-all ${selectedProviderId === p.id ? "provider-pill-active border" : "provider-pill border"}`}
+              >
+                {p.display_name}
+              </button>
+            ))}
+          </div>
+        ) : undefined
+      }
+    >
 
         {/* Confirm dialogs + saved flash */}
         <div className="relative">
@@ -1243,7 +1266,7 @@ export default function ParamConfigPanel({
 
         {/* Template update banner */}
         {currentProvider?.needsTemplateAttention && (
-          <div className="mx-4 mt-3 px-3 py-2 foundry-profile-row rounded-sm flex items-center justify-between gap-3">
+          <div className="mb-2 px-3 py-2 foundry-profile-row rounded-sm flex items-center justify-between gap-3 shrink-0">
             <span className="type-label font-mono config-muted leading-tight">
               Factory template updated to v{currentProvider.templateVersion} — reset to new defaults (previous custom config backed up to config/backups/).
             </span>
@@ -1264,7 +1287,7 @@ export default function ParamConfigPanel({
         )}
 
         {/* Param rows */}
-        <div className="config-params-list flex-1 overflow-y-auto eink-scrollbar p-4 min-h-0">
+        <div className="config-params-list flex-1 overflow-y-auto eink-scrollbar py-1 pr-0.5 min-h-0">
           {catalogVisibleParams.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-full gap-3 px-4 text-center">
               <p className="cfg-mut text-xs font-mono">
@@ -1634,7 +1657,7 @@ export default function ParamConfigPanel({
         </div>
 
         {/* Status bar footer */}
-        <div className="flex-shrink-0 px-4 py-2.5 config-section-bar flex items-center justify-between">
+        <div className="flex-shrink-0 pt-2 border-t cfg-bord flex items-center justify-between">
           <span className="type-label font-mono config-muted">
             {catalogVisibleParams.length} parameter{catalogVisibleParams.length !== 1 ? "s" : ""}
             {hiddenCount > 0 ? ` (${hiddenCount} hidden)` : ""}
@@ -1643,7 +1666,6 @@ export default function ParamConfigPanel({
             <span className="type-label font-mono theme-accent-text">{currentProvider.display_name}</span>
           )}
         </div>
-      </div>
 
       {/* Param Catalog Search Modal */}
       {showCatalogSearch && (
@@ -1660,6 +1682,6 @@ export default function ParamConfigPanel({
           onClose={() => setShowCatalogSearch(false)}
         />
       )}
-    </div>
+    </ConfigTabShell>
   );
 }

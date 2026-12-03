@@ -10,6 +10,7 @@ import {
   saveTelemetryPollMs,
   type TelemetryPollSource,
 } from "../lib/storage";
+import ConfigTabShell, { configShellStyles } from "./ConfigTabShell";
 
 const MONITOR_ROWS: Array<{ source: TelemetryPollSource; label: string }> = [
   { source: "gpu", label: "GPU" },
@@ -158,19 +159,40 @@ export default function RuntimeConfig() {
 
   const envLocked = status.session_log_env != null;
   const affinityMode = status.cpu_affinity;
+  const sessionLogOn = (status.session_log && !envLocked) || status.session_log_env === true;
+  const affinityLabel =
+    affinityMode === "auto" ? "PIN 8T" : affinityMode === "vcache16" ? "PIN 16T" : "OFF";
 
   return (
-    <div className="flex-1 flex flex-col overflow-hidden min-h-0">
-      <div className="px-4 py-3 config-section-bar border-b cfg-bord--a30 flex-shrink-0">
-        <h2 className="text-xs font-mono theme-accent-text tracking-widest">RUNTIME</h2>
-        <p className="type-label font-mono cfg-mut--a70 mt-1 max-w-[720px] leading-relaxed">
-          Host process policy for DEV and REL. Not a model parameter. Session log writes under
-          config/logs/sessions. Affinity applies on the next launch — a running engine keeps its mask.
-        </p>
-        {error && <p className="type-label font-mono cfg-dng mt-2">{error}</p>}
-      </div>
-
-      <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3 min-h-0">
+    <ConfigTabShell
+      kicker="RUNTIME"
+      left={
+        <>
+          <div className={configShellStyles.pills}>
+            <span className={`${configShellStyles.pill} ${sessionLogOn ? configShellStyles.pillOk : ""}`}>
+              SESSION LOG {sessionLogOn ? "ON" : "OFF"}
+            </span>
+            <span className={`${configShellStyles.pill} ${affinityMode !== "off" ? configShellStyles.pillOk : ""}`}>
+              AFFINITY {affinityLabel}
+            </span>
+            <span className={`${configShellStyles.pill} ${pcieOn ? configShellStyles.pillOk : ""}`}>
+              PCIE {pcieOn ? "ON" : "OFF"}
+            </span>
+          </div>
+          <span className={configShellStyles.hint}>
+            Host process policy, not a model parameters. Session log writes under config/logs/sessions.
+          </span>
+        </>
+      }
+      banner={
+        error ? (
+          <div className={`${configShellStyles.banner} ${configShellStyles.bannerError}`}>
+            {error}
+          </div>
+        ) : null
+      }
+    >
+      <div className="space-y-3">
         <div className="theme-surface-row rounded-sm p-3 flex flex-col gap-2">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
@@ -212,7 +234,7 @@ export default function RuntimeConfig() {
               <p className="type-tiny font-mono cfg-mut mt-0.5 leading-relaxed">
                 PIN 8T pins the high half of the V-Cache CCD (ff00 on 9950X3D, --threads 8).
                 PIN 16T pins the full V-Cache CCD (ffff on 9950X3D, --threads 16). Both apply
-                decode + batch strict masks and OS process affinity. OFF leaves llama on all cores.
+                decode + batch masks and OS process affinity. OFF leaves llama on all cores. This boosts generation speed for aplicable CPUs.
               </p>
             </div>
             <div className="flex gap-1 flex-shrink-0">
@@ -237,7 +259,7 @@ export default function RuntimeConfig() {
             </div>
           </div>
           <p className="type-tiny font-mono cfg-mut--a70">
-            Next launch only. Stop and start the engine after changing this.
+            Engine needs restart (model reload) for this to take effect.
           </p>
         </div>
 
@@ -288,12 +310,10 @@ export default function RuntimeConfig() {
             ENGINE LOAD INVENTORY
           </p>
           <p className="type-tiny font-mono cfg-mut mt-0.5 leading-relaxed">
-            Engine launch uses the provider's full loader verbosity so the exact
-            buffer inventory (model / KV / compute) can be learned for the VRAM
-            forecast. No runtime override.
+            ....In maintanace...
           </p>
         </div>
       </div>
-    </div>
+    </ConfigTabShell>
   );
 }

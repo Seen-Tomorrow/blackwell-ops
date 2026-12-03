@@ -57,7 +57,6 @@
 .cfg-bord--warn--a40 { border-color: color-mix(in srgb, var(--theme-warn) 40%, transparent); }
 .cfg-bord--warn--a50 { border-color: color-mix(in srgb, var(--theme-warn) 50%, transparent); }
 .cfg-bord--warn--a60 { border-color: color-mix(in srgb, var(--theme-warn) 60%, transparent); }
-.cfg-bord--dng--a30 { border-color: color-mix(in srgb, var(--theme-danger) 30%, transparent); }
 .cfg-bord--dng--a35 { border-color: color-mix(in srgb, var(--theme-danger) 35%, transparent); }
 .cfg-bord--dng--a55 { border-color: color-mix(in srgb, var(--theme-danger) 55%, transparent); }
 .cfg-fill--a10 { background: color-mix(in srgb, var(--theme-accent) 10%, transparent); }

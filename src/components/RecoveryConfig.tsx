@@ -4,6 +4,7 @@ import {
   dispatchClearLocalStorage,
   dispatchResetAppConfig,
 } from "../lib/events";
+import ConfigTabShell, { configShellStyles } from "./ConfigTabShell";
 import styles from "./RecoveryConfig.module.css";
 
 interface RecoveryModalProps {
@@ -87,29 +88,37 @@ export default function RecoveryConfig() {
   }, []);
 
   return (
-    <div className="flex-1 overflow-y-auto min-h-0 px-4 py-4">
-      <div className="max-w-2xl">
-        <h2 className="text-xs font-mono theme-accent-text tracking-widest mb-2">RECOVERY</h2>
-        <p className="type-body font-mono config-muted leading-relaxed mb-4">
-          Reset UI preferences or portable app data when something is stuck. The header CONFIG tab and
-          this page stay available even when other settings are broken.
-        </p>
-        {configDir && (
-          <p className="type-label font-mono cfg-mut mb-6 break-all">
-            Config folder: <span className={styles.emphasis}>{configDir}</span>
-          </p>
-        )}
-
-        {error && (
-          <p className="type-label font-mono cfg-dng mb-4">{error}</p>
-        )}
-
-        <div className="space-y-4">
-          <section className="config-form-panel rounded-sm p-4">
-            <h3 className="type-body font-mono theme-accent-text tracking-wider mb-2">
+    <ConfigTabShell
+      kicker="RECOVERY"
+      left={
+        <>
+          <div className={configShellStyles.pills}>
+            <span className={configShellStyles.pill}>PORTABLE DATA</span>
+            {configDir && (
+              <span className={configShellStyles.pill} title={configDir}>
+                {configDir}
+              </span>
+            )}
+          </div>
+          <span className={configShellStyles.hint}>
+            Reset UI preferences or portable app data when something is stuck.
+          </span>
+        </>
+      }
+      banner={
+        error ? (
+          <div className={`${configShellStyles.banner} ${configShellStyles.bannerError}`}>
+            {error}
+          </div>
+        ) : null
+      }
+    >
+      <div className="space-y-3">
+        <section className="config-form-panel rounded-sm p-4">
+            <h3 className="type-body font-mono theme-accent-text tracking-wider mb-1.5">
               CLEAR LOCAL STORAGE
             </h3>
-            <p className="type-label font-mono config-muted leading-relaxed mb-3">
+            <p className="type-tiny font-mono config-muted leading-relaxed mb-3">
               Removes BlackOps UI preferences stored in the webview (theme, zoom, density, bench chips,
               catalog overrides, split widths, log search, onboarding keys, and per-provider localStorage).
               Does not touch files under <span className={styles.emphasis}>config/</span> on disk.
@@ -117,24 +126,24 @@ export default function RecoveryConfig() {
             <button
               type="button"
               onClick={() => setShowClearLs(true)}
-              className="value-chip type-label font-mono px-3 py-1 rounded-sm"
+              className="value-chip type-tiny font-mono px-2.5 py-1 rounded-sm"
             >
               CLEAR LOCAL STORAGE…
             </button>
           </section>
 
           <section className="config-form-panel rounded-sm p-4 border cfg-bord--warn--a20">
-            <h3 className="type-body font-mono cfg-warn tracking-wider mb-2">
+            <h3 className="type-body font-mono cfg-warn tracking-wider mb-1.5">
               RESET CONFIG
             </h3>
-            <p className="type-label font-mono config-muted leading-relaxed mb-3">
+            <p className="type-tiny font-mono config-muted leading-relaxed mb-3">
               Resets portable app data under <span className={styles.emphasis}>config/</span>: model paths
               (back to factory <span className={styles.emphasis}>models/</span>), GGUF metadata cache,
               VRAM fit scan cache, learned VRAM, download queue state, and per-provider parameter
               overrides. Replays the setup checklist on reload. Does not clear localStorage (use CLEAR
               LOCAL STORAGE above). Optional plugins only reappear if their engines are still on disk.
             </p>
-            <ul className="type-label font-mono config-muted leading-relaxed mb-3 list-disc pl-4 space-y-1">
+            <ul className="type-tiny font-mono config-muted leading-relaxed mb-3 list-disc pl-4 space-y-1">
               <li>Does <span className="cfg-acc">not</span> delete GGUF model files on disk</li>
               <li>Does <span className="cfg-acc">not</span> delete foundry builds or runtime binaries</li>
               <li>Does <span className="cfg-acc">not</span> remove HuggingFace tokens in the OS keyring</li>
@@ -143,12 +152,11 @@ export default function RecoveryConfig() {
             <button
               type="button"
               onClick={() => setShowResetConfig(true)}
-              className="value-chip type-label font-mono px-3 py-1 rounded-sm cfg-warn--a90 cfg-bord--warn--a30"
+              className="value-chip type-tiny font-mono px-2.5 py-1 rounded-sm cfg-warn--a90 cfg-bord--warn--a30"
             >
               RESET CONFIG…
             </button>
           </section>
-        </div>
       </div>
 
       {showClearLs && (
@@ -200,6 +208,6 @@ export default function RecoveryConfig() {
           </p>
         </RecoveryModal>
       )}
-    </div>
+    </ConfigTabShell>
   );
 }

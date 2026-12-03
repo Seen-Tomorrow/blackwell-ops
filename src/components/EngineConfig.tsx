@@ -15,6 +15,7 @@ import EngineVersionLabel from "./EngineVersionLabel";
 import { DEFAULT_PROVIDER_ID } from "../lib/types";
 import type { BinaryUpdateInfo, DownloadTask, ProviderConfig } from "../lib/types";
 import type { ToolchainInstallInfo } from "./FoundryToolchainPanel";
+import ConfigTabShell, { configShellStyles } from "./ConfigTabShell";
 import styles from "./EngineConfig.module.css";
 
 interface EngineConfigProps {
@@ -220,58 +221,57 @@ export default function EngineConfig({ providers: external, onProvidersChange }:
   }, [refresh]);
 
   return (
-    <div className="h-full flex flex-col overflow-hidden" data-config-page>
-      <div className={styles.pageBody}>
-        {/* Top status strip — matches DOWNLOADS / SOFTWARE & MODELS */}
-        <div className={`${styles.topStrip} industrial-panel-face`}>
-          <div className={styles.summaryRow}>
-            <span className={styles.summaryLabel}>ENGINE</span>
-            <div className={styles.summaryPills}>
-              <span className={styles.summaryPill}>
-                {(overview?.label ?? "GGML Master").toUpperCase()}
-              </span>
-              {modes.map((mode) => (
-                <span
-                  key={mode.id}
-                  className={`${styles.summaryPill} ${
-                    mode.updateAvailable
-                      ? styles.summaryPillWarn
-                      : mode.state === "ready"
-                        ? styles.summaryPillOk
-                        : ""
-                  }`}
-                >
-                  {mode.label}{" "}
-                  {mode.updateAvailable
-                    ? "UPDATE"
-                    : mode.state === "ready"
-                      ? "READY"
-                      : mode.state === "driver"
-                        ? "DRIVER OLD"
-                        : "MISSING"}
-                </span>
-              ))}
-              <span className={`${styles.summaryPill} ${foundryReady ? styles.summaryPillOk : ""}`}>
-                FOUNDRY {foundryReady ? "READY" : "NOT INSTALLED"}
-              </span>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => void refresh(true)}
-            disabled={refreshing}
-            className={styles.refreshBtn}
-            title="Check for engine updates and refresh installed builds"
-          >
-            <IconRefresh />
-            <span>{refreshing ? "CHECKING" : "CHECK UPDATES"}</span>
-          </button>
+    <ConfigTabShell
+      kicker="ENGINE"
+      left={
+        <div className={configShellStyles.pills}>
+          <span className={configShellStyles.pill}>
+            {(overview?.label ?? "GGML Master").toUpperCase()}
+          </span>
+          {modes.map((mode) => (
+            <span
+              key={mode.id}
+              className={`${configShellStyles.pill} ${
+                mode.updateAvailable
+                  ? configShellStyles.pillWarn
+                  : mode.state === "ready"
+                    ? configShellStyles.pillOk
+                    : ""
+              }`}
+            >
+              {mode.label}{" "}
+              {mode.updateAvailable
+                ? "UPDATE"
+                : mode.state === "ready"
+                  ? "READY"
+                  : mode.state === "driver"
+                    ? "DRIVER OLD"
+                    : "MISSING"}
+            </span>
+          ))}
+          <span className={`${configShellStyles.pill} ${foundryReady ? configShellStyles.pillOk : ""}`}>
+            FOUNDRY {foundryReady ? "READY" : "NOT INSTALLED"}
+          </span>
         </div>
-
-        <div className={`${styles.scrollArea} eink-scrollbar`}>
-          {/* Two-mode engine cards */}
-          <div className={styles.modeGrid}>
+      }
+      actions={
+        <button
+          type="button"
+          onClick={() => void refresh(true)}
+          disabled={refreshing}
+          className={configShellStyles.btn}
+          title="Check for engine updates and refresh installed builds"
+        >
+          <IconRefresh />
+          <span>{refreshing ? "CHECKING" : "CHECK UPDATES"}</span>
+        </button>
+      }
+      banner={
+        error ? <div className={`${configShellStyles.banner} ${configShellStyles.bannerError}`}>{error}</div> : null
+      }
+    >
+      {/* Two-mode engine cards */}
+      <div className={styles.modeGrid}>
             {modes.map((mode) => {
               const task = taskForProfile(providerTasks, DEFAULT_PROVIDER_ID, mode.id);
               const manageOpen = manage === mode.id;
@@ -551,10 +551,6 @@ export default function EngineConfig({ providers: external, onProvidersChange }:
               </div>
             </div>
           </section>
-
-          {error && <div className={styles.errorBanner}>{error}</div>}
-        </div>
-      </div>
-    </div>
+    </ConfigTabShell>
   );
 }

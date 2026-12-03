@@ -10,6 +10,7 @@ import { DEFAULT_PROVIDER_ID } from "../lib/types";
 import EngineConfig from "./EngineConfig";
 import SecretsConfig from "./SecretsConfig";
 import RecoveryConfig from "./RecoveryConfig";
+import ConfigTabShell, { configShellStyles } from "./ConfigTabShell";
 import DistributionDevPanel from "./DistributionDevPanel";
 import RuntimeConfig from "./RuntimeConfig";
 import ParamConfigPanel from "./ParamConfigPanel";
@@ -389,48 +390,61 @@ function ModelPathsPanel() {
   const defaultUsage = defaultEntry ? getUsage(defaultEntry.path) : undefined;
 
   return (
-    <div className="flex-1 flex flex-col overflow-hidden min-h-0">
-      {/* Header */}
-      <div className="px-4 py-3 border-b cfg-bord flex items-center justify-between">
-        <div>
-          <h2 className="text-xs font-mono cfg-acc tracking-wider">MODEL PATHS</h2>
-          <p className="type-tiny font-mono cfg-mut mt-0.5">
+    <ConfigTabShell
+      kicker="MODEL PATHS"
+      left={
+        <>
+          <div className={configShellStyles.pills}>
+            <span className={`${configShellStyles.pill} ${paths.length > 0 ? configShellStyles.pillOk : configShellStyles.pillWarn}`}>
+              {paths.length === 0 ? "NO LIBRARIES" : `${paths.length} ${paths.length === 1 ? "LIBRARY" : "LIBRARIES"}`}
+            </span>
+            {store && (
+              <span className={configShellStyles.pill}>
+                SWAP {storeFollowsDefault ? "AUTO" : "CUSTOM"}
+              </span>
+            )}
+          </div>
+          <span className={configShellStyles.hint}>
             Unlinking a folder only removes it from Blackwell OPS — your GGUF files on disk are never modified or deleted.
-          </p>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
+          </span>
+        </>
+      }
+      actions={
+        <>
           <button
+            type="button"
             onClick={verifyPairings}
             disabled={pairBusy}
             title="Ask the Hub about each pairing the catalog derived from folder names"
-            className="px-3 py-1 type-label font-mono border cfg-bord cfg-mut hover:cfg-fill--a15 transition-colors disabled:opacity-50"
+            className={configShellStyles.btn}
           >
             {pairBusy ? "CHECKING…" : "VERIFY HUB PAIRINGS"}
           </button>
           <button
+            type="button"
             onClick={handleAddPath}
             data-onboarding="add-folder"
-            className="px-3 py-1 type-label font-mono border cfg-bord--acc--a60 cfg-acc hover:cfg-fill--a15 transition-colors"
+            className={`${configShellStyles.btn} ${configShellStyles.btnActive}`}
           >
             + ADD FOLDER
           </button>
-        </div>
-      </div>
-
-      {pairReport && (
-        <div className="px-4 py-2 border-b cfg-bord type-label font-mono cfg-mut">
-          {pairReport}
-        </div>
-      )}
-
-      {pathError && (
-        <div className="px-4 py-2 border-b cfg-bord--dng--a30 cfg-fill--dng--a5 type-label font-mono cfg-dng">
-          {pathError}
-        </div>
-      )}
-
+        </>
+      }
+      banner={
+        pairReport || pathError ? (
+          <div className="flex flex-col gap-1.5 shrink-0">
+            {pairReport && <div className={configShellStyles.banner}>{pairReport}</div>}
+            {pathError && (
+              <div className={`${configShellStyles.banner} ${configShellStyles.bannerError}`}>
+                {pathError}
+              </div>
+            )}
+          </div>
+        ) : null
+      }
+    >
       {/* Scrollable storage body */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-5">
+      <div className="space-y-4">
         {/* Section 1: ACTIVE STORAGE — Default download library paired visually with SWAP store */}
         <section className="space-y-2">
           <div className="flex items-center justify-between">
@@ -619,12 +633,12 @@ function ModelPathsPanel() {
       </div>
 
       {/* Footer hint */}
-      <div className="px-4 py-2 border-t cfg-bord type-tiny font-mono cfg-mut--a50">
+      <div className="pt-2 border-t cfg-bord type-tiny font-mono cfg-mut--a50">
         {paths.length === 0
           ? "NO MODEL LIBRARY LINKED — ADD OR CREATE A FOLDER TO ENABLE DOWNLOADS AND SCANNING"
           : `DOWNLOADS GO TO ${defaultEntry?.label || "DEFAULT LIBRARY"} · CATALOG MERGES ALL ${paths.length} ${paths.length === 1 ? "FOLDER" : "FOLDERS"} · UNLINK NEVER DELETES FILES`}
       </div>
-    </div>
+    </ConfigTabShell>
   );
 }
 
