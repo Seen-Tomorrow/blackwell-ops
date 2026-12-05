@@ -1,6 +1,6 @@
 {
   "productName": "Blackwell Ops DEV",
-  "version": "1.1.41",
+  "version": "1.1.42",
   "identifier": "com.blackwell-ops.app.dev",
   "build": {
     "frontendDist": "../dist",
@@ -17,7 +17,8 @@
         "minWidth": 960,
         "minHeight": 768,
         "resizable": true,
-        "transparent": true,
+        "transparent": false,
+        "backgroundColor": "#000000",
         "decorations": true
       }
     ],
