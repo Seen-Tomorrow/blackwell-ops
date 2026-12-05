@@ -79,11 +79,15 @@ function statusLabel(task: DownloadTask): string {
 interface DownloadProgressRowProps {
   task: DownloadTask;
   onActionError?: (msg: string | null) => void;
+  canMoveUp?: boolean;
+  canMoveDown?: boolean;
 }
 
 export default function DownloadProgressRow({
   task,
   onActionError,
+  canMoveUp = true,
+  canMoveDown = true,
 }: DownloadProgressRowProps) {
   const pct =
     task.totalBytes > 0
@@ -223,7 +227,7 @@ export default function DownloadProgressRow({
         <button
           type="button"
           onClick={(e) => { void handlePriorityUp(e); }}
-          disabled={priority <= 0}
+          disabled={!canMoveUp}
           className="dl-row-btn dl-row-btn--idle rounded-sm border px-1 py-0.5 font-mono transition-all whitespace-nowrap disabled:opacity-25 disabled:cursor-not-allowed"
           title={`Move up in queue (higher priority) — current priority ${priority}`}
         >
@@ -234,7 +238,7 @@ export default function DownloadProgressRow({
         <button
           type="button"
           onClick={(e) => { void handlePriorityDown(e); }}
-          disabled={priority >= 1000}
+          disabled={!canMoveDown}
           className="dl-row-btn dl-row-btn--idle rounded-sm border px-1 py-0.5 font-mono transition-all whitespace-nowrap disabled:opacity-25 disabled:cursor-not-allowed"
           title={`Move down in queue (lower priority) — current priority ${priority}`}
         >

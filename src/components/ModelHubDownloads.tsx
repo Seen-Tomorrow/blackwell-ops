@@ -42,16 +42,45 @@ export default function ModelHubDownloads({ downloads }: ModelHubDownloadsProps)
     }
   };
 
+  // Execution order within a status group: priority ASC, then FIFO id ASC.
+  const queueOrderCompare = (a: DownloadTask, b: DownloadTask): number => {
+    const pa = a.priority ?? 100;
+    const pb = b.priority ?? 100;
+    if (pa !== pb) return pa - pb;
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  };
+
+  // Real position inside each movable status group (queued / paused) so ▲ / ▼
+  // reflect true bounds regardless of active downloads or size sort.
+  const moveBounds = useMemo(() => {
+    const map = new Map<string, { canMoveUp: boolean; canMoveDown: boolean }>();
+    for (const status of ['queued', 'paused'] as const) {
+      const group = activeDownloads
+        .filter((d) => d.status === status)
+        .sort(queueOrderCompare);
+      group.forEach((task, idx) => {
+        map.set(task.id, {
+          canMoveUp: idx > 0,
+          canMoveDown: idx + 1 < group.length,
+        });
+      });
+    }
+    return map;
+  }, [activeDownloads]);
+
   const sorted = useMemo(() => {
     if (sizeSort === 'default') {
-      // Queue order: higher priority first (lower number), then newest-first
-      // (task ids are UTC micros). With every task at the default priority this
-      // is identical to newest-first; promoting a task moves it up the list.
+      // Match actual execution order: running (downloading/scanning) on top,
+      // queued immediately below in exact up-next order (priority ASC, FIFO id ASC),
+      // paused at the bottom.
+      const statusRank = (s: DownloadStatus): number =>
+        s === 'downloading' || s === 'scanning' ? 0 : s === 'queued' ? 1 : 2;
       return [...activeDownloads].sort((a, b) => {
-        const pa = a.priority ?? 100;
-        const pb = b.priority ?? 100;
-        if (pa !== pb) return pa - pb;
-        return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
+        const ra = statusRank(a.status);
+        const rb = statusRank(b.status);
+        if (ra !== rb) return ra - rb;
+        if (ra === 0) return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+        return queueOrderCompare(a, b);
       });
     }
     const mul = sizeSort === 'size-desc' ? -1 : 1;
@@ -59,7 +88,7 @@ export default function ModelHubDownloads({ downloads }: ModelHubDownloadsProps)
       const da = a.totalBytes || 0;
       const db = b.totalBytes || 0;
       if (da !== db) return (da - db) * mul;
-      return a.id < b.id ? 1 : -1;
+      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
     });
   }, [activeDownloads, sizeSort]);
 
@@ -157,9 +186,18 @@ export default function ModelHubDownloads({ downloads }: ModelHubDownloadsProps)
             </button>
           </div>
         ) : (
-          sorted.map((task) => (
-            <DownloadProgressRow key={task.id} task={task} onActionError={setActionError} />
-          ))
+          sorted.map((task) => {
+            const bounds = moveBounds.get(task.id);
+            return (
+              <DownloadProgressRow
+                key={task.id}
+                task={task}
+                onActionError={setActionError}
+                canMoveUp={bounds?.canMoveUp}
+                canMoveDown={bounds?.canMoveDown}
+              />
+            );
+          })
         )}
       </div>
     </div>

@@ -1570,8 +1570,10 @@ impl DownloadManager {
         Ok(priority)
     }
 
-    /// Move a queued/paused task one slot up or down in the active queue by
-    /// normalizing active priorities (10, 20, 30, …) and swapping with its neighbor.
+    /// Move a queued or paused task one slot up or down within its status group by
+    /// normalizing that group's priorities (10, 20, 30, …) and swapping with its neighbor.
+    /// Ordering matches both `can_claim_download_slot` and `ModelHubDownloads`:
+    /// `(priority ASC, id ASC)` (highest priority first, FIFO tie-breaker).
     fn swap_priority_neighbor(&mut self, task_id: &str, move_up: bool) -> Result<u32, String> {
         let status = self
             .tasks
@@ -1583,42 +1585,34 @@ impl DownloadManager {
             return Err("Only queued or paused tasks can be moved".to_string());
         }
 
-        let mut active: Vec<(String, u32)> = self
+        let mut group: Vec<(String, u32)> = self
             .tasks
             .values()
-            .filter(|t| {
-                matches!(
-                    t.status,
-                    DownloadStatus::Downloading
-                        | DownloadStatus::Queued
-                        | DownloadStatus::Paused
-                        | DownloadStatus::Scanning
-                )
-            })
+            .filter(|t| t.status == status)
             .map(|t| (t.id.clone(), t.priority))
             .collect();
 
-        // Match ModelHubDownloads default sort: priority asc, then id desc.
-        active.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| b.0.cmp(&a.0)));
+        // Match slot scheduler and ModelHubDownloads queue order: priority asc, then FIFO id asc.
+        group.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
 
-        let Some(pos) = active.iter().position(|(id, _)| id == task_id) else {
+        let Some(pos) = group.iter().position(|(id, _)| id == task_id) else {
             return Err("Task not in active queue".to_string());
         };
 
         let target = if move_up {
             pos.checked_sub(1)
-        } else if pos + 1 < active.len() {
+        } else if pos + 1 < group.len() {
             Some(pos + 1)
         } else {
             None
         };
 
         if let Some(swap_idx) = target {
-            active.swap(pos, swap_idx);
+            group.swap(pos, swap_idx);
         }
 
         let mut new_priority = 100u32;
-        for (idx, (id, _)) in active.iter().enumerate() {
+        for (idx, (id, _)) in group.iter().enumerate() {
             let p = ((idx as u32) + 1) * 10;
             if let Some(t) = self.tasks.get_mut(id) {
                 t.priority = p;
@@ -1628,6 +1622,25 @@ impl DownloadManager {
             }
         }
         Ok(new_priority)
+    }
+
+    /// True when `task_id` is `Queued`, a concurrency slot is free, and no other
+    /// `Queued` task ranks ahead of it under `(priority ASC, id ASC)`.
+    fn can_claim_download_slot(&self, task_id: &str) -> bool {
+        if self.active_download_count() >= self.max_concurrent {
+            return false;
+        }
+        let Some(me) = self.tasks.get(task_id) else {
+            return false;
+        };
+        if me.status != DownloadStatus::Queued {
+            return false;
+        }
+        !self.tasks.values().any(|other| {
+            other.id != task_id
+                && other.status == DownloadStatus::Queued
+                && (other.priority, other.id.as_str()) < (me.priority, me.id.as_str())
+        })
     }
 
     /// Move a task up one slot in the queue (lower priority number = higher priority).
@@ -1735,72 +1748,50 @@ impl DownloadManager {
             }
         };
 
-        // Wait for a slot to open (under max_concurrent), respecting queue priority.
-        // Higher-priority tasks (lower priority number) are allowed to skip ahead.
-        loop {
-            {
-                let dm = manager.read().await;
-                if dm.active_download_count() < dm.max_concurrent {
-                    // Check if a higher-priority queued task should go first.
-                    let my_priority = dm.tasks.get(&task_id).map(|t| t.priority).unwrap_or(100);
-                    let higher_priority_waiting = dm.tasks.values().any(|t| {
-                        t.id != task_id
-                            && t.status == DownloadStatus::Queued
-                            && t.priority < my_priority
-                    });
-                    if !higher_priority_waiting {
-                        drop(dm);
-                        break;
+        // Wait for a slot to open (under max_concurrent) and claim it atomically
+        // under a single write lock so `(priority ASC, id ASC)` order and concurrency
+        // limits hold without races.
+        let (url, dest_path, partial_path, start_offset, total_bytes, use_github_auth) = loop {
+            let claimed = {
+                let mut dm = manager.write().await;
+                let Some(status) = dm.tasks.get(&task_id).map(|t| t.status.clone()) else {
+                    return;
+                };
+                match status {
+                    DownloadStatus::Queued => {
+                        if dm.can_claim_download_slot(&task_id) {
+                            let task = dm.tasks.get_mut(&task_id).expect("task exists");
+                            // The `.part` on disk decides where this resume starts, whatever the
+                            // row claims. Opening an existing file at offset 0 would append a
+                            // second copy of the whole model, pass the byte-count gate, and then
+                            // be deleted by the digest gate.
+                            let start_offset = resume_offset(partial_len(&task.dest_path), task.total_bytes);
+                            task.status = DownloadStatus::Downloading;
+                            task.downloaded_bytes = start_offset;
+                            task.pause_offset = start_offset;
+                            Some((
+                                task.download_url.clone(),
+                                task.dest_path.clone(),
+                                partial_download_path(&task.dest_path),
+                                start_offset,
+                                task.total_bytes,
+                                needs_github_auth(task),
+                            ))
+                        } else {
+                            None
+                        }
                     }
-                    // A higher-priority task is queued — let it grab the slot first.
-                    drop(dm);
-                } else {
-                    drop(dm);
-                }
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-
-            {
-                let dm = manager.read().await;
-                if let Some(task) = dm.tasks.get(&task_id) {
-                    if matches!(task.status, DownloadStatus::Failed | DownloadStatus::Paused) {
+                    DownloadStatus::Downloading => {
+                        log::warn!("[download] Worker skipped — task {} already downloading", task_id);
                         return;
                     }
+                    _ => return,
                 }
-            }
-        }
-
-        // Claim the task for this worker — bail if another worker already owns it.
-        let (url, dest_path, partial_path, start_offset, total_bytes, use_github_auth) = {
-            let mut dm = manager.write().await;
-            let Some(task) = dm.tasks.get_mut(&task_id) else {
-                return;
             };
-            match task.status {
-                DownloadStatus::Queued => {
-                    // The `.part` on disk decides where this resume starts, whatever the
-                    // row claims. Opening an existing file at offset 0 would append a
-                    // second copy of the whole model, pass the byte-count gate, and then
-                    // be deleted by the digest gate.
-                    let start_offset = resume_offset(partial_len(&task.dest_path), task.total_bytes);
-                    task.status = DownloadStatus::Downloading;
-                    task.downloaded_bytes = start_offset;
-                    task.pause_offset = start_offset;
-                    (
-                        task.download_url.clone(),
-                        task.dest_path.clone(),
-                        partial_download_path(&task.dest_path),
-                        start_offset,
-                        task.total_bytes,
-                        needs_github_auth(task),
-                    )
-                }
-                DownloadStatus::Downloading => {
-                    log::warn!("[download] Worker skipped — task {} already downloading", task_id);
-                    return;
-                }
-                _ => return,
+            if let Some(info) = claimed {
+                break info;
             }
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
         };
 
         // Already whole on disk — a recovered row can be. Fetching would ask for a range
@@ -3505,5 +3496,71 @@ mod tests {
         assert!(!dest.exists(), "unverified bytes must never be promoted");
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn slot_claim_uses_priority_then_fifo_and_respects_max_concurrent() {
+        let mut dm = DownloadManager::new();
+        dm.max_concurrent = 2;
+
+        // 1 active download + 2 queued tasks with equal priority: older id ("t-02") wins.
+        dm.tasks.insert(
+            "t-01".to_string(),
+            dummy_task("t-01", "a.gguf", None, DownloadStatus::Downloading),
+        );
+        dm.tasks.insert(
+            "t-02".to_string(),
+            dummy_task("t-02", "b.gguf", None, DownloadStatus::Queued),
+        );
+        dm.tasks.insert(
+            "t-03".to_string(),
+            dummy_task("t-03", "c.gguf", None, DownloadStatus::Queued),
+        );
+
+        assert!(dm.can_claim_download_slot("t-02"));
+        assert!(!dm.can_claim_download_slot("t-03"));
+
+        // Promoting t-03 makes it the sole winner for the free slot.
+        dm.bump_priority_up("t-03").expect("promote t-03");
+        assert!(dm.can_claim_download_slot("t-03"));
+        assert!(!dm.can_claim_download_slot("t-02"));
+
+        // Once max_concurrent slots are occupied, nobody can claim.
+        dm.tasks.get_mut("t-03").unwrap().status = DownloadStatus::Downloading;
+        assert!(!dm.can_claim_download_slot("t-02"));
+    }
+
+    #[test]
+    fn bump_priority_swaps_within_queued_group_in_fifo_order() {
+        let mut dm = DownloadManager::new();
+        dm.tasks.insert(
+            "t-01".to_string(),
+            dummy_task("t-01", "active.gguf", None, DownloadStatus::Downloading),
+        );
+        dm.tasks.insert(
+            "t-02".to_string(),
+            dummy_task("t-02", "q1.gguf", None, DownloadStatus::Queued),
+        );
+        dm.tasks.insert(
+            "t-03".to_string(),
+            dummy_task("t-03", "q2.gguf", None, DownloadStatus::Queued),
+        );
+        dm.tasks.insert(
+            "t-04".to_string(),
+            dummy_task("t-04", "q3.gguf", None, DownloadStatus::Queued),
+        );
+
+        // Moving the last queued task up swaps it with t-03 (never touches Downloading t-01).
+        dm.bump_priority_up("t-04").expect("move q3 up");
+        assert_eq!(dm.tasks.get("t-01").unwrap().priority, 100);
+        assert_eq!(dm.tasks.get("t-02").unwrap().priority, 10);
+        assert_eq!(dm.tasks.get("t-04").unwrap().priority, 20);
+        assert_eq!(dm.tasks.get("t-03").unwrap().priority, 30);
+
+        // One more bump puts t-04 at #1 up-next ahead of t-02.
+        dm.bump_priority_up("t-04").expect("move q3 to top");
+        assert_eq!(dm.tasks.get("t-04").unwrap().priority, 10);
+        assert_eq!(dm.tasks.get("t-02").unwrap().priority, 20);
+        assert_eq!(dm.tasks.get("t-03").unwrap().priority, 30);
     }
 }
