@@ -1680,7 +1680,7 @@
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: color-mix(in srgb, var(--display-face-text) 48%, transparent);
+  color: color-mix(in srgb, var(--display-face-text) 68%, transparent);
 }
 .vram-fc-need-frame__pip {
   width: 5px;
@@ -1715,9 +1715,7 @@
   line-height: 1;
   white-space: nowrap;
   color: color-mix(in srgb, var(--display-face-text) 94%, transparent);
-  text-shadow:
-    0 1px 0 var(--fixed-black-a45),
-    0 0 10px color-mix(in srgb, var(--need-frame-accent) 40%, transparent);
+  text-shadow: 0 0 8px color-mix(in srgb, var(--need-frame-accent) 26%, transparent);
   user-select: none;
 }
 .vram-fc-need-frame__status.is-empty {
@@ -1738,10 +1736,10 @@
 }
 .vram-fc-need-frame[data-source-kind="learned"] .vram-fc-need-frame__status,
 .vram-fc-need-frame[data-source-kind="learned_curve"] .vram-fc-need-frame__status {
-  color: color-mix(in srgb, var(--theme-telemetry-amber) 82%, var(--fixed-amber-200) 28%);
+  color: var(--theme-tel-amber-ink);
 }
 .vram-fc-need-frame[data-source-kind="fit_probe"] .vram-fc-need-frame__status {
-  color: var(--theme-telemetry-cyan);
+  color: color-mix(in srgb, var(--theme-telemetry-cyan) 82%, var(--display-face-text));
 }
 
 .vram-fc__body--assisted .vram-fc-measure {
@@ -2616,7 +2614,7 @@
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  opacity: 0.5;
+  opacity: 0.72;
 }
 .gpu-card__stat-pct {
   margin-left: 0.15em;
@@ -2642,10 +2640,10 @@
 }
 /* Projected load G only — manufactured % stays uncolored capacity context */
 .vram-fc__topo--compact .gpu-card__bar-need--caution {
-  color: var(--fixed-amber-300);
+  color: var(--theme-tel-amber-ink);
 }
 .vram-fc__topo--compact .gpu-card__bar-need--warn {
-  color: var(--theme-telemetry-amber);
+  color: var(--theme-tel-amber-ink);
 }
 .vram-fc__topo--compact .gpu-card__bar-need--hot {
   color: var(--theme-telemetry-red);

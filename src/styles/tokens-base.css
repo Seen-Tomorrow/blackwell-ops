@@ -289,9 +289,9 @@
   --theme-stealth-text: #c8d4c0;
   --theme-stealth-muted: #4a6a4a;
   --theme-nv-green: #76B900;
-  --theme-telemetry-amber: #c8a55c;
-  --theme-telemetry-cyan: #7ba69e;
-  --theme-telemetry-red: #ff3333;
+  --theme-telemetry-amber: var(--theme-tel-amber);
+  --theme-telemetry-cyan: var(--theme-tel-cyan);
+  --theme-telemetry-red: var(--theme-tel-hot);
   --theme-electric-blue: #6b93bd;
   /* Semantic aliases consumed by CSS; derived so they survive theme switch. */
   --theme-bg-elevated: var(--theme-panel);

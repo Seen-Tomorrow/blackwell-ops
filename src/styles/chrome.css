@@ -345,6 +345,7 @@
   background: var(--theme-chip-solid-bg);
   color: var(--theme-chip-solid-text);
   border-color: var(--theme-accent-bright);
+  border-radius: calc(3.5px * var(--header-nav-scale));
 }
 
 
