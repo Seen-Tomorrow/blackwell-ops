@@ -116,6 +116,38 @@ export default function Layout({
 }: LayoutProps) {
   const [zoom, setZoom] = useState(loadZoom);
   const [textScale, setTextScale] = useState(loadTextScale);
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  // Inside Tauri, drive WebView2's native vector/DirectWrite zoom instead of CSS
+  // `transform: scale(...)` so text & 1px borders stay razor-sharp at every zoom %.
+  const [nativeZoomActive, setNativeZoomActive] = useState(
+    () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window,
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
+      setNativeZoomActive(false);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { getCurrentWebview } = await import("@tauri-apps/api/webview");
+        await getCurrentWebview().setZoom(zoom);
+        if (!cancelled) {
+          setNativeZoomActive(true);
+          setShellWidthPx(resolveAppShellWidthPx(window.innerWidth, window.innerHeight));
+          setChromeScale(resolveChromeScale(window.innerWidth, window.innerHeight));
+        }
+      } catch {
+        // Permission missing or non-Tauri host — fall back to CSS transform zoom.
+        if (!cancelled) setNativeZoomActive(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [zoom]);
 
   // Root-level so the :root type tokens re-evaluate when the scale changes.
   useEffect(() => {
@@ -251,13 +283,17 @@ export default function Layout({
         ? Math.max(300, mon.workArea.size.height - chromeH)
         : Math.max(300, Math.floor(window.screen.availHeight * dpr) - chromeH);
       const minInnerH = Math.round(240 * dpr);
-      const targetPhysicalH = Math.max(minInnerH, Math.min(maxInnerH, Math.ceil(targetCssH * dpr)));
+      const cssToPhysical = dpr * (nativeZoomActive ? zoomRef.current : 1);
+      const targetPhysicalH = Math.max(
+        minInnerH,
+        Math.min(maxInnerH, Math.ceil(targetCssH * cssToPhysical)),
+      );
       if (Math.abs(targetPhysicalH - inner.height) <= 3) return;
       await win.setSize(new PhysicalSize(inner.width, targetPhysicalH));
     } catch {
       // non-Tauri / API failure — no-op
     }
-  }, []);
+  }, [nativeZoomActive]);
 
   useEffect(() => {
     if (monitorFocus) {
@@ -538,8 +574,9 @@ export default function Layout({
       ? "live"
       : "ok";
 
+  const cssTransformScale = nativeZoomActive ? 1 : zoom;
   const shellStyle = {
-    "--ui-text-scale": String(zoom),
+    "--ui-text-scale": String(cssTransformScale),
     "--app-shell-width-px": `${shellWidthPx}px`,
     /** Header/footer density — independent of app zoom (see resolveChromeScale). */
     "--chrome-scale": String(chromeScale),
@@ -552,11 +589,14 @@ export default function Layout({
       : {}),
   } as CSSProperties;
 
+  const zoomIsNative = nativeZoomActive || Math.abs(zoom - 1) < 0.001;
+
   return (
     <div
       className={`app-shell flex flex-col h-screen grid-bg relative${consoleDockedOpen ? " app-shell--console-docked" : ""}${monitorFocus ? " app-shell--monitor-focus" : ""}`}
       data-ui-density={uiDensity}
       data-monitor-focus={monitorFocus ? "1" : undefined}
+      data-app-zoom-native={zoomIsNative ? "1" : undefined}
       style={shellStyle}
     >
       {monitorFocus ? (

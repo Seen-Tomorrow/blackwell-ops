@@ -4746,6 +4746,12 @@ html[data-side-bezel="brush"] {
   transform-origin: top left;
 }
 
+.app-shell[data-monitor-focus="1"][data-app-zoom-native="1"] .app-main-frame {
+  width: 100%;
+  height: 100%;
+  transform: none;
+}
+
 
 
 /* Inner content packs to the TOP — leftover window height stays BELOW HW-below,

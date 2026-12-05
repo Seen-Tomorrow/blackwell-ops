@@ -493,6 +493,15 @@
   transform-origin: top center;
 }
 
+/* Native WebView2 zoom (and 100% browser fallback): skip `transform: scale(...)`
+   completely so Chromium never promotes the whole app to a composited raster layer
+   (preserves Windows ClearType LCD subpixel rendering and crisp 1px borders). */
+.app-shell[data-app-zoom-native="1"] .app-main-frame {
+  width: min(100%, var(--app-shell-width-px));
+  height: 100%;
+  transform: none;
+}
+
 /* Compact density — tighter engine config rows/chips when text scale is high */
 .app-shell[data-ui-density="compact"] [data-config-panel] .config-params-scroll .space-y-2\.5 > :not([hidden]) ~ :not([hidden]) {
   margin-top: 0.375rem;

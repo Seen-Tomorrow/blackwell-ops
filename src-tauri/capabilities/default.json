@@ -8,6 +8,7 @@
     "core:window:allow-set-size",
     "core:window:allow-set-min-size",
     "core:window:allow-set-position",
+    "core:webview:allow-set-webview-zoom",
     "shell:default"
   ]
 }
