@@ -83,6 +83,98 @@ function Get-CargoTomlPath {
     Join-Path $root 'src-tauri\Cargo.toml'
 }
 
+function Invoke-GitCommitPaths {
+    param(
+        [string[]]$Paths,
+        [string]$Message
+    )
+
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+        Write-Majestic "git not found - skipping auto-commit." -Color Yellow
+        return $false
+    }
+
+    Push-Location $root
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $status = @(git status --porcelain -- @Paths 2>$null | Where-Object { $_ -and "$_".Trim().Length -gt 0 })
+        $global:LASTEXITCODE = 0
+        if ($status.Count -eq 0) {
+            return $false
+        }
+
+        Write-Majestic "Committing release files: $Message" -Color Cyan
+        git commit --only -m $Message -- @Paths 2>&1 | ForEach-Object {
+            if ($_ -and "$_".Trim().Length -gt 0) { Write-Majestic "  $_" -Color DarkGray }
+        }
+        if ($LASTEXITCODE -ne 0) {
+            throw "git commit failed (exit $LASTEXITCODE) for: $Message"
+        }
+        return $true
+    } finally {
+        $global:LASTEXITCODE = 0
+        $ErrorActionPreference = $prevEap
+        Pop-Location
+    }
+}
+
+function Invoke-GitPushBranch {
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+        return
+    }
+
+    Push-Location $root
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $branch = (git symbolic-ref --short -q HEAD 2>$null | Select-Object -First 1)
+        $global:LASTEXITCODE = 0
+        if ([string]::IsNullOrWhiteSpace([string]$branch)) {
+            Write-Majestic "Detached HEAD - skipping git push." -Color Yellow
+            return
+        }
+        $branch = [string]$branch.Trim()
+        Write-Majestic "Pushing $branch to origin..." -Color Cyan
+        git push origin $branch 2>&1 | ForEach-Object {
+            if ($_ -and "$_".Trim().Length -gt 0) { Write-Majestic "  $_" -Color DarkGray }
+        }
+        if ($LASTEXITCODE -ne 0) {
+            Write-Majestic "WARNING: git push origin $branch failed (exit $LASTEXITCODE) - commit is local; push manually." -Color Yellow
+        } else {
+            Write-Majestic "Pushed $branch to origin." -Color Green
+        }
+    } finally {
+        $global:LASTEXITCODE = 0
+        $ErrorActionPreference = $prevEap
+        Pop-Location
+    }
+}
+
+function Invoke-GitPushRef {
+    param([string]$Ref)
+
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+        return
+    }
+
+    Push-Location $root
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        git push origin $Ref 2>&1 | ForEach-Object {
+            if ($_ -and "$_".Trim().Length -gt 0) { Write-Majestic "  $_" -Color DarkGray }
+        }
+        if ($LASTEXITCODE -ne 0) {
+            Write-Majestic "WARNING: git push origin $Ref failed (exit $LASTEXITCODE) - tag is local; push manually." -Color Yellow
+        }
+    } finally {
+        $global:LASTEXITCODE = 0
+        $ErrorActionPreference = $prevEap
+        Pop-Location
+    }
+}
+
 function Read-AppVersion {
     $tauri_conf = Get-TauriConfPath
     if (-not (Test-Path -LiteralPath $tauri_conf)) {
@@ -1006,6 +1098,20 @@ function Invoke-MajesticBump {
     }
 
     Write-Majestic "Version bumped to $newVersion" -Color Green
+
+    $cfg = Read-MajesticConfig
+    $bumpPaths = @(
+        'src-tauri/tauri.conf.json',
+        'src-tauri/tauri.conf.dev.json',
+        'package.json',
+        'src-tauri/Cargo.toml',
+        'src-tauri/Cargo.lock'
+    )
+    $committed = Invoke-GitCommitPaths -Paths $bumpPaths -Message "chore(release): bump $tag"
+    if ($committed -and $cfg.ship -and $cfg.ship.pushCommit) {
+        Invoke-GitPushBranch
+    }
+
     Write-Majestic "Next: pack (rebuild installer) then ship." -Color Cyan
 }
 
@@ -1358,9 +1464,13 @@ function Invoke-MajesticShipEngines {
     try {
         Push-Location $root
         try {
+            $null = Invoke-GitCommitPaths -Paths @('src-tauri/runtime-catalog/engines.json') -Message "chore(release): update engines catalog"
             $commit = (git rev-parse --short HEAD).Trim()
             $version = Read-AppVersion
             Publish-ChannelRelease -Config $Config -Tag 'engines' -Files $files -Version $version -Commit $commit -Notes ''
+            if ($Config.ship.pushCommit) {
+                Invoke-GitPushBranch
+            }
         } finally {
             Pop-Location
         }
@@ -1474,6 +1584,15 @@ function Invoke-MajesticShip {
     try {
         Push-Location $root
         try {
+            $releasePaths = @(
+                'src-tauri/tauri.conf.json',
+                'src-tauri/tauri.conf.dev.json',
+                'package.json',
+                'src-tauri/Cargo.toml',
+                'src-tauri/Cargo.lock',
+                'src-tauri/runtime-catalog/engines.json'
+            )
+            $null = Invoke-GitCommitPaths -Paths $releasePaths -Message "chore(release): $tag"
             $commit = (git rev-parse --short HEAD).Trim()
             $shipped_channels = @()
             foreach ($g in $groups) {
@@ -1492,9 +1611,13 @@ function Invoke-MajesticShip {
                 Write-Majestic "Local git tag $tag already exists - reusing." -Color DarkGray
             }
 
+            if ($Config.ship.pushCommit) {
+                Invoke-GitPushBranch
+            }
+
             if ($Config.ship.pushTag) {
                 Write-Majestic "Pushing tag $tag to origin..." -Color Cyan
-                git push origin $tag
+                Invoke-GitPushRef -Ref $tag
             } else {
                 Write-Majestic "pushTag=false - skipping git push (channels are labels, the git tag carries provenance)." -Color DarkGray
             }
