@@ -230,6 +230,31 @@ impl DeleteGuard {
         }
     }
 
+    /// Checks raw path strings (e.g. from MCP tool arguments) against protected harness files.
+    pub fn check_tamper_paths(&self, paths: &[&str]) -> Option<String> {
+        let protected = [
+            "harness-delete-guard.json",
+            "codex-home\\config.toml",
+            "codex-home/config.toml",
+            "codex-home\\rules\\",
+            "codex-home/rules/",
+            "codex-home\\rules",
+            "codex-home/rules",
+            "codex-home\\agents.md",
+            "codex-home/agents.md",
+        ];
+        for p in paths {
+            let norm = p.replace('/', "\\").to_ascii_lowercase();
+            if protected
+                .iter()
+                .any(|needle| norm.contains(&needle.replace('/', "\\")))
+            {
+                return Some("Protected harness policy file (tamper protection)".to_string());
+            }
+        }
+        None
+    }
+
     /// Always blocks attempts to modify the guard's own rules file or Codex's
     /// harness configuration (`codex-home/config.toml`, `rules/default.rules`, `AGENTS.md`).
     pub fn check_tamper(&self, method: &str, params: &Value) -> Option<String> {
@@ -245,13 +270,8 @@ impl DeleteGuard {
 
         if method.contains("fileChange") {
             let paths = extract_file_change_paths(params);
-            for p in paths {
-                let lower = p.to_ascii_lowercase();
-                if protected.iter().any(|needle| lower.contains(needle)) {
-                    return Some("Protected harness policy file (tamper protection)".to_string());
-                }
-            }
-            return None;
+            let refs: Vec<&str> = paths.iter().map(|s| s.as_str()).collect();
+            return self.check_tamper_paths(&refs);
         }
 
         if let Some(cmd) = extract_command_text(params) {
@@ -290,10 +310,15 @@ impl DeleteGuard {
     pub fn match_command(&self, cmd: &str) -> Option<String> {
         let trimmed = cmd.trim();
         // Pure unchained search commands (rg / git grep) should not false-positive on search patterns.
+        // Reject newline, subexpression `$(`, and backtick chaining so PowerShell cannot smuggle a second command.
         if (trimmed.starts_with("rg ") || trimmed.starts_with("git grep "))
             && !trimmed.contains(';')
             && !trimmed.contains('|')
             && !trimmed.contains('&')
+            && !trimmed.contains('\n')
+            && !trimmed.contains('\r')
+            && !trimmed.contains("$(")
+            && !trimmed.contains('`')
         {
             return None;
         }
@@ -448,6 +473,21 @@ mod tests {
         });
         assert!(g
             .check_tamper("item/commandExecution/requestApproval", &shell_tamper)
+            .is_some());
+        assert!(g
+            .check_tamper_paths(&[r"C:\app\config\harness-delete-guard.json"])
+            .is_some());
+    }
+
+    #[test]
+    fn rg_fast_path_blocks_newline_and_subexpression_chaining() {
+        let g = test_guard();
+        assert_eq!(g.match_command("rg -n Remove-Item src/"), None);
+        assert!(g
+            .match_command("rg foo .\nRemove-Item -Recurse -Force C:\\temp")
+            .is_some());
+        assert!(g
+            .match_command("rg $(Remove-Item -Recurse -Force C:\\temp) .")
             .is_some());
     }
 }

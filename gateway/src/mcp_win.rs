@@ -154,37 +154,12 @@ pub fn tool_definitions() -> Vec<Value> {
 
 /// Encode a PowerShell script as UTF-16LE Base64 for `-EncodedCommand` (100% immune to quoting).
 fn encode_ps_utf16le_base64(script: &str) -> String {
+    use base64::Engine;
     let mut bytes = Vec::with_capacity(script.len() * 2);
     for unit in script.encode_utf16() {
         bytes.extend_from_slice(&unit.to_le_bytes());
     }
-    base64_encode(&bytes)
-}
-
-fn base64_encode(input: &[u8]) -> String {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity((input.len() + 2) / 3 * 4);
-    let mut i = 0;
-    while i < input.len() {
-        let b0 = input[i] as u32;
-        let b1 = if i + 1 < input.len() { input[i + 1] as u32 } else { 0 };
-        let b2 = if i + 2 < input.len() { input[i + 2] as u32 } else { 0 };
-        let triple = (b0 << 16) | (b1 << 8) | b2;
-        out.push(TABLE[((triple >> 18) & 0x3F) as usize] as char);
-        out.push(TABLE[((triple >> 12) & 0x3F) as usize] as char);
-        if i + 1 < input.len() {
-            out.push(TABLE[((triple >> 6) & 0x3F) as usize] as char);
-        } else {
-            out.push('=');
-        }
-        if i + 2 < input.len() {
-            out.push(TABLE[(triple & 0x3F) as usize] as char);
-        } else {
-            out.push('=');
-        }
-        i += 3;
-    }
-    out
+    base64::engine::general_purpose::STANDARD.encode(&bytes)
 }
 
 fn run_ps_json(script: &str) -> Result<Value, String> {
@@ -1088,10 +1063,12 @@ fn read_u32_le(b: &[u8], off: usize) -> Option<u32> {
 }
 
 fn rva_to_offset(rva: u32, sections: &[(u32, u32, u32, u32)]) -> Option<usize> {
-    for &(vaddr, vsize, raw_ptr, raw_size) in sections {
-        let span = vsize.max(raw_size);
-        if rva >= vaddr && rva < vaddr.saturating_add(span) {
-            return Some((raw_ptr + (rva - vaddr)) as usize);
+    for &(vaddr, _vsize, raw_ptr, raw_size) in sections {
+        if rva >= vaddr {
+            let delta = rva - vaddr;
+            if delta < raw_size {
+                return raw_ptr.checked_add(delta).map(|v| v as usize);
+            }
         }
     }
     None
@@ -1150,6 +1127,16 @@ pub fn run_win_pe_inspect(args: &Value, default_root: Option<&Path>) -> Result<S
     let root = crate::mcp_fs::resolve_root_for_win(args, default_root)?;
     let resolved = crate::mcp_fs::resolve_path_for_win(raw_path, &root)?;
 
+    const MAX_PE_INSPECT_BYTES: u64 = 128 * 1024 * 1024;
+    let meta = std::fs::metadata(&resolved)
+        .map_err(|e| format!("stat PE '{}' failed: {e}", resolved.display()))?;
+    if meta.len() > MAX_PE_INSPECT_BYTES {
+        return Err(format!(
+            "PE '{}' is {} bytes (exceeds 128 MiB inspection cap)",
+            resolved.display(),
+            meta.len()
+        ));
+    }
     let bytes = std::fs::read(&resolved)
         .map_err(|e| format!("read PE '{}' failed: {e}", resolved.display()))?;
     if bytes.len() < 0x40 || &bytes[0..2] != b"MZ" {
@@ -1333,7 +1320,24 @@ $res = $items
 if ($flt -ne '') {{
   $res = $res | Where-Object {{ $_.name -like "*$flt*" -or $_.cmd -like "*$flt*" -or $_.loc -like "*$flt*" }}
 }}
-$res = @($res | Select-Object -First {limit})
+$res = @($res | Select-Object -First {limit} | ForEach-Object {{
+  $missing = $false
+  $raw = "$($_.cmd)".Trim()
+  if ($raw -ne '') {{
+    $exe = ''
+    if ($raw.StartsWith('"')) {{
+      $q2 = $raw.IndexOf('"', 1)
+      if ($q2 -gt 1) {{ $exe = $raw.Substring(1, $q2 - 1) }}
+    }} else {{
+      $exe = ($raw -split '\s+', 2)[0]
+    }}
+    $exe = [Environment]::ExpandEnvironmentVariables($exe)
+    if ($exe -match '^[A-Za-z]:\\' -and -not (Test-Path -LiteralPath $exe)) {{
+      $missing = $true
+    }}
+  }}
+  [PSCustomObject]@{{ kind = $_.kind; loc = $_.loc; name = $_.name; cmd = $_.cmd; missing = $missing }}
+}})
 ConvertTo-Json -InputObject $res -Depth 3 -Compress
 "#
     );
@@ -1353,7 +1357,9 @@ ConvertTo-Json -InputObject $res -Depth 3 -Compress
         let loc = item.get("loc").and_then(|v| v.as_str()).unwrap_or("");
         let name = item.get("name").and_then(|v| v.as_str()).unwrap_or("");
         let cmd = item.get("cmd").and_then(|v| v.as_str()).unwrap_or("");
-        out.push(format!("- [{kind}] {name} ({loc}) -> {cmd}"));
+        let missing = item.get("missing").and_then(|v| v.as_bool()).unwrap_or(false);
+        let tag = if missing { " [MISSING]" } else { "" };
+        out.push(format!("- [{kind}]{tag} {name} ({loc}) -> {cmd}"));
     }
     Ok(out.join("\n"))
 }
@@ -1669,9 +1675,35 @@ pub fn run_win_recycle(args: &Value, default_root: Option<&Path>) -> Result<Stri
             return Err(format!("refusing to recycle drive root: {trimmed}"));
         }
         let lower = trimmed.to_ascii_lowercase();
+        if trimmed.starts_with(r"\\") {
+            return Err(format!("refusing to recycle UNC path (not backed by Recycle Bin): {trimmed}"));
+        }
         if lower == sys_root || lower.starts_with(&format!("{sys_root}\\")) {
             return Err(format!(
                 "refusing to recycle protected Windows system path: {trimmed}"
+            ));
+        }
+        let protected_roots = [
+            std::env::var("USERPROFILE").ok(),
+            std::env::var("ProgramFiles").ok(),
+            std::env::var("ProgramFiles(x86)").ok(),
+            std::env::var("ProgramData").ok(),
+        ];
+        for root_opt in protected_roots.into_iter().flatten() {
+            let norm_root = root_opt.trim_end_matches('\\').to_ascii_lowercase();
+            if !norm_root.is_empty() && lower == norm_root {
+                return Err(format!(
+                    "refusing to recycle protected root directory: {trimmed}"
+                ));
+            }
+        }
+        if lower.ends_with("harness-delete-guard.json")
+            || lower.ends_with(r"codex-home\config.toml")
+            || lower.ends_with(r"codex-home\agents.md")
+            || lower.contains(r"codex-home\rules")
+        {
+            return Err(format!(
+                "refusing to recycle protected harness policy path: {trimmed}"
             ));
         }
         targets.push(std::path::PathBuf::from(trimmed));

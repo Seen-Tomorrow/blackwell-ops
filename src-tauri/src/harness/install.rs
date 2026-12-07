@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Emitter};
 
 pub const PINNED_VERSION: &str = include_str!("../../codex-pinned-version.txt");
+pub const PINNED_SHA256: &str = include_str!("../../codex-pinned-sha256.txt");
 pub const BINARY_NAME: &str = "codex-app-server-x86_64-pc-windows-msvc.exe";
 
 const GITHUB_RELEASE_BASE: &str = "https://github.com/openai/codex/releases/download";
@@ -157,6 +158,17 @@ pub async fn install_pinned(app: &AppHandle) -> Result<String, String> {
         return Err(format!("Expected {BINARY_NAME} not found in archive"));
     }
 
+    let expected_sha = PINNED_SHA256.trim().to_ascii_lowercase();
+    let exe_bytes = std::fs::read(&extracted_exe).map_err(|e| format!("read extracted binary: {e}"))?;
+    let actual_sha = crate::external_agents::sha256_hex(&exe_bytes);
+    if actual_sha != expected_sha {
+        let _ = std::fs::remove_file(&zip_path);
+        let _ = std::fs::remove_dir_all(&extract_dir);
+        return Err(format!(
+            "SHA-256 mismatch for {BINARY_NAME} ({version}): expected {expected_sha}, got {actual_sha}"
+        ));
+    }
+
     let bin_dir = root.join("bin");
     std::fs::create_dir_all(&bin_dir).map_err(|e| format!("create bin dir: {e}"))?;
     let dest = binary_path();
@@ -218,6 +230,7 @@ pub fn ensure_codex_home(
     default_model: &str,
     max_threads: usize,
     context_window: Option<u64>,
+    mcp_url_override: Option<&str>,
 ) -> Result<PathBuf, String> {
     let home = home_dir();
     std::fs::create_dir_all(&home).map_err(|e| format!("create codex_home: {e}"))?;
@@ -240,14 +253,17 @@ pub fn ensure_codex_home(
         None => String::new(),
     };
 
-    let mcp_url = match dev_mcp_base_url() {
-        Some(base) => {
-            crate::external_agents::emit_dbg(&format!(
-                "[harness] DEV: routing MCP to hot-reload sidecar {base}/mcp"
-            ));
-            format!("{base}/mcp")
-        }
-        None => format!("http://127.0.0.1:{router_port}/mcp"),
+    let mcp_url = match mcp_url_override {
+        Some(url) => url.to_string(),
+        None => match dev_mcp_base_url() {
+            Some(base) => {
+                crate::external_agents::emit_dbg(&format!(
+                    "[harness] DEV: routing MCP to hot-reload sidecar {base}/mcp"
+                ));
+                format!("{base}/mcp")
+            }
+            None => format!("http://127.0.0.1:{router_port}/mcp"),
+        },
     };
 
     let config = format!(
@@ -290,7 +306,8 @@ pub fn ensure_codex_home(
          requires_openai_auth = false\n\
          \n\
          [mcp_servers.blackwell]\n\
-         url = \"{mcp_url}\"\n"
+         url = \"{mcp_url}\"\n\
+         bearer_token_env_var = \"BLACKWELL_MCP_TOKEN\"\n"
     );
     std::fs::write(home.join("config.toml"), config)
         .map_err(|e| format!("write config.toml: {e}"))?;
@@ -341,6 +358,20 @@ prefix_rule(pattern=[\"rmdir\"], decision=\"prompt\")
 prefix_rule(pattern=[\"reg\"], decision=\"prompt\")
 prefix_rule(pattern=[\"sc\"], decision=\"prompt\")
 prefix_rule(pattern=[\"diskpart\"], decision=\"prompt\")
+prefix_rule(pattern=[\"git\"], decision=\"prompt\")
+prefix_rule(pattern=[\"git.exe\"], decision=\"prompt\")
+prefix_rule(pattern=[\"robocopy\"], decision=\"prompt\")
+prefix_rule(pattern=[\"robocopy.exe\"], decision=\"prompt\")
+prefix_rule(pattern=[\"icacls\"], decision=\"prompt\")
+prefix_rule(pattern=[\"icacls.exe\"], decision=\"prompt\")
+prefix_rule(pattern=[\"takeown\"], decision=\"prompt\")
+prefix_rule(pattern=[\"takeown.exe\"], decision=\"prompt\")
+prefix_rule(pattern=[\"schtasks\"], decision=\"prompt\")
+prefix_rule(pattern=[\"schtasks.exe\"], decision=\"prompt\")
+prefix_rule(pattern=[\"bcdedit\"], decision=\"prompt\")
+prefix_rule(pattern=[\"bcdedit.exe\"], decision=\"prompt\")
+prefix_rule(pattern=[\"vssadmin\"], decision=\"prompt\")
+prefix_rule(pattern=[\"vssadmin.exe\"], decision=\"prompt\")
 ";
     std::fs::write(rules_dir.join("default.rules"), rules)
         .map_err(|e| format!("write rules/default.rules: {e}"))?;
@@ -351,7 +382,7 @@ fn write_builtin_skills(home: &std::path::Path) -> Result<(), String> {
     let skills: [(&str, &str); 3] = [
         (
             "win-gpu-bsod-triage",
-            "---\nname: win-gpu-bsod-triage\ndescription: Diagnose GPU TDRs, driver crashes, WHEA hardware errors, and BSODs on Windows.\n---\n\n1. Call `win_events` on `System` (last 24h, levels `Critical,Error,Warning`) and look for `nvlddmkm`, `Display`, `WHEA-Logger`, `BugCheck`, `Kernel-Power` (41).\n2. Call `win_hw_tree` with `class_filter: \"Display\"` and again with `problems_only: true`.\n3. If a driver or DLL is implicated, inspect it with `win_pe_inspect`.\n4. Summarize root cause, driver version/timestamp, and concrete remediation steps.\n",
+            "---\nname: win-gpu-bsod-triage\ndescription: Diagnose GPU TDRs, driver crashes, WHEA hardware errors, and BSODs on Windows.\n---\n\n1. Call `win_events` on `System` (last 24h, levels `Critical,Error,Warning`) and look for `nvlddmkm`, `Display`, `WHEA-Logger`, `BugCheck`, `Kernel-Power` (41).\n2. Call `win_hw_tree` with `filter: \"Display\"` and again with `problems_only: true`.\n3. If a driver or DLL is implicated, inspect it with `win_pe_inspect`.\n4. Summarize root cause, driver version/timestamp, and concrete remediation steps.\n",
         ),
         (
             "win-storage-usb-triage",

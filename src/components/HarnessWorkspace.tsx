@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { isDevBuild } from "../lib/build";
 import { deriveHarnessSeats } from "../lib/harnessBinding";
 import {
@@ -347,9 +348,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
   const [mcpWeb, setMcpWeb] = useState<boolean>(
     () => readStorage(KEYS.harnessMcpWeb) !== "0",
   );
-  const [braveApiKey, setBraveApiKey] = useState<string>(
-    () => readStorage(KEYS.harnessBraveApiKey) ?? "",
-  );
+  const [braveApiKeyInput, setBraveApiKeyInput] = useState<string>("");
   const [toolsMenuOpen, setToolsMenuOpen] = useState<boolean>(false);
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
     const saved = Number(readStorage(KEYS.harnessSidebarWidth));
@@ -396,7 +395,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
   }, []);
 
   useEffect(() => {
-    void harnessSetMcpConfig(mcpFs, mcpWin, mcpNet, mcpWeb, braveApiKey).catch(() => {});
+    void harnessSetMcpConfig(mcpFs, mcpWin, mcpNet, mcpWeb).catch(() => {});
     void harnessSetDeleteGuard(deleteGuard).catch(() => {});
   }, []); // sync initial persisted MCP toggles & Delete Guard on mount
 
@@ -1692,7 +1691,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                           const next = e.target.checked;
                           setMcpFs(next);
                           writeStorage(KEYS.harnessMcpFs, next ? "1" : "0");
-                          void harnessSetMcpConfig(next, mcpWin, mcpNet, mcpWeb, braveApiKey).then(setStatus).catch(() => {});
+                          void harnessSetMcpConfig(next, mcpWin, mcpNet, mcpWeb).then(setStatus).catch(() => {});
                         }}
                       />
                       <span className="harness-tools-row__text">
@@ -1708,7 +1707,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                           const next = e.target.checked;
                           setMcpWin(next);
                           writeStorage(KEYS.harnessMcpWin, next ? "1" : "0");
-                          void harnessSetMcpConfig(mcpFs, next, mcpNet, mcpWeb, braveApiKey).then(setStatus).catch(() => {});
+                          void harnessSetMcpConfig(mcpFs, next, mcpNet, mcpWeb).then(setStatus).catch(() => {});
                         }}
                       />
                       <span className="harness-tools-row__text">
@@ -1724,7 +1723,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                           const next = e.target.checked;
                           setMcpNet(next);
                           writeStorage(KEYS.harnessMcpNet, next ? "1" : "0");
-                          void harnessSetMcpConfig(mcpFs, mcpWin, next, mcpWeb, braveApiKey).then(setStatus).catch(() => {});
+                          void harnessSetMcpConfig(mcpFs, mcpWin, next, mcpWeb).then(setStatus).catch(() => {});
                         }}
                       />
                       <span className="harness-tools-row__text">
@@ -1740,7 +1739,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                           const next = e.target.checked;
                           setMcpWeb(next);
                           writeStorage(KEYS.harnessMcpWeb, next ? "1" : "0");
-                          void harnessSetMcpConfig(mcpFs, mcpWin, mcpNet, next, braveApiKey).then(setStatus).catch(() => {});
+                          void harnessSetMcpConfig(mcpFs, mcpWin, mcpNet, next).then(setStatus).catch(() => {});
                         }}
                       />
                       <span className="harness-tools-row__text">
@@ -1749,21 +1748,50 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                       </span>
                     </label>
                     {mcpWeb && (
-                      <div className="harness-tools-key-row">
+                      <div className="harness-tools-key-row flex items-center gap-1">
                         <input
                           type="password"
                           className="harness-project-input"
-                          placeholder="Brave Search API key (BSA...)"
-                          value={braveApiKey}
-                          onChange={(e) => {
-                            const next = e.target.value;
-                            setBraveApiKey(next);
-                            writeStorage(KEYS.harnessBraveApiKey, next);
-                            void harnessSetMcpConfig(mcpFs, mcpWin, mcpNet, mcpWeb, next)
+                          placeholder={
+                            status?.braveKeyConfigured
+                              ? "Brave key saved in OS Credential Manager"
+                              : "Brave Search API key (BSA...)"
+                          }
+                          value={braveApiKeyInput}
+                          onChange={(e) => setBraveApiKeyInput(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className="harness-mini-btn"
+                          disabled={!braveApiKeyInput.trim()}
+                          onClick={() => {
+                            const val = braveApiKeyInput.trim();
+                            if (!val) return;
+                            void invoke("set_app_secret", { key: "brave_api_key", value: val })
+                              .then(() => {
+                                setBraveApiKeyInput("");
+                                return harnessSetMcpConfig(mcpFs, mcpWin, mcpNet, mcpWeb);
+                              })
                               .then(setStatus)
                               .catch(() => {});
                           }}
-                        />
+                        >
+                          SAVE
+                        </button>
+                        {status?.braveKeyConfigured && (
+                          <button
+                            type="button"
+                            className="harness-mini-btn"
+                            onClick={() => {
+                              void invoke("delete_app_secret", { key: "brave_api_key" })
+                                .then(() => harnessSetMcpConfig(mcpFs, mcpWin, mcpNet, mcpWeb))
+                                .then(setStatus)
+                                .catch(() => {});
+                            }}
+                          >
+                            CLEAR
+                          </button>
+                        )}
                       </div>
                     )}
                     <div className="harness-tools-popover__hint type-tiny">

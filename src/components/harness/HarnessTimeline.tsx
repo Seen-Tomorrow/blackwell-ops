@@ -204,6 +204,7 @@ function detectWinInstrument(
     cmd.includes("win_net_adapters") ||
     cmd.includes("win_net_diag") ||
     out.startsWith("Network Adapters (") ||
+    out.startsWith("Net Diag:") ||
     out.startsWith("Network Diagnostics:")
   ) {
     return "net";

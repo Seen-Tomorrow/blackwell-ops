@@ -10,12 +10,13 @@
 
 use axum::{
     extract::State,
-    http::StatusCode,
-    response::Response,
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
 use oym_gateway::mcp_fs::{handle_mcp_with_config, McpToolsConfig};
+use oym_gateway::seat_router::is_authorized_bearer;
 use serde::Deserialize;
 use serde_json::Value;
 use std::path::PathBuf;
@@ -26,6 +27,7 @@ use tokio::net::TcpListener;
 struct DevState {
     workspace_root: Arc<RwLock<Option<PathBuf>>>,
     mcp_config: Arc<RwLock<McpToolsConfig>>,
+    auth_token: String,
 }
 
 #[derive(Deserialize)]
@@ -40,13 +42,27 @@ struct ConfigPatch {
     brave_api_key: Option<String>,
 }
 
-async fn handle_mcp(State(state): State<DevState>, Json(req): Json<Value>) -> Response {
+async fn handle_mcp(
+    State(state): State<DevState>,
+    headers: HeaderMap,
+    Json(req): Json<Value>,
+) -> Response {
+    if !is_authorized_bearer(&headers, &state.auth_token) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
     let root = state.workspace_root.read().ok().and_then(|g| g.clone());
     let cfg = state.mcp_config.read().map(|g| g.clone()).unwrap_or_default();
     handle_mcp_with_config(req, root, cfg).await
 }
 
-async fn handle_config(State(state): State<DevState>, Json(patch): Json<ConfigPatch>) -> StatusCode {
+async fn handle_config(
+    State(state): State<DevState>,
+    headers: HeaderMap,
+    Json(patch): Json<ConfigPatch>,
+) -> StatusCode {
+    if !is_authorized_bearer(&headers, &state.auth_token) {
+        return StatusCode::UNAUTHORIZED;
+    }
     if let Some(root) = patch.workspace_root {
         if !root.trim().is_empty() {
             if let Ok(mut g) = state.workspace_root.write() {
@@ -116,10 +132,15 @@ async fn main() {
         }
     }
 
+    let auth_token = std::env::var("BLACKWELL_MCP_AUTH_TOKEN")
+        .unwrap_or_default()
+        .trim()
+        .to_string();
     let default_root = std::env::current_dir().ok();
     let state = DevState {
         workspace_root: Arc::new(RwLock::new(default_root.clone())),
         mcp_config: Arc::new(RwLock::new(McpToolsConfig::default())),
+        auth_token,
     };
 
     let app = Router::new()
@@ -128,7 +149,10 @@ async fn main() {
         .route("/_config", post(handle_config))
         .route(
             "/_shutdown",
-            post(|| async {
+            post(|State(state): State<DevState>, headers: HeaderMap| async move {
+                if !is_authorized_bearer(&headers, &state.auth_token) {
+                    return StatusCode::UNAUTHORIZED;
+                }
                 tokio::spawn(async {
                     tokio::time::sleep(std::time::Duration::from_millis(20)).await;
                     std::process::exit(0);

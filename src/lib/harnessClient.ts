@@ -1,31 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { HarnessSeatTarget, HarnessStatus } from "./types";
 
-export type HarnessStatus = {
-  installed: boolean;
-  installedVersion: string | null;
-  pinnedVersion: string;
-  running: boolean;
-  routerPort: number | null;
-  pid: number | null;
-  elevated: boolean;
-  mcpFs?: boolean;
-  mcpWin?: boolean;
-  mcpNet?: boolean;
-  mcpWeb?: boolean;
-  devMcpRunning?: boolean;
-  devMcpElevated?: boolean;
-  deleteGuard?: "readonly" | "ask" | "block" | "allow";
-  deleteGuardRulesPath?: string;
-};
-
-export type HarnessSeatTarget = {
-  seatId: string;
-  alias: string;
-  port: number;
-  upstreamModel: string;
-  role: string;
-  slotIdx: number;
-};
+export type { HarnessSeatTarget, HarnessStatus };
 
 export type HarnessRpcEvent = {
   kind: "notification" | "request";
@@ -113,14 +89,12 @@ export const harnessSetMcpConfig = (
   mcpWin: boolean,
   mcpNet = true,
   mcpWeb = true,
-  braveApiKey?: string,
 ) =>
   invoke<HarnessStatus>("harness_set_mcp_config", {
     mcpFs,
     mcpWin,
     mcpNet,
     mcpWeb,
-    braveApiKey: braveApiKey ?? "",
   });
 export const harnessDevRestartMcp = () =>
   invoke<HarnessStatus>("harness_dev_restart_mcp");

@@ -65,25 +65,12 @@ fn ps_single_quote(s: &str) -> String {
 }
 
 fn encode_ps_utf16le_base64(script: &str) -> String {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    use base64::Engine;
     let mut bytes = Vec::with_capacity(script.len() * 2);
     for unit in script.encode_utf16() {
         bytes.extend_from_slice(&unit.to_le_bytes());
     }
-    let mut out = String::with_capacity((bytes.len() + 2) / 3 * 4);
-    let mut i = 0;
-    while i < bytes.len() {
-        let b0 = bytes[i] as u32;
-        let b1 = if i + 1 < bytes.len() { bytes[i + 1] as u32 } else { 0 };
-        let b2 = if i + 2 < bytes.len() { bytes[i + 2] as u32 } else { 0 };
-        let triple = (b0 << 16) | (b1 << 8) | b2;
-        out.push(TABLE[((triple >> 18) & 0x3F) as usize] as char);
-        out.push(TABLE[((triple >> 12) & 0x3F) as usize] as char);
-        out.push(if i + 1 < bytes.len() { TABLE[((triple >> 6) & 0x3F) as usize] as char } else { '=' });
-        out.push(if i + 2 < bytes.len() { TABLE[(triple & 0x3F) as usize] as char } else { '=' });
-        i += 3;
-    }
-    out
+    base64::engine::general_purpose::STANDARD.encode(&bytes)
 }
 
 fn run_ps_json(script: &str) -> Result<Value, String> {
@@ -157,6 +144,7 @@ if ($upOnly) {{ $adapters = $adapters | Where-Object {{ $_.Status -eq 'Up' }} }}
 $out = @($adapters | ForEach-Object {{
   $cfg = $ipMap[$_.ifIndex]
   $v4 = if ($cfg -and $cfg.IPv4Address) {{ ($cfg.IPv4Address | ForEach-Object {{ "$($_.IPAddress)/$($_.PrefixLength)" }}) -join ', ' }} else {{ '' }}
+  $v6 = if ($cfg -and $cfg.IPv6Address) {{ ($cfg.IPv6Address | Where-Object {{ $_.AddressState -ne 'Deprecated' }} | ForEach-Object {{ "$($_.IPAddress)/$($_.PrefixLength)" }}) -join ', ' }} else {{ '' }}
   $gw = if ($cfg -and $cfg.IPv4DefaultGateway) {{ ($cfg.IPv4DefaultGateway | ForEach-Object {{ $_.NextHop }}) -join ', ' }} else {{ '' }}
   $dns = if ($cfg -and $cfg.DNSServer) {{ ($cfg.DNSServer | ForEach-Object {{ $_.ServerAddresses }} | Where-Object {{ $_ -notlike 'fec0:*' }}) -join ', ' }} else {{ '' }}
   [PSCustomObject]@{{
@@ -167,12 +155,13 @@ $out = @($adapters | ForEach-Object {{
     mac = $_.MacAddress
     drv = $_.DriverVersion
     ipv4 = $v4
+    ipv6 = $v6
     gw = $gw
     dns = $dns
   }}
 }})
 if ($flt -ne '') {{
-  $out = @($out | Where-Object {{ $_.name -like "*$flt*" -or $_.desc -like "*$flt*" -or $_.ipv4 -like "*$flt*" }})
+  $out = @($out | Where-Object {{ $_.name -like "*$flt*" -or $_.desc -like "*$flt*" -or $_.ipv4 -like "*$flt*" -or $_.ipv6 -like "*$flt*" }})
 }}
 ConvertTo-Json -InputObject $out -Depth 3 -Compress
 "#
@@ -196,12 +185,17 @@ ConvertTo-Json -InputObject $out -Depth 3 -Compress
         let mac = a.get("mac").and_then(|v| v.as_str()).unwrap_or("");
         let drv = a.get("drv").and_then(|v| v.as_str()).unwrap_or("");
         let ipv4 = a.get("ipv4").and_then(|v| v.as_str()).unwrap_or("");
+        let ipv6 = a.get("ipv6").and_then(|v| v.as_str()).unwrap_or("");
         let gw = a.get("gw").and_then(|v| v.as_str()).unwrap_or("");
         let dns = a.get("dns").and_then(|v| v.as_str()).unwrap_or("");
 
         lines.push(format!("- {name} [{status}, {speed}] | {desc} | drv={drv} | MAC={mac}"));
-        if !ipv4.is_empty() || !gw.is_empty() || !dns.is_empty() {
-            lines.push(format!("    IPv4={ipv4} | GW={gw} | DNS={dns}"));
+        if !ipv4.is_empty() || !ipv6.is_empty() || !gw.is_empty() || !dns.is_empty() {
+            if ipv6.is_empty() {
+                lines.push(format!("    IPv4={ipv4} | GW={gw} | DNS={dns}"));
+            } else {
+                lines.push(format!("    IPv4={ipv4} | IPv6={ipv6} | GW={gw} | DNS={dns}"));
+            }
         }
     }
     Ok(lines.join("\n"))
@@ -303,25 +297,32 @@ $enOnly = {enabled_ps}
 $rules = Get-NetFirewallRule
 if ($enOnly) {{ $rules = $rules | Where-Object {{ $_.Enabled -eq 'True' }} }}
 if ($dir -ne '') {{ $rules = $rules | Where-Object {{ "$($_.Direction)" -eq $dir }} }}
-if ($flt -ne '') {{
+$isPortFlt = ($flt -match '^\d+$')
+if ($flt -ne '' -and -not $isPortFlt) {{
   $rules = $rules | Where-Object {{
     $_.DisplayName -like "*$flt*" -or $_.Name -like "*$flt*" -or $_.DisplayGroup -like "*$flt*"
   }}
 }}
-$rules = @($rules | Select-Object -First {limit})
-$out = @($rules | ForEach-Object {{
-  $pf = $_ | Get-NetFirewallPortFilter
-  $af = $_ | Get-NetFirewallApplicationFilter
-  [PSCustomObject]@{{
-    name = $_.DisplayName
-    dir = "$($_.Direction)"
-    action = "$($_.Action)"
-    prof = "$($_.Profile)"
+if (-not $isPortFlt) {{
+  $rules = @($rules | Select-Object -First {limit})
+}}
+$out = @()
+foreach ($r in $rules) {{
+  $pf = $r | Get-NetFirewallPortFilter
+  $lport = if ($pf) {{ "$($pf.LocalPort)" }} else {{ 'Any' }}
+  if ($isPortFlt -and ($lport -notlike "*$flt*")) {{ continue }}
+  $af = $r | Get-NetFirewallApplicationFilter
+  $out += [PSCustomObject]@{{
+    name = $r.DisplayName
+    dir = "$($r.Direction)"
+    action = "$($r.Action)"
+    prof = "$($r.Profile)"
     proto = if ($pf) {{ "$($pf.Protocol)" }} else {{ 'Any' }}
-    lport = if ($pf) {{ "$($pf.LocalPort)" }} else {{ 'Any' }}
+    lport = $lport
     prog = if ($af) {{ "$($af.Program)" }} else {{ 'Any' }}
   }}
-}})
+  if ($out.Count -ge {limit}) {{ break }}
+}}
 ConvertTo-Json -InputObject $out -Depth 3 -Compress
 "#
     );

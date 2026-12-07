@@ -766,9 +766,6 @@ pub async fn handle_mcp_with_config(
             if mcp_cfg.net {
                 tools.extend(crate::mcp_net::tool_definitions());
             }
-            if mcp_cfg.net {
-                tools.extend(crate::mcp_net::tool_definitions());
-            }
             if mcp_cfg.web {
                 tools.extend(crate::mcp_web::tool_definitions());
             }
@@ -810,13 +807,6 @@ pub async fn handle_mcp_with_config(
                         {
                             Err(format!(
                                 "tool '{name}' is disabled in Harness config (Windows Service MCP is OFF)"
-                            ))
-                        }
-                        "win_net_adapters" | "win_net_diag" | "win_firewall_rules"
-                            if !mcp_cfg.net =>
-                        {
-                            Err(format!(
-                                "tool '{name}' is disabled in Harness config (Network Servicing MCP is OFF)"
                             ))
                         }
                         "win_net_adapters" | "win_net_diag" | "win_firewall_rules"
@@ -1039,9 +1029,19 @@ mod tests {
         let url = format!("http://127.0.0.1:{}/mcp", router.port());
         let client = reqwest::Client::new();
 
+        // Unauthenticated requests must be rejected with 401
+        let unauth = client
+            .post(&url)
+            .json(&json!({ "jsonrpc": "2.0", "id": 0, "method": "ping" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(unauth.status(), axum::http::StatusCode::UNAUTHORIZED);
+
         // Relative read_file resolves against workspace_root (not process CWD)
         let read_res: Value = client
             .post(&url)
+            .bearer_auth(router.auth_token())
             .json(&json!({
                 "jsonrpc": "2.0",
                 "id": 1,
@@ -1063,6 +1063,7 @@ mod tests {
         // Relative find_files with glob
         let find_res: Value = client
             .post(&url)
+            .bearer_auth(router.auth_token())
             .json(&json!({
                 "jsonrpc": "2.0",
                 "id": 2,

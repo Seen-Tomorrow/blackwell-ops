@@ -31,6 +31,13 @@ pub struct HarnessStatus {
     pub dev_mcp_elevated: bool,
     pub delete_guard: String,
     pub delete_guard_rules_path: String,
+    pub brave_key_configured: bool,
+}
+
+struct ElevatedMcpSidecar {
+    port: u16,
+    pid: u32,
+    token: String,
 }
 
 struct HarnessInner {
@@ -39,9 +46,59 @@ struct HarnessInner {
     last_max_threads: Option<usize>,
     last_context_window: Option<u64>,
     mcp_config: oym_gateway::mcp_fs::McpToolsConfig,
+    elevated_mcp: Option<ElevatedMcpSidecar>,
     dev_mcp_pid: Option<u32>,
     dev_mcp_elevated: bool,
+    dev_mcp_token: Option<String>,
     last_workspace_root: Option<String>,
+}
+
+fn load_brave_api_key_from_keyring() -> Option<String> {
+    crate::secrets::get_secret("brave_api_key")
+        .ok()
+        .flatten()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+/// CLI entrypoint for elevated REL MCP sidecar (`blackwell-ops.exe --mcp-serve --port <P>`).
+pub async fn run_mcp_serve_cli() -> Option<i32> {
+    let args: Vec<String> = std::env::args().collect();
+    if !args.iter().any(|a| a == "--mcp-serve") {
+        return None;
+    }
+    let port = args
+        .windows(2)
+        .find(|w| w[0] == "--port")
+        .and_then(|w| w[1].parse::<u16>().ok())
+        .filter(|&p| p > 0);
+    let Some(port) = port else {
+        eprintln!("[mcp-serve] missing or invalid --port");
+        return Some(2);
+    };
+    let token = std::env::var("BLACKWELL_MCP_AUTH_TOKEN")
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    if token.is_empty() {
+        eprintln!("[mcp-serve] missing BLACKWELL_MCP_AUTH_TOKEN");
+        return Some(2);
+    }
+    let bin_dir = crate::config::app_root_dir().join("bin");
+    if bin_dir.is_dir() {
+        let mut path_parts = vec![bin_dir];
+        if let Some(existing) = std::env::var_os("PATH") {
+            path_parts.extend(std::env::split_paths(&existing));
+        }
+        if let Ok(joined) = std::env::join_paths(path_parts) {
+            std::env::set_var("PATH", joined);
+        }
+    }
+    if let Err(e) = oym_gateway::seat_router::serve_mcp_loopback(port, token, None).await {
+        eprintln!("[mcp-serve] error: {e}");
+        return Some(1);
+    }
+    Some(0)
 }
 
 pub struct HarnessManager {
@@ -51,15 +108,19 @@ pub struct HarnessManager {
 
 impl HarnessManager {
     pub fn new() -> Self {
+        let mut mcp_config = oym_gateway::mcp_fs::McpToolsConfig::default();
+        mcp_config.brave_api_key = load_brave_api_key_from_keyring();
         Self {
             inner: Mutex::new(HarnessInner {
                 router: None,
                 rpc: None,
                 last_max_threads: None,
                 last_context_window: None,
-                mcp_config: oym_gateway::mcp_fs::McpToolsConfig::default(),
+                mcp_config,
+                elevated_mcp: None,
                 dev_mcp_pid: None,
                 dev_mcp_elevated: false,
+                dev_mcp_token: None,
                 last_workspace_root: None,
             }),
             delete_guard: Arc::new(guard::DeleteGuard::new(guard::default_rules_path())),
@@ -98,6 +159,7 @@ impl HarnessManager {
                     .is_some_and(crate::engine_utils::is_process_alive),
             delete_guard: self.delete_guard.mode().as_str().to_string(),
             delete_guard_rules_path: self.delete_guard.rules_path().display().to_string(),
+            brave_key_configured: guard.mcp_config.brave_api_key.is_some(),
         }
     }
 
@@ -174,6 +236,11 @@ impl HarnessManager {
                     &default_model,
                     max_threads,
                     planned_context_window,
+                    guard
+                        .elevated_mcp
+                        .as_ref()
+                        .map(|s| format!("http://127.0.0.1:{}/mcp", s.port))
+                        .as_deref(),
                 );
                 guard.last_max_threads = Some(max_threads);
                 guard.last_context_window = planned_context_window;
@@ -199,7 +266,30 @@ impl HarnessManager {
         if let Some(rpc) = guard.rpc.take() {
             rpc.stop().await;
         }
+        if let Some(sidecar) = guard.elevated_mcp.take() {
+            let client = reqwest::Client::new();
+            let _ = client
+                .post(format!("http://127.0.0.1:{}/_shutdown", sidecar.port))
+                .bearer_auth(&sidecar.token)
+                .timeout(std::time::Duration::from_millis(400))
+                .send()
+                .await;
+            let _ = crate::engine_utils::kill_process_by_pid(sidecar.pid).await;
+        }
         if let Some(pid) = guard.dev_mcp_pid.take() {
+            let token = guard.dev_mcp_token.take();
+            if let Some(tok) = token {
+                let port: u16 = std::env::var("BLACKWELL_DEV_MCP_PORT")
+                    .ok()
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(17777);
+                let _ = reqwest::Client::new()
+                    .post(format!("http://127.0.0.1:{port}/_shutdown"))
+                    .bearer_auth(tok)
+                    .timeout(std::time::Duration::from_millis(400))
+                    .send()
+                    .await;
+            }
             let _ = crate::engine_utils::kill_process_by_pid(pid).await;
             guard.dev_mcp_elevated = false;
         }
@@ -268,21 +358,159 @@ pub async fn harness_start_server(
         .map(|s| s.seat_id.clone())
         .unwrap_or_else(|| "default".to_string());
 
-    let router_port = {
+    let (router_port, router_token, mcp_cfg_snapshot, workspace_snapshot, old_elevated_mcp) = {
         let mut guard = mgr.inner.lock().await;
+        guard.mcp_config.brave_api_key = load_brave_api_key_from_keyring();
+        guard.mcp_config.elevated = want_elevated;
         if guard.router.is_none() {
             let handle = start_seat_router().await?;
             handle.update_seats(seats);
             handle.set_mcp_config(guard.mcp_config.clone());
             guard.router = Some(handle);
+        } else if let Some(router) = guard.router.as_ref() {
+            router.set_mcp_config(guard.mcp_config.clone());
         }
         guard.last_max_threads = Some(max_threads);
         guard.last_context_window = context_window;
-        guard.router.as_ref().unwrap().port()
+        let (r_port, r_tok) = {
+            let router = guard.router.as_ref().unwrap();
+            (router.port(), router.auth_token().to_string())
+        };
+        let old_sidecar = if !want_elevated {
+            guard.elevated_mcp.take()
+        } else {
+            None
+        };
+        (
+            r_port,
+            r_tok,
+            guard.mcp_config.clone(),
+            guard.last_workspace_root.clone(),
+            old_sidecar,
+        )
     };
 
-    let codex_home =
-        install::ensure_codex_home(router_port, &default_model, max_threads, context_window)?;
+    if let Some(sidecar) = old_elevated_mcp {
+        let _ = reqwest::Client::new()
+            .post(format!("http://127.0.0.1:{}/_shutdown", sidecar.port))
+            .bearer_auth(&sidecar.token)
+            .timeout(std::time::Duration::from_millis(400))
+            .send()
+            .await;
+        let _ = crate::engine_utils::kill_process_by_pid(sidecar.pid).await;
+    }
+
+    // In REL builds (or DEV when mcp_dev is not running), elevated Admin mode spawns an elevated
+    // `--mcp-serve` sidecar so all 18 MCP tools actually run with Admin privileges too.
+    let mut mcp_url_override: Option<String> = None;
+    let mut mcp_token = router_token.clone();
+    if let Some(_dev_base) = install::dev_mcp_base_url() {
+        let dev_tok = {
+            let guard = mgr.inner.lock().await;
+            guard.dev_mcp_token.clone()
+        };
+        if let Some(t) = dev_tok {
+            mcp_token = t;
+        }
+    } else if want_elevated {
+        let existing_sidecar = {
+            let mut guard = mgr.inner.lock().await;
+            if let Some(s) = guard.elevated_mcp.as_ref() {
+                if crate::engine_utils::is_process_alive(s.pid) {
+                    Some((s.port, s.token.clone()))
+                } else {
+                    guard.elevated_mcp = None;
+                    None
+                }
+            } else {
+                None
+            }
+        };
+        let (sidecar_port, sidecar_token) = if let Some(pair) = existing_sidecar {
+            pair
+        } else {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0")
+                .map_err(|e| format!("allocate elevated MCP port: {e}"))?;
+            let port = listener
+                .local_addr()
+                .map_err(|e| format!("elevated MCP local_addr: {e}"))?
+                .port();
+            drop(listener);
+            let token = oym_gateway::seat_router::generate_session_token();
+            let exe = std::env::current_exe().map_err(|e| format!("current_exe: {e}"))?;
+            let gsudo = crate::sidecar_elevate::stage_gsudo(&app)?;
+            let mut cmd = std::process::Command::new(&gsudo);
+            cmd.args(["--direct", "-w", "--loglevel", "Error"])
+                .arg(&exe)
+                .args(["--mcp-serve", "--port", &port.to_string()])
+                .env("BLACKWELL_MCP_AUTH_TOKEN", &token)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null());
+            crate::engine_utils::apply_create_no_window(&mut cmd);
+            let child = cmd
+                .spawn()
+                .map_err(|e| format!("spawn elevated MCP sidecar: {e}"))?;
+            let pid = child.id();
+
+            let client = reqwest::Client::new();
+            let health_url = format!("http://127.0.0.1:{port}/health");
+            let mut ready = false;
+            for _ in 0..60 {
+                if client
+                    .get(&health_url)
+                    .timeout(std::time::Duration::from_millis(100))
+                    .send()
+                    .await
+                    .is_ok_and(|r| r.status().is_success())
+                {
+                    ready = true;
+                    break;
+                }
+                if !crate::engine_utils::is_process_alive(pid) {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            if !ready {
+                let _ = crate::engine_utils::kill_process_by_pid(pid).await;
+                return Err(
+                    "Elevation cancelled (UAC declined) or elevated MCP sidecar failed to start"
+                        .to_string(),
+                );
+            }
+            {
+                let mut guard = mgr.inner.lock().await;
+                guard.elevated_mcp = Some(ElevatedMcpSidecar {
+                    port,
+                    pid,
+                    token: token.clone(),
+                });
+            }
+            (port, token)
+        };
+        sync_mcp_sidecar_http(
+            &format!("http://127.0.0.1:{sidecar_port}"),
+            Some(&sidecar_token),
+            workspace_snapshot,
+            Some(mcp_cfg_snapshot.fs),
+            Some(mcp_cfg_snapshot.win),
+            Some(mcp_cfg_snapshot.net),
+            Some(mcp_cfg_snapshot.web),
+            Some(true),
+            Some(mcp_cfg_snapshot.brave_api_key.unwrap_or_default()),
+        );
+        mcp_url_override = Some(format!("http://127.0.0.1:{sidecar_port}/mcp"));
+        mcp_token = sidecar_token;
+    }
+
+    let codex_home = install::ensure_codex_home(
+        router_port,
+        &default_model,
+        max_threads,
+        context_window,
+        mcp_url_override.as_deref(),
+    )?;
 
     let (already_running, old_rpc) = {
         let mut guard = mgr.inner.lock().await;
@@ -318,6 +546,8 @@ pub async fn harness_start_server(
             &install::binary_path(),
             &codex_home,
             want_elevated,
+            &router_token,
+            &mcp_token,
             mgr.delete_guard.clone(),
             app.clone(),
         )?;
@@ -396,11 +626,17 @@ async fn launch_dev_mcp_binary(
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(17777);
-    let _ = reqwest::Client::new()
+    let dev_tok = {
+        let guard = mgr.inner.lock().await;
+        guard.dev_mcp_token.clone()
+    };
+    let mut req = reqwest::Client::new()
         .post(format!("http://127.0.0.1:{port}/_shutdown"))
-        .timeout(std::time::Duration::from_millis(400))
-        .send()
-        .await;
+        .timeout(std::time::Duration::from_millis(400));
+    if let Some(tok) = dev_tok {
+        req = req.bearer_auth(tok);
+    }
+    let _ = req.send().await;
     tokio::time::sleep(std::time::Duration::from_millis(120)).await;
 
     // Fallback: kill any prior managed mcp_dev process if still alive.
@@ -437,6 +673,7 @@ async fn launch_dev_mcp_binary(
         }
     }
 
+    let dev_token = oym_gateway::seat_router::generate_session_token();
     let mut cmd = if elevated {
         let gsudo = crate::sidecar_elevate::stage_gsudo(app)?;
         let mut c = std::process::Command::new(&gsudo);
@@ -445,6 +682,7 @@ async fn launch_dev_mcp_binary(
     } else {
         std::process::Command::new(&mcp_exe)
     };
+    cmd.env("BLACKWELL_MCP_AUTH_TOKEN", &dev_token);
     crate::engine_utils::apply_create_no_window(&mut cmd);
     cmd.stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -486,10 +724,12 @@ async fn launch_dev_mcp_binary(
         let mut guard = mgr.inner.lock().await;
         guard.dev_mcp_pid = Some(pid);
         guard.dev_mcp_elevated = elevated;
+        guard.dev_mcp_token = Some(dev_token.clone());
         guard.mcp_config.elevated = elevated;
         (guard.last_workspace_root.clone(), guard.mcp_config.clone())
     };
     sync_dev_mcp_sidecar(
+        Some(&dev_token),
         ws_root,
         Some(cfg.fs),
         Some(cfg.win),
@@ -504,8 +744,40 @@ async fn launch_dev_mcp_binary(
     Ok(())
 }
 
+fn sync_mcp_sidecar_http(
+    base_url: &str,
+    auth_token: Option<&str>,
+    workspace_root: Option<String>,
+    mcp_fs: Option<bool>,
+    mcp_win: Option<bool>,
+    mcp_net: Option<bool>,
+    mcp_web: Option<bool>,
+    elevated: Option<bool>,
+    brave_api_key: Option<String>,
+) {
+    let body = json!({
+        "workspaceRoot": workspace_root,
+        "mcpFs": mcp_fs,
+        "mcpWin": mcp_win,
+        "mcpNet": mcp_net,
+        "mcpWeb": mcp_web,
+        "elevated": elevated,
+        "braveApiKey": brave_api_key,
+    });
+    let url = format!("{base_url}/_config");
+    let token = auth_token.map(|s| s.to_string());
+    tokio::spawn(async move {
+        let mut req = reqwest::Client::new().post(&url).json(&body);
+        if let Some(tok) = token {
+            req = req.bearer_auth(tok);
+        }
+        let _ = req.send().await;
+    });
+}
+
 #[cfg(debug_assertions)]
 fn sync_dev_mcp_sidecar(
+    auth_token: Option<&str>,
     workspace_root: Option<String>,
     mcp_fs: Option<bool>,
     mcp_win: Option<bool>,
@@ -515,24 +787,23 @@ fn sync_dev_mcp_sidecar(
     brave_api_key: Option<String>,
 ) {
     if let Some(base) = install::dev_mcp_base_url() {
-        let body = json!({
-            "workspaceRoot": workspace_root,
-            "mcpFs": mcp_fs,
-            "mcpWin": mcp_win,
-            "mcpNet": mcp_net,
-            "mcpWeb": mcp_web,
-            "elevated": elevated,
-            "braveApiKey": brave_api_key,
-        });
-        tokio::spawn(async move {
-            let client = reqwest::Client::new();
-            let _ = client.post(format!("{base}/_config")).json(&body).send().await;
-        });
+        sync_mcp_sidecar_http(
+            &base,
+            auth_token,
+            workspace_root,
+            mcp_fs,
+            mcp_win,
+            mcp_net,
+            mcp_web,
+            elevated,
+            brave_api_key,
+        );
     }
 }
 
 #[cfg(not(debug_assertions))]
 fn sync_dev_mcp_sidecar(
+    _auth_token: Option<&str>,
     _workspace_root: Option<String>,
     _mcp_fs: Option<bool>,
     _mcp_win: Option<bool>,
@@ -574,13 +845,10 @@ pub async fn harness_set_mcp_config(
     mcp_win: bool,
     mcp_net: bool,
     mcp_web: Option<bool>,
-    brave_api_key: Option<String>,
 ) -> Result<HarnessStatus, String> {
     let web = mcp_web.unwrap_or(true);
-    let clean_key = brave_api_key
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
-    let elevated = {
+    let clean_key = load_brave_api_key_from_keyring();
+    let (elevated, dev_token, elevated_sidecar) = {
         let mut guard = mgr.inner.lock().await;
         let cfg = oym_gateway::mcp_fs::McpToolsConfig {
             fs: mcp_fs,
@@ -594,9 +862,30 @@ pub async fn harness_set_mcp_config(
         if let Some(router) = guard.router.as_ref() {
             router.set_mcp_config(cfg);
         }
-        guard.mcp_config.elevated
+        (
+            guard.mcp_config.elevated,
+            guard.dev_mcp_token.clone(),
+            guard
+                .elevated_mcp
+                .as_ref()
+                .map(|s| (s.port, s.token.clone())),
+        )
     };
+    if let Some((port, tok)) = elevated_sidecar {
+        sync_mcp_sidecar_http(
+            &format!("http://127.0.0.1:{port}"),
+            Some(&tok),
+            None,
+            Some(mcp_fs),
+            Some(mcp_win),
+            Some(mcp_net),
+            Some(web),
+            Some(elevated),
+            Some(clean_key.clone().unwrap_or_default()),
+        );
+    }
     sync_dev_mcp_sidecar(
+        dev_token.as_deref(),
         None,
         Some(mcp_fs),
         Some(mcp_win),
@@ -647,7 +936,30 @@ pub async fn harness_thread_start(
             if let Some(router) = guard.router.as_ref() {
                 router.set_workspace_root(std::path::PathBuf::from(&cwd));
             }
-            sync_dev_mcp_sidecar(Some(cwd.clone()), None, None, None, None, None, None);
+            if let Some(sidecar) = guard.elevated_mcp.as_ref() {
+                sync_mcp_sidecar_http(
+                    &format!("http://127.0.0.1:{}", sidecar.port),
+                    Some(&sidecar.token),
+                    Some(cwd.clone()),
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                );
+            }
+            let dev_tok = guard.dev_mcp_token.clone();
+            sync_dev_mcp_sidecar(
+                dev_tok.as_deref(),
+                Some(cwd.clone()),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            );
         }
     }
     let rpc = mgr.active_rpc().await?;
@@ -813,17 +1125,10 @@ pub async fn harness_respond_approval(
     apply_to_turn: Option<bool>,
 ) -> Result<(), String> {
     let rpc = mgr.active_rpc().await?;
-    let allow = decision
-        .get("action")
-        .or_else(|| decision.get("decision"))
-        .and_then(|v| v.as_str())
-        == Some("accept");
-    // Sticky decline: declining a destructive prompt locks further destructive retries for this turn.
-    // Approving with `apply_to_turn = true` approves remaining Recycle Bin calls in this turn.
-    if let Some(tid) = turn_id.as_deref() {
-        if !allow || apply_to_turn == Some(true) {
-            rpc.set_turn_recycle_override(tid, allow);
-        }
-    }
-    rpc.respond_server_request(&request_id, decision)
+    rpc.respond_server_request(
+        &request_id,
+        decision,
+        turn_id.as_deref(),
+        apply_to_turn == Some(true),
+    )
 }

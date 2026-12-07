@@ -1,10 +1,12 @@
 //! Lightweight in-process Web MCP tools for the embedded Codex harness:
-//! - `web_search` — Zero-config DuckDuckGo HTML search returning clean title/URL/snippet
-//! - `web_fetch`  — Fetches an HTTP(S) page and strips HTML into readable plain text
+//! - `web_search` — Brave Search API returning clean title/URL/snippet
+//! - `web_fetch`  — Fetches a public HTTP(S) page (with SSRF guard + 2 MiB stream cap) and strips HTML
 //!
 //! Uses `reqwest` already in `gateway` (zero extra crates).
 
+use futures_util::StreamExt;
 use serde_json::{json, Value};
+use std::net::{IpAddr, ToSocketAddrs};
 use std::time::Duration;
 
 const DEFAULT_SEARCH_RESULTS: usize = 8;
@@ -81,43 +83,66 @@ fn html_unescape(s: &str) -> String {
     out
 }
 
-#[cfg(test)]
-fn percent_decode(s: &str) -> String {
-    let bytes = s.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Ok(hex_str) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
-                if let Ok(b) = u8::from_str_radix(hex_str, 16) {
-                    out.push(b);
-                    i += 3;
-                    continue;
-                }
-            }
-        } else if bytes[i] == b'+' {
-            out.push(b' ');
-            i += 1;
-            continue;
+fn is_blocked_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                || v4.is_multicast()
+                || (v4.octets()[0] == 100 && (v4.octets()[1] & 0xC0) == 64) // CGNAT 100.64.0.0/10
         }
-        out.push(bytes[i]);
-        i += 1;
+        IpAddr::V6(v6) => {
+            if let Some(mapped) = v6.to_ipv4_mapped() {
+                return is_blocked_ip(IpAddr::V4(mapped));
+            }
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || v6.is_unique_local()
+                || (v6.segments()[0] & 0xFFC0) == 0xFE80 // link-local fe80::/10
+        }
     }
-    String::from_utf8_lossy(&out).into_owned()
 }
 
-#[cfg(test)]
-fn unwrap_ddg_url(href: &str) -> String {
-    let decoded_href = html_unescape(href);
-    if let Some(idx) = decoded_href.find("uddg=") {
-        let rest = &decoded_href[idx + 5..];
-        let end = rest.find('&').unwrap_or(rest.len());
-        return percent_decode(&rest[..end]);
+fn validate_public_url(url_str: &str) -> Result<(), String> {
+    let parsed = reqwest::Url::parse(url_str)
+        .map_err(|e| format!("invalid URL '{url_str}': {e}"))?;
+    match parsed.scheme() {
+        "http" | "https" => {}
+        other => return Err(format!("blocked URL scheme '{other}': only http/https allowed")),
     }
-    if decoded_href.starts_with("//") {
-        return format!("https:{decoded_href}");
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| format!("invalid URL '{url_str}': missing host"))?;
+    let lower_host = host.trim_matches(['[', ']']).to_ascii_lowercase();
+    if lower_host == "localhost"
+        || lower_host.ends_with(".localhost")
+        || lower_host.ends_with(".local")
+        || lower_host.ends_with(".internal")
+    {
+        return Err(format!("blocked local/private host '{host}'"));
     }
-    decoded_href
+    if let Ok(ip) = lower_host.parse::<IpAddr>() {
+        if is_blocked_ip(ip) {
+            return Err(format!("blocked non-public IP '{ip}'"));
+        }
+        return Ok(());
+    }
+    let port = parsed.port_or_known_default().unwrap_or(80);
+    if let Ok(addrs) = (host, port).to_socket_addrs() {
+        for addr in addrs {
+            if is_blocked_ip(addr.ip()) {
+                return Err(format!(
+                    "blocked host '{host}' resolving to non-public IP {}",
+                    addr.ip()
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn strip_tags(html: &str) -> String {
@@ -221,62 +246,6 @@ fn html_to_readable_text(html: &str) -> String {
         }
     }
     lines.join("\n")
-}
-
-#[cfg(test)]
-fn parse_ddg_html(html: &str, max_results: usize) -> Vec<(String, String, String)> {
-    let mut results = Vec::new();
-    let mut rem = html;
-    while results.len() < max_results {
-        let Some(pos) = rem.find("class=\"result__a\"") else {
-            break;
-        };
-        // Find the enclosing <a ...> tag start before `class="result__a"`
-        let before = &rem[..pos];
-        let a_start = before.rfind("<a").unwrap_or(pos);
-        let after_a = &rem[a_start..];
-        let Some(tag_end) = after_a.find('>') else {
-            break;
-        };
-        let tag_attrs = &after_a[..tag_end];
-        let href = tag_attrs
-            .find("href=\"")
-            .and_then(|h| {
-                let s = &tag_attrs[h + 6..];
-                s.find('"').map(|e| &s[..e])
-            })
-            .unwrap_or("");
-        let url = unwrap_ddg_url(href);
-
-        let title_start = &after_a[tag_end + 1..];
-        let Some(a_close) = title_start.find("</a>") else {
-            break;
-        };
-        let title = strip_tags(&title_start[..a_close]);
-
-        // Advance past </a> and look for result__snippet before the next result__a
-        let after_link = &title_start[a_close + 4..];
-        let next_result_pos = after_link
-            .find("class=\"result__a\"")
-            .unwrap_or(after_link.len());
-        let chunk = &after_link[..next_result_pos];
-        let snippet = chunk
-            .find("class=\"result__snippet\"")
-            .and_then(|sp| {
-                let s = &chunk[sp..];
-                let gt = s.find('>')?;
-                let body = &s[gt + 1..];
-                let end = body.find("</a>").or_else(|| body.find("</div>"))?;
-                Some(strip_tags(&body[..end]))
-            })
-            .unwrap_or_default();
-
-        if !title.is_empty() && !url.is_empty() {
-            results.push((title, url, snippet));
-        }
-        rem = after_link;
-    }
-    results
 }
 
 fn percent_encode_form(s: &str) -> String {
@@ -391,15 +360,27 @@ pub async fn run_web_fetch(args: &Value) -> Result<String, String> {
     if !url.starts_with("http://") && !url.starts_with("https://") {
         return Err(format!("invalid URL '{url}': must start with http:// or https://"));
     }
+    validate_public_url(url)?;
     let max_chars = args
         .get("max_chars")
         .and_then(|v| v.as_u64())
         .map(|n| (n as usize).clamp(500, MAX_FETCH_CHARS))
         .unwrap_or(DEFAULT_FETCH_CHARS);
 
+    let policy = reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() >= 10 {
+            return attempt.error("too many redirects");
+        }
+        if let Err(reason) = validate_public_url(attempt.url().as_str()) {
+            return attempt.error(reason);
+        }
+        attempt.follow()
+    });
+
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(20))
         .user_agent(BROWSER_UA)
+        .redirect(policy)
         .build()
         .map_err(|e| format!("http client build failed: {e}"))?;
 
@@ -410,6 +391,7 @@ pub async fn run_web_fetch(args: &Value) -> Result<String, String> {
         .map_err(|e| format!("web_fetch '{url}' failed: {e}"))?;
     let status = resp.status();
     let final_url = resp.url().to_string();
+    validate_public_url(&final_url)?;
     let content_type = resp
         .headers()
         .get(reqwest::header::CONTENT_TYPE)
@@ -421,16 +403,21 @@ pub async fn run_web_fetch(args: &Value) -> Result<String, String> {
         return Err(format!("web_fetch '{final_url}' returned HTTP {status}"));
     }
 
-    let bytes = resp
-        .bytes()
-        .await
-        .map_err(|e| format!("web_fetch read failed: {e}"))?;
-    let slice = if bytes.len() > MAX_FETCH_RAW_BYTES {
-        &bytes[..MAX_FETCH_RAW_BYTES]
-    } else {
-        &bytes[..]
-    };
-    let raw = String::from_utf8_lossy(slice);
+    let mut raw_bytes: Vec<u8> = Vec::new();
+    let mut stream = resp.bytes_stream();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(|e| format!("web_fetch read failed: {e}"))?;
+        let remaining = MAX_FETCH_RAW_BYTES.saturating_sub(raw_bytes.len());
+        if remaining == 0 {
+            break;
+        }
+        let take = chunk.len().min(remaining);
+        raw_bytes.extend_from_slice(&chunk[..take]);
+        if raw_bytes.len() >= MAX_FETCH_RAW_BYTES {
+            break;
+        }
+    }
+    let raw = String::from_utf8_lossy(&raw_bytes);
     let text = if content_type.contains("html") || raw.trim_start().starts_with('<') {
         html_to_readable_text(&raw)
     } else {
@@ -453,18 +440,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_ddg_html_and_unwraps_redirect_urls() {
-        let sample = r##"
-          <div class="result">
-            <a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fdriver%3Fv%3D1&amp;rut=abc">Realtek <b>RTL8127</b> Driver</a>
-            <a class="result__snippet" href="#">Fix Windows 11 &amp; Ethernet link drops.</a>
-          </div>
-        "##;
-        let parsed = parse_ddg_html(sample, 5);
-        assert_eq!(parsed.len(), 1);
-        assert_eq!(parsed[0].0, "Realtek RTL8127 Driver");
-        assert_eq!(parsed[0].1, "https://example.com/driver?v=1");
-        assert_eq!(parsed[0].2, "Fix Windows 11 & Ethernet link drops.");
+    fn ssrf_guard_blocks_loopback_and_private_targets() {
+        assert!(validate_public_url("http://127.0.0.1:8888/v1/models").is_err());
+        assert!(validate_public_url("http://localhost:17777/mcp").is_err());
+        assert!(validate_public_url("http://169.254.169.254/latest/meta-data").is_err());
+        assert!(validate_public_url("http://192.168.1.1/admin").is_err());
+        assert!(validate_public_url("http://10.0.0.5/").is_err());
+        assert!(validate_public_url("https://[::1]/").is_err());
+        assert!(validate_public_url("https://93.184.216.34/").is_ok());
     }
 
     #[test]

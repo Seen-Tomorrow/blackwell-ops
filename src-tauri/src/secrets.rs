@@ -24,6 +24,11 @@ pub const SECRET_DEFINITIONS: &[SecretDefinition] = &[
         label: "GitHub",
         description: "ghp_… or fine-grained PAT — private repos and higher API limits",
     },
+    SecretDefinition {
+        key: "brave_api_key",
+        label: "Brave Search",
+        description: "BSA… API key — Harness web_search MCP tool",
+    },
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -6,17 +6,20 @@
 
 use axum::{
     body::{Body, Bytes},
-    extract::{DefaultBodyLimit, State},
-    http::{HeaderValue, StatusCode},
+    extract::{DefaultBodyLimit, Request, State},
+    http::{header::AUTHORIZATION, HeaderMap, HeaderValue, StatusCode},
+    middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
 use futures_util::StreamExt;
+use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
+use subtle::ConstantTimeEq;
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 
@@ -40,20 +43,58 @@ struct RouterState {
     seats: Arc<RwLock<Vec<SeatTarget>>>,
     workspace_root: Arc<RwLock<Option<std::path::PathBuf>>>,
     mcp_config: Arc<RwLock<crate::mcp_fs::McpToolsConfig>>,
+    auth_token: String,
     client: reqwest::Client,
 }
 
 pub struct SeatRouterHandle {
     port: u16,
+    auth_token: String,
     seats: Arc<RwLock<Vec<SeatTarget>>>,
     workspace_root: Arc<RwLock<Option<std::path::PathBuf>>>,
     mcp_config: Arc<RwLock<crate::mcp_fs::McpToolsConfig>>,
     shutdown_tx: Mutex<Option<oneshot::Sender<()>>>,
 }
 
+pub fn generate_session_token() -> String {
+    let mut bytes = [0u8; 32];
+    rand::rngs::OsRng.fill_bytes(&mut bytes);
+    hex::encode(bytes)
+}
+
+pub fn is_authorized_bearer(headers: &HeaderMap, expected: &str) -> bool {
+    if expected.is_empty() {
+        return true;
+    }
+    let Some(raw) = headers.get(AUTHORIZATION).and_then(|v| v.to_str().ok()) else {
+        return false;
+    };
+    let Some(token) = raw.strip_prefix("Bearer ").or_else(|| raw.strip_prefix("bearer ")) else {
+        return false;
+    };
+    let a = token.trim().as_bytes();
+    let b = expected.as_bytes();
+    a.len() == b.len() && bool::from(a.ct_eq(b))
+}
+
+async fn require_router_auth(
+    State(state): State<RouterState>,
+    req: Request,
+    next: Next,
+) -> Response {
+    if !is_authorized_bearer(req.headers(), &state.auth_token) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    next.run(req).await
+}
+
 impl SeatRouterHandle {
     pub fn port(&self) -> u16 {
         self.port
+    }
+
+    pub fn auth_token(&self) -> &str {
+        &self.auth_token
     }
 
     pub fn update_seats(&self, seats: Vec<SeatTarget>) {
@@ -151,10 +192,12 @@ pub async fn start_seat_router() -> Result<SeatRouterHandle, String> {
         .build()
         .map_err(|e| format!("seat router http client: {e}"))?;
 
+    let auth_token = generate_session_token();
     let state = RouterState {
         seats: seats.clone(),
         workspace_root: workspace_root.clone(),
         mcp_config: mcp_config.clone(),
+        auth_token: auth_token.clone(),
         client,
     };
 
@@ -162,6 +205,10 @@ pub async fn start_seat_router() -> Result<SeatRouterHandle, String> {
         .route("/v1/models", get(handle_models))
         .route("/v1/responses", post(handle_responses))
         .route("/mcp", post(handle_mcp_route))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            require_router_auth,
+        ))
         .layer(DefaultBodyLimit::disable())
         .with_state(state);
 
@@ -177,11 +224,131 @@ pub async fn start_seat_router() -> Result<SeatRouterHandle, String> {
 
     Ok(SeatRouterHandle {
         port,
+        auth_token,
         seats,
         workspace_root,
         mcp_config,
         shutdown_tx: Mutex::new(Some(shutdown_tx)),
     })
+}
+
+#[derive(Clone)]
+struct LoopbackMcpState {
+    workspace_root: Arc<RwLock<Option<std::path::PathBuf>>>,
+    mcp_config: Arc<RwLock<crate::mcp_fs::McpToolsConfig>>,
+    auth_token: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LoopbackMcpConfigPatch {
+    workspace_root: Option<String>,
+    mcp_fs: Option<bool>,
+    mcp_win: Option<bool>,
+    mcp_net: Option<bool>,
+    mcp_web: Option<bool>,
+    elevated: Option<bool>,
+    brave_api_key: Option<String>,
+}
+
+async fn loopback_mcp_handle(
+    State(state): State<LoopbackMcpState>,
+    headers: HeaderMap,
+    Json(req): Json<Value>,
+) -> Response {
+    if !is_authorized_bearer(&headers, &state.auth_token) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let root = state.workspace_root.read().ok().and_then(|g| g.clone());
+    let cfg = state.mcp_config.read().map(|g| g.clone()).unwrap_or_default();
+    crate::mcp_fs::handle_mcp_with_config(req, root, cfg).await
+}
+
+async fn loopback_mcp_config(
+    State(state): State<LoopbackMcpState>,
+    headers: HeaderMap,
+    Json(patch): Json<LoopbackMcpConfigPatch>,
+) -> StatusCode {
+    if !is_authorized_bearer(&headers, &state.auth_token) {
+        return StatusCode::UNAUTHORIZED;
+    }
+    if let Some(root) = patch.workspace_root {
+        if !root.trim().is_empty() {
+            if let Ok(mut g) = state.workspace_root.write() {
+                *g = Some(std::path::PathBuf::from(&root));
+            }
+        }
+    }
+    if patch.mcp_fs.is_some()
+        || patch.mcp_win.is_some()
+        || patch.mcp_net.is_some()
+        || patch.mcp_web.is_some()
+        || patch.elevated.is_some()
+        || patch.brave_api_key.is_some()
+    {
+        if let Ok(mut g) = state.mcp_config.write() {
+            if let Some(fs) = patch.mcp_fs {
+                g.fs = fs;
+            }
+            if let Some(win) = patch.mcp_win {
+                g.win = win;
+            }
+            if let Some(net) = patch.mcp_net {
+                g.net = net;
+            }
+            if let Some(web) = patch.mcp_web {
+                g.web = web;
+            }
+            if let Some(el) = patch.elevated {
+                g.elevated = el;
+            }
+            if let Some(key) = patch.brave_api_key {
+                g.brave_api_key = if key.trim().is_empty() { None } else { Some(key) };
+            }
+        }
+    }
+    StatusCode::NO_CONTENT
+}
+
+async fn loopback_mcp_shutdown(
+    State(state): State<LoopbackMcpState>,
+    headers: HeaderMap,
+) -> StatusCode {
+    if !is_authorized_bearer(&headers, &state.auth_token) {
+        return StatusCode::UNAUTHORIZED;
+    }
+    tokio::spawn(async {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        std::process::exit(0);
+    });
+    StatusCode::NO_CONTENT
+}
+
+/// Serve the authenticated MCP endpoint on `127.0.0.1:<port>` (used by elevated REL MCP sidecar).
+pub async fn serve_mcp_loopback(
+    port: u16,
+    auth_token: String,
+    default_root: Option<std::path::PathBuf>,
+) -> Result<(), String> {
+    let state = LoopbackMcpState {
+        workspace_root: Arc::new(RwLock::new(default_root)),
+        mcp_config: Arc::new(RwLock::new(crate::mcp_fs::McpToolsConfig::default())),
+        auth_token,
+    };
+    let app = Router::new()
+        .route("/health", get(|| async { StatusCode::OK }))
+        .route("/mcp", post(loopback_mcp_handle))
+        .route("/_config", post(loopback_mcp_config))
+        .route("/_shutdown", post(loopback_mcp_shutdown))
+        .with_state(state);
+
+    let addr = format!("127.0.0.1:{port}");
+    let listener = TcpListener::bind(&addr)
+        .await
+        .map_err(|e| format!("mcp loopback bind {addr}: {e}"))?;
+    axum::serve(listener, app)
+        .await
+        .map_err(|e| format!("mcp loopback serve: {e}"))
 }
 
 async fn handle_mcp_route(
@@ -586,22 +753,23 @@ async fn handle_responses(
         let ns_arc = Arc::new(ns_map);
         let byte_stream = upstream.bytes_stream();
         let rewritten = futures_util::stream::unfold(
-            (byte_stream, String::new(), ns_arc, false),
+            (byte_stream, Vec::<u8>::new(), ns_arc, false),
             |(mut stream, mut buf, ns, done)| async move {
                 if done {
                     return None;
                 }
                 loop {
-                    if let Some(pos) = buf.find('\n') {
-                        let raw_line = buf[..pos].trim_end_matches('\r').to_string();
-                        buf.drain(..=pos);
-                        let out_line = rewrite_sse_line_namespaces(&raw_line, &ns);
+                    if let Some(pos) = buf.iter().position(|&b| b == b'\n') {
+                        let line_bytes: Vec<u8> = buf.drain(..=pos).collect();
+                        let raw_str = String::from_utf8_lossy(&line_bytes[..line_bytes.len() - 1]);
+                        let raw_line = raw_str.trim_end_matches('\r');
+                        let out_line = rewrite_sse_line_namespaces(raw_line, &ns);
                         let chunk = Bytes::from(format!("{out_line}\n"));
                         return Some((Ok::<Bytes, std::io::Error>(chunk), (stream, buf, ns, false)));
                     }
                     match stream.next().await {
                         Some(Ok(bytes)) => {
-                            buf.push_str(&String::from_utf8_lossy(&bytes));
+                            buf.extend_from_slice(&bytes);
                         }
                         Some(Err(e)) => {
                             return Some((
@@ -613,9 +781,10 @@ async fn handle_responses(
                             if buf.is_empty() {
                                 return None;
                             }
-                            let raw_line = buf.trim_end_matches('\r').to_string();
+                            let raw_str = String::from_utf8_lossy(&buf);
+                            let raw_line = raw_str.trim_end_matches('\r');
+                            let out_line = rewrite_sse_line_namespaces(raw_line, &ns);
                             buf.clear();
-                            let out_line = rewrite_sse_line_namespaces(&raw_line, &ns);
                             let chunk = Bytes::from(out_line);
                             return Some((Ok(chunk), (stream, buf, ns, true)));
                         }
@@ -782,5 +951,21 @@ mod tests {
         assert_eq!(parts.len(), 2);
         assert_eq!(parts[1]["type"], "input_text");
         assert_eq!(parts[1]["text"], "ECHO_SECRET_NONCE_42");
+    }
+
+    #[test]
+    fn sse_byte_buffer_preserves_split_multibyte_utf8() {
+        let mut buf: Vec<u8> = Vec::new();
+        let line = "data: {\"delta\":\"🔥\"}\n".as_bytes();
+        // Split right inside the 4-byte UTF-8 emoji sequence.
+        let split = line.len() - 4;
+        buf.extend_from_slice(&line[..split]);
+        assert!(buf.iter().position(|&b| b == b'\n').is_none());
+        buf.extend_from_slice(&line[split..]);
+        let pos = buf.iter().position(|&b| b == b'\n').unwrap();
+        let line_bytes: Vec<u8> = buf.drain(..=pos).collect();
+        let decoded = String::from_utf8_lossy(&line_bytes[..line_bytes.len() - 1]).into_owned();
+        assert!(!decoded.contains('\u{FFFD}'));
+        assert!(decoded.contains("🔥"));
     }
 }

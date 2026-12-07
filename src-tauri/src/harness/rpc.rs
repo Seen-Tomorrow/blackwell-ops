@@ -19,7 +19,7 @@ pub struct CodexRpcClient {
     elevated: bool,
     stdin_tx: Mutex<Option<mpsc::Sender<String>>>,
     pending: Arc<Mutex<HashMap<u64, oneshot::Sender<Value>>>>,
-    pending_server_requests: Arc<Mutex<HashMap<String, Value>>>,
+    pending_server_requests: Arc<Mutex<HashMap<String, (Value, Option<String>)>>>,
     turn_recycle_override: Arc<Mutex<HashMap<String, bool>>>,
     next_id: AtomicU64,
 }
@@ -29,6 +29,8 @@ impl CodexRpcClient {
         binary: &Path,
         codex_home: &Path,
         elevated: bool,
+        router_token: &str,
+        mcp_token: &str,
         guard: Arc<super::guard::DeleteGuard>,
         app_handle: AppHandle,
     ) -> Result<Arc<Self>, String> {
@@ -47,7 +49,8 @@ impl CodexRpcClient {
             .env_remove("OPENAI_API_KEY")
             .env_remove("CODEX_API_KEY")
             .env("CODEX_HOME", codex_home)
-            .env("LOCAL_LLAMA_API_KEY", "local");
+            .env("LOCAL_LLAMA_API_KEY", router_token)
+            .env("BLACKWELL_MCP_TOKEN", mcp_token);
 
         // Prepend bundled {app_root}/bin (rg.exe, 7z.exe, gsudo.exe) and git/cmd to PATH
         // so Codex's shell always has fast ripgrep + git even on bare Windows boxes.
@@ -91,7 +94,7 @@ impl CodexRpcClient {
         let (stdin_tx, stdin_rx) = mpsc::channel::<String>();
         let pending: Arc<Mutex<HashMap<u64, oneshot::Sender<Value>>>> =
             Arc::new(Mutex::new(HashMap::new()));
-        let pending_server_requests: Arc<Mutex<HashMap<String, Value>>> =
+        let pending_server_requests: Arc<Mutex<HashMap<String, (Value, Option<String>)>>> =
             Arc::new(Mutex::new(HashMap::new()));
         let turn_recycle_override: Arc<Mutex<HashMap<String, bool>>> =
             Arc::new(Mutex::new(HashMap::new()));
@@ -158,11 +161,53 @@ impl CodexRpcClient {
                                     .and_then(|m| m.get("tool_name"))
                                     .and_then(|v| v.as_str())
                                     .unwrap_or("");
-                                let target_path = meta
-                                    .and_then(|m| m.get("tool_params"))
-                                    .and_then(|p| p.get("path"))
-                                    .and_then(|v| v.as_str())
-                                    .unwrap_or("");
+                                let mut tool_paths: Vec<&str> = Vec::new();
+                                if let Some(tp) = meta.and_then(|m| m.get("tool_params")) {
+                                    if let Some(p) = tp.get("path").and_then(|v| v.as_str()) {
+                                        tool_paths.push(p);
+                                    }
+                                    if let Some(arr) = tp.get("paths").and_then(|v| v.as_array()) {
+                                        for item in arr {
+                                            if let Some(p) = item.as_str() {
+                                                tool_paths.push(p);
+                                            }
+                                        }
+                                    }
+                                }
+                                let target_path = tool_paths.first().copied().unwrap_or("");
+                                if let Some(tamper_reason) = guard.check_tamper_paths(&tool_paths) {
+                                    let cmd_desc = if target_path.is_empty() {
+                                        format!("blackwell.{tool_name}")
+                                    } else {
+                                        format!("blackwell.{tool_name} · {target_path}")
+                                    };
+                                    crate::external_agents::emit_dbg(&format!(
+                                        "[harness-guard] BLOCKED ({tamper_reason}): {cmd_desc}"
+                                    ));
+                                    let _ = app_out.emit(
+                                        "harness-rpc-event",
+                                        &json!({
+                                            "kind": "notification",
+                                            "method": "blackwell/guardFlag",
+                                            "params": {
+                                                "threadId": params_val.get("threadId").cloned().unwrap_or(Value::Null),
+                                                "command": cmd_desc,
+                                                "reason": tamper_reason,
+                                                "action": "blocked",
+                                            },
+                                        }),
+                                    );
+                                    let payload = json!({
+                                        "jsonrpc": "2.0",
+                                        "id": id_val,
+                                        "result": { "action": "decline" },
+                                    });
+                                    if let Ok(s) = serde_json::to_string(&payload) {
+                                        super::wire_log::log_line("rpc-in", &s);
+                                        let _ = auto_tx.send(s);
+                                    }
+                                    continue;
+                                }
                                 let is_mutating_mcp =
                                     tool_name == "win_recycle" || tool_name == "win_reg_snapshot";
                                 let mode = guard.mode();
@@ -171,7 +216,8 @@ impl CodexRpcClient {
                                     .and_then(|v| v.as_str())
                                     .unwrap_or("");
                                 let turn_decision = if is_mutating_mcp && !turn_id.is_empty() {
-                                    turn_override_out.lock().get(turn_id).copied()
+                                    let scope_key = format!("{turn_id}:{tool_name}");
+                                    turn_override_out.lock().get(&scope_key).copied()
                                 } else {
                                     None
                                 };
@@ -363,7 +409,18 @@ impl CodexRpcClient {
 
                             req_seq += 1;
                             let key = format!("srv-{req_seq}");
-                            server_reqs_out.lock().insert(key.clone(), id_val.clone());
+                            let tool_scope = if method_str == "mcpServer/elicitation/request" {
+                                params_val
+                                    .get("_meta")
+                                    .and_then(|m| m.get("tool_name"))
+                                    .and_then(|v| v.as_str())
+                                    .map(|s| s.to_string())
+                            } else {
+                                None
+                            };
+                            server_reqs_out
+                                .lock()
+                                .insert(key.clone(), (id_val.clone(), tool_scope));
                             let _ = app_out.emit(
                                 "harness-rpc-event",
                                 &json!({
@@ -483,20 +540,32 @@ impl CodexRpcClient {
         self.send_json(&payload)
     }
 
-    pub fn set_turn_recycle_override(&self, turn_id: &str, allow: bool) {
-        if !turn_id.trim().is_empty() {
-            self.turn_recycle_override
-                .lock()
-                .insert(turn_id.to_string(), allow);
-        }
-    }
-
-    pub fn respond_server_request(&self, request_id: &str, result: Value) -> Result<(), String> {
-        let raw_id = self
+    pub fn respond_server_request(
+        &self,
+        request_id: &str,
+        result: Value,
+        turn_id: Option<&str>,
+        apply_to_turn: bool,
+    ) -> Result<(), String> {
+        let (raw_id, tool_scope) = self
             .pending_server_requests
             .lock()
             .remove(request_id)
             .ok_or_else(|| format!("Unknown pending approval request: {request_id}"))?;
+        let allow = result
+            .get("action")
+            .or_else(|| result.get("decision"))
+            .and_then(|v| v.as_str())
+            == Some("accept");
+        if let Some(tid) = turn_id.map(str::trim).filter(|s| !s.is_empty()) {
+            if !allow || apply_to_turn {
+                let key = match tool_scope.as_deref() {
+                    Some(tool) if !tool.is_empty() => format!("{tid}:{tool}"),
+                    _ => tid.to_string(),
+                };
+                self.turn_recycle_override.lock().insert(key, allow);
+            }
+        }
         self.send_json(&json!({
             "jsonrpc": "2.0",
             "id": raw_id,
