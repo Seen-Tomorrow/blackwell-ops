@@ -1,7 +1,7 @@
 {
   "name": "blackwell-ops",
   "private": true,
-  "version": "1.1.44",
+  "version": "1.1.45",
   "type": "module",
   "scripts": {
     "vite": "vite --host 127.0.0.1 --port 1420",
@@ -40,8 +40,6 @@
     "majestic:pack:app": "pwsh -ExecutionPolicy Bypass -File scripts/majestic/majestic.ps1 -Mode pack -Variant app",
     "majestic:ship": "pwsh -ExecutionPolicy Bypass -File scripts/majestic/majestic.ps1 -Mode ship",
     "majestic:ship:app": "pwsh -ExecutionPolicy Bypass -File scripts/majestic/majestic.ps1 -Mode ship",
-    "majestic:toolchain": "pwsh -ExecutionPolicy Bypass -File scripts/build-foundry-toolchain.ps1",
-    "majestic:ship-toolchain": "pwsh -ExecutionPolicy Bypass -File scripts/majestic/majestic.ps1 -Mode ship-toolchain",
     "majestic:pack:engines": "pwsh -ExecutionPolicy Bypass -File scripts/pack-provider-runtime.ps1",
     "majestic:ship:engines": "pwsh -ExecutionPolicy Bypass -File scripts/majestic/majestic.ps1 -Mode ship-engines",
     "majestic:pack:link": "pwsh -ExecutionPolicy Bypass -File scripts/majestic/majestic.ps1 -Mode pack-link",
