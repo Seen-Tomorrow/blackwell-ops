@@ -543,7 +543,7 @@ pub async fn scan_cpu() -> Result<CpuInfo, String> {
 
     Ok(CpuInfo {
         name: cpus[0].brand().to_string(),
-        cores: threads / 2,
+        cores: System::physical_core_count().unwrap_or(threads / 2).max(1),
         threads,
         max_clock_mhz,
         current_clock_mhz,

@@ -20,10 +20,202 @@
   "id": "ggml-master",
   "params": [
     {
+      "default": "q4_0",
+      "dock": "",
+      "essentialsHiddenValues": [
+        "bf16",
+        "f8_e4m3"
+      ],
+      "flag": null,
+      "flag_pair": [
+        "--cache-type-k",
+        "--cache-type-v"
+      ],
+      "hidden_default": false,
+      "key": "kv_quant",
+      "label": "KV-QUANT (K+V)",
+      "note": "KV cache data type for both K and V cache, set together.",
+      "pattern": "",
+      "ptype": "arg_select_double",
+      "step": null,
+      "sub_params": null,
+      "ui_group": "CORE",
+      "values": [
+        "q4_0",
+        "q8_0",
+        "f16",
+        "bf16",
+        "f8_e4m3"
+      ]
+    },
+    {
+      "default": 32768,
+      "dock": "",
+      "essentialsHiddenValues": [
+        1048576
+      ],
+      "flag": "--ctx-size",
+      "flag_pair": [],
+      "hidden_default": false,
+      "key": "ctx",
+      "label": "CTX",
+      "note": "Context window size in tokens.",
+      "pattern": "",
+      "ptype": "slider",
+      "step": 1024.0,
+      "sub_params": null,
+      "ui_group": "CORE",
+      "values": [
+        4096,
+        8192,
+        16384,
+        32768,
+        65536,
+        131072,
+        262144,
+        524288,
+        1048576
+      ]
+    },
+    {
+      "default": 1,
+      "dock": "",
+      "flag": "--parallel",
+      "flag_pair": [],
+      "hidden_default": false,
+      "key": "parallel",
+      "label": "PARALLEL",
+      "note": "Number of concurrent request sequences.",
+      "pattern": "",
+      "ptype": "arg_select",
+      "step": null,
+      "sub_params": null,
+      "ui_group": "CORE",
+      "values": [
+        1,
+        2,
+        4,
+        8,
+        16,
+        24,
+        32,
+        64
+      ]
+    },
+    {
+      "default": "on",
+      "dock": "",
+      "flag": "--reasoning",
+      "flag_pair": [],
+      "hidden_default": false,
+      "key": "reasoning",
+      "label": "REASONING budget",
+      "note": "Enable chain-of-thought reasoning output.",
+      "pattern": "",
+      "ptype": "arg_select",
+      "step": null,
+      "sub_params": {
+        "2000": [
+          "--reasoning-budget",
+          "2000",
+          "--reasoning-budget-message",
+          "Thinking budget exceeded, let's answer now."
+        ],
+        "4000": [
+          "--reasoning-budget",
+          "4000",
+          "--reasoning-budget-message",
+          "Thinking budget exceeded, let's answer now."
+        ],
+        "8000": [
+          "--reasoning-budget",
+          "8000",
+          "--reasoning-budget-message",
+          "Thinking budget exceeded, let's answer now."
+        ],
+        "off": [
+          "--reasoning",
+          "off"
+        ],
+        "on": [
+          "--reasoning-budget",
+          "-1"
+        ]
+      },
+      "ui_group": "CORE",
+      "values": [
+        "on",
+        "off",
+        2000,
+        4000,
+        8000
+      ]
+    },
+    {
+      "default": "none",
+      "dock": "runtime",
+      "flag": "--split-mode",
+      "flag_pair": [],
+      "hidden_default": false,
+      "key": "split",
+      "label": "SPLIT",
+      "note": "How to split model across multiple GPUs.",
+      "pattern": "",
+      "ptype": "arg_select",
+      "step": null,
+      "sub_params": null,
+      "ui_group": "CORE",
+      "values": [
+        "none",
+        "layer",
+        "tensor"
+      ]
+    },
+    {
+      "default": 8888,
+      "dock": "runtime",
+      "flag": null,
+      "flag_pair": [],
+      "hidden_default": false,
+      "key": "base_port",
+      "label": "BASE-PORT",
+      "note": "Starting port for engine instances. Auto-increments per slot.",
+      "pattern": "",
+      "ptype": "logic_only",
+      "step": null,
+      "sub_params": null,
+      "ui_group": "CORE",
+      "values": [
+        8080,
+        8180,
+        8888,
+        9090
+      ]
+    },
+    {
+      "default": "",
+      "dock": "",
+      "flag": "-ts",
+      "flag_pair": [],
+      "hidden_default": false,
+      "key": "tensor_split",
+      "label": "Tensor Split",
+      "note": "Per-GPU fraction of layers, in order (-ts). Written by the layer plan when it is applied; empty means the engine chooses.",
+      "pattern": "",
+      "ptype": "text",
+      "step": null,
+      "sub_params": null,
+      "ui_group": "CORE",
+      "values": []
+    },
+    {
       "default": 2048,
       "dock": "",
       "essentialsHiddenValues": [
-        16384
+        16384,
+        8192,
+        4096,
+        3072
       ],
       "flag": "--batch-size",
       "flag_pair": [],
@@ -382,7 +574,7 @@
       ]
     },
     {
-      "default": "dio",
+      "default": "none",
       "dock": "",
       "flag": "--load-mode",
       "flag_pair": [],
@@ -575,7 +767,7 @@
       ],
       "flag": "--spec-draft-n-max",
       "flag_pair": [],
-      "hidden_default": true,
+      "hidden_default": false,
       "key": "mtp_n_max",
       "label": "DRAFT-N-MAX",
       "note": "MTP: maximum draft tokens per speculative step.",
@@ -610,7 +802,7 @@
       ],
       "flag": "--spec-draft-n-min",
       "flag_pair": [],
-      "hidden_default": true,
+      "hidden_default": false,
       "key": "mtp_n_min",
       "label": "DRAFT-N-MIN",
       "note": "MTP: minimum draft tokens per speculative step.",
@@ -637,7 +829,7 @@
       ],
       "flag": "--spec-draft-p-min",
       "flag_pair": [],
-      "hidden_default": true,
+      "hidden_default": false,
       "key": "mtp_p_min",
       "label": "DRAFT-P-MIN",
       "note": "MTP: minimum speculative decoding probability (greedy).",
@@ -658,7 +850,7 @@
       "dock": "",
       "flag": "--spec-draft-model",
       "flag_pair": [],
-      "hidden_default": true,
+      "hidden_default": false,
       "key": "mtp_draft_model",
       "label": "DRAFT-MODEL",
       "note": "External MTP head GGUF. With a path set, Boost emits --spec-type draft-mtp plus -md; left off, MTP uses the target's baked-in nextn layers.",
@@ -681,7 +873,7 @@
       ],
       "flag": "--spec-draft-n-max",
       "flag_pair": [],
-      "hidden_default": false,
+      "hidden_default": true,
       "key": "dflash_n_max",
       "label": "DRAFT-N-MAX",
       "note": "DFlash: maximum draft tokens per speculative step.",
@@ -713,7 +905,7 @@
       ],
       "flag": "--spec-draft-n-min",
       "flag_pair": [],
-      "hidden_default": false,
+      "hidden_default": true,
       "key": "dflash_n_min",
       "label": "DRAFT-N-MIN",
       "note": "DFlash: minimum draft tokens per speculative step.",
@@ -735,7 +927,7 @@
       "dock": "",
       "flag": "--spec-draft-p-min",
       "flag_pair": [],
-      "hidden_default": false,
+      "hidden_default": true,
       "key": "dflash_p_min",
       "label": "DRAFT-P-MIN",
       "note": "DFlash/DFlash2/LiliCorr: minimum speculative probability (greedy only; omitted when probabilistic sampling is active).",
@@ -755,7 +947,7 @@
       "dock": "",
       "flag": "--spec-draft-model",
       "flag_pair": [],
-      "hidden_default": false,
+      "hidden_default": true,
       "key": "dflash_draft_model",
       "label": "DRAFT-MODEL",
       "note": "External DFlash draft GGUF path. Set via Boost Get/Change draft.",
@@ -774,7 +966,7 @@
       "dock": "",
       "flag": "--spec-draft-sampling",
       "flag_pair": [],
-      "hidden_default": false,
+      "hidden_default": true,
       "key": "dflash_sampling",
       "label": "DRAFT-SAMPLING",
       "note": "DFlash2 only: greedy argmax or probabilistic draft sampling with target rejection.",
@@ -787,195 +979,6 @@
         "greedy",
         "probabilistic"
       ]
-    },
-    {
-      "default": "q4_0",
-      "dock": "",
-      "essentialsHiddenValues": [
-        "bf16",
-        "f8_e4m3"
-      ],
-      "flag": null,
-      "flag_pair": [
-        "--cache-type-k",
-        "--cache-type-v"
-      ],
-      "hidden_default": false,
-      "key": "kv_quant",
-      "label": "KV-QUANT (K+V)",
-      "note": "KV cache data type for both K and V cache, set together.",
-      "pattern": "",
-      "ptype": "arg_select_double",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "CORE",
-      "values": [
-        "q4_0",
-        "q8_0",
-        "f16",
-        "bf16",
-        "f8_e4m3"
-      ]
-    },
-    {
-      "default": 32768,
-      "dock": "",
-      "essentialsHiddenValues": [
-        1048576
-      ],
-      "flag": "--ctx-size",
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "ctx",
-      "label": "CTX",
-      "note": "Context window size in tokens.",
-      "pattern": "",
-      "ptype": "slider",
-      "step": 1024.0,
-      "sub_params": null,
-      "ui_group": "CORE",
-      "values": [
-        4096,
-        8192,
-        16384,
-        32768,
-        65536,
-        131072,
-        262144,
-        524288,
-        1048576
-      ]
-    },
-    {
-      "default": 1,
-      "dock": "",
-      "flag": "--parallel",
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "parallel",
-      "label": "PARALLEL",
-      "note": "Number of concurrent request sequences.",
-      "pattern": "",
-      "ptype": "arg_select",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "CORE",
-      "values": [
-        1,
-        2,
-        4,
-        8,
-        16,
-        24,
-        32,
-        64
-      ]
-    },
-    {
-      "default": "on",
-      "dock": "",
-      "flag": "--reasoning",
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "reasoning",
-      "label": "REASONING budget",
-      "note": "Enable chain-of-thought reasoning output.",
-      "pattern": "",
-      "ptype": "arg_select",
-      "step": null,
-      "sub_params": {
-        "2000": [
-          "--reasoning-budget",
-          "2000",
-          "--reasoning-budget-message",
-          "Thinking budget exceeded, let's answer now."
-        ],
-        "4000": [
-          "--reasoning-budget",
-          "4000",
-          "--reasoning-budget-message",
-          "Thinking budget exceeded, let's answer now."
-        ],
-        "8000": [
-          "--reasoning-budget",
-          "8000",
-          "--reasoning-budget-message",
-          "Thinking budget exceeded, let's answer now."
-        ],
-        "off": [
-          "--reasoning",
-          "off"
-        ],
-        "on": [
-          "--reasoning-budget",
-          "-1"
-        ]
-      },
-      "ui_group": "CORE",
-      "values": [
-        "on",
-        "off",
-        2000,
-        4000,
-        8000
-      ]
-    },
-    {
-      "default": "none",
-      "dock": "runtime",
-      "flag": "--split-mode",
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "split",
-      "label": "SPLIT",
-      "note": "How to split model across multiple GPUs.",
-      "pattern": "",
-      "ptype": "arg_select",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "CORE",
-      "values": [
-        "none",
-        "layer",
-        "tensor"
-      ]
-    },
-    {
-      "default": 8888,
-      "dock": "runtime",
-      "flag": null,
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "base_port",
-      "label": "BASE-PORT",
-      "note": "Starting port for engine instances. Auto-increments per slot.",
-      "pattern": "",
-      "ptype": "logic_only",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "CORE",
-      "values": [
-        8080,
-        8180,
-        8888,
-        9090
-      ]
-    },
-    {
-      "default": "",
-      "dock": "",
-      "flag": "-ts",
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "tensor_split",
-      "label": "Tensor Split",
-      "note": "Per-GPU fraction of layers, in order (-ts). Written by the layer plan when it is applied; empty means the engine chooses.",
-      "pattern": "",
-      "ptype": "text",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "CORE",
-      "values": []
     }
   ],
   "protectedGroups": [],
@@ -1013,6 +1016,6 @@
       "4"
     ]
   },
-  "templateVersion": 73,
+  "templateVersion": 74,
   "template_type": "ggml-llama"
 }

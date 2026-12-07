@@ -157,7 +157,6 @@ import {
 import { cliTypeForMethod, normalizeDraftPath } from "../lib/spec/adapters";
 import { DEFAULT_BINARY_PROFILE, ENV_META, ENV_ORDER, normalizeBinaryProfile, type Env } from "../lib/foundry_constants";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
 import EngineGpuForecast from "./EngineGpuForecast";
 import {
   renderParamRow,
@@ -337,6 +336,12 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
   const [resolvedProviders, setResolvedProviders] = useState<ProviderConfig[]>(externalProviders ?? []);
 
   useEffect(() => {
+    if (externalProviders && externalProviders.length > 0) {
+      setResolvedProviders(externalProviders);
+    }
+  }, [externalProviders]);
+
+  useEffect(() => {
     const refreshProviders = () => {
       invoke<ProviderConfig[]>("list_providers")
         .then((data) => { if (data.length > 0) setResolvedProviders(data); })
@@ -344,13 +349,8 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     };
     refreshProviders();
     window.addEventListener(EVENTS.reloadProviders, refreshProviders);
-    let unlisten: (() => void) | null = null;
-    listen<{ phase: string }>("foundry-progress", (e) => {
-      if (e.payload.phase === "Complete") refreshProviders();
-    }).then((u) => { unlisten = u; });
     return () => {
       window.removeEventListener(EVENTS.reloadProviders, refreshProviders);
-      unlisten?.();
     };
   }, []);
 

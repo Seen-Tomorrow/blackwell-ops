@@ -9,6 +9,7 @@ import {
 } from "../lib/vramLayerPlan";
 import {
   computeGpuAvailableList,
+  kvBytesForQuant,
   type RunningSlotInfo,
 } from "../services/vram/shared";
 
@@ -37,17 +38,6 @@ type LayerBytes = {
  * Nothing here touches the forecast: the plan is a second opinion that the overlay shows
  * beside FIT and LEARNED, so a wrong plan is visible rather than silently steering a launch.
  */
-/** Bytes per KV element for the quantisations the launcher supports. */
-function kvBytesPerElement(kvQuant: string | undefined): number {
-  const q = (kvQuant ?? "f16").trim().toLowerCase();
-  if (q === "f16" || q === "bf16") return 2;
-  if (q === "q8_0") return 34 / 32;
-  if (q === "q5_1" || q === "q5_0") return 20 / 32;
-  if (q === "q4_1") return 20 / 32;
-  if (q === "q4_0") return 18 / 32;
-  return 2;
-}
-
 /** KV cache per layer for the planned context, MiB. 2 tensors (K and V). */
 function kvMibPerLayer(args: {
   ctxTokens?: number;
@@ -62,7 +52,7 @@ function kvMibPerLayer(args: {
   const nEmbd = args.nEmbd ?? 0;
   if (!(ctx > 0) || !(nHead > 0) || !(nHeadKv > 0) || !(nEmbd > 0)) return 0;
   const headDim = nEmbd / nHead;
-  const bytes = 2 * nHeadKv * headDim * kvBytesPerElement(args.kvQuant) * ctx;
+  const bytes = 2 * nHeadKv * headDim * kvBytesForQuant(args.kvQuant) * ctx;
   return bytes / (1024 * 1024);
 }
 

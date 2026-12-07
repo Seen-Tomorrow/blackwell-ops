@@ -118,7 +118,11 @@ pub fn catalog_exclusions_from_downloads(
 
 /// Parse `-00001-of-00004` suffix → expected shard count (4).
 pub fn parse_shard_expected_total(filename: &str) -> Option<u32> {
-    let without_ext = filename.trim_end_matches(".gguf");
+    let without_ext = if filename.len() >= 5 && filename[filename.len() - 5..].eq_ignore_ascii_case(".gguf") {
+        &filename[..filename.len() - 5]
+    } else {
+        filename
+    };
     if let Some(of_pos) = find_case_insensitive_rfind(without_ext, "-of-") {
         let after_of = &without_ext[of_pos + 4..];
         if !after_of.is_empty() && after_of.chars().all(|c| c.is_ascii_digit()) {
@@ -132,7 +136,11 @@ pub fn parse_shard_expected_total(filename: &str) -> Option<u32> {
 /// The header's `split.no` wins; this is the filename fallback for files whose
 /// converter wrote no split KVs (they exist).
 pub fn parse_shard_index(filename: &str) -> Option<u32> {
-    let without_ext = filename.trim_end_matches(".gguf");
+    let without_ext = if filename.len() >= 5 && filename[filename.len() - 5..].eq_ignore_ascii_case(".gguf") {
+        &filename[..filename.len() - 5]
+    } else {
+        filename
+    };
     let of_pos = find_case_insensitive_rfind(without_ext, "-of-")?;
     let before_of = &without_ext[..of_pos];
     let shard_pos = before_of.rfind('-')?;
@@ -170,7 +178,11 @@ fn collect_gguf_files(dir: &Path, out: &mut Vec<PathBuf>) {
             if !SKIP_DIRS.contains(&name) {
                 collect_gguf_files(&path, out);
             }
-        } else if path.extension().is_some_and(|e| e == "gguf") {
+        } else if path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("gguf"))
+        {
             let Some(fname) = path.file_name() else { continue; };
             let fname = fname.to_string_lossy();
             if fname.to_lowercase().contains("mmproj") {
@@ -188,7 +200,11 @@ fn collect_gguf_files(dir: &Path, out: &mut Vec<PathBuf>) {
 
 /// Parse model name from filename by stripping quant suffix. Returns (name, quant) to avoid double extract_quant call.
 fn parse_name_and_quant(filename: &str) -> (String, String) {
-    let without_ext = filename.trim_end_matches(".gguf");
+    let without_ext = if filename.len() >= 5 && filename[filename.len() - 5..].eq_ignore_ascii_case(".gguf") {
+        &filename[..filename.len() - 5]
+    } else {
+        filename
+    };
     let q = extract_quant(filename);
     if q != "GGUF" {
         let q_lower = q.to_ascii_lowercase();
@@ -863,7 +879,11 @@ fn match_known_quant_in(s: &str) -> Option<String> {
 }
 
 fn find_best_segment_match(filename: &str) -> Option<String> {
-    let without_ext = filename.trim_end_matches(".gguf");
+    let without_ext = if filename.len() >= 5 && filename[filename.len() - 5..].eq_ignore_ascii_case(".gguf") {
+        &filename[..filename.len() - 5]
+    } else {
+        filename
+    };
     let segments: Vec<&str> = without_ext.split(['-', '.']).collect();
 
     let mut best_known: Option<&str> = None;

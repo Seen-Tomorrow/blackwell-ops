@@ -213,9 +213,9 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
   }, []);
 
   const showStopAll = liveEngineSlots.length > 1;
-  // The NVRAM snapshot log is a bezel control for the owner and power users: it is always there.
   const [snapLogOpen, setSnapLogOpen] = useState(false);
-  const showTopChrome = showFitOrDeviceChrome || showStopAll || true;
+  const showMemoryLog = !fullAutoMode || snapLogOpen || __BUILD_MODE__ === "dev";
+  const showTopChrome = showFitOrDeviceChrome || showStopAll || showMemoryLog;
 
   const onGpuPerRow = useCallback((n: DisplayCardsPerRow) => {
     setGpuPerRow(n);
@@ -403,20 +403,21 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
                   manifest={manifest}
                 />
               )}
-              {/* Memory log first, STOP ALL always last: the destructive control sits at the edge. */}
-              <button
-                type="button"
-                onClick={() => setSnapLogOpen((open) => !open)}
-                title={
-                  snapLogOpen
-                    ? "Close the memory log (Esc)"
-                    : "Memory log - one launch as IDLE -> RUNNING -> STOPPED"
-                }
-                className="display-bezel-nvram-log uppercase tracking-wider shrink-0 ml-auto"
-                data-snap-log={snapLogOpen ? "open" : "closed"}
-              >
-                MEMORY LOG
-              </button>
+              {showMemoryLog ? (
+                <button
+                  type="button"
+                  onClick={() => setSnapLogOpen((open) => !open)}
+                  title={
+                    snapLogOpen
+                      ? "Close the memory log (Esc)"
+                      : "Memory log - one launch as IDLE -> RUNNING -> STOPPED"
+                  }
+                  className="display-bezel-nvram-log uppercase tracking-wider shrink-0 ml-auto"
+                  data-snap-log={snapLogOpen ? "open" : "closed"}
+                >
+                  MEMORY LOG
+                </button>
+              ) : null}
               {snapLogOpen ? (
                 <button
                   type="button"

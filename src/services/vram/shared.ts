@@ -79,18 +79,23 @@ export function parseCtx(ctxSize: string | number): number {
 }
 
 /** KV bytes per element for the quantisations the launcher supports. */
-export function kvBytesForQuant(kvQuant: string): number {
-  const key = kvQuant.toLowerCase();
+export function kvBytesForQuant(kvQuant: string | undefined): number {
+  const key = (kvQuant ?? "f16").trim().toLowerCase();
   const kvMap: [string, number][] = [
-    ["q4_0", 0.5],
+    ["q4_0", 18 / 32],
+    ["q4_1", 20 / 32],
     ["q4_k", 0.8],
-    ["q8_0", 1.0],
+    ["q5_0", 20 / 32],
+    ["q5_1", 20 / 32],
+    ["q8_0", 34 / 32],
+    ["f8_e4m3", 1.0],
+    ["fp8", 1.0],
     ["f16", 2.0],
     ["bf16", 2.0],
     ["f32", 4.0],
   ];
   for (const [k, v] of kvMap) {
-    if (key.includes(k) || key.includes(k.replace("_", ""))) return v;
+    if (key.includes(k) || key.includes(k.replace(/_/g, ""))) return v;
   }
   return 2.0;
 }

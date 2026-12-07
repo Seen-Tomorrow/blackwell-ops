@@ -313,9 +313,8 @@ async fn run_measured_completions(
     let wall_ms = wall_start.elapsed().as_secs_f64() * 1000.0;
     let wave_sample = tracker.lock().ok().and_then(|t| t.sample());
     bench_session_log(&format!(
-        "[BENCH_TG] parallel×{n} wall {:.0} ms (sum of per-feed wall times would be {:.0} ms if serial)",
-        wall_ms,
-        runs.len() as f64 * (wall_ms / runs.len().max(1) as f64)
+        "[BENCH_TG] parallel×{n} wall {wall_ms:.0} ms ({} feeds)",
+        runs.len()
     ));
     Ok((runs, wall_ms, wave_sample))
 }

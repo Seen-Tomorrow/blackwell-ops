@@ -13,26 +13,11 @@ use crate::types::EngineConfig;
 
 fn resolve_auto_value(key: &str, model_path: &str) -> Option<String> {
     let cache = crate::model_cache::load_cache();
+    let gguf = crate::model_cache::get_cached_with_cache(&cache, model_path)?;
     match key {
-        "yarn_orig_ctx" => {
-            if let Some(entry) = cache.get(model_path) {
-                if let Some(gguf) = &entry.gguf_meta {
-                    if gguf.n_ctx_train > 0 {
-                        return Some(gguf.n_ctx_train.to_string());
-                    }
-                }
-            }
-            None
-        }
-        "rope_freq_base" => {
-            if let Some(entry) = cache.get(model_path) {
-                if let Some(gguf) = &entry.gguf_meta {
-                    if gguf.rope_freq_base > 0.0 {
-                        return Some(format!("{}", gguf.rope_freq_base as u32));
-                    }
-                }
-            }
-            None
+        "yarn_orig_ctx" if gguf.n_ctx_train > 0 => Some(gguf.n_ctx_train.to_string()),
+        "rope_freq_base" if gguf.rope_freq_base > 0.0 => {
+            Some(format!("{}", gguf.rope_freq_base as u32))
         }
         _ => None,
     }

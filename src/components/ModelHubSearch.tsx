@@ -517,52 +517,41 @@ export default function ModelHubSearch() {
   }, [showToast]);
 
   const handleXetUpdate = useCallback(async (modelId: string, file: GgufFile) => {
-    const parts = getDownloadParts(file);
+    const primary = getDownloadParts(file)[0];
+    if (!primary) return;
     showToast(`CHECKING XET DELTA FOR ${file.type}…`);
     try {
-      let updated = 0;
-      let current = 0;
-      let totalDl = 0;
-      let totalReused = 0;
-      for (const part of parts) {
-        const localPath = await buildDownloadDestPath(modelId, part.pathInRepo);
-        const report = await invoke<{
-          status: string;
-          bytesDownloaded: number;
-          bytesReused: number;
-          totalBytes: number;
-          sha256Verified: boolean;
-          reason?: string;
-        }>('xet_update_model_file', {
-          localPath,
-          remoteUrl: part.url,
-          expectedSha256: part.lfsOid || null,
+      // Backend `xet_update_model_file` resolves the repo tree and updates all shards in one pass.
+      const localPath = await buildDownloadDestPath(modelId, primary.pathInRepo);
+      const report = await invoke<{
+        status: string;
+        bytesDownloaded: number;
+        bytesReused: number;
+        totalBytes: number;
+        sha256Verified: boolean;
+        reason?: string;
+      }>('xet_update_model_file', {
+        localPath,
+        remoteUrl: primary.url,
+        expectedSha256: primary.lfsOid || null,
+      });
+      if (report.status === 'fallback_full') {
+        showToast(`${file.type}: ${report.reason ?? 'using standard download'}`);
+        await invoke<string[]>('start_quant_download', {
+          hfModelId: modelId,
+          hfAuthor: modelId.split('/')[0] || 'unknown',
+          quantType: file.type,
+          ggufFile: file,
         });
-        if (report.status === 'fallback_full') {
-          showToast(`${file.type}: ${report.reason ?? 'using standard download'}`);
-          await invoke<string[]>('start_quant_download', {
-            hfModelId: modelId,
-            hfAuthor: modelId.split('/')[0] || 'unknown',
-            quantType: file.type,
-            ggufFile: file,
-          });
-          return;
-        }
-        if (report.status === 'updated') {
-          updated += 1;
-          totalDl += report.bytesDownloaded;
-          totalReused += report.bytesReused;
-        } else if (report.status === 'already_current') {
-          current += 1;
-        }
+        return;
       }
-      if (updated > 0) {
-        const total = totalDl + totalReused;
-        const pct = total > 0 ? ((totalReused / total) * 100).toFixed(1) : '0.0';
+      if (report.status === 'updated') {
+        const total = report.bytesDownloaded + report.bytesReused;
+        const pct = total > 0 ? ((report.bytesReused / total) * 100).toFixed(1) : '0.0';
         showToast(
-          `UPDATED ${file.type} · ${formatSize(totalDl)} DL / ${formatSize(totalReused)} REUSED (${pct}%)`,
+          `UPDATED ${file.type} · ${formatSize(report.bytesDownloaded)} DL / ${formatSize(report.bytesReused)} REUSED (${pct}%)`,
         );
-      } else if (current > 0) {
+      } else if (report.status === 'already_current') {
         showToast(`${file.type} ALREADY UP TO DATE`);
       } else {
         showToast(`${file.type} UPDATE FINISHED`);

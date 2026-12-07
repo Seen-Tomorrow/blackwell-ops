@@ -210,15 +210,38 @@ fn parse_buffer_size_mib(line: &str) -> Option<f64> {
     extract_number(line.get(idx..)?.trim_start_matches(|c: char| !c.is_ascii_digit() && c != '.'))
 }
 
+fn extract_cuda_device_token(line: &str) -> Option<String> {
+    let lower = line.to_ascii_lowercase();
+    let bytes = lower.as_bytes();
+    let mut i = 0;
+    while let Some(rel) = lower[i..].find("cuda") {
+        let start = i + rel;
+        let after = start + 4;
+        if after < bytes.len() && bytes[after].is_ascii_digit() {
+            let mut end = after;
+            while end < bytes.len() && bytes[end].is_ascii_digit() {
+                end += 1;
+            }
+            return Some(format!("CUDA{}", &lower[after..end]));
+        }
+        i = after;
+    }
+    None
+}
+
 fn device_from_padding_line(line: &str) -> Option<String> {
     let trimmed = line.trim();
     if trimmed.contains("Meta()") || trimmed.contains("Meta device") {
         return Some("Meta".to_string());
     }
-    for token in ["CUDA_Host", "CUDA0", "CUDA1", "CUDA2", "CUDA3", "CPU"] {
-        if trimmed.contains(token) {
-            return Some(token.to_string());
-        }
+    if trimmed.contains("CUDA_Host") {
+        return Some("CUDA_Host".to_string());
+    }
+    if let Some(cuda) = extract_cuda_device_token(trimmed) {
+        return Some(cuda);
+    }
+    if trimmed.contains("CPU") {
+        return Some("CPU".to_string());
     }
     None
 }
@@ -476,17 +499,7 @@ pub(crate) fn parse_fit_verdict(output: &str) -> Vec<FitAttempt> {
             // `CUDA0` is parsed as 0 because the name follows, so take the last four numbers.
             if numbers.len() >= 4 {
                 let tail = &numbers[numbers.len() - 4..];
-                let device = if lower.contains("cuda0") {
-                    "CUDA0"
-                } else if lower.contains("cuda1") {
-                    "CUDA1"
-                } else if lower.contains("cuda2") {
-                    "CUDA2"
-                } else if lower.contains("cuda3") {
-                    "CUDA3"
-                } else {
-                    ""
-                };
+                let device = extract_cuda_device_token(line).unwrap_or_default();
                 pending_devices.push(FitDevicePlacement {
                     device: device.to_string(),
                     used_mib: tail[1],

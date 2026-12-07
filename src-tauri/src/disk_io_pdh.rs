@@ -41,7 +41,9 @@ fn counter_double(counter: PDH_HCOUNTER) -> f64 {
             &mut fmt_type,
             &mut value,
         );
-        if status == PDH_CSTATUS_VALID_DATA || status == PDH_CSTATUS_NEW_DATA {
+        if pdh_ok(status)
+            && (value.CStatus == PDH_CSTATUS_VALID_DATA || value.CStatus == PDH_CSTATUS_NEW_DATA)
+        {
             value.Anonymous.doubleValue
         } else {
             0.0
@@ -68,11 +70,39 @@ impl PdhDiskSampler {
             return Err(format!("PdhOpenQueryW failed: {status}"));
         }
 
+        let read_counter = match add_counter(query, r"\PhysicalDisk(_Total)\Disk Read Bytes/sec") {
+            Ok(c) => c,
+            Err(e) => {
+                unsafe {
+                    let _ = PdhCloseQuery(query);
+                }
+                return Err(e);
+            }
+        };
+        let write_counter = match add_counter(query, r"\PhysicalDisk(_Total)\Disk Write Bytes/sec") {
+            Ok(c) => c,
+            Err(e) => {
+                unsafe {
+                    let _ = PdhCloseQuery(query);
+                }
+                return Err(e);
+            }
+        };
+        let pages_counter = match add_counter(query, r"\Memory\Pages Input/sec") {
+            Ok(c) => c,
+            Err(e) => {
+                unsafe {
+                    let _ = PdhCloseQuery(query);
+                }
+                return Err(e);
+            }
+        };
+
         let sampler = Self {
             query,
-            read_counter: add_counter(query, r"\PhysicalDisk(_Total)\Disk Read Bytes/sec")?,
-            write_counter: add_counter(query, r"\PhysicalDisk(_Total)\Disk Write Bytes/sec")?,
-            pages_counter: add_counter(query, r"\Memory\Pages Input/sec")?,
+            read_counter,
+            write_counter,
+            pages_counter,
         };
 
         // Warm-up — rate counters need a baseline sample before the first read.

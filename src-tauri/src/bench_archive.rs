@@ -150,10 +150,24 @@ pub fn classify(source: &str, metrics: &serde_json::Value) -> (Quality, Vec<Stri
         if !gen_tps.is_finite() || gen_tps <= 0.0 {
             reasons.push(format!("non-positive gen_tps ({gen_tps})"));
         }
-        if gen_tps > TG_REJECT {
-            reasons.push(format!("gen_tps {gen_tps:.1} above plausible ceiling {TG_REJECT:.0}"));
-        } else if gen_tps > TG_SUSPECT {
-            reasons.push(format!("gen_tps {gen_tps:.1} unusually high (> {TG_SUSPECT:.0})"));
+        let parallel = metrics
+            .get("parallel_requests")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(1)
+            .max(1) as f64;
+        let per_slot_tps = metrics
+            .get("per_request_gen_tps")
+            .and_then(|v| v.as_f64())
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .unwrap_or(gen_tps / parallel);
+        if per_slot_tps > TG_REJECT {
+            reasons.push(format!(
+                "gen_tps {gen_tps:.1} ({per_slot_tps:.1}/slot) above plausible ceiling {TG_REJECT:.0}"
+            ));
+        } else if per_slot_tps > TG_SUSPECT {
+            reasons.push(format!(
+                "gen_tps {gen_tps:.1} ({per_slot_tps:.1}/slot) unusually high (> {TG_SUSPECT:.0})"
+            ));
         }
     } else if source == "pp_burst" {
         let tokens = metrics.get("prompt_tokens").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
@@ -464,6 +478,16 @@ mod tests {
         let (q, r) = classify("tg_burst", &tg(512, 3_000.0));
         assert_eq!(q, Quality::Suspect);
         assert!(r.iter().any(|x| x.contains("unusually high")));
+
+        let parallel_24 = serde_json::json!({
+            "success": true,
+            "gen_tokens": 12288,
+            "gen_tps": 3_600.0,
+            "parallel_requests": 24,
+        });
+        let (q, r) = classify("tg_burst", &parallel_24);
+        assert_eq!(q, Quality::Ok);
+        assert!(r.is_empty());
     }
 
     #[test]

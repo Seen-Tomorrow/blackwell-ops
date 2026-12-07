@@ -184,7 +184,7 @@ pub fn classify(shape: Option<&GgufShape>, draft_hint: &str, path: &str) -> Role
 
     // 6. Filename, last resort — only for files the header could not classify.
     let lower = path.to_ascii_lowercase();
-    if lower.contains("mmproj") || lower.contains("imatrix") {
+    if lower.contains("mmproj") {
         return v(FileRole::Mmproj, RoleEvidence::Filename);
     }
 
@@ -357,6 +357,9 @@ mod tests {
         let verdict = classify(None, "", r"C:\m\mmproj-F16.gguf");
         assert_eq!(verdict.role, FileRole::Mmproj);
         assert!(!verdict.is_confident());
+
+        let imatrix = classify(None, "", r"C:\m\imatrix.gguf");
+        assert_eq!(imatrix.role, FileRole::Unknown);
     }
 
     /// The attachment rule drives which files leave the model grid.
