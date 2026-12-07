@@ -1,0 +1,105 @@
+# Blackwell OPS — Launch Roadmap, Positioning & Hardening Backlog
+
+> **Purpose:** Persistent engineering & product plan synthesized from a full code-only audit of the repository. Keeps positioning, open architectural decisions, and P0/P1/P2 checklists out of chat history and tracked in-repo.
+
+---
+
+## 1. Product Positioning & Late-2026 Competitive Matrix
+
+| Dimension | LM Studio | Ollama | Jan / KoboldCpp | llama-swap / GPUStack | ExLlamaV3 / Custom CUDA Forks | **Blackwell OPS (Core)** |
+|---|---|---|---|---|---|---|
+| **Windows Native Zero-WSL** | Good (Electron) | Good (CLI/tray) | Good | Weak / Linux-first | Python / DIY | **Best-in-class** (Rust/Tauri, portable, ~80 MB idle) |
+| **Multi-GPU Placement & Fit** | Manual toggles / even split | Auto-split / env vars | Basic `-sm` | Config-file / cluster | Manual | **Category-leading** (exact GGUF byte DP + `-ts` inversion + 2-pt measured VRAM) |
+| **Concurrent Multi-Engine Fleet** | Limited | Manual multi-instance | Single-focus | Strong (proxy/cluster) | Manual | **Category-leading on desktop** (64 slots, port locks, Job Object, Dual Fusion) |
+| **Frontier GGUF / MoE / Spec** | Lags upstream | Lags upstream | Moderate | Manual CLI | Non-GGUF / narrow | **Day-one** (Engram/PLE, DFlash2/DSpark/LiliCorr, MoE RAM/SSD overdrive, 100% `--help`) |
+| **Live Telemetry + HW + OC** | Basic RAM/VRAM | None | Minimal | Cluster Prometheus | None | **Unmatched** (40 Hz SSE Fusion, NVML/PDH, OC + WDDM/TCC, Focus HUD) |
+| **Verifiable Benchmarking** | Basic tok/s | Basic tok/s | Basic | None | CLI scripts | **Unmatched** (parallel wave isolation, tokenize calibration, 16:9 share cards) |
+| **Single-GPU Raw Peak TPS** | Baseline `llama.cpp` | Baseline `llama.cpp` | Baseline | Engine-dependent | **Fastest** | **Fastest `llama.cpp`** (dual CUDA 12.9/13.4 + parallel sampling patch + native builds) |
+| **Beginner Polish / Trust** | **Highest** (signed, slick) | **Highest** (trusted CLI) | Medium | Technical | Low | **Needs P0/P1 polish** (unsigned PEs, post-onboarding cliff, dev chrome leaks) |
+
+### Target Audiences
+1. **Multi-GPU & Big-RAM/SSD Windows Workstations** (2x–4x RTX 3090/4090/5090/RTX PRO Blackwell, Threadripper/9950X3D, OCuLink/eGPU laptops).
+2. **Power Users Running Multi-Agent Local Stacks** (Codex, Claude Code, Cline, Roo Code, OpenCode, n8n needing Brain + Worker + Vision + Embedder simultaneously).
+3. **Model Testers, Quantizers & Hardware Reviewers** (CUDA 12.9 vs. 13.4, Q4 vs. UD-XL, DFlash2 vs. MTP, parallel throughput verification, 16:9 benchmark cards).
+4. **Regular GGUF Users on Windows** (secondary funnel via `AUTOPILOT` once default mode is flipped).
+
+---
+
+## 2. Public Claims Reality Check
+
+| Over-Claim to Avoid | Verified Code Reality | Safe, Accurate Public Wording |
+|---|---|---|
+| "Single ~20 MB `APP.exe` revives itself from an empty folder" | `blackwell-ops.exe` is 20.4 MB, but `.7z` extraction requires external `bin/7z.exe` + `bin/7z.dll`, templates live in `runtime/*/config/`, and equal-version repair is disabled. | "~20 MB native Rust/WebView2 binary in a 100% portable, self-contained folder (zero registry, WSL, or global CUDA/Python installs) with on-demand runtime packs." |
+| "Full Auto helps regular users out of the box" | Onboarding is clean, but `appDefaults.ts` drops new users into `cockpitMode: "assisted"` + `configView: "full"`, and exiting Autopilot skips `essentials`. | Once P1 flips defaults to `AUTOPILOT`: "Zero-config Autopilot for daily GGUF runs, with full manual override when you want it." |
+| "All Windows MCP tools are pure-Rust native" | 6 are pure Rust/Win32, 5 wrap native CLIs (`rg`, `wevtutil`, `reg`), 1 is hybrid, and 6 wrap PowerShell 5.1 + WMI/CIM. | "Token-saving Windows diagnostic MCP tools (with native Win32/Rust core and ongoing native rewrites)." |
+| "Full XET protocol for all HF downloads" | Fresh downloads use standard HTTP `GET`; Xet CAS is used for delta updates of existing `.gguf` files. | "Resumable HF Hub batch downloads + pure-Rust Xet CAS delta updates for existing GGUF files." |
+| "Multi-engine agnostic" | Deeply `llama.cpp`-specific (`ggml-master`, `llama-server.exe`, GGUF-only, 4 C++ patches). | "Built for `llama.cpp` / GGUF (and `llama.cpp` forks)." |
+| "Includes remote PC servicing" | `OYM Link` is an early internal alpha (`cfg!(debug_assertions)`) separated into its own B2B track. | Omit from Blackwell OPS public messaging; tracked separately in [docs/OYM-LINK-SPLIT.md](OYM-LINK-SPLIT.md). |
+
+---
+
+## 3. Open Strategic Discussion Items (Before Code Edits)
+
+1. **Foundry Stays — Solving Toolchain Redistribution Legally (Strictly Portable, ~1 GB):**
+   - *Design constraint:* Portability and strict isolation from the user's host environment are core product values (no scanning user drives, no 25 GB VS+CUDA install, deterministic behavior on every Windows box).
+   - *Current risk:* `toolchain-build-v4.7z` publicly redistributes stripped Microsoft VS 2022/2026 Build Tools + Windows SDK `10.0.26100.0` + NVIDIA CUDA `nvcc`/headers on GitHub Releases, and `scripts/slim-foundry-toolchain.ps1:111` explicitly deletes CUDA `EULA.txt` and `LICENSE`.
+   - *Compliant portable path (keeps ~1 GB isolated `<app_root>/toolchain/` with zero host-env pollution):*
+     - **CUDA Runtime & Toolkit:** Fetch official NVIDIA redistributable `.zip`/`.nupkg` components directly from NVIDIA's official manifest (`developer.download.nvidia.com/compute/cuda/redist/redistrib_*.json`) straight into `<app_root>/toolchain/cuda/` (preserving `EULA.txt`/`LICENSE` and extracting only `cudart`/`cublas`/`cublasLt`/`nvcc`/headers — ~400 MB, 100% vendor-hosted).
+     - **MSVC + Windows SDK:** Fetch official Microsoft VS/WinSDK component packages directly from Microsoft's official VS/NuGet CDN (using a deterministic `xwin` / `portable-msvc` style manifest downloader into `<app_root>/toolchain/vs/` + `kits/`), rather than re-hosting stripped Microsoft binaries on GitHub Releases.
+2. **Integrated Codex Harness — UX & Windows Low-IL Constraint:**
+   - *Windows Low-IL CWD constraint:* Upstream `codex-app-server`'s `workspace-write` sandbox stamps Windows Low Integrity Level (`Low`) onto the workspace CWD and does not lift it after session exit, leaving binaries unrunnable (`0x800700AA` / `os error 5`). Any hardening around `danger-full-access` must avoid reintroducing un-lifted Low-IL stamps on the CWD (e.g., use explicit path confinement + command/MCP policy or isolated scratch dirs, and restore Medium IL on cleanup if any sandbox ever touches IL).
+   - *UX decision:* Keep `HARNESS` as a clean first-class tab without leaking `BRAIN`/`WORKER` set complexity into the default Model Catalog for non-harness users.
+   - *Hardening:* Fix REL Admin MCP elevation, real workspace confinement, `/mcp` loopback auth, `keyring` for Brave API key, and Phase-2 rewrite of the 6 PowerShell 5.1 MCP tools into pure Win32 Rust.
+
+---
+
+## 4. P0 / P1 / P2 Pre-Launch Action Checklist
+
+### P0 — Legal, Supply-Chain & Trust (Showstoppers)
+- [x] Resolve Foundry/CUDA toolchain redistribution compliance & restore NVIDIA `EULA.txt`/`LICENSE` notices — **Implemented Vendor-Direct Portable Multi-Backend SDK (`<app_root>/sdk/`)**: provisions official NVIDIA redistrib + Microsoft VS/Win11SDK + CMake + Ninja directly from vendor CDNs with vendor licenses intact, supports `edge`/`stable`/`exp` profiles + Foundry `EXP` CUDA/MSVC version selector (`vendor_list_exp_versions`), and removes legacy `.7z` toolchain redistribution scripts (`src-tauri/src/vendor_toolchain/`, `foundry_toolchain.rs`, `FoundryBuildForm.tsx`, `FoundryToolchainPanel.tsx`).
+- [ ] Sign `channel.json` with offline minisign/Ed25519 key and verify signature in `src-tauri/src/github_releases.rs` / `release_channels.rs`; remove unused `tauri-plugin-updater` from `src-tauri/Cargo.toml` and `src-tauri/src/main.rs`
+- [ ] Set up Windows Authenticode code signing (SignPath Foundation for GPLv3 or Azure Trusted Signing)
+- [ ] Reconcile license headers cleanly (root GPLv3 vs. MIT on `gateway/` & `link/` once split)
+
+### P1 — First-Impression UX & Dev-Leak Cleanup
+- [x] Flip default post-onboarding mode in `src/lib/appDefaults.ts` to `cockpitMode: "autopilot"` and exit-Autopilot target in `src/hooks/useLaunchMode.ts` to `configView: "essentials"`
+- [x] Remove `"....In maintanace..."` stub (`ENGINE LOAD INVENTORY`), copy typos, and hardcoded `"9950X3D"` text in `src/components/RuntimeConfig.tsx`
+- [x] Demote `MEMORY LOG` (hidden in Autopilot REL, keeping Assisted/DEV access), remove permanent `RECOVERY` header button (`Layout.tsx`), and clean `"NoBSproof"` tooltip jargon (`EngineLaunchDock.tsx`)
+- [ ] Consolidate software/runtime updates into one canonical flow (currently split across Header `UPDATE`, `DOWNLOAD -> SOFTWARE`, `CONFIG -> ENGINE`)
+- [ ] Add 1-click "Connect External Client" API presets (Codex, Claude Code, Cline, Roo Code, OpenCode, Open WebUI, Continue)
+
+### P1 — Integrated Codex Harness Hardening
+- [x] Fix REL Admin MCP elevation mismatch (elevated `--mcp-serve` loopback sidecar spawned via `gsudo` when Admin mode is enabled)
+- [x] Remove duplicate `mcp_net::tool_definitions()` registration in `gateway/src/mcp_fs.rs:766-771,815-828`
+- [x] Verify SHA-256 checksum on downloaded `codex-app-server` binary in `src-tauri/src/harness/install.rs` (`src-tauri/codex-pinned-sha256.txt`)
+- [x] Move `braveApiKey` out of plaintext `localStorage` (`src/components/HarnessWorkspace.tsx`) into OS Credential Manager (`src-tauri/src/secrets.rs`)
+- [x] Add per-session loopback bearer auth on Seat Router (`/v1/models`, `/v1/responses`, `/mcp`), elevated `--mcp-serve`, and DEV `mcp_dev`
+- [x] Fix multi-byte UTF-8 chunk-boundary corruption in `gateway/src/seat_router.rs`
+- [x] Fix `win_hw_tree` `class_filter` skill mismatch (`install.rs`), `win_net_diag` card prefix mismatch (`HarnessTimeline.tsx`), and schema-vs-code mismatches (`win_autoruns`, `win_net_adapters`, `win_firewall_rules`, `web_fetch` 2 MiB stream cap & SSRF guard) *(remaining: `deriveHarnessSeats` passing `endpoints`)*
+- [x] Register `HarnessStatus` and `HarnessSeatTarget` in `src-tauri/src/ipc_contract.rs` and sync `src/lib/types.ts` / `src/lib/harnessClient.ts`
+- [x] Harden Delete Guard bypasses (newline/`$(...)`/backtick chaining, expanded `default.rules`, `win_recycle` tamper check + UNC/protected roots, tool-scoped `turn_recycle_override`) *(remaining: Phase-2 native Win32 Rust rewrite of the 6 PowerShell 5.1 MCP tools)*
+- [x] Clean up stale `src-tauri/src/external_agents.rs` dead code and `gateway/src/mcp_web.rs` stale DuckDuckGo comments
+
+### P2 — Core Code Bugs Backlog
+- [x] `src/components/ModelHubSearch.tsx:527-540`: Fix double-loop Xet update calling `xet_update_model_file` per shard
+- [x] `src-tauri/src/bench_archive.rs`: Divide aggregate multi-slot `gen_tps` by `parallel_requests` before `Suspect`/`Rejected` classification; fix cosmetic `wall_ms` log in `src-tauri/src/burst_bench.rs:318`
+- [x] `src/services/vram/shared.ts` & `src/hooks/useLayerPlan.ts`: Deduplicate `kvBytesForQuant` and add `f8_e4m3` (`1.0`, currently falls back to `2.0`)
+- [x] `src-tauri/src/templates.rs:14-39`: Fix `resolve_auto_value` raw `cache.get(model_path)` backslash lookup bug on Windows
+- [x] `src-tauri/src/telemetry.rs:546`: Fix `cores: threads / 2` using `System::physical_core_count()` (remaining: >64-LP multi-processor-group support + Intel `EfficiencyClass` in `src-tauri/src/cpu_topology.rs`)
+- [x] `src-tauri/src/disk_io_pdh.rs:44,71-76`: Fix PDH query handle leak on partial init and `counter_double` status check (`ERROR_SUCCESS` + `value.CStatus`)
+- [x] `src/components/EngineConfigPanel.tsx:339-355`: Remove duplicate raw `listen("foundry-progress")` inside `useEffect`
+- [ ] `foundry/patches/ggml-master-memory-ledger.patch`: Fix `(device, kind, tag)` overwrite under external speculative drafts and lift hardcoded `tensor_split[8]`
+- [x] `src-tauri/src/launch_memory_parse.rs:218,479`: Lift hardcoded `CUDA0..CUDA3` limit for 5+ GPU hosts
+- [ ] `src-tauri/src/xet_client.rs` & `downloads.rs`: Add Xorb HTTP retries, 2x free-space preflight, priority/scheduler integration, and sub-term/checkpoint resilience; persist priority in `download_manager.rs`
+- [x] `src-tauri/src/model_catalog.rs:173` & `file_role.rs:187`: Fix case-sensitive `.gguf` and `imatrix`-as-`Mmproj` fallback (remaining: `.gguf_file` companion discovery in `companions.rs` and deduplicating/updating GGML type tables for FP8/MXFP8 in `gguf_meta.rs`)
+- [x] `src-tauri/src/engine_deps.rs:238`: Include `msvc_runtime_dir()` in `missing_dependencies_for_profile`
+- [ ] `scripts/majestic/majestic.ps1:731-804`, `run-release-plan.ps1:209`, `distribution.rs:938`: Clean dead `pi` functions, headless `Read-Host` in `pack:toolchain`, and hardcoded maintainer path
+- [ ] Delete dead `src/hooks/useKeyboardNav.ts` and restore or document Fusion polling fallback / non-SSE behavior
+
+---
+
+## 5. Distribution & Engineer-Friendly Growth Playbook
+
+1. **16:9 Benchmark Cards as Organic Distribution:** Publish reproducible multi-GPU, MoE Overdrive, CUDA 12.9 vs. 13.4, and DFlash2/MTP data posts on `r/LocalLLaMA`, Level1Techs, and X using `fusionShareCapture` cards whenever major GGUFs drop.
+2. **One Deep Technical Launch Post (Show HN / `r/LocalLLaMA`):** Lead with concrete engineering solved (exact GGUF DP layer splitting, measured 2-point VRAM calibration, 40 Hz SSE Fusion telemetry, pure-Rust Xet delta updates) + a 45-second silent demo GIF/video.
+3. **Upstream & Community Credibility:** Upstream `parallel-sampling` and `/events/sse` to `ggml-org/llama.cpp` to cut rebase burden and earn contributor credibility; add `ik_llama.cpp` as a 2nd runtime profile in Horizon 2.
