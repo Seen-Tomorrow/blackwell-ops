@@ -126,7 +126,7 @@ $fingerprint = Get-SourceFingerprint -SourceDirs $source_dirs
 # and cheap (a few files per engine dir). Non-fatal: a missing CRT must never block the dev loop -
 # the Rust side still resolves it from the portable toolchain at spawn when available.
 try {
-    Install-MsvcCrtIntoDirs -Root $dest_root -ToolchainRoot (Join-Path $root 'src-tauri\target\debug\toolchain') -Quiet
+    Install-MsvcCrtIntoDirs -Root $dest_root -ToolchainRoot (Join-Path $root 'src-tauri\target\debug\sdk') -Quiet
 } catch {
     Write-Host ("[sync-dev-runtime] CRT staging skipped: {0}" -f $_.Exception.Message) -ForegroundColor Yellow
 }

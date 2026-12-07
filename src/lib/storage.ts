@@ -108,8 +108,6 @@ export const KEYS = {
   harnessMcpNet: `${STORAGE_PREFIX}harness-mcp-net`,
   /** Embedded harness: built-in Web MCP toggle ("0" = off, default on). */
   harnessMcpWeb: `${STORAGE_PREFIX}harness-mcp-web`,
-  /** Embedded harness: user-supplied Brave Search API key (stored locally). */
-  harnessBraveApiKey: `${STORAGE_PREFIX}harness-brave-api-key`,
   /** Embedded harness: left sidebar width in pixels. */
   harnessSidebarWidth: `${STORAGE_PREFIX}harness-sidebar-width`,
   /** Embedded harness: main chat pane font size in px (11-20, default 14). */
@@ -201,8 +199,6 @@ export const KEYS = {
   setupGuideDismissed: `${STORAGE_PREFIX}setup-guide-dismissed`,
   setupWelcomeSeen: `${STORAGE_PREFIX}setup-welcome-seen`,
   setupGuidePreview: `${STORAGE_PREFIX}setup-guide-preview`,
-  /** Legacy: toolchain skip removed — key only cleared on reset / successful install. */
-  toolchainOnboardingSkipped: `${STORAGE_PREFIX}toolchain-onboarding-skipped`,
   /** Background library backfill — fingerprint of the library the metadata pass last covered. */
   libraryBackfill: `${STORAGE_PREFIX}library-backfill`,
   /** Onboarding: user chose to download models later (skip library link + metadata scan). */
@@ -288,11 +284,6 @@ export function saveSetupGuideDismissed(): void {
   writeStorage(KEYS.setupGuideDismissed, "1");
 }
 
-/** Clears legacy skip flag (toolchain is no longer skippable in onboarding). */
-export function clearToolchainOnboardingSkipped(): void {
-  removeStorage(KEYS.toolchainOnboardingSkipped);
-}
-
 export function isSetupModelsDeferred(): boolean {
   return readStorage(KEYS.setupModelsDeferred) === "1";
 }
@@ -370,7 +361,6 @@ export function resetSetupGuideState(): void {
   // with it, or the first-run scans would be suppressed against an empty cache.
   removeStorage(KEYS.libraryBackfill);
   removeStorage(KEYS.setupModelsDeferred);
-  clearToolchainOnboardingSkipped();
 }
 
 export const CATALOG_SPLIT_WIDTH_DEFAULT = 320;

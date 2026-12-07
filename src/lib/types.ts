@@ -500,6 +500,19 @@ export interface ProviderDefaultParam extends Omit<UserEditedTemplateParam, 'val
   hidden_default?: boolean;
 }
 
+export interface MsvcSeriesOption {
+  series: string;
+  full_version: string;
+}
+
+export interface ExpVersionCatalog {
+  cuda_versions: string[];
+  msvc_series: MsvcSeriesOption[];
+  installed_exp_cuda?: string | null;
+  installed_exp_msvc?: string | null;
+  edge_floor: string;
+}
+
 /** Pre-build source/binary revision check — shown on the FOUNDRY build page. */
 export interface FoundrySourcePreview {
   status:
@@ -1380,6 +1393,36 @@ export interface GpuControlSavedState {
   selectedGpuIndex: number;
   sharedPreset: GpuControlSharedPreset;
   presets: GpuControlPreset[];
+}
+
+export interface HarnessStatus {
+  installed: boolean;
+  installedVersion: string | null;
+  pinnedVersion: string;
+  running: boolean;
+  routerPort: number | null;
+  pid: number | null;
+  elevated: boolean;
+  mcpFs?: boolean;
+  mcpWin?: boolean;
+  mcpNet?: boolean;
+  mcpWeb?: boolean;
+  devMcpRunning?: boolean;
+  devMcpElevated?: boolean;
+  deleteGuard?: "readonly" | "ask" | "block" | "allow";
+  deleteGuardRulesPath?: string;
+  braveKeyConfigured?: boolean;
+}
+
+export interface HarnessSeatTarget {
+  seatId: string;
+  alias: string;
+  port: number;
+  upstreamModel: string;
+  role: string;
+  slotIdx: number;
+  vision?: boolean;
+  parallel?: number;
 }
 
 /** Sanitize alias for CLI/API use — replaces spaces and commas with hyphens. */

@@ -1,0 +1,524 @@
+//! Unified SDK Components panel — CUDA Runtimes + Foundry Build Tools (always last).
+//!
+//! Shared across Downloads -> Software, Config -> Engines, and Foundry so all three
+//! surfaces show identical status, progress, and safeguards.
+
+import { useCallback, useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+
+import { useDownloadTasks } from "../hooks/useDownloadTasks";
+import { useTauriListen } from "../hooks/useTauriListen";
+import { DEFAULT_BINARY_PROFILE } from "../lib/foundry_constants";
+import type { DownloadTask } from "../lib/types";
+import styles from "./SdkComponentsPanel.module.css";
+import { IconDownload, IconEngine, IconFoundry } from "./UiIcons";
+
+export interface ProfileCheck {
+  id: string;
+  cuda: string;
+  vs_label: string;
+  ready: boolean;
+  missing: string[];
+}
+
+export interface RuntimeVersion {
+  id: string;
+  label: string;
+  cuda: string;
+  ready: boolean;
+  min_driver_major?: number | null;
+  driver_major?: number | null;
+  driver_ok: boolean;
+}
+
+export interface PackOffering {
+  id: string;
+  kind: string;
+  cuda?: string | null;
+  asset: string;
+  size_bytes: number;
+  installed: boolean;
+}
+
+export interface ToolchainInstallInfo {
+  app_root: string;
+  toolchain_dir: string;
+  manifest_present: boolean;
+  runtime_ready: boolean;
+  runtime_versions: RuntimeVersion[];
+  packs: PackOffering[];
+  msvc_crt_ready: boolean;
+  msvc_crt_error?: string | null;
+  profiles_ready: number;
+  profiles_total: number;
+  all_ready: boolean;
+  profile_checks: ProfileCheck[];
+  pack_installed_version: number;
+  pack_expected_version: number;
+  pack_outdated: boolean;
+}
+
+interface SdkComponentsPanelProps {
+  /** Optional parent-supplied snapshot; when omitted, this component fetches & polls itself. */
+  toolchain?: ToolchainInstallInfo | null;
+  onRefresh?: () => void;
+  /** Compact ready strip when the required Foundry profile is installed (Foundry page). */
+  compact?: boolean;
+  requiredProfile?: string;
+  expCudaVersion?: string;
+  expMsvcPrefix?: string;
+  onReadyChange?: (ready: boolean) => void;
+}
+
+const ACTIVE_STATUSES = ["queued", "downloading", "paused", "scanning"];
+
+function formatSize(bytes: number): string {
+  if (!bytes) return "";
+  const mb = Math.round(bytes / (1024 * 1024));
+  return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb} MB`;
+}
+
+function formatSpeed(bps: number): string {
+  if (!bps || bps <= 0) return "";
+  const mbps = bps / (1024 * 1024);
+  return mbps >= 10 ? `${mbps.toFixed(1)} MB/s` : `${mbps.toFixed(2)} MB/s`;
+}
+
+function formatEta(seconds: number): string {
+  if (!seconds || seconds <= 0) return "";
+  if (seconds < 60) return `${seconds}s`;
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return `${m}m ${s}s`;
+}
+
+function taskPct(task: DownloadTask | undefined): number | null {
+  if (!task || !task.totalBytes || task.totalBytes <= 0) return null;
+  return Math.min(100, Math.round((task.downloadedBytes / task.totalBytes) * 100));
+}
+
+function isActive(task: DownloadTask | undefined): boolean {
+  return Boolean(task && ACTIVE_STATUSES.includes(task.status));
+}
+
+export default function SdkComponentsPanel({
+  toolchain,
+  onRefresh,
+  compact = false,
+  requiredProfile,
+  expCudaVersion,
+  expMsvcPrefix,
+  onReadyChange,
+}: SdkComponentsPanelProps) {
+  const [localInfo, setLocalInfo] = useState<ToolchainInstallInfo | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [startingPacks, setStartingPacks] = useState<Set<string>>(() => new Set());
+  const tasks = useDownloadTasks("toolchain");
+
+  const info = toolchain !== undefined ? toolchain : localInfo;
+
+  const refresh = useCallback(async () => {
+    if (onRefresh) {
+      onRefresh();
+    }
+    if (toolchain !== undefined) return;
+    try {
+      const data = await invoke<ToolchainInstallInfo>("foundry_get_toolchain_install_info");
+      setLocalInfo(data);
+    } catch (e) {
+      setError(typeof e === "string" ? e : "Could not read SDK component status");
+    }
+  }, [onRefresh, toolchain]);
+
+  useEffect(() => {
+    if (toolchain !== undefined) return;
+    void refresh();
+    const timer = window.setInterval(() => {
+      if (document.hidden) return;
+      void refresh();
+    }, 8000);
+    return () => window.clearInterval(timer);
+  }, [refresh, toolchain]);
+
+  useTauriListen<{ taskKind?: string }>(
+    "download-event",
+    (payload) => {
+      if (!payload?.taskKind || payload.taskKind === "toolchain") {
+        void refresh();
+      }
+    },
+    [refresh],
+  );
+
+  const expMajorMinor = expCudaVersion ? expCudaVersion.split(".").slice(0, 2).join(".") : "";
+  const isRequiredReady = useCallback(
+    (data: ToolchainInstallInfo): boolean => {
+      const req = (requiredProfile ?? "").toLowerCase();
+      if (req === "both") {
+        const e = data.profile_checks.find((c) => c.id === "edge")?.ready ?? false;
+        const s = data.profile_checks.find((c) => c.id === "stable")?.ready ?? false;
+        return e && s;
+      }
+      if (req === "exp") {
+        const expCheck = data.profile_checks.find((c) => c.id === "exp");
+        if (!expCheck?.ready) return false;
+        return !expMajorMinor || expCheck.cuda === expMajorMinor;
+      }
+      if (req) {
+        return Boolean(data.profile_checks.find((c) => c.id.toLowerCase() === req)?.ready);
+      }
+      return data.profiles_ready > 0;
+    },
+    [requiredProfile, expMajorMinor],
+  );
+
+  useEffect(() => {
+    if (!info || !onReadyChange) return;
+    onReadyChange(isRequiredReady(info));
+  }, [info, isRequiredReady, onReadyChange]);
+
+  const startPack = useCallback(
+    async (pack: string, cudaVersion?: string, msvcPrefix?: string) => {
+      setError(null);
+      setStartingPacks((prev) => {
+        const next = new Set(prev);
+        next.add(pack);
+        return next;
+      });
+      try {
+        await invoke("start_toolchain_download", {
+          pack,
+          cudaVersion: cudaVersion || null,
+          msvcPrefix: msvcPrefix || null,
+        });
+        await refresh();
+      } catch (e) {
+        setError(typeof e === "string" ? e : "Download failed");
+      } finally {
+        setStartingPacks((prev) => {
+          const next = new Set(prev);
+          next.delete(pack);
+          return next;
+        });
+      }
+    },
+    [refresh],
+  );
+
+  const cancelTask = useCallback(
+    async (taskId: string) => {
+      setError(null);
+      try {
+        await invoke("cancel_download", { taskId });
+        await refresh();
+      } catch (e) {
+        setError(typeof e === "string" ? e : "Cancel failed");
+      }
+    },
+    [refresh],
+  );
+
+  if (!info) {
+    return (
+      <section className={`industrial-panel-face ${styles.section}`}>
+        <div className={styles.row}>
+          <span className={styles.subLine}>{error ?? "Reading SDK components…"}</span>
+        </div>
+      </section>
+    );
+  }
+
+  const reqKey = (requiredProfile ?? "edge").toLowerCase();
+  const targetBuildPackId =
+    reqKey === "stable" ? "build-stable" : reqKey === "exp" ? "build-exp" : "build-edge";
+  const buildPack =
+    info.packs.find((p) => p.id === targetBuildPackId) ??
+    info.packs.find((p) => p.kind === "build");
+
+  const foundryReady = isRequiredReady(info);
+  const readyBadge = foundryReady && !info.pack_outdated;
+
+  if (compact && readyBadge) {
+    const readyCheck =
+      info.profile_checks.find((c) => c.id.toLowerCase() === reqKey) ??
+      info.profile_checks.find((c) => c.ready);
+    return (
+      <div className={`industrial-panel-face ${styles.readyStrip}`}>
+        <span className={styles.readyLabel}>FOUNDRY</span>
+        <span className={`${styles.statusBadge} ${styles.statusOk}`}>READY</span>
+        {readyCheck && (
+          <span className={styles.readyDetail}>
+            {readyCheck.vs_label} · CUDA {readyCheck.cuda}
+          </span>
+        )}
+      </div>
+    );
+  }
+
+  const buildTask = tasks.find(
+    (t) =>
+      isActive(t) &&
+      (t.quantType === targetBuildPackId ||
+        t.quantType === "build" ||
+        t.quantType === "toolchain:build" ||
+        t.quantType?.startsWith("build-")),
+  );
+  const buildBusy = isActive(buildTask);
+  const buildStarting = Boolean(buildPack && startingPacks.has(buildPack.id));
+  const buildOutdated = foundryReady && info.pack_outdated;
+  const buildPct = taskPct(buildTask);
+
+  const runtimeTargets = [
+    { profile: "edge", label: "EDGE" },
+    { profile: "stable", label: "STABLE" },
+  ]
+    .map(({ profile, label }) => {
+      const runtime = info.runtime_versions.find((v) => v.id === profile);
+      const pack = info.packs.find((p) => p.kind === "runtime" && p.cuda === runtime?.cuda);
+      return runtime && pack ? { profile, label, runtime, pack } : null;
+    })
+    .filter((x): x is NonNullable<typeof x> => x !== null);
+
+  const runtimesReadyCount = runtimeTargets.filter(
+    (r) => r.runtime.ready || r.pack.installed,
+  ).length;
+
+  return (
+    <div className={styles.stack}>
+      {runtimeTargets.length > 0 && (
+        <section className={`industrial-panel-face ${styles.section}`}>
+          <div className={styles.sectionHead}>
+            <span className={styles.sectionTitle}>
+              <span className={styles.sectionIcon}>
+                <IconEngine />
+              </span>
+              CUDA Runtimes
+            </span>
+            <span className={styles.sectionMeta}>
+              {runtimesReadyCount}/{runtimeTargets.length} INSTALLED
+            </span>
+          </div>
+          <div className={styles.rowList}>
+            {runtimeTargets.map(({ profile, label, runtime, pack }) => {
+              const ownTask = tasks.find(
+                (t) =>
+                  isActive(t) &&
+                  (t.quantType === pack.id || t.quantType === `toolchain:${pack.id}`),
+              );
+              const coveredByBuildTask = !ownTask
+                ? tasks.find(
+                    (t) =>
+                      isActive(t) &&
+                      (t.quantType === `build-${profile}` ||
+                        (profile === "edge" && t.quantType === "build")),
+                  )
+                : undefined;
+              const ownBusy = isActive(ownTask);
+              const starting = startingPacks.has(pack.id);
+              const installed = runtime.ready || pack.installed;
+              const isDefault = profile === DEFAULT_BINARY_PROFILE;
+              const pct = taskPct(ownTask);
+              const speed = ownTask ? formatSpeed(ownTask.speedBps) : "";
+              const eta = ownTask ? formatEta(ownTask.etaSeconds) : "";
+
+              return (
+                <div key={profile} className={styles.row}>
+                  <div className={styles.rowMain}>
+                    <div className={styles.rowTitleLine}>
+                      <span className={styles.itemName}>{label}</span>
+                      <span className={styles.metaText}>CUDA {runtime.cuda}</span>
+                      {isDefault && (
+                        <span className={`${styles.statusBadge} ${styles.statusMuted}`}>
+                          DEFAULT
+                        </span>
+                      )}
+                      {ownBusy ? (
+                        <span className={`${styles.statusBadge} ${styles.statusWarn}`}>
+                          {ownTask?.status === "scanning"
+                            ? "EXTRACTING"
+                            : `DOWNLOADING${pct !== null ? ` · ${pct}%` : ""}`}
+                        </span>
+                      ) : coveredByBuildTask ? (
+                        <span className={`${styles.statusBadge} ${styles.statusWarn}`}>
+                          INCLUDED IN BUILD
+                        </span>
+                      ) : installed ? (
+                        <span className={`${styles.statusBadge} ${styles.statusOk}`}>
+                          INSTALLED
+                        </span>
+                      ) : (
+                        <span className={`${styles.statusBadge} ${styles.statusMuted}`}>
+                          NOT INSTALLED
+                        </span>
+                      )}
+                    </div>
+                    {ownBusy ? (
+                      <>
+                        <div className={styles.subLine}>
+                          {ownTask?.statusMessage || "Downloading runtime…"}
+                          {speed ? ` · ${speed}` : ""}
+                          {eta ? ` · ${eta} left` : ""}
+                        </div>
+                        {pct !== null && (
+                          <div className={styles.progressTrack}>
+                            <div className={styles.progressFill} style={{ width: `${pct}%` }} />
+                          </div>
+                        )}
+                      </>
+                    ) : coveredByBuildTask ? (
+                      <div className={styles.subLine}>
+                        Included in the active Foundry build tools download.
+                      </div>
+                    ) : null}
+                  </div>
+                  <div className={styles.rowActions}>
+                    {ownBusy && ownTask ? (
+                      <button
+                        type="button"
+                        className={`${styles.actionBtn} ${styles.actionMuted}`}
+                        onClick={() => void cancelTask(ownTask.id)}
+                      >
+                        CANCEL
+                      </button>
+                    ) : coveredByBuildTask ? (
+                      <button
+                        type="button"
+                        disabled
+                        className={`${styles.actionBtn} ${styles.actionMuted}`}
+                      >
+                        INCLUDED
+                      </button>
+                    ) : installed ? null : (
+                      <button
+                        type="button"
+                        disabled={starting}
+                        className={`${styles.actionBtn} ${styles.actionPrimary}`}
+                        onClick={() => void startPack(pack.id)}
+                      >
+                        <IconDownload />
+                        <span>{starting ? "STARTING…" : "INSTALL"}</span>
+                        {!starting && pack.size_bytes > 0 && (
+                          <span className={styles.actionSize}>{formatSize(pack.size_bytes)}</span>
+                        )}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Foundry Build Tools — always last */}
+      <section className={`industrial-panel-face ${styles.section}`}>
+        <div className={styles.sectionHead}>
+          <span className={styles.sectionTitle}>
+            <span className={styles.sectionIcon}>
+              <IconFoundry />
+            </span>
+            Foundry
+          </span>
+          <span className={styles.sectionMeta}>
+            {readyBadge ? "TOOLCHAIN READY" : "OPTIONAL"}
+          </span>
+        </div>
+        <div className={styles.rowList}>
+          <div className={styles.row}>
+            <div className={styles.rowMain}>
+              <div className={styles.rowTitleLine}>
+                <span className={styles.itemName}>Build engines yourself</span>
+                <span
+                  className={`${styles.statusBadge} ${
+                    readyBadge
+                      ? styles.statusOk
+                      : buildBusy || buildOutdated
+                        ? styles.statusWarn
+                        : styles.statusMuted
+                  }`}
+                >
+                  {buildBusy
+                    ? buildTask?.status === "scanning"
+                      ? "EXTRACTING"
+                      : `DOWNLOADING${buildPct !== null ? ` · ${buildPct}%` : ""}`
+                    : readyBadge
+                      ? "INSTALLED"
+                      : buildOutdated
+                        ? "OUTDATED"
+                        : "NOT INSTALLED"}
+                </span>
+              </div>
+              {buildBusy ? (
+                <>
+                  <div className={styles.subLine}>
+                    {buildTask?.statusMessage || "Downloading build SDK…"}
+                    {buildTask && formatSpeed(buildTask.speedBps)
+                      ? ` · ${formatSpeed(buildTask.speedBps)}`
+                      : ""}
+                    {buildTask && formatEta(buildTask.etaSeconds)
+                      ? ` · ${formatEta(buildTask.etaSeconds)} left`
+                      : ""}
+                  </div>
+                  {buildPct !== null && (
+                    <div className={styles.progressTrack}>
+                      <div className={styles.progressFill} style={{ width: `${buildPct}%` }} />
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className={styles.subLine}>
+                  {readyBadge
+                    ? "Portable vendor-direct build SDK installed and ready."
+                    : `Official NVIDIA CUDA + VS Build Tools + CMake + Ninja${buildPack?.size_bytes ? ` · ${formatSize(buildPack.size_bytes)}` : ""}`}
+                </div>
+              )}
+            </div>
+            <div className={styles.rowActions}>
+              {buildBusy && buildTask ? (
+                <button
+                  type="button"
+                  className={`${styles.actionBtn} ${styles.actionMuted}`}
+                  onClick={() => void cancelTask(buildTask.id)}
+                >
+                  CANCEL
+                </button>
+              ) : readyBadge ? null : (
+                <button
+                  type="button"
+                  disabled={!buildPack || buildStarting}
+                  className={`${styles.actionBtn} ${
+                    buildOutdated ? styles.actionWarn : styles.actionPrimary
+                  }`}
+                  onClick={() =>
+                    buildPack &&
+                    void startPack(
+                      buildPack.id,
+                      reqKey === "exp" ? expCudaVersion : undefined,
+                      reqKey === "exp" ? expMsvcPrefix : undefined,
+                    )
+                  }
+                >
+                  <IconDownload />
+                  <span>
+                    {buildStarting
+                      ? "STARTING…"
+                      : buildOutdated
+                        ? "UPDATE"
+                        : reqKey === "exp" && expCudaVersion
+                          ? `INSTALL CUDA ${expCudaVersion}`
+                          : "INSTALL"}
+                  </span>
+                  {!buildStarting && buildPack?.size_bytes ? (
+                    <span className={styles.actionSize}>{formatSize(buildPack.size_bytes)}</span>
+                  ) : null}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {error && <div className={styles.errorBanner}>{error}</div>}
+    </div>
+  );
+}

@@ -5,7 +5,7 @@
 import { DEFAULT_BINARY_PROFILE } from "./foundry_constants";
 import { DEFAULT_PROVIDER_ID, envBinaryLookup, isProfileBuilt, isProfileSourceActive } from "./types";
 import type { BinarySourceKind, BinaryUpdateInfo, ProviderConfig } from "./types";
-import type { ToolchainInstallInfo } from "../components/FoundryToolchainPanel";
+import type { ToolchainInstallInfo } from "../components/SdkComponentsPanel";
 
 export type EngineModeState = "ready" | "install" | "driver";
 
@@ -130,8 +130,13 @@ export function buildEngineOverview(
     // is installed; either way the engine pack is the payload, plus the runtime if absent.
     const runtimeSizeBytes = runtimeMissing ? runtimePack?.size_bytes ?? 0 : 0;
     let sizeBytes = 0;
-    if (engineMissing || update?.available) sizeBytes += update?.packSizeBytes ?? 0;
-    if (runtimeMissing) sizeBytes += runtimePack?.size_bytes ?? 0;
+    if (engineMissing) {
+      sizeBytes = (update?.packSizeBytes ?? 0) + runtimeSizeBytes;
+    } else if (runtimeMissing) {
+      sizeBytes = runtimeSizeBytes;
+    } else if (update?.available) {
+      sizeBytes = update?.packSizeBytes ?? 0;
+    }
     // Catalogue download size: the pack itself plus the runtime when it is not installed yet.
     const downloadSizeBytes = (update?.packSizeBytes ?? 0) + runtimeSizeBytes;
 

@@ -78,6 +78,7 @@ mod secrets;
 mod swap_store;
 
 mod foundry_toolchain;
+mod vendor_toolchain;
 mod reactor_foundry;
 mod output_console;
 mod external_agents;
@@ -185,6 +186,12 @@ async fn main() {
         std::process::exit(code);
     }
     if let Some(code) = nvml_oc::run_cli() {
+        std::process::exit(code);
+    }
+    if let Some(code) = harness::run_mcp_serve_cli().await {
+        std::process::exit(code);
+    }
+    if let Some(code) = vendor_toolchain::run_cli().await {
         std::process::exit(code);
     }
     // First: no modal crash dialogs for us or any helper binary we spawn.
@@ -644,8 +651,7 @@ async fn main() {
             reactor_foundry::foundry_commit_changelog,
             reactor_foundry::foundry_pr_titles,
             foundry_toolchain::foundry_get_toolchain_install_info,
-            foundry_toolchain::foundry_open_toolchain_install_folder,
-            foundry_toolchain::foundry_open_toolchain_cache_folder,
+            vendor_toolchain::vendor_list_exp_versions,
 
             // Blackwell Output Console commands (power-user output system)
             output_console_cmds::get_blackwell_output_console_categories,
@@ -663,7 +669,6 @@ async fn main() {
             downloads::cancel_download,
             downloads::resume_download,
             downloads::start_toolchain_download,
-            downloads::retry_toolchain_extract,
             downloads::get_download_tasks,
             downloads::get_download_history,
             downloads::clear_completed_downloads,

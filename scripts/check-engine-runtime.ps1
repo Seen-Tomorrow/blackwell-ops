@@ -19,7 +19,7 @@ param(
     # which cannot tell a working binary from a working probe.
     [string]$Model = '',
     [int]$FitCtx = 32768,
-    # Fallback when toolchain/manifest.json is absent (a bare install before the build pack).
+    # Fallback when sdk/manifest.json is absent (a bare install before the build pack).
     [hashtable]$ProfileCuda = @{ edge = '13.4'; stable = '12.9' }
 )
 
@@ -56,21 +56,27 @@ $AppRoot = (Resolve-Path -LiteralPath $AppRoot).Path
 Write-Host "app root: $AppRoot"
 
 # Profile -> CUDA version comes from the installed manifest; the fallback covers a bare install.
-$manifestPath = Join-Path $AppRoot 'toolchain\manifest.json'
+$manifestPath = Join-Path $AppRoot 'sdk\manifest.json'
 if (Test-Path -LiteralPath $manifestPath) {
     try {
         $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-        foreach ($p in $manifest.profiles) { $ProfileCuda[$p.id] = $p.cuda }
+        foreach ($p in $manifest.profiles) {
+            $ver = if ($p.backend_version) { [string]$p.backend_version } else { [string]$p.cuda }
+            if ($ver) {
+                $parts = $ver.Split('.')
+                $ProfileCuda[$p.id] = if ($parts.Length -ge 2) { "$($parts[0]).$($parts[1])" } else { $ver }
+            }
+        }
         Write-Ok "manifest: $manifestPath"
     } catch {
         Write-Fail "manifest unreadable ($manifestPath): $_"
     }
 } else {
-    Write-Host "  warn no toolchain manifest - using built-in CUDA map (edge 13.4, stable 12.9)" -ForegroundColor Yellow
+    Write-Host "  warn no sdk manifest - using built-in CUDA map (edge 13.4, stable 12.9)" -ForegroundColor Yellow
 }
 
 function Get-CudaBinDirs([string]$cudaVersion) {
-    $root = Join-Path $AppRoot "toolchain\cuda\v$cudaVersion"
+    $root = Join-Path $AppRoot "sdk\backends\cuda\v$cudaVersion"
     $dirs = @()
     foreach ($sub in @('bin\x64', 'bin')) {
         $d = Join-Path $root $sub
@@ -162,7 +168,7 @@ foreach ($providerDir in (Get-ChildItem -LiteralPath $runtimeRoot -Directory | W
         } else {
             $cudaDir = Test-CudaRuntime $cudaVersion
             if (-not $cudaDir) {
-                $expect = Join-Path $AppRoot "toolchain\cuda\v$cudaVersion\bin\x64"
+                $expect = Join-Path $AppRoot "sdk\backends\cuda\v$cudaVersion\bin\x64"
                 Write-Fail "portable CUDA $cudaVersion runtime incomplete - expected cublas64_* + cublasLt64_* + cudart64_* in $expect"
             } else {
                 Write-Ok "portable CUDA $cudaVersion at $cudaDir"

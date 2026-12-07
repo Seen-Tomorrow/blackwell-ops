@@ -214,6 +214,8 @@ ipc_registry! {
     "PluginProfileOffering" => crate::plugin_catalog::PluginProfileOffering,
 
     // ── foundry / gpu control / secrets ───────────────────────────────
+    "ExpVersionCatalog" => crate::vendor_toolchain::ExpVersionCatalog,
+    "MsvcSeriesOption" => crate::vendor_toolchain::MsvcSeriesOption,
     "FoundrySourcePreview" => crate::reactor_foundry::FoundrySourcePreview,
     "FoundryWorkCacheStatus" => crate::reactor_foundry::FoundryWorkCacheStatus,
     "FoundryFlagDefaults" => crate::reactor_foundry::FoundryFlagDefaults,
@@ -227,6 +229,10 @@ ipc_registry! {
     "GpuControlStepResult" => crate::gpu_control::GpuControlStepResult,
     "GpuControlApplyResult" => crate::gpu_control::GpuControlApplyResult,
     "SecretStatus" => crate::secrets::SecretStatus,
+
+    // ── embedded Codex harness ────────────────────────────────────────
+    "HarnessStatus" => crate::harness::HarnessStatus,
+    "HarnessSeatTarget" => oym_gateway::seat_router::SeatTarget,
 }
 
 /// Committed key list, read by `src/lib/ipcContract.test.ts`.

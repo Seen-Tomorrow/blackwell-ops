@@ -316,9 +316,7 @@ def print_header() -> None:
     print("  6  Open .majestic-out folder")
     print("  7  Backup runtime (configs + binaries)")
     print("  8  Open .majestic-backup folder")
-    print("  9  PARANOID backup (project zip, keeps foundry+toolchain)")
-    print(" 11  TOOLCHAIN PACK - rebuild + pack work/toolchain.7z")
-    print(" 17  SHIP TOOLCHAIN - upload every pack in toolchain/manifest.json to tag toolchain")
+    print("  9  PARANOID backup (project zip, keeps foundry+sdk)")
     print()
     print("  0  Exit")
     print()
@@ -378,16 +376,8 @@ def main() -> int:
             code = backup_paranoid()
         elif choice == "10":
             code = run_majestic("bump")
-        elif choice == "11":
-            repack = input("Repack existing tree only (no host VS/CUDA)? [y/N]: ").strip().lower()
-            if repack in ("y", "yes"):
-                code = run_powershell_script(BUILD_TOOLCHAIN_PS1, "-RepackOnly")
-            else:
-                code = run_powershell_script(BUILD_TOOLCHAIN_PS1)
-        elif choice == "17":
-            code = run_majestic("ship-toolchain")
         else:
-            print("Unknown choice. Use 0-17.")
+            print("Unknown choice. Use 0-16.")
             code = 1
 
         print()

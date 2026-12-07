@@ -423,6 +423,7 @@ pub async fn check_binary_updates(
 
 /// Enqueue the profile's CUDA runtime pack when it is missing, before/alongside the engine pack.
 async fn queue_missing_runtime_pack(
+    app_handle: &tauri::AppHandle,
     manager: &std::sync::Arc<tokio::sync::RwLock<crate::download_manager::DownloadManager>>,
     provider_id: &str,
     profile: &str,
@@ -440,18 +441,31 @@ async fn queue_missing_runtime_pack(
         return;
     }
     let runtime = format!("runtime-{cuda}");
-    if crate::foundry_toolchain::pack_def(&runtime).is_err() {
+    if crate::vendor_toolchain::resolve_pack_request(&runtime, None, None).is_err() {
         log::warn!("[binary-update] no runtime pack '{runtime}' for {provider_id}/{profile}");
         return;
     }
     let mut dm = manager.write().await;
-    match dm
-        .start_toolchain_download(Some(runtime.clone()), std::sync::Arc::clone(manager))
-        .await
-    {
-        Ok(_) => log::info!(
-            "[binary-update] queued {runtime} before installing {provider_id}/{profile}"
-        ),
+    dm.set_app_handle(app_handle.clone());
+    let res = dm
+        .start_toolchain_download(Some(runtime.clone()), None, None, std::sync::Arc::clone(manager))
+        .await;
+    drop(dm);
+    match res {
+        Ok(tid) => {
+            log::info!(
+                "[binary-update] queued {runtime} before installing {provider_id}/{profile}"
+            );
+            crate::ipc_emit::emit_guarded(
+                app_handle,
+                "download-event",
+                serde_json::json!({
+                    "type": "queued",
+                    "taskId": tid,
+                    "taskKind": "toolchain",
+                }),
+            );
+        }
         Err(e) => log::warn!("[binary-update] could not queue {runtime}: {e}"),
     }
 }
@@ -483,7 +497,7 @@ pub async fn download_binary_update(
 
     // An engine pack installed without its CUDA runtime extracts an engine that cannot start.
     // Queue the runtime pack first; both downloads resume and install independently.
-    queue_missing_runtime_pack(&manager, &provider_id, &profile).await;
+    queue_missing_runtime_pack(&app_handle, &manager, &provider_id, &profile).await;
     if runtime_only.unwrap_or(false) {
         // The caller only needs the runtime (engine already installed) — skip the pack download.
         return Ok("runtime".to_string());

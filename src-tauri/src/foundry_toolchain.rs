@@ -46,17 +46,6 @@ impl ToolchainPackDef {
             _ => PackKind::Full,
         }
     }
-
-    pub fn label(&self) -> String {
-        match self.kind() {
-            PackKind::Runtime => format!(
-                "CUDA {} runtime",
-                self.cuda.as_deref().unwrap_or("?")
-            ),
-            PackKind::Build => "Foundry build tools".to_string(),
-            PackKind::Full => "Full toolchain".to_string(),
-        }
-    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -123,23 +112,10 @@ pub struct ProfileCheck {
     pub missing: Vec<String>,
 }
 
-/// Pinned GitHub release for the portable Foundry toolchain bundle.
-pub const TOOLCHAIN_RELEASE_TAG: &str = "toolchain";
-pub const TOOLCHAIN_GITHUB_REPO: &str = "Seen-Tomorrow/blackwell-ops";
-
-
 #[derive(Debug, Clone, Serialize)]
 pub struct ToolchainInstallInfo {
     pub app_root: String,
-    extract_target: String,
-    /// Drop `toolchain.7z` here, then use install-from-cache in the app.
-    pub archive_cache_dir: String,
     pub toolchain_dir: String,
-    pub release_url: String,
-    pub archive_name: String,
-    pub archive_parts: Vec<String>,
-    pub compressed_size_label: String,
-    pub uncompressed_size_label: String,
     pub manifest_present: bool,
     /// Portable CUDA runtime DLLs (cublas + cudart) present for both profiles.
     pub runtime_ready: bool,
@@ -149,7 +125,7 @@ pub struct ToolchainInstallInfo {
     /// Split pack registry as offered by this build (identity from the embedded manifest).
     pub packs: Vec<PackOffering>,
     /// x64 MSVC runtime (vcruntime140 / vcruntime140_1 / msvcp140 / vcomp140) resolvable for every
-    /// profile — app-local, in the portable toolchain, or installed system-wide. Every
+    /// profile — app-local, in the portable SDK, or installed system-wide. Every
     /// shipped engine binary imports these; absent means LoadLibrary dies before any log.
     pub msvc_crt_ready: bool,
     /// Present only when `msvc_crt_ready` is false.
@@ -159,9 +135,7 @@ pub struct ToolchainInstallInfo {
     pub profiles_total: usize,
     pub all_ready: bool,
     pub profile_checks: Vec<ProfileCheck>,
-    /// Verified archives kept for re-extract without re-downloading.
-    pub cached_archives: Vec<CachedToolchainArchive>,
-    /// Manifest version found in the toolchain on disk (0 = none installed yet).
+    /// Manifest version found in the SDK on disk (0 = none installed yet).
     pub pack_installed_version: u32,
     /// Manifest version this app build was compiled against.
     pub pack_expected_version: u32,
@@ -196,26 +170,17 @@ pub struct PackOffering {
     pub installed: bool,
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct CachedToolchainArchive {
-    pub pack: String,
-    pub archive_name: String,
-    pub size_bytes: u64,
-    /// `cache` (durable) or `download` (in-flight / failed verify, not yet promoted).
-    pub location: String,
-}
-
 pub fn toolchain_dir() -> PathBuf {
-    crate::config::app_root_dir().join("toolchain")
+    crate::vendor_toolchain::default_sdk_dir()
 }
 
-/// Manifest version this binary was compiled against. The embedded manifest is the app's
-/// *expectation*; the one on disk is *reality*, and they can disagree after an app update
-/// lands before its toolchain pack does.
+pub fn cuda_root_for_version(cuda_version: &str) -> PathBuf {
+    let mm = crate::vendor_toolchain::nvidia_cuda::major_minor(cuda_version);
+    toolchain_dir().join("backends").join("cuda").join(format!("v{mm}"))
+}
+
 pub fn embedded_manifest_version() -> u32 {
-    serde_json::from_str::<ToolchainManifest>(EMBEDDED_MANIFEST)
-        .map(|m| m.version)
-        .unwrap_or(0)
+    crate::vendor_toolchain::VENDOR_TOOLCHAIN_MANIFEST_VERSION
 }
 
 /// An installed pack is stale only when its manifest version is strictly older than the
@@ -225,14 +190,14 @@ pub fn pack_is_outdated(installed: u32, expected: u32) -> bool {
     installed != 0 && installed < expected
 }
 
-/// Portable CMake shipped inside the Full Foundry toolchain pack (`toolchain/cmake/bin/cmake.exe`).
+/// Portable CMake shipped inside the vendor SDK (`sdk/host/cmake/bin/cmake.exe`).
 pub fn cmake_exe_path() -> PathBuf {
-    toolchain_dir().join("cmake").join("bin").join("cmake.exe")
+    toolchain_dir().join("host").join("cmake").join("bin").join("cmake.exe")
 }
 
 /// Ninja lives beside the portable cmake.exe — CMake auto-finds the make program there.
 pub fn ninja_exe_path() -> PathBuf {
-    toolchain_dir().join("cmake").join("bin").join("ninja.exe")
+    toolchain_dir().join("host").join("cmake").join("bin").join("ninja.exe")
 }
 
 /// Pinned Ninja release used when the stripped-down CMake pack lacks ninja.exe.
@@ -351,7 +316,7 @@ pub async fn ensure_ninja_available() -> Result<PathBuf, String> {
     }
 
     let seven_z = resolve_7z_exe()?;
-    let download_dir = toolchain_download_dir();
+    let download_dir = toolchain_archive_cache_dir();
     std::fs::create_dir_all(&download_dir)
         .map_err(|e| format!("Failed to create ninja download dir: {e}"))?;
 
@@ -488,6 +453,15 @@ pub fn sccache_cache_dir() -> PathBuf {
         .unwrap_or_else(|| crate::config::cache_dir().join("sccache"))
 }
 
+#[cfg(windows)]
+fn command_no_window(program: &std::path::Path) -> std::process::Command {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let mut cmd = std::process::Command::new(program);
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    cmd
+}
+
 /// Parse `sccache --version` from a discovered binary. `None` means the binary is
 /// absent, not runnable, or the wrong architecture — callers must fall back to a
 /// normal build rather than failing configure.
@@ -533,53 +507,156 @@ pub fn manifest_path() -> PathBuf {
     toolchain_dir().join("manifest.json")
 }
 
-const EMBEDDED_MANIFEST: &str = include_str!("../../toolchain/manifest.json");
+fn detect_msvc_for_prefix(vs_year: &str, prefix_hint: &str, fallback: &str) -> String {
+    let vs_dir = toolchain_dir().join("host").join("vs").join(vs_year);
+    crate::vendor_toolchain::ms_msvc::detect_extracted_msvc_dir(&vs_dir, prefix_hint)
+        .unwrap_or_else(|| fallback.to_string())
+}
 
-/// Record the expected layout version after a verified install. Packs contain the tree only,
-/// so without this the on-disk manifest keeps whatever version was there before.
-fn write_installed_manifest() {
-    let path = toolchain_dir().join("manifest.json");
-    if let Err(e) = std::fs::write(&path, EMBEDDED_MANIFEST) {
-        log::warn!("[toolchain] could not write installed manifest: {e}");
+fn devcmd_rel_for(vs_year: &str, msvc_version: &str) -> String {
+    let bat = crate::vendor_toolchain::devcmd::devcmd_filename_for_msvc(msvc_version);
+    let vs_dir = toolchain_dir().join("host").join("vs").join(vs_year);
+    if vs_dir.join(&bat).is_file() || !vs_dir.join("devcmd.bat").is_file() {
+        format!("host/vs/{vs_year}/{bat}")
+    } else {
+        format!("host/vs/{vs_year}/devcmd.bat")
     }
 }
 
-pub fn ensure_manifest_on_disk() -> Result<(), String> {
-    let path = manifest_path();
-    if path.exists() {
-        return Ok(());
-    }
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| format!("Failed to create toolchain dir: {}", e))?;
-    }
-    std::fs::write(&path, EMBEDDED_MANIFEST)
-        .map_err(|e| format!("Failed to write embedded toolchain manifest: {}", e))?;
-    Ok(())
+/// Construct the canonical v5 `ToolchainManifest` from `sdk/manifest.json` (if installed)
+/// and the curated/experimental profile defaults.
+pub fn embedded_manifest() -> Result<ToolchainManifest, String> {
+    let installed = crate::vendor_toolchain::load_installed_manifest(&toolchain_dir());
+    let win_sdk = installed
+        .as_ref()
+        .map(|m| m.host.win_sdk_version.clone())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| crate::vendor_toolchain::ms_msvc::DEFAULT_WINSDK_VERSION.to_string());
+    let cmake_ver = installed
+        .as_ref()
+        .map(|m| m.host.cmake_version.clone())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| crate::vendor_toolchain::oss_tools::DEFAULT_CMAKE_VERSION.to_string());
+
+    let msvc_2022 = detect_msvc_for_prefix("2022", "14.44", "14.44.35207");
+    let msvc_2026 = detect_msvc_for_prefix("2026", "14.51", "14.51.36231");
+
+    let exp_installed_cuda = installed
+        .as_ref()
+        .and_then(|m| m.profiles.iter().find(|p| p.id.eq_ignore_ascii_case("exp")))
+        .map(|p| crate::vendor_toolchain::nvidia_cuda::major_minor(&p.backend_version))
+        .unwrap_or_else(|| "13.5".to_string());
+
+    Ok(ToolchainManifest {
+        version: crate::vendor_toolchain::VENDOR_TOOLCHAIN_MANIFEST_VERSION,
+        windows_sdk_version: win_sdk,
+        vs: VsManifest {
+            vs2022: VsDef {
+                msvc_version: msvc_2022.clone(),
+                cmake_version: cmake_ver.clone(),
+                devcmd: devcmd_rel_for("2022", &msvc_2022),
+                label: "VS Build Tools 2022".to_string(),
+            },
+            vs2026: VsDef {
+                msvc_version: msvc_2026.clone(),
+                cmake_version: cmake_ver,
+                devcmd: devcmd_rel_for("2026", &msvc_2026),
+                label: "VS Build Tools 2026 (v18)".to_string(),
+            },
+        },
+        profiles: vec![
+            ProfileDef {
+                id: "edge".to_string(),
+                label: "EDGE".to_string(),
+                vs: "2026".to_string(),
+                cuda: "13.4".to_string(),
+                generator: "Visual Studio 18 2026".to_string(),
+                arch: "x64".to_string(),
+                ninja: true,
+                description: "Curated CUDA 13.4.3 on VS2026 (Ninja Multi-Config)".to_string(),
+                distributed: true,
+                min_driver_major: Some(610),
+            },
+            ProfileDef {
+                id: "stable".to_string(),
+                label: "STABLE".to_string(),
+                vs: "2022".to_string(),
+                cuda: "12.9".to_string(),
+                generator: "Visual Studio 17 2022".to_string(),
+                arch: "x64".to_string(),
+                ninja: true,
+                description: "Long-lived CUDA 12.9.2 on VS2022 (Ninja Multi-Config)".to_string(),
+                distributed: true,
+                min_driver_major: Some(576),
+            },
+            ProfileDef {
+                id: "exp".to_string(),
+                label: "EXP".to_string(),
+                vs: "2026".to_string(),
+                cuda: exp_installed_cuda,
+                generator: "Visual Studio 18 2026".to_string(),
+                arch: "x64".to_string(),
+                ninja: true,
+                description: "Experimental latest CUDA (>= EDGE) on VS2026".to_string(),
+                distributed: true,
+                min_driver_major: Some(610),
+            },
+        ],
+        packs: vec![
+            ToolchainPackDef {
+                id: "runtime-13.4".to_string(),
+                kind: "runtime".to_string(),
+                cuda: Some("13.4".to_string()),
+                asset: "NVIDIA CUDA 13.4.3".to_string(),
+                sha256: String::new(),
+                size_bytes: 428_564_071,
+            },
+            ToolchainPackDef {
+                id: "runtime-12.9".to_string(),
+                kind: "runtime".to_string(),
+                cuda: Some("12.9".to_string()),
+                asset: "NVIDIA CUDA 12.9.2".to_string(),
+                sha256: String::new(),
+                size_bytes: 556_488_617,
+            },
+            ToolchainPackDef {
+                id: "build".to_string(),
+                kind: "build".to_string(),
+                cuda: Some("13.4".to_string()),
+                asset: "EDGE Build SDK".to_string(),
+                sha256: String::new(),
+                size_bytes: 1_004_200_000,
+            },
+            ToolchainPackDef {
+                id: "build-edge".to_string(),
+                kind: "build".to_string(),
+                cuda: Some("13.4".to_string()),
+                asset: "EDGE Build SDK".to_string(),
+                sha256: String::new(),
+                size_bytes: 1_004_200_000,
+            },
+            ToolchainPackDef {
+                id: "build-stable".to_string(),
+                kind: "build".to_string(),
+                cuda: Some("12.9".to_string()),
+                asset: "STABLE Build SDK".to_string(),
+                sha256: String::new(),
+                size_bytes: 1_143_000_000,
+            },
+            ToolchainPackDef {
+                id: "build-exp".to_string(),
+                kind: "build".to_string(),
+                cuda: None,
+                asset: "EXP Build SDK".to_string(),
+                sha256: String::new(),
+                size_bytes: 948_522_748,
+            },
+        ],
+    })
 }
 
 pub fn load_manifest() -> Result<ToolchainManifest, String> {
-    ensure_manifest_on_disk()?;
-    read_manifest_from_disk()
-}
-
-/// Read manifest only — never writes the embedded stub (used post-extract verify).
-fn read_manifest_strict() -> Result<ToolchainManifest, String> {
-    let path = manifest_path();
-    if !path.is_file() {
-        return Err(format!(
-            "Toolchain manifest not found at {} — extract may have landed in the wrong folder.",
-            path.display()
-        ));
-    }
-    read_manifest_from_disk()
-}
-
-fn read_manifest_from_disk() -> Result<ToolchainManifest, String> {
-    let path = manifest_path();
-    let raw = std::fs::read_to_string(&path)
-        .map_err(|e| format!("Toolchain manifest not readable at {}: {}", path.display(), e))?;
-    serde_json::from_str(&raw).map_err(|e| format!("Invalid toolchain manifest: {}", e))
+    embedded_manifest()
 }
 
 fn distributed_by_default() -> bool {
@@ -642,20 +719,7 @@ pub fn vs_def<'a>(manifest: &'a ToolchainManifest, vs_key: &str) -> Result<&'a V
 
 pub fn resolve_profile(id: &str) -> Result<ResolvedProfile, String> {
     let manifest = load_manifest()?;
-    let def = find_profile_def(&manifest, id)?.clone();
-    let vs = vs_def(&manifest, &def.vs)?;
-
-    let root = toolchain_dir();
-    let vs_devcmd = root.join(&vs.devcmd);
-    let cuda_root = root.join("cuda").join(format!("v{}", def.cuda));
-    let nvcc = cuda_root.join("bin").join("nvcc.exe");
-
-    Ok(ResolvedProfile {
-        def,
-        vs_devcmd,
-        cuda_root,
-        nvcc,
-    })
+    resolve_profile_from_manifest(&manifest, id)
 }
 
 pub fn cuda_path_var(cuda_version: &str) -> String {
@@ -680,7 +744,7 @@ impl ResolvedProfile {
     }
 
     pub fn vs_instance_dir(&self) -> PathBuf {
-        toolchain_dir().join("vs").join(&self.def.vs)
+        toolchain_dir().join("host").join("vs").join(&self.def.vs)
     }
 
     pub fn cmake_generator_flag(&self, vs: &VsDef, use_ninja: bool) -> String {
@@ -736,13 +800,36 @@ impl ResolvedProfile {
         }
     }
 
+    pub fn msvc_version_for_profile(&self, manifest: &ToolchainManifest) -> String {
+        if self.def.id.eq_ignore_ascii_case("exp") {
+            if let Some(installed) =
+                crate::vendor_toolchain::load_installed_manifest(&toolchain_dir())
+            {
+                if let Some(exp_p) = installed
+                    .profiles
+                    .iter()
+                    .find(|p| p.id.eq_ignore_ascii_case("exp"))
+                {
+                    let vs_dir = self.vs_instance_dir();
+                    if let Some(dir) = crate::vendor_toolchain::ms_msvc::detect_extracted_msvc_dir(
+                        &vs_dir,
+                        &exp_p.msvc_prefix,
+                    ) {
+                        return dir;
+                    }
+                }
+            }
+        }
+        vs_def(manifest, &self.def.vs)
+            .map(|v| v.msvc_version.clone())
+            .unwrap_or_default()
+    }
+
     /// Stable toolchain identity used to invalidate the CMake work-tree cache. A VS/CUDA/version
     /// bump must cold-start even when the configure line is byte-identical (paths under the stable
-    /// `toolchain/` root don't change, so the configure line alone can't detect a toolchain swap).
+    /// `sdk/` root don't change, so the configure line alone can't detect a toolchain swap).
     pub fn toolchain_id(&self, manifest: &ToolchainManifest) -> String {
-        let msvc = vs_def(manifest, &self.def.vs)
-            .map(|v| v.msvc_version.clone())
-            .unwrap_or_default();
+        let msvc = self.msvc_version_for_profile(manifest);
         format!(
             "v{}|{}|msvc{}|cuda{}|ninja={}",
             manifest.version, self.def.vs, msvc, self.def.cuda, self.def.ninja
@@ -751,20 +838,11 @@ impl ResolvedProfile {
 
     /// MSVC MASM (`ml64.exe`) — required since upstream ggml `project(... ASM)` + CMake CMP0194.
     pub fn ml64_exe(&self, manifest: &ToolchainManifest) -> Option<PathBuf> {
-        let vs = vs_def(manifest, &self.def.vs).ok()?;
-        Some(
-            toolchain_dir()
-                .join("vs")
-                .join(&self.def.vs)
-                .join("VC")
-                .join("Tools")
-                .join("MSVC")
-                .join(&vs.msvc_version)
-                .join("bin")
-                .join("Hostx64")
-                .join("x64")
-                .join("ml64.exe"),
-        )
+        let msvc = self.msvc_version_for_profile(manifest);
+        if msvc.is_empty() {
+            return None;
+        }
+        Some(msvc_hostx64_bin_dir(&self.def.vs, &msvc).join("ml64.exe"))
     }
 
     pub fn cmake_asm_compiler_flag(&self, manifest: &ToolchainManifest) -> Result<String, String> {
@@ -791,14 +869,20 @@ impl ResolvedProfile {
         if !self.vs_devcmd.exists() {
             missing.push(format!("VS devcmd: {}", self.vs_devcmd.display()));
         }
-        if let Some(vs) = vs {
-            let msvc_dir = toolchain_dir()
-                .join("vs")
-                .join(&self.def.vs)
+        let vs_dir = self.vs_instance_dir();
+        for shim in ["vcvars64.bat", "vcvarsall.bat"] {
+            let p = vs_dir.join("VC").join("Auxiliary").join("Build").join(shim);
+            if !p.is_file() {
+                missing.push(format!("VS shim: {}", p.display()));
+            }
+        }
+        let msvc_ver = self.msvc_version_for_profile(manifest);
+        if !msvc_ver.is_empty() {
+            let msvc_dir = vs_dir
                 .join("VC")
                 .join("Tools")
                 .join("MSVC")
-                .join(&vs.msvc_version);
+                .join(&msvc_ver);
             if !msvc_dir.exists() {
                 missing.push(format!("MSVC toolset: {}", msvc_dir.display()));
             }
@@ -809,11 +893,12 @@ impl ResolvedProfile {
             }
         }
         let sdk_inc = toolchain_dir()
-            .join("Windows Kits")
+            .join("host")
+            .join("kits")
             .join("10")
             .join("Include")
             .join(&manifest.windows_sdk_version);
-        if !sdk_inc.exists() {
+        if !sdk_inc.join("shared").join("winapifamily.h").is_file() {
             missing.push(format!("Windows SDK headers: {}", sdk_inc.display()));
         }
         if !self.nvcc.exists() {
@@ -825,6 +910,10 @@ impl ResolvedProfile {
         let cmake = cmake_exe_path();
         if !cmake.is_file() {
             missing.push(format!("CMake: {}", cmake.display()));
+        }
+        let ninja = ninja_exe_path();
+        if !ninja.is_file() {
+            missing.push(format!("Ninja: {}", ninja.display()));
         }
 
         ProfileCheck {
@@ -855,10 +944,10 @@ pub const MSVC_CRT_DLLS: [&str; 4] = [
     "vcomp140.dll",
 ];
 
-/// `{toolchain}/vs/{year}/VC/Tools/MSVC/{msvc_version}/bin/Hostx64/x64` — the directory
-/// holding both the compiler and its CRT. Same layout `ml64_exe()` already relies on.
+/// `{sdk}/host/vs/{year}/VC/Tools/MSVC/{msvc_version}/bin/Hostx64/x64`
 pub fn msvc_hostx64_bin_dir(vs_year: &str, msvc_version: &str) -> PathBuf {
     toolchain_dir()
+        .join("host")
         .join("vs")
         .join(vs_year)
         .join("VC")
@@ -870,11 +959,9 @@ pub fn msvc_hostx64_bin_dir(vs_year: &str, msvc_version: &str) -> PathBuf {
         .join("x64")
 }
 
-/// `{toolchain}/msvc-runtime/x64` — the complete four-DLL runtime set, sourced from one
-/// VC Redist version by the toolchain populate/pack step. This is the canonical set; the
-/// per-toolset `bin/Hostx64/x64` carries only the core three and no `vcomp140`.
+/// `{sdk}/host/crt/x64` — the complete four-DLL runtime set.
 pub fn msvc_runtime_dir() -> PathBuf {
-    toolchain_dir().join("msvc-runtime").join("x64")
+    toolchain_dir().join("host").join("crt").join("x64")
 }
 
 /// Resolve the CRT directory for a binary profile via the manifest (profile → VS key →
@@ -1043,7 +1130,7 @@ fn dir_has_essential_cuda_dll(bin_dir: &std::path::Path) -> bool {
 }
 
 pub fn cuda_runtime_ready_for_version(cuda_version: &str) -> bool {
-    let cuda_root = toolchain_dir().join("cuda").join(format!("v{}", cuda_version));
+    let cuda_root = cuda_root_for_version(cuda_version);
     cuda_bin_dirs(&cuda_root)
         .iter()
         .any(|dir| dir_has_essential_cuda_dll(dir))
@@ -1063,6 +1150,7 @@ pub fn cuda_version_for_binary_profile(binary_profile: &str) -> Option<String> {
     match key.as_str() {
         "stable" => Some("12.9".into()),
         "edge" => Some("13.4".into()),
+        "exp" => Some("13.5".into()),
         _ => None,
     }
 }
@@ -1074,10 +1162,10 @@ pub fn path_entry_is_foreign_cuda(entry: &str) -> bool {
         return false;
     }
     lower.contains("nvidia gpu computing toolkit\\cuda\\")
-        || lower.contains("\\toolchain\\cuda\\")
+        || lower.contains("\\sdk\\backends\\cuda\\")
 }
 
-/// Drop system / foreign CUDA dirs from PATH — runtime only uses our bare portable `<app_root>/toolchain/cuda/v*/bin`.
+/// Drop system / foreign CUDA dirs from PATH — runtime only uses our bare portable `<app_root>/sdk/backends/cuda/v*/bin`.
 /// We only ever ship/require the three essential DLLs (cublas* + cudart*) for inference.
 pub fn scrub_foreign_cuda_from_path(path: &str) -> String {
     path.split(';')
@@ -1113,7 +1201,7 @@ pub fn portable_cuda_env_for_profile(binary_profile: &str) -> Result<PortableCud
         return Err(portable_cuda_missing_message(binary_profile, &cuda_version));
     }
 
-    let cuda_root = toolchain_dir().join("cuda").join(format!("v{}", cuda_version));
+    let cuda_root = cuda_root_for_version(&cuda_version);
     let mut toolchain_bins: Vec<String> = Vec::new();
     let bin_x64 = cuda_root.join("bin").join("x64");
     if bin_x64.is_dir() {
@@ -1151,10 +1239,7 @@ pub fn portable_cuda_missing_message(binary_profile: &str, cuda_version: &str) -
          Install the portable toolchain via CONFIG → Providers or onboarding.",
         cuda_version,
         binary_profile,
-        toolchain_dir()
-            .join("cuda")
-            .join(format!("v{}", cuda_version))
-            .display()
+        cuda_root_for_version(cuda_version).display()
     )
 }
 
@@ -1180,7 +1265,7 @@ pub fn apply_portable_cuda_to_command(
         return Err(portable_cuda_missing_message(binary_profile, &cuda_version));
     }
 
-    let cuda_root = toolchain_dir().join("cuda").join(format!("v{}", cuda_version));
+    let cuda_root = cuda_root_for_version(&cuda_version);
     let mut toolchain_bins: Vec<String> = Vec::new();
     let bin_x64 = cuda_root.join("bin").join("x64");
     if bin_x64.is_dir() {
@@ -1251,13 +1336,6 @@ pub fn apply_portable_cuda_to_command(
     Err("Portable CUDA toolchain is supported on Windows only.".into())
 }
 
-pub fn check_runtime_ready(manifest: &ToolchainManifest) -> bool {
-    manifest
-        .profiles
-        .iter()
-        .all(|p| cuda_runtime_ready_for_version(&p.cuda))
-}
-
 // ── Driver gate ────────────────────────────────────────────────────────
 // The driver floor is a property of the CUDA version, so it lives in the manifest next to
 // `cuda` (`min_driver_major`) rather than in a second table in the frontend. The launch
@@ -1286,7 +1364,7 @@ pub fn driver_ok(min: Option<u32>, driver: Option<u32>) -> bool {
 /// entry, or a user one version behind) would otherwise drop the gate silently. Resolution
 /// elsewhere still reads disk-first — that is about the resident toolchain, not this.
 pub fn profile_def(binary_profile: &str) -> Option<ProfileDef> {
-    let manifest: ToolchainManifest = serde_json::from_str(EMBEDDED_MANIFEST).ok()?;
+    let manifest = embedded_manifest().ok()?;
     find_profile_def(&manifest, binary_profile).ok().cloned()
 }
 
@@ -1309,7 +1387,7 @@ pub fn driver_gate_result(label: &str, min: u32, driver: Option<u32>) -> Result<
 /// "STABLE (driver 576+) also works" — derived from the embedded manifest, so it cannot drift
 /// from the floor the gate actually enforced.
 fn driver_compatible_alternative(current_id: &str, driver: Option<u32>) -> Option<String> {
-    let manifest: ToolchainManifest = serde_json::from_str(EMBEDDED_MANIFEST).ok()?;
+    let manifest = embedded_manifest().ok()?;
     manifest
         .profiles
         .iter()
@@ -1377,38 +1455,44 @@ pub fn check_all_profiles() -> Result<Vec<ProfileCheck>, String> {
     Ok(profile_checks_for_manifest(&manifest))
 }
 
-fn check_all_profiles_strict() -> Result<Vec<ProfileCheck>, String> {
-    let manifest = read_manifest_strict()?;
-    Ok(profile_checks_for_manifest(&manifest))
-}
-
-fn profile_checks_for_manifest(manifest: &ToolchainManifest) -> Vec<ProfileCheck> {
-    let mut out = Vec::new();
-    for def in &manifest.profiles {
-        if let Ok(resolved) = resolve_profile_from_manifest(manifest, &def.id) {
-            out.push(resolved.check(manifest));
-        }
-    }
-    out
-}
-
 fn resolve_profile_from_manifest(
     manifest: &ToolchainManifest,
     id: &str,
 ) -> Result<ResolvedProfile, String> {
     let def = find_profile_def(manifest, id)?.clone();
     let vs = vs_def(manifest, &def.vs)?;
-    let cuda_ver = def.cuda.clone();
     let root = toolchain_dir();
+
+    let mut devcmd_rel = vs.devcmd.clone();
+    if def.id.eq_ignore_ascii_case("exp") {
+        if let Some(installed) = crate::vendor_toolchain::load_installed_manifest(&root) {
+            if let Some(exp_p) = installed
+                .profiles
+                .iter()
+                .find(|p| p.id.eq_ignore_ascii_case("exp"))
+            {
+                let vs_dir = root.join("host").join("vs").join(&def.vs);
+                let detected = crate::vendor_toolchain::ms_msvc::detect_extracted_msvc_dir(
+                    &vs_dir,
+                    &exp_p.msvc_prefix,
+                );
+                if let Some(msvc_ver) = detected {
+                    let bat = crate::vendor_toolchain::devcmd::devcmd_filename_for_msvc(&msvc_ver);
+                    if vs_dir.join(&bat).is_file() {
+                        devcmd_rel = format!("host/vs/{}/{bat}", def.vs);
+                    }
+                }
+            }
+        }
+    }
+
+    let cuda_root = cuda_root_for_version(&def.cuda);
+    let nvcc = cuda_root.join("bin").join("nvcc.exe");
     Ok(ResolvedProfile {
         def,
-        vs_devcmd: root.join(&vs.devcmd),
-        cuda_root: root.join("cuda").join(format!("v{}", cuda_ver)),
-        nvcc: root
-            .join("cuda")
-            .join(format!("v{}", cuda_ver))
-            .join("bin")
-            .join("nvcc.exe"),
+        vs_devcmd: root.join(devcmd_rel),
+        cuda_root,
+        nvcc,
     })
 }
 
@@ -1434,169 +1518,18 @@ pub fn validate_profile_ready(id: &str) -> Result<ResolvedProfile, String> {
     Ok(resolved)
 }
 
-pub fn toolchain_release_url() -> String {
-    format!(
-        "https://github.com/{}/releases/tag/{}",
-        TOOLCHAIN_GITHUB_REPO, TOOLCHAIN_RELEASE_TAG
-    )
-}
-
-/// The embedded manifest is the authority for pack identity: the arch of the app decides which
-/// packs exist, not whichever tree the user happens to have installed.
-pub fn embedded_manifest() -> Result<ToolchainManifest, String> {
-    serde_json::from_str(EMBEDDED_MANIFEST)
-        .map_err(|e| format!("Embedded toolchain manifest is invalid: {e}"))
-}
-
-/// `""`/`full` fall back to the full pack so older call sites keep working.
-pub fn pack_def(pack: &str) -> Result<ToolchainPackDef, String> {
-    let key = pack.trim().to_lowercase();
-    if key.is_empty() {
-        return Err(
-            "No toolchain pack specified. Expected a pack id from the embedded manifest: runtime-<cuda> or build."
-                .to_string(),
-        );
-    }
-    let manifest = embedded_manifest()?;
-    manifest
-        .packs
-        .iter()
-        .find(|p| p.id.eq_ignore_ascii_case(&key))
-        .cloned()
-        .ok_or_else(|| {
-            let known: Vec<&str> = manifest.packs.iter().map(|p| p.id.as_str()).collect();
-            format!(
-                "Unknown toolchain pack '{}'. Known packs: {}",
-                key,
-                if known.is_empty() { "(none in this build)".to_string() } else { known.join(", ") }
-            )
-        })
-}
-
-pub fn pack_archive_name(pack: &str) -> Result<String, String> {
-    Ok(pack_def(pack)?.asset)
-}
-
-pub fn toolchain_pack_label(pack: &str) -> String {
-    pack_def(pack)
-        .map(|d| d.label())
-        .unwrap_or_else(|_| "Foundry Toolchain".to_string())
-}
-
-pub fn toolchain_download_dir() -> std::path::PathBuf {
-    crate::config::app_root_dir().join(".toolchain-download")
-}
-
-pub fn toolchain_archive_cache_dir() -> std::path::PathBuf {
-    toolchain_download_dir().join("cache")
-}
-
-pub fn toolchain_download_dest(archive_name: &str) -> String {
-    toolchain_download_dir()
-        .join(archive_name)
-        .to_string_lossy()
-        .to_string()
-}
-
-pub fn toolchain_archive_cache_path(archive_name: &str) -> std::path::PathBuf {
-    toolchain_archive_cache_dir().join(archive_name)
-}
-
-fn archive_size(path: &std::path::Path) -> u64 {
-    std::fs::metadata(path).ok().map(|m| m.len()).unwrap_or(0)
-}
-
-/// Archives available for re-extract (durable cache first, then unstaged download copy).
-pub fn list_reextractable_archives() -> Vec<CachedToolchainArchive> {
-    let Ok(manifest) = embedded_manifest() else {
-        return Vec::new();
-    };
+fn profile_checks_for_manifest(manifest: &ToolchainManifest) -> Vec<ProfileCheck> {
     let mut out = Vec::new();
-    for def in &manifest.packs {
-        let cache = toolchain_archive_cache_path(&def.asset);
-        if cache.is_file() {
-            out.push(CachedToolchainArchive {
-                pack: def.id.clone(),
-                archive_name: def.asset.clone(),
-                size_bytes: archive_size(&cache),
-                location: "cache".into(),
-            });
-            continue;
-        }
-        let download = std::path::PathBuf::from(toolchain_download_dest(&def.asset));
-        if download.is_file() {
-            out.push(CachedToolchainArchive {
-                pack: def.id.clone(),
-                archive_name: def.asset.clone(),
-                size_bytes: archive_size(&download),
-                location: "download".into(),
-            });
+    for def in &manifest.profiles {
+        if let Ok(resolved) = resolve_profile_from_manifest(manifest, &def.id) {
+            out.push(resolved.check(manifest));
         }
     }
     out
 }
 
-pub fn archive_for_reextract(pack: &str) -> Result<std::path::PathBuf, String> {
-    let pack_key = pack.trim().to_lowercase();
-    let archive_name = pack_archive_name(&pack_key)?;
-    let cache = toolchain_archive_cache_path(&archive_name);
-    if cache.is_file() {
-        return Ok(cache);
-    }
-    let download = std::path::PathBuf::from(toolchain_download_dest(&archive_name));
-    if download.is_file() {
-        return Ok(download);
-    }
-    Err(format!(
-        "No local copy of {} — download the toolchain first.",
-        archive_name
-    ))
-}
-
-fn promote_archive_to_cache(archive_path: &std::path::Path, archive_name: &str) -> Result<(), String> {
-    let cache_dir = toolchain_archive_cache_dir();
-    std::fs::create_dir_all(&cache_dir)
-        .map_err(|e| format!("Failed to create toolchain cache dir: {}", e))?;
-    let cache_path = toolchain_archive_cache_path(archive_name);
-    if archive_path == cache_path.as_path() {
-        return Ok(());
-    }
-    if cache_path.exists() {
-        std::fs::remove_file(&cache_path)
-            .map_err(|e| format!("Failed to replace cached archive: {}", e))?;
-    }
-    match std::fs::rename(archive_path, &cache_path) {
-        Ok(()) => Ok(()),
-        Err(_) => {
-            std::fs::copy(archive_path, &cache_path)
-                .map_err(|e| format!("Failed to copy archive to cache: {}", e))?;
-            std::fs::remove_file(archive_path)
-                .map_err(|e| format!("Failed to remove staging archive: {}", e))?;
-            Ok(())
-        }
-    }
-}
-
-/// Resolve GitHub release asset URL, byte size and pinned digest for a toolchain pack.
-pub async fn fetch_toolchain_asset(
-    pack: &str,
-) -> Result<crate::github_releases::ResolvedAsset, String> {
-    let pack_key = pack.trim().to_lowercase();
-    let def = pack_def(&pack_key)?;
-    if def.sha256.trim().is_empty() {
-        return Err(format!(
-            "Toolchain pack '{}' has no pinned sha256 in toolchain/manifest.json.",
-            def.id
-        ));
-    }
-    Ok(crate::github_releases::ResolvedAsset {
-        download_url: crate::github_releases::channel_asset_url(TOOLCHAIN_RELEASE_TAG, &def.asset),
-        name: def.asset.clone(),
-        release_tag: TOOLCHAIN_RELEASE_TAG.to_string(),
-        size: def.size_bytes,
-        digest: Some(def.sha256.clone()),
-        version: None,
-    })
+pub fn toolchain_archive_cache_dir() -> std::path::PathBuf {
+    toolchain_dir().join(".cache")
 }
 
 #[cfg(windows)]
@@ -1620,225 +1553,24 @@ pub fn resolve_7z_exe() -> Result<std::path::PathBuf, String> {
     Err("Portable Foundry toolchain download is supported on Windows only.".into())
 }
 
-const STRAY_TOOLCHAIN_ROOTS: &[&str] = &["cuda", "vs", "Windows Kits", "manifest.json"];
-
-/// Misplaced extract roots from flat archives (cuda/, vs/ at app_root instead of toolchain/).
-fn remove_stray_toolchain_roots_at_app_root(app_root: &std::path::Path) -> Result<(), String> {
-    for name in STRAY_TOOLCHAIN_ROOTS {
-        let p = app_root.join(name);
-        if p.is_file() {
-            std::fs::remove_file(&p)
-                .map_err(|e| format!("Failed to remove stray {}: {}", p.display(), e))?;
-            log::info!("[toolchain] Removed stray file {}", p.display());
-        } else if p.is_dir() {
-            std::fs::remove_dir_all(&p)
-                .map_err(|e| format!("Failed to remove stray {}: {}", p.display(), e))?;
-            log::info!("[toolchain] Removed stray directory {}", p.display());
-        }
-    }
-    Ok(())
-}
-
-/// Replaces the entire portable tree before extract (clean upgrade).
-pub fn prepare_toolchain_upgrade(_pack: &str) -> Result<(), String> {
-    let app_root = crate::config::app_root_dir();
-    let tc = toolchain_dir();
-    if tc.exists() {
-        std::fs::remove_dir_all(&tc).map_err(|e| {
-            format!(
-                "Failed to remove existing toolchain before install: {}",
-                e
-            )
-        })?;
-        log::info!(
-            "[toolchain] Removed existing toolchain tree for install ({})",
-            tc.display()
-        );
-    }
-    remove_stray_toolchain_roots_at_app_root(&app_root)?;
-    Ok(())
-}
-
-#[cfg(windows)]
-fn command_no_window(program: &std::path::Path) -> std::process::Command {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let mut cmd = std::process::Command::new(program);
-    cmd.creation_flags(CREATE_NO_WINDOW);
-    cmd
-}
-
-#[cfg(windows)]
-fn archive_has_toolchain_prefix(archive: &std::path::Path) -> Result<bool, String> {
-    let seven_z = resolve_7z_exe()?;
-    let output = command_no_window(&seven_z)
-        .args(["l", "-slt", &archive.to_string_lossy()])
-        .output()
-        .map_err(|e| format!("Failed to list archive: {}", e))?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("Failed to inspect archive layout: {}", stderr.trim()));
-    }
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    for line in stdout.lines() {
-        let Some(path) = line.strip_prefix("Path = ") else {
-            continue;
-        };
-        let norm = path.trim().replace('\\', "/");
-        if norm == "toolchain" || norm.starts_with("toolchain/") {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
-#[cfg(not(windows))]
-fn archive_has_toolchain_prefix(_archive: &std::path::Path) -> Result<bool, String> {
-    Ok(false)
-}
-
-fn resolve_toolchain_extract_dest(
-    archive: &std::path::Path,
-    app_root: &std::path::Path,
-) -> Result<std::path::PathBuf, String> {
-    if archive_has_toolchain_prefix(archive)? {
-        log::info!(
-            "[toolchain] Prefixed archive — extracting into app root ({})",
-            app_root.display()
-        );
-        Ok(app_root.to_path_buf())
-    } else {
-        let dest = toolchain_dir();
-        log::info!(
-            "[toolchain] Flat archive — extracting into toolchain dir ({})",
-            dest.display()
-        );
-        Ok(dest)
-    }
-}
-
-/// Verify what the installed pack claims to provide — never "everything".
-///
-/// A runtime pack carries only cublas/cublasLt/cudart, so `check_all_profiles_strict`
-/// (devcmd/MSVC/ml64/SDK/nvcc/include/cmake) would fail every runtime installation. The build
-/// pack is the reverse: profiles without the runtime DLLs, because launch needs what build does not.
-fn verify_toolchain_install(def: &ToolchainPackDef) -> Result<(), String> {
-    match def.kind() {
-        PackKind::Runtime => {
-            let cuda = def.cuda.as_deref().ok_or_else(|| {
-                format!("Pack '{}' is a runtime pack without a cuda version", def.id)
-            })?;
-            if cuda_runtime_ready_for_version(cuda) {
-                Ok(())
-            } else {
-                Err(format!(
-                    "CUDA {cuda} runtime is still incomplete after extracting {}.",
-                    def.asset
-                ))
-            }
-        }
-        PackKind::Build | PackKind::Full => {
-            let checks = check_all_profiles_strict()?;
-            let not_ready: Vec<_> = checks.iter().filter(|c| !c.ready).collect();
-            if not_ready.is_empty() {
-                return Ok(());
-            }
-            let details: Vec<String> = not_ready
-                .iter()
-                .flat_map(|c| c.missing.iter().map(|m| format!("{}: {}", c.id, m)))
-                .collect();
-            Err(format!(
-                "Toolchain extracted but {} profile(s) still incomplete:\n  - {}",
-                not_ready.len(),
-                details.join("\n  - ")
-            ))
-        }
-    }
-}
-
-#[cfg(windows)]
-pub fn extract_toolchain_archive(
-    archive: &std::path::Path,
-    dest_root: &std::path::Path,
-) -> Result<(), String> {
-    let _ = resolve_7z_exe()?;
-    crate::archive_util::extract_7z_archive(archive, dest_root)
-}
-
-#[cfg(not(windows))]
-pub fn extract_toolchain_archive(
-    _archive: &std::path::Path,
-    _dest_root: &std::path::Path,
-) -> Result<(), String> {
-    Err("Portable Foundry toolchain download is supported on Windows only.".into())
-}
-
-/// Extract a toolchain archive into the app root.
-///
-/// Full packs replace the tree (as before). Partial packs **merge**: installing `runtime-12.9`
-/// after `runtime-13.4` must not delete 13.4, and a runtime pack must not delete the VS/SDK tree
-/// that the build pack put there. `extract_toolchain_archive` already passes `-aoa`.
-///
-/// Runtime packs are not cached: keeping a 383 MB archive next to a 523 MB extraction is pure
-/// duplication, and re-download is the accepted recovery path for them. Build/full stay cached
-/// for install-from-cache and re-extract.
-pub fn finalize_toolchain_install(archive_path: &std::path::Path, pack: &str) -> Result<(), String> {
-    let app_root = crate::config::app_root_dir();
-    let def = pack_def(pack)?;
-    let archive_name = def.asset.as_str();
-
-    match def.kind() {
-        PackKind::Full => prepare_toolchain_upgrade(&def.id)?,
-        PackKind::Runtime | PackKind::Build => {
-            std::fs::create_dir_all(toolchain_dir())
-                .map_err(|e| format!("Failed to create toolchain dir: {e}"))?;
-        }
-    }
-    remove_stray_toolchain_roots_at_app_root(&app_root)?;
-
-    let extract_dest = resolve_toolchain_extract_dest(archive_path, &app_root)?;
-    extract_toolchain_archive(archive_path, &extract_dest)?;
-    let _ = app_root;
-    verify_toolchain_install(&def)?;
-
-    // The packs carry the tree, not the manifest, so without this a completed install still
-    // reported the previously installed version and the UI insisted it was outdated.
-    write_installed_manifest();
-
-    if def.kind() == PackKind::Runtime {
-        if let Err(e) = std::fs::remove_file(archive_path) {
-            log::warn!(
-                "[toolchain] Runtime pack verified but the archive could not be removed ({}): {e}",
-                archive_path.display()
-            );
-        }
-    } else {
-        promote_archive_to_cache(archive_path, archive_name)?;
-        log::info!(
-            "[toolchain] Verified and cached {} at {}",
-            archive_name,
-            toolchain_archive_cache_path(archive_name).display()
-        );
-    }
-    Ok(())
-}
-
 pub fn install_info(driver_major: Option<u32>) -> Result<ToolchainInstallInfo, String> {
     let app_root = crate::config::app_root_dir();
-    let _ = app_root;
     let tc_dir = toolchain_dir();
-    let checks = check_all_profiles()?;
-    let profiles_ready = checks.iter().filter(|c| c.ready).count();
-    let profiles_total = checks.len();
-
     let manifest = load_manifest()?;
-    // Runtime readiness + driver floors describe what *this app* launches, so they come from
-    // the embedded manifest (`profile_def` rationale). The disk manifest below still owns
-    // pack version and CRT staging.
-    let embedded: ToolchainManifest = serde_json::from_str(EMBEDDED_MANIFEST)
-        .map_err(|e| format!("Embedded toolchain manifest is invalid: {e}"))?;
-    let runtime_ready = check_runtime_ready(&embedded);
-    let runtime_versions: Vec<RuntimeVersionInfo> = embedded
+    let checks = profile_checks_for_manifest(&manifest);
+    let curated_checks: Vec<&ProfileCheck> = checks
+        .iter()
+        .filter(|c| c.id == "edge" || c.id == "stable")
+        .collect();
+    let profiles_ready = curated_checks.iter().filter(|c| c.ready).count();
+    let profiles_total = curated_checks.len();
+
+    let runtime_ready = manifest
+        .profiles
+        .iter()
+        .filter(|p| p.id == "edge" || p.id == "stable")
+        .any(|p| cuda_runtime_ready_for_version(&p.cuda));
+    let runtime_versions: Vec<RuntimeVersionInfo> = manifest
         .profiles
         .iter()
         .map(|p| RuntimeVersionInfo {
@@ -1851,8 +1583,8 @@ pub fn install_info(driver_major: Option<u32>) -> Result<ToolchainInstallInfo, S
             driver_ok: driver_ok(p.min_driver_major, driver_major),
         })
         .collect();
-    let crt_profiles: Vec<String> = manifest.profiles.iter().map(|p| p.id.clone()).collect();
-    let packs: Vec<PackOffering> = embedded
+
+    let packs: Vec<PackOffering> = manifest
         .packs
         .iter()
         .map(|p| {
@@ -1862,12 +1594,12 @@ pub fn install_info(driver_major: Option<u32>) -> Result<ToolchainInstallInfo, S
                     .as_deref()
                     .map(cuda_runtime_ready_for_version)
                     .unwrap_or(false),
-                PackKind::Build => profiles_ready == profiles_total && profiles_total > 0,
-                PackKind::Full => {
-                    profiles_ready == profiles_total
-                        && profiles_total > 0
-                        && check_runtime_ready(&embedded)
-                }
+                PackKind::Build => match p.id.as_str() {
+                    "build-stable" => checks.iter().any(|c| c.id == "stable" && c.ready),
+                    "build-exp" => checks.iter().any(|c| c.id == "exp" && c.ready),
+                    _ => checks.iter().any(|c| c.id == "edge" && c.ready),
+                },
+                PackKind::Full => profiles_ready > 0 && runtime_ready,
             };
             PackOffering {
                 id: p.id.clone(),
@@ -1879,6 +1611,8 @@ pub fn install_info(driver_major: Option<u32>) -> Result<ToolchainInstallInfo, S
             }
         })
         .collect();
+
+    let crt_profiles: Vec<String> = manifest.profiles.iter().map(|p| p.id.clone()).collect();
     let crt_missing: Vec<String> = crt_profiles
         .iter()
         .filter(|p| msvc_crt_missing_message(p, None).is_some())
@@ -1890,26 +1624,14 @@ pub fn install_info(driver_major: Option<u32>) -> Result<ToolchainInstallInfo, S
             .unwrap_or_default()
     });
 
-    // A pack built before this app can lack profiles this build offers; say so instead of
-    // only reporting the per-profile symptoms.
-    let pack_installed_version = load_manifest().ok().map(|m| m.version).unwrap_or(0);
+    let pack_installed_version = crate::vendor_toolchain::load_installed_manifest(&tc_dir)
+        .map(|m| m.version)
+        .unwrap_or(0);
     let pack_expected_version = embedded_manifest_version();
-
-    let cache_dir = toolchain_archive_cache_dir();
-    let _ = std::fs::create_dir_all(&cache_dir);
 
     Ok(ToolchainInstallInfo {
         app_root: app_root.to_string_lossy().to_string(),
-        extract_target: app_root.to_string_lossy().to_string(),
-        archive_cache_dir: cache_dir.to_string_lossy().to_string(),
         toolchain_dir: tc_dir.to_string_lossy().to_string(),
-        release_url: toolchain_release_url(),
-        archive_name: pack_archive_name("build")
-            .unwrap_or_else(|_| "toolchain-build.7z".to_string()),
-        archive_parts: vec![pack_archive_name("build")
-            .unwrap_or_else(|_| "toolchain-build.7z".to_string())],
-        compressed_size_label: "~1.15 GB".to_string(),
-        uncompressed_size_label: "~4.2 GB".to_string(),
         manifest_present: manifest_path().exists(),
         runtime_ready,
         runtime_versions,
@@ -1918,22 +1640,12 @@ pub fn install_info(driver_major: Option<u32>) -> Result<ToolchainInstallInfo, S
         msvc_crt_error,
         profiles_ready,
         profiles_total,
-        all_ready: profiles_ready == profiles_total && profiles_total > 0,
+        all_ready: checks.iter().any(|c| c.ready),
         profile_checks: checks,
-        cached_archives: list_reextractable_archives(),
         pack_installed_version,
         pack_expected_version,
         pack_outdated: pack_is_outdated(pack_installed_version, pack_expected_version),
     })
-}
-
-#[cfg(windows)]
-fn open_path_in_shell(path: &std::path::Path) -> Result<(), String> {
-    std::process::Command::new("explorer")
-        .arg(path)
-        .spawn()
-        .map_err(|e| format!("Failed to open folder: {}", e))?;
-    Ok(())
 }
 
 #[tauri::command]
@@ -1942,47 +1654,6 @@ pub async fn foundry_get_toolchain_install_info(
     // Fresh probe every time: the onboarding nudge re-checks in place after a driver update.
     let driver_major = detect_driver_major().await;
     install_info(driver_major)
-}
-
-/// Opens the app root folder (legacy — prefer cache folder for manual drops).
-#[tauri::command]
-pub async fn foundry_open_toolchain_install_folder() -> Result<(), String> {
-    let root = crate::config::app_root_dir();
-    if let Err(e) = ensure_manifest_on_disk() {
-        log::debug!("[toolchain] ensure_manifest_on_disk: {}", e);
-    }
-    if let Some(parent) = toolchain_dir().parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let _ = std::fs::create_dir_all(toolchain_dir());
-
-    #[cfg(windows)]
-    {
-        open_path_in_shell(&root)
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = root;
-        Err("Portable Foundry toolchain is supported on Windows only.".into())
-    }
-}
-
-/// Opens `.toolchain-download\cache` — drop `toolchain.7z` here for install-from-cache.
-#[tauri::command]
-pub async fn foundry_open_toolchain_cache_folder() -> Result<(), String> {
-    let cache_dir = toolchain_archive_cache_dir();
-    std::fs::create_dir_all(&cache_dir)
-        .map_err(|e| format!("Failed to create toolchain cache dir: {}", e))?;
-
-    #[cfg(windows)]
-    {
-        open_path_in_shell(&cache_dir)
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = cache_dir;
-        Err("Portable Foundry toolchain is supported on Windows only.".into())
-    }
 }
 #[cfg(test)]
 mod crt_tests {
@@ -2068,7 +1739,7 @@ mod crt_tests {
     fn msvc_hostx64_bin_dir_layout() {
         let p = msvc_hostx64_bin_dir("2022", "14.44.35207");
         let s = p.to_string_lossy().replace('\\', "/");
-        assert!(s.ends_with("vs/2022/VC/Tools/MSVC/14.44.35207/bin/Hostx64/x64"), "{s}");
+        assert!(s.ends_with("host/vs/2022/VC/Tools/MSVC/14.44.35207/bin/Hostx64/x64"), "{s}");
     }
 
     /// Missing CRT must produce an actionable message, never a bare panic/None-on-error.
@@ -2106,7 +1777,7 @@ mod crt_tests {
     #[test]
     fn apply_crt_preserves_command_cuda_path() {
         let mut cmd = std::process::Command::new("cmd");
-        let cuda_marker = r"C:\app\toolchain\cuda\v13.4\bin\x64";
+        let cuda_marker = r"C:\app\sdk\backends\cuda\v13.4\bin\x64";
         let seeded = format!("{cuda_marker};C:\\Windows\\System32");
         cmd.env("PATH", &seeded);
         // engine_dir absent / incomplete forces the PATH-fallback branch when a portable
@@ -2165,8 +1836,8 @@ mod isolation_tests {
     /// silently reintroduce the system dependency the pack exists to remove.
     #[test]
     fn embedded_manifest_is_portable_and_self_consistent() {
-        let manifest: ToolchainManifest =
-            serde_json::from_str(EMBEDDED_MANIFEST).expect("embedded manifest parses");
+        let manifest = embedded_manifest().expect("embedded manifest builds");
+        assert_eq!(manifest.version, 5);
         assert!(!manifest.profiles.is_empty(), "manifest lists no profiles");
         assert!(
             !manifest.windows_sdk_version.trim().is_empty(),
@@ -2176,9 +1847,10 @@ mod isolation_tests {
         for (key, vs) in [("2022", &manifest.vs.vs2022), ("2026", &manifest.vs.vs2026)] {
             assert!(
                 !Path::new(&vs.devcmd).is_absolute(),
-                "vs.{key}.devcmd is absolute ({}) — it must resolve inside the pack",
+                "vs.{key}.devcmd is absolute ({}) — it must resolve inside sdk/",
                 vs.devcmd
             );
+            assert!(vs.devcmd.starts_with("host/vs/"));
             assert!(!vs.msvc_version.trim().is_empty(), "vs.{key}.msvc_version is empty");
         }
 
@@ -2196,24 +1868,9 @@ mod isolation_tests {
             );
         }
 
-        // Every pack is downloaded by name and verified against this digest. A malformed
-        // pin is a 404-or-refuse at install time, so catch it where the manifest is parsed.
         assert!(!manifest.packs.is_empty(), "manifest lists no packs");
         for pack in &manifest.packs {
-            assert_eq!(
-                pack.sha256.len(),
-                64,
-                "pack '{}' must pin a 64-char sha256, got {} chars",
-                pack.id,
-                pack.sha256.len()
-            );
-            assert!(
-                pack.sha256
-                    .chars()
-                    .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()),
-                "pack '{}' sha256 must be bare lowercase hex",
-                pack.id
-            );
+            assert!(!pack.id.trim().is_empty());
             assert!(pack.size_bytes > 0, "pack '{}' pins no size", pack.id);
         }
     }
@@ -2226,7 +1883,7 @@ mod isolation_tests {
         let inherited = [
             r"C:\Windows\system32",
             r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.4\bin",
-            r"D:\Other\App\toolchain\cuda\v12.9\bin",
+            r"D:\Other\App\sdk\backends\cuda\v12.9\bin",
             r"C:\Windows",
         ]
         .join(";");
@@ -2236,8 +1893,8 @@ mod isolation_tests {
             "a system CUDA install survived the scrub: {scrubbed}"
         );
         assert!(
-            !scrubbed.to_lowercase().contains(r"toolchain\cuda"),
-            "another app's toolchain CUDA survived the scrub: {scrubbed}"
+            !scrubbed.to_lowercase().contains(r"sdk\backends\cuda"),
+            "another app's SDK CUDA survived the scrub: {scrubbed}"
         );
         assert_eq!(
             scrubbed, r"C:\Windows\system32;C:\Windows",
@@ -2257,7 +1914,7 @@ mod isolation_tests {
         assert!(path_entry_is_foreign_cuda(
             "C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v12.9/bin"
         ));
-        assert!(path_entry_is_foreign_cuda(r"D:\Apps\blackwell\toolchain\cuda\v13.4\bin"));
+        assert!(path_entry_is_foreign_cuda(r"D:\Apps\blackwell\sdk\backends\cuda\v13.4\bin"));
         assert!(!path_entry_is_foreign_cuda(r"C:\Windows\system32"));
         assert!(!path_entry_is_foreign_cuda("   "));
     }

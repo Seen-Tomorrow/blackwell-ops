@@ -1,12 +1,12 @@
 ﻿#requires -Version 7.0
 # Majestic - private release automation for Blackwell Ops.
-# Usage: .\scripts\majestic\majestic.ps1 -Mode check|pack|ship|bump|ship-toolchain|pack-provider [-DryRun]
+# Usage: .\scripts\majestic\majestic.ps1 -Mode check|pack|ship|bump|pack-provider [-DryRun]
 #   pack-provider = rebuild engine packs (all enginePacks, or one with -ProviderId/-ProfileId)
 #   ships from the pack manifest; there is no per-plugin ship mode any more
 
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('check', 'pack', 'ship', 'pack-link', 'ship-link', 'bump', 'ship-toolchain', 'pack-provider', 'ship-provider', 'ship-engines')]
+    [ValidateSet('check', 'pack', 'ship', 'pack-link', 'ship-link', 'bump', 'pack-provider', 'ship-provider', 'ship-engines')]
     [string]$Mode,
 
     [ValidateSet('app', 'full')]
@@ -1638,132 +1638,6 @@ function Invoke-MajesticShip {
 
 $config = Read-MajesticConfig
 
-function Invoke-MajesticShipToolchain {
-    param($Config)
-
-    Assert-ShipUnlocked
-
-    # Ship every pack the embedded manifest can ask for. The app resolves assets by name from
-    # its own compiled-in manifest, so an asset missing here is a user-visible 404 during
-    # onboarding - and a digest mismatch means the app refuses the download. Fail closed.
-    $manifest_path = Join-Path $root 'toolchain\manifest.json'
-    $manifest = Get-Content -LiteralPath $manifest_path -Raw -Encoding UTF8 | ConvertFrom-Json
-    if (-not $manifest.packs -or @($manifest.packs).Count -eq 0) {
-        throw "toolchain\manifest.json has no packs[] - run scripts\pack-toolchain-packs.ps1 first."
-    }
-
-    $assets = @()
-    foreach ($p in $manifest.packs) {
-        $candidates = @(
-            (Join-Path $root (Join-Path 'work' $p.asset)),
-            (Join-Path $root (Join-Path '.majestic-out' $p.asset))
-        )
-        $found = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-        if (-not $found) {
-            throw ("Missing pack asset '{0}' for '{1}'. Build it with scripts\pack-toolchain-packs.ps1." -f $p.asset, $p.id)
-        }
-        $sha = Get-FileSha256Hex -Path $found
-        if ($p.sha256 -and $sha -ne $p.sha256.ToLowerInvariant()) {
-            throw ("Pack '{0}' digest mismatch: manifest says {1}, file is {2}. Re-run pack-toolchain-packs.ps1 and commit the manifest." -f $p.id, $p.sha256, $sha)
-        }
-        $assets += (Get-Item -LiteralPath $found)
-    }
-
-    # Content check applies to the full pack: it is the one that must contain both CUDA trees.
-    $full_asset = $assets | Where-Object { $_.Name -eq 'toolchain.7z' } | Select-Object -First 1
-    if ($full_asset) {
-        & (Join-Path $root 'scripts\toolchain-validate-archive.ps1') -Archive $full_asset.FullName
-    }
-
-    $tag = 'toolchain'
-    $channel = Get-ReleaseChannel -Tag $tag
-    $repo = $Config.repo
-    $total_mb = [math]::Round((($assets | Measure-Object Length -Sum).Sum) / 1MB, 1)
-    Write-Majestic ("About to upload {0} toolchain asset(s), {1} MB total, to tag '{2}' on {3}" -f $assets.Count, $total_mb, $tag, $repo) -Color Cyan
-    foreach ($a in $assets) {
-        Write-Majestic ("  {0}  {1:N1} MB" -f $a.Name, ($a.Length / 1MB)) -Color DarkGray
-    }
-
-    if ($DryRun) {
-        Write-Majestic "[dry-run] would upload $($assets.Count) asset(s) to release $tag" -Color Yellow
-        return
-    }
-
-    if (-not $Force) {
-        $confirm = Read-Host "Type YES to ship $($assets.Count) toolchain archive(s)"
-        if ($confirm -ne 'YES') {
-            Write-Majestic "Ship cancelled." -Color Yellow
-            return
-        }
-    } else {
-        Write-Majestic "Force: shipping toolchain assets without prompt" -Color DarkGray
-    }
-
-    if (-not (Get-Command gh -ErrorAction SilentlyContinue)) {
-        throw "GitHub CLI (gh) is required. Install: https://cli.github.com/"
-    }
-
-    $release_meta = Get-GhReleaseView -Tag $tag -Repo $repo
-    if ($null -eq $release_meta) {
-        Write-Majestic "Creating GitHub release $tag..." -Color Cyan
-        gh release create $tag --repo $repo --title ([string]$channel.title) --notes ([string]$channel.blurb) --latest=false
-        if ($LASTEXITCODE -ne 0) { throw "gh release create $tag failed" }
-        $release_meta = Get-GhReleaseView -Tag $tag -Repo $repo
-    } elseif ($release_meta.isImmutable) {
-        throw "Release $tag is immutable - delete it on GitHub or use a new tag before re-uploading."
-    }
-
-    $published = @{}
-    foreach ($a in @($release_meta.assets)) { $published[[string]$a.name] = $a }
-
-    $verifyFiles = @()
-    $toUpload = @()
-    foreach ($a in $assets) {
-        $sha = Get-FileSha256Hex -Path $a.FullName
-        $verifyFiles += [PSCustomObject]@{ name = $a.Name; bytes = [long]$a.Length; sha256 = $sha }
-        $cur = $published[$a.Name]
-        $sameSize = ($null -ne $cur) -and ([long]$cur.size -eq [long]$a.Length)
-        $digestOk = $true
-        if ($null -ne $cur -and $cur.digest) {
-            $digestOk = (([string]$cur.digest).ToLowerInvariant() -eq ('sha256:' + $sha.ToLowerInvariant()))
-        }
-        if ($sameSize -and $digestOk) {
-            Write-Majestic "  already published, skipping upload: $($a.Name)" -Color DarkGray
-        } else {
-            $toUpload += $a.FullName
-        }
-    }
-
-    if ($toUpload.Count -gt 0) {
-        Write-Majestic "Uploading $($toUpload.Count) toolchain asset(s) (clobber)..." -Color Cyan
-        gh release upload $tag --repo $repo --clobber @toUpload
-        if ($LASTEXITCODE -ne 0) { throw "gh release upload failed" }
-    }
-
-    Invoke-ChannelAssetVerify -Tag $tag -Repo $repo -Files $verifyFiles
-
-    $keep = @($verifyFiles | ForEach-Object { $_.name })
-    $view = gh release view $tag --repo $repo --json assets | ConvertFrom-Json
-    foreach ($asset in @($view.assets)) {
-        if ($keep -notcontains $asset.name) {
-            Write-Majestic "  prune $tag/$($asset.name)" -Color DarkGray
-            gh release delete-asset $tag $asset.name --repo $repo --yes | Out-Null
-        }
-    }
-
-    $body = New-ToolchainReleaseBody -Channel $channel -Manifest $manifest
-    $bodyPath = Join-Path $out_root "release-body-$tag.md"
-    if (-not (Test-Path -LiteralPath $out_root)) { New-Item -ItemType Directory -Path $out_root -Force | Out-Null }
-    $utf8NoBom = New-Object System.Text.UTF8Encoding $false
-    [System.IO.File]::WriteAllText($bodyPath, $body, $utf8NoBom)
-    gh release edit $tag --repo $repo --title ([string]$channel.title) --notes-file $bodyPath --latest=false | Out-Null
-    if ($LASTEXITCODE -ne 0) { Write-Majestic "  WARN: release body update failed for $tag" -Color Yellow }
-
-    Write-Majestic "SHIPPED toolchain - https://github.com/$repo/releases/tag/$tag" -Color Green
-    & (Join-Path $root 'scripts\prune-staging.ps1') -OutRoot $out_root -Root $root
-}
-
-
 switch ($Mode) {
     'check' {
         $ready = Invoke-MajesticCheck -Config $config -Variant $Variant
@@ -1774,7 +1648,6 @@ switch ($Mode) {
     'pack-link' { Invoke-MajesticLinkPack }
     'ship-link' { Invoke-MajesticLinkShip }
     'bump' { Invoke-MajesticBump }
-    'ship-toolchain' { Invoke-MajesticShipToolchain -Config $config }
     'pack-provider' {
         # Engine packs are built from the policy (enginePacks), not from a provider list.
         $pack_args = @{ OutDir = $out_root }

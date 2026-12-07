@@ -22,21 +22,16 @@ Menu: **10 BUMP** → CHECK → PACK → SHIP (plus backups and dry-runs).
 | **Daily app** | `majestic:pack:app` → `majestic:ship` | `app` channel: App `.7z` + `channel.json` |
 | **Release** | `majestic:pack` → `majestic:ship` | `app` + `full` + `engines` channels: App `.7z`, FULL setup, both engine packs |
 | **One engine** | `majestic:pack:engines -- -ProviderId ggml-master -ProfileId edge` → `majestic:ship:engines -- -ProviderId ggml-master -ProfileId edge` | rebuilds that pack + `engines.json`, then publishes it to the `engines` channel — no app build |
-| **Rare** | `majestic:toolchain` → `majestic:ship-toolchain` | `toolchain` channel |
 
-## Source of truth (four files, no others)
+## Source of truth (three files, no others)
 
 | File | Owns |
 |---|---|
 | `scripts/distribution-policy.json` | `nsisCore` (profiles **inside** the installer — EDGE only), `enginePacks` (profiles published as packs — EDGE + STABLE), `plugins` (empty; not part of this flow), `recommendedEngine` |
 | `src-tauri/runtime-catalog/engines.json` | every engine pack: asset name, sha256, size, CUDA, build id (written by `pack-provider-runtime.ps1`, committed, **embedded in the app**) |
-| `toolchain/manifest.json` | toolchain packs: `runtime-<cuda>`, `build` + digests (written by `pack-toolchain-packs.ps1`) |
 | `src-tauri/release-channels.json` | channel tags, asset class/product names, retention, release titles/blurbs |
 
-Both pack manifests are **embedded in the binary**, so the app asks for an exact asset name and
-verifies the digest itself. Adding an engine later = edit the policy + pack it; do not edit the
-scripts. The app refuses a pack whose name/digest its own build does not pin, which is why engine
-packs are always built **before** the app compiles (`PACK` does this automatically).
+`engines.json` is **embedded in the binary**, so the app asks for an exact asset name and verifies the digest itself. Adding an engine later = edit the policy + pack it; do not edit the scripts. The app refuses a pack whose name/digest its own build does not pin, which is why engine packs are always built **before** the app compiles (`PACK` does this automatically).
 
 ## Or npm
 
@@ -53,9 +48,6 @@ npm run majestic:ship:engines   # publish staged engine packs to the `engines` c
 npm run majestic:ship:engines -- -ProviderId ggml-master -ProfileId edge  # just one
 
 npm run majestic:ship      # publishes every channel the pack manifest names
-
-npm run majestic:toolchain
-npm run majestic:ship-toolchain  # uploads every pack listed in toolchain/manifest.json
 ```
 
 Dry-run without touching anything: append `-- -DryRun`, e.g. `npm run majestic:ship -- -DryRun`.
@@ -95,14 +87,13 @@ keep working and simply never see a half-published version.
 | `APP_UPDATE_Blackwell-Ops-vX.Y.Z.7z` | `app` | lean update: exe + templates + catalog + foundry patches + 7z |
 | `FULL_SETUP_Blackwell-Ops-vX.Y.Z.exe` | `full` | first install: app + **EDGE seed** (~140 MB compressed) |
 | `ENGINE_ggml-master-{edge,stable}-{llamaVersion}-{build}.7z` | `engines` | engine packs, CRT included, digest-pinned by the channel manifest; independent of app builds |
-| `toolchain-rt-{13.4,12.9}-v4.7z`, `toolchain-build-v4.7z` | `toolchain` | split toolchain packs |
 | `OYM_link_b{build}.7z` | `link` (Pre-release) | remote client update |
 
 Nothing is picked by filename — the app reads `channel.json`.
 
 ## Channels are not versions
 
-- Channel tags (`app`, `full`, `engines`, `toolchain`, `link`) never move and never
+- Channel tags (`app`, `full`, `engines`, `link`) never move and never
   carry a version. The **git tag** `vX.Y.Z` is the provenance record.
 - Retention: `full` = 1, `app` = 10, `engines` = 5 per profile, `link` = 5, pruned on every ship and derived from the manifest's retained list.
 - Rollback is a metadata edit: point `channel.json`'s `latest` at the previous entry and upload only

@@ -612,7 +612,7 @@ pub fn describe_process_exit_code(code: i32) -> String {
         // Loader failures. All three kill the process before main(), so the engine log is empty
         // and the only evidence is this code — that is why they must not fall through to NTSTATUS.
         -1073741515 => format!(
-            "{code} (STATUS_DLL_NOT_FOUND 0xC0000135 — a dependent DLL is missing and the process died in the loader before any engine log; check the portable CUDA runtime (toolchain/cuda/v<ver>) and the MSVC runtime beside the exe)"
+            "{code} (STATUS_DLL_NOT_FOUND 0xC0000135 — a dependent DLL is missing and the process died in the loader before any engine log; check the portable CUDA runtime (sdk/backends/cuda/v<ver>) and the MSVC runtime beside the exe)"
         ),
         -1073741511 => format!(
             "{code} (STATUS_ENTRYPOINT_NOT_FOUND 0xC0000139 — a DLL was found but lacks an export the engine needs; usually a stale MSVC or CUDA runtime winning the search order)"

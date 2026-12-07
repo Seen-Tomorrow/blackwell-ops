@@ -119,7 +119,7 @@ function Test-StaticPeImports([string]$rootDir) {
         }
     }
 
-    foreach ($sub in @('runtime', 'toolchain\cuda')) {
+    foreach ($sub in @('runtime', 'sdk\backends\cuda')) {
         $dir = Join-Path $rootDir $sub
         if (Test-Path -LiteralPath $dir) {
             Get-ChildItem -LiteralPath $dir -Recurse -File -Include '*.exe', '*.dll' | ForEach-Object {
@@ -133,7 +133,7 @@ function Test-StaticPeImports([string]$rootDir) {
     }
 
     $cudaBinDirs = @()
-    $tcCuda = Join-Path $rootDir 'toolchain\cuda'
+    $tcCuda = Join-Path $rootDir 'sdk\backends\cuda'
     if (Test-Path -LiteralPath $tcCuda) {
         $cudaBinDirs = @(Get-ChildItem -LiteralPath $tcCuda -Recurse -Directory -Filter 'bin' | ForEach-Object {
             $_.FullName

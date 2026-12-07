@@ -277,7 +277,7 @@ function Get-MsvcRedistX64Dirs {
     param([string]$ToolchainRoot = '')
     $dirs = @()
     if ($ToolchainRoot) {
-        $vs_root = Join-Path $ToolchainRoot 'vs'
+        $vs_root = Join-Path $ToolchainRoot 'host\vs'
         if (Test-Path -LiteralPath $vs_root) {
             foreach ($year in Get-ChildItem -LiteralPath $vs_root -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending) {
                 $redist = Join-Path $year.FullName 'VC\Redist\MSVC'
@@ -327,7 +327,7 @@ function Find-MsvcRuntimeSet {
     param([string]$ToolchainRoot = '')
     $sets = [System.Collections.Generic.List[hashtable]]::new()
     if ($ToolchainRoot) {
-        $files = Get-MsvcRuntimeSetFromDir (Join-Path $ToolchainRoot 'msvc-runtime\x64')
+        $files = Get-MsvcRuntimeSetFromDir (Join-Path $ToolchainRoot 'host\crt\x64')
         if (Test-MsvcRuntimeSet $files) { $sets.Add($files) }
     }
     foreach ($x64 in Get-MsvcRedistX64Dirs -ToolchainRoot $ToolchainRoot) {
@@ -349,29 +349,6 @@ function Find-MsvcRuntimeSet {
         }
     }
     return $best
-}
-
-function Install-MsvcRuntimeSet {
-    <#
-    .SYNOPSIS
-        Materialises toolchain/msvc-runtime/x64 from the newest complete source set.
-        This is the canonical runtime shipped in the build pack and staged beside engines.
-    #>
-    param(
-        [Parameter(Mandatory = $true)][string]$ToolchainRoot
-    )
-    $files = Find-MsvcRuntimeSet -ToolchainRoot $ToolchainRoot
-    if (-not $files) {
-        throw "No complete x64 MSVC runtime set found ($($script:MsvcRuntimeDlls -join ', ')). Install the VC++ 2015-2022 x64 redistributable or expose one VC Redist x64 tree, then re-populate the toolchain."
-    }
-    $dest = Join-Path $ToolchainRoot 'msvc-runtime\x64'
-    New-Item -ItemType Directory -Path $dest -Force | Out-Null
-    foreach ($dll in $script:MsvcRuntimeDlls) {
-        Copy-Item -LiteralPath $files[$dll] -Destination $dest -Force
-    }
-    $sources = ($script:MsvcRuntimeDlls | ForEach-Object { Split-Path -Parent $files[$_] } | Select-Object -Unique) -join ' + '
-    Write-Host ("[crt] toolchain runtime set <- {0} ({1} DLLs)" -f $sources, $script:MsvcRuntimeDlls.Count) -ForegroundColor DarkGray
-    return $dest
 }
 
 function Install-MsvcCrtIntoDirs {

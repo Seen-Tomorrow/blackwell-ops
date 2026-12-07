@@ -353,7 +353,7 @@ export default function DownloadProgressRow({
 
       {task.status === "scanning" && task.taskKind === "toolchain" && (
         <p className="dl-row-scan dl-row-scan--full font-mono">
-          {task.statusMessage ?? task.error ?? "Extracting toolchain…"} (~4 GB, may take a few minutes)
+          {task.statusMessage ?? task.error ?? "Provisioning SDK…"}
         </p>
       )}
       {task.status === "scanning" && task.taskKind === "app" && (

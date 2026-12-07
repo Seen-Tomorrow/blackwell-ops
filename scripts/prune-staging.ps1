@@ -1,9 +1,9 @@
 #requires -Version 7.0
 # Prune old staged release assets in .majestic-out.
 #
-# Keeps everything still referenced by the newest pack manifest (manifest-v*.json),
-# runtime-catalog/engines.json and toolchain/manifest.json, plus one rollback copy per
-# asset class. Everything else has already been uploaded to its channel.
+# Keeps everything still referenced by the newest pack manifest (manifest-v*.json)
+# and runtime-catalog/engines.json, plus one rollback copy per asset class. Everything
+# else has already been uploaded to its channel.
 #
 # Best-effort by design: it runs after a successful ship and must never fail the ship.
 
@@ -38,15 +38,7 @@ try {
         }
     }
 
-    $toolchain_manifest = Join-Path $Root 'toolchain\manifest.json'
-    if (Test-Path -LiteralPath $toolchain_manifest) {
-        $doc = Get-Content -LiteralPath $toolchain_manifest -Raw -Encoding UTF8 | ConvertFrom-Json
-        foreach ($p in @($doc.packs)) {
-            if ($p.asset) { $protected[(Split-Path -Leaf ([string]$p.asset))] = $true }
-        }
-    }
-
-    $classes = @('ENGINE_', 'APP_UPDATE_', 'FULL_SETUP_', 'LINK_', 'OYM_link', 'OYM_Link', 'toolchain-')
+    $classes = @('ENGINE_', 'APP_UPDATE_', 'FULL_SETUP_', 'LINK_', 'OYM_link', 'OYM_Link')
     $files = @(Get-ChildItem -LiteralPath $OutRoot -File)
     $removed = 0
     $freed = 0

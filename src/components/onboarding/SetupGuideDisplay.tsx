@@ -14,7 +14,7 @@ import { useSetupPathsActions } from "../../hooks/useSetupPathsActions";
 import { useDownloadTasks } from "../../hooks/useDownloadTasks";
 import { errorMessage } from "../../lib/blackwellError";
 import type { DownloadTask } from "../../lib/types";
-import type { ToolchainInstallInfo } from "../FoundryToolchainPanel";
+import type { ToolchainInstallInfo } from "../SdkComponentsPanel";
 
 interface SetupGuideDisplayProps {
   phase: SetupPhase;
@@ -46,7 +46,13 @@ function formatSpeed(bps: number): string {
 }
 
 function taskForPack(tasks: DownloadTask[], packId: string): DownloadTask | undefined {
-  return tasks.find((t) => t.quantType === packId || t.quantType === `toolchain:${packId}`);
+  return tasks.find(
+    (t) =>
+      t.quantType === packId ||
+      t.quantType === `toolchain:${packId}` ||
+      t.quantType === `build-${DEFAULT_BINARY_PROFILE}` ||
+      (DEFAULT_BINARY_PROFILE === "edge" && t.quantType === "build"),
+  );
 }
 
 /**

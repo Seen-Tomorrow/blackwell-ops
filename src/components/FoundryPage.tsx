@@ -36,8 +36,8 @@ export default function FoundryPage({
     buildProgress?.providerId ?? foundryTarget?.providerId ?? providers[0]?.id ?? "",
   );
   const [mode, setMode] = useState<FoundryMode>(() => {
-    const env = foundryTarget?.environment ?? buildProgress?.environment;
-    return env === "stable" ? "stable" : "edge";
+    const env = normalizeBinaryProfile(foundryTarget?.environment ?? buildProgress?.environment);
+    return env;
   });
   const [cacheProfile, setCacheProfile] = useState<Env>(() =>
     normalizeBinaryProfile(foundryTarget?.environment ?? buildProgress?.environment),
@@ -47,8 +47,8 @@ export default function FoundryPage({
   useEffect(() => {
     if (!foundryTarget) return;
     setProviderId(foundryTarget.providerId);
-    setMode(foundryTarget.environment === "stable" ? "stable" : "edge");
-    setCacheProfile(foundryTarget.environment);
+    setMode(normalizeBinaryProfile(foundryTarget.environment));
+    setCacheProfile(normalizeBinaryProfile(foundryTarget.environment));
   }, [foundryTarget?.providerId, foundryTarget?.environment]);
 
   // Queue advancing EDGE → STABLE should keep the page pointed at the live profile
@@ -56,10 +56,8 @@ export default function FoundryPage({
   useEffect(() => {
     if (!buildProgress?.providerId) return;
     setProviderId(buildProgress.providerId);
-    setMode(prev =>
-      prev === "both"
-        ? "both"
-        : normalizeBinaryProfile(buildProgress.environment) === "stable" ? "stable" : "edge",
+    setMode((prev) =>
+      prev === "both" ? "both" : normalizeBinaryProfile(buildProgress.environment),
     );
     setCacheProfile(normalizeBinaryProfile(buildProgress.environment));
   }, [buildProgress?.providerId, buildProgress?.environment]);
@@ -76,7 +74,7 @@ export default function FoundryPage({
   }, [providers, providerId]);
 
   const provider = providers.find((p) => p.id === providerId) ?? providers[0];
-  const primaryEnv: Env = mode === "stable" ? "stable" : "edge";
+  const primaryEnv: Env = mode === "both" ? "edge" : mode;
   const providerLabel = provider?.display_name || provider?.id || "";
 
   const meta = useMemo(() => {

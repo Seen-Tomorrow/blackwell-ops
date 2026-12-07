@@ -28,8 +28,8 @@ The vitals are ~35 MB in a typical install.
 |---|---|---|
 | `blackwell-ops.exe`, `uninstall.exe` | program | installer |
 | `bin\`, `runtime\`, `foundry\patches\` | installer payload | installer |
-| `tmp\`, `.toolchain-download\` | scratch / interrupted-download cache | — |
-| `toolchain\` | CUDA / VS / CMake packs (~4.4 GB) | re-download via setup wizard |
+| `tmp\` | scratch / temporary files | — |
+| `sdk\` | Vendor-direct CUDA / VS / CMake SDK (~1.5 GB) | re-download via setup wizard |
 | `foundry\engines\` | llama.cpp source + build trees (~4.9 GB) | re-clone + rebuild |
 | `foundry\artifacts\` | built engines (~0.6 GB) | rebuild in Foundry |
 | `runtime-catalog\` | downloaded engine packs | re-download from the engines channel |
@@ -50,8 +50,8 @@ That is roughly 14–17 GB on a full install.
 ## Old builds / leftovers
 
 Older installers only deleted the exe and files listed as resources; directory resources were
-not removed, so a "successful" uninstall could leave `runtime\`, `toolchain\`, `foundry\`,
-`bin\`, `external-tools\codex\` and `.toolchain-download\` behind. The current uninstaller removes those
+not removed, so a "successful" uninstall could leave `runtime\`, `sdk\`, `foundry\`,
+`bin\` and `external-tools\codex\` behind. The current uninstaller removes those
 explicitly. If a machine was uninstalled with an older build, delete those folders manually
 (or reinstall then uninstall) — the current uninstaller will also clean any that remain in the
 folder it is uninstalling.
@@ -59,4 +59,4 @@ folder it is uninstalling.
 ## Update in place
 
 Updates never run this logic: `/UPDATE` skips the checkbox and uninstall section entirely, so
-config, engines, toolchain and foundry builds stay in place across updates.
+config, engines, sdk and foundry builds stay in place across updates.

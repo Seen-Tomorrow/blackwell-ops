@@ -1,0 +1,263 @@
+/* Shared SDK components panel (CUDA Runtimes + Foundry Build Tools).
+   Matches SoftwareDownloads.module.css / EngineConfig.module.css:
+   --font-sans for titles/labels/buttons, --font-mono (tabular-nums) for versions/sizes/progress.
+   Theme tokens only (--theme-* / --type-*); zero color literals. */
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.section {
+  border-radius: 4px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.sectionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.45rem 0.75rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--theme-border) 55%, transparent);
+  background: color-mix(in srgb, var(--theme-panel) 55%, transparent);
+}
+
+.sectionTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-family: var(--font-sans);
+  font-size: var(--type-micro);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--theme-text-muted);
+}
+
+.sectionIcon {
+  color: var(--theme-accent);
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.sectionMeta {
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  color: color-mix(in srgb, var(--theme-text-muted) 75%, transparent);
+  white-space: nowrap;
+}
+
+.rowList {
+  display: flex;
+  flex-direction: column;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.65rem 0.85rem;
+  border-left: 2px solid transparent;
+  border-bottom: 1px solid color-mix(in srgb, var(--theme-border) 45%, transparent);
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.row:last-child {
+  border-bottom: 0;
+}
+
+.row:hover {
+  background: color-mix(in srgb, var(--theme-accent) 4%, transparent);
+}
+
+.rowMain {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.rowTitleLine {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.itemName {
+  font-family: var(--font-sans);
+  font-size: var(--type-body);
+  font-weight: 600;
+  color: var(--theme-text);
+  white-space: nowrap;
+}
+
+.metaText {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--type-tiny);
+  color: var(--theme-text-muted);
+  white-space: nowrap;
+}
+
+.statusBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 2px;
+  font-family: var(--font-sans);
+  font-size: var(--type-micro);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.statusOk {
+  color: var(--theme-accent);
+  border: 1px solid color-mix(in srgb, var(--theme-accent) 35%, transparent);
+  background: color-mix(in srgb, var(--theme-accent) 10%, transparent);
+}
+
+.statusWarn {
+  color: var(--theme-warn);
+  border: 1px solid color-mix(in srgb, var(--theme-warn) 42%, transparent);
+  background: color-mix(in srgb, var(--theme-warn) 12%, transparent);
+}
+
+.statusMuted {
+  color: var(--theme-text-muted);
+  border: 1px solid color-mix(in srgb, var(--theme-border) 70%, transparent);
+  background: color-mix(in srgb, var(--theme-border) 20%, transparent);
+}
+
+.subLine {
+  font-family: var(--font-sans);
+  font-size: var(--type-tiny);
+  color: var(--theme-text-muted);
+  line-height: 1.4;
+}
+
+.progressTrack {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--theme-border) 60%, transparent);
+  overflow: hidden;
+  margin-top: 0.15rem;
+}
+
+.progressFill {
+  height: 100%;
+  background: var(--theme-accent);
+  transition: width 0.2s ease;
+}
+
+.rowActions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-shrink: 0;
+}
+
+.actionBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.36rem 0.72rem;
+  border-radius: 3px;
+  font-family: var(--font-sans);
+  font-size: var(--type-tiny);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.actionBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.actionPrimary {
+  color: var(--theme-accent);
+  border: 1px solid color-mix(in srgb, var(--theme-accent) 50%, transparent);
+  background: color-mix(in srgb, var(--theme-accent) 12%, transparent);
+}
+
+.actionPrimary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--theme-accent) 22%, transparent);
+  border-color: var(--theme-accent);
+}
+
+.actionWarn {
+  color: var(--theme-warn);
+  border: 1px solid color-mix(in srgb, var(--theme-warn) 50%, transparent);
+  background: color-mix(in srgb, var(--theme-warn) 12%, transparent);
+}
+
+.actionWarn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--theme-warn) 22%, transparent);
+  border-color: var(--theme-warn);
+}
+
+.actionMuted {
+  color: var(--theme-text-muted);
+  border: 1px solid var(--theme-border);
+  background: transparent;
+}
+
+.actionMuted:hover:not(:disabled) {
+  color: var(--theme-text);
+  border-color: color-mix(in srgb, var(--theme-text) 35%, transparent);
+}
+
+.actionSize {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+
+.readyStrip {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0.75rem;
+  border-radius: 4px;
+}
+
+.readyLabel {
+  font-family: var(--font-sans);
+  font-size: var(--type-micro);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--theme-text-muted);
+}
+
+.readyDetail {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  color: var(--theme-text-muted);
+}
+
+.errorBanner {
+  padding: 0.45rem 0.75rem;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--theme-danger) 45%, transparent);
+  background: color-mix(in srgb, var(--theme-danger) 10%, transparent);
+  color: var(--theme-danger);
+  font-family: var(--font-sans);
+  font-size: var(--type-tiny);
+}

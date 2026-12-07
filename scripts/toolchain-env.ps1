@@ -5,18 +5,18 @@
 # "VS Build Tools" install. When that is uninstalled nothing provides them, and the
 # link fails with "rust-lld: error: could not open 'kernel32.lib'".
 #
-# This repo already ships the toolchain under <app root>\toolchain, described by
-# toolchain/manifest.json; vs/<ver>/devcmd.bat is generated from it. This script
-# applies the same environment to the current PowerShell session, so cargo,
-# `npm run dev`, `npm run build:rust`, `cargo test` and cl.exe all work.
+# This repo stores the portable SDK under <app root>\sdk, described by
+# sdk/manifest.json. This script applies the environment to the current PowerShell
+# session, so cargo, `npm run dev`, `npm run build:rust`, `cargo test` and cl.exe
+# all work.
 #
 # Usage (dot-source so the variables stay in your shell):
 #   . .\scripts\toolchain-env.ps1
 #   npm run dev
 #
 # Optional arguments:
-#   -ToolchainRoot "D:\path\to\toolchain"   explicit toolchain directory
-#   -Vs 2026                                pick the manifest VS entry (default 2022)
+#   -ToolchainRoot "D:\path\to\sdk"         explicit SDK directory
+#   -Vs 2026                                unused (kept for caller compatibility)
 #   -Quiet                                  no summary output (for $PROFILE)
 
 [CmdletBinding()]
@@ -37,13 +37,16 @@ function Resolve-ToolchainRoot {
     }
     $repoRoot = Split-Path $PSScriptRoot -Parent
     # App root is target/<profile> in DEV, the portable folder in REL.
-    foreach ($rel in @("src-tauri\target\debug\toolchain", "src-tauri\target\release\toolchain")) {
+    foreach ($rel in @(
+        "src-tauri\target\debug\sdk",
+        "src-tauri\target\release\sdk"
+    )) {
         $candidate = Join-Path $repoRoot $rel
         if (Test-Path -LiteralPath (Join-Path $candidate "manifest.json")) {
             return $candidate
         }
     }
-    throw "No portable toolchain found. Expected src-tauri\target\debug\toolchain\manifest.json (or pass -ToolchainRoot)."
+    throw "No portable SDK found. Expected src-tauri\target\debug\sdk\manifest.json (or pass -ToolchainRoot)."
 }
 
 function Prepend-Unique([string]$Name, [string]$Value) {
@@ -68,22 +71,16 @@ if (-not (Test-Path -LiteralPath $manifestPath)) {
 }
 $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
 
-$sdkVersion = $manifest.windows_sdk_version
-if (-not $sdkVersion) { throw "manifest.json missing windows_sdk_version" }
-
-$vsKeys = @($manifest.vs.PSObject.Properties.Name)
-$vsKey = $Vs
-if ($vsKeys -notcontains $vsKey) {
-    $vsKey = $vsKeys[-1]
+if (-not ($manifest.version -ge 5 -and $manifest.host)) {
+    throw "Unsupported SDK manifest at $manifestPath (expected version >= 5 with host metadata)."
 }
-$vsDef = $manifest.vs.$vsKey
-if (-not $vsDef) { throw "manifest.json has no vs entry '$vsKey'" }
-
-$msvcVersion = $vsDef.msvc_version
-$msvcRoot = Join-Path $root "vs\$vsKey\VC\Tools\MSVC\$msvcVersion"
-$sdkRoot = Join-Path $root "Windows Kits\10"
-$cmakeBin = Join-Path $root "cmake\bin"
-$msbuildBin = Join-Path $root "vs\$vsKey\MSBuild\Current\Bin"
+$sdkVersion = $manifest.host.win_sdk_version
+$vsKey = $manifest.host.vs_year
+$msvcVersion = $manifest.host.msvc_version
+$msvcRoot = Join-Path $root "host\vs\$vsKey\VC\Tools\MSVC\$msvcVersion"
+$sdkRoot = Join-Path $root "host\kits\10"
+$cmakeBin = Join-Path $root "host\cmake\bin"
+$msbuildBin = $null
 $clBin = Join-Path $msvcRoot "bin\Hostx64\x64"
 
 $lib = @(
@@ -101,13 +98,12 @@ $include = @(
     (Join-Path $sdkRoot "Include\$sdkVersion\cppwinrt")
 ) -join ';'
 
-$path = @(
-    $cmakeBin,
-    $clBin,
-    $msbuildBin,
-    (Join-Path $sdkRoot "bin\$sdkVersion\x64"),
-    (Join-Path $sdkRoot "bin\$sdkVersion\x64\ucrt")
-) -join ';'
+$pathEntries = @($cmakeBin, $clBin)
+if ($msbuildBin) { $pathEntries += $msbuildBin }
+$pathEntries += (Join-Path $sdkRoot "bin\$sdkVersion\x64")
+$ucrtBin = Join-Path $sdkRoot "bin\$sdkVersion\x64\ucrt"
+if (Test-Path -LiteralPath $ucrtBin) { $pathEntries += $ucrtBin }
+$path = $pathEntries -join ';'
 
 foreach ($probe in @(
     (Join-Path $msvcRoot "lib\x64\legacy_stdio_definitions.lib"),
@@ -129,6 +125,6 @@ Prepend-Unique -Name "PATH" -Value $path
 if (-not $Quiet) {
     Write-Host "Toolchain active: VS $vsKey (MSVC $msvcVersion), Windows SDK $sdkVersion" -ForegroundColor Green
     Write-Host "  root : $root"
-    Write-Host "  LIB  : 3 dirs   INCLUDE : 6 dirs   PATH : cmake + cl + msbuild + sdk"
+    Write-Host "  LIB  : 3 dirs   INCLUDE : 6 dirs   PATH : cmake + cl + sdk"
     Write-Host "  cl   : $((Get-Command cl.exe -ErrorAction SilentlyContinue).Source)"
 }

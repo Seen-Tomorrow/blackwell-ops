@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import type { FoundryChangelog, FoundryCommitChangelog, FoundryFlagDefaults, FoundrySourcePreview, ProviderConfig } from "../lib/types";
+import type { ExpVersionCatalog, FoundryChangelog, FoundryCommitChangelog, FoundryFlagDefaults, FoundrySourcePreview, ProviderConfig } from "../lib/types";
 import { profileEnvLookup } from "../lib/types";
 import { useTelemetry } from "../context/TelemetryContext";
 import { ENV_META, type Env } from "../lib/foundry_constants";
 import { dispatchAppEvent, EVENTS } from "../lib/events";
 import { engineVersionParts } from "../lib/engineOverview";
 import { useFoundry } from "../hooks/useFoundry";
-import FoundryToolchainPanel from "./FoundryToolchainPanel";
+import SdkComponentsPanel from "./SdkComponentsPanel";
 import FoundryCachePanel from "./FoundryCachePanel";
 import FoundryChangelogPane, { FoundryCommitChangelogPane } from "./FoundryChangelog";
 import FoundryEnginePicker from "./FoundryEnginePicker";
@@ -21,7 +21,7 @@ import {
   stripCudaArchitecturesFromCmake,
 } from "../lib/cudaArchUtils";
 
-export type FoundryMode = "edge" | "stable" | "both";
+export type FoundryMode = "edge" | "stable" | "exp" | "both";
 
 interface FoundryBuildFormProps {
   providers: ProviderConfig[];
@@ -139,10 +139,48 @@ export default function FoundryBuildForm({
   const cpuPhysical = cpu?.cores ?? 0;
 
   /** Primary profile; BOTH always starts EDGE and queues STABLE. */
-  const environment: Env = mode === "stable" ? "stable" : "edge";
+  const environment: Env = mode === "both" ? "edge" : mode;
   const envMeta = ENV_META[environment];
   const envLabel = envMeta.label;
   const providerLabel = provider.display_name || provider.id;
+
+  const [expCatalog, setExpCatalog] = useState<ExpVersionCatalog | null>(null);
+  const [expLoading, setExpLoading] = useState(false);
+  const [expError, setExpError] = useState<string | null>(null);
+  const [selectedExpCuda, setSelectedExpCuda] = useState<string>("");
+  const [selectedExpMsvc, setSelectedExpMsvc] = useState<string>("");
+
+  const loadExpVersions = useCallback(async (forceRefresh = false) => {
+    setExpLoading(true);
+    setExpError(null);
+    try {
+      const data = await invoke<ExpVersionCatalog>("vendor_list_exp_versions", { forceRefresh });
+      setExpCatalog(data);
+      setSelectedExpCuda((prev) =>
+        prev && data.cuda_versions.includes(prev)
+          ? prev
+          : data.installed_exp_cuda && data.cuda_versions.includes(data.installed_exp_cuda)
+            ? data.installed_exp_cuda
+            : data.cuda_versions[0] ?? "",
+      );
+      setSelectedExpMsvc((prev) => {
+        if (prev && data.msvc_series.some((m) => m.series === prev)) return prev;
+        const instSeries = data.installed_exp_msvc?.split(".").slice(0, 2).join(".");
+        if (instSeries && data.msvc_series.some((m) => m.series === instSeries)) return instSeries;
+        return data.msvc_series[0]?.series ?? "";
+      });
+    } catch (e) {
+      setExpError(typeof e === "string" ? e : "Could not load EXP versions");
+    } finally {
+      setExpLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (mode === "exp" && !expCatalog && !expLoading) {
+      void loadExpVersions(false);
+    }
+  }, [mode, expCatalog, expLoading, loadExpVersions]);
 
   const initial = useMemo(() => splitProfile(provider.build_profile ?? ""), [provider]);
   const [buildProfile, setBuildProfile] = useState(initial.base);
@@ -459,7 +497,7 @@ export default function FoundryBuildForm({
         <div className="fnd-form__field">
           <span className="fnd-form__label">PROFILE</span>
           <div className="fnd-mode" role="group" aria-label="Build profile">
-            {(["edge", "stable", "both"] as const).map((option) => (
+            {(["edge", "stable", "exp", "both"] as const).map((option) => (
               <button
                 key={option}
                 type="button"
@@ -473,8 +511,67 @@ export default function FoundryBuildForm({
           </div>
         </div>
 
-        <span className="fnd-form__meta">CUDA {envMeta.cuda}</span>
+        <span className="fnd-form__meta">
+          CUDA {mode === "exp" ? (selectedExpCuda || envMeta.cuda) : envMeta.cuda}
+        </span>
       </section>
+
+      {mode === "exp" && (
+        <section className="fnd-form__section">
+          <div className="fnd-form__section-head">
+            <span className="fnd-form__label">EXP TARGET</span>
+            <span className="fnd-form__hint">
+              Power-user CUDA (&ge; EDGE {expCatalog?.edge_floor ?? "13.4.3"}) + VS 2026 MSVC
+            </span>
+            <button
+              type="button"
+              className="fnd-form__btn"
+              disabled={expLoading}
+              onClick={() => void loadExpVersions(true)}
+            >
+              {expLoading ? "CHECKING…" : "REFRESH"}
+            </button>
+          </div>
+          {expError ? (
+            <p className="fnd-form__error">{expError}</p>
+          ) : (
+            <div className="fnd-form__target">
+              <div className="fnd-form__field">
+                <span className="fnd-form__label">CUDA VERSION</span>
+                <select
+                  className="fnd-form__select"
+                  aria-label="EXP CUDA version"
+                  value={selectedExpCuda}
+                  onChange={(e) => setSelectedExpCuda(e.target.value)}
+                  disabled={expLoading || !expCatalog}
+                >
+                  {(expCatalog?.cuda_versions ?? []).map((v, idx) => (
+                    <option key={v} value={v}>
+                      CUDA {v}{idx === 0 ? " (Latest)" : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="fnd-form__field">
+                <span className="fnd-form__label">MSVC TOOLSET</span>
+                <select
+                  className="fnd-form__select"
+                  aria-label="EXP MSVC series"
+                  value={selectedExpMsvc}
+                  onChange={(e) => setSelectedExpMsvc(e.target.value)}
+                  disabled={expLoading || !expCatalog}
+                >
+                  {(expCatalog?.msvc_series ?? []).map((m, idx) => (
+                    <option key={m.series} value={m.series}>
+                      {m.series} ({m.full_version}){idx === 0 ? " (Latest)" : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       <section className={`fnd-source fnd-source--${verdict.tone}`}>
         <div className="fnd-source__top">
@@ -567,12 +664,6 @@ export default function FoundryBuildForm({
           </div>
         )}
       </section>
-
-      <FoundryToolchainPanel
-        compact
-        requiredProfile={environment}
-        onReadyChange={setToolchainReady}
-      />
 
       <section className="fnd-form__section">
         <div className="fnd-form__section-head">
@@ -825,6 +916,14 @@ export default function FoundryBuildForm({
           </div>
         </section>
       )}
+
+      <SdkComponentsPanel
+        compact
+        requiredProfile={mode === "both" ? "both" : environment}
+        expCudaVersion={mode === "exp" ? selectedExpCuda : undefined}
+        expMsvcPrefix={mode === "exp" ? selectedExpMsvc : undefined}
+        onReadyChange={setToolchainReady}
+      />
 
       <div className="fnd-form__footer">
         <p className="fnd-form__note">

@@ -260,10 +260,6 @@ function Invoke-PlanStep {
             Invoke-Majestic -Params @{ Mode = 'ship-link' }
             return
         }
-        '^ship:toolchain$' {
-            Invoke-Majestic -Params @{ Mode = 'ship-toolchain' }
-            return
-        }
         '^refresh:local-rel$' {
             $refresh = Join-Path $root 'scripts\refresh-local-rel.ps1'
             $dest = [string]$Step.args.dest

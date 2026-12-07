@@ -14,7 +14,8 @@ import { buildEngineOverview, modeSourceLabel } from "../lib/engineOverview";
 import EngineVersionLabel from "./EngineVersionLabel";
 import { DEFAULT_PROVIDER_ID } from "../lib/types";
 import type { BinaryUpdateInfo, DownloadTask, ProviderConfig } from "../lib/types";
-import type { ToolchainInstallInfo } from "./FoundryToolchainPanel";
+import type { ToolchainInstallInfo } from "./SdkComponentsPanel";
+import SdkComponentsPanel from "./SdkComponentsPanel";
 import ConfigTabShell, { configShellStyles } from "./ConfigTabShell";
 import { IconChevronDown, IconDownload, IconEngine, IconFoundry, IconRefresh } from "./UiIcons";
 import styles from "./EngineConfig.module.css";
@@ -50,6 +51,7 @@ export default function EngineConfig({ providers: external, onProvidersChange }:
   const [updates, setUpdates] = useState<BinaryUpdateInfo[]>([]);
   const [toolchain, setToolchain] = useState<ToolchainInstallInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [startingModes, setStartingModes] = useState<Set<string>>(() => new Set());
   const [manage, setManage] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const { openFoundryBuild } = useFoundry();
@@ -122,6 +124,11 @@ export default function EngineConfig({ providers: external, onProvidersChange }:
   const installMode = useCallback(
     async (profile: string, runtimeOnly = false) => {
       setError(null);
+      setStartingModes((prev) => {
+        const next = new Set(prev);
+        next.add(profile);
+        return next;
+      });
       try {
         await invoke("download_binary_update", {
           providerId: DEFAULT_PROVIDER_ID,
@@ -133,6 +140,12 @@ export default function EngineConfig({ providers: external, onProvidersChange }:
         await refresh();
       } catch (e) {
         setError(typeof e === "string" ? e : "Install failed");
+      } finally {
+        setStartingModes((prev) => {
+          const next = new Set(prev);
+          next.delete(profile);
+          return next;
+        });
       }
     },
     [refresh],
@@ -156,27 +169,11 @@ export default function EngineConfig({ providers: external, onProvidersChange }:
     [refresh],
   );
 
-  const buildPack = toolchain?.packs.find((p) => p.kind === "build");
-  const foundryTask = toolchainTasks.find(
-    (t) => t.quantType === "build" || t.quantType === "toolchain:build",
-  );
-  const foundryBusy = Boolean(foundryTask && ACTIVE_STATUSES.includes(foundryTask.status));
   const foundryReady = Boolean(
     toolchain &&
-      toolchain.profiles_total > 0 &&
-      toolchain.profiles_ready >= toolchain.profiles_total &&
+      toolchain.profiles_ready > 0 &&
       !toolchain.pack_outdated,
   );
-
-  const installFoundry = useCallback(async () => {
-    setError(null);
-    try {
-      await invoke("start_toolchain_download", { pack: "build" });
-      await refresh();
-    } catch (e) {
-      setError(typeof e === "string" ? e : "Foundry install failed");
-    }
-  }, [refresh]);
 
   return (
     <ConfigTabShell
@@ -231,7 +228,18 @@ export default function EngineConfig({ providers: external, onProvidersChange }:
       {/* Two-mode engine cards */}
       <div className={styles.modeGrid}>
             {modes.map((mode) => {
-              const task = taskForProfile(providerTasks, DEFAULT_PROVIDER_ID, mode.id);
+              const providerTask = taskForProfile(providerTasks, DEFAULT_PROVIDER_ID, mode.id);
+              const runtimeTask = mode.runtimeMissing
+                ? toolchainTasks.find(
+                    (t) =>
+                      ACTIVE_STATUSES.includes(t.status) &&
+                      (t.quantType === `runtime-${mode.cuda}` ||
+                        t.quantType === `build-${mode.id}` ||
+                        (mode.id === "edge" && t.quantType === "build")),
+                  )
+                : undefined;
+              const task = providerTask ?? runtimeTask;
+              const modeStarting = startingModes.has(mode.id);
               const manageOpen = manage === mode.id;
               const sizeText = formatSize(mode.sizeBytes);
 
@@ -342,25 +350,37 @@ export default function EngineConfig({ providers: external, onProvidersChange }:
                         ) : (
                           <button
                             type="button"
+                            disabled={modeStarting}
                             className={`${styles.actionBtn} ${styles.actionPrimary}`}
                             onClick={() =>
                               void installMode(mode.id, mode.runtimeMissing && !mode.engineMissing)
                             }
                           >
                             <IconDownload />
-                            <span>{mode.engineMissing ? "INSTALL" : "INSTALL RUNTIME"}</span>
-                            {sizeText && <span className={styles.actionSize}>{sizeText}</span>}
+                            <span>
+                              {modeStarting
+                                ? "STARTING…"
+                                : mode.engineMissing
+                                  ? "INSTALL"
+                                  : "INSTALL RUNTIME"}
+                            </span>
+                            {!modeStarting && sizeText && (
+                              <span className={styles.actionSize}>{sizeText}</span>
+                            )}
                           </button>
                         )
                       ) : mode.updateAvailable ? (
                         <button
                           type="button"
+                          disabled={modeStarting}
                           className={`${styles.actionBtn} ${styles.actionWarn}`}
                           onClick={() => void installMode(mode.id)}
                         >
                           <IconDownload />
-                          <span>UPDATE</span>
-                          {sizeText && <span className={styles.actionSize}>{sizeText}</span>}
+                          <span>{modeStarting ? "STARTING…" : "UPDATE"}</span>
+                          {!modeStarting && sizeText && (
+                            <span className={styles.actionSize}>{sizeText}</span>
+                          )}
                         </button>
                       ) : null}
 
@@ -443,72 +463,8 @@ export default function EngineConfig({ providers: external, onProvidersChange }:
             })}
           </div>
 
-          {/* Foundry pack — matches SoftwareDownloads Foundry section */}
-          <section className={`industrial-panel-face ${styles.section}`}>
-            <div className={styles.sectionHead}>
-              <span className={styles.sectionTitle}>
-                <span className={styles.sectionIcon}><IconFoundry /></span>
-                Foundry
-              </span>
-              <span className={styles.sectionMeta}>
-                {foundryReady ? "TOOLCHAIN READY" : "OPTIONAL"}
-              </span>
-            </div>
-            <div className={styles.foundryRow}>
-              <div className={styles.foundryMain}>
-                <div className={styles.foundryTitleLine}>
-                  <span className={styles.foundryName}>Build engines yourself</span>
-                  <span
-                    className={`${styles.statusBadge} ${
-                      foundryBusy
-                        ? styles.statusWarn
-                        : foundryReady
-                          ? styles.statusOk
-                          : styles.statusMuted
-                    }`}
-                  >
-                    {foundryBusy
-                      ? foundryTask?.status ?? "INSTALLING"
-                      : foundryReady
-                        ? "INSTALLED"
-                        : "NOT INSTALLED"}
-                  </span>
-                </div>
-                <p className={styles.blurb}>
-                  {foundryReady
-                    ? "Portable compiler and CUDA toolchain installed — compile latest llama.cpp builds directly in Foundry."
-                    : `You only need this if you compile engines from source${buildPack?.size_bytes ? ` · ${formatSize(buildPack.size_bytes)}` : ""}.`}
-                </p>
-              </div>
-
-              <div>
-                {foundryBusy ? (
-                  foundryTask && (
-                    <button
-                      type="button"
-                      className={`${styles.actionBtn} ${styles.actionMuted}`}
-                      onClick={() => void invoke("cancel_download", { taskId: foundryTask.id })}
-                    >
-                      CANCEL
-                    </button>
-                  )
-                ) : foundryReady ? null : (
-                  <button
-                    type="button"
-                    className={`${styles.actionBtn} ${styles.actionPrimary}`}
-                    onClick={() => void installFoundry()}
-                    disabled={!buildPack}
-                  >
-                    <IconDownload />
-                    <span>INSTALL</span>
-                    {buildPack?.size_bytes ? (
-                      <span className={styles.actionSize}>{formatSize(buildPack.size_bytes)}</span>
-                    ) : null}
-                  </button>
-                )}
-              </div>
-            </div>
-          </section>
+          {/* Unified CUDA Runtimes + Foundry Build Tools (last) */}
+          <SdkComponentsPanel toolchain={toolchain} onRefresh={() => void refresh()} />
     </ConfigTabShell>
   );
 }

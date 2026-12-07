@@ -393,6 +393,8 @@ pub async fn start_toolchain_download(
     ctx: tauri::State<'_, AppContext>,
     manager: tauri::State<'_, Arc<RwLock<DownloadManager>>>,
     pack: Option<String>,
+    cuda_version: Option<String>,
+    msvc_prefix: Option<String>,
 ) -> Result<String, String> {
     {
         let stack = ctx.stack.lock().await;
@@ -401,8 +403,9 @@ pub async fn start_toolchain_download(
         }
     }
     let mut dm = manager.write().await;
+    dm.set_app_handle(app.clone());
     let task_id = dm
-        .start_toolchain_download(pack, Arc::clone(&manager))
+        .start_toolchain_download(pack, cuda_version, msvc_prefix, Arc::clone(&manager))
         .await?;
     drop(dm);
 
@@ -411,38 +414,6 @@ pub async fn start_toolchain_download(
         "download-event",
         serde_json::json!({
             "type": "queued",
-            "taskId": task_id,
-            "taskKind": "toolchain",
-        }),
-    );
-
-    Ok(task_id)
-}
-
-#[tauri::command]
-pub async fn retry_toolchain_extract(
-    app: tauri::AppHandle,
-    ctx: tauri::State<'_, AppContext>,
-    manager: tauri::State<'_, Arc<RwLock<DownloadManager>>>,
-    pack: Option<String>,
-) -> Result<String, String> {
-    {
-        let stack = ctx.stack.lock().await;
-        if let Some(msg) = crate::engine::toolchain_install_blocked_message(&stack) {
-            return Err(msg);
-        }
-    }
-    let mut dm = manager.write().await;
-    let task_id = dm
-        .retry_toolchain_extract(pack, Arc::clone(&manager))
-        .await?;
-    drop(dm);
-
-    crate::ipc_emit::emit_guarded(
-        &app,
-        "download-event",
-        serde_json::json!({
-            "type": "extract",
             "taskId": task_id,
             "taskKind": "toolchain",
         }),

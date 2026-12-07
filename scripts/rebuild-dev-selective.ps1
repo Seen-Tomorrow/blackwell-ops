@@ -1,5 +1,5 @@
-# Selective dev rebuild — full recompile of app + frontend without touching:
-#   target/debug/foundry, target/debug/runtime, target/debug/config, toolchain/, src-tauri/runtime/
+﻿# Selective dev rebuild — full recompile of app + frontend without touching:
+#   target/debug/foundry, target/debug/runtime, target/debug/config, sdk/, src-tauri/runtime/
 
 $ErrorActionPreference = "Stop"
 $Root = Split-Path $PSScriptRoot -Parent
@@ -48,7 +48,7 @@ if ($code -ne 0) { exit $code }
 
 Write-Host ""
 Write-Host "Dev selective rebuild complete." -ForegroundColor Green
-Write-Host "  Preserved : foundry/, runtime/, config/, toolchain/" -ForegroundColor DarkGray
+Write-Host "  Preserved : foundry/, runtime/, config/, sdk/" -ForegroundColor DarkGray
 Write-Host "  Frontend  : dist/" -ForegroundColor DarkGray
 Write-Host "  Binary    : src-tauri\target\debug\blackwell-ops.exe" -ForegroundColor DarkGray
 Write-Host ""

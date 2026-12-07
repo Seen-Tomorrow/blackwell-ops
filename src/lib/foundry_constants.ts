@@ -1,7 +1,7 @@
 import { APP_DEFAULTS } from "./appDefaults";
 
 // ── Env Type ─────────────────────────────────────────────────────────
-export type Env = "edge" | "stable";
+export type Env = "edge" | "stable" | "exp";
 
 // ── Build Phases (single source of truth) ────────────────────────────
 // These match the phases emitted by the Rust backend (reactor_foundry.rs).
@@ -20,7 +20,7 @@ export type BuildPhase =
   | "Failed"
   | "BackupLocked";
 
-// ── Environment ordering (mirrors toolchain/manifest.json) ───────────
+// ── Environment ordering (mirrors vendor_toolchain / sdk/manifest.json) ─
 /** Default runtime profile for new installs / no saved preference. */
 export const DEFAULT_BINARY_PROFILE: Env = APP_DEFAULTS.defaultRuntimeMode;
 
@@ -28,11 +28,13 @@ export const DEFAULT_BINARY_PROFILE: Env = APP_DEFAULTS.defaultRuntimeMode;
  *  back to the default. No aliasing: a stale preference is simply replaced. */
 export function normalizeBinaryProfile(profile: string | null | undefined): Env {
   const key = (profile || DEFAULT_BINARY_PROFILE).toLowerCase();
-  return key === "stable" ? "stable" : DEFAULT_BINARY_PROFILE;
+  if (key === "stable") return "stable";
+  if (key === "exp") return "exp";
+  return DEFAULT_BINARY_PROFILE;
 }
 
-/** UI + selection order (mirrors toolchain/manifest.json). */
-export const ENV_ORDER: Env[] = ["edge", "stable"];
+/** UI + selection order. */
+export const ENV_ORDER: Env[] = ["edge", "stable", "exp"];
 
 export interface EnvMeta {
   label: string;
@@ -43,8 +45,9 @@ export interface EnvMeta {
 }
 
 export const ENV_META: Record<Env, EnvMeta> = {
-  edge:     { label: "EDGE",   cuda: "13.4", vs: "VS Build Tools 2026 (v18)", color: "edge",   description: "Bleeding-edge CUDA 13.4 — fastest path" },
-  stable:   { label: "STABLE",   cuda: "12.9", vs: "VS Build Tools 2022",        color: "stable",   description: "Long-lived compatibility profile" },
+  edge:   { label: "EDGE",   cuda: "13.4",   vs: "VS Build Tools 2026 (v18)", color: "edge",   description: "Curated CUDA 13.4.3 — fastest path" },
+  stable: { label: "STABLE", cuda: "12.9",   vs: "VS Build Tools 2022",        color: "stable", description: "Long-lived compatibility profile" },
+  exp:    { label: "EXP",    cuda: "latest", vs: "VS Build Tools 2026 (v18)", color: "exp",    description: "Experimental latest CUDA (>= EDGE) + latest VS 2026" },
 };
 
 /** Mirror of `BINARY_UPDATES_ENABLED` in `src-tauri/src/binary_update.rs`. */
@@ -59,8 +62,8 @@ export const NVIDIA_DRIVERS_URL = "https://www.nvidia.com/en-us/drivers/";
  *  edge (13.4) → prefer recent driver (R610+); 13.x floor 580.
  */
 export function getMinDriverMajorForCuda(cuda: string): number {
-  const c = (cuda || "").trim();
-  if (c.startsWith("13.4")) return 610;
+  const c = (cuda || "").trim().toLowerCase();
+  if (c === "latest" || c.startsWith("13.4") || c.startsWith("13.5") || c.startsWith("13.6")) return 610;
   if (c.startsWith("13")) return 580;
   if (c.startsWith("12.9")) return 576;
   if (c.startsWith("12")) return 525;

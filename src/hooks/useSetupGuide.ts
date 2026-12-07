@@ -11,7 +11,6 @@ import {
 } from "../lib/setupGuide";
 import {
   clearSetupModelsDeferred,
-  clearToolchainOnboardingSkipped,
   isSetupModelsDeferred,
   isSetupWelcomeSeen,
   saveSetupGuideDismissed,
@@ -102,8 +101,6 @@ export function useSetupGuide({ models, catalogLoaded = false }: UseSetupGuideOp
       const seeded = info.runtime_versions?.find((v) => v.id === DEFAULT_BINARY_PROFILE);
       const ready = anyReady || (seeded ? seeded.ready : info.runtime_ready);
       setRuntimeReady(ready);
-      // Drop legacy skip flag if present (toolchain is no longer skippable).
-      if (ready) clearToolchainOnboardingSkipped();
     } catch {
       setRuntimeReady(false);
     } finally {
@@ -117,8 +114,6 @@ export function useSetupGuide({ models, catalogLoaded = false }: UseSetupGuideOp
   }, [refreshPaths, refreshRuntime]);
 
   useEffect(() => {
-    // Legacy localStorage: toolchain skip is no longer valid.
-    clearToolchainOnboardingSkipped();
     refreshPathsAndRuntime();
   }, [refreshPathsAndRuntime]);
 
@@ -208,7 +203,6 @@ export function useSetupGuide({ models, catalogLoaded = false }: UseSetupGuideOp
     if (!preview) {
       setDismissError(null);
       saveSetupGuideDismissed();
-      clearToolchainOnboardingSkipped();
       // `active` is driven by the disk flag, so a rejected write must not look
       // like a dead button — surface it and let the retry stay available.
       void invoke("mark_setup_completed")

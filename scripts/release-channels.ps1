@@ -53,7 +53,7 @@ function New-ChannelAssetName {
     )
     $channel = Get-ReleaseChannel -Tag $Tag
     if (-not $channel.assetClass) {
-        throw "Channel '$Tag' has no asset naming (toolchain names come from toolchain/manifest.json)"
+        throw "Channel '$Tag' has no asset naming"
     }
     $ext = if ($channel.kind -eq 'installer') { 'exe' } else { '7z' }
     $token = if ($channel.versionToken -eq 'semver') { "v$Version" } else { $Version }
@@ -252,26 +252,6 @@ function New-ChannelReleaseBody {
             $shown = if ($e.version) { [string]$e.version } else { "-" }
             $sizeLabel = Format-AssetSizeLabel ([long]$e.sizeBytes)
             $lines += ("| {0} | {1} | {2}/{3} | {4} | {5} |" -f $shown, $e.build, $e.provider, $e.profile, $sizeLabel, $e.asset)
-        }
-        $lines += ""
-    }
-    return ($lines -join "`n")
-}
-
-function New-ToolchainReleaseBody {
-    param(
-        $Channel,
-        $Manifest
-    )
-    $lines = @([string]$Channel.blurb, "")
-    if ($Manifest -and $Manifest.packs) {
-        $lines += "## Packs (v$($Manifest.version))"
-        $lines += ""
-        $lines += "| Pack | Asset | Size | SHA-256 |"
-        $lines += "|---|---|---|---|"
-        foreach ($p in @($Manifest.packs)) {
-            $sizeLabel = Format-AssetSizeLabel ([long]$p.sizeBytes)
-            $lines += ("| {0} | ``{1}`` | {2} | ``{3}`` |" -f $p.id, $p.asset, $sizeLabel, $p.sha256)
         }
         $lines += ""
     }

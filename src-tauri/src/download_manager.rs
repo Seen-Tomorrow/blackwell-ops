@@ -315,6 +315,9 @@ const DEFAULT_MAX_CONCURRENT: usize = 3;
 /// not: a CUDA runtime extract racing a Full-pack replace is how a half-installed
 /// toolchain is born. Extract waits its turn instead of refusing the second download.
 static TOOLCHAIN_INSTALL_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+static VENDOR_CANCEL_FLAGS: std::sync::LazyLock<
+    std::sync::Mutex<HashMap<String, Arc<std::sync::atomic::AtomicBool>>>,
+> = std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
 
 /// Maximum automatic retries for transient network errors (timeouts, connection resets).
 const MAX_RETRIES: u32 = 3;
@@ -673,77 +676,48 @@ impl DownloadManager {
         Ok(task_id)
     }
 
-    /// Enqueue a portable Foundry toolchain archive download.
+    pub fn set_app_handle(&mut self, handle: tauri::AppHandle) {
+        self.app_update_handle = Some(handle);
+    }
+
+    /// Enqueue a vendor-direct portable SDK download & install (`runtime-*` | `build-*` | `build`).
     pub async fn start_toolchain_download(
         &mut self,
         pack: Option<String>,
+        cuda_version: Option<String>,
+        msvc_prefix: Option<String>,
         self_arc: Arc<RwLock<Self>>,
     ) -> Result<String, String> {
-        // Toolchain packs queue like every other download: a CUDA runtime and the
-        // compiler pack are separate archives and may download together. Only the
-        // extract step takes the shared `toolchain/` tree (see TOOLCHAIN_INSTALL_LOCK).
         let pack_key = pack
             .unwrap_or_else(|| "build".to_string())
             .trim()
             .to_lowercase();
+        let (profile, scope, display_label) = crate::vendor_toolchain::resolve_pack_request(
+            &pack_key,
+            cuda_version.as_deref(),
+            msvc_prefix.as_deref(),
+        )?;
+        let canonical_key = crate::vendor_toolchain::canonical_pack_key(&profile, scope);
+        let covering_build_key = format!("build-{}", profile.id);
 
-        // Idempotent: if this pack is already actively downloading/extracting, return it.
         if let Some(task_id) = self
             .tasks
             .iter()
             .find(|(_, t)| {
                 is_toolchain_task(t)
-                    && t.quant_type == pack_key
                     && matches!(
                         t.status,
                         DownloadStatus::Queued
                             | DownloadStatus::Downloading
                             | DownloadStatus::Scanning
                     )
+                    && (t.quant_type == canonical_key
+                        || (scope == crate::vendor_toolchain::backend::ProvisionScope::RuntimeOnly
+                            && t.quant_type == covering_build_key))
             })
             .map(|(id, _)| id.clone())
         {
             return Ok(task_id);
-        }
-
-        // Resume a paused task directly.
-        if let Some(task_id) = self
-            .tasks
-            .iter()
-            .find(|(_, t)| {
-                is_toolchain_task(t)
-                    && t.quant_type == pack_key
-                    && t.status == DownloadStatus::Paused
-            })
-            .map(|(id, _)| id.clone())
-        {
-            self.resume_download(task_id.clone(), self_arc).await?;
-            return Ok(task_id);
-        }
-
-        // For a previously failed task: resume in-place only if partial bytes actually
-        // exist on disk. If it failed at 0 bytes (e.g. firewall block, offline, DNS/TLS),
-        // drop the dead task and start fresh so the release URL is also refreshed.
-        if let Some((task_id, has_partial)) = self
-            .tasks
-            .iter()
-            .find(|(_, t)| {
-                is_toolchain_task(t)
-                    && t.quant_type == pack_key
-                    && t.status == DownloadStatus::Failed
-            })
-            .map(|(id, t)| (id.clone(), partial_len(&t.dest_path) > 0))
-        {
-            if has_partial
-                && self
-                    .resume_download(task_id.clone(), Arc::clone(&self_arc))
-                    .await
-                    .is_ok()
-            {
-                return Ok(task_id);
-            }
-            self.tasks.remove(&task_id);
-            remove_task_from_manifest(&task_id);
         }
 
         let stale_ids: Vec<String> = self
@@ -751,8 +725,11 @@ impl DownloadManager {
             .iter()
             .filter(|(_, t)| {
                 is_toolchain_task(t)
-                    && t.quant_type == pack_key
-                    && matches!(t.status, DownloadStatus::Completed | DownloadStatus::Failed)
+                    && (t.quant_type == canonical_key || t.quant_type == pack_key)
+                    && matches!(
+                        t.status,
+                        DownloadStatus::Completed | DownloadStatus::Failed | DownloadStatus::Paused
+                    )
             })
             .map(|(id, _)| id.clone())
             .collect();
@@ -761,140 +738,263 @@ impl DownloadManager {
             remove_task_from_manifest(&id);
         }
 
-        let asset = crate::foundry_toolchain::fetch_toolchain_asset(&pack_key).await?;
-        let expected_sha256 = asset.digest.as_deref().and_then(expected_hex);
-        if expected_sha256.is_none() {
-            return Err(format!(
-                "Toolchain asset '{}' on release '{}' has no published SHA-256 — refusing to \
-                 download unverifiable engine tooling.",
-                asset.name, asset.release_tag
-            ));
-        }
-        let dest_path = crate::foundry_toolchain::toolchain_download_dest(&asset.name);
-
-        if self.has_active_task_for_dest(&dest_path) {
-            return Err("A download for this toolchain archive is already in progress.".into());
-        }
-
-        std::fs::create_dir_all(
-            Path::new(&dest_path)
-                .parent()
-                .unwrap_or_else(|| Path::new(".")),
-        )
-        .map_err(|e| format!("Failed to create toolchain download dir: {}", e))?;
-
-        let partial_path = partial_download_path(&dest_path);
-        let resume_offset = std::fs::metadata(&partial_path)
-            .ok()
-            .map(|m| m.len())
-            .unwrap_or(0);
-
-        let task_id = generate_task_id();
-        let task = DownloadTask {
-            id: task_id.clone(),
-            hf_model_id: crate::foundry_toolchain::toolchain_pack_label(&pack_key).to_string(),
-            file_name: asset.name,
-            download_url: asset.download_url,
-            total_bytes: asset.size,
-            downloaded_bytes: resume_offset,
-            status: DownloadStatus::Queued,
-            dest_path,
-            speed_bps: 0,
-            pause_offset: resume_offset,
-            error: None,
-            status_message: None,
-            retry_count: 0,
-            eta_seconds: 0,
-            hf_author: String::new(),
-            quant_type: pack_key,
-            expected_sha256,
-            source_tag: asset.release_tag,
-            lfs_oid: String::new(),
-            batch_id: None,
-            task_kind: TASK_KIND_TOOLCHAIN.to_string(),
-            priority: 100,
+        let sdk_root = crate::vendor_toolchain::default_sdk_dir();
+        let mm = crate::vendor_toolchain::nvidia_cuda::major_minor(&profile.backend_version);
+        let initial_file_name = match scope {
+            crate::vendor_toolchain::backend::ProvisionScope::RuntimeOnly => {
+                format!("{} · CUDA {} Runtime", profile.label, mm)
+            }
+            crate::vendor_toolchain::backend::ProvisionScope::BuildSdk => {
+                format!("{} · CUDA {} Build SDK", profile.label, mm)
+            }
         };
-
-                persist_task_to_manifest(&task);
-        self.tasks.insert(task_id.clone(), task);
-
-        let worker_arc = self_arc;
-        let task_id_for_worker = task_id.clone();
-        tokio::spawn(async move {
-            Self::download_worker(task_id_for_worker, worker_arc).await;
-        });
-
-        Ok(task_id)
-    }
-
-    /// Re-run 7z extract from a cached or staged archive (no network download).
-    pub async fn retry_toolchain_extract(
-        &mut self,
-        pack: Option<String>,
-        self_arc: Arc<RwLock<Self>>,
-    ) -> Result<String, String> {
-        let pack_key = pack
-            .unwrap_or_else(|| "build".to_string())
-            .trim()
-            .to_lowercase();
-        let archive_path = crate::foundry_toolchain::archive_for_reextract(&pack_key)?;
-        let archive_name = crate::foundry_toolchain::pack_archive_name(&pack_key)?;
-        let archive_str = archive_path.to_string_lossy().to_string();
-        let size = std::fs::metadata(&archive_path)
-            .ok()
-            .map(|m| m.len())
-            .unwrap_or(0);
-
-        let stale_ids: Vec<String> = self
-            .tasks
-            .iter()
-            .filter(|(_, t)| {
-                is_toolchain_task(t)
-                    && t.quant_type == pack_key
-                    && matches!(
-                        t.status,
-                        DownloadStatus::Completed | DownloadStatus::Failed
-                    )
-            })
-            .map(|(id, _)| id.clone())
-            .collect();
-        for id in stale_ids {
-            self.tasks.remove(&id);
-        }
-
         let task_id = generate_task_id();
         let task = DownloadTask {
             id: task_id.clone(),
-            hf_model_id: crate::foundry_toolchain::toolchain_pack_label(&pack_key).to_string(),
-            file_name: archive_name.to_string(),
-            download_url: String::new(),
-            total_bytes: size,
-            downloaded_bytes: size,
-            status: DownloadStatus::Scanning,
-            dest_path: crate::foundry_toolchain::toolchain_download_dest(&archive_name),
+            hf_model_id: display_label,
+            file_name: initial_file_name,
+            download_url: "vendor-direct".to_string(),
+            total_bytes: 0,
+            downloaded_bytes: 0,
+            status: DownloadStatus::Downloading,
+            dest_path: sdk_root.to_string_lossy().to_string(),
             speed_bps: 0,
             pause_offset: 0,
             error: None,
-            status_message: Some("Extracting toolchain…".to_string()),
+            status_message: Some("Resolving official vendor manifests…".to_string()),
             retry_count: 0,
             eta_seconds: 0,
             hf_author: String::new(),
-            quant_type: pack_key.clone(),
-            // Re-extract of a local cached archive: no network, and the archive was
-            // verified when it was downloaded (see `finalize_toolchain_extract_worker`).
+            quant_type: canonical_key,
             expected_sha256: None,
-            source_tag: String::new(),
+            source_tag: "vendor-direct".to_string(),
             lfs_oid: String::new(),
             batch_id: None,
             task_kind: TASK_KIND_TOOLCHAIN.to_string(),
             priority: 100,
         };
         self.tasks.insert(task_id.clone(), task);
+
+        if let Some(handle) = self.app_update_handle.clone() {
+            crate::ipc_emit::emit_guarded(
+                &handle,
+                "download-event",
+                serde_json::json!({
+                    "type": "queued",
+                    "taskId": task_id,
+                    "taskKind": "toolchain",
+                }),
+            );
+        }
+
+        let cancel_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        if let Ok(mut flags) = VENDOR_CANCEL_FLAGS.lock() {
+            flags.insert(task_id.clone(), Arc::clone(&cancel_flag));
+        }
 
         let manager_arc = self_arc;
         let tid = task_id.clone();
         tokio::spawn(async move {
-            finalize_toolchain_extract_worker(&manager_arc, &tid, &archive_str).await;
+            let client = match reqwest::Client::builder()
+                .user_agent("blackwell-ops-vendor-toolchain/5")
+                .build()
+            {
+                Ok(c) => c,
+                Err(e) => {
+                    let mut dm = manager_arc.write().await;
+                    if let Some(t) = dm.tasks.get_mut(&tid) {
+                        t.status = DownloadStatus::Failed;
+                        t.error = Some(format!("HTTP client init failed: {e}"));
+                    }
+                    if let Ok(mut flags) = VENDOR_CANCEL_FLAGS.lock() {
+                        flags.remove(&tid);
+                    }
+                    return;
+                }
+            };
+
+            let (resolved_profile, plan) =
+                match crate::vendor_toolchain::build_provision_plan(&client, &sdk_root, &profile, scope)
+                    .await
+                {
+                    Ok(p) => p,
+                    Err(e) => {
+                        let mut dm = manager_arc.write().await;
+                        if let Some(t) = dm.tasks.get_mut(&tid) {
+                            t.status = DownloadStatus::Failed;
+                            t.error = Some(e);
+                        }
+                        if let Ok(mut flags) = VENDOR_CANCEL_FLAGS.lock() {
+                            flags.remove(&tid);
+                        }
+                        return;
+                    }
+                };
+
+            if cancel_flag.load(std::sync::atomic::Ordering::Relaxed) {
+                if let Ok(mut flags) = VENDOR_CANCEL_FLAGS.lock() {
+                    flags.remove(&tid);
+                }
+                let app_handle = {
+                    let mut dm = manager_arc.write().await;
+                    dm.tasks.remove(&tid);
+                    remove_task_from_manifest(&tid);
+                    dm.app_update_handle.clone()
+                };
+                if let Some(handle) = app_handle {
+                    crate::ipc_emit::emit_guarded(
+                        &handle,
+                        "download-event",
+                        serde_json::json!({
+                            "type": "cancelled",
+                            "taskId": tid,
+                            "taskKind": "toolchain",
+                        }),
+                    );
+                }
+                return;
+            }
+
+            {
+                let mut dm = manager_arc.write().await;
+                if let Some(t) = dm.tasks.get_mut(&tid) {
+                    t.total_bytes = plan.total_download_bytes;
+                    t.file_name = match scope {
+                        crate::vendor_toolchain::backend::ProvisionScope::RuntimeOnly => format!(
+                            "{} · CUDA {} Runtime",
+                            resolved_profile.label, plan.backend_version
+                        ),
+                        crate::vendor_toolchain::backend::ProvisionScope::BuildSdk => format!(
+                            "{} · CUDA {} + MSVC {}",
+                            resolved_profile.label,
+                            plan.backend_version,
+                            plan.resolved_msvc_version
+                        ),
+                    };
+                    t.status_message = Some("Waiting for SDK install lock…".to_string());
+                }
+            }
+
+            let _install_guard = TOOLCHAIN_INSTALL_LOCK.lock().await;
+            let mgr_prog = Arc::clone(&manager_arc);
+            let tid_prog = tid.clone();
+            let rate_state = std::sync::Mutex::new((std::time::Instant::now(), 0u64, 0u64));
+            let prog_cb: Arc<
+                dyn Fn(crate::vendor_toolchain::downloader::ProvisionProgress) + Send + Sync,
+            > = Arc::new(move |p| {
+                let mgr = Arc::clone(&mgr_prog);
+                let id = tid_prog.clone();
+                if let Ok(mut dm) = mgr.try_write() {
+                    if let Some(t) = dm.tasks.get_mut(&id) {
+                        t.downloaded_bytes = p.bytes_downloaded;
+                        if p.bytes_total > 0 {
+                            t.total_bytes = p.bytes_total;
+                        }
+                        if p.stage == "extract" || p.stage == "done" {
+                            t.status = DownloadStatus::Scanning;
+                            t.speed_bps = 0;
+                            t.eta_seconds = 0;
+                            t.status_message = Some(if p.stage == "done" {
+                                "Finalizing SDK manifest…".to_string()
+                            } else {
+                                format!(
+                                    "Extracting {}/{} ({})…",
+                                    (p.completed_items + 1).min(p.total_items.max(1)),
+                                    p.total_items,
+                                    p.item_id
+                                )
+                            });
+                        } else {
+                            t.status = DownloadStatus::Downloading;
+                            if let Ok(mut st) = rate_state.lock() {
+                                let now = std::time::Instant::now();
+                                let elapsed = now.saturating_duration_since(st.0).as_secs_f64();
+                                if elapsed >= 0.5 && p.bytes_downloaded >= st.1 {
+                                    let bps = ((p.bytes_downloaded - st.1) as f64 / elapsed) as u64;
+                                    st.0 = now;
+                                    st.1 = p.bytes_downloaded;
+                                    st.2 = bps;
+                                }
+                                t.speed_bps = st.2;
+                                let rem = p.bytes_total.saturating_sub(p.bytes_downloaded);
+                                t.eta_seconds = if st.2 > 0 { rem / st.2 } else { 0 };
+                            }
+                            t.status_message = Some(format!(
+                                "Downloading {}/{} ({})…",
+                                (p.completed_items + 1).min(p.total_items.max(1)),
+                                p.total_items,
+                                p.item_id
+                            ));
+                        }
+                    }
+                };
+            });
+
+            let exec_res = crate::vendor_toolchain::execute_provision_plan(
+                &client,
+                &plan,
+                &resolved_profile,
+                Some(prog_cb),
+                Some(Arc::clone(&cancel_flag)),
+            )
+            .await;
+
+            if exec_res.is_ok()
+                && matches!(
+                    scope,
+                    crate::vendor_toolchain::backend::ProvisionScope::RuntimeOnly
+                )
+            {
+                let _ = std::fs::remove_dir_all(sdk_root.join(".cache"));
+            }
+
+            if let Ok(mut flags) = VENDOR_CANCEL_FLAGS.lock() {
+                flags.remove(&tid);
+            }
+
+            let was_cancelled = cancel_flag.load(std::sync::atomic::Ordering::Relaxed)
+                || matches!(&exec_res, Err(e) if e == "Cancelled");
+
+            let (event_type, app_handle) = {
+                let mut dm = manager_arc.write().await;
+                let evt = if was_cancelled {
+                    dm.tasks.remove(&tid);
+                    remove_task_from_manifest(&tid);
+                    "cancelled"
+                } else {
+                    if let Some(t) = dm.tasks.get_mut(&tid) {
+                        match exec_res {
+                            Ok(_) => {
+                                t.status = DownloadStatus::Completed;
+                                t.downloaded_bytes = t.total_bytes;
+                                t.error = None;
+                                t.status_message = Some("SDK installed".to_string());
+                            }
+                            Err(e) => {
+                                t.status = DownloadStatus::Failed;
+                                t.error = Some(e);
+                                t.status_message = None;
+                            }
+                        }
+                        t.speed_bps = 0;
+                        t.eta_seconds = 0;
+                    }
+                    "completed"
+                };
+                (evt, dm.app_update_handle.clone())
+            };
+
+            if let Some(handle) = app_handle {
+                crate::ipc_emit::emit_guarded(
+                    &handle,
+                    "download-event",
+                    serde_json::json!({
+                        "type": event_type,
+                        "taskId": tid,
+                        "taskKind": "toolchain",
+                    }),
+                );
+            }
         });
 
         Ok(task_id)
@@ -1385,6 +1485,11 @@ impl DownloadManager {
     /// paths the caller should delete after workers close their file handles.
     /// Never deletes a finished `.gguf`.
     pub fn cancel_task(&mut self, task_id: &str) -> Result<Vec<String>, String> {
+        if let Ok(flags) = VENDOR_CANCEL_FLAGS.lock() {
+            if let Some(flag) = flags.get(task_id) {
+                flag.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
         let Some(task) = self.tasks.get(task_id) else {
             return Err(format!("Task {} not found", task_id));
         };
@@ -2468,25 +2573,6 @@ async fn mark_completed_worker(
         return;
     }
 
-    if is_toolchain {
-        {
-            let mut dm = manager.write().await;
-            if let Some(task) = dm.tasks.get_mut(&task_id_for_finalization) {
-                task.status = DownloadStatus::Scanning;
-                task.speed_bps = 0;
-                task.eta_seconds = 0;
-                task.status_message = Some("Extracting toolchain…".to_string());
-            }
-        }
-        remove_task_from_manifest(&task_id_for_finalization);
-        let manager_arc = Arc::clone(manager);
-        let archive = dest_to_rename.clone();
-        tokio::spawn(async move {
-            finalize_toolchain_extract_worker(&manager_arc, &task_id_for_finalization, &archive).await;
-        });
-        return;
-    }
-
     if is_app {
         let is_7z = dest_to_rename.to_ascii_lowercase().ends_with(".7z");
         {
@@ -2724,70 +2810,6 @@ async fn finalize_provider_pack_worker(
         task.eta_seconds = 0;
         persist_task_to_manifest(task);
     }
-}
-
-async fn finalize_toolchain_extract_worker(
-    manager: &Arc<RwLock<DownloadManager>>,
-    task_id: &str,
-    archive_path: &str,
-) {
-    // One install at a time into the shared toolchain tree. The second pack's download
-    // has long finished by now; its extract just waits here instead of failing.
-    let _install_guard = match TOOLCHAIN_INSTALL_LOCK.try_lock() {
-        Ok(guard) => guard,
-        Err(_) => {
-            {
-                let mut dm = manager.write().await;
-                if let Some(task) = dm.tasks.get_mut(task_id) {
-                    task.status_message = Some("Waiting for another toolchain install…".to_string());
-                }
-            }
-            TOOLCHAIN_INSTALL_LOCK.lock().await
-        }
-    };
-    {
-        let mut dm = manager.write().await;
-        if let Some(task) = dm.tasks.get_mut(task_id) {
-            task.status_message = Some("Extracting toolchain…".to_string());
-        }
-    }
-
-    let pack = {
-        let dm = manager.read().await;
-        dm.tasks
-            .get(task_id)
-            .map(|t| t.quant_type.clone())
-            .unwrap_or_else(|| "build".to_string())
-    };
-    let archive = archive_path.to_string();
-    let result = tokio::task::spawn_blocking(move || {
-        crate::foundry_toolchain::finalize_toolchain_install(Path::new(&archive), &pack)
-    })
-    .await;
-
-    let mut dm = manager.write().await;
-    let Some(task) = dm.tasks.get_mut(task_id) else {
-        return;
-    };
-
-    match result {
-        Ok(Ok(())) => {
-            task.status = DownloadStatus::Completed;
-            task.error = None;
-            log::info!("[download] Toolchain install complete: {}", task_id);
-        }
-        Ok(Err(e)) => {
-            task.status = DownloadStatus::Failed;
-            task.error = Some(e);
-            log::warn!("[download] Toolchain extraction failed for {}: {}", task_id, task.error.as_deref().unwrap_or(""));
-        }
-        Err(e) => {
-            task.status = DownloadStatus::Failed;
-            task.error = Some(format!("Extraction task panicked: {}", e));
-        }
-    }
-    task.speed_bps = 0;
-    task.eta_seconds = 0;
 }
 
 /// Normalize a published digest to bare lowercase hex — GitHub's `assets[].digest` and

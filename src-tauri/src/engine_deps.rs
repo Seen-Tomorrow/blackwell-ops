@@ -225,9 +225,7 @@ pub fn missing_dependencies_for_profile(exe: &Path, binary_profile: &str) -> Vec
     let mut extra = Vec::new();
     if let Some(version) = crate::foundry_toolchain::cuda_version_for_binary_profile(binary_profile)
     {
-        let root = crate::foundry_toolchain::toolchain_dir()
-            .join("cuda")
-            .join(format!("v{version}"));
+        let root = crate::foundry_toolchain::cuda_root_for_version(&version);
         for sub in ["bin/x64", "bin"] {
             let dir = root.join(sub);
             if dir.is_dir() {
@@ -237,6 +235,10 @@ pub fn missing_dependencies_for_profile(exe: &Path, binary_profile: &str) -> Vec
     }
     if let Some(crt) = crate::foundry_toolchain::msvc_crt_dir_for_profile(binary_profile) {
         extra.push(crt);
+    }
+    let runtime_crt = crate::foundry_toolchain::msvc_runtime_dir();
+    if runtime_crt.is_dir() && !extra.contains(&runtime_crt) {
+        extra.push(runtime_crt);
     }
     missing_dependencies(exe, &extra)
 }

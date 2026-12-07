@@ -240,7 +240,7 @@ export default function FoundryCachePanel({
           <p className="fnd-cache-note type-micro font-mono config-muted leading-snug m-0 mt-1">
             {workCache?.sccacheAvailable
               ? "Objects reused by content hash across clean builds and both profiles. Separate from the build tree; only CLEAR CACHE removes them."
-              : "Optional. Drop sccache.exe into toolchain/sccache to reuse objects by content hash; builds still work without it."}
+              : "Optional. Drop sccache.exe into sdk/sccache to reuse objects by content hash; builds still work without it."}
           </p>
           {workCache?.sccacheAvailable && workCache.sccachePath && (
             <p

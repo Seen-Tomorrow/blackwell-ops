@@ -15,8 +15,9 @@ import { buildEngineOverview, packDownloadAction } from "../lib/engineOverview";
 import EngineVersionLabel from "./EngineVersionLabel";
 import { DEFAULT_PROVIDER_ID } from "../lib/types";
 import type { BinaryUpdateInfo, DownloadTask, ProviderConfig } from "../lib/types";
-import type { ToolchainInstallInfo } from "./FoundryToolchainPanel";
-import { IconApp, IconDownload, IconEngine, IconFoundry, IconRefresh } from "./UiIcons";
+import type { ToolchainInstallInfo } from "./SdkComponentsPanel";
+import SdkComponentsPanel from "./SdkComponentsPanel";
+import { IconApp, IconDownload, IconEngine, IconRefresh } from "./UiIcons";
 
 interface AppUpdateInfo {
   available: boolean;
@@ -44,6 +45,7 @@ export default function SoftwareDownloads() {
   const [toolchain, setToolchain] = useState<ToolchainInstallInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [startingKeys, setStartingKeys] = useState<Set<string>>(() => new Set());
   const probedRef = useRef(false);
   const providerTasks = useDownloadTasks("provider");
   const toolchainTasks = useDownloadTasks("toolchain");
@@ -103,15 +105,14 @@ export default function SoftwareDownloads() {
     [providers, updates, toolchain],
   );
 
-  const buildPack = toolchain?.packs.find((p) => p.kind === "build");
   const foundryReady = Boolean(
     toolchain &&
-      toolchain.profiles_total > 0 &&
-      toolchain.profiles_ready >= toolchain.profiles_total &&
+      toolchain.profiles_ready > 0 &&
       !toolchain.pack_outdated,
   );
 
   const inFlight = [...appTasks, ...providerTasks, ...toolchainTasks].filter(active);
+  const activeAppTask = appTasks.find(active);
 
   const engineUpdateCount = useMemo(() => {
     return (overview?.modes ?? []).filter((mode) => {
@@ -121,13 +122,24 @@ export default function SoftwareDownloads() {
   }, [overview]);
 
   const run = useCallback(
-    async (fn: () => Promise<unknown>) => {
+    async (key: string, fn: () => Promise<unknown>) => {
       setError(null);
+      setStartingKeys((prev) => {
+        const next = new Set(prev);
+        next.add(key);
+        return next;
+      });
       try {
         await fn();
         await refresh();
       } catch (e) {
         setError(typeof e === "string" ? e : "Action failed");
+      } finally {
+        setStartingKeys((prev) => {
+          const next = new Set(prev);
+          next.delete(key);
+          return next;
+        });
       }
     },
     [refresh],
@@ -225,11 +237,16 @@ export default function SoftwareDownloads() {
                   <div className={styles.rowActions}>
                     <button
                       type="button"
+                      disabled={Boolean(activeAppTask) || startingKeys.has("app")}
                       className={`${styles.actionBtn} ${styles.actionWarn}`}
-                      onClick={() => void run(() => invoke("install_app_update", { channel: "app_only" }))}
+                      onClick={() =>
+                        void run("app", () => invoke("install_app_update", { channel: "app_only" }))
+                      }
                     >
                       <IconDownload />
-                      <span>UPDATE {appUpdate.version}</span>
+                      <span>
+                        {activeAppTask ? "DOWNLOADING…" : `UPDATE ${appUpdate.version}`}
+                      </span>
                     </button>
                   </div>
                 )}
@@ -256,6 +273,15 @@ export default function SoftwareDownloads() {
                     (t.quantType === mode.id || t.quantType === `${DEFAULT_PROVIDER_ID}:${mode.id}`) &&
                     active(t),
                 );
+                const runtimeTask = toolchainTasks.find(
+                  (t) =>
+                    active(t) &&
+                    (t.quantType === `runtime-${mode.cuda}` ||
+                      t.quantType === `build-${mode.id}` ||
+                      (mode.id === "edge" && t.quantType === "build")),
+                );
+                const activeModeTask = task ?? (mode.runtimeMissing ? runtimeTask : undefined);
+                const modeStarting = startingKeys.has(`engine:${mode.id}`);
                 const catalog = mode.sources.find((s) => s.id === "catalog");
                 const action = packDownloadAction(mode.packVersion, catalog?.version ?? null);
                 const isUpdate = mode.packAvailable && action === "update";
@@ -323,13 +349,14 @@ export default function SoftwareDownloads() {
                     </div>
 
                     <div className={styles.rowActions}>
-                      {task ? (
-                        <span className={styles.taskStatus}>{task.status}</span>
+                      {activeModeTask ? (
+                        <span className={styles.taskStatus}>{activeModeTask.status}</span>
                       ) : !mode.packAvailable ? (
                         <span className={styles.subLine}>Not published yet</span>
                       ) : (
                         <button
                           type="button"
+                          disabled={modeStarting}
                           className={`${styles.actionBtn} ${
                             isUpdate
                               ? styles.actionWarn
@@ -338,7 +365,7 @@ export default function SoftwareDownloads() {
                                 : styles.actionPrimary
                           }`}
                           onClick={() =>
-                            void run(() =>
+                            void run(`engine:${mode.id}`, () =>
                               invoke("download_binary_update", {
                                 providerId: DEFAULT_PROVIDER_ID,
                                 profile: mode.id,
@@ -365,54 +392,8 @@ export default function SoftwareDownloads() {
             </div>
           </section>
 
-          {/* Foundry */}
-          <section className={`industrial-panel-face ${styles.section}`}>
-            <div className={styles.sectionHead}>
-              <span className={styles.sectionTitle}>
-                <span className={styles.sectionIcon}><IconFoundry /></span>
-                Foundry
-              </span>
-              <span className={styles.sectionMeta}>
-                {foundryReady ? "TOOLCHAIN READY" : "OPTIONAL"}
-              </span>
-            </div>
-            <div className={styles.rowList}>
-              <div className={styles.row}>
-                <div className={styles.rowMain}>
-                  <div className={styles.rowTitleLine}>
-                    <span className={styles.itemName}>Build engines yourself</span>
-                    <span
-                      className={`${styles.statusBadge} ${
-                        foundryReady ? styles.statusOk : styles.statusMuted
-                      }`}
-                    >
-                      {foundryReady ? "INSTALLED" : "NOT INSTALLED"}
-                    </span>
-                  </div>
-                  <div className={styles.subLine}>
-                    {foundryReady
-                      ? "Portable build toolchain installed and ready"
-                      : `Portable compiler & CUDA build pack${buildPack?.size_bytes ? ` · ${formatSize(buildPack.size_bytes)}` : ""}`}
-                  </div>
-                </div>
-                {!foundryReady && (
-                  <div className={styles.rowActions}>
-                    <button
-                      type="button"
-                      className={`${styles.actionBtn} ${styles.actionPrimary}`}
-                      onClick={() => void run(() => invoke("start_toolchain_download", { pack: "build" }))}
-                    >
-                      <IconDownload />
-                      <span>INSTALL</span>
-                      {buildPack?.size_bytes ? (
-                        <span className={styles.actionSize}>{formatSize(buildPack.size_bytes)}</span>
-                      ) : null}
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-          </section>
+          {/* Unified CUDA Runtimes + Foundry Build Tools (last) */}
+          <SdkComponentsPanel toolchain={toolchain} onRefresh={() => void refresh()} />
 
           {/* In progress transfers */}
           {inFlight.length > 0 && (
@@ -430,6 +411,14 @@ export default function SoftwareDownloads() {
                     task.totalBytes > 0
                       ? Math.min(100, Math.round((task.downloadedBytes / task.totalBytes) * 100))
                       : null;
+                  const speedMb =
+                    task.speedBps > 0 ? `${(task.speedBps / (1024 * 1024)).toFixed(1)} MB/s` : "";
+                  const eta =
+                    task.etaSeconds > 0
+                      ? task.etaSeconds < 60
+                        ? `${task.etaSeconds}s`
+                        : `${Math.floor(task.etaSeconds / 60)}m ${task.etaSeconds % 60}s`
+                      : "";
                   return (
                     <div key={task.id} className={styles.row}>
                       <div className={styles.rowMain}>
@@ -438,8 +427,13 @@ export default function SoftwareDownloads() {
                           <span className={styles.taskStatus}>
                             {task.status}
                             {pct !== null ? ` · ${pct}%` : ""}
+                            {speedMb ? ` · ${speedMb}` : ""}
+                            {eta ? ` · ${eta} left` : ""}
                           </span>
                         </div>
+                        {task.statusMessage && (
+                          <div className={styles.subLine}>{task.statusMessage}</div>
+                        )}
                         {pct !== null && (
                           <div className={styles.progressTrack}>
                             <div className={styles.progressFill} style={{ width: `${pct}%` }} />
@@ -449,8 +443,13 @@ export default function SoftwareDownloads() {
                       <div className={styles.rowActions}>
                         <button
                           type="button"
+                          disabled={startingKeys.has(`cancel:${task.id}`)}
                           className={`${styles.actionBtn} ${styles.actionMuted}`}
-                          onClick={() => void run(() => invoke("cancel_download", { taskId: task.id }))}
+                          onClick={() =>
+                            void run(`cancel:${task.id}`, () =>
+                              invoke("cancel_download", { taskId: task.id }),
+                            )
+                          }
                         >
                           CANCEL
                         </button>

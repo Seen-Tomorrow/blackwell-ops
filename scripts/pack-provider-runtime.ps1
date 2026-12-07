@@ -38,7 +38,8 @@ $OutDir = [System.IO.Path]::GetFullPath($OutDir)
 New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
 
 $ManifestPath = Join-Path $root 'src-tauri\runtime-catalog\engines.json'
-$toolchain = Get-Content -LiteralPath (Join-Path $root 'toolchain\manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$sdk_root = Join-Path $root 'src-tauri\target\debug\sdk'
+$toolchain = Get-Content -LiteralPath (Join-Path $sdk_root 'manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 
 # `llama-server --version` prints "version: 0.8.0-dev (build 12017, commit 5047748f)".
 # Returns the machine identity (`b<build>-<sha8>`) plus llama's human-readable version — the
@@ -47,12 +48,12 @@ $toolchain = Get-Content -LiteralPath (Join-Path $root 'toolchain\manifest.json'
 function Get-EngineIdentity {
     param([string]$Exe, [string]$CudaVersion)
     $dirs = @()
-    foreach ($sub in @("cuda\v$CudaVersion\bin\x64", "cuda\v$CudaVersion\bin")) {
-        $d = Join-Path (Join-Path $root 'src-tauri\target\debug\toolchain') $sub
+    foreach ($sub in @("backends\cuda\v$CudaVersion\bin\x64", "backends\cuda\v$CudaVersion\bin")) {
+        $d = Join-Path $sdk_root $sub
         if (Test-Path -LiteralPath $d) { $dirs += $d }
     }
     if ($dirs.Count -eq 0) {
-        throw "No portable CUDA $CudaVersion runtime found; cannot probe $Exe (run scripts\pack-toolchain-packs.ps1)."
+        throw "No portable CUDA $CudaVersion runtime found under $sdk_root; provision the SDK in-app first."
     }
     $old = $env:PATH
     $prev_eap = $ErrorActionPreference
@@ -73,8 +74,12 @@ function Get-EngineIdentity {
 
 function Get-ProfileCuda([string]$Profile) {
     $def = $toolchain.profiles | Where-Object { $_.id -eq $Profile } | Select-Object -First 1
-    if (-not $def) { throw "Profile '$Profile' is not in toolchain\manifest.json" }
-    return [string]$def.cuda
+    if (-not $def) { throw "Profile '$Profile' is not in $sdk_root\manifest.json" }
+    $ver = [string]$def.backend_version
+    if (-not $ver) { $ver = [string]$def.cuda }
+    $parts = $ver.Split('.')
+    if ($parts.Length -ge 2) { return "$($parts[0]).$($parts[1])" }
+    return $ver
 }
 
 # Existing manifest entries survive this run: only the profiles we pack are replaced.
@@ -130,10 +135,10 @@ function Pack-OneProfile {
     # without them dies at LoadLibrary on a machine that never had VC++ 2015-2022 — the
     # "raw Windows dialog, no engine log" failure.
     $crt_written = Install-MsvcCrtIntoDirs -Root (Join-Path $stage 'runtime') `
-        -ToolchainRoot (Join-Path $root 'src-tauri\target\debug\toolchain') -Quiet
+        -ToolchainRoot $sdk_root -Quiet
     $crt_expected = $script:MsvcRuntimeDlls.Count
     if ($crt_written -lt $crt_expected) {
-        throw ("MSVC CRT staging wrote {0} file(s) for {1}/{2}; expected {3}. Fix the toolchain/redist path before packing." -f $crt_written, $Prov, $Prof, $crt_expected)
+        throw ("MSVC CRT staging wrote {0} file(s) for {1}/{2}; expected {3}. Fix the sdk/host/crt path before packing." -f $crt_written, $Prov, $Prof, $crt_expected)
     }
 
     $config_src = Join-Path $config_root "$Prov\config"
