@@ -5,10 +5,16 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-shell";
 
 import { useDownloadTasks } from "../hooks/useDownloadTasks";
 import { useTauriListen } from "../hooks/useTauriListen";
-import { DEFAULT_BINARY_PROFILE } from "../lib/foundry_constants";
+import {
+  DEFAULT_BINARY_PROFILE,
+  MS_VS_LICENSE_URL,
+  MS_WINSDK_LICENSE_URL,
+  NVIDIA_CUDA_EULA_URL,
+} from "../lib/foundry_constants";
 import type { DownloadTask } from "../lib/types";
 import styles from "./SdkComponentsPanel.module.css";
 import { IconDownload, IconEngine, IconFoundry } from "./UiIcons";
@@ -517,6 +523,34 @@ export default function SdkComponentsPanel({
           </div>
         </div>
       </section>
+
+      <p className={styles.licenseNote}>
+        Components download directly from official NVIDIA &amp; Microsoft CDNs. By installing, you agree to the{" "}
+        <button
+          type="button"
+          className={styles.licenseLink}
+          onClick={() => void open(NVIDIA_CUDA_EULA_URL)}
+        >
+          NVIDIA CUDA EULA
+        </button>
+        ,{" "}
+        <button
+          type="button"
+          className={styles.licenseLink}
+          onClick={() => void open(MS_VS_LICENSE_URL)}
+        >
+          Microsoft VS Build Tools
+        </button>
+        , and{" "}
+        <button
+          type="button"
+          className={styles.licenseLink}
+          onClick={() => void open(MS_WINSDK_LICENSE_URL)}
+        >
+          Windows SDK
+        </button>{" "}
+        license terms.
+      </p>
 
       {error && <div className={styles.errorBanner}>{error}</div>}
     </div>

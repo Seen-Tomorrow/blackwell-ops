@@ -261,3 +261,28 @@
   font-family: var(--font-sans);
   font-size: var(--type-tiny);
 }
+
+.licenseNote {
+  margin: 0;
+  padding: 0 0.2rem;
+  font-family: var(--font-sans);
+  font-size: var(--type-micro);
+  color: color-mix(in srgb, var(--theme-text-muted) 80%, transparent);
+  line-height: 1.45;
+}
+
+.licenseLink {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--theme-accent);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.licenseLink:hover {
+  color: var(--theme-text);
+}

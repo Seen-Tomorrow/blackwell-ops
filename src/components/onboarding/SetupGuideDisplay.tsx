@@ -8,6 +8,7 @@ import {
   ENV_META,
   getMinDriverMajorForCuda,
   isDriverSufficientForProfile,
+  NVIDIA_CUDA_EULA_URL,
   NVIDIA_DRIVERS_URL,
 } from "../../lib/foundry_constants";
 import { useSetupPathsActions } from "../../hooks/useSetupPathsActions";
@@ -430,6 +431,20 @@ export default function SetupGuideDisplay({
                 <span className="setup-step-tag">REQUIRED</span>
               </div>
               <span className="setup-checklist__detail">{runtimeDetail}</span>
+
+              {!seedInstalled && (
+                <p className="setup-guide__note">
+                  Downloads directly from NVIDIA. By downloading, you agree to the{" "}
+                  <button
+                    type="button"
+                    onClick={() => void open(NVIDIA_CUDA_EULA_URL)}
+                    className="underline cursor-pointer"
+                  >
+                    NVIDIA CUDA EULA
+                  </button>
+                  .
+                </p>
+              )}
 
               {(seedBusy || seedPaused) && (
                 <div

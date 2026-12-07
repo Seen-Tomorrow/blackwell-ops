@@ -78,6 +78,10 @@ function parseDriverMajor(version: string | null | undefined): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+export const NVIDIA_CUDA_EULA_URL = "https://docs.nvidia.com/cuda/eula/index.html";
+export const MS_VS_LICENSE_URL = "https://visualstudio.microsoft.com/license-terms/";
+export const MS_WINSDK_LICENSE_URL = "https://learn.microsoft.com/en-us/legal/windows-sdk/license-terms";
+
 export function isDriverSufficientForProfile(
   driverVersion: string | null | undefined,
   cudaVersion: string,

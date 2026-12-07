@@ -414,7 +414,7 @@ pub async fn build_provision_plan(
 
     let prov = provider_for(resolved.backend);
     let (resolved_msvc_version, host_archives, backend_archives) =
-        if matches!(scope, ProvisionScope::RuntimeOnly) && crt_ready_at(root) {
+        if matches!(scope, ProvisionScope::RuntimeOnly) {
             let backend_archives = prov
                 .resolve_archives(client, &resolved.backend_version, scope)
                 .await?;
@@ -878,7 +878,7 @@ pub async fn execute_provision_plan(
     effective_plan.resolved_msvc_version = actual_msvc_version;
     let readiness = check_root_readiness(&plan.root, profile);
     let incomplete = match plan.scope {
-        ProvisionScope::RuntimeOnly => !readiness.crt_ready || !readiness.backend.runtime_ready,
+        ProvisionScope::RuntimeOnly => !readiness.backend.runtime_ready,
         ProvisionScope::BuildSdk => {
             !readiness.crt_ready
                 || !readiness.host_build_ready
@@ -888,9 +888,9 @@ pub async fn execute_provision_plan(
     };
     if incomplete {
         let mut missing = Vec::new();
-        missing.extend(readiness.missing_crt.clone());
         missing.extend(readiness.backend.missing_runtime.clone());
         if matches!(plan.scope, ProvisionScope::BuildSdk) {
+            missing.extend(readiness.missing_crt.clone());
             missing.extend(readiness.missing_host_build.clone());
             missing.extend(readiness.backend.missing_build.clone());
         }

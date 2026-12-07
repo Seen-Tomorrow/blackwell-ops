@@ -114,12 +114,17 @@ export default function SoftwareDownloads() {
   const inFlight = [...appTasks, ...providerTasks, ...toolchainTasks].filter(active);
   const activeAppTask = appTasks.find(active);
 
+  const publishedModes = useMemo(
+    () => (overview?.modes ?? []).filter((m) => m.id !== "exp"),
+    [overview],
+  );
+
   const engineUpdateCount = useMemo(() => {
-    return (overview?.modes ?? []).filter((mode) => {
+    return publishedModes.filter((mode) => {
       const catalog = mode.sources.find((s) => s.id === "catalog");
       return mode.packAvailable && packDownloadAction(mode.packVersion, catalog?.version ?? null) === "update";
     }).length;
-  }, [overview]);
+  }, [publishedModes]);
 
   const run = useCallback(
     async (key: string, fn: () => Promise<unknown>) => {
@@ -262,11 +267,11 @@ export default function SoftwareDownloads() {
                 Engine{overview?.label ? ` · ${overview.label}` : ""}
               </span>
               <span className={styles.sectionMeta}>
-                {(overview?.modes ?? []).length} PROFILES
+                {publishedModes.length} PROFILES
               </span>
             </div>
             <div className={styles.rowList}>
-              {(overview?.modes ?? []).map((mode) => {
+              {publishedModes.map((mode) => {
                 const task = providerTasks.find(
                   (t) =>
                     t.hfAuthor === DEFAULT_PROVIDER_ID &&

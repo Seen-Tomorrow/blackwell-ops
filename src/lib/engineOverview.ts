@@ -77,6 +77,13 @@ export const MODE_META = [
   },
 ] as const;
 
+const EXP_MODE_META = {
+  id: "exp",
+  label: "EXP",
+  tagline: "Experimental",
+  blurb: "Custom latest CUDA & VS 2026 Foundry build. Local only — no published pack.",
+} as const;
+
 function realVersion(version: string | undefined): string | null {
   if (!version) return null;
   return /disk-scanned|unknown|catalog|bundled|downloaded|foundry-artifact/i.test(version) ? null : version;
@@ -90,12 +97,19 @@ export function buildEngineOverview(
   const engine = providers.find((p) => p.id === DEFAULT_PROVIDER_ID);
   if (!engine) return null;
 
-  const modes: EngineModeOverview[] = MODE_META.map((meta) => {
+  const expInstalled = isProfileBuilt(engine, "exp");
+  const expSdkReady = Boolean(
+    toolchain?.profile_checks.some((c) => c.id === "exp" && c.ready),
+  );
+  const activeMeta = expInstalled || expSdkReady ? [...MODE_META, EXP_MODE_META] : [...MODE_META];
+
+  const modes: EngineModeOverview[] = activeMeta.map((meta) => {
+    const isExp = meta.id === "exp";
     const runtime = toolchain?.runtime_versions.find((v) => v.id === meta.id);
     const runtimePack = toolchain?.packs.find(
       (p) => p.kind === "runtime" && p.cuda === runtime?.cuda,
     );
-    const update = updates.find((u) => u.profile === meta.id);
+    const update = isExp ? undefined : updates.find((u) => u.profile === meta.id);
     const version = realVersion(engine.buildInfoPerEnv?.[meta.id]?.version);
     const sources: EngineSourceOption[] = (["bundled", "catalog", "foundry"] as const).map(
       (s) => {
@@ -162,8 +176,8 @@ export function buildEngineOverview(
       engineMissing,
       runtimeMissing,
       sizeBytes,
-      updateAvailable: Boolean(update?.available),
-      packAvailable: Boolean(update?.packAvailable),
+      updateAvailable: isExp ? false : Boolean(update?.available),
+      packAvailable: isExp ? false : Boolean(update?.packAvailable),
       packVersion: realVersion(update?.latestVersion),
       catalogVersion: sources.find((s) => s.id === "catalog")?.version ?? null,
       catalogDate: sources.find((s) => s.id === "catalog")?.buildDate ?? null,

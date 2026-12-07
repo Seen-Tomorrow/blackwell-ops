@@ -111,6 +111,50 @@ static VS_CATALOG_CACHE: std::sync::OnceLock<
     tokio::sync::Mutex<Option<(std::time::Instant, String, String, std::sync::Arc<VsCatalog>)>>,
 > = std::sync::OnceLock::new();
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct VsCatalogCacheMeta {
+    channel_url: String,
+    vsman_url: String,
+    etag: Option<String>,
+}
+
+fn load_cached_vs_catalog(
+    cache_dir: &Path,
+    channel_url: &str,
+    vsman_url: &str,
+) -> Option<VsCatalog> {
+    let meta_path = cache_dir.join("vs-catalog.meta.json");
+    let data_path = cache_dir.join("vs-catalog.json");
+    let meta_raw = std::fs::read_to_string(&meta_path).ok()?;
+    let meta: VsCatalogCacheMeta = serde_json::from_str(&meta_raw).ok()?;
+    if meta.channel_url != channel_url || meta.vsman_url != vsman_url {
+        return None;
+    }
+    let bytes = std::fs::read(&data_path).ok()?;
+    serde_json::from_slice::<VsCatalog>(&bytes).ok()
+}
+
+fn save_cached_vs_catalog(
+    cache_dir: &Path,
+    channel_url: &str,
+    vsman_url: &str,
+    etag: Option<String>,
+    bytes: &[u8],
+) {
+    if std::fs::create_dir_all(cache_dir).is_err() {
+        return;
+    }
+    let meta = VsCatalogCacheMeta {
+        channel_url: channel_url.to_string(),
+        vsman_url: vsman_url.to_string(),
+        etag,
+    };
+    if let Ok(meta_json) = serde_json::to_vec(&meta) {
+        let _ = super::atomic_write_file(&cache_dir.join("vs-catalog.json"), bytes);
+        let _ = super::atomic_write_file(&cache_dir.join("vs-catalog.meta.json"), &meta_json);
+    }
+}
+
 pub async fn fetch_vs_catalog(
     client: &reqwest::Client,
     channel_url: &str,
@@ -139,6 +183,21 @@ pub async fn fetch_vs_catalog(
         .map_err(|e| format!("Failed to read {channel_url}: {e}"))?;
     let (product_ver, vsman_payload) = extract_vsman_payload(&ch_text)?;
 
+    let disk_cache_dir = super::default_sdk_dir().join(".cache");
+    if let Some(disk_cat) =
+        load_cached_vs_catalog(&disk_cache_dir, channel_url, &vsman_payload.url)
+    {
+        let catalog = std::sync::Arc::new(disk_cat);
+        let mut guard = cache.lock().await;
+        *guard = Some((
+            std::time::Instant::now(),
+            channel_url.to_string(),
+            product_ver.clone(),
+            std::sync::Arc::clone(&catalog),
+        ));
+        return Ok((product_ver, catalog));
+    }
+
     let cat_resp = client
         .get(&vsman_payload.url)
         .send()
@@ -150,6 +209,11 @@ pub async fn fetch_vs_catalog(
             cat_resp.status()
         ));
     }
+    let etag = cat_resp
+        .headers()
+        .get(reqwest::header::ETAG)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
     let cat_bytes = cat_resp
         .bytes()
         .await
@@ -160,10 +224,16 @@ pub async fn fetch_vs_catalog(
     // catalog directly over HTTPS and enforce mandatory SHA-256 on every `.vsix`/`.msi`/`.cab`.
     let _ = &vsman_payload.sha256;
 
-    let catalog: std::sync::Arc<VsCatalog> = std::sync::Arc::new(
-        serde_json::from_slice(&cat_bytes)
-            .map_err(|e| format!("Failed to parse VisualStudio.vsman JSON: {e}"))?,
+    let parsed: VsCatalog = serde_json::from_slice(&cat_bytes)
+        .map_err(|e| format!("Failed to parse VisualStudio.vsman JSON: {e}"))?;
+    save_cached_vs_catalog(
+        &disk_cache_dir,
+        channel_url,
+        &vsman_payload.url,
+        etag,
+        &cat_bytes,
     );
+    let catalog: std::sync::Arc<VsCatalog> = std::sync::Arc::new(parsed);
     {
         let mut guard = cache.lock().await;
         *guard = Some((
@@ -756,6 +826,33 @@ mod tests {
                 "fef2cfedd6135e0ed85290b83f3682c3.cab",
             ]
         );
+    }
+
+    #[test]
+    fn disk_cache_hits_on_matching_vsman_url_and_misses_on_change() {
+        let dir = std::env::temp_dir().join(format!("vt-vsman-cache-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let bytes = br#"{"packages":[]}"#;
+        save_cached_vs_catalog(
+            &dir,
+            VS18_STABLE_CHANNEL_URL,
+            "https://download.visualstudio.microsoft.com/abc/VisualStudio.vsman",
+            Some("\"etag-1\"".to_string()),
+            bytes,
+        );
+        assert!(load_cached_vs_catalog(
+            &dir,
+            VS18_STABLE_CHANNEL_URL,
+            "https://download.visualstudio.microsoft.com/abc/VisualStudio.vsman"
+        )
+        .is_some());
+        assert!(load_cached_vs_catalog(
+            &dir,
+            VS18_STABLE_CHANNEL_URL,
+            "https://download.visualstudio.microsoft.com/def/VisualStudio.vsman"
+        )
+        .is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

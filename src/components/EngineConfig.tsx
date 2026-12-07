@@ -11,6 +11,7 @@ import { useDownloadTasks } from "../hooks/useDownloadTasks";
 import { useFoundry } from "../hooks/useFoundry";
 import { useTauriListen } from "../hooks/useTauriListen";
 import { buildEngineOverview, modeSourceLabel } from "../lib/engineOverview";
+import type { Env } from "../lib/foundry_constants";
 import EngineVersionLabel from "./EngineVersionLabel";
 import { DEFAULT_PROVIDER_ID } from "../lib/types";
 import type { BinaryUpdateInfo, DownloadTask, ProviderConfig } from "../lib/types";
@@ -225,8 +226,8 @@ export default function EngineConfig({ providers: external, onProvidersChange }:
         error ? <div className={`${configShellStyles.banner} ${configShellStyles.bannerError}`}>{error}</div> : null
       }
     >
-      {/* Two-mode engine cards */}
-      <div className={styles.modeGrid}>
+      {/* Engine mode cards */}
+      <div className={`${styles.modeGrid} ${modes.length >= 3 ? styles.modeGridThree : ""}`}>
             {modes.map((mode) => {
               const providerTask = taskForProfile(providerTasks, DEFAULT_PROVIDER_ID, mode.id);
               const runtimeTask = mode.runtimeMissing
@@ -388,7 +389,7 @@ export default function EngineConfig({ providers: external, onProvidersChange }:
                         type="button"
                         className={`${styles.actionBtn} ${styles.actionMuted}`}
                         title="Build this mode from source with Foundry"
-                        onClick={() => openFoundryBuild(DEFAULT_PROVIDER_ID, mode.id as "edge" | "stable")}
+                        onClick={() => openFoundryBuild(DEFAULT_PROVIDER_ID, mode.id as Env)}
                       >
                         <IconFoundry />
                         <span>BUILD IN FOUNDRY</span>
