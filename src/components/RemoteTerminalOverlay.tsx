@@ -118,7 +118,7 @@ export default function RemoteTerminalOverlay({ deviceId, deviceName, onClose, o
     const term = new Terminal({
       convertEol: false,
       cursorBlink: true,
-      fontFamily: "'JetBrains Mono', 'Cascadia Mono', monospace",
+      fontFamily: "'Cascadia Mono', 'JetBrains Mono', 'Consolas', monospace",
       fontSize: 13,
       lineHeight: 1.15,
       scrollback: 50000,

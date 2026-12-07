@@ -244,7 +244,7 @@ export default function EngineLaunchDock(props: EngineLaunchDockProps) {
           onClick={onOpenNobsproofCmd}
           disabled={launchDisabled}
           className="config-launch-aux-btn px-1.5 py-0.5 type-micro font-mono uppercase tracking-wider rounded-sm border disabled:opacity-40 disabled:cursor-not-allowed"
-          title="NoBSproof — open the exact launch CLI in a new CMD window"
+          title="Open the exact launch CLI in a new CMD window"
         >
           CMD
         </button>

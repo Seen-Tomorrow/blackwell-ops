@@ -130,7 +130,7 @@
   border: 1px solid var(--theme-border);
   background: var(--theme-bg);
   overflow: hidden;
-  font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-family: var(--font-sans);
 }
 
 .harness-topbar {
@@ -721,7 +721,7 @@
   margin: 0;
   white-space: pre-wrap;
   word-break: break-word;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
 }
 
 .harness-tool-card__cmd {
@@ -1044,7 +1044,7 @@
   border-radius: 4px;
   background: var(--theme-bg);
   border: 1px solid color-mix(in srgb, var(--theme-border) 75%, transparent);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.9em;
 }
 
@@ -1068,7 +1068,7 @@
   margin: 0;
   padding: 8px 10px;
   overflow-x: auto;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
 }
 
 .harness-md-table-wrap {
@@ -1773,7 +1773,7 @@
 }
 
 .harness-approval-bar__target {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   color: var(--theme-text-muted);
   word-break: break-all;
 }
@@ -1809,7 +1809,7 @@
   overflow: auto;
   white-space: pre-wrap;
   word-break: break-word;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
 }
 
 .harness-approval-bar__actions {

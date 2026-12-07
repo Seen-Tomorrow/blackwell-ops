@@ -111,7 +111,7 @@
 
 .config-provider-profile-bar__label {
   font-size: var(--type-tiny);
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: color-mix(in srgb, var(--theme-text-muted) 72%, transparent);
@@ -573,7 +573,7 @@
 .running-engine-gpu-badge {
   display: inline-block;
   flex-shrink: 0;
-  font-family: ui-monospace, "JetBrains Mono", monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-tiny);
   line-height: 1;
   padding: 2px 5px;
@@ -587,7 +587,7 @@
 
 .running-engine-gpu-link {
   flex-shrink: 0;
-  font-family: ui-monospace, "JetBrains Mono", monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   line-height: 1;
   letter-spacing: 0.02em;
@@ -1510,7 +1510,7 @@
 
 [data-config-page] .value-chip,
 [data-config-page] .value-chip-active {
-  font-family: 'JetBrains Mono', 'Roboto Mono', monospace;
+  font-family: var(--font-mono);
 }
 
 /* Ensure CONFIG PARAMETER chips always paint themed borders (not bare Tailwind grey) */
@@ -1899,7 +1899,7 @@ select option {
 .cfg-poll-row__note {
   flex: 1 1 auto;
   min-width: 0;
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-hairline);
   line-height: 1.3;
   color: var(--theme-text-muted);
@@ -1909,7 +1909,7 @@ select option {
 .cfg-poll-row__label {
   flex: 0 0 auto;
   width: 3.25rem;
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-tiny);
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -1927,7 +1927,7 @@ select option {
   flex: 0 0 auto;
   width: 7rem;
   text-align: right;
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-tiny);
   color: var(--theme-text);
   font-variant-numeric: tabular-nums;

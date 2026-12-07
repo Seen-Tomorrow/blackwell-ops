@@ -30,7 +30,7 @@
 .engine-logs-rail__title,
 .engine-logs-rail__count {
   color: var(--theme-text-muted);
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.14em;
 }
@@ -48,7 +48,7 @@
   width: 100%;
   padding: 0.2rem 0.45rem;
   border-radius: 2px;
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-tiny);
 }
 
@@ -126,7 +126,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--theme-text);
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-tiny);
   letter-spacing: 0.02em;
 }
@@ -138,7 +138,7 @@
 .engine-logs-rail__lines {
   flex-shrink: 0;
   color: var(--theme-text-muted);
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   font-variant-numeric: tabular-nums;
 }
@@ -154,7 +154,7 @@
   margin-right: 0.2rem;
   padding: 0.1rem 0.3rem;
   color: var(--theme-text-muted);
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.06em;
   opacity: 0;
@@ -174,7 +174,7 @@
   display: block;
   padding: 0.5rem 0.4rem;
   color: var(--theme-text-muted);
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
 }
 
@@ -211,7 +211,7 @@
 
 .engine-logs-pane__title {
   color: var(--theme-text);
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-label);
   letter-spacing: 0.08em;
   white-space: nowrap;
@@ -219,7 +219,7 @@
 
 .engine-logs-pane__meta {
   color: var(--theme-text-muted);
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   white-space: nowrap;
 }

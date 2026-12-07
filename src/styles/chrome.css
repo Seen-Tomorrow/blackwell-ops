@@ -159,7 +159,7 @@
   gap: 2px;
   width: 100%;
   min-width: 0;
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   line-height: 1;
   text-align: left;
 }
@@ -859,7 +859,7 @@
   height: auto;
   padding: calc(1px * var(--chrome-scale)) calc(5px * var(--chrome-scale));
   font-size: calc(8px * var(--chrome-scale));
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   line-height: 1.15;
   letter-spacing: 0.03em;
   white-space: nowrap;
@@ -1464,7 +1464,7 @@
 
 /* Output console log typography — live line + expanded body share one face */
 .app-console-mono {
-  font-family: "JetBrains Mono", "Roboto Mono", monospace;
+  font-family: var(--font-mono);
 }
 
 .app-footer-console__live-text {
@@ -1540,45 +1540,6 @@
 
 
 
-
-/* Foundry toolchain — install guide action buttons (config + confirm modal) */
-.foundry-toolchain-btn {
-  padding: calc(0.15rem * var(--foundry-scale)) calc(0.55rem * var(--foundry-scale));
-  font-size: var(--foundry-fs-sm);
-  font-family: ui-monospace, monospace;
-  border-radius: 2px;
-  border: 1px solid transparent;
-  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
-}
-
-.foundry-toolchain-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.foundry-toolchain-btn--neutral {
-  color: var(--theme-text-muted);
-  border-color: var(--theme-border-subtle);
-  background: transparent;
-}
-
-.foundry-toolchain-btn--neutral:hover:not(:disabled) {
-  color: var(--theme-text);
-  border-color: color-mix(in srgb, var(--theme-text-muted) 50%, transparent);
-  background: color-mix(in srgb, var(--theme-text) 5%, transparent);
-}
-
-.foundry-toolchain-btn--action {
-  color: var(--theme-accent-bright);
-  border-color: color-mix(in srgb, var(--theme-accent-bright) 45%, transparent);
-  background: transparent;
-}
-
-.foundry-toolchain-btn--action:hover:not(:disabled) {
-  color: var(--theme-chip-hover-text, var(--theme-accent-bright));
-  border-color: color-mix(in srgb, var(--theme-accent-bright) 65%, transparent);
-  background: var(--theme-accent-soft);
-}
 
 .app-status-state {
   display: inline-flex;
@@ -1703,7 +1664,7 @@ button.app-status-state:hover .app-status-state__dot {
   border-radius: 6px;
   background: var(--theme-panel);
   box-shadow: 0 8px 30px var(--fixed-black-a5);
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
 }
 
 /*
@@ -1841,7 +1802,7 @@ button.app-status-state:hover .app-status-state__dot {
   max-width: 400px;
   padding: 10px 14px;
   border-radius: 4px;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-body);
   /* Dim only — no backdrop-filter blur (WebView GPU cost) */
   animation: toastSlideIn 0.3s ease-out forwards;

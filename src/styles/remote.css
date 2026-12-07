@@ -35,7 +35,7 @@
 }
 
 .remote-action {
-  font-family: "JetBrains Mono", "Roboto Mono", monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-tiny);
   letter-spacing: 0.06em;
   color: var(--theme-chip-text);
@@ -81,7 +81,7 @@
   padding: 0.4rem 0.6rem;
   border: 1px solid var(--theme-border-subtle);
   border-radius: 3px;
-  font-family: "JetBrains Mono", "Roboto Mono", monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-tiny);
 }
 
@@ -128,7 +128,7 @@
 
 .remote-card__value {
   color: var(--theme-text);
-  font-family: "JetBrains Mono", "Roboto Mono", monospace;
+  font-family: var(--font-mono);
   line-height: 1.1;
 }
 
@@ -143,7 +143,7 @@
   display: inline-flex;
   align-items: center;
   align-self: flex-start;
-  font-family: "JetBrains Mono", "Roboto Mono", monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.08em;
   line-height: 1.3;
@@ -239,7 +239,7 @@
   min-width: 12rem;
   max-width: 22rem;
   padding: 0.22rem 0.4rem;
-  font-family: "JetBrains Mono", "Roboto Mono", monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-tiny);
   color: var(--theme-text);
   background: var(--theme-panel-accent);
@@ -306,7 +306,7 @@
 
 .remote-footnote code,
 .remote-command {
-  font-family: "JetBrains Mono", "Roboto Mono", monospace;
+  font-family: var(--font-mono);
   color: var(--theme-text);
 }
 
@@ -347,7 +347,7 @@
 }
 
 .remote-pair-code {
-  font-family: "JetBrains Mono", "Roboto Mono", monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-xl);
   letter-spacing: 0.28em;
   color: var(--theme-accent-bright);
@@ -428,7 +428,7 @@
 .remote-terminal-zoom span {
   min-width: 2.4rem;
   text-align: center;
-  font-family: var(--font-mono, monospace);
+  font-family:var(--font-mono);
   font-size: 0.58rem;
   color: var(--theme-text-muted);
 }
@@ -484,7 +484,7 @@
   border: 1px solid var(--theme-border-subtle);
   background: var(--theme-accent-soft);
   padding: 0.15rem 0.4rem;
-  font-family: var(--font-mono, monospace);
+  font-family:var(--font-mono);
   font-size: 0.6rem;
   letter-spacing: 0.12em;
 }
@@ -501,7 +501,7 @@
   background: var(--theme-panel-accent);
   border: 1px solid var(--theme-border-subtle);
   color: var(--theme-text);
-  font-family: var(--font-mono, monospace);
+  font-family:var(--font-mono);
   font-size: 0.68rem;
   padding: 0.4rem 0.5rem;
   outline: none;
@@ -590,14 +590,14 @@
 }
 
 .remote-helper-progress__text strong {
-  font-family: var(--font-mono, monospace);
+  font-family:var(--font-mono);
   font-size: 0.62rem;
   letter-spacing: 0.12em;
   color: var(--theme-accent-bright);
 }
 
 .remote-helper-progress__text span {
-  font-family: var(--font-mono, monospace);
+  font-family:var(--font-mono);
   font-size: 0.58rem;
   color: var(--theme-text-muted);
 }
@@ -678,7 +678,7 @@
 }
 
 .remote-invite-row__owner {
-  font-family: var(--font-mono, monospace);
+  font-family:var(--font-mono);
   color: var(--theme-text);
   font-size: 0.72rem;
   overflow: hidden;
@@ -695,7 +695,7 @@
 }
 
 .remote-invite-state {
-  font-family: var(--font-mono, monospace);
+  font-family:var(--font-mono);
   font-size: 0.58rem;
   letter-spacing: 0.12em;
   color: var(--theme-text-muted);

@@ -614,7 +614,7 @@ html[data-side-recess="0"] .config-launch-rail::after {
   min-height: 13px;
   padding: 1px 3px;
   font-size: var(--type-hairline);
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   letter-spacing: 0.05em;
   line-height: 1;
   border: 1px solid var(--fixed-black);
@@ -683,7 +683,7 @@ html[data-side-recess="0"] .config-launch-rail::after {
   border: none;
   background: transparent;
   cursor: pointer;
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.14em;
   text-transform: uppercase;

@@ -7,7 +7,7 @@
   /* Recess depth — --theme-cockpit-well-shadow (softer on ARCTIC) */
   box-shadow: var(--theme-cockpit-well-shadow);
   /* Cockpit-first mono trial: same ui-monospace face as the DFlash2 switch. */
-  --cockpit-mono: ui-monospace, "Cascadia Mono", "JetBrains Mono", "Roboto Mono", monospace;
+  --cockpit-mono: var(--font-mono);
 }
 
 .full-auto-cockpit .font-mono,
@@ -74,7 +74,7 @@
   border: 1px solid color-mix(in srgb, var(--theme-border) 55%, transparent);
   border-radius: 2px;
   background: color-mix(in srgb, var(--theme-panel-accent) 45%, transparent);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
 }
 
 .full-auto-goal-rail--hero {

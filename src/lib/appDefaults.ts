@@ -32,8 +32,8 @@ export const APP_DEFAULTS = {
 
   // Engine & workflow
   defaultRuntimeMode: "edge" as const,
-  cockpitMode: "assisted" as "autopilot" | "assisted",
-  configView: "full" as const,
+  cockpitMode: "autopilot" as "autopilot" | "assisted",
+  configView: "essentials" as "essentials" | "full",
   endpointsExpanded: false,
   kvUnified: true,
 } as const;

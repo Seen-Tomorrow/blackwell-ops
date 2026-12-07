@@ -86,9 +86,9 @@ export function useLaunchMode({
       setFitLaunchEnabled(fullAuto);
       saveAutoVramEnabled(providerId, fullAuto);
       if (!fullAuto) {
-        // Leaving Full Auto → land on Assisted Full (power surface).
-        setConfigView("full");
-        saveConfigView(providerId, "full");
+        // Leaving Autopilot -> land on Assisted Essentials first; power users can flip to Full.
+        setConfigView("essentials");
+        saveConfigView(providerId, "essentials");
       }
     },
     [providerId],

@@ -180,7 +180,7 @@ export default function RuntimeConfig() {
             </span>
           </div>
           <span className={configShellStyles.hint}>
-            Host process policy, not a model parameters. Session log writes under config/logs/sessions.
+            Host process policy, not model parameters. Session log writes under config/logs/sessions.
           </span>
         </>
       }
@@ -232,9 +232,10 @@ export default function RuntimeConfig() {
             <div className="min-w-0">
               <p className="type-body font-mono theme-accent-text tracking-wider">CPU AFFINITY</p>
               <p className="type-tiny font-mono cfg-mut mt-0.5 leading-relaxed">
-                PIN 8T pins the high half of the V-Cache CCD (ff00 on 9950X3D, --threads 8).
-                PIN 16T pins the full V-Cache CCD (ffff on 9950X3D, --threads 16). Both apply
-                decode + batch masks and OS process affinity. OFF leaves llama on all cores. This boosts generation speed for aplicable CPUs.
+                PIN 8T pins the high half of the V-Cache CCD (8 threads). PIN 16T pins the full
+                V-Cache CCD (16 threads). Both apply decode + batch masks and OS process affinity.
+                OFF leaves llama on all cores. Boosts generation speed on asymmetric dual-CCD X3D
+                CPUs.
               </p>
             </div>
             <div className="flex gap-1 flex-shrink-0">
@@ -302,15 +303,6 @@ export default function RuntimeConfig() {
             GPU background {gpuTiers.normal} ms · idle {gpuTiers.idle} ms. FUSION is the shared
             engine tick (/slots poll + fusion meters). DISK I/O only samples while a model boots —
             the sampler stops itself when idle. All changes apply immediately.
-          </p>
-        </div>
-
-        <div className="theme-surface-row rounded-sm p-3 flex flex-col gap-2">
-          <p className="type-body font-mono theme-accent-text tracking-wider">
-            ENGINE LOAD INVENTORY
-          </p>
-          <p className="type-tiny font-mono cfg-mut mt-0.5 leading-relaxed">
-            ....In maintanace...
           </p>
         </div>
       </div>

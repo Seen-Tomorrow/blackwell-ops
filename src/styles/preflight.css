@@ -117,7 +117,7 @@
 .cockpit-instrument__warn {
   flex-shrink: 0;
   color: var(--theme-warn);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -210,7 +210,7 @@
 .cockpit-instrument__label {
   flex-shrink: 0;
   color: var(--theme-accent);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -220,7 +220,7 @@
   margin-left: auto;
   flex-shrink: 0;
   color: var(--theme-text-muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -340,7 +340,7 @@
   top: calc(100% + 5px);
   transform: translateX(-50%);
   color: var(--theme-text-muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.06em;
   white-space: nowrap;
@@ -367,7 +367,7 @@
   left: 50%;
   transform: translateX(-50%);
   color: var(--theme-text-muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-hairline);
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -401,7 +401,7 @@
   border-radius: 2px;
   background: var(--theme-accent-bright);
   color: var(--theme-chip-solid-text);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   font-weight: 700;
   letter-spacing: 0;
@@ -444,7 +444,7 @@
   gap: 5px;
   min-width: 0;
   color: var(--theme-text-muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
 }
 
@@ -497,7 +497,7 @@
   width: 7.5rem;
   overflow: hidden;
   color: var(--theme-text-muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.06em;
   text-overflow: ellipsis;
@@ -518,7 +518,7 @@
   border-radius: 2px;
   background: transparent;
   color: var(--theme-text-muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   cursor: pointer;
 }
@@ -558,7 +558,7 @@
   min-width: 0;
   overflow: hidden;
   color: var(--theme-text-muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.04em;
   text-overflow: ellipsis;
@@ -591,7 +591,7 @@
 .preflight-strip__brand {
   flex-shrink: 0;
   color: var(--theme-accent-bright);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.16em;
   text-transform: uppercase;
@@ -611,7 +611,7 @@
   padding: 1px 5px;
   border: 1px solid transparent;
   border-radius: 2px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.04em;
   white-space: nowrap;
@@ -660,7 +660,7 @@
   border-radius: 2px;
   background: color-mix(in srgb, var(--theme-accent) 6%, transparent);
   color: var(--theme-accent);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.08em;
   cursor: pointer;
@@ -680,7 +680,7 @@
   border-radius: 2px;
   background: transparent;
   color: var(--theme-text-muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.08em;
   cursor: pointer;
@@ -721,7 +721,7 @@
 
 .service-bay__title {
   color: var(--theme-accent-bright);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -738,7 +738,7 @@
 .service-bay__empty {
   padding: 14px 4px;
   color: var(--theme-text-muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.06em;
   text-transform: uppercase;

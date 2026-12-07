@@ -6,7 +6,7 @@
 
 .hdr-maint-strip {
   padding: 0 8px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   white-space: nowrap;
   max-width: 46rem;

@@ -4,7 +4,7 @@ const VIEW_H = 30;
 const READOUT_SIZE = 4.5;
 const READOUT_Y = 27.4;
 
-const WORD_FONT = "'JetBrains Mono','Roboto Mono',monospace";
+const WORD_FONT = "'Cascadia Mono','JetBrains Mono','Consolas','Roboto Mono',monospace";
 
 const LOCKUP_BW = `<text x="5" y="19" font-family="${WORD_FONT}" font-size="10" font-weight="700" letter-spacing="0.09em" fill="currentColor">BLACKWELL</text>`;
 const LOCKUP_OPS = `<text x="72" y="19" font-family="${WORD_FONT}" font-size="20" font-weight="800" letter-spacing="0.04em" fill="currentColor">OPS</text>`;

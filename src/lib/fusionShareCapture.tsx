@@ -390,7 +390,7 @@ function brandDivider(color: string): HTMLSpanElement {
   divider.style.flexShrink = "0";
   divider.style.color = color;
   divider.style.opacity = "0.85";
-  divider.style.fontFamily = "'JetBrains Mono', 'Roboto Mono', monospace";
+  divider.style.fontFamily = "'Cascadia Mono', 'JetBrains Mono', 'Consolas', 'Roboto Mono', monospace";
   divider.style.fontSize = "11px";
   divider.style.lineHeight = "1";
   return divider;
@@ -565,7 +565,7 @@ function collectShareSpecChips(launchConfig: FusionShareLaunchConfig | undefined
 function brandCudaBadge(cudaVersion: string): HTMLSpanElement {
   const badge = document.createElement("span");
   badge.textContent = `CUDA ${cudaVersion}`;
-  badge.style.fontFamily = "'JetBrains Mono', 'Roboto Mono', monospace";
+  badge.style.fontFamily = "'Cascadia Mono', 'JetBrains Mono', 'Consolas', 'Roboto Mono', monospace";
   badge.style.fontSize = "10px";
   badge.style.fontWeight = "700";
   badge.style.letterSpacing = "0.05em";
@@ -1441,7 +1441,7 @@ function drawHeaderFallbackCanvas(width: number, pixelRatio: number): HTMLCanvas
   ctx.fillStyle = FUSION_SHARE_IDENTITY_BG;
   ctx.fillRect(0, 0, width, canvas.height);
   ctx.fillStyle = FUSION_SHARE_IDENTITY_TEXT;
-  ctx.font = `700 ${15 * pixelRatio}px 'JetBrains Mono', 'Roboto Mono', monospace`;
+  ctx.font = `700 ${15 * pixelRatio}px 'Cascadia Mono', 'JetBrains Mono', 'Consolas', 'Roboto Mono', monospace`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText("BLACKWELL OPS", width / 2, (cssHeight * pixelRatio) / 2);

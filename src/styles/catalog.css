@@ -221,7 +221,7 @@
   flex: 0 0 auto;
   padding: 0 4px;
   height: 13px;
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-tiny);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.04em;
@@ -838,7 +838,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
 }
 
 .catalog-seats-help__kicker {
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-label);
   font-weight: 800;
   letter-spacing: 0.16em;
@@ -852,7 +852,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
   border: 1px solid color-mix(in srgb, var(--theme-border) 60%, transparent);
   background: color-mix(in srgb, var(--theme-panel) 50%, transparent);
   color: var(--theme-text-muted);
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   font-weight: 700;
   letter-spacing: 0.12em;
@@ -866,7 +866,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
 
 .catalog-seats-help__blurb {
   margin: 0;
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-label);
   line-height: 1.35;
   color: var(--theme-text);
@@ -894,7 +894,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
 }
 
 .catalog-seats-help__n {
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-tiny);
   font-weight: 800;
   color: var(--theme-text-muted);
@@ -902,7 +902,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
 }
 
 .catalog-seats-help__step-title {
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-tiny);
   font-weight: 800;
   letter-spacing: 0.12em;
@@ -916,7 +916,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
 }
 
 .catalog-seats-help__role {
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -954,7 +954,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
 
 .catalog-seats-help__launch,
 .catalog-seats-help__connect {
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   font-weight: 700;
   letter-spacing: 0.06em;
@@ -962,7 +962,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
 }
 
 .catalog-seats-help__step-copy {
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   line-height: 1.25;
   color: var(--theme-text-muted);
@@ -971,7 +971,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
 .catalog-seats-help__arrow {
   flex: 0 0 auto;
   align-self: center;
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-body);
   color: var(--theme-text-muted);
   opacity: 0.55;
@@ -979,7 +979,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
 
 .catalog-seats-help__foot {
   margin: 0;
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   line-height: 1.35;
   color: var(--theme-text-muted);
@@ -1027,7 +1027,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
   flex: 1 1 auto;
   text-align: center;
   color: var(--theme-text-muted);
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.06em;
@@ -1043,7 +1043,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
   border: 1px solid color-mix(in srgb, var(--theme-border) 60%, transparent);
   border-radius: 3px;
   background: color-mix(in srgb, var(--theme-panel) 70%, transparent);
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -1160,7 +1160,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
   border: 1px solid color-mix(in srgb, var(--theme-border) 55%, transparent);
   border-radius: 2px;
   color: var(--theme-text-muted);
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-hairline);
   font-weight: 700;
   letter-spacing: 0.1em;
@@ -1209,7 +1209,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
 
 .catalog-quick-seat__role {
   flex: 0 0 auto;
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-label);
   letter-spacing: 0.14em;
   font-weight: 700;
@@ -1217,7 +1217,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
 }
 
 .catalog-quick-seat__name {
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-sm);
   line-height: 1.15;
   font-weight: 600;
@@ -1246,7 +1246,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
   padding: 1px 4px;
   border: 1px solid color-mix(in srgb, var(--theme-border) 50%, transparent);
   border-radius: 2px;
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-hairline);
   line-height: 1.2;
   letter-spacing: 0.06em;
@@ -1258,7 +1258,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
 }
 
 .catalog-quick-seat__size {
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.03em;
   color: var(--theme-text-muted);
@@ -1267,7 +1267,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
 }
 
 .catalog-quick-seat__hint {
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   line-height: 1.2;
   color: var(--theme-text-muted);
@@ -1324,7 +1324,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
   border-radius: 3px;
   background: transparent;
   color: var(--theme-text-muted);
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   font-weight: 700;
   letter-spacing: 0.06em;
@@ -1375,7 +1375,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
   border: 1px solid color-mix(in srgb, var(--theme-border) 55%, transparent);
   background: color-mix(in srgb, var(--theme-panel) 45%, transparent);
   color: var(--theme-industrial-muted, var(--theme-text-muted));
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-md);
   font-weight: 800;
   line-height: 1;
@@ -1473,7 +1473,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
   border: 1px solid color-mix(in srgb, var(--theme-accent) 48%, transparent);
   background: color-mix(in srgb, var(--theme-accent) 12%, var(--theme-panel) 55%);
   color: var(--theme-accent-bright);
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -1498,7 +1498,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
   border: 1px solid color-mix(in srgb, var(--theme-border) 60%, transparent);
   background: color-mix(in srgb, var(--theme-panel) 45%, transparent);
   color: var(--theme-industrial-muted, var(--theme-text-muted));
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-tiny);
   font-weight: 800;
   line-height: 1;
@@ -1563,7 +1563,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
   border: 1px solid color-mix(in srgb, var(--theme-border) 55%, transparent);
   background: color-mix(in srgb, var(--theme-panel) 55%, transparent);
   color: var(--theme-industrial-muted, var(--theme-text-muted));
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -1587,7 +1587,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-tiny);
   font-weight: 700;
   letter-spacing: 0.2em;
@@ -1621,7 +1621,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
 }
 
 .catalog-quick-section__count {
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.08em;
   color: var(--theme-industrial-muted, var(--theme-text-muted));
@@ -1636,7 +1636,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
   border: 1px solid color-mix(in srgb, var(--theme-accent) 45%, transparent);
   background: color-mix(in srgb, var(--theme-panel) 55%, transparent);
   color: var(--theme-accent-bright, var(--theme-accent));
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   font-weight: 700;
   letter-spacing: 0.12em;
@@ -1715,7 +1715,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
 }
 
 .catalog-seats-api__alias {
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   font-weight: 700;
   letter-spacing: 0.1em;
@@ -1726,7 +1726,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
 }
 
 .catalog-seats-api__status {
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-hairline);
   letter-spacing: 0.1em;
   color: var(--theme-text-muted);
@@ -1745,7 +1745,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
 }
 
 .catalog-seats-api__code {
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   color: var(--theme-text);
   overflow: hidden;
@@ -1761,7 +1761,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
   border: 1px solid color-mix(in srgb, var(--theme-border) 75%, transparent);
   background: color-mix(in srgb, var(--theme-panel) 70%, transparent);
   color: var(--theme-text-muted);
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-hairline);
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -1780,7 +1780,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
   gap: 6px;
   padding-top: 4px;
   border-top: 1px solid color-mix(in srgb, var(--theme-border) 50%, transparent);
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-hairline);
   color: var(--theme-text-muted);
 }
@@ -1829,7 +1829,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
 }
 
 .catalog-quick-chip__size {
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-hairline);
   letter-spacing: 0.02em;
   color: var(--theme-text-muted);
@@ -1873,7 +1873,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   line-height: 1.15;
 }
 
@@ -2088,7 +2088,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
   padding: 2px 6px;
   border-radius: 3px;
   border: 1px solid;
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-tiny);
   font-weight: 800;
   letter-spacing: 0.06em;
@@ -2112,7 +2112,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
 }
 
 .model-card-check-bubble__btn {
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-tiny);
   font-weight: 800;
   letter-spacing: 0.06em;
@@ -2171,7 +2171,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
   background: color-mix(in srgb, var(--theme-panel) 96%, var(--theme-bg));
   color: var(--theme-text);
   box-shadow: 0 2px 8px var(--fixed-black-a4);
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   animation: model-card-check-bubble-in 0.16s ease both;
 }
 
@@ -2277,7 +2277,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
 }
 
 .model-card-check-bubble__input {
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-tiny);
   font-weight: 500;
   letter-spacing: 0.02em;
@@ -2297,7 +2297,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
 }
 
 .model-card-check-bubble__dismiss {
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-tiny);
   line-height: 1;
   padding: 1px 4px;
@@ -2312,7 +2312,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
 }
 
 .model-card-check-bubble__err {
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   font-weight: 500;
   letter-spacing: 0.02em;
@@ -2412,7 +2412,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
 
 .catalog-sort-compact__label {
   color: var(--theme-text-muted);
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.14em;
 }
@@ -2432,7 +2432,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
   background-size: 4px 4px;
   background-repeat: no-repeat;
   color: var(--theme-text);
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-tiny);
   letter-spacing: 0.08em;
   line-height: 1.2;
@@ -2449,7 +2449,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
   border: 1px solid color-mix(in srgb, var(--theme-border) 60%, transparent);
   border-radius: 2px;
   color: var(--theme-text-muted);
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   line-height: 1;
 }
@@ -2469,7 +2469,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
 /* Model names — Consolas Bold, all caps (owner pick, 2026-11-07). */
 .model-card-head .model-card-name,
 .catalog-quick-chip__name {
-  font-family: Consolas, "Consolas Bold", ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.02em;
@@ -2601,7 +2601,7 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
   border-radius: 2px;
   background: transparent;
   color: color-mix(in srgb, var(--theme-text-muted) 60%, transparent);
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-label);
   line-height: 1;
   opacity: 0.5;

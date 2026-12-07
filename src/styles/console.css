@@ -144,7 +144,7 @@
   color: var(--boc-amber);
   border-radius: 0.125rem;
   font-size: var(--type-tiny);
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
 }
 
 .boc-action-btn--clear:hover {
@@ -184,7 +184,7 @@
   border-bottom: 1px solid var(--boc-border);
   background: var(--boc-footer-bg);
   color: var(--boc-amber);
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.08em;
 }

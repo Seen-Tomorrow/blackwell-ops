@@ -59,14 +59,14 @@
 }
 
 .fnd-hero__kicker {
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--foundry-fs-xs);
   letter-spacing: 0.22em;
   color: var(--theme-text-muted);
 }
 
 .fnd-hero__stage-label {
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: calc(26px * var(--foundry-scale));
   font-weight: 700;
   letter-spacing: 0.14em;
@@ -76,7 +76,7 @@
 
 .fnd-hero__pct {
   flex-shrink: 0;
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: calc(38px * var(--foundry-scale));
   font-weight: 700;
   line-height: 0.9;
@@ -119,7 +119,7 @@
   align-items: baseline;
   gap: calc(0.6rem * var(--foundry-scale));
   min-width: 0;
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
 }
 
 .fnd-hero__counter {
@@ -203,7 +203,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--foundry-fs-xs);
   letter-spacing: 0.1em;
 }
@@ -249,14 +249,14 @@
 }
 
 .fnd-complete-plate__kicker {
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--foundry-fs-sm);
   letter-spacing: 0.2em;
   color: color-mix(in srgb, var(--theme-accent) 80%, transparent);
 }
 
 .fnd-complete-plate__title {
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: calc(22px * var(--foundry-scale));
   font-weight: 700;
   letter-spacing: 0.1em;
@@ -265,7 +265,7 @@
 }
 
 .fnd-complete-plate__meta {
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--foundry-fs-sm);
   letter-spacing: 0.06em;
   color: var(--theme-text-muted);
@@ -276,7 +276,7 @@
   padding: 0.15rem 0.4rem;
   border: 1px solid color-mix(in srgb, var(--theme-accent) 45%, transparent);
   border-radius: 2px;
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--foundry-fs-xs);
   letter-spacing: 0.18em;
   color: color-mix(in srgb, var(--theme-accent) 75%, transparent);
@@ -296,7 +296,7 @@
 }
 
 .fnd-fail-plate__title {
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: calc(14px * var(--foundry-scale));
   font-weight: 700;
   letter-spacing: 0.1em;
@@ -304,7 +304,7 @@
 }
 
 .fnd-fail-plate__meta {
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--foundry-fs-sm);
   color: var(--theme-text-muted);
 }
@@ -587,7 +587,7 @@
   border-radius: 2px;
   background: color-mix(in srgb, var(--theme-danger) 18%, transparent);
   color: var(--theme-danger);
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-tiny);
   font-weight: 700;
   line-height: 1;
@@ -600,7 +600,7 @@
 .fnd-engine-warn__title {
   margin: 0;
   color: var(--theme-danger);
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-label);
   font-weight: 700;
   letter-spacing: 0.16em;
@@ -609,7 +609,7 @@
 .fnd-engine-warn__note {
   margin: 0;
   color: var(--theme-text-muted);
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   line-height: 1.45;
 }
@@ -621,7 +621,7 @@
   border: 1px solid color-mix(in srgb, var(--theme-danger) 45%, transparent);
   border-radius: 2px;
   color: var(--theme-danger);
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-micro);
   font-weight: 700;
   letter-spacing: 0.14em;
@@ -648,7 +648,7 @@
   min-width: 0;
   padding: calc(0.28rem * var(--foundry-scale)) calc(0.5rem * var(--foundry-scale));
   background: color-mix(in srgb, var(--theme-text) 4%, var(--theme-panel-accent));
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--type-label);
 }
 

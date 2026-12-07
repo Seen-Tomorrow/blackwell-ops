@@ -31,7 +31,6 @@ import {
 import {
   dispatchAppEvent,
   dispatchClearLocalStorage,
-  dispatchNavigateRecovery,
   dispatchReplaySetupGuide,
   dispatchReplaySetupGuideOnboardingOnly,
   dispatchSetupAsUser,
@@ -732,14 +731,6 @@ export default function Layout({
                     hasBinaryUpdates={hasBinaryUpdates}
                     onRefresh={onRefreshUpdateOfferings}
                   />
-                  <button
-                    type="button"
-                    onClick={dispatchNavigateRecovery}
-                    className="app-quick-settings__recovery app-chrome-control-btn shell-scale-btn px-1.5 type-tiny font-mono transition-colors leading-none"
-                    title="CONFIG → RECOVERY — clear local UI prefs or reset portable config/"
-                  >
-                    RECOVERY
-                  </button>
                 </div>
               </div>
             </div>
