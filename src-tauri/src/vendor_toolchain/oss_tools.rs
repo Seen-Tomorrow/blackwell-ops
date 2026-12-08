@@ -11,6 +11,10 @@ pub const DEFAULT_NINJA_VERSION: &str = "v1.12.1";
 pub const DEFAULT_NINJA_WIN_SHA256: &str =
     "f550fec705b6d6ff58f2db3c374c2277a37691678d6aba463adcbb129108467a";
 
+pub const DEFAULT_SCCACHE_VERSION: &str = "v0.21.0";
+pub const DEFAULT_SCCACHE_WIN_SHA256: &str =
+    "1a2b19e68170ce500784a9d252c2a63eeca37fe5649bccb6a6bc681072241a34";
+
 pub fn parse_cmake_sha256_txt(text: &str, filename: &str) -> Option<String> {
     for line in text.lines() {
         let trimmed = line.trim();
@@ -105,6 +109,23 @@ pub fn resolve_ninja_archive() -> ResolvedArchive {
     }
 }
 
+pub fn resolve_sccache_archive() -> ResolvedArchive {
+    ResolvedArchive {
+        id: format!("sccache-{DEFAULT_SCCACHE_VERSION}"),
+        vendor: "Mozilla".to_string(),
+        license_notice: "Apache-2.0 (Mozilla sccache)".to_string(),
+        url: format!(
+            "https://github.com/mozilla/sccache/releases/download/{DEFAULT_SCCACHE_VERSION}/sccache-{DEFAULT_SCCACHE_VERSION}-x86_64-pc-windows-msvc.zip"
+        ),
+        filename: format!("sccache-{DEFAULT_SCCACHE_VERSION}-x86_64-pc-windows-msvc.zip"),
+        sha256: DEFAULT_SCCACHE_WIN_SHA256.to_string(),
+        size_bytes: 10_670_148,
+        kind: ArchiveKind::Zip,
+        extract_rel_dir: "sccache".to_string(),
+        strip_top_dir: true,
+    }
+}
+
 /// Remove `doc/` and `man/` from extracted CMake root while keeping `bin/`, `share/`, and licenses.
 pub fn prune_cmake_dir(cmake_root: &Path) {
     for sub in ["doc", "man"] {
@@ -121,7 +142,11 @@ mod tests {
 
     #[test]
     fn pinned_digests_are_valid_hex() {
-        for pin in [DEFAULT_CMAKE_WIN64_SHA256, DEFAULT_NINJA_WIN_SHA256] {
+        for pin in [
+            DEFAULT_CMAKE_WIN64_SHA256,
+            DEFAULT_NINJA_WIN_SHA256,
+            DEFAULT_SCCACHE_WIN_SHA256,
+        ] {
             assert_eq!(pin.len(), 64);
             assert!(pin.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
         }

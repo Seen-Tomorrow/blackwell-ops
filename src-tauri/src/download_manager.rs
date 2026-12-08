@@ -310,7 +310,7 @@ fn remove_quant_batch(batch_id: &str) {
 /// Maximum number of concurrent downloads.
 const DEFAULT_MAX_CONCURRENT: usize = 3;
 
-/// Toolchain archives all extract into the shared `toolchain/` tree, and the Full pack
+/// SDK archives are provisioned into the shared `sdk/` tree via `vendor_toolchain`, and the Build pack
 /// clears that tree before installing. Downloads may run in parallel, but installs must
 /// not: a CUDA runtime extract racing a Full-pack replace is how a half-installed
 /// toolchain is born. Extract waits its turn instead of refusing the second download.
@@ -797,6 +797,8 @@ impl DownloadManager {
         tokio::spawn(async move {
             let client = match reqwest::Client::builder()
                 .user_agent("blackwell-ops-vendor-toolchain/5")
+                .connect_timeout(std::time::Duration::from_secs(20))
+                .read_timeout(std::time::Duration::from_secs(60))
                 .build()
             {
                 Ok(c) => c,
@@ -939,13 +941,8 @@ impl DownloadManager {
             )
             .await;
 
-            if exec_res.is_ok()
-                && matches!(
-                    scope,
-                    crate::vendor_toolchain::backend::ProvisionScope::RuntimeOnly
-                )
-            {
-                let _ = std::fs::remove_dir_all(sdk_root.join(".cache"));
+            if exec_res.is_ok() {
+                crate::vendor_toolchain::prune_extracted_archives_cache(&sdk_root);
             }
 
             if let Ok(mut flags) = VENDOR_CANCEL_FLAGS.lock() {

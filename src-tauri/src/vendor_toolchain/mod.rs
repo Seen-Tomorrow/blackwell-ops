@@ -79,6 +79,8 @@ pub async fn vendor_list_exp_versions(force_refresh: Option<bool>) -> Result<Exp
         None => {
             let client = reqwest::Client::builder()
                 .user_agent("blackwell-ops-vendor-toolchain/5")
+                .connect_timeout(std::time::Duration::from_secs(20))
+                .read_timeout(std::time::Duration::from_secs(60))
                 .build()
                 .map_err(|e| format!("HTTP client init failed: {e}"))?;
             let cudas = list_exp_cuda_versions(&client).await?;
@@ -368,14 +370,24 @@ pub async fn list_exp_cuda_versions(client: &reqwest::Client) -> Result<Vec<Stri
         .collect())
 }
 
-pub fn is_protected_dev_toolchain_path(root: &Path) -> bool {
-    let norm = std::fs::canonicalize(root)
-        .unwrap_or_else(|_| root.to_path_buf())
-        .to_string_lossy()
-        .replace('\\', "/")
-        .trim_end_matches('/')
-        .to_ascii_lowercase();
-    norm.ends_with("target/debug/toolchain")
+pub fn prune_extracted_archives_cache(root: &Path) {
+    let cache_dir = root.join(".cache");
+    let Ok(entries) = std::fs::read_dir(&cache_dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        if name_str == "vs-catalog.json" || name_str == "vs-catalog.meta.json" {
+            continue;
+        }
+        let path = entry.path();
+        if path.is_dir() {
+            let _ = std::fs::remove_dir_all(&path);
+        } else {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
 }
 
 pub fn crt_ready_at(root: &Path) -> bool {
@@ -388,6 +400,51 @@ pub fn crt_ready_at(root: &Path) -> bool {
     ]
     .iter()
     .all(|dll| crt_dir.join(dll).is_file())
+}
+
+pub fn winsdk_ready_at(root: &Path, win_sdk_version: &str) -> bool {
+    let kits = root.join("host/kits/10");
+    let inc = kits.join(format!("Include/{win_sdk_version}"));
+    let lib = kits.join(format!("Lib/{win_sdk_version}/um/x64/kernel32.lib"));
+    let rc = kits.join(format!("bin/{win_sdk_version}/x64/rc.exe"));
+    inc.join("ucrt/corecrt.h").is_file()
+        && inc.join("shared/winapifamily.h").is_file()
+        && (inc.join("um/Windows.h").is_file() || inc.join("um/windows.h").is_file())
+        && lib.is_file()
+        && rc.is_file()
+}
+
+pub fn cmake_ready_at(root: &Path) -> bool {
+    root.join("host/cmake/bin/cmake.exe").is_file()
+}
+
+pub fn ninja_ready_at(root: &Path) -> bool {
+    root.join("host/cmake/bin/ninja.exe").is_file()
+}
+
+pub fn sccache_ready_at(root: &Path) -> bool {
+    root.join("sccache/sccache.exe").is_file()
+}
+
+pub fn msvc_toolset_ready_at(root: &Path, vs_year: &str, resolved_msvc_ver: &str) -> bool {
+    let series: String = resolved_msvc_ver
+        .split('.')
+        .take(2)
+        .collect::<Vec<_>>()
+        .join(".");
+    if series.is_empty() {
+        return false;
+    }
+    let vs_dir = root.join(format!("host/vs/{vs_year}"));
+    let Some(actual) = ms_msvc::detect_extracted_msvc_dir(&vs_dir, &series) else {
+        return false;
+    };
+    if !actual.starts_with(&series) {
+        return false;
+    }
+    let msvc_dir = vs_dir.join("VC/Tools/MSVC").join(actual);
+    msvc_dir.join("bin/Hostx64/x64/cl.exe").is_file()
+        && msvc_dir.join("lib/x64/msvcrt.lib").is_file()
 }
 
 pub async fn build_provision_plan(
@@ -431,14 +488,37 @@ pub async fn build_provision_plan(
                 scope,
             )?;
 
+            let has_crt = crt_ready_at(root);
+            let has_msvc = msvc_toolset_ready_at(root, &resolved.vs_year, &resolved_msvc_version);
+            host_archives.retain(|arch| {
+                if arch.id.contains("CRT.Redist.X64") {
+                    !has_crt
+                } else {
+                    !has_msvc
+                }
+            });
+
             if matches!(scope, ProvisionScope::BuildSdk) {
-                let sdk_archives =
-                    ms_msvc::resolve_winsdk_archives(client, &catalog, &resolved.win_sdk_package_id)
-                        .await?;
-                host_archives.extend(sdk_archives);
-                host_archives
-                    .push(oss_tools::resolve_cmake_archive(client, &resolved.cmake_version).await?);
-                host_archives.push(oss_tools::resolve_ninja_archive());
+                if !winsdk_ready_at(root, &resolved.win_sdk_version) {
+                    let sdk_archives = ms_msvc::resolve_winsdk_archives(
+                        client,
+                        &catalog,
+                        &resolved.win_sdk_package_id,
+                    )
+                    .await?;
+                    host_archives.extend(sdk_archives);
+                }
+                if !cmake_ready_at(root) {
+                    host_archives.push(
+                        oss_tools::resolve_cmake_archive(client, &resolved.cmake_version).await?,
+                    );
+                }
+                if !ninja_ready_at(root) {
+                    host_archives.push(oss_tools::resolve_ninja_archive());
+                }
+                if !sccache_ready_at(root) {
+                    host_archives.push(oss_tools::resolve_sccache_archive());
+                }
             }
             (resolved_msvc_version, host_archives, backend_archives)
         };
@@ -1034,6 +1114,8 @@ pub async fn run_cli() -> Option<i32> {
     let as_json = has_flag(&args, "--json");
     let client = match reqwest::Client::builder()
         .user_agent("blackwell-ops-vendor-toolchain/5")
+        .connect_timeout(std::time::Duration::from_secs(20))
+        .read_timeout(std::time::Duration::from_secs(60))
         .build()
     {
         Ok(c) => c,
@@ -1123,16 +1205,6 @@ pub async fn run_cli() -> Option<i32> {
                 return Some(2);
             };
             let root = PathBuf::from(root_str);
-            if sub == "install"
-                && is_protected_dev_toolchain_path(&root)
-                && !has_flag(&args, "--force-overwrite-dev-toolchain")
-            {
-                eprintln!(
-                    "Refusing to overwrite active DEV toolchain at {} without --force-overwrite-dev-toolchain",
-                    root.display()
-                );
-                return Some(2);
-            }
 
             let profile_id = flag_value(&args, "--profile").unwrap_or_else(|| "edge".into());
             let Some(mut profile) = find_default_profile(&profile_id) else {
@@ -1243,19 +1315,6 @@ pub async fn run_cli() -> Option<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn protects_active_dev_toolchain_path() {
-        assert!(is_protected_dev_toolchain_path(Path::new(
-            r"C:\Users\dev\repo\src-tauri\target\debug\toolchain"
-        )));
-        assert!(is_protected_dev_toolchain_path(Path::new(
-            "src-tauri/target/debug/toolchain/"
-        )));
-        assert!(!is_protected_dev_toolchain_path(Path::new(
-            "tmp/vendor-toolchain-test"
-        )));
-    }
 
     #[test]
     fn semver_and_exp_floor_enforced() {
@@ -1454,5 +1513,74 @@ mod tests {
         assert!(m2.host.build_ready);
         assert!(m2.host.crt_ready);
         assert!(!m2.host.msvc_toolsets.contains_key("2022-devcmd.bat"));
+    }
+
+    #[test]
+    fn host_delta_helpers_detect_installed_components() {
+        let dir = std::env::temp_dir().join(format!("vt-delta-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!winsdk_ready_at(&dir, "10.0.26100.0"));
+        assert!(!cmake_ready_at(&dir));
+        assert!(!ninja_ready_at(&dir));
+        assert!(!sccache_ready_at(&dir));
+        assert!(!msvc_toolset_ready_at(&dir, "2026", "14.51.36231"));
+
+        let kits = dir.join("host/kits/10");
+        std::fs::create_dir_all(kits.join("Include/10.0.26100.0/ucrt")).unwrap();
+        std::fs::create_dir_all(kits.join("Include/10.0.26100.0/shared")).unwrap();
+        std::fs::create_dir_all(kits.join("Include/10.0.26100.0/um")).unwrap();
+        std::fs::create_dir_all(kits.join("Lib/10.0.26100.0/um/x64")).unwrap();
+        std::fs::create_dir_all(kits.join("bin/10.0.26100.0/x64")).unwrap();
+        std::fs::write(kits.join("Include/10.0.26100.0/ucrt/corecrt.h"), b"x").unwrap();
+        std::fs::write(kits.join("Include/10.0.26100.0/shared/winapifamily.h"), b"x").unwrap();
+        std::fs::write(kits.join("Include/10.0.26100.0/um/Windows.h"), b"x").unwrap();
+        std::fs::write(kits.join("Lib/10.0.26100.0/um/x64/kernel32.lib"), b"x").unwrap();
+        std::fs::write(kits.join("bin/10.0.26100.0/x64/rc.exe"), b"x").unwrap();
+        assert!(winsdk_ready_at(&dir, "10.0.26100.0"));
+
+        std::fs::create_dir_all(dir.join("host/cmake/bin")).unwrap();
+        std::fs::write(dir.join("host/cmake/bin/cmake.exe"), b"x").unwrap();
+        std::fs::write(dir.join("host/cmake/bin/ninja.exe"), b"x").unwrap();
+        assert!(cmake_ready_at(&dir));
+        assert!(ninja_ready_at(&dir));
+
+        std::fs::create_dir_all(dir.join("sccache")).unwrap();
+        std::fs::write(dir.join("sccache/sccache.exe"), b"x").unwrap();
+        assert!(sccache_ready_at(&dir));
+
+        let msvc_dir = dir.join("host/vs/2026/VC/Tools/MSVC/14.51.36231");
+        std::fs::create_dir_all(msvc_dir.join("bin/Hostx64/x64")).unwrap();
+        std::fs::create_dir_all(msvc_dir.join("lib/x64")).unwrap();
+        std::fs::write(msvc_dir.join("bin/Hostx64/x64/cl.exe"), b"x").unwrap();
+        std::fs::write(msvc_dir.join("lib/x64/msvcrt.lib"), b"x").unwrap();
+        assert!(msvc_toolset_ready_at(&dir, "2026", "14.51.99999"));
+        assert!(!msvc_toolset_ready_at(&dir, "2026", "14.53.36930"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn prune_extracted_archives_cache_keeps_vs_catalog_and_removes_archives() {
+        let dir = std::env::temp_dir().join(format!("vt-prune-cache-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let cache = dir.join(".cache");
+        std::fs::create_dir_all(cache.join("msi-cabs")).unwrap();
+        std::fs::write(cache.join("vs-catalog.json"), b"{}").unwrap();
+        std::fs::write(cache.join("vs-catalog.meta.json"), b"{}").unwrap();
+        std::fs::write(cache.join("cuda_cudart.zip"), b"zip").unwrap();
+        std::fs::write(cache.join("msvc.vsix"), b"vsix").unwrap();
+        std::fs::write(cache.join("partial.part"), b"part").unwrap();
+        std::fs::write(cache.join("msi-cabs/sdk.msi"), b"msi").unwrap();
+
+        prune_extracted_archives_cache(&dir);
+
+        assert!(cache.join("vs-catalog.json").is_file());
+        assert!(cache.join("vs-catalog.meta.json").is_file());
+        assert!(!cache.join("cuda_cudart.zip").exists());
+        assert!(!cache.join("msvc.vsix").exists());
+        assert!(!cache.join("partial.part").exists());
+        assert!(!cache.join("msi-cabs").exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

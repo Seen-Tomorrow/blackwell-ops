@@ -1,5 +1,5 @@
-//! Manifest-driven portable toolchain resolution for Reactor Foundry.
-//! All builds use `<app_root>/toolchain/` only — system VS/CUDA installs are ignored.
+//! Manifest-driven portable SDK resolution for Reactor Foundry.
+//! All builds use `<app_root>/sdk/` only — system VS/CUDA installs are ignored.
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -307,7 +307,7 @@ pub fn resolve_ninja_exe() -> Result<PathBuf, String> {
 }
 
 /// Ensure `ninja.exe` sits next to the portable `cmake.exe`. Downloads the pinned `ninja-win.zip`
-/// and extracts just the binary into `toolchain/cmake/bin/` when the stripped-down CMake pack
+/// and extracts just the binary into `sdk/host/cmake/bin/` when the SDK pack
 /// didn't bundle it. Idempotent — once present it is reused across builds.
 #[cfg(windows)]
 pub async fn ensure_ninja_available() -> Result<PathBuf, String> {
@@ -421,7 +421,7 @@ pub fn resolve_cmake_exe() -> Result<PathBuf, String> {
 
 /// Optional compiler cache (sccache) — discovered, never required.
 ///
-/// Canonical portable location is `toolchain/sccache/sccache.exe`; a copy dropped
+/// Canonical portable location is `sdk/sccache/sccache.exe`; a copy dropped
 /// beside cmake/ninja (or anywhere on PATH) works too. Discovery is intentionally
 /// silent: without sccache the configure line is byte-for-byte what it was before.
 pub fn resolve_sccache_exe() -> Option<PathBuf> {
@@ -526,7 +526,8 @@ fn devcmd_rel_for(vs_year: &str, msvc_version: &str) -> String {
 /// Construct the canonical v5 `ToolchainManifest` from `sdk/manifest.json` (if installed)
 /// and the curated/experimental profile defaults.
 pub fn embedded_manifest() -> Result<ToolchainManifest, String> {
-    let installed = crate::vendor_toolchain::load_installed_manifest(&toolchain_dir());
+    let tc_dir = toolchain_dir();
+    let installed = crate::vendor_toolchain::load_installed_manifest(&tc_dir);
     let win_sdk = installed
         .as_ref()
         .map(|m| m.host.win_sdk_version.clone())
@@ -546,6 +547,77 @@ pub fn embedded_manifest() -> Result<ToolchainManifest, String> {
         .and_then(|m| m.profiles.iter().find(|p| p.id.eq_ignore_ascii_case("exp")))
         .map(|p| crate::vendor_toolchain::nvidia_cuda::major_minor(&p.backend_version))
         .unwrap_or_else(|| "13.5".to_string());
+
+    let host_base_ready = crate::vendor_toolchain::crt_ready_at(&tc_dir)
+        && crate::vendor_toolchain::winsdk_ready_at(&tc_dir, &win_sdk)
+        && crate::vendor_toolchain::cmake_ready_at(&tc_dir)
+        && crate::vendor_toolchain::ninja_ready_at(&tc_dir);
+    let (edge_build_bytes, stable_build_bytes, exp_build_bytes) = if host_base_ready {
+        (750_000_000, 890_000_000, 580_000_000)
+    } else {
+        (1_004_200_000, 1_143_000_000, 948_522_748)
+    };
+
+    let mut packs = vec![
+        ToolchainPackDef {
+            id: "runtime-13.4".to_string(),
+            kind: "runtime".to_string(),
+            cuda: Some("13.4".to_string()),
+            asset: "NVIDIA CUDA 13.4.3".to_string(),
+            sha256: String::new(),
+            size_bytes: 428_564_071,
+        },
+        ToolchainPackDef {
+            id: "runtime-12.9".to_string(),
+            kind: "runtime".to_string(),
+            cuda: Some("12.9".to_string()),
+            asset: "NVIDIA CUDA 12.9.2".to_string(),
+            sha256: String::new(),
+            size_bytes: 556_488_617,
+        },
+        ToolchainPackDef {
+            id: "build".to_string(),
+            kind: "build".to_string(),
+            cuda: Some("13.4".to_string()),
+            asset: "EDGE Build SDK".to_string(),
+            sha256: String::new(),
+            size_bytes: edge_build_bytes,
+        },
+        ToolchainPackDef {
+            id: "build-edge".to_string(),
+            kind: "build".to_string(),
+            cuda: Some("13.4".to_string()),
+            asset: "EDGE Build SDK".to_string(),
+            sha256: String::new(),
+            size_bytes: edge_build_bytes,
+        },
+        ToolchainPackDef {
+            id: "build-stable".to_string(),
+            kind: "build".to_string(),
+            cuda: Some("12.9".to_string()),
+            asset: "STABLE Build SDK".to_string(),
+            sha256: String::new(),
+            size_bytes: stable_build_bytes,
+        },
+        ToolchainPackDef {
+            id: "build-exp".to_string(),
+            kind: "build".to_string(),
+            cuda: None,
+            asset: "EXP Build SDK".to_string(),
+            sha256: String::new(),
+            size_bytes: exp_build_bytes,
+        },
+    ];
+    if exp_installed_cuda != "13.4" && exp_installed_cuda != "12.9" {
+        packs.push(ToolchainPackDef {
+            id: format!("runtime-{exp_installed_cuda}"),
+            kind: "runtime".to_string(),
+            cuda: Some(exp_installed_cuda.clone()),
+            asset: format!("NVIDIA CUDA {exp_installed_cuda}"),
+            sha256: String::new(),
+            size_bytes: 430_000_000,
+        });
+    }
 
     Ok(ToolchainManifest {
         version: crate::vendor_toolchain::VENDOR_TOOLCHAIN_MANIFEST_VERSION,
@@ -602,56 +674,7 @@ pub fn embedded_manifest() -> Result<ToolchainManifest, String> {
                 min_driver_major: Some(610),
             },
         ],
-        packs: vec![
-            ToolchainPackDef {
-                id: "runtime-13.4".to_string(),
-                kind: "runtime".to_string(),
-                cuda: Some("13.4".to_string()),
-                asset: "NVIDIA CUDA 13.4.3".to_string(),
-                sha256: String::new(),
-                size_bytes: 428_564_071,
-            },
-            ToolchainPackDef {
-                id: "runtime-12.9".to_string(),
-                kind: "runtime".to_string(),
-                cuda: Some("12.9".to_string()),
-                asset: "NVIDIA CUDA 12.9.2".to_string(),
-                sha256: String::new(),
-                size_bytes: 556_488_617,
-            },
-            ToolchainPackDef {
-                id: "build".to_string(),
-                kind: "build".to_string(),
-                cuda: Some("13.4".to_string()),
-                asset: "EDGE Build SDK".to_string(),
-                sha256: String::new(),
-                size_bytes: 1_004_200_000,
-            },
-            ToolchainPackDef {
-                id: "build-edge".to_string(),
-                kind: "build".to_string(),
-                cuda: Some("13.4".to_string()),
-                asset: "EDGE Build SDK".to_string(),
-                sha256: String::new(),
-                size_bytes: 1_004_200_000,
-            },
-            ToolchainPackDef {
-                id: "build-stable".to_string(),
-                kind: "build".to_string(),
-                cuda: Some("12.9".to_string()),
-                asset: "STABLE Build SDK".to_string(),
-                sha256: String::new(),
-                size_bytes: 1_143_000_000,
-            },
-            ToolchainPackDef {
-                id: "build-exp".to_string(),
-                kind: "build".to_string(),
-                cuda: None,
-                asset: "EXP Build SDK".to_string(),
-                sha256: String::new(),
-                size_bytes: 948_522_748,
-            },
-        ],
+        packs,
     })
 }
 
@@ -1243,7 +1266,7 @@ pub fn portable_cuda_missing_message(binary_profile: &str, cuda_version: &str) -
     )
 }
 
-/// Bind child PATH/CUDA_* to `<app_root>/toolchain/cuda/v*` only — never system or third-party CUDA.
+/// Bind child PATH/CUDA_* to `<app_root>/sdk/backends/cuda/v*` only — never system or third-party CUDA.
 ///
 /// NOTE on stronger isolation: PATH + CUDA_PATH is the primary mechanism for the CUDA loader.
 /// A future improvement could call AddDllDirectory / SetDllDirectoryW right before spawn
@@ -1969,7 +1992,7 @@ mod isolation_tests {
     fn embedded_manifest_reports_a_version() {
         assert!(
             embedded_manifest_version() > 0,
-            "embedded toolchain/manifest.json did not parse or has no version"
+            "embedded sdk manifest did not parse or has no version"
         );
     }
 }
