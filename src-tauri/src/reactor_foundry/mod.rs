@@ -1016,9 +1016,33 @@ async fn stage_cmake_configure<'a>(ctx: &BuildCtx<'a>) -> Result<String, String>
         .unwrap_or(false);
     let sccache_launcher = if sccache_disabled || user_pins_compiler_launcher(&joined_extra) {
         None
+    } else if let Some(path) = foundry_toolchain::resolve_sccache_exe()
+        .filter(|path| foundry_toolchain::probe_sccache_exe(path))
+    {
+        Some(path)
     } else {
-        foundry_toolchain::resolve_sccache_exe()
-            .filter(|path| foundry_toolchain::probe_sccache_exe(path))
+        emit_config_event(
+            app_handle,
+            provider_id,
+            profile_id,
+            build_id,
+            Some("[CACHE] sccache not found — downloading official Mozilla sccache…".to_string()),
+        );
+        match foundry_toolchain::ensure_sccache_available().await {
+            Ok(path) => Some(path),
+            Err(e) => {
+                emit_config_event(
+                    app_handle,
+                    provider_id,
+                    profile_id,
+                    build_id,
+                    Some(format!(
+                        "[CACHE] sccache unavailable ({e}) — continuing without object cache"
+                    )),
+                );
+                None
+            }
+        }
     };
     let launcher_flags = sccache_launcher
         .as_deref()
@@ -3116,6 +3140,13 @@ pub async fn foundry_clear_sccache() -> Result<(), String> {
         "sccache object cache",
     )
     .await
+}
+
+/// Download and verify official Mozilla sccache into `sdk/sccache/sccache.exe`.
+#[tauri::command]
+pub async fn foundry_install_sccache() -> Result<String, String> {
+    let exe = foundry_toolchain::ensure_sccache_available().await?;
+    Ok(exe.to_string_lossy().to_string())
 }
 
 /// Latest upstream release notes for the provider's GitHub repo (FOUNDRY changelog).

@@ -647,6 +647,7 @@ async fn main() {
             reactor_foundry::foundry_work_cache_status,
             reactor_foundry::foundry_clear_work_cache,
             reactor_foundry::foundry_clear_sccache,
+            reactor_foundry::foundry_install_sccache,
             reactor_foundry::foundry_remote_changelog,
             reactor_foundry::foundry_commit_changelog,
             reactor_foundry::foundry_pr_titles,

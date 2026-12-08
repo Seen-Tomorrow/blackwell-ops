@@ -342,6 +342,10 @@
   font-size: var(--type-micro);
 }
 
+.fnd-cache-error {
+  color: var(--theme-danger);
+}
+
 /* Two independent caches: retained work tree + sccache object cache. */
 .fnd-cache-stack {
   display: flex;

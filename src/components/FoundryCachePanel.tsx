@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { FoundryWorkCacheStatus } from "../lib/types";
 import type { Env } from "../lib/foundry_constants";
@@ -34,6 +34,9 @@ export default function FoundryCachePanel({
   const [clearKind, setClearKind] = useState<"tree" | "sccache" | null>(null);
   const [clearBusy, setClearBusy] = useState(false);
   const [clearError, setClearError] = useState<string | null>(null);
+  const [installingSccache, setInstallingSccache] = useState(false);
+  const [installError, setInstallError] = useState<string | null>(null);
+  const prevDisabledRef = useRef(disabled);
 
   const refreshWorkCache = useCallback(() => {
     if (!providerId) {
@@ -54,6 +57,35 @@ export default function FoundryCachePanel({
   useEffect(() => {
     refreshWorkCache();
   }, [refreshWorkCache]);
+
+  // Refresh when a live build finishes so auto-installed sccache or a warmed tree
+  // updates immediately without remounting the panel.
+  useEffect(() => {
+    const wasDisabled = prevDisabledRef.current;
+    prevDisabledRef.current = disabled;
+    if (wasDisabled && !disabled) {
+      refreshWorkCache();
+    }
+  }, [disabled, refreshWorkCache]);
+
+  const handleInstallSccache = useCallback(async () => {
+    if (disabled || clearBusy || installingSccache) return;
+    setInstallingSccache(true);
+    setInstallError(null);
+    try {
+      await invoke<string>("foundry_install_sccache");
+      refreshWorkCache();
+    } catch (err) {
+      setInstallError(
+        typeof err === "string"
+          ? err
+          : "Could not install sccache.",
+      );
+      console.error("[Foundry] Install sccache failed:", err);
+    } finally {
+      setInstallingSccache(false);
+    }
+  }, [disabled, clearBusy, installingSccache, refreshWorkCache]);
 
   const openClearDialog = useCallback((kind: "tree" | "sccache") => {
     if (disabled || clearBusy) return;
@@ -129,6 +161,17 @@ export default function FoundryCachePanel({
           >
             {`${sccacheOn ? "✓" : "✕"} SCCACHE`}
           </span>
+        )}
+        {workCache && !sccacheOn && (
+          <button
+            type="button"
+            className="fnd-cache-summary__install"
+            disabled={disabled || installingSccache}
+            onClick={() => void handleInstallSccache()}
+            title={installError ?? "Download official Mozilla sccache (~10 MB) into sdk/sccache"}
+          >
+            {installingSccache ? "INSTALLING…" : "INSTALL"}
+          </button>
         )}
         <button
           type="button"
@@ -219,29 +262,45 @@ export default function FoundryCachePanel({
                 )}
               </p>
             </div>
-            {workCache && (workCache.sccacheAvailable || workCache.sccacheSizeBytes > 0) && (
-              <button
-                type="button"
-                onClick={() => openClearDialog("sccache")}
-                disabled={disabled || clearBusy}
-                title={
-                  disabled
-                    ? "A Foundry build is using the compiler cache — cancel it before clearing."
-                    : `Shared sccache object cache: ${workCache.sccacheSizeLabel}`
-                }
-                className="foundry-clear-cache-btn fnd-cache-btn shrink-0 px-2 py-1 font-mono border rounded-sm transition-colors disabled:opacity-50"
-              >
-                {clearBusy && clearKind === "sccache"
-                  ? "CLEARING…"
-                  : `CLEAR CACHE · ${workCache.sccacheSizeLabel ?? "…"}`}
-              </button>
-            )}
+            <div className="flex items-center gap-1.5 shrink-0">
+              {workCache && !workCache.sccacheAvailable && (
+                <button
+                  type="button"
+                  onClick={() => void handleInstallSccache()}
+                  disabled={disabled || clearBusy || installingSccache}
+                  title="Download official Mozilla sccache (~10 MB) into sdk/sccache"
+                  className="fnd-form__btn fnd-form__btn--primary fnd-cache-btn shrink-0 px-2 py-1 font-mono border rounded-sm transition-colors disabled:opacity-50"
+                >
+                  {installingSccache ? "INSTALLING…" : "INSTALL SCCACHE"}
+                </button>
+              )}
+              {workCache && (workCache.sccacheAvailable || workCache.sccacheSizeBytes > 0) && (
+                <button
+                  type="button"
+                  onClick={() => openClearDialog("sccache")}
+                  disabled={disabled || clearBusy}
+                  title={
+                    disabled
+                      ? "A Foundry build is using the compiler cache — cancel it before clearing."
+                      : `Shared sccache object cache: ${workCache.sccacheSizeLabel}`
+                  }
+                  className="foundry-clear-cache-btn fnd-cache-btn shrink-0 px-2 py-1 font-mono border rounded-sm transition-colors disabled:opacity-50"
+                >
+                  {clearBusy && clearKind === "sccache"
+                    ? "CLEARING…"
+                    : `CLEAR CACHE · ${workCache.sccacheSizeLabel ?? "…"}`}
+                </button>
+              )}
+            </div>
           </div>
           <p className="fnd-cache-note type-micro font-mono config-muted leading-snug m-0 mt-1">
             {workCache?.sccacheAvailable
               ? "Objects reused by content hash across clean builds and both profiles. Separate from the build tree; only CLEAR CACHE removes them."
-              : "Optional. Drop sccache.exe into sdk/sccache to reuse objects by content hash; builds still work without it."}
+              : "Click INSTALL SCCACHE (or start any Foundry build) to download official Mozilla sccache (~10 MB) into sdk/sccache."}
           </p>
+          {installError && (
+            <p className="fnd-cache-error type-micro font-mono m-0 mt-1">{installError}</p>
+          )}
           {workCache?.sccacheAvailable && workCache.sccachePath && (
             <p
               className="fnd-cache-path-line type-micro font-mono m-0 mt-0.5"

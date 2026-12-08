@@ -458,6 +458,7 @@ fn command_no_window(program: &std::path::Path) -> std::process::Command {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let mut cmd = std::process::Command::new(program);
+    cmd.stdin(std::process::Stdio::null());
     cmd.creation_flags(CREATE_NO_WINDOW);
     cmd
 }
@@ -501,6 +502,74 @@ pub fn sccache_version(path: &std::path::Path) -> Option<String> {
 /// failing every configure with an opaque "compiler launcher" error.
 pub fn probe_sccache_exe(path: &std::path::Path) -> bool {
     sccache_version(path).is_some()
+}
+
+/// Download and verify official Mozilla `sccache` into `sdk/sccache/sccache.exe`
+/// on demand when an existing SDK predates bundled sccache provisioning.
+#[cfg(windows)]
+pub async fn ensure_sccache_available() -> Result<PathBuf, String> {
+    static SCCACHE_INSTALL_LOCK: std::sync::OnceLock<tokio::sync::Mutex<()>> =
+        std::sync::OnceLock::new();
+
+    if let Some(exe) = resolve_sccache_exe().filter(|p| probe_sccache_exe(p)) {
+        return Ok(exe);
+    }
+
+    let _guard = SCCACHE_INSTALL_LOCK
+        .get_or_init(|| tokio::sync::Mutex::new(()))
+        .lock()
+        .await;
+
+    if let Some(exe) = resolve_sccache_exe().filter(|p| probe_sccache_exe(p)) {
+        return Ok(exe);
+    }
+
+    let arch = crate::vendor_toolchain::oss_tools::resolve_sccache_archive();
+    let cache_dir = toolchain_dir().join(".cache");
+    std::fs::create_dir_all(&cache_dir)
+        .map_err(|e| format!("Failed to create sccache cache dir: {e}"))?;
+    let zip_path = cache_dir.join(&arch.filename);
+
+    let client = reqwest::Client::builder()
+        .user_agent("blackwell-ops-vendor-toolchain/5")
+        .connect_timeout(std::time::Duration::from_secs(20))
+        .read_timeout(std::time::Duration::from_secs(60))
+        .build()
+        .map_err(|e| format!("Failed to build HTTP client: {e}"))?;
+
+    crate::vendor_toolchain::downloader::download_verified_cancellable(
+        &client,
+        &arch.url,
+        &arch.sha256,
+        &zip_path,
+        None,
+        None,
+    )
+    .await?;
+
+    let dest_dir = toolchain_dir().join(&arch.extract_rel_dir);
+    let extract_res = crate::vendor_toolchain::downloader::extract_zip_or_vsix(
+        &zip_path,
+        &dest_dir,
+        arch.strip_top_dir,
+        false,
+    )
+    .await;
+    let _ = std::fs::remove_file(&zip_path);
+    extract_res?;
+
+    let exe = resolve_sccache_exe()
+        .filter(|p| probe_sccache_exe(p))
+        .ok_or_else(|| {
+            "Extracted sccache archive, but sccache.exe failed `--version`.".to_string()
+        })?;
+    log::info!("[toolchain] Installed {} at {}", arch.id, exe.display());
+    Ok(exe)
+}
+
+#[cfg(not(windows))]
+pub async fn ensure_sccache_available() -> Result<PathBuf, String> {
+    Err("sccache install is supported on Windows only.".into())
 }
 
 pub fn manifest_path() -> PathBuf {

@@ -1225,6 +1225,26 @@
   color: var(--theme-accent);
 }
 
+.fnd-cache-summary__install {
+  padding: 0.12rem 0.45rem;
+  border: 1px solid color-mix(in srgb, var(--theme-warn) 55%, transparent);
+  border-radius: 2px;
+  color: var(--theme-warn);
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  letter-spacing: 0.08em;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.fnd-cache-summary__install:hover:not(:disabled) {
+  border-color: var(--theme-warn);
+  background: color-mix(in srgb, var(--theme-warn) 12%, transparent);
+}
+
+.fnd-cache-summary__install:disabled {
+  opacity: 0.5;
+}
+
 .fnd-cache-summary__manage {
   margin-left: auto;
   color: var(--theme-text-muted);
