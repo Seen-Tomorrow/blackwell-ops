@@ -1,6 +1,6 @@
 [package]
 name = "blackwell-ops"
-version = "1.1.47"
+version = "1.1.48"
 edition = "2021"
 # Two [[bin]] targets exist (the app plus the DEV vram-ballast tool), so `cargo run` needs to know
 # which one is the product. `tauri dev` runs plain `cargo run`.
@@ -52,7 +52,7 @@ trash = "5"
 percent-encoding = "2"
 hex = "0.4"
 lz4_flex = "0.14"
-oym-gateway = { path = "../gateway" }
+harness-bridge = { path = "../harness-bridge" }
 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "4", default-features = false, features = ["v1"] }
