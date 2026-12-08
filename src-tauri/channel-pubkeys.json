@@ -1,4 +1,10 @@
 {
   "schemaVersion": 1,
-  "keys": []
+  "keys": [
+    {
+      "keyId": "7154fed88f8eebf1",
+      "publicKey": "+Ip6axRe/CJP5sMfPQfGXEl3GfM2z2ZVcRuLNmzjjbY=",
+      "label": "primary"
+    }
+  ]
 }

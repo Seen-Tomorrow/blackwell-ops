@@ -23,21 +23,21 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$root = Split-Path -Parent $PSScriptRoot
+$repoRoot = Split-Path -Parent $PSScriptRoot
 if (-not $KeyFile) {
     $KeyFile = if ($env:BLACKWELL_CHANNEL_SIGNING_KEY) {
         $env:BLACKWELL_CHANNEL_SIGNING_KEY
     } else {
-        Join-Path $root 'scripts\majestic\.channel-signing.key'
+        Join-Path $repoRoot 'scripts\majestic\.channel-signing.key'
     }
 }
 if (-not $PubkeysFile) {
-    $PubkeysFile = Join-Path $root 'src-tauri\channel-pubkeys.json'
+    $PubkeysFile = Join-Path $repoRoot 'src-tauri\channel-pubkeys.json'
 }
 
-. (Join-Path $root 'scripts\toolchain-env.ps1') -Quiet
+. (Join-Path $repoRoot 'scripts\toolchain-env.ps1') -Quiet
 
-$manifest = Join-Path $root 'src-tauri\Cargo.toml'
+$manifest = Join-Path $repoRoot 'src-tauri\Cargo.toml'
 $cliArgs = @('run', '--locked', '--quiet', '--manifest-path', $manifest, '--bin', 'channel-sign', '--', $Mode)
 
 switch ($Mode) {
