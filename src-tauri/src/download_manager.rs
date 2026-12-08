@@ -314,6 +314,12 @@ const DEFAULT_MAX_CONCURRENT: usize = 3;
 /// clears that tree before installing. Downloads may run in parallel, but installs must
 /// not: a CUDA runtime extract racing a Full-pack replace is how a half-installed
 /// toolchain is born. Extract waits its turn instead of refusing the second download.
+///
+/// The on-demand sccache install (`foundry_toolchain::ensure_sccache_available`, called
+/// from the Foundry build path) is deliberately not serialized here: it has its own
+/// `SCCACHE_INSTALL_LOCK`, and an SDK install can hold this lock for minutes while a
+/// build only needs the compiler cache. The race is benign - the install is idempotent,
+/// the exe swap is atomic, and it double-checks under its own lock.
 static TOOLCHAIN_INSTALL_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 static VENDOR_CANCEL_FLAGS: std::sync::LazyLock<
     std::sync::Mutex<HashMap<String, Arc<std::sync::atomic::AtomicBool>>>,

@@ -75,7 +75,7 @@ pub struct ProfileDef {
     /// When true, use the `Ninja Multi-Config` generator instead of the Visual Studio
     /// generator. `Ninja Multi-Config` preserves the `--config Release` build step and the
     /// `bin/Release` output layout, but drops VS-only flags (`-A`, `-T`, `CMAKE_GENERATOR_INSTANCE`).
-    /// Requires `ninja.exe` next to the portable `cmake.exe` (downloaded on demand if absent).
+    /// Requires `ninja.exe` next to the portable `cmake.exe` (shipped with the toolchain pack).
     #[serde(default)]
     pub ninja: bool,
     #[serde(default)]
@@ -117,10 +117,10 @@ pub struct ToolchainInstallInfo {
     pub app_root: String,
     pub toolchain_dir: String,
     pub manifest_present: bool,
-    /// Portable CUDA runtime DLLs (cublas + cudart) present for both profiles.
+    /// Portable CUDA runtime DLLs (cublas + cudart) present for any curated profile.
     pub runtime_ready: bool,
     /// Per-profile runtime readiness plus the driver gate. `runtime_ready` above stays the
-    /// "every profile" aggregate for the Foundry panel; onboarding reads one entry.
+    /// "any curated profile" aggregate for the Foundry panel; onboarding reads one entry.
     pub runtime_versions: Vec<RuntimeVersionInfo>,
     /// Split pack registry as offered by this build (identity from the embedded manifest).
     pub packs: Vec<PackOffering>,
@@ -200,40 +200,6 @@ pub fn ninja_exe_path() -> PathBuf {
     toolchain_dir().join("host").join("cmake").join("bin").join("ninja.exe")
 }
 
-/// Pinned Ninja release used when the stripped-down CMake pack lacks ninja.exe.
-pub const NINJA_VERSION: &str = "v1.12.1";
-pub const NINJA_WIN_ZIP: &str = "ninja-win.zip";
-/// SHA-256 of `ninja-win.zip` for `NINJA_VERSION`, pinned rather than fetched.
-///
-/// Ninja's own release predates GitHub's per-asset digests (`assets[].digest` is empty
-/// for v1.12.1), and this is a third-party binary this repo does not publish — so a value
-/// reviewed in git is the only trustworthy source for it. A wrong pin fails closed:
-/// the archive is rejected before it is ever written to disk. Bump with `NINJA_VERSION`.
-pub const NINJA_WIN_SHA256: &str =
-    "f550fec705b6d6ff58f2db3c374c2277a37691678d6aba463adcbb129108467a";
-
-pub fn ninja_download_url() -> String {
-    format!(
-        "https://github.com/ninja-build/ninja/releases/download/{NINJA_VERSION}/{NINJA_WIN_ZIP}"
-    )
-}
-
-#[cfg(test)]
-mod pin_tests {
-    use super::*;
-
-    /// A mistyped pin — or a `NINJA_VERSION` bump without re-hashing the archive — would
-    /// otherwise only surface on a Foundry machine mid-build, as a download rejection.
-    #[test]
-    fn pinned_ninja_digest_is_a_sha256_hex_string() {
-        assert_eq!(NINJA_WIN_SHA256.len(), 64);
-        assert!(
-            NINJA_WIN_SHA256.chars().all(|c| c.is_ascii_hexdigit()),
-            "NINJA_WIN_SHA256 must be bare lowercase hex: {NINJA_WIN_SHA256}"
-        );
-    }
-}
-
 #[cfg(test)]
 mod driver_tests {
     use super::*;
@@ -300,111 +266,10 @@ pub fn resolve_ninja_exe() -> Result<PathBuf, String> {
         Ok(path)
     } else {
         Err(format!(
-            "Ninja not found at {}. Download it (or re-extract the Full Foundry toolchain pack) so ninja.exe sits next to cmake.exe.",
+            "Ninja not found at {}. Install or re-extract the Full Foundry toolchain pack so ninja.exe sits next to cmake.exe.",
             path.display()
         ))
     }
-}
-
-/// Ensure `ninja.exe` sits next to the portable `cmake.exe`. Downloads the pinned `ninja-win.zip`
-/// and extracts just the binary into `sdk/host/cmake/bin/` when the SDK pack
-/// didn't bundle it. Idempotent — once present it is reused across builds.
-#[cfg(windows)]
-pub async fn ensure_ninja_available() -> Result<PathBuf, String> {
-    if let Ok(p) = resolve_ninja_exe() {
-        return Ok(p);
-    }
-
-    let seven_z = resolve_7z_exe()?;
-    let download_dir = toolchain_archive_cache_dir();
-    std::fs::create_dir_all(&download_dir)
-        .map_err(|e| format!("Failed to create ninja download dir: {e}"))?;
-
-    let zip_path = download_dir.join(NINJA_WIN_ZIP);
-    let url = ninja_download_url();
-    log::info!("[toolchain] Downloading ninja {NINJA_VERSION} from {url}");
-    let client = reqwest::Client::builder()
-        .connect_timeout(std::time::Duration::from_secs(15))
-        .timeout(std::time::Duration::from_secs(120))
-        .build()
-        .map_err(|e| format!("Failed to build HTTP client: {e}"))?;
-    let resp = client
-        .get(&url)
-        .send()
-        .await
-        .map_err(|e| format!("Failed to download ninja ({url}): {e}"))?;
-    if !resp.status().is_success() {
-        return Err(format!(
-            "Ninja download failed (HTTP {}): {url}",
-            resp.status()
-        ));
-    }
-    let data = resp
-        .bytes()
-        .await
-        .map_err(|e| format!("Failed to read ninja download: {e}"))?;
-
-    // Verify before the bytes ever reach disk — this archive is extracted and executed
-    // as a build tool, so an unverified one is exactly the hole the digest gate closes
-    // for provider packs and installers.
-    let actual = crate::external_agents::sha256_hex(&data);
-    if !actual.eq_ignore_ascii_case(NINJA_WIN_SHA256) {
-        return Err(format!(
-            "ninja {NINJA_VERSION} archive failed its integrity check: expected {}, got {actual}. \
-             Nothing was installed — re-check NINJA_WIN_SHA256 against the release if the pin \
-             was bumped without updating it.",
-            NINJA_WIN_SHA256
-        ));
-    }
-
-    tokio::fs::write(&zip_path, &data)
-        .await
-        .map_err(|e| format!("Failed to write ninja archive: {e}"))?;
-
-    let extract_dir = download_dir.join("ninja-extract");
-    let _ = std::fs::remove_dir_all(&extract_dir);
-    std::fs::create_dir_all(&extract_dir)
-        .map_err(|e| format!("Failed to create ninja extract dir: {e}"))?;
-
-    // Synchronous 7z extract (~300 KB zip, fast) — mirrors extract_toolchain_archive.
-    let zip_str = zip_path.to_string_lossy().to_string();
-    let extract_str = format!("-o{}", extract_dir.to_string_lossy());
-    let output = command_no_window(&seven_z)
-        .args(["x", &zip_str, &extract_str, "-y", "-aoa"])
-        .output()
-        .map_err(|e| format!("Failed to run 7-Zip for ninja: {e}"))?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        return Err(format!(
-            "7-Zip extraction of ninja failed: {} {}",
-            stderr.trim(),
-            stdout.trim()
-        ));
-    }
-
-    let extracted = extract_dir.join("ninja.exe");
-    if !extracted.is_file() {
-        return Err("Ninja archive did not contain ninja.exe".to_string());
-    }
-    let cmake_bin = cmake_exe_path()
-        .parent()
-        .ok_or_else(|| "Invalid portable cmake path".to_string())?
-        .to_path_buf();
-    std::fs::create_dir_all(&cmake_bin)
-        .map_err(|e| format!("Failed to create cmake bin dir: {e}"))?;
-    std::fs::rename(&extracted, ninja_exe_path())
-        .map_err(|e| format!("Failed to place ninja.exe next to cmake: {e}"))?;
-
-    let _ = std::fs::remove_file(&zip_path);
-    let _ = std::fs::remove_dir_all(&extract_dir);
-    log::info!("[toolchain] Installed ninja {NINJA_VERSION} at {}", ninja_exe_path().display());
-    Ok(ninja_exe_path())
-}
-
-#[cfg(not(windows))]
-pub async fn ensure_ninja_available() -> Result<PathBuf, String> {
-    Err("Ninja install is supported on Windows only.".into())
 }
 
 pub fn resolve_cmake_exe() -> Result<PathBuf, String> {
@@ -453,21 +318,11 @@ pub fn sccache_cache_dir() -> PathBuf {
         .unwrap_or_else(|| crate::config::cache_dir().join("sccache"))
 }
 
-#[cfg(windows)]
-fn command_no_window(program: &std::path::Path) -> std::process::Command {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let mut cmd = std::process::Command::new(program);
-    cmd.stdin(std::process::Stdio::null());
-    cmd.creation_flags(CREATE_NO_WINDOW);
-    cmd
-}
-
 /// Parse `sccache --version` from a discovered binary. `None` means the binary is
 /// absent, not runnable, or the wrong architecture — callers must fall back to a
 /// normal build rather than failing configure.
 pub fn sccache_version(path: &std::path::Path) -> Option<String> {
-    match command_no_window(path).arg("--version").output() {
+    match crate::archive_util::command_no_window(path).arg("--version").output() {
         Ok(output) if output.status.success() => {
             let text = String::from_utf8_lossy(&output.stdout);
             let line = text.lines().next().unwrap_or("").trim();
@@ -504,6 +359,16 @@ pub fn probe_sccache_exe(path: &std::path::Path) -> bool {
     sccache_version(path).is_some()
 }
 
+/// Resolve a discovered sccache and smoke-test it off the async runtime.
+/// `probe_sccache_exe` spawns `sccache --version`, so async callers must not
+/// call it directly - this keeps the process spawn on the blocking pool.
+pub async fn resolve_sccache_probed() -> Option<PathBuf> {
+    tokio::task::spawn_blocking(|| resolve_sccache_exe().filter(|p| probe_sccache_exe(p)))
+        .await
+        .ok()
+        .flatten()
+}
+
 /// Download and verify official Mozilla `sccache` into `sdk/sccache/sccache.exe`
 /// on demand when an existing SDK predates bundled sccache provisioning.
 #[cfg(windows)]
@@ -511,7 +376,7 @@ pub async fn ensure_sccache_available() -> Result<PathBuf, String> {
     static SCCACHE_INSTALL_LOCK: std::sync::OnceLock<tokio::sync::Mutex<()>> =
         std::sync::OnceLock::new();
 
-    if let Some(exe) = resolve_sccache_exe().filter(|p| probe_sccache_exe(p)) {
+    if let Some(exe) = resolve_sccache_probed().await {
         return Ok(exe);
     }
 
@@ -520,7 +385,7 @@ pub async fn ensure_sccache_available() -> Result<PathBuf, String> {
         .lock()
         .await;
 
-    if let Some(exe) = resolve_sccache_exe().filter(|p| probe_sccache_exe(p)) {
+    if let Some(exe) = resolve_sccache_probed().await {
         return Ok(exe);
     }
 
@@ -558,11 +423,9 @@ pub async fn ensure_sccache_available() -> Result<PathBuf, String> {
     let _ = std::fs::remove_file(&zip_path);
     extract_res?;
 
-    let exe = resolve_sccache_exe()
-        .filter(|p| probe_sccache_exe(p))
-        .ok_or_else(|| {
-            "Extracted sccache archive, but sccache.exe failed `--version`.".to_string()
-        })?;
+    let exe = resolve_sccache_probed().await.ok_or_else(|| {
+        "Extracted sccache archive, but sccache.exe failed `--version`.".to_string()
+    })?;
     log::info!("[toolchain] Installed {} at {}", arch.id, exe.display());
     Ok(exe)
 }
@@ -1027,14 +890,9 @@ fn cuda_bin_dirs(cuda_root: &std::path::Path) -> Vec<std::path::PathBuf> {
 
 /// The x64 MSVC runtime DLLs every shipped engine binary imports. `ggml-base.dll`
 /// additionally imports `vcomp140.dll` (OpenMP). The toolchain carries all four as one
-/// version-matched set under `{toolchain}/msvc-runtime/x64`; engine packs stage that set
+/// version-matched set under `{toolchain}/host/crt/x64`; engine packs stage that set
 /// beside the exe.
-pub const MSVC_CRT_DLLS: [&str; 4] = [
-    "vcruntime140.dll",
-    "vcruntime140_1.dll",
-    "msvcp140.dll",
-    "vcomp140.dll",
-];
+pub use crate::vendor_toolchain::MSVC_CRT_DLLS;
 
 /// `{sdk}/host/vs/{year}/VC/Tools/MSVC/{msvc_version}/bin/Hostx64/x64`
 pub fn msvc_hostx64_bin_dir(vs_year: &str, msvc_version: &str) -> PathBuf {
@@ -1620,31 +1478,6 @@ fn profile_checks_for_manifest(manifest: &ToolchainManifest) -> Vec<ProfileCheck
     out
 }
 
-pub fn toolchain_archive_cache_dir() -> std::path::PathBuf {
-    toolchain_dir().join(".cache")
-}
-
-#[cfg(windows)]
-pub fn resolve_7z_exe() -> Result<std::path::PathBuf, String> {
-    let app_root = crate::config::app_root_dir();
-    let staged = app_root.join("bin").join("7z.exe");
-    if staged.is_file() {
-        return Ok(staged);
-    }
-    let dev = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("bin")
-        .join("7z.exe");
-    if dev.is_file() {
-        return Ok(dev);
-    }
-    Err("Bundled 7z.exe not found in bin/ (next to gsudo.exe).".into())
-}
-
-#[cfg(not(windows))]
-pub fn resolve_7z_exe() -> Result<std::path::PathBuf, String> {
-    Err("Portable Foundry toolchain download is supported on Windows only.".into())
-}
-
 pub fn install_info(driver_major: Option<u32>) -> Result<ToolchainInstallInfo, String> {
     let app_root = crate::config::app_root_dir();
     let tc_dir = toolchain_dir();
@@ -1686,11 +1519,10 @@ pub fn install_info(driver_major: Option<u32>) -> Result<ToolchainInstallInfo, S
                     .as_deref()
                     .map(cuda_runtime_ready_for_version)
                     .unwrap_or(false),
-                PackKind::Build => match p.id.as_str() {
-                    "build-stable" => checks.iter().any(|c| c.id == "stable" && c.ready),
-                    "build-exp" => checks.iter().any(|c| c.id == "exp" && c.ready),
-                    _ => checks.iter().any(|c| c.id == "edge" && c.ready),
-                },
+                PackKind::Build => {
+                    let profile_id = p.id.strip_prefix("build-").unwrap_or("edge");
+                    checks.iter().any(|c| c.id == profile_id && c.ready)
+                }
                 PackKind::Full => profiles_ready > 0 && runtime_ready,
             };
             PackOffering {

@@ -1016,9 +1016,7 @@ async fn stage_cmake_configure<'a>(ctx: &BuildCtx<'a>) -> Result<String, String>
         .unwrap_or(false);
     let sccache_launcher = if sccache_disabled || user_pins_compiler_launcher(&joined_extra) {
         None
-    } else if let Some(path) = foundry_toolchain::resolve_sccache_exe()
-        .filter(|path| foundry_toolchain::probe_sccache_exe(path))
-    {
+    } else if let Some(path) = foundry_toolchain::resolve_sccache_probed().await {
         Some(path)
     } else {
         emit_config_event(
@@ -1066,10 +1064,10 @@ async fn stage_cmake_configure<'a>(ctx: &BuildCtx<'a>) -> Result<String, String>
     let nvcc_bin = profile.cuda_root.join("bin").to_string_lossy().to_string();
     let versioned_var = profile.cuda_path_var();
 
-    // Ninja generator requires ninja.exe beside cmake.exe. Ensure it's present before we
-    // write/run the configure batch (downloads it on demand if the stripped-down pack lacks it).
+    // Ninja generator requires ninja.exe beside cmake.exe; the toolchain pack ships it,
+    // so a missing binary means an incomplete install - fail before writing the batch.
     if use_ninja {
-        if let Err(e) = foundry_toolchain::ensure_ninja_available().await {
+        if let Err(e) = foundry_toolchain::resolve_ninja_exe() {
             ctx.rollback().execute().await;
             return Err(format!(
                 "Profile '{}' uses the Ninja generator but ninja.exe is unavailable: {}",
@@ -3010,26 +3008,30 @@ pub async fn foundry_work_cache_status(
     let scan_sccache_size = include_sccache_size.unwrap_or(true);
     let sccache_dir = foundry_toolchain::sccache_cache_dir();
     let sccache_dir_for_size = sccache_dir.clone();
-    let (size_bytes, work_total_bytes, sccache_size_bytes) = tokio::task::spawn_blocking(move || {
-        (
-            dir_size_bytes(&build_dir_for_size),
-            dir_size_bytes(&work_root_for_size),
-            if scan_sccache_size {
-                dir_size_bytes(&sccache_dir_for_size)
-            } else {
-                0
-            },
-        )
-    })
-    .await
-    .map_err(|e| format!("cache size task failed: {e}"))?;
-
+    let (size_bytes, work_total_bytes, sccache_size_bytes, sccache_path, sccache_version) =
+        tokio::task::spawn_blocking(move || {
+            // The sccache probe spawns `sccache --version` - keep it in the blocking
+            // pool with the directory walks instead of stalling the async runtime.
+            let sccache_path = foundry_toolchain::resolve_sccache_exe();
+            let sccache_version = sccache_path
+                .as_deref()
+                .and_then(foundry_toolchain::sccache_version);
+            (
+                dir_size_bytes(&build_dir_for_size),
+                dir_size_bytes(&work_root_for_size),
+                if scan_sccache_size {
+                    dir_size_bytes(&sccache_dir_for_size)
+                } else {
+                    0
+                },
+                sccache_path,
+                sccache_version,
+            )
+        })
+        .await
+        .map_err(|e| format!("cache size task failed: {e}"))?;
     // Object cache is independent of the retained tree: report it separately so the
     // confirm form can explain the difference instead of conflating both under "cache".
-    let sccache_path = foundry_toolchain::resolve_sccache_exe();
-    let sccache_version = sccache_path
-        .as_deref()
-        .and_then(foundry_toolchain::sccache_version);
     let sccache_available = sccache_version.is_some();
 
     Ok(FoundryWorkCacheStatus {
