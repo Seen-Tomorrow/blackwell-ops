@@ -1,7 +1,8 @@
 //! Verified streaming downloader and portable archive/MSI extractor.
 //!
-//! All blocking subprocesses (`7z.exe`, `msiexec.exe`) run via `std::process::Command`
-//! with `CREATE_NO_WINDOW` (`0x0800_0000`) and `Stdio::null()` inside `spawn_blocking`.
+//! All blocking subprocesses (`7z.exe`, `msiexec.exe`) run via
+//! `crate::archive_util::command_no_window` (`CREATE_NO_WINDOW`, null stdio)
+//! inside `spawn_blocking`.
 
 use futures_util::StreamExt;
 use serde::Serialize;
@@ -49,6 +50,9 @@ pub fn validate_sha256_hex(expected: &str) -> Result<String, String> {
 }
 
 /// Download `url` to `dest_path`, verifying SHA-256 against `expected_sha256` before renaming.
+///
+/// Retries transient failures up to 3 attempts with a 2s/4s backoff. Cancellation
+/// and SHA-256 mismatch are final and never retried.
 pub async fn download_verified_cancellable(
     client: &reqwest::Client,
     url: &str,
@@ -78,7 +82,78 @@ pub async fn download_verified_cancellable(
             .map_err(|e| format!("Failed to create {}: {e}", parent.display()))?;
     }
 
+    const MAX_ATTEMPTS: u32 = 3;
+    let mut attempt = 0u32;
+    loop {
+        attempt += 1;
+        match download_verified_once(client, url, &expected, dest_path, cancel, on_bytes).await {
+            Ok(len) => return Ok(len),
+            Err(err) => {
+                let final_failure = err == "Cancelled"
+                    || err.contains("SHA-256 mismatch")
+                    || attempt >= MAX_ATTEMPTS;
+                if final_failure {
+                    return Err(err);
+                }
+                log::warn!(
+                    "[downloader] attempt {attempt}/{MAX_ATTEMPTS} failed for {url}: {err} - retrying"
+                );
+                tokio::time::sleep(std::time::Duration::from_secs(2 * attempt as u64)).await;
+                if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+                    return Err("Cancelled".to_string());
+                }
+            }
+        }
+    }
+}
+
+/// One download attempt: stream into `<dest>.part`, verify SHA-256, then rename into place.
+///
+/// The `.part` file is removed on every failure path, so a cancelled or crashed
+/// run never leaves a partial download behind.
+async fn download_verified_once(
+    client: &reqwest::Client,
+    url: &str,
+    expected: &str,
+    dest_path: &Path,
+    cancel: Option<&AtomicBool>,
+    on_bytes: Option<&(dyn Fn(u64) + Send + Sync)>,
+) -> Result<u64, String> {
     let part_path = dest_path.with_extension("part");
+    let (total, actual) = download_to_part(client, url, &part_path, cancel, on_bytes)
+        .await
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&part_path);
+            e
+        })?;
+
+    if actual != expected {
+        let _ = std::fs::remove_file(&part_path);
+        return Err(format!(
+            "SHA-256 mismatch for {url}: expected {expected}, got {actual}"
+        ));
+    }
+
+    if dest_path.exists() {
+        let _ = std::fs::remove_file(dest_path);
+    }
+    std::fs::rename(&part_path, dest_path).map_err(|e| {
+        let _ = std::fs::remove_file(&part_path);
+        format!("Failed to finalize {}: {e}", dest_path.display())
+    })?;
+    Ok(total)
+}
+
+/// Stream `url` into `part_path`, returning `(bytes, sha256_hex)`.
+///
+/// On any error the caller owns removing `part_path`.
+async fn download_to_part(
+    client: &reqwest::Client,
+    url: &str,
+    part_path: &Path,
+    cancel: Option<&AtomicBool>,
+    on_bytes: Option<&(dyn Fn(u64) + Send + Sync)>,
+) -> Result<(u64, String), String> {
     let resp = client
         .get(url)
         .send()
@@ -88,7 +163,7 @@ pub async fn download_verified_cancellable(
         return Err(format!("HTTP {} downloading {url}", resp.status()));
     }
 
-    let mut file = tokio::fs::File::create(&part_path)
+    let mut file = tokio::fs::File::create(part_path)
         .await
         .map_err(|e| format!("Failed to create {}: {e}", part_path.display()))?;
     let mut hasher = Sha256::new();
@@ -99,7 +174,6 @@ pub async fn download_verified_cancellable(
     while let Some(chunk) = stream.next().await {
         if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
             drop(file);
-            let _ = std::fs::remove_file(&part_path);
             return Err("Cancelled".to_string());
         }
         let bytes = chunk.map_err(|e| format!("Stream error downloading {url}: {e}"))?;
@@ -123,20 +197,7 @@ pub async fn download_verified_cancellable(
         .map_err(|e| format!("Flush failed for {}: {e}", part_path.display()))?;
     drop(file);
 
-    let actual = hex::encode(hasher.finalize());
-    if actual != expected {
-        let _ = std::fs::remove_file(&part_path);
-        return Err(format!(
-            "SHA-256 mismatch for {url}: expected {expected}, got {actual}"
-        ));
-    }
-
-    if dest_path.exists() {
-        let _ = std::fs::remove_file(dest_path);
-    }
-    std::fs::rename(&part_path, dest_path)
-        .map_err(|e| format!("Failed to finalize {}: {e}", dest_path.display()))?;
-    Ok(total)
+    Ok((total, hex::encode(hasher.finalize())))
 }
 
 /// Extract a `.zip` or `.vsix` archive into `dest_dir` via bundled `7z.exe`.
@@ -159,7 +220,10 @@ pub async fn extract_zip_or_vsix(
         if stage.exists() {
             let _ = std::fs::remove_dir_all(&stage);
         }
-        crate::archive_util::extract_7z_archive(&archive, &stage)?;
+        crate::archive_util::extract_7z_archive(&archive, &stage).map_err(|e| {
+            let _ = std::fs::remove_dir_all(&stage);
+            e
+        })?;
 
         let source_dir = if is_vsix && stage.join("Contents").is_dir() {
             stage.join("Contents")
@@ -193,7 +257,6 @@ pub async fn extract_msi_admin(msi_path: &Path, stage_dir: &Path) -> Result<(), 
     tokio::task::spawn_blocking(move || {
         use std::os::windows::process::CommandExt;
         use std::process::Stdio;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
         std::fs::create_dir_all(&stage)
             .map_err(|e| format!("Failed to create {}: {e}", stage.display()))?;
@@ -204,10 +267,8 @@ pub async fn extract_msi_admin(msi_path: &Path, stage_dir: &Path) -> Result<(), 
         let msi_str = msi_abs.to_string_lossy().replace('/', "\\");
         let stage_str = stage_abs.to_string_lossy().replace('/', "\\");
         let raw = format!("/a \"{msi_str}\" /qn TARGETDIR=\"{stage_str}\"");
-        let status = std::process::Command::new("msiexec.exe")
+        let status = crate::archive_util::command_no_window(std::path::Path::new("msiexec.exe"))
             .raw_arg(&raw)
-            .creation_flags(CREATE_NO_WINDOW)
-            .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status()
