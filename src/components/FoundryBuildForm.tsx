@@ -7,7 +7,9 @@ import { ENV_META, type Env } from "../lib/foundry_constants";
 import { dispatchAppEvent, EVENTS } from "../lib/events";
 import { engineVersionParts } from "../lib/engineOverview";
 import { useFoundry } from "../hooks/useFoundry";
-import SdkComponentsPanel from "./SdkComponentsPanel";
+import { useDownloadTasks } from "../hooks/useDownloadTasks";
+import { useTauriListen } from "../hooks/useTauriListen";
+import SdkComponentsPanel, { type ToolchainInstallInfo } from "./SdkComponentsPanel";
 import FoundryCachePanel from "./FoundryCachePanel";
 import FoundryChangelogPane, { FoundryCommitChangelogPane } from "./FoundryChangelog";
 import FoundryEnginePicker from "./FoundryEnginePicker";
@@ -149,6 +151,65 @@ export default function FoundryBuildForm({
   const [expError, setExpError] = useState<string | null>(null);
   const [selectedExpCuda, setSelectedExpCuda] = useState<string>("");
   const [selectedExpMsvc, setSelectedExpMsvc] = useState<string>("");
+  const [toolchainInfo, setToolchainInfo] = useState<ToolchainInstallInfo | null>(null);
+  const [startingRt, setStartingRt] = useState<Set<string>>(() => new Set());
+  const toolchainTasks = useDownloadTasks("toolchain");
+
+  const refreshToolchainInfo = useCallback(async () => {
+    try {
+      const data = await invoke<ToolchainInstallInfo>("foundry_get_toolchain_install_info");
+      setToolchainInfo(data);
+    } catch {
+      /* SdkComponentsPanel surfaces detailed SDK errors */
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshToolchainInfo();
+    const timer = window.setInterval(() => {
+      if (document.hidden) return;
+      void refreshToolchainInfo();
+    }, 8000);
+    return () => window.clearInterval(timer);
+  }, [refreshToolchainInfo]);
+
+  useTauriListen<{ taskKind?: string }>(
+    "download-event",
+    (payload) => {
+      if (!payload?.taskKind || payload.taskKind === "toolchain") {
+        void refreshToolchainInfo();
+      }
+    },
+    [refreshToolchainInfo],
+  );
+
+  const startRuntimePack = useCallback(
+    async (packId: string) => {
+      setStartError(null);
+      setStartingRt((prev) => {
+        const next = new Set(prev);
+        next.add(packId);
+        return next;
+      });
+      try {
+        await invoke("start_toolchain_download", {
+          pack: packId,
+          cudaVersion: null,
+          msvcPrefix: null,
+        });
+        await refreshToolchainInfo();
+      } catch (e) {
+        setStartError(typeof e === "string" ? e : "Runtime download failed");
+      } finally {
+        setStartingRt((prev) => {
+          const next = new Set(prev);
+          next.delete(packId);
+          return next;
+        });
+      }
+    },
+    [refreshToolchainInfo],
+  );
 
   const loadExpVersions = useCallback(async (forceRefresh = false) => {
     setExpLoading(true);
@@ -484,41 +545,130 @@ export default function FoundryBuildForm({
   return (
     <div className="fnd-form">
       <section className="fnd-form__target">
-        <div className="fnd-form__field">
-          <span className="fnd-form__label">ENGINE</span>
-          <FoundryEnginePicker
-            providers={providers}
-            value={provider.id}
-            onChange={onProviderChange}
-            ariaLabel="Build engine"
-          />
-        </div>
+        <div className="fnd-form__target-left">
+          <div className="fnd-form__field">
+            <span className="fnd-form__label">ENGINE</span>
+            <FoundryEnginePicker
+              providers={providers}
+              value={provider.id}
+              onChange={onProviderChange}
+              ariaLabel="Build engine"
+            />
+          </div>
 
-        <div className="fnd-form__field">
-          <span className="fnd-form__label">PROFILE</span>
-          <div className="fnd-mode" role="group" aria-label="Build profile">
-            {(["edge", "stable", "exp", "both"] as const).map((option) => (
-              <button
-                key={option}
-                type="button"
-                className={`fnd-mode__btn${mode === option ? " fnd-mode__btn--active" : ""}`}
-                aria-pressed={mode === option}
-                onClick={() => onModeChange(option)}
-              >
-                {option === "both" ? "BOTH" : ENV_META[option].label}
-              </button>
-            ))}
+          <div className="fnd-form__field">
+            <span className="fnd-form__label">PROFILE</span>
+            <div className="fnd-mode" role="group" aria-label="Build profile">
+              {(["edge", "stable", "exp", "both"] as const).map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  className={`fnd-mode__btn${mode === option ? " fnd-mode__btn--active" : ""}`}
+                  aria-pressed={mode === option}
+                  onClick={() => onModeChange(option)}
+                >
+                  {option === "both" ? "BOTH" : ENV_META[option].label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
-        <span className="fnd-form__meta">
-          CUDA {mode === "exp" ? (selectedExpCuda || envMeta.cuda) : envMeta.cuda}
-        </span>
+        <div className="fnd-form__runtimes">
+          <span className="fnd-form__label">CUDA RUNTIMES</span>
+          <div className="fnd-form__runtime-list">
+            {(["edge", "stable", "exp"] as const).map((rtId) => {
+              const rt = toolchainInfo?.runtime_versions.find((v) => v.id === rtId);
+              const expReady = Boolean(
+                rtId === "exp" &&
+                  (rt?.ready || toolchainInfo?.profile_checks.some((c) => c.id === "exp" && c.ready)),
+              );
+              if (rtId === "exp" && mode !== "exp" && !expReady) return null;
+
+              const cudaDisplay =
+                rtId === "exp" && mode === "exp" && selectedExpCuda
+                  ? selectedExpCuda
+                  : rt?.cuda ?? ENV_META[rtId].cuda;
+              const mm = cudaDisplay.split(".").slice(0, 2).join(".");
+              const packId = `runtime-${mm}`;
+              const ownTask = toolchainTasks.find(
+                (t) =>
+                  ["queued", "downloading", "paused", "scanning"].includes(t.status) &&
+                  (t.quantType === packId || t.quantType === `toolchain:${packId}`),
+              );
+              const buildTask = !ownTask
+                ? toolchainTasks.find(
+                    (t) =>
+                      ["queued", "downloading", "paused", "scanning"].includes(t.status) &&
+                      (t.quantType === `build-${rtId}` || (rtId === "edge" && t.quantType === "build")),
+                  )
+                : undefined;
+              const isHighlighted =
+                mode === rtId || (mode === "both" && (rtId === "edge" || rtId === "stable"));
+              const isReady = Boolean(rt?.ready);
+              const pct =
+                ownTask && ownTask.totalBytes > 0
+                  ? Math.min(100, Math.round((ownTask.downloadedBytes / ownTask.totalBytes) * 100))
+                  : null;
+
+              return (
+                <div
+                  key={rtId}
+                  className={`fnd-rt-chip${isHighlighted ? " fnd-rt-chip--active" : ""}${
+                    rtId === "exp" ? " fnd-rt-chip--exp" : ""
+                  }`}
+                >
+                  <span
+                    className={`fnd-rt-chip__dot${
+                      isReady
+                        ? " fnd-rt-chip__dot--ready"
+                        : ownTask || buildTask
+                          ? " fnd-rt-chip__dot--busy"
+                          : ""
+                    }`}
+                    aria-hidden
+                  />
+                  <span>{ENV_META[rtId].label}</span>
+                  <span className="fnd-rt-chip__cuda">{cudaDisplay}</span>
+                  {ownTask ? (
+                    <>
+                      <span className="fnd-rt-chip__state fnd-rt-chip__state--busy">
+                        {pct !== null ? `${pct}%` : "DL"}
+                      </span>
+                      <button
+                        type="button"
+                        className="fnd-rt-chip__action"
+                        title="Cancel runtime download"
+                        onClick={() => void invoke("cancel_download", { taskId: ownTask.id })}
+                      >
+                        ×
+                      </button>
+                    </>
+                  ) : buildTask ? (
+                    <span className="fnd-rt-chip__state fnd-rt-chip__state--busy">IN BUILD</span>
+                  ) : isReady ? (
+                    <span className="fnd-rt-chip__state" aria-label="Installed">✓</span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="fnd-rt-chip__action"
+                      disabled={startingRt.has(packId)}
+                      title={`Install CUDA ${cudaDisplay} runtime`}
+                      onClick={() => void startRuntimePack(packId)}
+                    >
+                      {startingRt.has(packId) ? "…" : "↓"}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
       </section>
 
       {mode === "exp" && (
-        <section className="fnd-form__section">
-          <div className="fnd-form__section-head">
+        <section className="fnd-exp-panel">
+          <div className="fnd-exp-panel__head">
             <span className="fnd-form__label">EXP TARGET</span>
             <span className="fnd-form__hint">
               Power-user CUDA (&ge; EDGE {expCatalog?.edge_floor ?? "13.4.3"}) + VS 2026 MSVC
@@ -535,7 +685,7 @@ export default function FoundryBuildForm({
           {expError ? (
             <p className="fnd-form__error">{expError}</p>
           ) : (
-            <div className="fnd-form__target">
+            <div className="fnd-exp-panel__fields">
               <div className="fnd-form__field">
                 <span className="fnd-form__label">CUDA VERSION</span>
                 <select
@@ -918,7 +1068,10 @@ export default function FoundryBuildForm({
       )}
 
       <SdkComponentsPanel
+        toolchain={toolchainInfo}
+        onRefresh={() => void refreshToolchainInfo()}
         compact
+        showRuntimes={false}
         requiredProfile={mode === "both" ? "both" : environment}
         expCudaVersion={mode === "exp" ? selectedExpCuda : undefined}
         expMsvcPrefix={mode === "exp" ? selectedExpMsvc : undefined}

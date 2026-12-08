@@ -27,6 +27,10 @@
   flex-direction: column;
 }
 
+.sectionExp {
+  border-color: color-mix(in srgb, var(--theme-warn) 38%, var(--theme-border));
+}
+
 .sectionHead {
   display: flex;
   align-items: center;
@@ -35,6 +39,17 @@
   padding: 0.48rem 0.8rem;
   border-bottom: 1px solid color-mix(in srgb, var(--theme-border) 55%, transparent);
   background: color-mix(in srgb, var(--theme-panel) 55%, transparent);
+}
+
+.sectionHeadExp {
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      color-mix(in srgb, var(--theme-warn) 14%, transparent) 0 6px,
+      transparent 6px 12px
+    ),
+    color-mix(in srgb, var(--theme-warn) 6%, var(--theme-panel));
+  border-bottom-color: color-mix(in srgb, var(--theme-warn) 42%, transparent);
 }
 
 .sectionTitle {
@@ -68,6 +83,10 @@
   color: var(--theme-accent);
   display: inline-flex;
   flex-shrink: 0;
+}
+
+.sectionIconExp {
+  color: var(--theme-warn);
 }
 
 .sectionMeta {
@@ -159,6 +178,13 @@
   color: var(--theme-accent);
   border-color: color-mix(in srgb, var(--theme-accent) 38%, transparent);
   background: color-mix(in srgb, var(--theme-accent) 10%, transparent);
+  font-weight: 600;
+}
+
+.compatChipWarn {
+  color: var(--theme-warn);
+  border-color: color-mix(in srgb, var(--theme-warn) 42%, transparent);
+  background: color-mix(in srgb, var(--theme-warn) 10%, transparent);
   font-weight: 600;
 }
 
@@ -405,35 +431,4 @@
   font-size: var(--type-micro);
   color: color-mix(in srgb, var(--theme-text-muted) 75%, transparent);
   margin: 0;
-}
-
-/* ── Foundry section row (identical rhythm to SoftwareDownloads) ──── */
-.foundryRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 0.65rem 0.85rem;
-}
-
-.foundryMain {
-  min-width: 0;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-
-.foundryTitleLine {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-}
-
-.foundryName {
-  font-family: var(--font-sans);
-  font-size: var(--type-body);
-  font-weight: 600;
-  color: var(--theme-text);
 }

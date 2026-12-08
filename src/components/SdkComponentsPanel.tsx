@@ -70,6 +70,8 @@ interface SdkComponentsPanelProps {
   onRefresh?: () => void;
   /** Compact ready strip when the required Foundry profile is installed (Foundry page). */
   compact?: boolean;
+  /** Whether to render the CUDA Runtimes section (default true; Foundry shows them in its top header). */
+  showRuntimes?: boolean;
   requiredProfile?: string;
   expCudaVersion?: string;
   expMsvcPrefix?: string;
@@ -111,6 +113,7 @@ export default function SdkComponentsPanel({
   toolchain,
   onRefresh,
   compact = false,
+  showRuntimes = true,
   requiredProfile,
   expCudaVersion,
   expMsvcPrefix,
@@ -274,14 +277,30 @@ export default function SdkComponentsPanel({
   const buildOutdated = foundryReady && info.pack_outdated;
   const buildPct = taskPct(buildTask);
 
-  const runtimeTargets = [
+  const expRuntime = info.runtime_versions.find((v) => v.id === "exp");
+  const expCheckReady = info.profile_checks.some((c) => c.id === "exp" && c.ready);
+  const showExpRuntime = Boolean(expRuntime?.ready || expCheckReady || reqKey === "exp");
+
+  const runtimeEntries: Array<{ profile: string; label: string }> = [
     { profile: "edge", label: "EDGE" },
     { profile: "stable", label: "STABLE" },
-  ]
+    ...(showExpRuntime ? [{ profile: "exp", label: "EXP" }] : []),
+  ];
+
+  const runtimeTargets = runtimeEntries
     .map(({ profile, label }) => {
       const runtime = info.runtime_versions.find((v) => v.id === profile);
-      const pack = info.packs.find((p) => p.kind === "runtime" && p.cuda === runtime?.cuda);
-      return runtime && pack ? { profile, label, runtime, pack } : null;
+      if (!runtime) return null;
+      const pack =
+        info.packs.find((p) => p.kind === "runtime" && p.cuda === runtime.cuda) ?? {
+          id: `runtime-${runtime.cuda}`,
+          kind: "runtime",
+          cuda: runtime.cuda,
+          asset: `CUDA ${runtime.cuda}`,
+          size_bytes: 430_000_000,
+          installed: runtime.ready,
+        };
+      return { profile, label, runtime, pack };
     })
     .filter((x): x is NonNullable<typeof x> => x !== null);
 
@@ -291,7 +310,7 @@ export default function SdkComponentsPanel({
 
   return (
     <div className={styles.stack}>
-      {runtimeTargets.length > 0 && (
+      {showRuntimes && runtimeTargets.length > 0 && (
         <section className={`industrial-panel-face ${styles.section}`}>
           <div className={styles.sectionHead}>
             <span className={styles.sectionTitle}>
@@ -323,12 +342,13 @@ export default function SdkComponentsPanel({
               const starting = startingPacks.has(pack.id);
               const installed = runtime.ready || pack.installed;
               const isDefault = profile === DEFAULT_BINARY_PROFILE;
+              const isExp = profile === "exp";
               const pct = taskPct(ownTask);
               const speed = ownTask ? formatSpeed(ownTask.speedBps) : "";
               const eta = ownTask ? formatEta(ownTask.etaSeconds) : "";
 
               return (
-                <div key={profile} className={styles.row}>
+                <div key={profile} className={`${styles.row} ${isExp ? styles.rowExp : ""}`}>
                   <div className={styles.rowMain}>
                     <div className={styles.rowTitleLine}>
                       <span className={styles.itemName}>{label}</span>
@@ -336,6 +356,11 @@ export default function SdkComponentsPanel({
                       {isDefault && (
                         <span className={`${styles.statusBadge} ${styles.statusMuted}`}>
                           DEFAULT
+                        </span>
+                      )}
+                      {isExp && (
+                        <span className={`${styles.statusBadge} ${styles.statusWarn}`}>
+                          EXPERIMENTAL
                         </span>
                       )}
                       {ownBusy ? (

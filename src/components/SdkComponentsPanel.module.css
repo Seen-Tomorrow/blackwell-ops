@@ -75,6 +75,10 @@
   background: color-mix(in srgb, var(--theme-accent) 4%, transparent);
 }
 
+.rowExp {
+  border-left-color: color-mix(in srgb, var(--theme-warn) 65%, transparent);
+}
+
 .rowMain {
   min-width: 0;
   flex: 1;

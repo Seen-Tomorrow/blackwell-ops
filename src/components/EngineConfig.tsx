@@ -262,11 +262,17 @@ export default function EngineConfig({ providers: external, onProvidersChange }:
                       ? "READY"
                       : "NOT INSTALLED";
 
+              const isExp = mode.id === "exp";
               return (
-                <article key={mode.id} className={`industrial-panel-face ${styles.section}`}>
-                  <header className={styles.sectionHead}>
+                <article
+                  key={mode.id}
+                  className={`industrial-panel-face ${styles.section} ${isExp ? styles.sectionExp : ""}`}
+                >
+                  <header className={`${styles.sectionHead} ${isExp ? styles.sectionHeadExp : ""}`}>
                     <span className={styles.sectionTitle}>
-                      <span className={styles.sectionIcon}><IconEngine /></span>
+                      <span className={`${styles.sectionIcon} ${isExp ? styles.sectionIconExp : ""}`}>
+                        <IconEngine />
+                      </span>
                       <span className={styles.sectionTitleStrong}>{mode.label}</span>
                       <span className={styles.sectionTagline}>{mode.tagline}</span>
                     </span>
@@ -279,7 +285,11 @@ export default function EngineConfig({ providers: external, onProvidersChange }:
                     <p className={styles.blurb}>{mode.blurb}</p>
 
                     <div className={styles.compatRow}>
-                      <span className={`${styles.compatChip} ${styles.compatChipAccent}`}>
+                      <span
+                        className={`${styles.compatChip} ${
+                          isExp ? styles.compatChipWarn : styles.compatChipAccent
+                        }`}
+                      >
                         CUDA {mode.cuda || "—"}
                       </span>
                       {mode.driverFloor && (
