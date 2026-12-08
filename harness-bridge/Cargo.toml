@@ -1,30 +1,27 @@
 [package]
-name = "oym-gateway"
+name = "harness-bridge"
 version = "0.1.0"
 edition = "2021"
-license = "MIT"
-description = "OYM gateway: pairing, WSS tunnel, model proxy, PTY relay"
+license = "GPL-3.0-only"
+description = "Blackwell OPS local harness bridge: Seat Router and Windows/FS/Net/Web MCP tools"
 
 [lib]
-name = "oym_gateway"
+name = "harness_bridge"
 path = "src/lib.rs"
 
 [[bin]]
-name = "oym-gateway"
-path = "src/bin/gateway.rs"
+name = "mcp_dev"
+path = "src/bin/mcp_dev.rs"
 
 [dependencies]
-axum = { version = "0.8", features = ["ws"] }
+axum = "0.8"
 tokio = { version = "1", features = ["full"] }
-tokio-util = { version = "0.7", features = ["rt"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 reqwest = { version = "0.13", features = ["json", "stream"] }
 futures-util = "0.3"
-sha2 = "0.11"
 hex = "0.4"
 rand = "0.8"
 base64 = "0.22"
 subtle = "2"
 log = "0.4"
-env_logger = "0.11"

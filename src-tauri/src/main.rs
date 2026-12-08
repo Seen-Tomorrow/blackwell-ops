@@ -83,7 +83,6 @@ mod reactor_foundry;
 mod output_console;
 mod external_agents;
 mod harness;
-mod gateway_cmds;
 mod gpu_control;
 mod nvml_oc;
 mod sidecar_elevate;
@@ -269,12 +268,8 @@ async fn main() {
 
     let _ = debug_flags::flags();
 
-    let mut builder = tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_shell::init());
-    // Updater plugin omitted while BINARY_UPDATES_ENABLED is false — no startup network probe.
-    if binary_update::BINARY_UPDATES_ENABLED {
-        builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
-    }
 
     builder
         .setup(move |app| {
@@ -358,10 +353,6 @@ async fn main() {
                 stack_init.lock().await.set_log_hub(LogHub::new(app_handle));
             });
 
-            // Cloned before the stack moves into AppContext: the remote route
-            // refresh below reads it on a timer.
-            let route_refresh_stack = stack.clone();
-
             let ctx = AppContext {
                 stack,
                 log_hub,
@@ -374,61 +365,6 @@ async fn main() {
             app.manage(ctx);
             // DEV-only: folder-driven engine automation for test loops.
             crate::automation::spawn(app.handle().clone());
-
-            // ── Remote control room gateway (DEV only for now) ─────────────
-            // The REMOTE surface is an incomplete servicing feature. It is
-            // deliberately disabled in release builds so testers do not see a
-            // half-built control room; DEV keeps the full gateway.
-            if cfg!(debug_assertions) {
-                // Loopback-only; Cloudflare Tunnel provides the public TLS edge.
-                let remote_cfg = oym_gateway::GatewayConfig::for_app(&crate::config::app_root_dir());
-                match oym_gateway::GatewayState::load(remote_cfg) {
-                    Ok(remote) => {
-                        let start_state = remote.clone();
-                        tauri::async_runtime::spawn(async move {
-                            if let Err(error) = start_state.start_gateway().await {
-                                log::error!("[remote] gateway start: {error}");
-                                start_state.set_gateway_error(Some(error)).await;
-                            }
-                        });
-                        let event_state = remote.clone();
-                        let event_app = app.handle().clone();
-                        tauri::async_runtime::spawn(async move {
-                            let mut rx = event_state.subscribe();
-                            loop {
-                                match rx.recv().await {
-                                    Ok(event) => {
-                                        let _ = event_app.emit("remote-event", event);
-                                    }
-                                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                                        continue
-                                    }
-                                    Err(_) => break,
-                                }
-                            }
-                        });
-                        // Local Power Mode (`oym-link --local`) asks the
-                        // gateway for routes before any remote session exists, so
-                        // the route table must track the running stack. Refresh off
-                        // the startup path, a few seconds apart; a session start
-                        // still refreshes routes as a fallback.
-                        let refresh_remote = remote.clone();
-                        app.manage(remote);
-
-                        let refresh_stack = route_refresh_stack.clone();
-                        tauri::async_runtime::spawn(async move {
-                            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-                            loop {
-                                crate::gateway_cmds::refresh_routes(&refresh_stack, &refresh_remote).await;
-                                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-                            }
-                        });
-                    }
-                    Err(error) => log::error!("[remote] disabled: {error}"),
-                }
-            } else {
-                log::info!("[remote] disabled in release builds");
-            }
 
             crate::output_console::register_blackwell_output_console_app_handle(app.handle().clone());
             crate::nvram_snapshot::register_app_handle(app.handle().clone());
@@ -555,26 +491,6 @@ async fn main() {
             nsys_profile_cmd::open_nsys_profile_cmd,
             nsys_profile_cmd::nsys_profile_status,
             nsys_profile_cmd::set_nsys_profile_armed,
-            // Remote control room
-            gateway_cmds::remote_status,
-            gateway_cmds::remote_gateway_start,
-            gateway_cmds::remote_gateway_stop,
-            gateway_cmds::remote_pairing_create,
-            gateway_cmds::remote_devices_list,
-            gateway_cmds::remote_device_rename,
-            gateway_cmds::remote_device_revoke,
-            gateway_cmds::remote_health,
-            gateway_cmds::remote_session_start,
-            gateway_cmds::remote_session_terminate,
-            gateway_cmds::remote_session_input,
-            gateway_cmds::remote_session_resize,
-            gateway_cmds::remote_invites_list,
-            gateway_cmds::remote_invite_create,
-            gateway_cmds::remote_invite_revoke,
-            gateway_cmds::remote_invites_cleanup,
-            gateway_cmds::remote_helper_build,
-            gateway_cmds::remote_link_build_start,
-            gateway_cmds::remote_link_build_status,
             telemetry::scan_gpus,
             telemetry::rescan_gpus,
             telemetry::scan_cpu,

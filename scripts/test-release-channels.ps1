@@ -10,19 +10,19 @@ function Assert-True([bool]$Cond, [string]$What) {
 # 1. naming
 Assert-True ((New-ChannelAssetName -Tag app -Version '1.1.13') -eq 'APP_UPDATE_Blackwell-Ops-v1.1.13.7z') 'app name'
 Assert-True ((New-ChannelAssetName -Tag full -Version '1.1.13') -eq 'FULL_SETUP_Blackwell-Ops-v1.1.13.exe') 'full name'
-Assert-True ((New-ChannelAssetName -Tag link -Version 'b2047') -eq 'OYM_link_b2047.7z') 'link name'
 
 # 1b. channel table shape
-foreach ($t in @('full', 'app', 'engines', 'link')) {
+foreach ($t in @('full', 'app', 'engines')) {
     $ch = Get-ReleaseChannel -Tag $t
     Assert-True ($null -ne $ch) "channel $t exists"
 }
-$retiredThrew = $false
-try { [void](Get-ReleaseChannel -Tag 'toolchain') } catch { $retiredThrew = $true }
-Assert-True $retiredThrew 'retired toolchain channel rejected'
+foreach ($retired in @('toolchain', 'link')) {
+    $retiredThrew = $false
+    try { [void](Get-ReleaseChannel -Tag $retired) } catch { $retiredThrew = $true }
+    Assert-True $retiredThrew "retired $retired channel rejected"
+}
 Assert-True ((Get-ReleaseChannel -Tag full).latest -eq $true) 'full is Latest'
 Assert-True ((Get-ReleaseChannel -Tag full).retention -eq 1) 'full retention is 1'
-Assert-True ((Get-ReleaseChannel -Tag link).prerelease -eq $true) 'link is Pre-release'
 
 # 1c. engine identity parsing (the shapes llama-server --version prints)
 $id = ConvertFrom-EngineVersionOutput -Output 'version: 0.8.0-dev (build 12017, commit 5047748f0)'
@@ -46,14 +46,6 @@ Assert-True (-not ($all[1].PSObject.Properties.Name -contains 'notes')) 'release
 $capped = @(Merge-ChannelReleases -Previous $prev -NewLatest $new -Retention 2)
 Assert-True ($capped.Count -eq 2) 'retention cap'
 Assert-True ($capped[1].version -eq '1.1.12') 'cap keeps previous newest'
-
-# 2b. link build-based history merge
-$prevLink = [pscustomobject]@{ releases = @(
-    [pscustomobject]@{ version = '0.1.0'; build = 2070; asset = 'OYM_link_b2070.7z'; sha256 = $sha; sizeBytes = 50000000; publishedAt = '2026-11-13T21:22:04Z' }
-) }
-$newLink = [pscustomobject]@{ version = '0.1.0'; build = 2073; asset = 'OYM_link_b2073.7z'; sha256 = $sha; sizeBytes = 51605822; publishedAt = '2026-11-23T16:27:35Z' }
-$linkAll = @(Merge-ChannelReleases -Previous $prevLink -NewLatest $newLink -Retention 5 -VersionToken 'build')
-Assert-True ($linkAll.Count -eq 2 -and $linkAll[0].build -eq 2073 -and $linkAll[1].build -eq 2070) 'link build merge keeps newest first'
 
 # 3. engine retention is per (provider, profile): edge cannot evict stable
 $prevEng = [pscustomobject]@{ engines = @(

@@ -7,7 +7,6 @@ import ModelCatalog from "./components/ModelCatalog";
 const StackView = lazy(() => import("./components/StackView"));
 const ConfigPage = lazy(() => import("./components/ConfigPage"));
 const FoundryPage = lazy(() => import("./components/FoundryPage"));
-const RemotePage = lazy(() => import("./components/RemotePage"));
 const ModelHub = lazy(() => import("./components/ModelHub"));
 const SoftwareDownloads = lazy(() => import("./components/SoftwareDownloads"));
 const LogsPanel = lazy(() => import("./components/LogsPanel"));
@@ -36,8 +35,7 @@ import {
   subscribeStorage,
 } from "./lib/storage";
 import { dispatchAppEvent, EVENTS, consumePendingConfigSubTab, type NavigateConfigDetail } from "./lib/events";
-import type { ConfigSubTab, FoundrySubTab, RemoteSubTab } from "./lib/appNav";
-import { isDevBuild } from "./lib/build";
+import type { ConfigSubTab, FoundrySubTab } from "./lib/appNav";
 import { isSetupNavTabAllowed } from "./lib/setupGuide";
 import { commitStagedDraftValues, discardStagedDraftValues } from "./lib/specDraft";
 import { useLibrarySchedule } from "./hooks/useLibrarySchedule";
@@ -55,7 +53,7 @@ import {
 
 const HarnessWorkspace = lazy(() => import("./components/HarnessWorkspace"));
 
-export type Tab = "catalog" | "stack" | "harness" | "modelhub" | "logs" | "config" | "foundry" | "remote";
+export type Tab = "catalog" | "stack" | "harness" | "modelhub" | "logs" | "config" | "foundry";
 
 function App() {
   const [activeTab, setActiveTab] = useState<Tab>("catalog");
@@ -67,7 +65,6 @@ function App() {
     () => consumePendingConfigSubTab() ?? "providers",
   );
   const [foundrySubTab, setFoundrySubTab] = useState<FoundrySubTab>("build");
-  const [remoteSubTab, setRemoteSubTab] = useState<RemoteSubTab>("status");
 
   const [models, setModels] = useState<ModelEntry[]>([]);
   // Attachment GGUFs (PLE/Engram tables, projectors) — shown by the catalog's EXTRAS kind.
@@ -685,8 +682,6 @@ function App() {
               downloadsSubTab={downloadsSubTab}
               onDownloadsSubTabChange={setDownloadsSubTab}
               onConfigSubTabChange={setConfigSubTab}
-              remoteSubTab={remoteSubTab}
-              onRemoteSubTabChange={setRemoteSubTab}
               foundrySubTab={foundrySubTab}
               onFoundrySubTabChange={setFoundrySubTab}
             >
@@ -720,11 +715,6 @@ function App() {
               subTab={configSubTab}
               onSubTabChange={setConfigSubTab}
             />
-          </Suspense>
-        )}
-        {activeTab === "remote" && isDevBuild() && (
-          <Suspense fallback={<TabFallback />}>
-            <RemotePage subTab={remoteSubTab} />
           </Suspense>
         )}
         {activeTab === "foundry" && (

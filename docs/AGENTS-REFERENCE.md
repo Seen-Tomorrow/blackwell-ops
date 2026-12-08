@@ -396,7 +396,7 @@ host commit too, so **"DEV crashes, REL is fine" is not evidence of a DEV bug**.
 - **Command lines embedded in `.cmd`** — Prefer `Command::new(exe).args([...])` (CreateProcess argv — spaces OK). When a full line must run inside a batch (Foundry cmake, NoBSproof, session `LAUNCH_CMD`), quote every token: `engine_utils::format_cmd_line` / `format_cmd_arg` / `format_debug_executable`. Never `binary.display()` + `args.join(" ")` without quoting. Inside batches: `call "vsdevcmd"`, `set "PATH=…"`, cmake `-B "…" -S "…"` already.
 - **Safe patterns already** — Engine/FIT/GGUF spawn via argv; explorer `/select,` + path as separate args; 7z `-o{dest}` as one argv; GPU smi/inspector via `quote_exe` in priv batch; PS `Start-Process -ArgumentList @(...)` with single-quoted paths.
 
-**Release channels (frozen)** — `docs/RELEASE-CHANNELS.md` is the authority: rolling channel tags (`full`, `app`, `engines`, `link`, `link-setup`), class-prefixed asset names (`FULL_SETUP_`, `APP_UPDATE_`, `ENGINE_`), and a `channel.json` manifest per channel as the **only** client interface — the client never parses filenames or scans release lists. No per-version releases, no `CORE_`/`PLUGIN_` prefixes, no `setup`/`app` name heuristics. Machine table: `src-tauri/release-channels.json` (client embeds it, packer reads it; self-check runs in `majestic -Mode check`). CUDA runtimes and Foundry build tools are provisioned directly from official vendor CDNs into `<app_root>/sdk/` (the legacy GitHub `toolchain` channel is retired and deleted). **Engines are independent of app builds**: `engines/channel.json` is authoritative for what is offered and verified, and `majestic:pack:engines` → `majestic:ship:engines` (or Pack+Ship `<profile>`) publishes one pack without touching the app; the embedded `engines.json` is only the build-time record and offline/repair fallback. Engine packs carry llama's readable version plus the machine build id (`ENGINE_…-0.8.0-dev-b12017-5047748f.7z`), and the manifest keeps both (`version`, `build`). Rollback = repoint `channel.json` and upload only that file. GitHub immutable releases must stay OFF.
+**Release channels (frozen)** — `docs/RELEASE-CHANNELS.md` is the authority: rolling channel tags (`full`, `app`, `engines`), class-prefixed asset names (`FULL_SETUP_`, `APP_UPDATE_`, `ENGINE_`), and a `channel.json` manifest per channel as the **only** client interface — the client never parses filenames or scans release lists. No per-version releases, no `CORE_`/`PLUGIN_` prefixes, no `setup`/`app` name heuristics. Machine table: `src-tauri/release-channels.json` (client embeds it, packer reads it; self-check runs in `majestic -Mode check`). CUDA runtimes and Foundry build tools are provisioned directly from official vendor CDNs into `<app_root>/sdk/` (the legacy GitHub `toolchain` channel is retired and deleted; OYM Link's `link` channel moved with OYM Link to `../oym-link`). **Engines are independent of app builds**: `engines/channel.json` is authoritative for what is offered and verified, and `majestic:pack:engines` → `majestic:ship:engines` (or Pack+Ship `<profile>`) publishes one pack without touching the app; the embedded `engines.json` is only the build-time record and offline/repair fallback. Engine packs carry llama's readable version plus the machine build id (`ENGINE_…-0.8.0-dev-b12017-5047748f.7z`), and the manifest keeps both (`version`, `build`). Rollback = repoint `channel.json` and upload only that file. GitHub immutable releases must stay OFF.
 
 **App Pack/Ship identity** — DISTRIBUTION Pack+Ship must never publish a DEV PE under a REL tag. Pack scrubbs `TAURI_CONFIG`, forces `cargo clean -p blackwell-ops --release`, builds with default `tauri.conf.json` only (never merge `tauri.conf.dev.json`), then asserts PE ProductName=`Blackwell Ops`, FileVersion=conf version, no `.app.dev`/`:1420`. Ship re-asserts App `.7z` contents before `gh release`. Header semver uses runtime `package_info` (`get_app_package_version`), not Vite `__TAURI_VERSION__` alone.
 
@@ -540,24 +540,21 @@ Native crashes also append `%TEMP%\blackwell-crash.log` (heap `0xC0000374`, ille
 
 ## Known gaps / flags
 
-- **Fusion telemetry has two paths, and the old one is not dead code.** `/events/sse` (engine
-  patch, `docs/ENGINE-TELEMETRY-SSE-HANDOFF.md`) is the primary source for **both** shapes: a
-  single-slot engine reads its lane snapshot, a parallel engine reads `aggregate(port)` over its
-  lanes. There is no per-lane brain — fusion runs **one brain per engine, not per llama slot** — so
-  a single lane's snapshot must never stand in for a 16-lane engine. `/slots` + `/metrics` + stderr
-  remain the fallback for unpatched engines and the other providers. `telemetrySource` in
-  `FusionUpdate` reports which path fed the tick; when it says `SSE` the values are the stream's.
+- **Fusion telemetry is SSE-only (`SseBrain`, `/events/sse`).** The legacy `/slots` + `/metrics` +
+  stderr poll brain (`fusion/brain.rs`, `fusion/adapters/`) has been removed. `/events/sse`
+  (engine patch `foundry/patches/ggml-master-telemetry-sse.patch`) feeds **one `SseBrain` per
+  engine** (never per llama slot): single-slot engines read their lane snapshot, parallel engines
+  aggregate across active lanes via `engine_events::aggregate(port)`. On an unpatched engine
+  without `/events/sse`, `engine_events` receives a single HTTP 404 and stops cleanly without
+  busy-looping (`BLACKWELL_ENGINE_SSE=0|false|off|no` disables the reader explicitly).
 - **PP is displayed steady-state, not raw.** `PREFILL_SETUP_MS = 54` in `fusion/meter.rs`
   (`steady_prefill_tps`) deducts the measured per-request server setup so the hero compares with
   llama-bench. It is a calibration, capped at 65 % of the window; re-measure it when the engine
-  patch level or launch flags change (procedure in the handoff doc), and keep raw `PP tok/s` in
-  the report so the difference stays visible.
-- **The poll loop is the render tick.** `FusionUpdate` is emitted once per loop iteration, so
-  throttling `/slots` throttles the hero even when every value came from SSE. Decouple render
-  from poll before slowing the poller.
+  patch level or launch flags change, and keep raw `PP tok/s` in the report so the difference
+  stays visible.
 - **Engine vendor patches are ordered by filename** (`foundry/patches/<provider>-*.patch`):
-  `single-model-load-sse` → `telemetry-sse` (the telemetry HTTP hunk builds on load-sse's
-  `/models/sse` early-attach). A failed patch aborts Foundry configure; `npm run check:patches`
+  `memory-endpoint` → `memory-ledger` → `parallel-sampling` → `telemetry-sse` (`single-model-load-sse`
+  landed upstream via PR #32398). A failed patch aborts Foundry configure; `npm run check:patches`
   runs the same check without touching the clone.
 - Reaper clears slots + `engine-locks` on unexpected exit (Loading or Running). Stale locks from prior sessions are swept on app start and when launching on a free port.
 - **Quiet stderr loads** — Some models stop writing to stderr early (pipe EOF) while still loading. `log_hub` must not fail the slot when spawn-time `engine_pid` is still alive; HTTP `/slots` or `/health` readiness owns promotion to Running. Do not require stderr “model loaded” lines for these models.
@@ -600,17 +597,18 @@ Native crashes also append `%TEMP%\blackwell-crash.log` (heap `0xC0000374`, ille
   is NOT_SUPPORTED. HWiNFO reads it through its own driver, not NVML. Do not re-add the old
   sensor-ID guesses (1-7) - `nvml_probe.rs` was removed for that reason.
 - `BINARY_UPDATES_ENABLED = true` — App `.7z` + Full NSIS + provider packs via GitHub releases (Majestic ships assets).
-- Fusion prefill % needs `prefill_tokens_total` from `NewPrompt` log; `/slots` `n_prompt_tokens_processed` is the numerator. Do not call `reset_prefill_counters()` on `/slots` new_request after NewPrompt — it zeroes total and forces fallback to sparse `print_timing` stderr lines.
-- Bench warmup→measured has no `/slots` idle gap — call `reset_bench_meters_for_port` at each bench phase start or hero AVG/LIVE TPS bleeds warmup into measured.
-- **Telemetry tick:** one knob — `log_hub::telemetry_tick_ms()` — drives the stderr batch flush,
-  the poll brain's active `/slots` poll and the SSE brain's render tick; keep them synced. Default
-  **25 ms** (~40 HTTP polls/s per active engine on the poll path; the SSE brain does no HTTP at
-  all), overridable live from CONFIG → RUNTIME (10–250 ms, `set_telemetry_timings`) or at startup
-  via `BLACKWELL_TELEMETRY_TICK_MS`. The poll brain and the log flush re-read it per tick; an SSE
-  brain picks a change up on its next stream start. 10 ms was most reliable but heavy; 50 ms is
-  lighter if phase detection still holds.
-- **Fusion adapters:** Per-provider metrics live in `src-tauri/src/fusion/adapters/` — set `spawn_profile.fusion_adapter` in factory JSON (`ggml_master` | `ggml_tom` | `ggml_quiet`). Per-slot KV/decode/prompt tracking lives in `fusion/slotstate.rs` (`SlotBank`); the frontend `FusionUpdate` contract + emit fingerprint + snapshot rehydrate cache live in `fusion/emit.rs`; pure hero TPS math in `fusion/meter.rs` (`session_avg_tps`, `per_slot_tps`, the 54 ms prefill calibration). **One brain per engine, chosen once at launch:** `start_brain` probes `/events/sse`; a patched engine runs `fusion/sse.rs` (stream only, no polling), everything else runs `fusion/brain.rs` (the poll brain: orchestrator + phase/log-handler). Phase, request clock, TTFT and the freeze/latch policy are shared in `fusion/lifecycle.rs` — never re-derive them in either brain. The registry is `BrainHandle::{Poll,Sse}`; `Sse` has no inbound channel, so quiet-mode flips and bench meter resets are no-ops there (request boundaries come from the stream's `request_epoch`). `ggml_quiet` = silent server (no stderr PP/TG logs); the poll brain derives PP totals/progress from `/slots` peak `n_prompt_tokens` and opens the multi-slot TG window on decode-without-log signal. Custom providers: `customCapabilities.fusionAdapter`.
-- **Runtime quiet toggle:** Silent models on a normal ggml-master provider (e.g. DS4) flip the live brain via the fusion-display `QUIET`/`LOGS` button → `set_fusion_quiet_mode(port, quiet)` → `BrainInbound::SetQuietMode` toggles `has_log_belt` + re-polls `/slots`. Persisted per model (`fusion.quiet.<model>` localStorage). Do not gate this on provider template — it is per-model. Tom uses stdout `PromptProcessingProgress` at `-lv 3`; brain skips `/slots` PP when `slots_expose_prompt_processed() == false`.
+- **Telemetry tick:** one knob — `log_hub::telemetry_tick_ms()` — drives the stderr batch flush
+  and the SSE brain's render tick (`fusion/sse.rs` does zero HTTP polling). Default **25 ms**,
+  overridable live from CONFIG → RUNTIME (10–250 ms, `set_telemetry_timings`) or at startup via
+  `BLACKWELL_TELEMETRY_TICK_MS`. The log flush re-reads it per tick; an SSE brain picks a change
+  up on its next stream start.
+- **Fusion modules:** `fusion/mod.rs` spawns one `fusion/sse.rs` (`SseBrain`) per running slot
+  backed by `engine_events.rs` (`/events/sse`). The frontend `FusionUpdate` contract + emit
+  fingerprint + snapshot rehydrate cache live in `fusion/emit.rs`; pure hero TPS math in
+  `fusion/meter.rs` (`session_avg_tps`, `per_slot_tps`, 54 ms prefill calibration); phase,
+  request clock, TTFT and freeze/latch policy in `fusion/lifecycle.rs`. Request boundaries come
+  from the stream's `request_epoch` — unpatched engines without `/events/sse` get no live Fusion
+  metrics (404 stops the SSE reader cleanly).
 - **FIT adapters:** Per-provider `llama-fit-params` + learned VRAM in `src-tauri/src/fit_adapters/` — set `spawn_profile.fit_adapter`. Tom rejects `--fit-print`; use `projected to use N MiB` from `llama_params_fit_impl` (do not parse CUDA init VRAM lines).
 - **FIT library cache:** `config/cache/fit_scan_full.json` is partitioned by `fit_adapter` (`ggml_master` | `ggml_tom`), not shared across providers. Legacy flat file migrates into `ggml_master` on first read.
 - **Runtime profiles:** `edge` (CUDA 13.4, VS2026 — the fast path) + `stable` (12.9, VS2022 — for models whose kernels lag 13.x and lose prefill). Portable toolkit: `{app_root}/toolchain/cuda/v13.4`. Profile ids have no aliases: a retired id (`vanguard`/`fresh`/`frontier`) falls back to the default, so a stale preference is replaced rather than migrated.
@@ -739,8 +737,7 @@ solving `pi-ext` first (below). The previous `release.yml` failed in
 ~2 s on every tag push — its `Setup Rust` step named `dbushe/rust-musl-toolchain`, an
 action that does not exist, so the job died in “Set up job” before any step ran.
 
-**Signing is not wired yet — everything ships unsigned.** `blackwell-ops.exe`, `OYM Link.exe`,
-`oym-link.exe`, `oym-link-service.exe`, the NSIS setup and its `Uninstall.exe`. Unsigned PEs draw
+**Signing is not wired yet — everything ships unsigned.** `blackwell-ops.exe`, the NSIS setup and its `Uninstall.exe` (OYM Link binaries moved to `../oym-link`). Unsigned PEs draw
 reputation detections; dropper-shaped *behaviour* (hidden elevated PowerShell + service deletion +
 self-deleting executables) draws behavioural ones even when signed — the 2026-11-16 Bitdefender ATC
 block was the second kind. Plan, the free OSS route (SignPath Foundation — the repo's public

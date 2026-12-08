@@ -1,7 +1,7 @@
 //! DEV-only standalone MCP hot-reload server (`npm run mcp:dev`).
 //!
 //! Listens on `127.0.0.1:17777` (override with `BLACKWELL_DEV_MCP_PORT`) and serves
-//! the exact same `oym_gateway::mcp_fs` + `mcp_win` tools as the in-process Seat Router.
+//! the exact same `harness_bridge::mcp_fs` + `mcp_win` tools as the in-process Seat Router.
 //!
 //! When running in DEV, `blackwell-ops` automatically detects this port and routes
 //! Codex's `[mcp_servers.blackwell]` here — so you can edit MCP tools and restart this
@@ -15,8 +15,8 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use oym_gateway::mcp_fs::{handle_mcp_with_config, McpToolsConfig};
-use oym_gateway::seat_router::is_authorized_bearer;
+use harness_bridge::mcp_fs::{handle_mcp_with_config, McpToolsConfig};
+use harness_bridge::seat_router::is_authorized_bearer;
 use serde::Deserialize;
 use serde_json::Value;
 use std::path::PathBuf;

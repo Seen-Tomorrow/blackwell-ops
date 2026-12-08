@@ -74,8 +74,6 @@ Dry-run without touching anything: append `-- -DryRun`, e.g. `npm run majestic:s
 4. Per channel: create the release if missing (`full` carries the **Latest** badge) → upload assets
    → build `channel.json` from the uploaded set + the previously published manifest → upload
    `channel.json` **last** → prune to retention (never the referenced asset) → rewrite the body.
-5. LINK assets still go to their own tag; the OYM-Link client migrates to `link` / `link-setup`
-   separately.
 
 A failure before step 4's manifest upload leaves the previous `channel.json` in place, so clients
 keep working and simply never see a half-published version.
@@ -87,15 +85,14 @@ keep working and simply never see a half-published version.
 | `APP_UPDATE_Blackwell-Ops-vX.Y.Z.7z` | `app` | lean update: exe + templates + catalog + foundry patches + 7z |
 | `FULL_SETUP_Blackwell-Ops-vX.Y.Z.exe` | `full` | first install: app + **EDGE seed** (~140 MB compressed) |
 | `ENGINE_ggml-master-{edge,stable}-{llamaVersion}-{build}.7z` | `engines` | engine packs, CRT included, digest-pinned by the channel manifest; independent of app builds |
-| `OYM_link_b{build}.7z` | `link` (Pre-release) | remote client update |
 
 Nothing is picked by filename — the app reads `channel.json`.
 
 ## Channels are not versions
 
-- Channel tags (`app`, `full`, `engines`, `link`) never move and never
+- Channel tags (`app`, `full`, `engines`) never move and never
   carry a version. The **git tag** `vX.Y.Z` is the provenance record.
-- Retention: `full` = 1, `app` = 10, `engines` = 5 per profile, `link` = 5, pruned on every ship and derived from the manifest's retained list.
+- Retention: `full` = 1, `app` = 10, `engines` = 5 per profile, pruned on every ship and derived from the manifest's retained list.
 - Rollback is a metadata edit: point `channel.json`'s `latest` at the previous entry and upload only
   that file. No asset moves, no re-tag.
 - Versions are never reused; `ship` can publish a version that already exists only as a repair.

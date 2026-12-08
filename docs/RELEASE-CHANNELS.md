@@ -36,7 +36,6 @@ Rules that follow:
 | `full` | `FULL_SETUP_` | `FULL_SETUP_Blackwell-Ops-v1.1.13.exe` | semver | 1 | **yes** |
 | `app` | `APP_UPDATE_` | `APP_UPDATE_Blackwell-Ops-v1.1.13.7z` | semver | 10 | no |
 | `engines` | `ENGINE_` | `ENGINE_ggml-master-edge-0.8.0-dev-b12017-5047748f.7z` | build id | 5 per profile | no |
-| `link` | `OYM_link_` | `OYM_link_b2047.7z` | build integer | 5 | no (Pre-release) |
 
 `full` is the only release marked **Latest**, so `…/releases/latest` is the installer page
 the website links to. Everything else is `--latest=false`.
@@ -50,20 +49,17 @@ CDNs into `<app_root>/sdk/`.
 
 ```
 <CLASS>_<Product>-<Version>.<ext>        # app, full, engines
-<CLASS>_<Version>.<ext>                  # link, link-setup (class names the product)
 ```
 
-- `CLASS` ∈ `APP_UPDATE | FULL_SETUP | ENGINE | OYM_link | OYM_link_SETUP` — **the class
+- `CLASS` ∈ `APP_UPDATE | FULL_SETUP | ENGINE` — **the class
   prefix is mandatory** and is the only thing that identifies a file's role. No
   `contains("setup")` guessing, ever.
-- `Product` ∈ `Blackwell-Ops | <provider-id>`; empty for the OYM-Link channels, whose class
-  already reads `OYM_link`.
+- `Product` ∈ `Blackwell-Ops | <provider-id>`.
 - `Version`:
-  - app / full / link setup → `v<major>.<minor>.<patch>`
+  - app / full → `v<major>.<minor>.<patch>`
   - engines → `[<llama-version>-]b<build>-<sha8>`: the llama version (`0.8.0-dev`) is the only
     human-readable part and comes first; the build id is the machine identity. Forks that print
     no semver drop the version segment.
-  - link update → `b<build>` (the link client ships builds, not versions)
 - `ext`: `.7z` for archives, `.exe` for installers.
 
 Examples:
@@ -73,8 +69,6 @@ FULL_SETUP_Blackwell-Ops-v1.1.13.exe
 APP_UPDATE_Blackwell-Ops-v1.1.13.7z
 ENGINE_ggml-master-edge-0.8.0-dev-b12017-5047748f.7z
 ENGINE_ggml-master-stable-0.8.0-dev-b12017-5047748f.7z
-OYM_link_b2047.7z
-OYM_link_SETUP_v0.1.0.exe
 ```
 
 **Linking rule:** a new channel or class may be added at any time. Adding one never
@@ -88,7 +82,7 @@ Fixed asset name in every channel release. Stable URL:
 https://github.com/Seen-Tomorrow/blackwell-ops/releases/download/<tag>/channel.json
 ```
 
-### 4.1 Product channels (`app`, `full`, `link`, `link-setup`)
+### 4.1 Product channels (`app`, `full`)
 
 ```json
 {
@@ -204,7 +198,6 @@ Version numbers are never reused, so a client that already saw `1.1.13` will hap
 | `app` | fetch `app/channel.json` → `latest.version > current` → download `latest.asset`, verify `latest.sha256` |
 | `full` | same; **offered only when newer** (no downgrade offer) |
 | `engines` | fetch `engines/channel.json` → entry for provider/profile → download `asset`, verify its `sha256`; `build` drives the update badge, `version` the label. Embedded `engines.json` is only the offline/repair fallback |
-| `link` / `link-setup` | the OYM-Link client reads its own manifests; Blackwell does not consume them |
 
 The Blackwell client never scans releases and never parses asset names. Engine runtime
 packs (CUDA) are still queued before the engine pack, unchanged.
@@ -224,11 +217,9 @@ running v1.1.12" downgrade path.
   archive; the release body is the current pointer.
 - `full` carries the Latest badge so `…/releases/latest` is always the installer.
 
-## 11. OYM-Link
+## 11. OYM-Link (Spun Out)
 
-OYM-Link is a separate product line with its own version and its own channels. It shares
-the repository today; if it ever moves to its own repo, only its two channels move and
-nothing in the Blackwell channels or client changes.
+OYM-Link has been spun out to its own repository (`../oym-link`; see `docs/OYM-LINK-SPLIT.md`) and its `link` channel has been removed from Blackwell OPS's channel table and release tooling.
 
 ## 12. Cutover checklist (one-time, no migration)
 
@@ -259,3 +250,4 @@ There are no users, so this is a hard cut — no dual-read, no legacy names, no 
 - `link-v<version>` release tags.
 - The "need engines → offer an older Full setup" path.
 - The GitHub `toolchain` release channel and `.7z` toolchain packs (replaced by vendor-direct SDK provisioning into `<app_root>/sdk/`).
+- The `link` release channel (spun out with OYM-Link to `../oym-link`).

@@ -332,43 +332,11 @@ const LOOKUP_TABLE_TENSOR: &str = "per_layer_token_embd";
 /// type contributes 0 rather than a guess: under-reporting a lookup table is safer
 /// than charging VRAM for bytes we cannot account for.
 pub(crate) fn tensor_bytes(t: &gguf_patch::TensorInfo) -> u64 {
-    let (block, size) = match t.ggml_type {
-        0 => (1, 4),      // F32
-        1 => (1, 2),      // F16
-        2 => (32, 18),    // Q4_0
-        3 => (32, 20),    // Q4_1
-        6 => (32, 22),    // Q5_0
-        7 => (32, 24),    // Q5_1
-        8 => (32, 34),    // Q8_0
-        9 => (32, 36),    // Q8_1
-        10 => (256, 84),  // Q2_K
-        11 => (256, 110), // Q3_K
-        12 => (256, 144), // Q4_K
-        13 => (256, 176), // Q5_K
-        14 => (256, 210), // Q6_K
-        15 => (256, 292), // Q8_K
-        16 => (256, 66),  // IQ2_XXS
-        17 => (256, 74),  // IQ2_XS
-        18 => (256, 98),  // IQ3_XXS
-        19 => (256, 50),  // IQ1_S
-        20 => (32, 18),   // IQ4_NL
-        21 => (256, 110), // IQ3_S
-        22 => (256, 82),  // IQ2_S
-        23 => (256, 136), // IQ4_XS
-        24 => (1, 1),     // I8
-        25 => (1, 2),     // I16
-        26 => (1, 4),     // I32
-        27 => (1, 8),     // I64
-        28 => (1, 8),     // F64
-        29 => (256, 56),  // IQ1_M
-        30 => (1, 2),     // BF16
-        34 => (256, 54),  // TQ1_0
-        35 => (256, 66),  // TQ2_0
-        39 => (32, 17),   // MXFP4
-        _ => return 0,
+    let Some(info) = crate::gguf_meta::ggml_type_info(t.ggml_type) else {
+        return 0;
     };
     let n_el: u64 = t.dims.iter().product();
-    n_el.div_ceil(block).saturating_mul(size)
+    n_el.div_ceil(info.block_size).saturating_mul(info.type_size)
 }
 
 /// OR/max the facts of one split into the running merge.
@@ -444,6 +412,24 @@ pub(crate) mod tests {
             ..t.clone()
         };
         assert_eq!(tensor_bytes(&flipped), tensor_bytes(&t));
+    }
+
+    #[test]
+    fn frontier_tensor_types_compute_exact_block_bytes() {
+        let nvfp4 = gguf_patch::TensorInfo {
+            name: "w.weight".to_string(),
+            dims: vec![64, 100],
+            ggml_type: 40,
+            data_offset: 0,
+        };
+        assert_eq!(tensor_bytes(&nvfp4), 100 * 36);
+        let f8 = gguf_patch::TensorInfo {
+            name: "w.weight".to_string(),
+            dims: vec![4096],
+            ggml_type: 43,
+            data_offset: 0,
+        };
+        assert_eq!(tensor_bytes(&f8), 4096);
     }
 
     #[test]

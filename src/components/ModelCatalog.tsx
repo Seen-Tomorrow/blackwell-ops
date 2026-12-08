@@ -232,8 +232,7 @@ export default function ModelCatalog(props: ModelCatalogProps) {
     handleTogglePin, handleTogglePinPath,
     handleAssignEndpoint, handleAddEndpoint, handleReplaceEndpoint, handleRemoveEndpoint,
     handleSelectSet, handleSelectPath,
-    isPinned, getEndpointRole,
-    zone } = catalog;
+    isPinned, getEndpointRole } = catalog;
 
 
   const catalogModels = useMemo(

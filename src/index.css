@@ -20,7 +20,6 @@
 @import "./styles/engine.css";
 @import "./styles/badges.css";
 @import "./styles/preflight.css";
-@import "./styles/remote.css";
 /* Type scale LAST: it replaces Tailwind `text-[Npx]`, which won every
    same-specificity contest because utilities emit after all partials. */
 @import "./styles/type-scale.css";

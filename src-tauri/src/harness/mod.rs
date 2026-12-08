@@ -6,7 +6,7 @@ pub mod rpc;
 pub mod wire_log;
 
 use crate::engine::AppContext;
-use oym_gateway::seat_router::{start_seat_router, SeatRouterHandle, SeatTarget};
+use harness_bridge::seat_router::{start_seat_router, SeatRouterHandle, SeatTarget};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -45,7 +45,7 @@ struct HarnessInner {
     rpc: Option<Arc<rpc::CodexRpcClient>>,
     last_max_threads: Option<usize>,
     last_context_window: Option<u64>,
-    mcp_config: oym_gateway::mcp_fs::McpToolsConfig,
+    mcp_config: harness_bridge::mcp_fs::McpToolsConfig,
     elevated_mcp: Option<ElevatedMcpSidecar>,
     dev_mcp_pid: Option<u32>,
     dev_mcp_elevated: bool,
@@ -94,7 +94,7 @@ pub async fn run_mcp_serve_cli() -> Option<i32> {
             std::env::set_var("PATH", joined);
         }
     }
-    if let Err(e) = oym_gateway::seat_router::serve_mcp_loopback(port, token, None).await {
+    if let Err(e) = harness_bridge::seat_router::serve_mcp_loopback(port, token, None).await {
         eprintln!("[mcp-serve] error: {e}");
         return Some(1);
     }
@@ -108,7 +108,7 @@ pub struct HarnessManager {
 
 impl HarnessManager {
     pub fn new() -> Self {
-        let mut mcp_config = oym_gateway::mcp_fs::McpToolsConfig::default();
+        let mut mcp_config = harness_bridge::mcp_fs::McpToolsConfig::default();
         mcp_config.brave_api_key = load_brave_api_key_from_keyring();
         Self {
             inner: Mutex::new(HarnessInner {
@@ -436,7 +436,7 @@ pub async fn harness_start_server(
                 .map_err(|e| format!("elevated MCP local_addr: {e}"))?
                 .port();
             drop(listener);
-            let token = oym_gateway::seat_router::generate_session_token();
+            let token = harness_bridge::seat_router::generate_session_token();
             let exe = std::env::current_exe().map_err(|e| format!("current_exe: {e}"))?;
             let gsudo = crate::sidecar_elevate::stage_gsudo(&app)?;
             let mut cmd = std::process::Command::new(&gsudo);
@@ -590,10 +590,10 @@ pub async fn harness_stop_server(mgr: State<'_, HarnessManager>) -> Result<Harne
 }
 
 #[cfg(debug_assertions)]
-fn find_gateway_manifest() -> Result<std::path::PathBuf, String> {
+fn find_harness_bridge_manifest() -> Result<std::path::PathBuf, String> {
     let mut dir = crate::config::app_root_dir();
     for _ in 0..6 {
-        let candidate = dir.join("gateway").join("Cargo.toml");
+        let candidate = dir.join("harness-bridge").join("Cargo.toml");
         if candidate.is_file() {
             return Ok(candidate);
         }
@@ -603,7 +603,7 @@ fn find_gateway_manifest() -> Result<std::path::PathBuf, String> {
             break;
         }
     }
-    Err("Could not locate gateway/Cargo.toml from app_root_dir".to_string())
+    Err("Could not locate harness-bridge/Cargo.toml from app_root_dir".to_string())
 }
 
 #[cfg(debug_assertions)]
@@ -613,12 +613,12 @@ async fn launch_dev_mcp_binary(
     rebuild: bool,
     elevated: bool,
 ) -> Result<(), String> {
-    let manifest = find_gateway_manifest()?;
-    let gateway_dir = manifest
+    let manifest = find_harness_bridge_manifest()?;
+    let bridge_dir = manifest
         .parent()
-        .ok_or_else(|| "invalid gateway manifest path".to_string())?
+        .ok_or_else(|| "invalid harness-bridge manifest path".to_string())?
         .to_path_buf();
-    let mcp_exe = gateway_dir.join("target").join("debug").join("mcp_dev.exe");
+    let mcp_exe = bridge_dir.join("target").join("debug").join("mcp_dev.exe");
 
     // Gracefully ask any running mcp_dev (even elevated!) to exit via POST /_shutdown
     // so non-elevated blackwell-ops doesn't hit ERROR_ACCESS_DENIED trying to kill it.
@@ -673,7 +673,7 @@ async fn launch_dev_mcp_binary(
         }
     }
 
-    let dev_token = oym_gateway::seat_router::generate_session_token();
+    let dev_token = harness_bridge::seat_router::generate_session_token();
     let mut cmd = if elevated {
         let gsudo = crate::sidecar_elevate::stage_gsudo(app)?;
         let mut c = std::process::Command::new(&gsudo);
@@ -850,7 +850,7 @@ pub async fn harness_set_mcp_config(
     let clean_key = load_brave_api_key_from_keyring();
     let (elevated, dev_token, elevated_sidecar) = {
         let mut guard = mgr.inner.lock().await;
-        let cfg = oym_gateway::mcp_fs::McpToolsConfig {
+        let cfg = harness_bridge::mcp_fs::McpToolsConfig {
             fs: mcp_fs,
             win: mcp_win,
             net: mcp_net,

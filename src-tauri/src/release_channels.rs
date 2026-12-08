@@ -17,7 +17,6 @@ pub const MANIFEST_ASSET: &str = "channel.json";
 pub const TAG_APP: &str = "app";
 pub const TAG_FULL: &str = "full";
 pub const TAG_ENGINES: &str = "engines";
-pub const TAG_LINK: &str = "link";
 
 #[derive(Deserialize)]
 struct ChannelsFile {
@@ -73,7 +72,7 @@ pub fn asset_name(tag: &str, version: &str) -> Option<String> {
     } else {
         version.to_string()
     };
-    // Channels whose class already names the product (OYM_link) leave `product` empty.
+    // Channels whose class already names the product leave `product` empty.
     let product = if row.product.is_empty() {
         String::new()
     } else {
@@ -82,7 +81,7 @@ pub fn asset_name(tag: &str, version: &str) -> Option<String> {
     Some(format!("{class}_{product}{token}.{ext}"))
 }
 
-/// `channel.json` of an app/full/link channel.
+/// `channel.json` of an app/full channel.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProductChannelManifest {
@@ -264,10 +263,11 @@ mod tests {
     #[test]
     fn embedded_channel_table_parses() {
         // The packer reads the same file; a typo here must fail the build, not the ship.
-        for expected in ["full", "app", "engines", "link"] {
+        for expected in ["full", "app", "engines"] {
             assert!(has_tag(expected), "missing channel {expected}");
         }
         assert!(!has_tag("toolchain"), "retired toolchain channel must not be listed");
+        assert!(!has_tag("link"), "spun-out OYM Link channel must not be listed");
         assert!(!has_tag("v1.1.13"));
     }
 
@@ -281,10 +281,7 @@ mod tests {
             asset_name("full", "1.1.13").as_deref(),
             Some("FULL_SETUP_Blackwell-Ops-v1.1.13.exe")
         );
-        assert_eq!(
-            asset_name("link", "b2047").as_deref(),
-            Some("OYM_link_b2047.7z")
-        );
+        assert!(asset_name("link", "b2047").is_none());
         assert!(asset_name("toolchain", "4.7").is_none());
         assert!(asset_name("nope", "1").is_none());
     }

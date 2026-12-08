@@ -2,7 +2,6 @@ import { useState, useCallback, useMemo, useEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { ExtraFileEntry, GpuInfo, ModelEntry, ProviderConfig, StackEntry } from "../lib/types";
 import { DEFAULT_PROVIDER_ID } from "../lib/types";
-import { useKeyboardNav } from "./useKeyboardNav";
 import { useTauriListen } from "./useTauriListen";
 import { KEYS, loadLastModel, normalizeModelPathKey, readStorage, saveLastModel, subscribeStorage, writeStorage } from "../lib/storage";
 import { dispatchAppEvent, EVENTS } from "../lib/events";
@@ -760,24 +759,6 @@ export function useModelCatalog({
     [models, handleSelect],
   );
 
-  // Keyboard navigation
-  const handleKeyboardSelect = useCallback((index: number) => {
-    if (catalogModels[index]) handleSelect(catalogModels[index]);
-  }, [catalogModels, handleSelect]);
-
-  const handleLaunchFromConfig = useCallback((highlightIndex: number) => {
-    const highlighted = catalogModels[highlightIndex];
-    if (highlighted) handleSelect(highlighted);
-    // Defer one tick so EngineConfigPanel receives the updated model prop.
-    window.setTimeout(() => dispatchAppEvent(EVENTS.launchEngine), 0);
-  }, [catalogModels, handleSelect]);
-
-  const { zone } = useKeyboardNav({
-    modelCount: catalogModels.length,
-    onSelectModel: handleKeyboardSelect,
-    onLaunch: handleLaunchFromConfig,
-  });
-
   return {
     search, setSearch,
     draftFilter, setCatalogDraftFilter,
@@ -797,6 +778,5 @@ export function useModelCatalog({
     handleAssignEndpoint, handleAddEndpoint, handleReplaceEndpoint, handleRemoveEndpoint,
     handleSelectSet, handleSelectPath,
     isPinned, getEndpointRole,
-    zone,
   };
 }

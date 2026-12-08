@@ -57,7 +57,7 @@ function New-ChannelAssetName {
     }
     $ext = if ($channel.kind -eq 'installer') { 'exe' } else { '7z' }
     $token = if ($channel.versionToken -eq 'semver') { "v$Version" } else { $Version }
-    # Channels whose class already names the product (OYM_link) leave `product` empty.
+    # Channels whose class already names the product leave `product` empty.
     $product = if ($channel.product) { "$($channel.product)-" } else { '' }
     return ('{0}_{1}{2}.{3}' -f $channel.assetClass, $product, $token, $ext)
 }

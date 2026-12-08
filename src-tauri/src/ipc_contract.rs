@@ -232,7 +232,7 @@ ipc_registry! {
 
     // ── embedded Codex harness ────────────────────────────────────────
     "HarnessStatus" => crate::harness::HarnessStatus,
-    "HarnessSeatTarget" => oym_gateway::seat_router::SeatTarget,
+    "HarnessSeatTarget" => harness_bridge::seat_router::SeatTarget,
 }
 
 /// Committed key list, read by `src/lib/ipcContract.test.ts`.

@@ -201,10 +201,6 @@ function Invoke-PlanStep {
             if ($code -ne 0) { throw "pack-provider-runtime.ps1 failed (exit $code)" }
             return
         }
-        '^pack:link$' {
-            Invoke-Majestic -Params @{ Mode = 'pack-link' }
-            return
-        }
         '^ship:app$' {
             Invoke-Majestic -Params (Get-ShipParams -Channel 'app')
             return
@@ -234,10 +230,6 @@ function Invoke-PlanStep {
                     }
                 }
             }
-            return
-        }
-        '^ship:link$' {
-            Invoke-Majestic -Params @{ Mode = 'ship-link' }
             return
         }
         '^refresh:local-rel$' {

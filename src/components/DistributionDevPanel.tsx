@@ -10,7 +10,7 @@ import { isDevBuild } from "@/lib/build";
 import { useDistributionSplitResize } from "@/hooks/useCatalogSplitResize";
 import ConfigTabShell, { configShellStyles } from "./ConfigTabShell";
 
-type Tab = "app" | "engines" | "link";
+type Tab = "app" | "engines";
 
 interface ArtifactStatus {
   id: string;
@@ -429,11 +429,11 @@ export default function DistributionDevPanel() {
   );
 
   const runPreset = useCallback(
-    (kind: "app" | "full" | "link") => {
+    (kind: "app" | "full") => {
       void runPlan({
         artifacts: [kind],
         phases: ["pack", "ship"],
-        bump: kind === "link" ? "none" : "patch",
+        bump: "patch",
         dryRun,
         allowRepair: false,
       });
@@ -542,7 +542,6 @@ export default function DistributionDevPanel() {
               [
                 ["app", "MAIN APP"],
                 ["engines", "ENGINES"],
-                ["link", "LINK"],
               ] as [Tab, string][]
             ).map(([id, label]) => (
               <button
@@ -685,42 +684,6 @@ export default function DistributionDevPanel() {
                   </p>
                 )}
               </>
-            )}
-
-            {tab === "link" && (
-              <div className="space-y-2">
-                <p className="type-label font-mono config-muted leading-relaxed">
-                  OYM-Link (internal alpha) publishes to the prerelease{" "}
-                  <span className="font-mono">link</span> channel via{" "}
-                  <span className="font-mono">channel.json</span>.
-                </p>
-                <div className="flex gap-1.5 flex-wrap">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      void runPlan({
-                        artifacts: ["link"],
-                        phases: ["pack"],
-                        bump: "none",
-                        dryRun,
-                        allowRepair: false,
-                      })
-                    }
-                    className="value-chip fnd-dev-btn fnd-dev-btn--accent-ghost type-tiny font-mono uppercase px-2 py-1 rounded-sm border disabled:opacity-40"
-                  >
-                    Pack link
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => runPreset("link")}
-                    className="value-chip fnd-dev-btn fnd-dev-btn--accent type-tiny font-mono uppercase px-2 py-1 rounded-sm border disabled:opacity-40"
-                  >
-                    Pack+Ship link
-                  </button>
-                </div>
-              </div>
             )}
           </div>
 

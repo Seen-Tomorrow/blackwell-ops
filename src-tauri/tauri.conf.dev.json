@@ -33,11 +33,5 @@
     "icon": [
       "icons/icon-release.ico"
     ]
-  },
-  "plugins": {
-    "updater": {
-      "active": false
-    }
   }
-
 }

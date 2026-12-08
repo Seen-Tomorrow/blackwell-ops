@@ -78,48 +78,78 @@ fn stringify(v: &KvValue) -> String {
     }
 }
 
+/// Canonical GGML tensor type metadata mirroring upstream `ggml.h` / `ggml.c`.
+/// Shared by `gguf_meta`, `gguf_shape`, and `companions` so new quant types stay in lockstep.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct GgmlTypeInfo {
+    /// Upstream `ggml_type_name` spelling (used by tensor_counts & refine_file_type).
+    pub name: &'static str,
+    /// Uppercase catalog/UI label (e.g. `"Q5_K"`, `"MXFP4"`, `"NVFP4"`, `"F8_E4M3"`).
+    pub label: &'static str,
+    /// `ggml_blck_size` (elements per quantized block).
+    pub block_size: u64,
+    /// `ggml_type_size` (bytes per block).
+    pub type_size: u64,
+}
+
+pub(crate) fn ggml_type_info(t: u32) -> Option<GgmlTypeInfo> {
+    let (name, label, block_size, type_size) = match t {
+        0 => ("f32", "F32", 1, 4),
+        1 => ("f16", "F16", 1, 2),
+        2 => ("q4_0", "Q4_0", 32, 18),
+        3 => ("q4_1", "Q4_1", 32, 20),
+        6 => ("q5_0", "Q5_0", 32, 22),
+        7 => ("q5_1", "Q5_1", 32, 24),
+        8 => ("q8_0", "Q8_0", 32, 34),
+        9 => ("q8_1", "Q8_1", 32, 36),
+        10 => ("q2_K", "Q2_K", 256, 84),
+        11 => ("q3_K", "Q3_K", 256, 110),
+        12 => ("q4_K", "Q4_K", 256, 144),
+        13 => ("q5_K", "Q5_K", 256, 176),
+        14 => ("q6_K", "Q6_K", 256, 210),
+        15 => ("q8_K", "Q8_K", 256, 292),
+        16 => ("iq2_xxs", "IQ2_XXS", 256, 66),
+        17 => ("iq2_xs", "IQ2_XS", 256, 74),
+        18 => ("iq3_xxs", "IQ3_XXS", 256, 98),
+        19 => ("iq1_s", "IQ1_S", 256, 50),
+        20 => ("iq4_nl", "IQ4_NL", 32, 18),
+        21 => ("iq3_s", "IQ3_S", 256, 110),
+        22 => ("iq2_s", "IQ2_S", 256, 82),
+        23 => ("iq4_xs", "IQ4_XS", 256, 136),
+        24 => ("i8", "I8", 1, 1),
+        25 => ("i16", "I16", 1, 2),
+        26 => ("i32", "I32", 1, 4),
+        27 => ("i64", "I64", 1, 8),
+        28 => ("f64", "F64", 1, 8),
+        29 => ("iq1_m", "IQ1_M", 256, 56),
+        30 => ("bf16", "BF16", 1, 2),
+        34 => ("tq1_0", "TQ1_0", 256, 54),
+        35 => ("tq2_0", "TQ2_0", 256, 66),
+        39 => ("mxfp4", "MXFP4", 32, 17),
+        40 => ("nvfp4", "NVFP4", 64, 36),
+        41 => ("q1_0", "Q1_0", 128, 18),
+        42 => ("q2_0", "Q2_0", 64, 18),
+        43 => ("f8_e4m3", "F8_E4M3", 1, 1),
+        _ => return None,
+    };
+    Some(GgmlTypeInfo {
+        name,
+        label,
+        block_size,
+        type_size,
+    })
+}
+
 /// llama.cpp's `ggml_type_name` — the scraper stores these exact spellings.
 fn ggml_type_name(t: u32) -> &'static str {
-    match t {
-        0 => "f32",
-        1 => "f16",
-        2 => "q4_0",
-        3 => "q4_1",
-        6 => "q5_0",
-        7 => "q5_1",
-        8 => "q8_0",
-        9 => "q8_1",
-        10 => "q2_K",
-        11 => "q3_K",
-        12 => "q4_K",
-        13 => "q5_K",
-        14 => "q6_K",
-        15 => "q8_K",
-        16 => "iq2_xxs",
-        17 => "iq2_xs",
-        18 => "iq3_xxs",
-        19 => "iq1_s",
-        20 => "iq4_nl",
-        21 => "iq3_s",
-        22 => "iq2_s",
-        23 => "iq4_xs",
-        24 => "i8",
-        25 => "i16",
-        26 => "i32",
-        27 => "i64",
-        28 => "f64",
-        29 => "iq1_m",
-        30 => "bf16",
-        34 => "tq1_0",
-        35 => "tq2_0",
-        39 => "mxfp4",
-        _ => "unknown",
-    }
+    ggml_type_info(t).map(|i| i.name).unwrap_or("unknown")
 }
 
 /// `llama_model_ftype_name` without the "mostly " prefix — matches `print_info`.
 fn file_type_name(t: i64) -> String {
-    let s = match t {
+    // Upstream sets bit 1024 (`LLAMA_FTYPE_GUESSED`) when ftype is inferred.
+    let raw = if t >= 0 { t & !1024 } else { t };
+    let s = match raw {
         0 => "all F32",
         1 => "mostly F16",
         2 => "mostly Q4_0",
@@ -153,6 +183,10 @@ fn file_type_name(t: i64) -> String {
         36 => "mostly TQ1_0",
         37 => "mostly TQ2_0",
         38 => "mostly MXFP4",
+        39 => "mostly NVFP4",
+        40 => "mostly Q1_0",
+        41 => "mostly Q2_0",
+        42 => "mostly F8_E4M3",
         _ => "",
     };
     s.trim_start_matches("mostly ").to_string()
@@ -190,12 +224,13 @@ fn type_matches_bpw(label: &str, bpw: f32) -> bool {
     else if n.contains("iq2") { (2.0, 3.2) }
     else if n.contains("iq3") { (2.5, 3.8) }
     else if n.contains("iq4") { (3.5, 4.8) }
-    else if n.contains("q2") { (2.2, 3.5) }
+    else if n.contains("q1_0") { (1.0, 2.2) }
+    else if n.contains("q2") { (2.0, 3.5) }
     else if n.contains("q3") { (3.0, 4.5) }
     else if n.contains("q4") { (4.0, 6.2) }
     else if n.contains("q5") { (5.0, 7.0) }
     else if n.contains("q6") { (5.8, 7.8) }
-    else if n.contains("q8") { (7.5, 10.0) }
+    else if n.contains("q8") || n.contains("f8_e4m3") || n.contains("fp8") || n.contains("mxfp8") { (7.5, 10.0) }
     else if n.contains("f16") || n.contains("bf16") || n.contains("fp16") { (15.0, 17.5) }
     else if n.contains("f32") { (30.0, 34.0) }
     else if n.contains("nvfp4") || n.contains("mxfp4") { (3.5, 6.5) }
@@ -445,7 +480,20 @@ mod tests {
         assert_eq!(file_type_name(21), "Q2_K - Small");
         assert_eq!(file_type_name(7), "Q8_0");
         assert_eq!(file_type_name(15), "Q4_K - Medium");
+        assert_eq!(file_type_name(39), "NVFP4");
+        assert_eq!(file_type_name(42), "F8_E4M3");
+        assert_eq!(file_type_name(42 | 1024), "F8_E4M3");
         assert_eq!(file_type_name(9999), "");
+    }
+
+    #[test]
+    fn ggml_type_table_covers_frontier_quants() {
+        let nvfp4 = ggml_type_info(40).expect("NVFP4");
+        assert_eq!((nvfp4.name, nvfp4.label, nvfp4.block_size, nvfp4.type_size), ("nvfp4", "NVFP4", 64, 36));
+        let f8 = ggml_type_info(43).expect("F8_E4M3");
+        assert_eq!((f8.name, f8.label, f8.block_size, f8.type_size), ("f8_e4m3", "F8_E4M3", 1, 1));
+        assert!(type_matches_bpw("F8_E4M3", 8.0));
+        assert!(type_matches_bpw("MXFP8", 8.25));
     }
 
     #[test]

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { isDevBuild } from "../lib/build";
+import { loadCatalogEndpoints, type EndpointSet } from "../lib/catalogQuickAccess";
+import { EVENTS } from "../lib/events";
 import { deriveHarnessSeats } from "../lib/harnessBinding";
 import {
   applyHarnessRpcEvent,
@@ -36,6 +38,7 @@ import {
   KEYS,
   readJsonStorage,
   readStorage,
+  subscribeStorage,
   writeJsonStorage,
   writeStorage,
 } from "../lib/storage";
@@ -307,7 +310,20 @@ function ApprovalCard({
 }
 
 export default function HarnessWorkspace({ stack, visible = true }: Props) {
-  const seats = useMemo(() => deriveHarnessSeats(stack), [stack]);
+  const [catalogEndpoints, setCatalogEndpoints] = useState<EndpointSet>(loadCatalogEndpoints);
+  useEffect(() => {
+    const sync = () => setCatalogEndpoints(loadCatalogEndpoints());
+    window.addEventListener(EVENTS.catalogEndpointsChanged, sync);
+    const unsubStorage = subscribeStorage(KEYS.catalogQuickAccess, sync);
+    return () => {
+      window.removeEventListener(EVENTS.catalogEndpointsChanged, sync);
+      unsubStorage();
+    };
+  }, []);
+  const seats = useMemo(
+    () => deriveHarnessSeats(stack, catalogEndpoints),
+    [stack, catalogEndpoints],
+  );
   const [status, setStatus] = useState<HarnessStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [installProgress, setInstallProgress] = useState<HarnessInstallProgress | null>(null);
@@ -1060,7 +1076,12 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
 
   return (
     <div className="harness-page">
-      <HarnessFusionStrip stack={stack} selectedSeatId={selectedSeatId} visible={visible} />
+      <HarnessFusionStrip
+        stack={stack}
+        endpoints={catalogEndpoints}
+        selectedSeatId={selectedSeatId}
+        visible={visible}
+      />
 
       <div className="harness-topbar">
         <div className="harness-topbar__left">

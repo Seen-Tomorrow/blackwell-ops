@@ -34,7 +34,7 @@
 | "All Windows MCP tools are pure-Rust native" | 6 are pure Rust/Win32, 5 wrap native CLIs (`rg`, `wevtutil`, `reg`), 1 is hybrid, and 6 wrap PowerShell 5.1 + WMI/CIM. | "Token-saving Windows diagnostic MCP tools (with native Win32/Rust core and ongoing native rewrites)." |
 | "Full XET protocol for all HF downloads" | Fresh downloads use standard HTTP `GET`; Xet CAS is used for delta updates of existing `.gguf` files. | "Resumable HF Hub batch downloads + pure-Rust Xet CAS delta updates for existing GGUF files." |
 | "Multi-engine agnostic" | Deeply `llama.cpp`-specific (`ggml-master`, `llama-server.exe`, GGUF-only, 4 C++ patches). | "Built for `llama.cpp` / GGUF (and `llama.cpp` forks)." |
-| "Includes remote PC servicing" | `OYM Link` is an early internal alpha (`cfg!(debug_assertions)`) separated into its own B2B track. | Omit from Blackwell OPS public messaging; tracked separately in [docs/OYM-LINK-SPLIT.md](OYM-LINK-SPLIT.md). |
+| "Includes remote PC servicing" | `OYM Link` has been spun out to standalone repo `../oym-link` and removed from Blackwell OPS. | Omit from Blackwell OPS public messaging; tracked separately in [docs/OYM-LINK-SPLIT.md](OYM-LINK-SPLIT.md). |
 
 ---
 
@@ -57,9 +57,9 @@
 
 ### P0 — Legal, Supply-Chain & Trust (Showstoppers)
 - [x] Resolve Foundry/CUDA toolchain redistribution compliance & restore NVIDIA `EULA.txt`/`LICENSE` notices — **Implemented Vendor-Direct Portable Multi-Backend SDK (`<app_root>/sdk/`)**: provisions official NVIDIA redistrib + Microsoft VS/Win11SDK + CMake + Ninja directly from vendor CDNs with vendor licenses intact, supports `edge`/`stable`/`exp` profiles + Foundry `EXP` CUDA/MSVC version selector (`vendor_list_exp_versions`), and removes legacy `.7z` toolchain redistribution scripts (`src-tauri/src/vendor_toolchain/`, `foundry_toolchain.rs`, `FoundryBuildForm.tsx`, `FoundryToolchainPanel.tsx`).
-- [ ] Sign `channel.json` with offline minisign/Ed25519 key and verify signature in `src-tauri/src/github_releases.rs` / `release_channels.rs`; remove unused `tauri-plugin-updater` from `src-tauri/Cargo.toml` and `src-tauri/src/main.rs`
+- [ ] Sign `channel.json` with offline minisign/Ed25519 key and verify signature in `src-tauri/src/github_releases.rs` / `release_channels.rs` *(unused `tauri-plugin-updater` removed from `Cargo.toml`, `main.rs`, and `tauri.conf*.json`)*
 - [ ] Set up Windows Authenticode code signing (SignPath Foundation for GPLv3 or Azure Trusted Signing)
-- [ ] Reconcile license headers cleanly (root GPLv3 vs. MIT on `gateway/` & `link/` once split)
+- [x] Reconcile license headers cleanly (root GPLv3 vs. MIT on `gateway/` & `link/` once split) — **Executed**: OYM Link (`link/` + remote half of `gateway/` + scripts + `REMOTE` UI) spun out to `../oym-link`; local Codex harness bridge re-homed into GPL-3.0 `harness-bridge/` crate.
 
 ### P1 — First-Impression UX & Dev-Leak Cleanup
 - [x] Flip default post-onboarding mode in `src/lib/appDefaults.ts` to `cockpitMode: "autopilot"` and exit-Autopilot target in `src/hooks/useLaunchMode.ts` to `configView: "essentials"`
@@ -70,15 +70,15 @@
 
 ### P1 — Integrated Codex Harness Hardening
 - [x] Fix REL Admin MCP elevation mismatch (elevated `--mcp-serve` loopback sidecar spawned via `gsudo` when Admin mode is enabled)
-- [x] Remove duplicate `mcp_net::tool_definitions()` registration in `gateway/src/mcp_fs.rs:766-771,815-828`
+- [x] Remove duplicate `mcp_net::tool_definitions()` registration in `harness-bridge/src/mcp_fs.rs`
 - [x] Verify SHA-256 checksum on downloaded `codex-app-server` binary in `src-tauri/src/harness/install.rs` (`src-tauri/codex-pinned-sha256.txt`)
 - [x] Move `braveApiKey` out of plaintext `localStorage` (`src/components/HarnessWorkspace.tsx`) into OS Credential Manager (`src-tauri/src/secrets.rs`)
 - [x] Add per-session loopback bearer auth on Seat Router (`/v1/models`, `/v1/responses`, `/mcp`), elevated `--mcp-serve`, and DEV `mcp_dev`
-- [x] Fix multi-byte UTF-8 chunk-boundary corruption in `gateway/src/seat_router.rs`
-- [x] Fix `win_hw_tree` `class_filter` skill mismatch (`install.rs`), `win_net_diag` card prefix mismatch (`HarnessTimeline.tsx`), and schema-vs-code mismatches (`win_autoruns`, `win_net_adapters`, `win_firewall_rules`, `web_fetch` 2 MiB stream cap & SSRF guard) *(remaining: `deriveHarnessSeats` passing `endpoints`)*
+- [x] Fix multi-byte UTF-8 chunk-boundary corruption in `harness-bridge/src/seat_router.rs`
+- [x] Fix `win_hw_tree` `class_filter` skill mismatch (`install.rs`), `win_net_diag` card prefix mismatch (`HarnessTimeline.tsx`), schema-vs-code mismatches (`win_autoruns`, `win_net_adapters`, `win_firewall_rules`, `web_fetch` 2 MiB stream cap & SSRF guard), and reactive `endpoints` wiring into `deriveHarnessSeats` (`HarnessWorkspace.tsx`, `HarnessFusionStrip.tsx`)
 - [x] Register `HarnessStatus` and `HarnessSeatTarget` in `src-tauri/src/ipc_contract.rs` and sync `src/lib/types.ts` / `src/lib/harnessClient.ts`
 - [x] Harden Delete Guard bypasses (newline/`$(...)`/backtick chaining, expanded `default.rules`, `win_recycle` tamper check + UNC/protected roots, tool-scoped `turn_recycle_override`) *(remaining: Phase-2 native Win32 Rust rewrite of the 6 PowerShell 5.1 MCP tools)*
-- [x] Clean up stale `src-tauri/src/external_agents.rs` dead code and `gateway/src/mcp_web.rs` stale DuckDuckGo comments
+- [x] Clean up stale `src-tauri/src/external_agents.rs` dead code and `harness-bridge/src/mcp_web.rs` stale DuckDuckGo comments
 
 ### P2 — Core Code Bugs Backlog
 - [x] `src/components/ModelHubSearch.tsx:527-540`: Fix double-loop Xet update calling `xet_update_model_file` per shard
@@ -91,10 +91,10 @@
 - [ ] `foundry/patches/ggml-master-memory-ledger.patch`: Fix `(device, kind, tag)` overwrite under external speculative drafts and lift hardcoded `tensor_split[8]`
 - [x] `src-tauri/src/launch_memory_parse.rs:218,479`: Lift hardcoded `CUDA0..CUDA3` limit for 5+ GPU hosts
 - [ ] `src-tauri/src/xet_client.rs` & `downloads.rs`: Add Xorb HTTP retries, 2x free-space preflight, priority/scheduler integration, and sub-term/checkpoint resilience; persist priority in `download_manager.rs`
-- [x] `src-tauri/src/model_catalog.rs:173` & `file_role.rs:187`: Fix case-sensitive `.gguf` and `imatrix`-as-`Mmproj` fallback (remaining: `.gguf_file` companion discovery in `companions.rs` and deduplicating/updating GGML type tables for FP8/MXFP8 in `gguf_meta.rs`)
+- [x] `src-tauri/src/model_catalog.rs:173`, `file_role.rs:187`, `companions.rs`, `gguf_meta.rs`, `gguf_shape.rs`: Fixed case-sensitive `.gguf`, `imatrix`-as-`Mmproj` fallback, `.gguf_file` companion discovery, and unified canonical GGML type table (`gguf_meta::ggml_type_info`) covering `MXFP4` / `NVFP4` / `Q1_0` / `Q2_0` / `F8_E4M3`
 - [x] `src-tauri/src/engine_deps.rs:238`: Include `msvc_runtime_dir()` in `missing_dependencies_for_profile`
 - [x] `scripts/majestic/majestic.ps1:731-804`, `run-release-plan.ps1:209`, `distribution.rs`, `release-channels.json`: Removed dead `pi` check block and retired legacy GitHub `toolchain` channel / `pack:toolchain` / `ship:toolchain` (DEV-only `LOCAL_REL_DIR` already honors `BLACKWELL_LOCAL_REL_DIR`)
-- [ ] Delete dead `src/hooks/useKeyboardNav.ts` and restore or document Fusion polling fallback / non-SSE behavior
+- [x] Deleted dead `src/hooks/useKeyboardNav.ts` (and unused `zone` plumbing in `useModelCatalog.ts` / `ModelCatalog.tsx`) and documented SSE-only Fusion (`SseBrain` + clean 404 stop on unpatched engines) in `docs/AGENTS-REFERENCE.md`
 
 ---
 

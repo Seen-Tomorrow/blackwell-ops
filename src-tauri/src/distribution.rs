@@ -415,7 +415,7 @@ async fn build_distribution_state(
     app_handle: &tauri::AppHandle,
     force: bool,
 ) -> Result<DistributionState, String> {
-    use crate::release_channels::{asset_name, TAG_APP, TAG_FULL, TAG_LINK};
+    use crate::release_channels::{asset_name, TAG_APP, TAG_FULL};
 
     let app_version = repo_app_version()
         .unwrap_or_else(|| app_handle.package_info().version.to_string());
@@ -423,7 +423,6 @@ async fn build_distribution_state(
     let app_manifest = crate::github_releases::fetch_product_manifest(TAG_APP, force).await;
     let full_manifest = crate::github_releases::fetch_product_manifest(TAG_FULL, force).await;
     let engine_manifest = crate::github_releases::fetch_engine_manifest(force).await;
-    let link_manifest = crate::github_releases::fetch_product_manifest(TAG_LINK, force).await;
     let policy = load_policy().unwrap_or_default();
 
     let mut artifacts = Vec::new();
@@ -615,16 +614,6 @@ async fn build_distribution_state(
             });
         }
     }
-    if let Ok(m) = &link_manifest {
-        channels.push(ChannelStatus {
-            tag: TAG_LINK.into(),
-            title: crate::release_channels::channel(TAG_LINK)
-                .map(|c| c.title.clone())
-                .unwrap_or_else(|| "link".to_string()),
-            latest_version: m.latest.version.clone(),
-            latest_build: m.latest.build.map(|b| format!("b{b}")).unwrap_or_default(),
-        });
-    }
 
     Ok(DistributionState {
         app_version,
@@ -686,7 +675,7 @@ async fn build_planned_job(
     }
     for artifact in &plan.artifacts {
         match artifact.as_str() {
-            "app" | "full" | "link" => {}
+            "app" | "full" => {}
             other if other.starts_with("engine:") => {
                 if parse_engine_id(other).is_none() {
                     return Err(format!("invalid engine artifact '{other}'"));
@@ -703,7 +692,6 @@ async fn build_planned_job(
     let do_bump = bump == "patch";
     let has_app = plan.artifacts.iter().any(|a| a == "app");
     let has_full = plan.artifacts.iter().any(|a| a == "full");
-    let has_link = plan.artifacts.iter().any(|a| a == "link");
     if do_bump && !(has_app || has_full) {
         return Err("engines never bump — bump applies to app/full only".into());
     }
@@ -775,13 +763,6 @@ async fn build_planned_job(
                 });
             }
         }
-        if has_link {
-            steps.push(PlanStep {
-                id: "pack:link".into(),
-                label: "Build + pack OYM-Link".into(),
-                args: serde_json::json!({}),
-            });
-        }
     }
     if ship {
         if has_full {
@@ -822,13 +803,6 @@ async fn build_planned_job(
                 id: "ship:engines".into(),
                 label: "Ship engines channel".into(),
                 args: serde_json::json!({ "profiles": profiles }),
-            });
-        }
-        if has_link {
-            steps.push(PlanStep {
-                id: "ship:link".into(),
-                label: "Ship OYM-Link".into(),
-                args: serde_json::json!({}),
             });
         }
     }

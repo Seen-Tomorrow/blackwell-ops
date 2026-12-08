@@ -38,7 +38,7 @@ try {
         }
     }
 
-    $classes = @('ENGINE_', 'APP_UPDATE_', 'FULL_SETUP_', 'LINK_', 'OYM_link', 'OYM_Link')
+    $classes = @('ENGINE_', 'APP_UPDATE_', 'FULL_SETUP_')
     $files = @(Get-ChildItem -LiteralPath $OutRoot -File)
     $removed = 0
     $freed = 0

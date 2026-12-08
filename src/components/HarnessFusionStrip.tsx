@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { loadCatalogEndpoints, type EndpointSet } from "../lib/catalogQuickAccess";
 import { deriveHarnessSeats } from "../lib/harnessBinding";
 import { KEYS, readStorage, writeStorage } from "../lib/storage";
 import type { StackEntry } from "../lib/types";
@@ -9,6 +10,7 @@ type FusionLayout = "side" | "stack" | "single";
 
 type Props = {
   stack: StackEntry[];
+  endpoints?: EndpointSet;
   selectedSeatId?: string;
   visible?: boolean;
 };
@@ -33,19 +35,24 @@ function toPane(entry: StackEntry): FusionPaneIdentity {
   };
 }
 
-export default function HarnessFusionStrip({ stack, selectedSeatId, visible = true }: Props) {
+export default function HarnessFusionStrip({
+  stack,
+  endpoints,
+  selectedSeatId,
+  visible = true,
+}: Props) {
   const [collapsed, setCollapsed] = useState<boolean>(
     () => readStorage(KEYS.harnessFusionCollapsed) === "1",
   );
   const [layout, setLayout] = useState<FusionLayout>(readLayout);
 
   const liveEntries = useMemo(() => {
-    const seats = deriveHarnessSeats(stack);
+    const seats = deriveHarnessSeats(stack, endpoints ?? loadCatalogEndpoints());
     const byIdx = new Map(stack.map((s) => [s.idx, s]));
     return seats
       .map((seat) => byIdx.get(seat.slotIdx))
       .filter((e): e is StackEntry => Boolean(e));
-  }, [stack]);
+  }, [stack, endpoints]);
 
   const toggleCollapsed = () => {
     const next = !collapsed;

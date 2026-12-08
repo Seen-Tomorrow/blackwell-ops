@@ -1,64 +1,55 @@
-# OYM Link — Separated Feature Inventory, Extraction Boundary & B2B Spin-Out Blueprint
+# OYM Link — Executed Spin-Out Record & Vector 2 B2B Architecture Skeleton
 
-> **Decision:** **OYM Link** (`link/` + remote half of `gateway/`) is separated out of **Blackwell OPS** and will spin out into its own standalone repository and B2B Windows RMM / AI-assisted remote servicing product. Blackwell OPS remains focused on local inference + integrated Codex harness.
-
----
-
-## 1. OYM Link Feature Inventory (Current Code Reality)
-
-### What Exists Today
-- **Outbound-Only WSS Relay (`gateway/src/gateway.rs`):** Host-side Axum WebSocket relay (`127.0.0.1:7443`) exposed via Cloudflare Tunnel (`cloudflared`), requiring zero inbound firewall ports on client or host.
-- **Pairing & Single-Use Invites (`gateway/src/devices.rs`, `invites.rs`, `link/core/src/pairing.rs`):** 8-character 5-minute pairing codes and time-bounded single-use invites (`oym_inv_*`), using 256-bit `OsRng` tokens stored as SHA-256 hashes with constant-time comparison and Windows Credential Manager (`OYMLink`) storage.
-- **Dual-Persona Companion Tray App (`link/app/`):**
-  - `OYM Link.exe`: Tray flyout + secondary terminal window supporting Portable, Elevated, and Integrated (`OymLink` Windows Service) modes, network kill switch, Local Assistant (`--local`) mode, and GitHub release self-updates.
-  - `OYM-Help.exe`: One-click NSIS support SFX (`make-oym-helper-nsis.ps1`) with embedded `oym-invite.json` that auto-redeems on launch and renders a simplified disconnect/reconnect screen.
-- **`OymLink` Windows Service (`link/service/`):** WinSW v2.12.0 + Rust supervisor running as `LocalSystem` with `KILL_ON_JOB_CLOSE` Job Object, Session 0 orphan reaping, `network-off` kill switch, and `service-status.json` aggregation.
-- **Remote ConPTY Maintenance Terminal (`link/src/main.rs`):** Spawns `pi.exe` (v1.4.0) inside ConPTY, tunneling `/v1/chat/completions` calls back to the host's local `llama-server` slots, with host-side JSONL session transcripts.
-
-### What Does NOT Exist Yet (Do Not Claim)
-- No file transfer UI (`link/app/src/App.tsx:948-951` is a `"coming soon"` stub).
-- No interactive end-user session consent dialog (`SessionOpen` spawns `pi.exe --no-approve` immediately).
-- No remote Windows MCP tools (`pi.exe` runs with `--no-mcp`; the 18 MCP tools live only on Blackwell OPS's local `seat_router`).
-- No operator accounts, RBAC, MFA, screen sharing, or E2E encryption beyond Cloudflare's edge TLS.
+> **Status (2026-12-08):** **Spin-out executed.** `OYM Link` (`link/`, remote half of `gateway/`, 12 OYM/link scripts, historical `docs/remote-servicing/` archive, and a snapshot of the legacy `REMOTE` UI) has been extracted to standalone repository `../oym-link` and removed from **Blackwell OPS**.
+>
+> Blackwell OPS retains only the GPL-3.0 local **Codex Harness** (`harness-bridge/` — `seat_router`, `mcp_{fs,win,net,web}`, and DEV `mcp_dev`).
 
 ---
 
-## 2. Exact Cut-Out Boundary (Removing OYM Link from Blackwell OPS)
+## 1. Completed Cut-Out Summary (Blackwell OPS)
 
-### Crate Untangling (`gateway/` Split)
-`oym-gateway` currently mixes two unrelated subsystems:
-- **Keep in Blackwell OPS** (move to an internal crate, e.g. `harness-bridge/`, or module under `src-tauri/`):
-  - `gateway/src/seat_router.rs`
-  - `gateway/src/mcp_fs.rs`, `mcp_win.rs`, `mcp_net.rs`, `mcp_web.rs`
-  - `gateway/src/bin/mcp_dev.rs`
-- **Move to standalone OYM Link repo:**
-  - `gateway/src/{gateway.rs, devices.rs, invites.rs, protocol.rs, state.rs, bin/gateway.rs, bin/oym-invite.rs}`
+- **Extracted to `../oym-link`:**
+  - `gateway/` (remote relay half: `gateway.rs`, `devices.rs`, `invites.rs`, `protocol.rs`, `state.rs`, `bin/gateway.rs`, `bin/oym-invite.rs`)
   - Entire `link/` tree (`link/src/`, `link/core/`, `link/service/`, `link/app/`, `link/tests/`)
-
-### Files to Remove/Edit in Blackwell OPS When Executing the Cut
-- **Rust (`src-tauri/`):** Remove `oym-gateway` dependency from `src-tauri/Cargo.toml`, delete `src-tauri/src/gateway_cmds.rs`, and remove DEV gateway initialization/polling + `remote_*` handlers in `src-tauri/src/main.rs`.
-- **Frontend (`src/`):** Delete `src/lib/remote.ts`, `src/components/RemotePage.tsx`, `src/components/RemoteTerminalOverlay.tsx`, `src/styles/remote.css`; remove `remote` nav routes/imports from `src/lib/appNav.ts`, `src/components/HeaderNav.tsx`, `src/App.tsx`, and `src/index.css`.
-- **Release & Scripts:** Remove `link` channel from `src-tauri/release-channels.json`; remove `majestic:pack:link`, `majestic:ship:link`, and `remote:tunnel` from `package.json`; move `scripts/{build-link,make-link-installer,make-oym-helper-nsis,install-oym-service,uninstall-oym-service,pack-link-update,ship-link,run-detached-link-build,remote-exec,remote-tunnel,cloudflare-zone-status,sign-dev}.ps1` to the OYM Link repo.
+  - 12 OYM/link PowerShell scripts (`build-link`, `make-link-installer`, `make-oym-helper-nsis`, `install-oym-service`, `uninstall-oym-service`, `pack-link-update`, `ship-link`, `run-detached-link-build`, `remote-exec`, `remote-tunnel`, `cloudflare-zone-status`, `sign-dev`)
+  - Reference snapshot of the former `REMOTE` control room UI (`RemotePage.tsx`, `RemoteTerminalOverlay.tsx`, `remote.ts`, `remote.css`, `gateway_cmds.rs`) in `../oym-link/reference/control-ui/`
+  - Historical design notes restored from git (`2c07b5504^:docs/remote-servicing/`) in `../oym-link/docs/archive-remote-servicing/`
+- **Retained in Blackwell OPS (re-homed to `harness-bridge/`, GPL-3.0):**
+  - `harness-bridge/src/{seat_router.rs, mcp_fs.rs, mcp_win.rs, mcp_net.rs, mcp_web.rs, bin/mcp_dev.rs}`
+- **Removed from Blackwell OPS:**
+  - `REMOTE` tab & overlay (`RemotePage.tsx`, `RemoteTerminalOverlay.tsx`, `remote.ts`, `remote.css`, `@xterm/xterm`, `@xterm/addon-fit`)
+  - `src-tauri/src/gateway_cmds.rs` and DEV `:7443` gateway / route-refresh startup hooks in `src-tauri/src/main.rs`
+  - `link` release channel wiring across `src-tauri/release-channels.json`, `release_channels.rs`, `distribution.rs`, `DistributionDevPanel.tsx`, `majestic.ps1`, `run-release-plan.ps1`, `package.json`, and `test-release-channels.ps1`
 
 ### Clean Runtime Integration Contract (Zero Compile-Time Coupling)
-Standalone `oym-gateway` connects to Blackwell OPS purely over standard local OpenAI-compatible HTTP endpoints (`http://127.0.0.1:<port>/v1/models`, `/v1/chat/completions`, `/v1/responses`). Blackwell OPS serves as the on-prem GPU inference appliance for OYM Link without sharing a single Rust crate.
+Standalone `oym-gateway` / OYM Control connects to Blackwell OPS purely over standard local OpenAI-compatible HTTP endpoints (`http://127.0.0.1:<port>/v1/models`, `/v1/responses`, `/v1/chat/completions`). Blackwell OPS serves as the on-prem GPU inference appliance for OYM Link without sharing a single Rust crate.
 
 ---
 
-## 3. B2B MSP Productization & Security Hardening Checklist
+## 2. Vector 2 B2B Target — Sovereign AI-Assisted Windows RMM (Skeleton)
 
-- [ ] **Commercial & License Separation:** Host OYM Link in its own repo with clean MIT/commercial licensing, separated from Blackwell OPS's GPL-3.0 license.
-- [ ] **OV/EV Authenticode Code Signing:** Mandatory for all `OYM Link` / `OYM-Help` / `OymLink` binaries and installers (resolves SmartScreen and Bitdefender ATC false-positive kills).
-- [ ] **Eliminate EDR / MITRE ATT&CK Triggers:**
-  - [ ] Remove `explorer.exe` token duplication (`link_restart_normal`, MITRE T1134)
-  - [ ] Replace hidden elevated PowerShell service installation (`install-oym-service.ps1`) with native signed SCM APIs
-  - [ ] Eliminate self-deleting hidden PowerShell uninstallers
-- [ ] **Security & Enterprise Architecture:**
-  - [ ] Add operator accounts, RBAC, and MFA
-  - [ ] Add mandatory interactive end-user session consent prompt + visible active-session indicator
-  - [ ] Add E2E/mTLS encryption so relay/Cloudflare edge cannot inspect PTY/LLM traffic
-  - [ ] Lock ACLs on `%ProgramData%\OYM\Link\service` (fix `LocalSystem` LPE) and store machine device token via DPAPI/LSA secret instead of plaintext `device.token`
-  - [ ] Sign update manifests (Ed25519/Authenticode) instead of relying on unsigned `channel.json`
-  - [ ] Fix batch metacharacter injection in `write_pi_launch_bat`, global pairing rate-limit DoS, and 10s `devices.json` fsync thrash
-  - [ ] Fix NSIS `Uninstall` section so it cleanly stops/deletes the `OymLink` service, `%ProgramData%\OYM\Link`, and Credential Manager entries
-- [ ] **Agent & CI Unification:** Replace `pi.exe --no-mcp` with hardened native-Win32 Windows servicing MCP tools and add full CI build/test coverage.
+*Full working roadmap lives in `../oym-link/docs/B2B-ARCHITECTURE-SKELETON.md`. Core shape:*
+
+```text
+Customer Windows Endpoint (Plane 1)    -->  WSS + E2E (Plane 2)  -->  MSP Control Plane (Plane 3)
+- Signed native Rust SCM service           - Outbound-only relay      - Standalone operator UI
+- OYM Link tray / OYM-Help SFX             - Noise/mTLS E2E inside    - Operator auth, RBAC, MFA
+- Interactive end-user consent + banner      WSS (opaque to edge)     - Tenants + immutable audit log
+- Pure-Rust Win32 MCP tool runner          - SQLite WAL state store   - Signed updates (Ed25519)
+  (replaces legacy pi.exe --no-mcp)        - Bounded rate limits                |
+                                                                                v
+                                                                      Blackwell OPS (Plane 4)
+                                                                      On-prem GPU inference over HTTP
+```
+
+### Key Architectural Shifts from Prototype to B2B
+1. **Private-AI Differentiation:** Customer logs, registry snapshots, hardware/network state, and remediation commands route strictly to the MSP's local GPU workstation (Blackwell OPS), never to cloud LLM APIs.
+2. **Zero EDR / MITRE Triggers:** Replace WinSW + hidden elevated PowerShell install/uninstall scripts with a native OV/EV Authenticode-signed Rust SCM binary; remove `explorer.exe` token duplication (`link_restart_normal`, MITRE T1134) and self-deleting PS1 uninstallers.
+3. **Zero-Trust Security Baseline:** Mandatory interactive end-user consent + visible active-session indicator, application-layer E2E encryption over WSS, locked `%ProgramData%\OYM\Link` NTFS ACLs, DPAPI/LSA device secret storage, Ed25519-signed `channel.json`, SQLite WAL persistence (replacing 10s `devices.json` fsync), and clean NSIS uninstall.
+4. **Native Servicing Agent:** Retire `pi.exe --no-mcp` + `write_pi_launch_bat` in favor of hardened pure-Rust Win32 diagnostic/servicing MCP tools with operator + end-user approval gates and authenticated file transfer.
+
+### Phased Restart Plan (Post-Blackwell Launch)
+- **Phase 0:** Root Cargo workspace + CI in `../oym-link`, dedicated GitHub repo & Ed25519-signed update channel, commercial/MIT licensing.
+- **Phase 1:** OV/EV Authenticode signing, native SCM service installer/uninstaller, EDR cleanup, ACL/DPAPI hardening, end-user consent UI, SQLite state store.
+- **Phase 2:** Standalone `control/` console (seeded from `reference/control-ui/`) talking to Blackwell OPS over HTTP; native Win32 MCP servicing runner; file transfer.
+- **Phase 3:** Operator accounts, RBAC, MFA, E2E encryption over relay, tenant grouping, and tamper-evident audit logs.

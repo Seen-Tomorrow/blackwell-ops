@@ -6,7 +6,7 @@
 
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('check', 'pack', 'ship', 'pack-link', 'ship-link', 'bump', 'pack-provider', 'ship-provider', 'ship-engines')]
+    [ValidateSet('check', 'pack', 'ship', 'bump', 'pack-provider', 'ship-provider', 'ship-engines')]
     [string]$Mode,
 
     [ValidateSet('app', 'full')]
@@ -459,44 +459,6 @@ function Invoke-FrontendAndTauriBuild {
     } finally {
         Pop-Location
     }
-}
-
-function Invoke-PackLinkUpdate {
-    param([string]$OutRoot)
-    $installer = Join-Path $root 'tmp/OYM-Link-Setup.exe'
-    if (-not (Test-Path -LiteralPath $installer)) {
-        throw "Link installer not staged: $installer. Run BUILD LINK INSTALLER before pack."
-    }
-    $pack_script = Join-Path $root 'scripts\pack-link-update.ps1'
-    $log = & $pack_script *>&1
-    $exit_code = $LASTEXITCODE
-    foreach ($line in @($log)) {
-        if ($null -ne $line -and "$line".Length -gt 0) { Write-Host $line }
-    }
-    if ($exit_code -ne 0) { throw "pack-link-update.ps1 failed (exit $exit_code)" }
-    $asset = Get-ChildItem -LiteralPath $OutRoot -File -Filter 'LINK_OYM-Link-*.7z' -ErrorAction SilentlyContinue |
-        Sort-Object LastWriteTime -Descending |
-        Select-Object -First 1
-    if (-not $asset) { throw "Link update asset missing after pack" }
-    Write-Majestic "Link update staged: $($asset.Name) ($([math]::Round($asset.Length / 1MB, 1)) MB)" -Color Green
-    return [string]$asset.FullName
-}
-
-function Invoke-MajesticLinkPack {
-    $builder = Join-Path $root 'scripts/build-link.ps1'
-    $packer = Join-Path $root 'scripts/pack-link-update.ps1'
-    Write-Majestic "Building OYM Link installer..." -Color Cyan
-    & $builder -Profile installer
-    if (-not $?) { throw "build-link.ps1 failed" }
-    Write-Majestic "Packing LINK_OYM-Link update asset..." -Color Cyan
-    & $packer
-    if (-not $?) { throw "pack-link-update.ps1 failed" }
-}
-
-function Invoke-MajesticLinkShip {
-    $shipper = Join-Path $root 'scripts/ship-link.ps1'
-    & $shipper
-    if (-not $?) { throw "ship-link.ps1 failed" }
 }
 
 function Invoke-PackAppUpdateArchive {
@@ -1570,8 +1532,6 @@ switch ($Mode) {
     }
     'pack' { Invoke-MajesticPack -Config $config -Variant $Variant }
     'ship' { Invoke-MajesticShip -Config $config }
-    'pack-link' { Invoke-MajesticLinkPack }
-    'ship-link' { Invoke-MajesticLinkShip }
     'bump' { Invoke-MajesticBump }
     'pack-provider' {
         # Engine packs are built from the policy (enginePacks), not from a provider list.

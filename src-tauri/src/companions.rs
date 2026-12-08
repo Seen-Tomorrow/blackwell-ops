@@ -408,38 +408,17 @@ fn is_gguf_file(path: &Path) -> bool {
         && path
             .extension()
             .and_then(|e| e.to_str())
-            .is_some_and(|e| e.eq_ignore_ascii_case("gguf"))
+            .is_some_and(|e| {
+                e.eq_ignore_ascii_case("gguf") || e.eq_ignore_ascii_case("gguf_file")
+            })
 }
 
 /// GGML type discriminant → catalog label. The table's precision is the tensor's, not
-/// the model's quant tag: an IQ2_XXS model can ship a Q5_K Engram table.
+/// the model's quant tag: an IQ2_XXS model can ship a Q5_K or F8_E4M3 Engram table.
 fn ggml_type_label(id: u32) -> &'static str {
-    match id {
-        0 => "F32",
-        1 => "F16",
-        2 => "Q4_0",
-        3 => "Q4_1",
-        6 => "Q5_0",
-        7 => "Q5_1",
-        8 => "Q8_0",
-        10 => "Q2_K",
-        11 => "Q3_K",
-        12 => "Q4_K",
-        13 => "Q5_K",
-        14 => "Q6_K",
-        16 => "IQ2_XXS",
-        17 => "IQ2_XS",
-        18 => "IQ3_XXS",
-        19 => "IQ1_S",
-        20 => "IQ4_NL",
-        21 => "IQ3_S",
-        22 => "IQ2_S",
-        23 => "IQ4_XS",
-        29 => "IQ1_M",
-        30 => "BF16",
-        39 => "MXFP4",
-        _ => "",
-    }
+    crate::gguf_meta::ggml_type_info(id)
+        .map(|i| i.label)
+        .unwrap_or("")
 }
 fn precision_label(file_name: &str, fallback: &str) -> String {
     let q = crate::model_catalog::extract_quant(file_name);
@@ -1111,6 +1090,35 @@ mod tests {    use super::*;
         }
     }
 
+
+    #[test]
+    fn companion_file_filter_accepts_gguf_and_gguf_file() {
+        let dir = std::env::temp_dir().join(format!(
+            "blackwell-companions-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::create_dir_all(&dir);
+        let gguf = dir.join("engram-Q5_K.gguf");
+        let gguf_file = dir.join("engram-MXFP8.gguf_file");
+        let gguf_file_upper = dir.join("engram-F8.GGUF_FILE");
+        let part = dir.join("engram.gguf.part");
+        for p in [&gguf, &gguf_file, &gguf_file_upper, &part] {
+            std::fs::write(p, b"GGUF").unwrap();
+        }
+        assert!(is_gguf_file(&gguf));
+        assert!(is_gguf_file(&gguf_file));
+        assert!(is_gguf_file(&gguf_file_upper));
+        assert!(!is_gguf_file(&part));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn companion_ggml_type_label_reads_shared_table() {
+        assert_eq!(ggml_type_label(13), "Q5_K");
+        assert_eq!(ggml_type_label(40), "NVFP4");
+        assert_eq!(ggml_type_label(43), "F8_E4M3");
+        assert_eq!(ggml_type_label(9999), "");
+    }
 
     #[test]
     fn repo_ids_normalize_to_two_segments() {
