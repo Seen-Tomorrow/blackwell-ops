@@ -328,6 +328,26 @@ pub fn list_available_msvc_series(catalog: &VsCatalog) -> Vec<(String, String)> 
     best.into_values().rev().collect()
 }
 
+/// Diagnostic for why `list_available_msvc_series` came back empty: distinguishes
+/// "catalog has no MSVC packages at all" (schema or package-id change) from
+/// "series present but incomplete".
+fn empty_series_error(catalog: &VsCatalog, wanted: &str) -> String {
+    let vc_count = catalog
+        .packages
+        .iter()
+        .filter(|p| p.id.starts_with("Microsoft.VC."))
+        .count();
+    if vc_count == 0 {
+        return "VS catalog contains no Microsoft.VC.* packages (catalog schema or package ids may have changed)"
+            .to_string();
+    }
+    format!(
+        "No {wanted} MSVC series in VS catalog: {vc_count} Microsoft.VC.* packages exist but none \
+         form a complete x64 series (need Tools.HostX64.TargetX64.base, CRT.Headers.base, \
+         CRT.x64.Desktop.base and CRT.Redist.X64.base)"
+    )
+}
+
 fn pkg_to_vsix_archive(
     pkg: &VsPackage,
     extract_rel_dir: &str,
@@ -371,13 +391,13 @@ pub fn resolve_msvc_packages(
             .into_iter()
             .find(|(s, _)| s.starts_with("14.5"))
             .map(|(s, _)| s)
-            .ok_or_else(|| "No 14.5x MSVC series found in VS catalog".to_string())?
+            .ok_or_else(|| empty_series_error(catalog, "14.5x"))?
     } else if msvc_prefix.eq_ignore_ascii_case("latest") {
         list_available_msvc_series(catalog)
             .into_iter()
             .next()
             .map(|(s, _)| s)
-            .ok_or_else(|| "No complete x64 MSVC series found in VS catalog".to_string())?
+            .ok_or_else(|| empty_series_error(catalog, "complete x64"))?
     } else {
         msvc_prefix.trim().to_string()
     };
@@ -805,6 +825,32 @@ mod tests {
             resolve_msvc_packages(&cat, "latest-14.5", "2026", ProvisionScope::BuildSdk).unwrap();
         assert_eq!(v_latest, "14.53.36930");
         assert_eq!(b_latest.len(), 4);
+    }
+
+    #[test]
+    fn empty_series_errors_name_the_cause() {
+        let empty = VsCatalog { packages: vec![] };
+        let err = resolve_msvc_packages(&empty, "latest", "2026", ProvisionScope::BuildSdk)
+            .unwrap_err();
+        assert!(err.contains("no Microsoft.VC.* packages"), "{err}");
+
+        let partial = VsCatalog {
+            packages: vec![VsPackage {
+                id: "Microsoft.VC.14.51.CRT.Headers.base".to_string(),
+                version: "14.51.36244".to_string(),
+                language: None,
+                payloads: vec![VsPayload {
+                    file_name: "x.vsix".to_string(),
+                    sha256: "a".repeat(64),
+                    size: 1,
+                    url: "https://example.com/x.vsix".to_string(),
+                }],
+            }],
+        };
+        let err = resolve_msvc_packages(&partial, "latest", "2026", ProvisionScope::BuildSdk)
+            .unwrap_err();
+        assert!(err.contains("complete x64 series"), "{err}");
+        assert!(err.contains("CRT.Redist.X64.base"), "{err}");
     }
 
     #[test]
