@@ -151,32 +151,16 @@ pub fn get_build_provenance(app_handle: tauri::AppHandle) -> BuildProvenance {
 /// Keep in sync with `BINARY_UPDATES_ENABLED` in `src/lib/foundry_constants.ts`.
 pub const BINARY_UPDATES_ENABLED: bool = true;
 
-/// `Deserialize` for the `ipc_contract` key probe (see `StackEntry`).
-///
-/// `rename_all` matches its siblings (`StartupUpdateStatus`, `ProviderBinaryUpdates`)
-/// and the frontend, which already reads `currentVersion` / `releaseNotes`. Without
-/// it the struct emitted `current_version` / `release_notes` while the TS interface
-/// declared the camelCase pair, so both fields were permanently `undefined`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AppUpdateInfo {
-    pub available: bool,
-    pub version: String,
-    pub current_version: String,
-    pub release_notes: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderBinaryUpdates {
     pub provider_id: String,
     pub updates: Vec<BinaryUpdateInfo>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StartupUpdateStatus {
-    pub app_update: AppUpdateInfo,
     pub update_offerings: crate::github_releases::UpdateOfferings,
     pub binary_updates: Vec<ProviderBinaryUpdates>,
 }
@@ -295,20 +279,6 @@ pub fn is_pack_update_eligible(provider_id: &str) -> bool {
     crate::plugin_catalog::load_catalog_file()
         .map(|c| c.plugins.iter().any(|p| p.id == provider_id))
         .unwrap_or(false)
-}
-
-/// Local-only ids that may receive pack update checks (no network).
-#[tauri::command]
-pub fn get_pack_update_provider_ids() -> Vec<String> {
-    let mut ids = vec![crate::config::DEFAULT_PROVIDER_ID.to_string()];
-    if let Ok(cat) = crate::plugin_catalog::load_catalog_file() {
-        for p in cat.plugins {
-            if !ids.iter().any(|id| id == &p.id) {
-                ids.push(p.id);
-            }
-        }
-    }
-    ids
 }
 
 /// Read the `engines` channel manifest for pack availability.
@@ -648,49 +618,6 @@ pub struct BinaryUpdateEvent {
     pub message: String,
 }
 
-#[tauri::command]
-pub async fn get_plugin_catalog(
-    app_handle: tauri::AppHandle,
-    force: Option<bool>,
-) -> Result<crate::plugin_catalog::PluginCatalogResponse, String> {
-    let providers = {
-        let ctx = app_handle.state::<crate::engine::AppContext>();
-        let cfg = ctx.config.lock().map_err(|e| e.to_string())?;
-        cfg.providers.clone()
-    };
-    crate::plugin_catalog::build_plugin_catalog(&providers, force.unwrap_or(false)).await
-}
-
-
-#[tauri::command]
-pub fn get_profile_labels() -> Vec<serde_json::Value> {
-    PROFILES
-        .iter()
-        .map(|(id, label)| serde_json::json!({ "id": id, "label": label }))
-        .collect()
-}
-
-fn offerings_to_legacy_app_update(offerings: &crate::github_releases::UpdateOfferings) -> AppUpdateInfo {
-    let pick = if offerings.app_only.available {
-        &offerings.app_only
-    } else if offerings.full_bundle.available {
-        &offerings.full_bundle
-    } else {
-        return AppUpdateInfo {
-            available: false,
-            version: offerings.current_version.clone(),
-            current_version: offerings.current_version.clone(),
-            release_notes: None,
-        };
-    };
-    AppUpdateInfo {
-        available: true,
-        version: pick.version.clone(),
-        current_version: offerings.current_version.clone(),
-        release_notes: pick.release_notes.clone(),
-    }
-}
-
 fn empty_update_offerings(current_version: String) -> crate::github_releases::UpdateOfferings {
     crate::github_releases::UpdateOfferings {
         current_version: current_version.clone(),
@@ -746,14 +673,6 @@ pub async fn get_update_offerings(
     resolve_update_offerings(&app_handle, force.unwrap_or(false)).await
 }
 
-
-/// Legacy single-channel check — maps to recommended offering.
-#[tauri::command]
-pub async fn check_app_update(app_handle: tauri::AppHandle) -> Result<AppUpdateInfo, String> {
-    let offerings = resolve_update_offerings(&app_handle, false).await?;
-    Ok(offerings_to_legacy_app_update(&offerings))
-}
-
 /// Enqueue App `.7z` or Full Bundle NSIS download (`channel`: `app_only` | `full_bundle`).
 #[tauri::command]
 pub async fn install_app_update(
@@ -798,12 +717,6 @@ pub async fn install_app_update(
 
 fn empty_startup_status(current_version: String) -> StartupUpdateStatus {
     StartupUpdateStatus {
-        app_update: AppUpdateInfo {
-            available: false,
-            version: String::new(),
-            current_version: current_version.clone(),
-            release_notes: None,
-        },
         update_offerings: empty_update_offerings(current_version),
         binary_updates: Vec::new(),
     }
@@ -848,7 +761,6 @@ pub async fn get_startup_updates(app_handle: tauri::AppHandle) -> Result<Startup
             empty_update_offerings(app_handle.package_info().version.to_string())
         }
     };
-    let app_update = offerings_to_legacy_app_update(&update_offerings);
 
     let mut binary_updates = Vec::new();
 
@@ -897,45 +809,11 @@ pub async fn get_startup_updates(app_handle: tauri::AppHandle) -> Result<Startup
     }
 
     Ok(StartupUpdateStatus {
-        app_update,
         update_offerings,
         binary_updates,
     })
 }
 
-#[tauri::command]
-pub async fn revert_binary_to_bundled(
-    app_handle: tauri::AppHandle,
-    provider_id: String,
-    profile: String,
-) -> Result<(), String> {
-    let cfg_state =
-        app_handle.state::<std::sync::Arc<std::sync::Mutex<crate::config::AppConfig>>>();
-    let mut cfg = cfg_state
-        .lock()
-        .map_err(|e| format!("Failed to lock config: {e}"))?;
-
-    if let Some(provider) = cfg.providers.iter_mut().find(|p| p.id == provider_id) {
-        // Switch active launch to NSIS bundled; keep catalog overlay on disk + product tag
-        // so the Catalog row remains USE-able.
-        crate::profile_binaries::activate_profile_source(
-            provider,
-            &profile,
-            crate::profile_binaries::SOURCE_BUNDLED,
-        )?;
-
-        log::info!(
-            "[binary-update] Active binary for {provider_id} [{profile}] → bundled (catalog overlay kept if present)"
-        );
-    } else {
-        return Err(format!("Provider '{provider_id}' not found in config"));
-    }
-
-    crate::config::persist_user_providers_meta(&cfg.providers)
-        .map_err(|e| format!("Failed to persist after revert: {e}"))?;
-
-    Ok(())
-}
 #[cfg(test)]
 mod version_tests {
     use super::{engine_display_version, is_newer_pack};

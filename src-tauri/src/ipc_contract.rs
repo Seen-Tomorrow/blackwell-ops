@@ -204,14 +204,12 @@ ipc_registry! {
     "LogBatch" => crate::log_hub::LogBatch,
     "SystemEvent" => crate::log_hub::SystemEvent,
 
-    // ── updates / plugins / distribution ──────────────────────────────
-    "AppUpdateInfo" => crate::binary_update::AppUpdateInfo,
+    // ── updates / distribution ────────────────────────────────────────
     "BinaryUpdateInfo" => crate::binary_update::BinaryUpdateInfo,
+    "ProviderBinaryUpdates" => crate::binary_update::ProviderBinaryUpdates,
+    "StartupUpdateStatus" => crate::binary_update::StartupUpdateStatus,
     "UpdateOfferings" => crate::github_releases::UpdateOfferings,
     "UpdateChannelOffering" => crate::github_releases::UpdateChannelOffering,
-    "PluginCatalogEntry" => crate::plugin_catalog::PluginCatalogEntry,
-    "PluginCatalogResponse" => crate::plugin_catalog::PluginCatalogResponse,
-    "PluginProfileOffering" => crate::plugin_catalog::PluginProfileOffering,
 
     // ── foundry / gpu control / secrets ───────────────────────────────
     "ExpVersionCatalog" => crate::vendor_toolchain::ExpVersionCatalog,

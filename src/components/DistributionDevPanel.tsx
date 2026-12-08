@@ -96,6 +96,7 @@ interface ReleasePlan {
   bump: "none" | "patch";
   dryRun: boolean;
   allowRepair: boolean;
+  releaseNotes?: string;
 }
 
 function formatMb(bytes: number): string {
@@ -174,6 +175,8 @@ export default function DistributionDevPanel() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bump, setBump] = useState(true);
   const [dryRun, setDryRun] = useState(false);
+  const [releaseNotes, setReleaseNotes] = useState("");
+  const [draftingNotes, setDraftingNotes] = useState(false);
   const [busy, setBusy] = useState(false);
   /** True only after run_release_plan returned — polling earlier reads the *previous* job
    *  and can stop on "idle" while the new plan is still being built. */
@@ -417,15 +420,37 @@ export default function DistributionDevPanel() {
     return `${ids.length} artifact(s) selected`;
   }, [dash, busy, job?.message, preview, previewError, selectedArtifacts]);
 
+  const draftNotes = useCallback(async () => {
+    if (!isDevBuild()) return;
+    setDraftingNotes(true);
+    try {
+      const drafted = await invoke<string>("draft_release_notes", {
+        version: dash?.appVersion ?? null,
+      });
+      setReleaseNotes(drafted);
+    } catch (e) {
+      setError(typeof e === "string" ? e : String(e));
+    } finally {
+      setDraftingNotes(false);
+    }
+  }, [dash?.appVersion]);
+
   const actionsFor = useCallback(
     (phases: Phase[]) => {
       const ids = selectedArtifacts.map((a) => a.id);
       if (ids.length === 0) return;
       const bumpMode: "none" | "patch" =
         bump && ids.some((id) => id === "app" || id === "full") ? "patch" : "none";
-      void runPlan({ artifacts: ids, phases, bump: bumpMode, dryRun, allowRepair: false });
+      void runPlan({
+        artifacts: ids,
+        phases,
+        bump: bumpMode,
+        dryRun,
+        allowRepair: false,
+        releaseNotes: releaseNotes.trim() || undefined,
+      });
     },
-    [selectedArtifacts, bump, dryRun, runPlan],
+    [selectedArtifacts, bump, dryRun, releaseNotes, runPlan],
   );
 
   const runPreset = useCallback(
@@ -436,9 +461,10 @@ export default function DistributionDevPanel() {
         bump: "patch",
         dryRun,
         allowRepair: false,
+        releaseNotes: releaseNotes.trim() || undefined,
       });
     },
-    [dryRun, runPlan],
+    [dryRun, releaseNotes, runPlan],
   );
 
   const runEngine = useCallback(
@@ -613,6 +639,43 @@ export default function DistributionDevPanel() {
                     onToggle={() => toggle(a.id)}
                   />
                 ))}
+                <div className="dist-notes space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="dist-notes__label type-tiny font-mono uppercase tracking-wider">
+                      What's new (release notes)
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={busy || draftingNotes}
+                        onClick={() => void draftNotes()}
+                        className="dist-rowbtn type-tiny font-mono uppercase px-1.5 py-0.5 rounded-sm border disabled:opacity-40"
+                        title="Load from CHANGELOG.md or categorize git commits since the last tag"
+                      >
+                        {draftingNotes ? "Drafting…" : "Draft"}
+                      </button>
+                      {releaseNotes.trim() && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => setReleaseNotes("")}
+                          className="dist-rowbtn type-tiny font-mono uppercase px-1.5 py-0.5 rounded-sm border disabled:opacity-40"
+                          title="Clear override (ship will fall back to CHANGELOG.md / git log)"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <textarea
+                    value={releaseNotes}
+                    onChange={(e) => setReleaseNotes(e.target.value)}
+                    disabled={busy}
+                    rows={5}
+                    placeholder="Leave blank to auto-pull from CHANGELOG.md or git commits since last release…"
+                    className="dist-notes__textarea w-full type-tiny font-mono rounded-sm border px-2 py-1.5 eink-scrollbar"
+                  />
+                </div>
               </>
             )}
 

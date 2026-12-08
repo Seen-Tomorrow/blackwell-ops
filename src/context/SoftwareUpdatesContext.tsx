@@ -1,0 +1,296 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { BINARY_UPDATES_ENABLED } from "../lib/foundry_constants";
+import { EVENTS } from "../lib/events";
+import {
+  buildEngineOverview,
+  type EngineModeOverview,
+  type EngineOverview,
+} from "../lib/engineOverview";
+import {
+  DEFAULT_PROVIDER_ID,
+  type BinaryUpdateInfo,
+  type ProviderConfig,
+  type StartupUpdateStatus,
+  type UpdateOfferings,
+} from "../lib/types";
+import type { ToolchainInstallInfo } from "../components/SdkComponentsPanel";
+import { useTauriListen } from "../hooks/useTauriListen";
+
+export interface SoftwareUpdatesState {
+  providers: ProviderConfig[];
+  offerings: UpdateOfferings | null;
+  binaryUpdates: BinaryUpdateInfo[];
+  toolchain: ToolchainInstallInfo | null;
+  overview: EngineOverview | null;
+  /** True when the App update channel offers a newer release. */
+  hasAppUpdate: boolean;
+  /** Published modes (`edge`/`stable`) that have a newer engine pack available. */
+  pendingEngineUpdates: EngineModeOverview[];
+  /** Number of pending engine updates (including plugin updates reported at startup). */
+  engineUpdateCount: number;
+  /** True when any App or Engine update is available (drives header indicator + status bar). */
+  hasAnyUpdate: boolean;
+  refreshing: boolean;
+  error: string | null;
+  /**
+   * Refresh app offerings, provider inventory, engine pack updates, and SDK toolchain.
+   * Pass `{ force: true, manual: true }` from explicit `CHECK UPDATES` actions to bypass
+   * the backend manifest TTL cache.
+   */
+  refresh: (opts?: { force?: boolean; manual?: boolean }) => Promise<void>;
+  /** Lightweight App offerings refresh (e.g. header popover open or DEV FAKE toggle). */
+  refreshOfferings: (force?: boolean) => Promise<void>;
+}
+
+const DEFAULT_STATE: SoftwareUpdatesState = {
+  providers: [],
+  offerings: null,
+  binaryUpdates: [],
+  toolchain: null,
+  overview: null,
+  hasAppUpdate: false,
+  pendingEngineUpdates: [],
+  engineUpdateCount: 0,
+  hasAnyUpdate: false,
+  refreshing: false,
+  error: null,
+  refresh: async () => {},
+  refreshOfferings: async () => {},
+};
+
+const SoftwareUpdatesContext = createContext<SoftwareUpdatesState>(DEFAULT_STATE);
+
+export function useSoftwareUpdates(): SoftwareUpdatesState {
+  return useContext(SoftwareUpdatesContext);
+}
+
+interface SoftwareUpdatesProviderProps {
+  providers: ProviderConfig[];
+  onProvidersChange: (next: ProviderConfig[]) => void;
+  children: ReactNode;
+}
+
+const PLACEHOLDER_VERSION_RE =
+  /^(catalog|bundled|downloaded|foundry-artifact|disk-scanned)$/i;
+
+export function SoftwareUpdatesProvider({
+  providers,
+  onProvidersChange,
+  children,
+}: SoftwareUpdatesProviderProps) {
+  const [offerings, setOfferings] = useState<UpdateOfferings | null>(null);
+  const [binaryUpdates, setBinaryUpdates] = useState<BinaryUpdateInfo[]>([]);
+  const [extraPluginUpdates, setExtraPluginUpdates] = useState(false);
+  const [toolchain, setToolchain] = useState<ToolchainInstallInfo | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const probedRef = useRef(false);
+  const inFlightRef = useRef<Promise<void> | null>(null);
+
+  const refreshToolchainOnly = useCallback(async () => {
+    try {
+      const tc = await invoke<ToolchainInstallInfo>("foundry_get_toolchain_install_info");
+      setToolchain(tc);
+    } catch {
+      /* offline or unavailable */
+    }
+  }, []);
+
+  const refreshOfferings = useCallback(async (force = false) => {
+    if (!BINARY_UPDATES_ENABLED) return;
+    try {
+      const data = await invoke<UpdateOfferings>("get_update_offerings", { force });
+      setOfferings(data);
+    } catch {
+      /* offline / rate limit */
+    }
+  }, []);
+
+  const refresh = useCallback(
+    async (opts?: { force?: boolean; manual?: boolean }) => {
+      const force = opts?.force ?? false;
+      const manual = opts?.manual ?? false;
+      if (inFlightRef.current && !force) {
+        return inFlightRef.current;
+      }
+
+      const work = (async () => {
+        if (manual) setRefreshing(true);
+        if (manual) setError(null);
+        try {
+          const [offs, provs, ups, tc] = await Promise.all([
+            BINARY_UPDATES_ENABLED
+              ? invoke<UpdateOfferings>("get_update_offerings", { force }).catch(
+                  () => null as UpdateOfferings | null,
+                )
+              : Promise.resolve(null as UpdateOfferings | null),
+            invoke<ProviderConfig[]>("list_providers").catch(() => [] as ProviderConfig[]),
+            BINARY_UPDATES_ENABLED
+              ? invoke<BinaryUpdateInfo[]>("check_binary_updates", {
+                  providerId: DEFAULT_PROVIDER_ID,
+                  force,
+                }).catch(() => [] as BinaryUpdateInfo[])
+              : Promise.resolve([] as BinaryUpdateInfo[]),
+            invoke<ToolchainInstallInfo>("foundry_get_toolchain_install_info").catch(
+              () => null as ToolchainInstallInfo | null,
+            ),
+          ]);
+
+          let nextProviders = provs;
+          const needsProbe = provs.some((p) =>
+            Object.values(p.buildInfoPerEnv ?? {}).some((b) =>
+              PLACEHOLDER_VERSION_RE.test(b.version?.trim() ?? ""),
+            ),
+          );
+          if (needsProbe && !probedRef.current) {
+            probedRef.current = true;
+            nextProviders = await invoke<ProviderConfig[]>("refresh_build_info", {
+              providerId: DEFAULT_PROVIDER_ID,
+            }).catch(() => provs);
+          }
+
+          if (offs) setOfferings(offs);
+          if (nextProviders.length > 0) onProvidersChange(nextProviders);
+          setBinaryUpdates(ups);
+          setExtraPluginUpdates(false);
+          if (tc) setToolchain(tc);
+        } catch (e) {
+          setError(typeof e === "string" ? e : "Could not read software update state");
+        } finally {
+          if (manual) setRefreshing(false);
+        }
+      })();
+
+      inFlightRef.current = work;
+      try {
+        await work;
+      } finally {
+        if (inFlightRef.current === work) {
+          inFlightRef.current = null;
+        }
+      }
+    },
+    [onProvidersChange],
+  );
+
+  // Startup bootstrap: local SDK toolchain (no network) + startup GitHub check (REL only).
+  useEffect(() => {
+    void refreshToolchainOnly();
+    if (!BINARY_UPDATES_ENABLED) return;
+    let cancelled = false;
+    invoke<StartupUpdateStatus>("get_startup_updates")
+      .then((data) => {
+        if (cancelled) return;
+        if (data.updateOfferings) {
+          setOfferings(data.updateOfferings);
+        }
+        const core = (data.binaryUpdates ?? []).find(
+          (bu) => bu.providerId === DEFAULT_PROVIDER_ID,
+        );
+        if (core) {
+          setBinaryUpdates(core.updates ?? []);
+        }
+        const otherPending = (data.binaryUpdates ?? []).some(
+          (bu) =>
+            bu.providerId !== DEFAULT_PROVIDER_ID &&
+            (bu.updates ?? []).some((u) => u.available),
+        );
+        setExtraPluginUpdates(otherPending);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshToolchainOnly]);
+
+  // Keep every consumer synced when downloads or Foundry builds finish, or DEV FAKE toggles.
+  useTauriListen("binary-update:download-complete", () => {
+    probedRef.current = false;
+    void refresh({ force: false });
+  });
+
+  useTauriListen<{ phase: string }>("foundry-progress", (payload) => {
+    if (payload.phase === "Complete" || payload.phase === "Failed") {
+      void refreshToolchainOnly();
+    }
+  });
+
+  useEffect(() => {
+    const onOfferingsRefresh = () => {
+      void refreshOfferings(false);
+    };
+    const onReloadProviders = () => {
+      void refreshToolchainOnly();
+    };
+    window.addEventListener(EVENTS.updateOfferingsRefresh, onOfferingsRefresh);
+    window.addEventListener(EVENTS.reloadProviders, onReloadProviders);
+    return () => {
+      window.removeEventListener(EVENTS.updateOfferingsRefresh, onOfferingsRefresh);
+      window.removeEventListener(EVENTS.reloadProviders, onReloadProviders);
+    };
+  }, [refreshOfferings, refreshToolchainOnly]);
+
+  const overview = useMemo(
+    () => buildEngineOverview(providers, binaryUpdates, toolchain),
+    [providers, binaryUpdates, toolchain],
+  );
+
+  const pendingEngineUpdates = useMemo(
+    () => (overview?.modes ?? []).filter((m) => m.id !== "exp" && m.updateAvailable),
+    [overview],
+  );
+
+  const hasAppUpdate = Boolean(offerings?.appOnly?.available);
+  const engineUpdateCount = pendingEngineUpdates.length;
+  const hasAnyUpdate = hasAppUpdate || engineUpdateCount > 0 || extraPluginUpdates;
+
+  const value = useMemo<SoftwareUpdatesState>(
+    () => ({
+      providers,
+      offerings,
+      binaryUpdates,
+      toolchain,
+      overview,
+      hasAppUpdate,
+      pendingEngineUpdates,
+      engineUpdateCount,
+      hasAnyUpdate,
+      refreshing,
+      error,
+      refresh,
+      refreshOfferings,
+    }),
+    [
+      providers,
+      offerings,
+      binaryUpdates,
+      toolchain,
+      overview,
+      hasAppUpdate,
+      pendingEngineUpdates,
+      engineUpdateCount,
+      hasAnyUpdate,
+      refreshing,
+      error,
+      refresh,
+      refreshOfferings,
+    ],
+  );
+
+  return (
+    <SoftwareUpdatesContext.Provider value={value}>
+      {children}
+    </SoftwareUpdatesContext.Provider>
+  );
+}

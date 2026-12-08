@@ -614,14 +614,6 @@ export interface BinaryUpdateInfo {
   cuda?: string | null;
 }
 
-/** App update info from check_app_update IPC command. */
-interface AppUpdateInfo {
-  available: boolean;
-  version: string;
-  currentVersion: string;
-  releaseNotes: string | null;
-}
-
 type UpdateChannel = 'app_only' | 'full_bundle';
 
 export interface UpdateChannelOffering {
@@ -650,37 +642,8 @@ interface ProviderBinaryUpdates {
   updates: BinaryUpdateInfo[];
 }
 
-export interface PluginProfileOffering {
-  profile: string;
-  profileLabel: string;
-  packAvailable: boolean;
-  packVersion: string;
-  sizeBytes: number;
-  installed: boolean;
-  /** Release-style only (e.g. v1.0.16); foundry/git noise omitted. */
-  installedVersion: string | null;
-  updateAvailable: boolean;
-  cudaArchitectures?: string[];
-  cudaVersion?: string | null;
-}
-
-interface PluginCatalogEntry {
-  id: string;
-  displayName: string;
-  description: string;
-  installed: boolean;
-  enabled: boolean | null;
-  profiles: PluginProfileOffering[];
-}
-
-export interface PluginCatalogResponse {
-  catalogVersion: number;
-  plugins: PluginCatalogEntry[];
-}
-
 /** Combined startup update status from get_startup_updates IPC command. */
 export interface StartupUpdateStatus {
-  appUpdate: AppUpdateInfo;
   updateOfferings: UpdateOfferings;
   binaryUpdates: ProviderBinaryUpdates[];
 }

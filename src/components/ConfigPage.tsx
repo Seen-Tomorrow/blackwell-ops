@@ -110,7 +110,7 @@ export default function ConfigPage({
 
       {effectiveSub === "providers" ? (
         <div className="flex-1 flex flex-col overflow-hidden min-h-0">
-          <EngineConfig providers={allProviders} onProvidersChange={setAllProviders} />
+          <EngineConfig />
         </div>
       ) : effectiveSub === "distribution" && factoryExportEnabled ? (
         <div className="flex-1 flex flex-col overflow-hidden min-h-0">

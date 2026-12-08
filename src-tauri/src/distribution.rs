@@ -366,6 +366,9 @@ pub struct ReleasePlan {
     pub dry_run: bool,
     #[serde(default)]
     pub allow_repair: bool,
+    /// Optional per-release markdown changelog passed to `majestic.ps1 -ReleaseNotesFile`.
+    #[serde(default)]
+    pub release_notes: String,
 }
 
 fn jobs_dir() -> PathBuf {
@@ -840,6 +843,219 @@ pub async fn get_distribution_state(
 ) -> Result<DistributionState, String> {
     assert_dev()?;
     build_distribution_state(&app_handle, force.unwrap_or(false)).await
+}
+
+/// Extract the matching `## [version]` (or non-empty `## [Unreleased]`) markdown body
+/// from a Keep-a-Changelog `CHANGELOG.md` document.
+fn extract_changelog_section(raw: &str, version: &str) -> Option<String> {
+    let mut sections: Vec<(String, String)> = Vec::new();
+    let mut current_key: Option<String> = None;
+    let mut buf = String::new();
+
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("## ") {
+            if let Some(key) = current_key.take() {
+                sections.push((key, std::mem::take(&mut buf)));
+            }
+            let token = rest
+                .trim()
+                .trim_start_matches('[')
+                .split(|c: char| c == ']' || c.is_whitespace())
+                .next()
+                .unwrap_or("")
+                .trim_start_matches('v')
+                .to_ascii_lowercase();
+            if token == "unreleased" || token.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+                current_key = Some(token);
+            }
+            continue;
+        }
+        if current_key.is_some() {
+            buf.push_str(line);
+            buf.push('\n');
+        }
+    }
+    if let Some(key) = current_key {
+        sections.push((key, buf));
+    }
+
+    let clean = |s: &str| -> Option<String> {
+        let mut out = String::with_capacity(s.len());
+        let mut rest = s;
+        while let Some(start) = rest.find("<!--") {
+            out.push_str(&rest[..start]);
+            if let Some(end) = rest[start + 4..].find("-->") {
+                rest = &rest[start + 4 + end + 3..];
+            } else {
+                rest = "";
+                break;
+            }
+        }
+        out.push_str(rest);
+        let trimmed = out.trim();
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.to_string())
+        }
+    };
+
+    let target = version.trim().trim_start_matches('v').to_ascii_lowercase();
+    if !target.is_empty() {
+        if let Some((_, body)) = sections.iter().find(|(k, _)| k == &target) {
+            if let Some(c) = clean(body) {
+                return Some(c);
+            }
+        }
+    }
+    if let Some((_, body)) = sections.iter().find(|(k, _)| k == "unreleased") {
+        if let Some(c) = clean(body) {
+            return Some(c);
+        }
+    }
+    None
+}
+
+fn format_git_subjects_markdown(subjects: &[String]) -> String {
+    let mut highlights = Vec::new();
+    let mut fixes = Vec::new();
+    let mut improvements = Vec::new();
+
+    for raw in subjects {
+        let line = raw.trim();
+        if line.is_empty()
+            || line.starts_with("chore(release):")
+            || line.starts_with("Merge ")
+        {
+            continue;
+        }
+        let format_bullet = |rest: &str| -> String {
+            if let Some(stripped) = rest.strip_prefix('(') {
+                if let Some((scope, tail)) = stripped.split_once("):") {
+                    return format!("- **{scope}:** {}", tail.trim());
+                }
+                if let Some((scope, tail)) = stripped.split_once(")!:") {
+                    return format!("- **{scope}:** {}", tail.trim());
+                }
+            }
+            if let Some(tail) = rest.strip_prefix(':').or_else(|| rest.strip_prefix("!:")) {
+                return format!("- {}", tail.trim());
+            }
+            format!("- {line}")
+        };
+
+        if let Some(rest) = line.strip_prefix("feat") {
+            if rest.starts_with(':') || rest.starts_with('(') || rest.starts_with("!:") {
+                highlights.push(format_bullet(rest));
+                continue;
+            }
+        }
+        if let Some(rest) = line.strip_prefix("fix") {
+            if rest.starts_with(':') || rest.starts_with('(') || rest.starts_with("!:") {
+                fixes.push(format_bullet(rest));
+                continue;
+            }
+        }
+        let mut matched_other = false;
+        for prefix in ["refactor", "perf", "docs", "chore", "ci", "build"] {
+            if let Some(rest) = line.strip_prefix(prefix) {
+                if rest.starts_with(':') || rest.starts_with('(') || rest.starts_with("!:") {
+                    improvements.push(format_bullet(rest));
+                    matched_other = true;
+                    break;
+                }
+            }
+        }
+        if !matched_other {
+            improvements.push(format!("- {line}"));
+        }
+    }
+
+    let mut blocks = Vec::new();
+    if !highlights.is_empty() {
+        blocks.push(format!("### Highlights\n{}", highlights.join("\n")));
+    }
+    if !fixes.is_empty() {
+        blocks.push(format!("### Fixes\n{}", fixes.join("\n")));
+    }
+    if !improvements.is_empty() {
+        blocks.push(format!("### Improvements\n{}", improvements.join("\n")));
+    }
+    blocks.join("\n\n")
+}
+
+/// DEV-only: draft real markdown release notes from `CHANGELOG.md` (matching version or
+/// `[Unreleased]`), falling back to categorized git commits since the latest `v*` tag.
+#[tauri::command]
+pub async fn draft_release_notes(
+    app_handle: tauri::AppHandle,
+    version: Option<String>,
+) -> Result<String, String> {
+    assert_dev()?;
+    let target_ver = version
+        .filter(|v| !v.trim().is_empty())
+        .or_else(repo_app_version)
+        .unwrap_or_else(|| app_handle.package_info().version.to_string());
+
+    let root = repo_root();
+    let changelog_path = root.join("CHANGELOG.md");
+    if let Ok(raw) = std::fs::read_to_string(&changelog_path) {
+        if let Some(section) = extract_changelog_section(&raw, &target_ver) {
+            return Ok(section);
+        }
+    }
+
+    tokio::task::spawn_blocking(move || -> Result<String, String> {
+        let mut tag_cmd = std::process::Command::new("git");
+        tag_cmd
+            .current_dir(&root)
+            .args(["describe", "--tags", "--abbrev=0", "--match", "v*"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            tag_cmd.creation_flags(0x0800_0000);
+        }
+        let range = tag_cmd
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .filter(|t| !t.is_empty())
+            .map(|t| format!("{t}..HEAD"));
+
+        let mut log_cmd = std::process::Command::new("git");
+        log_cmd
+            .current_dir(&root)
+            .args(["log", "--no-merges", "-n40", "--pretty=format:%s"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        if let Some(ref r) = range {
+            log_cmd.arg(r);
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            log_cmd.creation_flags(0x0800_0000);
+        }
+        let out = log_cmd
+            .output()
+            .map_err(|e| format!("git log failed: {e}"))?;
+        if !out.status.success() {
+            return Ok(String::new());
+        }
+        let subjects: Vec<String> = String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(|s| s.to_string())
+            .collect();
+        Ok(format_git_subjects_markdown(&subjects))
+    })
+    .await
+    .map_err(|e| format!("draft_release_notes join failed: {e}"))?
 }
 
 #[tauri::command]
@@ -1542,4 +1758,47 @@ fn spawn_detached_plan(
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extracts_exact_version_or_unreleased_changelog_section() {
+        let doc = "\
+# Changelog
+
+## [Unreleased]
+
+<!-- hint -->
+- Upcoming fix
+
+## [1.1.48] - 2026-12-09
+
+### Highlights
+- Real feature
+";
+        let exact = extract_changelog_section(doc, "1.1.48").expect("exact section");
+        assert!(exact.contains("Real feature"));
+        assert!(!exact.contains("Upcoming fix"));
+
+        let fallback = extract_changelog_section(doc, "1.1.49").expect("unreleased fallback");
+        assert_eq!(fallback, "- Upcoming fix");
+    }
+
+    #[test]
+    fn formats_git_subjects_into_grouped_markdown() {
+        let subjects = vec![
+            "chore(release): v1.1.48".into(),
+            "feat(hw): add CPU temp widget".into(),
+            "fix(foundry): scope memory-ledger tags".into(),
+            "refactor: clean up update context".into(),
+        ];
+        let md = format_git_subjects_markdown(&subjects);
+        assert!(md.contains("### Highlights\n- **hw:** add CPU temp widget"));
+        assert!(md.contains("### Fixes\n- **foundry:** scope memory-ledger tags"));
+        assert!(md.contains("### Improvements\n- clean up update context"));
+        assert!(!md.contains("chore(release)"));
+    }
 }

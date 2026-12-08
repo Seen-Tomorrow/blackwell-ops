@@ -1,109 +1,61 @@
 //! DOWNLOADS -> SOFTWARE.
 //!
-//! The only place software arrives: app update, engine modes, Foundry. Transfers in flight are
-//! listed underneath; models stay in the MODELS tab of the same page.
+//! The single canonical home for installing and updating software: application updates
+//! (with "What's new" release notes), published engine packs, CUDA runtimes + Foundry SDK,
+//! and active transfers. State comes from `SoftwareUpdatesContext` (shared with the header
+//! UPDATE indicator and CONFIG -> ENGINE).
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
 import TabPageHeader from "./TabPageHeader";
 import styles from "./SoftwareDownloads.module.css";
 
 import { useDownloadTasks } from "../hooks/useDownloadTasks";
-import { useTauriListen } from "../hooks/useTauriListen";
-import { buildEngineOverview, packDownloadAction } from "../lib/engineOverview";
+import { useSoftwareUpdates } from "../context/SoftwareUpdatesContext";
+import { packDownloadAction } from "../lib/engineOverview";
+import { ReleaseNotesBody } from "../lib/releaseNotes";
 import EngineVersionLabel from "./EngineVersionLabel";
 import { DEFAULT_PROVIDER_ID } from "../lib/types";
-import type { BinaryUpdateInfo, DownloadTask, ProviderConfig } from "../lib/types";
-import type { ToolchainInstallInfo } from "./SdkComponentsPanel";
+import type { DownloadTask } from "../lib/types";
 import SdkComponentsPanel from "./SdkComponentsPanel";
 import { IconApp, IconDownload, IconEngine, IconRefresh } from "./UiIcons";
-
-interface AppUpdateInfo {
-  available: boolean;
-  version: string;
-  currentVersion: string;
-  releaseNotes: string | null;
-}
 
 const ACTIVE_STATUSES = ["queued", "downloading", "paused", "scanning"];
 
 function formatSize(bytes: number): string {
   if (!bytes) return "";
   const mb = Math.round(bytes / (1024 * 1024));
-  return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb} MB`;
+  if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
+  if (mb >= 1) return `${mb} MB`;
+  return `${Math.round(bytes / 1024)} KB`;
 }
 
-function active(task: DownloadTask): boolean {
+function isActive(task: DownloadTask): boolean {
   return ACTIVE_STATUSES.includes(task.status);
 }
 
 export default function SoftwareDownloads() {
-  const [appUpdate, setAppUpdate] = useState<AppUpdateInfo | null>(null);
-  const [providers, setProviders] = useState<ProviderConfig[]>([]);
-  const [updates, setUpdates] = useState<BinaryUpdateInfo[]>([]);
-  const [toolchain, setToolchain] = useState<ToolchainInstallInfo | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
+  const {
+    offerings,
+    toolchain,
+    overview,
+    hasAppUpdate,
+    engineUpdateCount,
+    refreshing,
+    error: contextError,
+    refresh,
+  } = useSoftwareUpdates();
+
+  const [actionError, setActionError] = useState<string | null>(null);
   const [startingKeys, setStartingKeys] = useState<Set<string>>(() => new Set());
-  const probedRef = useRef(false);
   const providerTasks = useDownloadTasks("provider");
   const toolchainTasks = useDownloadTasks("toolchain");
   const appTasks = useDownloadTasks("app");
 
-  const refresh = useCallback(async (manual = false) => {
-    if (manual) setRefreshing(true);
-    try {
-      const [app, provs, ups, tc] = await Promise.all([
-        invoke<AppUpdateInfo>("check_app_update").catch(() => null as AppUpdateInfo | null),
-        invoke<ProviderConfig[]>("list_providers").catch(() => [] as ProviderConfig[]),
-        invoke<BinaryUpdateInfo[]>("check_binary_updates", {
-          providerId: DEFAULT_PROVIDER_ID,
-        }).catch(() => [] as BinaryUpdateInfo[]),
-        invoke<ToolchainInstallInfo>("foundry_get_toolchain_install_info").catch(() => null as ToolchainInstallInfo | null),
-      ]);
-      // Identity probe once per mount so rows can show the build, not just "Installed".
-      let next = provs;
-      const needsProbe = provs.some((p) =>
-        Object.values(p.buildInfoPerEnv ?? {}).some((b) =>
-          /^(catalog|bundled|downloaded|foundry-artifact|disk-scanned)$/i.test(b.version?.trim() ?? ""),
-        ),
-      );
-      if (needsProbe && !probedRef.current) {
-        probedRef.current = true;
-        next = await invoke<ProviderConfig[]>("refresh_build_info", {
-          providerId: DEFAULT_PROVIDER_ID,
-        }).catch(() => provs);
-      }
-      setAppUpdate(app);
-      setProviders(next);
-      setUpdates(ups);
-      setToolchain(tc);
-    } catch (e) {
-      setError(typeof e === "string" ? e : "Could not read update state");
-    } finally {
-      if (manual) setRefreshing(false);
-    }
-  }, []);
-
-  useTauriListen("binary-update:download-complete", () => {
-    probedRef.current = false;
-    void refresh();
-  });
-
   useEffect(() => {
-    void refresh();
-    const timer = window.setInterval(() => {
-      if (document.hidden) return;
-      void refresh();
-    }, 15000);
-    return () => window.clearInterval(timer);
+    void refresh({ force: false });
   }, [refresh]);
-
-  const overview = useMemo(
-    () => buildEngineOverview(providers, updates, toolchain),
-    [providers, updates, toolchain],
-  );
 
   const foundryReady = Boolean(
     toolchain &&
@@ -111,24 +63,21 @@ export default function SoftwareDownloads() {
       !toolchain.pack_outdated,
   );
 
-  const inFlight = [...appTasks, ...providerTasks, ...toolchainTasks].filter(active);
-  const activeAppTask = appTasks.find(active);
+  const inFlight = [...appTasks, ...providerTasks, ...toolchainTasks].filter(isActive);
+  const activeAppTask = appTasks.find(isActive);
 
   const publishedModes = useMemo(
     () => (overview?.modes ?? []).filter((m) => m.id !== "exp"),
     [overview],
   );
 
-  const engineUpdateCount = useMemo(() => {
-    return publishedModes.filter((mode) => {
-      const catalog = mode.sources.find((s) => s.id === "catalog");
-      return mode.packAvailable && packDownloadAction(mode.packVersion, catalog?.version ?? null) === "update";
-    }).length;
-  }, [publishedModes]);
+  const appOffering = offerings?.appOnly ?? null;
+  const appSizeText = appOffering?.sizeBytes ? formatSize(appOffering.sizeBytes) : "";
+  const error = actionError ?? contextError;
 
   const run = useCallback(
     async (key: string, fn: () => Promise<unknown>) => {
-      setError(null);
+      setActionError(null);
       setStartingKeys((prev) => {
         const next = new Set(prev);
         next.add(key);
@@ -136,9 +85,9 @@ export default function SoftwareDownloads() {
       });
       try {
         await fn();
-        await refresh();
+        await refresh({ force: false });
       } catch (e) {
-        setError(typeof e === "string" ? e : "Action failed");
+        setActionError(typeof e === "string" ? e : "Action failed");
       } finally {
         setStartingKeys((prev) => {
           const next = new Set(prev);
@@ -160,10 +109,10 @@ export default function SoftwareDownloads() {
           <div className={styles.summaryRow}>
             <span className={styles.summaryLabel}>STATUS</span>
             <div className={styles.summaryPills}>
-              {appUpdate && (
-                <span className={`${styles.summaryPill} ${appUpdate.available ? styles.summaryPillWarn : styles.summaryPillOk}`}>
-                  APP {appUpdate.currentVersion}
-                  {appUpdate.available ? ` → ${appUpdate.version}` : ""}
+              {offerings && (
+                <span className={`${styles.summaryPill} ${hasAppUpdate ? styles.summaryPillWarn : styles.summaryPillOk}`}>
+                  APP {offerings.currentVersion}
+                  {hasAppUpdate && appOffering?.version ? ` → ${appOffering.version}` : ""}
                 </span>
               )}
               <span className={`${styles.summaryPill} ${engineUpdateCount > 0 ? styles.summaryPillWarn : styles.summaryPillOk}`}>
@@ -184,10 +133,10 @@ export default function SoftwareDownloads() {
 
           <button
             type="button"
-            onClick={() => void refresh(true)}
+            onClick={() => void refresh({ force: true, manual: true })}
             disabled={refreshing}
             className={styles.refreshBtn}
-            title="Check for application and engine pack updates"
+            title="Check GitHub release channels for application and engine pack updates"
           >
             <IconRefresh />
             <span>{refreshing ? "CHECKING" : "CHECK UPDATES"}</span>
@@ -202,43 +151,53 @@ export default function SoftwareDownloads() {
                 <span className={styles.sectionIcon}><IconApp /></span>
                 Application
               </span>
-              {appUpdate && (
-                <span className={styles.sectionMeta}>v{appUpdate.currentVersion}</span>
+              {offerings && (
+                <span className={styles.sectionMeta}>v{offerings.currentVersion}</span>
               )}
             </div>
             <div className={styles.rowList}>
-              <div className={`${styles.row} ${appUpdate?.available ? styles.rowUpdate : ""}`}>
+              <div className={`${styles.row} ${hasAppUpdate ? styles.rowUpdate : ""}`}>
                 <div className={styles.rowMain}>
                   <div className={styles.rowTitleLine}>
                     <span className={styles.itemName}>Blackwell Ops</span>
-                    {appUpdate && (
-                      <span className={styles.versionChip}>{appUpdate.currentVersion}</span>
+                    {offerings && (
+                      <span className={styles.versionChip}>v{offerings.currentVersion}</span>
                     )}
                     <span
                       className={`${styles.statusBadge} ${
-                        !appUpdate
+                        !offerings
                           ? styles.statusMuted
-                          : appUpdate.available
+                          : hasAppUpdate
                             ? styles.statusWarn
                             : styles.statusOk
                       }`}
                     >
-                      {!appUpdate
+                      {!offerings
                         ? "UNCHECKED"
-                        : appUpdate.available
-                          ? `v${appUpdate.version} AVAILABLE`
+                        : hasAppUpdate && appOffering
+                          ? `v${appOffering.version} AVAILABLE`
                           : "UP TO DATE"}
                     </span>
                   </div>
                   <div className={styles.subLine}>
-                    {!appUpdate
-                      ? "Could not check for updates"
-                      : appUpdate.available
-                        ? `Version ${appUpdate.version} is ready to install`
+                    {!offerings
+                      ? "Click CHECK UPDATES to query release channels"
+                      : hasAppUpdate && appOffering
+                        ? `Version ${appOffering.version} is ready to install — keeps your engines and configs intact`
                         : "Running the latest release"}
                   </div>
+                  {appOffering?.releaseNotes && (
+                    <details className={styles.changelogBox} open={hasAppUpdate}>
+                      <summary className={styles.changelogSummary}>
+                        What's new{appOffering.version ? ` in v${appOffering.version}` : ""}
+                      </summary>
+                      <div className={`${styles.changelogBody} eink-scrollbar`}>
+                        <ReleaseNotesBody text={appOffering.releaseNotes} />
+                      </div>
+                    </details>
+                  )}
                 </div>
-                {appUpdate?.available && (
+                {hasAppUpdate && appOffering && (
                   <div className={styles.rowActions}>
                     <button
                       type="button"
@@ -250,8 +209,11 @@ export default function SoftwareDownloads() {
                     >
                       <IconDownload />
                       <span>
-                        {activeAppTask ? "DOWNLOADING…" : `UPDATE ${appUpdate.version}`}
+                        {activeAppTask ? "DOWNLOADING…" : `UPDATE v${appOffering.version}`}
                       </span>
+                      {!activeAppTask && appSizeText && (
+                        <span className={styles.actionSize}>{appSizeText}</span>
+                      )}
                     </button>
                   </div>
                 )}
@@ -259,7 +221,7 @@ export default function SoftwareDownloads() {
             </div>
           </section>
 
-          {/* Engine */}
+          {/* Engine packs */}
           <section className={`industrial-panel-face ${styles.section}`}>
             <div className={styles.sectionHead}>
               <span className={styles.sectionTitle}>
@@ -276,11 +238,11 @@ export default function SoftwareDownloads() {
                   (t) =>
                     t.hfAuthor === DEFAULT_PROVIDER_ID &&
                     (t.quantType === mode.id || t.quantType === `${DEFAULT_PROVIDER_ID}:${mode.id}`) &&
-                    active(t),
+                    isActive(t),
                 );
                 const runtimeTask = toolchainTasks.find(
                   (t) =>
-                    active(t) &&
+                    isActive(t) &&
                     (t.quantType === `runtime-${mode.cuda}` ||
                       t.quantType === `build-${mode.id}` ||
                       (mode.id === "edge" && t.quantType === "build")),
@@ -289,9 +251,13 @@ export default function SoftwareDownloads() {
                 const modeStarting = startingKeys.has(`engine:${mode.id}`);
                 const catalog = mode.sources.find((s) => s.id === "catalog");
                 const action = packDownloadAction(mode.packVersion, catalog?.version ?? null);
-                const isUpdate = mode.packAvailable && action === "update";
-                const isCurrent = mode.packAvailable && action === "redownload";
-                const sizeText = formatSize(mode.downloadSizeBytes);
+                const driverBlocked = mode.state === "driver";
+                const needsRuntimeOnly = !driverBlocked && mode.runtimeMissing && !mode.engineMissing;
+                const isUpdate = !driverBlocked && mode.packAvailable && (mode.updateAvailable || action === "update");
+                const isCurrent = !driverBlocked && !needsRuntimeOnly && mode.packAvailable && action === "redownload";
+                const sizeText = formatSize(
+                  needsRuntimeOnly ? mode.sizeBytes : mode.downloadSizeBytes,
+                );
 
                 return (
                   <div
@@ -302,9 +268,17 @@ export default function SoftwareDownloads() {
                       <div className={styles.rowTitleLine}>
                         <span className={styles.itemName}>{mode.label}</span>
                         <span className={styles.itemTagline}>{mode.tagline}</span>
-                        {isUpdate ? (
+                        {driverBlocked ? (
+                          <span className={`${styles.statusBadge} ${styles.statusDanger}`}>
+                            DRIVER TOO OLD
+                          </span>
+                        ) : isUpdate ? (
                           <span className={`${styles.statusBadge} ${styles.statusWarn}`}>
                             UPDATE AVAILABLE
+                          </span>
+                        ) : needsRuntimeOnly ? (
+                          <span className={`${styles.statusBadge} ${styles.statusWarn}`}>
+                            RUNTIME MISSING
                           </span>
                         ) : isCurrent ? (
                           <span className={`${styles.statusBadge} ${styles.statusOk}`}>
@@ -317,46 +291,55 @@ export default function SoftwareDownloads() {
                         ) : null}
                       </div>
 
-                      <div className={styles.metaStack}>
-                        <div className={styles.metaRow}>
-                          <span className={styles.metaKey}>Published</span>
-                          {mode.packAvailable ? (
-                            <>
-                              <EngineVersionLabel version={mode.packVersion} />
-                              {sizeText && (
-                                <>
-                                  <span className={styles.metaSep}>·</span>
-                                  <span>{sizeText}</span>
-                                </>
-                              )}
-                            </>
-                          ) : (
-                            <span>No published pack yet</span>
-                          )}
+                      {driverBlocked && mode.driverFloor ? (
+                        <div className={styles.subLine}>
+                          CUDA {mode.cuda || "—"} requires NVIDIA driver {mode.driverFloor}+
+                          {mode.driverMajor ? ` (installed ${mode.driverMajor})` : ""}. Update your GPU driver or use STABLE.
                         </div>
-                        <div className={styles.metaRow}>
-                          <span className={styles.metaKey}>Downloaded</span>
-                          {catalog?.available ? (
-                            <>
-                              <EngineVersionLabel version={catalog.version} />
-                              {catalog.buildDate && (
-                                <>
-                                  <span className={styles.metaSep}>·</span>
-                                  <span>{catalog.buildDate}</span>
-                                </>
-                              )}
-                            </>
-                          ) : (
-                            <span>Not downloaded</span>
-                          )}
+                      ) : (
+                        <div className={styles.metaStack}>
+                          <div className={styles.metaRow}>
+                            <span className={styles.metaKey}>Published</span>
+                            {mode.packAvailable ? (
+                              <>
+                                <EngineVersionLabel version={mode.packVersion} />
+                                {sizeText && (
+                                  <>
+                                    <span className={styles.metaSep}>·</span>
+                                    <span>{sizeText}</span>
+                                  </>
+                                )}
+                              </>
+                            ) : (
+                              <span>No published pack yet</span>
+                            )}
+                          </div>
+                          <div className={styles.metaRow}>
+                            <span className={styles.metaKey}>Downloaded</span>
+                            {catalog?.available ? (
+                              <>
+                                <EngineVersionLabel version={catalog.version} />
+                                {catalog.buildDate && (
+                                  <>
+                                    <span className={styles.metaSep}>·</span>
+                                    <span>{catalog.buildDate}</span>
+                                  </>
+                                )}
+                              </>
+                            ) : (
+                              <span>Not downloaded</span>
+                            )}
+                          </div>
                         </div>
-                      </div>
+                      )}
                     </div>
 
                     <div className={styles.rowActions}>
                       {activeModeTask ? (
                         <span className={styles.taskStatus}>{activeModeTask.status}</span>
-                      ) : !mode.packAvailable ? (
+                      ) : driverBlocked ? (
+                        <span className={styles.subLine}>Driver {mode.driverFloor}+ required</span>
+                      ) : !mode.packAvailable && !needsRuntimeOnly ? (
                         <span className={styles.subLine}>Not published yet</span>
                       ) : (
                         <button
@@ -365,27 +348,31 @@ export default function SoftwareDownloads() {
                           className={`${styles.actionBtn} ${
                             isUpdate
                               ? styles.actionWarn
-                              : action === "redownload"
-                                ? styles.actionMuted
-                                : styles.actionPrimary
+                              : needsRuntimeOnly
+                                ? styles.actionPrimary
+                                : action === "redownload"
+                                  ? styles.actionMuted
+                                  : styles.actionPrimary
                           }`}
                           onClick={() =>
                             void run(`engine:${mode.id}`, () =>
                               invoke("download_binary_update", {
                                 providerId: DEFAULT_PROVIDER_ID,
                                 profile: mode.id,
-                                runtimeOnly: mode.runtimeMissing && !mode.engineMissing,
+                                runtimeOnly: needsRuntimeOnly,
                               }),
                             )
                           }
                         >
                           <IconDownload />
                           <span>
-                            {action === "update"
-                              ? "UPDATE"
-                              : action === "redownload"
-                                ? "RE-DOWNLOAD"
-                                : "DOWNLOAD"}
+                            {needsRuntimeOnly
+                              ? "INSTALL RUNTIME"
+                              : isUpdate
+                                ? "UPDATE"
+                                : action === "redownload"
+                                  ? "RE-DOWNLOAD"
+                                  : "DOWNLOAD"}
                           </span>
                           {sizeText && <span className={styles.actionSize}>{sizeText}</span>}
                         </button>
@@ -397,8 +384,8 @@ export default function SoftwareDownloads() {
             </div>
           </section>
 
-          {/* Unified CUDA Runtimes + Foundry Build Tools (last) */}
-          <SdkComponentsPanel toolchain={toolchain} onRefresh={() => void refresh()} />
+          {/* Unified CUDA Runtimes + Foundry Build Tools (sole home) */}
+          <SdkComponentsPanel toolchain={toolchain} onRefresh={() => void refresh({ force: false })} />
 
           {/* In progress transfers */}
           {inFlight.length > 0 && (

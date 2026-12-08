@@ -267,10 +267,44 @@
   background: color-mix(in srgb, var(--theme-warn) 12%, transparent);
 }
 
+.statusDanger {
+  color: var(--theme-danger);
+  border: 1px solid color-mix(in srgb, var(--theme-danger) 40%, transparent);
+  background: color-mix(in srgb, var(--theme-danger) 10%, transparent);
+}
+
 .statusMuted {
   color: var(--theme-text-muted);
   border: 1px solid color-mix(in srgb, var(--theme-border) 70%, transparent);
   background: color-mix(in srgb, var(--theme-border) 20%, transparent);
+}
+
+/* ── Application "What's new" changelog block ──────────────────────── */
+.changelogBox {
+  margin-top: 0.35rem;
+  border: 1px solid color-mix(in srgb, var(--theme-border) 60%, transparent);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--theme-panel) 55%, transparent);
+  padding: 0.35rem 0.55rem;
+}
+
+.changelogSummary {
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--theme-accent);
+  user-select: none;
+}
+
+.changelogBody {
+  margin-top: 0.4rem;
+  padding-top: 0.4rem;
+  border-top: 1px solid color-mix(in srgb, var(--theme-border) 45%, transparent);
+  max-height: 220px;
+  overflow-y: auto;
 }
 
 /* ── Version/build detail grid (clean tabular mono) ────────────────── */

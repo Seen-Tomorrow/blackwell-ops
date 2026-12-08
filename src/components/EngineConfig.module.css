@@ -89,13 +89,6 @@
   color: var(--theme-warn);
 }
 
-.sectionMeta {
-  font-family: var(--font-mono);
-  font-size: var(--type-micro);
-  color: color-mix(in srgb, var(--theme-text-muted) 75%, transparent);
-  white-space: nowrap;
-}
-
 .cardBody {
   display: flex;
   flex-direction: column;
@@ -326,20 +319,6 @@
 
 .actionPushRight {
   margin-left: auto;
-}
-
-.actionSize {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  opacity: 0.85;
-}
-
-.taskStatus {
-  font-family: var(--font-mono);
-  font-size: var(--type-tiny);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--theme-info);
 }
 
 .chevron {

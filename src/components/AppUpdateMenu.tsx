@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import type { DownloadTask, UpdateOfferings } from "@/lib/types";
+import type { DownloadTask } from "@/lib/types";
 import { useDownloadTasks } from "@/hooks/useDownloadTasks";
+import { useSoftwareUpdates } from "@/context/SoftwareUpdatesContext";
 import { BINARY_UPDATES_ENABLED } from "@/lib/foundry_constants";
 import { dispatchNavigateConfig } from "@/lib/events";
 import { ReleaseNotesBody } from "@/lib/releaseNotes";
+
+const ACTIVE_STATUSES = ["queued", "downloading", "paused", "scanning"];
 
 function formatSize(bytes: number): string {
   const mb = bytes / (1024 * 1024);
@@ -13,32 +16,35 @@ function formatSize(bytes: number): string {
   return `${Math.round(bytes / 1024)} KB`;
 }
 
-interface AppUpdateMenuProps {
-  offerings: UpdateOfferings | null;
-  hasBinaryUpdates?: boolean;
-  onRefresh?: () => void;
+function isActiveTask(task: DownloadTask): boolean {
+  return ACTIVE_STATUSES.includes(task.status);
 }
 
-/** Header quick-settings: lean App update + link to Config UPDATES catalog. */
-export default function AppUpdateMenu({
-  offerings,
-  hasBinaryUpdates = false,
-  onRefresh,
-}: AppUpdateMenuProps) {
+/** Header triage popover: shows App + Engine update status and links to DOWNLOADS → SOFTWARE. */
+export default function AppUpdateMenu() {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+
+  const {
+    offerings,
+    hasAppUpdate,
+    pendingEngineUpdates,
+    hasAnyUpdate,
+    refreshOfferings,
+  } = useSoftwareUpdates();
+
   const appDownloads = useDownloadTasks("app");
-  const activeTask = appDownloads.find((t) =>
-    t.status === "queued" ||
-    t.status === "downloading" ||
-    t.status === "paused" ||
-    t.status === "scanning",
-  ) as DownloadTask | undefined;
+  const providerDownloads = useDownloadTasks("provider");
+  const toolchainDownloads = useDownloadTasks("toolchain");
+  const activeAppTask = appDownloads.find(isActiveTask);
+  const anyActiveTask =
+    Boolean(activeAppTask) ||
+    providerDownloads.some(isActiveTask) ||
+    toolchainDownloads.some(isActiveTask);
 
   const appOffering = offerings?.appOnly;
-  const anyAppUpdate = !!appOffering?.available;
-  const highlight = anyAppUpdate || hasBinaryUpdates || !!activeTask;
+  const highlight = hasAnyUpdate || anyActiveTask;
 
   const handleInstall = useCallback(async () => {
     setError(null);
@@ -67,31 +73,27 @@ export default function AppUpdateMenu({
     return null;
   }
 
-  // Active app-download progress lives in the tab page header (far right) —
-  // keep this control as a stable UPDATE button so Quick Settings does not jump.
-
   return (
     <div ref={rootRef} className="relative flex-shrink-0">
       <button
         type="button"
         onClick={() => {
-          setOpen((v) => !v);
-          onRefresh?.();
+          const next = !open;
+          setOpen(next);
+          if (next) void refreshOfferings(false);
         }}
         className={`app-header-update-btn app-chrome-control-btn px-1.5 type-tiny font-mono tracking-wider uppercase transition-colors leading-none relative ${
-          highlight
-            ? "upd-menu-btn--active"
-            : "upd-menu-btn--idle"
+          highlight ? "upd-menu-btn--active" : "upd-menu-btn--idle"
         }`}
         title={
-          activeTask
-            ? "App update downloading — progress is in the page header (right)"
+          anyActiveTask
+            ? "Software update in progress — open DOWNLOADS → SOFTWARE for details"
             : highlight
-              ? "Updates available — App here; engine installs in DOWNLOADS, SOFTWARE tab"
-              : "App update (engine installs in DOWNLOADS, SOFTWARE tab)"
+              ? "Updates available — click for summary or open DOWNLOADS → SOFTWARE"
+              : "Software updates (App, Engines, CUDA Runtimes)"
         }
       >
-        {activeTask ? "UPDATING…" : "UPDATE"}
+        {anyActiveTask ? "UPDATING…" : "UPDATE"}
         {highlight && (
           <span
             className="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full upd-menu-dot animate-pulse"
@@ -101,26 +103,24 @@ export default function AppUpdateMenu({
       </button>
 
       {open && (
-        <div className="app-update-menu-popover absolute top-full right-0 mt-1.5 w-[320px] z-[9999] rounded-sm border upd-bord--warn30 shadow-2xl p-3 space-y-3">
+        <div className="app-update-menu-popover absolute top-full right-0 mt-1.5 w-[340px] z-[9999] rounded-sm border upd-bord--warn30 shadow-2xl p-3 space-y-3">
           <div className="space-y-0.5">
             <div className="type-body font-mono upd-popover-title tracking-wider uppercase">
-              {anyAppUpdate ? "App update available" : "App update"}
+              {hasAnyUpdate ? "Updates available" : "Software updates"}
             </div>
             <p className="type-label font-mono upd-popover-sub leading-relaxed">
               {offerings
                 ? `Running v${offerings.currentVersion}${
                     !offerings.enginesAvailable ? " · no engines on disk" : ""
                   }`
-                : "Checking GitHub…"}
+                : "Checking release channels…"}
             </p>
           </div>
 
           {appOffering && (appOffering.available || appOffering.version) ? (
             <div
               className={`rounded-sm border p-2.5 space-y-2 ${
-                appOffering.available
-                  ? "upd-offer--available"
-                  : "upd-offer--idle"
+                appOffering.available ? "upd-offer--available" : "upd-offer--idle"
               }`}
             >
               <div className="flex items-start justify-between gap-2">
@@ -140,25 +140,27 @@ export default function AppUpdateMenu({
                 )}
               </div>
 
-              {appOffering.available ? (
+              {hasAppUpdate ? (
                 <button
                   type="button"
-                  disabled={!!activeTask}
+                  disabled={Boolean(activeAppTask)}
                   onClick={() => void handleInstall()}
                   className="w-full value-chip-active type-label font-mono uppercase tracking-wider px-2 py-1.5 rounded-sm disabled:opacity-40"
                 >
-                  Download App update
+                  {activeAppTask ? "Downloading App update…" : `Download v${appOffering.version}`}
                 </button>
               ) : (
-                <p className="type-label font-mono upd-offer-up-to-date">Up to date on this channel</p>
+                <p className="type-label font-mono upd-offer-up-to-date">
+                  App is up to date (v{appOffering.version})
+                </p>
               )}
 
               {appOffering.releaseNotes && (
-                <details className="group">
+                <details className="group" open={hasAppUpdate}>
                   <summary className="type-tiny font-mono upd-popover-rn cursor-pointer uppercase tracking-wider">
-                    Release notes
+                    What's new{appOffering.version ? ` in v${appOffering.version}` : ""}
                   </summary>
-                  <div className="mt-1.5 pt-1.5 border-t upd-bord--a6 max-h-32 overflow-y-auto">
+                  <div className="mt-1.5 pt-1.5 border-t upd-bord--a6 max-h-44 overflow-y-auto eink-scrollbar">
                     <ReleaseNotesBody text={appOffering.releaseNotes} />
                   </div>
                 </details>
@@ -170,16 +172,29 @@ export default function AppUpdateMenu({
             </p>
           )}
 
+          {pendingEngineUpdates.length > 0 && (
+            <div className="rounded-sm border p-2 space-y-1 upd-offer--available">
+              <div className="type-tiny font-mono font-bold uppercase tracking-wider upd-offer-title">
+                Engine updates available
+              </div>
+              <p className="type-label font-mono upd-popover-sub leading-relaxed">
+                {pendingEngineUpdates
+                  .map((m) => `${m.label}${m.packVersion ? ` (${m.packVersion})` : ""}`)
+                  .join(" · ")}
+              </p>
+            </div>
+          )}
+
           <button
             type="button"
             onClick={() => {
               setOpen(false);
               dispatchNavigateConfig({ downloadsView: "software" });
             }}
-            className="w-full text-left rounded-sm upd-catalog-link px-2.5 py-2 type-label font-mono transition-colors uppercase tracking-wider"
-            title="DOWNLOADS, SOFTWARE tab — app update, engine installs, Foundry"
+            className="w-full text-left rounded-sm border upd-catalog-link px-2.5 py-2 type-label font-mono transition-colors uppercase tracking-wider"
+            title="DOWNLOADS → SOFTWARE — app updates, engine packs, CUDA runtimes & Foundry SDK"
           >
-            Software downloads →
+            Open Software Updates →
           </button>
 
           {error && <p className="type-label font-mono upd-error--popover">{error}</p>}

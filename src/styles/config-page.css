@@ -307,3 +307,28 @@
 .dist-preset--local .dist-preset__title {
   color: var(--theme-info);
 }
+
+.dist-notes {
+  padding: 7px 8px;
+  border: 1px solid color-mix(in srgb, var(--theme-text) 9%, transparent);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--theme-text) 2%, var(--theme-panel-accent));
+}
+
+.dist-notes__label {
+  color: var(--theme-text-muted);
+}
+
+.dist-notes__textarea {
+  resize: vertical;
+  min-height: 76px;
+  border-color: color-mix(in srgb, var(--theme-border) 80%, transparent);
+  background: color-mix(in srgb, var(--theme-panel) 80%, transparent);
+  color: var(--theme-text);
+  line-height: 1.4;
+}
+
+.dist-notes__textarea:focus {
+  outline: none;
+  border-color: color-mix(in srgb, var(--theme-accent) 55%, transparent);
+}

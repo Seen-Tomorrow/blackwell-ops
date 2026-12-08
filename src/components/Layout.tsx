@@ -1,7 +1,8 @@
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, type CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { Tab } from "../App";
-import type { ProviderConfig, UpdateOfferings } from "../lib/types";
+import type { ProviderConfig } from "../lib/types";
+import { useSoftwareUpdates } from "../context/SoftwareUpdatesContext";
 import type { ConfigSubTab, DownloadsSubTab, FoundrySubTab } from "../lib/appNav";
 import type { SetupPhase } from "../lib/setupGuide";
 import HeaderNav from "./HeaderNav";
@@ -70,9 +71,6 @@ interface LayoutProps {
   onTabChange: (tab: Tab) => void;
   children: React.ReactNode;
   providers?: ProviderConfig[];
-  updateOfferings?: UpdateOfferings | null;
-  onRefreshUpdateOfferings?: () => void;
-  hasBinaryUpdates?: boolean;
   /** At least one engine slot is loading/running. */
   hasLiveEngines?: boolean;
   /** First-run wizard active — lock ENGINES / LOGS. */
@@ -95,9 +93,6 @@ export default function Layout({
   onTabChange,
   children,
   providers = [],
-  updateOfferings,
-  onRefreshUpdateOfferings,
-  hasBinaryUpdates,
   hasLiveEngines = false,
   setupGuideActive = false,
   setupGuidePhase,
@@ -108,6 +103,7 @@ export default function Layout({
   foundrySubTab,
   onFoundrySubTabChange,
 }: LayoutProps) {
+  const { offerings: updateOfferings, hasAnyUpdate, refreshOfferings } = useSoftwareUpdates();
   const [zoom, setZoom] = useState(loadZoom);
   const [textScale, setTextScale] = useState(loadTextScale);
   const zoomRef = useRef(zoom);
@@ -435,11 +431,11 @@ export default function Layout({
       setUpdFakeVersion(status.overrideVersion);
       saveDevUpdateVersionFake(status.overrideVersion);
       dispatchAppEvent(EVENTS.updateOfferingsRefresh);
-      onRefreshUpdateOfferings?.();
+      void refreshOfferings(false);
     } catch (err) {
       console.error("toggle_dev_update_version_fake failed:", err);
     }
-  }, [onRefreshUpdateOfferings]);
+  }, [refreshOfferings]);
 
   useEffect(() => {
     const check = () => setIsMobile(isMobileDevice());
@@ -557,12 +553,12 @@ export default function Layout({
 
   const systemStatusLabel = setupGuideActive
     ? "SETUP INCOMPLETE"
-    : hasBinaryUpdates
+    : hasAnyUpdate
       ? "UPDATE AVAILABLE"
       : hasLiveEngines
         ? "ENGINES LIVE"
         : "READY";
-  const systemStatusTone = setupGuideActive || hasBinaryUpdates
+  const systemStatusTone = setupGuideActive || hasAnyUpdate
     ? "warn"
     : hasLiveEngines
       ? "live"
@@ -719,11 +715,7 @@ export default function Layout({
                     <span className="app-chrome-control-btn shell-scale-readout type-tiny font-mono opacity-60 w-8 text-center" title="App zoom (Ctrl+scroll)">{Math.round(zoom * 100)}%</span>
                     <button type="button" onClick={() => adjustZoom(ZOOM_STEP)} className="app-chrome-control-btn shell-scale-btn type-label font-mono transition-colors leading-none" title="Increase app zoom (Ctrl+scroll)">+</button>
                   </div>
-                  <AppUpdateMenu
-                    offerings={updateOfferings ?? null}
-                    hasBinaryUpdates={hasBinaryUpdates}
-                    onRefresh={onRefreshUpdateOfferings}
-                  />
+                  <AppUpdateMenu />
                 </div>
               </div>
             </div>

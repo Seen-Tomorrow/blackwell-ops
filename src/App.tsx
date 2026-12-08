@@ -17,6 +17,7 @@ function TabFallback() {
 import { StatusProvider } from "./context/StatusBarContext";
 
 import { TelemetryProvider, type GpuPollTier } from "./context/TelemetryContext";
+import { SoftwareUpdatesProvider } from "./context/SoftwareUpdatesContext";
 import { FusionProvider } from "./context/FusionContext";
 import { ThemeProvider } from "./context/ThemeContext";
 import { DisplayTextureProvider } from "./context/DisplayTextureContext";
@@ -29,7 +30,6 @@ import { useTauriListen } from "./hooks/useTauriListen";
 import {
   isPowerUserActive,
   loadPowerUserState,
-  saveStartupUpdatesCache,
   loadHwMonitorOpen,
   KEYS,
   subscribeStorage,
@@ -41,9 +41,8 @@ import { commitStagedDraftValues, discardStagedDraftValues } from "./lib/specDra
 import { useLibrarySchedule } from "./hooks/useLibrarySchedule";
 import type { ModelScanPatch } from "./lib/libraryJobs";
 
-import { BINARY_UPDATES_ENABLED } from "./lib/foundry_constants";
 import { isActiveEngineSlot, stopAllEngines } from "./lib/engineStack";
-import type { ModelEntry, ExtraFileEntry, StackEntry, LogBatch, SystemEvent, ProviderConfig, UpdateOfferings, CatalogUpdateEntry, CatalogScanReport, ModelPathScan } from "./lib/types";
+import type { ModelEntry, ExtraFileEntry, StackEntry, LogBatch, SystemEvent, ProviderConfig, CatalogUpdateEntry, CatalogScanReport, ModelPathScan } from "./lib/types";
 import {
   appendLogBatch,
   appendSystemEvent,
@@ -201,43 +200,8 @@ function App() {
     };
   }, []);
 
-  // ── Startup update check (app + binary updates) ──────────────────────
-  const [updateOfferings, setUpdateOfferings] = useState<UpdateOfferings | null>(null);
-  const [hasBinaryUpdates, setHasBinaryUpdates] = useState(false);
   /** DOWNLOADS: model browser vs software installs/updates. */
   const [downloadsSubTab, setDownloadsSubTab] = useState<"models" | "software">("models");
-
-  const refreshUpdateOfferings = useCallback(async () => {
-    if (!BINARY_UPDATES_ENABLED) return;
-    try {
-      const data = await invoke<UpdateOfferings>("get_update_offerings", { force: false });
-      // Always keep catalog (not only when anyAvailable) so header UPDATE stays usable
-      setUpdateOfferings(data);
-    } catch {
-      /* offline / rate limit */
-    }
-  }, []);
-
-  useEffect(() => {
-    const handler = () => { void refreshUpdateOfferings(); };
-    window.addEventListener(EVENTS.updateOfferingsRefresh, handler);
-    return () => window.removeEventListener(EVENTS.updateOfferingsRefresh, handler);
-  }, [refreshUpdateOfferings]);
-
-  useEffect(() => {
-    if (!BINARY_UPDATES_ENABLED) return;
-    invoke<import("./lib/types").StartupUpdateStatus>("get_startup_updates")
-      .then((data) => {
-        if (data.updateOfferings) {
-          setUpdateOfferings(data.updateOfferings);
-        }
-        const binaryPending = (data.binaryUpdates || []).some((bu) =>
-          (bu.updates || []).some((u) => u.available),
-        );
-        setHasBinaryUpdates(binaryPending || !!data.updateOfferings?.anyAvailable);
-      })
-      .catch(() => {});
-  }, []);
 
   // Config/list only — do NOT re-run --version on every app reload (Providers page owns that).
   const reloadProviders = useCallback(async () => {
@@ -667,14 +631,12 @@ function App() {
         <IndustrialBezelTextureProvider>
         <FoundryProvider>
           <TelemetryProvider pollingActive={hwMonitorOpen || activeTab === "catalog" || hasLiveEngines} cpuPollingActive={hwMonitorOpen} gpuPollTier={gpuPollTier}>
+            <SoftwareUpdatesProvider providers={providers} onProvidersChange={setProviders}>
             <StatusProvider value={statusValue}>
             <Layout
               activeTab={activeTab}
               onTabChange={handleTabChange}
               providers={providers}
-              updateOfferings={updateOfferings}
-              onRefreshUpdateOfferings={refreshUpdateOfferings}
-              hasBinaryUpdates={hasBinaryUpdates}
               hasLiveEngines={hasLiveEngines}
               setupGuideActive={setupGuide.active}
               setupGuidePhase={setupGuide.phase}
@@ -752,6 +714,7 @@ function App() {
 
             </Layout>
           </StatusProvider>
+          </SoftwareUpdatesProvider>
         </TelemetryProvider>
       </FoundryProvider>
         </IndustrialBezelTextureProvider>

@@ -121,7 +121,6 @@ export const KEYS = {
   logsAnsiEnabled: `${STORAGE_PREFIX}logs-ansi-enabled`,
   /** Legacy session-log pref (UI removed — capture is on unless BLACKWELL_SESSION_LOG=0). */
   sessionLogEnabled: `${STORAGE_PREFIX}session-log-enabled`,
-  startupUpdates: `${STORAGE_PREFIX}startup-updates`,
   /** Dev: fake installed version for in-app updater testing (e.g. "1.0.9"). */
   devUpdateVersionFake: `${STORAGE_PREFIX}dev-update-version-fake`,
   fusionHeroTpsMode: `${STORAGE_PREFIX}fusion-hero-tps`,
@@ -1092,19 +1091,6 @@ export function saveModelHubSplitRatio(ratio: number): void {
     Math.max(MODEL_HUB_SPLIT_RATIO_MIN, ratio),
   );
   writeStorage(KEYS.modelHubSplitWidth, String(Number(clamped.toFixed(4))));
-}
-
-export interface StartupUpdatesCache {
-  timestamp: number;
-  binaryUpdates: unknown[];
-}
-
-export function loadStartupUpdatesCache(): StartupUpdatesCache | null {
-  return readJsonStorage<StartupUpdatesCache>(KEYS.startupUpdates);
-}
-
-export function saveStartupUpdatesCache(cache: StartupUpdatesCache): void {
-  writeJsonStorage(KEYS.startupUpdates, cache);
 }
 
 export function loadFoundryLastRefresh(providerSignature: string): number {

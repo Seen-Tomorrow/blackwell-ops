@@ -52,12 +52,10 @@
 /* Popover error line (telemetry-red) */
 .upd-error--popover { color: var(--theme-danger); }
 
-/* ══ UpdatesConfig · hairline rules + dark washes ════════════════ */
+/* ══ Shared popover rules ════════════════════════════════════════ */
 
-/* Release-notes / header / task-strip rule (white/[0.06]) */
+/* Release-notes divider rule */
 .upd-bord--a6 { border-color: color-mix(in srgb, var(--theme-text) 6%, transparent); }
 
-/* Profile-pill box + task strip (black/20, black/15) */
-
-/* Popover frame (border-yellow-400/30) */
+/* Popover frame */
 .upd-bord--warn30 { border-color: color-mix(in srgb, var(--theme-warn) 30%, transparent); }
