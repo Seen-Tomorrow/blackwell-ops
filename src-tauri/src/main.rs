@@ -13,6 +13,7 @@ mod engine_denials;
 mod engine_packs;
 mod disk_io_pdh;
 mod cpu_topology;
+mod cpu_temp;
 mod telemetry;
 mod config;
 mod engine_stack;

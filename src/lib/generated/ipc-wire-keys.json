@@ -8,7 +8,7 @@
   "CompanionCandidate": ["path", "label", "size_bytes", "size_str", "source", "precision", "score", "reason", "split_no", "split_count", "lookup_dims"],
   "CompanionReport": ["model_path", "mmproj", "engram"],
   "CompanionSlot": ["role", "integrated", "auto", "confidence", "reason", "pinned", "candidates"],
-  "CpuInfo": ["name", "cores", "threads", "max_clock_mhz", "current_clock_mhz", "avg_usage_percent", "core_usages"],
+  "CpuInfo": ["name", "cores", "threads", "max_clock_mhz", "current_clock_mhz", "avg_usage_percent", "core_usages", "temp_c"],
   "DenialRuleView": ["id", "knob", "values", "architectures", "reason"],
   "DenialsView": ["version", "denials"],
   "DiskCheckResult": ["quantType", "pathInRepo", "matchType", "diskFileSize", "diskAuthor"],

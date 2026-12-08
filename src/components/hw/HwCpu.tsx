@@ -1,6 +1,13 @@
 import type { KeyboardEvent, ReactNode } from "react";
 import type { CpuInfo } from "../../lib/types";
-import { cpuAvgFill, cpuClockTitle, formatCpuClock } from "../../lib/hwReadouts";
+import {
+  cpuAvgFill,
+  cpuClockTitle,
+  cpuTempTitle,
+  cpuTempTone,
+  formatCpuClock,
+  formatCpuTemp,
+} from "../../lib/hwReadouts";
 import CpuCoreGrid from "./CpuCoreGrid";
 import HwFill from "./HwFill";
 
@@ -28,6 +35,9 @@ export default function HwCpu({ cpu, coresOpen, onToggleCores }: HwCpuProps) {
   const heroUnit = showCores ? "MHz" : "%";
   const heroTitle = showCores ? cpuClockTitle(cpu) : `Average utilization ${avg}%`;
 
+  const hasTemp = cpu.temp_c != null && Number.isFinite(cpu.temp_c) && cpu.temp_c > 0;
+  const tempToneVal = hasTemp ? cpuTempTone(cpu.temp_c!) : "none";
+
   const onHeadKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
@@ -47,9 +57,18 @@ export default function HwCpu({ cpu, coresOpen, onToggleCores }: HwCpuProps) {
         </p>
       </div>
       <div className="hw-cpu__head-right">
-        <span className="hw-cpu__cores-badge" data-on={coresOpen ? "true" : "false"}>
-          CORES {coresOpen ? "ON" : "OFF"}
-        </span>
+        <div className="hw-cpu__head-badges">
+          <span
+            className="hw-cpu__temp"
+            data-tone={tempToneVal}
+            title={cpuTempTitle(cpu)}
+          >
+            {formatCpuTemp(cpu)}
+          </span>
+          <span className="hw-cpu__cores-badge" data-on={coresOpen ? "true" : "false"}>
+            CORES {coresOpen ? "ON" : "OFF"}
+          </span>
+        </div>
         <div className="hw-cpu__hero" data-mhz={showCores ? "true" : "false"} title={heroTitle}>
           <span className="hw-cpu__hero-val">{heroVal}</span>
           <span className="hw-cpu__hero-unit">{heroUnit}</span>

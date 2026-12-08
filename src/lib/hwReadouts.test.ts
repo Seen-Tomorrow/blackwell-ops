@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
-import type { GpuInfo, SystemInfo } from "./types";
+import type { CpuInfo, GpuInfo, SystemInfo } from "./types";
 import {
   barStep,
   cpuAvgFill,
   cpuClockTitle,
+  cpuTempTone,
   fillLevel,
   formatCpuClock,
+  formatCpuTemp,
   formatPcieRate,
   hwTotals,
   pcieReadout,
@@ -177,6 +179,21 @@ describe("fill tones", () => {
     expect(tempTone(71)).toBe("warm");
     expect(tempTone(85)).toBe("warm");
     expect(tempTone(86)).toBe("hot");
+  });
+
+  it("classifies CPU temperature thresholds with higher thermal headroom", () => {
+    expect(cpuTempTone(60)).toBe("cool");
+    expect(cpuTempTone(75)).toBe("cool");
+    expect(cpuTempTone(76)).toBe("warm");
+    expect(cpuTempTone(88)).toBe("warm");
+    expect(cpuTempTone(89)).toBe("hot");
+  });
+
+  it("formats CPU temperature and degrades cleanly when absent", () => {
+    const base: CpuInfo = { name: "CPU", cores: 8, threads: 16, max_clock_mhz: 4_300, avg_usage_percent: 10, core_usages: [] };
+    expect(formatCpuTemp(base)).toBe("—°C");
+    expect(formatCpuTemp({ ...base, temp_c: 64.4 })).toBe("64°C");
+    expect(formatCpuTemp({ ...base, temp_c: 64.6 })).toBe("65°C");
   });
 });
 

@@ -101,6 +101,7 @@ function cpuSnapshotEqual(a: CpuInfo | null, b: CpuInfo): boolean {
     || a.threads !== b.threads
     || a.max_clock_mhz !== b.max_clock_mhz
     || (a.current_clock_mhz ?? null) !== (b.current_clock_mhz ?? null)
+    || (a.temp_c ?? null) !== (b.temp_c ?? null)
     || a.avg_usage_percent !== b.avg_usage_percent
   ) {
     return false;

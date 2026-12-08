@@ -72,6 +72,9 @@ pub struct CpuInfo {
     pub current_clock_mhz: u32,
     pub avg_usage_percent: f32,
     pub core_usages: Vec<f32>, // per-core usage percentages from PerfMon
+    /// Live CPU temperature (°C) from HWiNFO / Core Temp shared memory or PDH thermal zones.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temp_c: Option<f32>,
 }
 
 /// Cached WMI MaxClockSpeed — base advertised MHz (not turbo peak).
@@ -512,6 +515,7 @@ pub async fn scan_cpu() -> Result<CpuInfo, String> {
             current_clock_mhz: 0,
             avg_usage_percent: 0.0,
             core_usages: vec![0.0; 32],
+            temp_c: None,
         });
     }
 
@@ -541,6 +545,8 @@ pub async fn scan_cpu() -> Result<CpuInfo, String> {
         .or(if sysinfo_avg > 0 { Some(sysinfo_avg) } else { None })
         .unwrap_or(0);
 
+    let temp_c = crate::cpu_temp::sample_cpu_temp_c();
+
     Ok(CpuInfo {
         name: cpus[0].brand().to_string(),
         cores: System::physical_core_count().unwrap_or(threads / 2).max(1),
@@ -549,6 +555,7 @@ pub async fn scan_cpu() -> Result<CpuInfo, String> {
         current_clock_mhz,
         avg_usage_percent: avg_usage,
         core_usages,
+        temp_c,
     })
 }
 

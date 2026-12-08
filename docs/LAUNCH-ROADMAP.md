@@ -57,8 +57,8 @@
 
 ### P0 — Legal, Supply-Chain & Trust (Showstoppers)
 - [x] Resolve Foundry/CUDA toolchain redistribution compliance & restore NVIDIA `EULA.txt`/`LICENSE` notices — **Implemented Vendor-Direct Portable Multi-Backend SDK (`<app_root>/sdk/`)**: provisions official NVIDIA redistrib + Microsoft VS/Win11SDK + CMake + Ninja directly from vendor CDNs with vendor licenses intact, supports `edge`/`stable`/`exp` profiles + Foundry `EXP` CUDA/MSVC version selector (`vendor_list_exp_versions`), and removes legacy `.7z` toolchain redistribution scripts (`src-tauri/src/vendor_toolchain/`, `foundry_toolchain.rs`, `FoundryBuildForm.tsx`, `FoundryToolchainPanel.tsx`).
-- [ ] Sign `channel.json` with offline minisign/Ed25519 key and verify signature in `src-tauri/src/github_releases.rs` / `release_channels.rs` *(unused `tauri-plugin-updater` removed from `Cargo.toml`, `main.rs`, and `tauri.conf*.json`)*
-- [ ] Set up Windows Authenticode code signing (SignPath Foundation for GPLv3 or Azure Trusted Signing)
+- [x] Sign `channel.json` with offline minisign/Ed25519 key and verify signature in `src-tauri/src/github_releases.rs` / `release_channels.rs` — **Implemented**: offline `channel-sign` Rust CLI + `scripts/channel-sign.ps1`, `src-tauri/channel-pubkeys.json`, Ed25519 verification of raw `channel.json` bytes against `channel.json.sig` (live + cached) in `github_releases.rs`/`release_channels.rs`, and `majestic.ps1` ship integration. *(Owner action: run `pwsh scripts/channel-sign.ps1 -Mode init` once to generate & back up the offline key and pin the pubkey.)*
+- [ ] Set up Windows Authenticode code signing via SignPath Foundation — **Repo prep complete** (`README.md` SignPath Code Signing Policy, updated `docs/CODE-SIGNING.md`, manual `.github/workflows/signpath-release.yml`); awaiting SignPath Foundation approval & GitHub secrets.
 - [x] Reconcile license headers cleanly (root GPLv3 vs. MIT on `gateway/` & `link/` once split) — **Executed**: OYM Link (`link/` + remote half of `gateway/` + scripts + `REMOTE` UI) spun out to `../oym-link`; local Codex harness bridge re-homed into GPL-3.0 `harness-bridge/` crate.
 
 ### P1 — First-Impression UX & Dev-Leak Cleanup
@@ -66,7 +66,7 @@
 - [x] Remove `"....In maintanace..."` stub (`ENGINE LOAD INVENTORY`), copy typos, and hardcoded `"9950X3D"` text in `src/components/RuntimeConfig.tsx`
 - [x] Demote `MEMORY LOG` (hidden in Autopilot REL, keeping Assisted/DEV access), remove permanent `RECOVERY` header button (`Layout.tsx`), and clean `"NoBSproof"` tooltip jargon (`EngineLaunchDock.tsx`)
 - [ ] Consolidate software/runtime updates into one canonical flow (currently split across Header `UPDATE`, `DOWNLOAD -> SOFTWARE`, `CONFIG -> ENGINE`)
-- [ ] Add 1-click "Connect External Client" API presets (Codex, Claude Code, Cline, Roo Code, OpenCode, Open WebUI, Continue)
+- [x] Add 1-click "Connect External Client" API presets (Codex, Claude Code, Cline, Roo Code, OpenCode, Open WebUI, Continue) — **Implemented** (`src/lib/externalClientPresets.ts`, `src/components/ConnectClientPresets.tsx`, wired into `CatalogQuickStrip.tsx` and `StackView.tsx`).
 
 ### P1 — Integrated Codex Harness Hardening
 - [x] Fix REL Admin MCP elevation mismatch (elevated `--mcp-serve` loopback sidecar spawned via `gsudo` when Admin mode is enabled)
@@ -85,12 +85,12 @@
 - [x] `src-tauri/src/bench_archive.rs`: Divide aggregate multi-slot `gen_tps` by `parallel_requests` before `Suspect`/`Rejected` classification; fix cosmetic `wall_ms` log in `src-tauri/src/burst_bench.rs:318`
 - [x] `src/services/vram/shared.ts` & `src/hooks/useLayerPlan.ts`: Deduplicate `kvBytesForQuant` and add `f8_e4m3` (`1.0`, currently falls back to `2.0`)
 - [x] `src-tauri/src/templates.rs:14-39`: Fix `resolve_auto_value` raw `cache.get(model_path)` backslash lookup bug on Windows
-- [x] `src-tauri/src/telemetry.rs:546`: Fix `cores: threads / 2` using `System::physical_core_count()` (remaining: >64-LP multi-processor-group support + Intel `EfficiencyClass` in `src-tauri/src/cpu_topology.rs`)
+- [x] `src-tauri/src/telemetry.rs`, `cpu_topology.rs`, `cpu_temp.rs`, `HwCpu.tsx`: Fixed `cores` via `System::physical_core_count()`, added `>64-LP` multi-processor-group + Intel hybrid `EfficiencyClass` P-core affinity in `cpu_topology.rs`, and added zero-spawn CPU temperature telemetry (HWiNFO / Core Temp shared memory + PDH ACPI thermal zones) to the HW Monitor CPU widget.
 - [x] `src-tauri/src/disk_io_pdh.rs:44,71-76`: Fix PDH query handle leak on partial init and `counter_double` status check (`ERROR_SUCCESS` + `value.CStatus`)
 - [x] `src/components/EngineConfigPanel.tsx:339-355`: Remove duplicate raw `listen("foundry-progress")` inside `useEffect`
-- [ ] `foundry/patches/ggml-master-memory-ledger.patch`: Fix `(device, kind, tag)` overwrite under external speculative drafts and lift hardcoded `tensor_split[8]`
+- [x] `foundry/patches/ggml-master-memory-ledger.patch`: Scoped target/draft tags (`server_memory_ledger_set_scope` / `reset`) to prevent overwrite under external speculative drafts and lifted hardcoded `tensor_split[8]` to dynamic device count (`npm run check:patches` passing on `origin/master`).
 - [x] `src-tauri/src/launch_memory_parse.rs:218,479`: Lift hardcoded `CUDA0..CUDA3` limit for 5+ GPU hosts
-- [ ] `src-tauri/src/xet_client.rs` & `downloads.rs`: Add Xorb HTTP retries, 2x free-space preflight, priority/scheduler integration, and sub-term/checkpoint resilience; persist priority in `download_manager.rs`
+- [x] `src-tauri/src/xet_client.rs`, `downloads.rs`, `download_manager.rs`: Added Xorb HTTP retries (backoff), free-space preflight, shared `(priority, id)` scheduler integration across all Xet paths, prefix sub-term reuse + `.xet.ckpt.json` checkpoint resume, and manifest priority persistence.
 - [x] `src-tauri/src/model_catalog.rs:173`, `file_role.rs:187`, `companions.rs`, `gguf_meta.rs`, `gguf_shape.rs`: Fixed case-sensitive `.gguf`, `imatrix`-as-`Mmproj` fallback, `.gguf_file` companion discovery, and unified canonical GGML type table (`gguf_meta::ggml_type_info`) covering `MXFP4` / `NVFP4` / `Q1_0` / `Q2_0` / `F8_E4M3`
 - [x] `src-tauri/src/engine_deps.rs:238`: Include `msvc_runtime_dir()` in `missing_dependencies_for_profile`
 - [x] `scripts/majestic/majestic.ps1:731-804`, `run-release-plan.ps1:209`, `distribution.rs`, `release-channels.json`: Removed dead `pi` check block and retired legacy GitHub `toolchain` channel / `pack:toolchain` / `ship:toolchain` (DEV-only `LOCAL_REL_DIR` already honors `BLACKWELL_LOCAL_REL_DIR`)

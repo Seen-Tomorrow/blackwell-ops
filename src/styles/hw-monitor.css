@@ -565,6 +565,31 @@
   flex-shrink: 0;
 }
 
+.hw-cpu__head-badges {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.hw-cpu__temp {
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.hw-cpu__temp[data-tone="cool"] { color: var(--tel-vram); }
+.hw-cpu__temp[data-tone="warm"] { color: var(--tel-amber); }
+.hw-cpu__temp[data-tone="hot"] {
+  color: var(--tel-hot);
+  text-shadow: 0 0 8px color-mix(in srgb, var(--tel-hot) 40%, transparent);
+}
+.hw-cpu__temp[data-tone="none"] {
+  color: color-mix(in srgb, var(--theme-text-muted) 65%, transparent);
+  font-weight: 500;
+}
+
 .hw-cpu__cores-badge {
   font-family: var(--font-sans);
   font-size: var(--type-hairline);

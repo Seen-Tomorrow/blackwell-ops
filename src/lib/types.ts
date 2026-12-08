@@ -770,6 +770,8 @@ export interface CpuInfo {
   current_clock_mhz?: number;
   avg_usage_percent: number;
   core_usages: number[]; // per-core usage percentage (0-100)
+  /** Live CPU temperature (°C) from HWiNFO, Core Temp, or ACPI thermal zones. */
+  temp_c?: number;
 }
 
 export interface SystemInfo {

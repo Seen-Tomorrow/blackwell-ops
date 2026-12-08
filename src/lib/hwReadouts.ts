@@ -120,6 +120,27 @@ export function tempTone(temp: number): TempTone {
   return "cool";
 }
 
+/** CPU thermal headroom runs ~5–10 °C higher than GPU dies (TJmax 95–100 °C). */
+export function cpuTempTone(temp: number): TempTone {
+  if (temp > 88) return "hot";
+  if (temp > 75) return "warm";
+  return "cool";
+}
+
+export function formatCpuTemp(cpu: CpuInfo): string {
+  const t = cpu.temp_c;
+  if (t == null || !Number.isFinite(t) || t <= 0) return "—°C";
+  return `${Math.round(t)}°C`;
+}
+
+export function cpuTempTitle(cpu: CpuInfo): string {
+  const t = cpu.temp_c;
+  if (t != null && Number.isFinite(t) && t > 0) {
+    return `CPU temperature ${t.toFixed(1)}°C`;
+  }
+  return "CPU temperature unavailable — uses Windows ACPI thermal zones, HWiNFO (Shared Memory enabled), or Core Temp";
+}
+
 /* ── NVML throttle reasons ──────────────────────────────────────── */
 
 /** `nvmlClocksThrottleReason_t` bits worth showing; idle/app-clock/reliability bits are noise. */
