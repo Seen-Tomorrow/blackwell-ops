@@ -1235,6 +1235,23 @@ function Publish-ChannelRelease {
         $manifestPath = Write-ChannelManifestFile -OutDir $out_root -Tag $Tag -Product $channel.product -Latest $latest -Releases $releases
     }
 
+    $pinnedPubkeys = @(Get-PinnedChannelPubkeys)
+    $signingKeyPath = if ($env:BLACKWELL_CHANNEL_SIGNING_KEY) {
+        $env:BLACKWELL_CHANNEL_SIGNING_KEY
+    } else {
+        Join-Path $root 'scripts\majestic\.channel-signing.key'
+    }
+    $sigPath = $null
+    if (Test-Path -LiteralPath $signingKeyPath) {
+        $sigPath = Join-Path $out_root (Get-ChannelManifestSigAssetName)
+        & (Join-Path $root 'scripts\channel-sign.ps1') -Mode sign -KeyFile $signingKeyPath -InFile $manifestPath -OutFile $sigPath
+        if ($LASTEXITCODE -ne 0) { throw "channel-sign failed for $Tag/channel.json" }
+        gh release upload $Tag --repo $repo --clobber $sigPath
+        if ($LASTEXITCODE -ne 0) { throw "gh release upload $Tag (channel.json.sig) failed" }
+    } elseif ($pinnedPubkeys.Count -gt 0) {
+        throw "Channel signing keys are pinned in src-tauri/channel-pubkeys.json, but signing key '$signingKeyPath' is missing — refusing to publish unsigned $Tag/channel.json."
+    }
+
     gh release upload $Tag --repo $repo --clobber $manifestPath
     if ($LASTEXITCODE -ne 0) { throw "gh release upload $Tag (channel.json) failed" }
     if ($Tag -eq 'engines') {
@@ -1244,8 +1261,8 @@ function Publish-ChannelRelease {
     }
     Write-Majestic "Published & verified $Tag/channel.json" -Color Green
 
-    # Prune: keep exactly what the manifest references, plus the manifest itself.
-    $keep = @((Get-ChannelManifestAssetName))
+    # Prune: keep exactly what the manifest references, plus the manifest (and its signature).
+    $keep = @((Get-ChannelManifestAssetName), (Get-ChannelManifestSigAssetName))
     if ($Tag -eq 'engines') {
         $keep += @($kept | ForEach-Object { $_.asset })
     } else {

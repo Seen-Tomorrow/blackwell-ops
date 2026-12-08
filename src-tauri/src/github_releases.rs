@@ -15,7 +15,8 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
 use crate::release_channels::{
-    EngineChannelManifest, ProductChannelManifest, MANIFEST_ASSET, TAG_APP, TAG_ENGINES, TAG_FULL,
+    EngineChannelManifest, ProductChannelManifest, MANIFEST_ASSET, MANIFEST_SIG_ASSET, TAG_APP,
+    TAG_ENGINES, TAG_FULL,
 };
 
 pub const GITHUB_REPO: &str = "Seen-Tomorrow/blackwell-ops";
@@ -144,6 +145,11 @@ struct GitHubCacheEntry {
     fetched_at: u64,
     etag: Option<String>,
     body: serde_json::Value,
+    /// Exact UTF-8 raw bytes and detached `channel.json.sig` when manifest signing is active.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    raw_body: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    raw_sig: Option<String>,
 }
 
 fn read_github_cache(url: &str) -> Option<GitHubCacheEntry> {
@@ -329,6 +335,8 @@ async fn github_get_json_cached(
         fetched_at: now_unix_secs(),
         etag: new_etag.or_else(|| prior.and_then(|e| e.etag)),
         body: body.clone(),
+        raw_body: None,
+        raw_sig: None,
     };
     write_github_cache(&url, &entry);
     {
@@ -412,6 +420,8 @@ async fn github_get_json_conditional(
 
 /// Fetch and parse `<tag>/channel.json` — the only way the client learns about artifacts.
 /// Uses direct `releases/download/<tag>/channel.json` (zero `api.github.com` calls).
+/// When Ed25519 keys are pinned in `src-tauri/channel-pubkeys.json`, also fetches
+/// `<tag>/channel.json.sig` and verifies the exact manifest bytes before trusting or caching.
 async fn fetch_channel_manifest_value(
     tag: &str,
     force: bool,
@@ -422,7 +432,12 @@ async fn fetch_channel_manifest_value(
         ));
     }
     let url = channel_asset_url(tag, MANIFEST_ASSET);
-    fetch_asset_json(&url, force).await
+    let sig_url = if crate::release_channels::signature_verification_required() {
+        Some(channel_asset_url(tag, MANIFEST_SIG_ASSET))
+    } else {
+        None
+    };
+    fetch_asset_json(&url, sig_url.as_deref(), force).await
 }
 
 pub async fn fetch_product_manifest(
@@ -444,14 +459,31 @@ pub async fn fetch_engine_manifest(force: bool) -> Result<EngineChannelManifest,
     Ok(manifest)
 }
 
+fn cached_entry_if_verified(entry: &GitHubCacheEntry, require_sig: bool) -> Option<serde_json::Value> {
+    if !require_sig {
+        return Some(entry.body.clone());
+    }
+    let raw = entry.raw_body.as_deref()?;
+    let sig = entry.raw_sig.as_deref()?;
+    crate::release_channels::verify_manifest_signature(raw.as_bytes(), sig.as_bytes()).ok()?;
+    serde_json::from_str(raw).ok()
+}
+
 /// Fetch a release-asset JSON. Deliberately unauthenticated: release downloads redirect to a
 /// signed object URL, and an Authorization header there is rejected. Disk-cached + single-flight
 /// + failure cooldown; `force` bypasses the TTL (with a short dedup window).
-async fn fetch_asset_json(url: &str, force: bool) -> Result<serde_json::Value, String> {
+async fn fetch_asset_json(
+    url: &str,
+    sig_url: Option<&str>,
+    force: bool,
+) -> Result<serde_json::Value, String> {
+    let require_sig = sig_url.is_some();
     if !force {
         if let Some(entry) = read_github_cache(url) {
             if cache_age(&entry) < CHANNEL_MANIFEST_TTL {
-                return Ok(entry.body);
+                if let Some(body) = cached_entry_if_verified(&entry, require_sig) {
+                    return Ok(body);
+                }
             }
         }
     }
@@ -475,7 +507,9 @@ async fn fetch_asset_json(url: &str, force: bool) -> Result<serde_json::Value, S
     if !force {
         if let Some(entry) = read_github_cache(url) {
             if cache_age(&entry) < CHANNEL_MANIFEST_TTL {
-                return Ok(entry.body);
+                if let Some(body) = cached_entry_if_verified(&entry, require_sig) {
+                    return Ok(body);
+                }
             }
         }
     }
@@ -489,7 +523,9 @@ async fn fetch_asset_json(url: &str, force: bool) -> Result<serde_json::Value, S
         if let Some((at, cooldown, msg)) = g.failures.get(url) {
             if at.elapsed() < *cooldown {
                 if let Some(e) = read_github_cache(url) {
-                    return Ok(e.body);
+                    if let Some(body) = cached_entry_if_verified(&e, require_sig) {
+                        return Ok(body);
+                    }
                 }
                 return Err(format!("{msg} (retry later)"));
             }
@@ -497,9 +533,14 @@ async fn fetch_asset_json(url: &str, force: bool) -> Result<serde_json::Value, S
     }
 
     let prior = read_github_cache(url);
+    let prior_verified = prior
+        .as_ref()
+        .and_then(|e| cached_entry_if_verified(e, require_sig));
     let mut req = GITHUB_CLIENT.get(url).header("User-Agent", "Blackwell-Ops");
-    if let Some(tag) = prior.as_ref().and_then(|e| e.etag.as_deref()) {
-        req = req.header("If-None-Match", tag);
+    if prior_verified.is_some() {
+        if let Some(tag) = prior.as_ref().and_then(|e| e.etag.as_deref()) {
+            req = req.header("If-None-Match", tag);
+        }
     }
 
     let resp = match req.send().await {
@@ -510,21 +551,21 @@ async fn fetch_asset_json(url: &str, force: bool) -> Result<serde_json::Value, S
                 .lock()
                 .failures
                 .insert(url.to_string(), (Instant::now(), FAILURE_BACKOFF, msg.clone()));
-            if let Some(entry) = prior {
-                return Ok(entry.body);
+            if let Some(body) = prior_verified {
+                return Ok(body);
             }
             return Err(msg);
         }
     };
     let status = resp.status();
     if status.as_u16() == 304 {
-        if let Some(mut entry) = prior {
+        if let (Some(mut entry), Some(body)) = (prior.clone(), prior_verified.clone()) {
             entry.fetched_at = now_unix_secs();
             write_github_cache(url, &entry);
             let mut g = GATEWAY_MEM.lock();
             g.failures.remove(url);
-            g.recent.insert(url.to_string(), (Instant::now(), entry.body.clone()));
-            return Ok(entry.body);
+            g.recent.insert(url.to_string(), (Instant::now(), body.clone()));
+            return Ok(body);
         }
     }
     if !status.is_success() {
@@ -533,8 +574,8 @@ async fn fetch_asset_json(url: &str, force: bool) -> Result<serde_json::Value, S
             .lock()
             .failures
             .insert(url.to_string(), (Instant::now(), FAILURE_BACKOFF, msg.clone()));
-        if let Some(entry) = prior {
-            return Ok(entry.body);
+        if let Some(body) = prior_verified {
+            return Ok(body);
         }
         return Err(msg);
     }
@@ -543,9 +584,47 @@ async fn fetch_asset_json(url: &str, force: bool) -> Result<serde_json::Value, S
         .get("ETag")
         .and_then(|v| v.to_str().ok())
         .map(String::from);
-    let body: serde_json::Value = resp
-        .json()
+    let raw_bytes = resp
+        .bytes()
         .await
+        .map_err(|e| format!("Failed to read {url}: {e}"))?;
+
+    let raw_sig_text = if let Some(s_url) = sig_url {
+        let sig_resp = GITHUB_CLIENT
+            .get(s_url)
+            .header("User-Agent", "Blackwell-Ops")
+            .send()
+            .await
+            .map_err(|e| format!("Failed to download {s_url}: {e}"))?;
+        if !sig_resp.status().is_success() {
+            return Err(format!(
+                "Manifest signature missing or unreadable ({}) at {s_url}",
+                sig_resp.status()
+            ));
+        }
+        let sig_bytes = sig_resp
+            .bytes()
+            .await
+            .map_err(|e| format!("Failed to read {s_url}: {e}"))?;
+        crate::release_channels::verify_manifest_signature(&raw_bytes, &sig_bytes)?;
+        Some(
+            String::from_utf8(sig_bytes.to_vec())
+                .map_err(|e| format!("Invalid UTF-8 in {s_url}: {e}"))?,
+        )
+    } else {
+        None
+    };
+
+    let raw_body_text = if require_sig {
+        Some(
+            String::from_utf8(raw_bytes.to_vec())
+                .map_err(|e| format!("Invalid UTF-8 in {url}: {e}"))?,
+        )
+    } else {
+        None
+    };
+
+    let body: serde_json::Value = serde_json::from_slice(&raw_bytes)
         .map_err(|e| format!("Failed to parse {url}: {e}"))?;
     write_github_cache(
         url,
@@ -553,6 +632,8 @@ async fn fetch_asset_json(url: &str, force: bool) -> Result<serde_json::Value, S
             fetched_at: now_unix_secs(),
             etag: new_etag,
             body: body.clone(),
+            raw_body: raw_body_text,
+            raw_sig: raw_sig_text,
         },
     );
     {
@@ -1650,6 +1731,8 @@ mod tests {
             fetched_at: now_unix_secs(),
             etag: Some("\"abc123\"".into()),
             body: serde_json::json!({ "tag_name": "v9.9.9" }),
+            raw_body: None,
+            raw_sig: None,
         };
         write_github_cache(url, &entry);
         let read = read_github_cache(url).expect("cache entry should persist to disk");

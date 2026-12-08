@@ -82,6 +82,7 @@ $tmp/**
 tmp/
 scripts/majestic/.majestic-enabled
 scripts/majestic/.majestic-secrets
+scripts/majestic/.channel-signing.key
 scripts/majestic/majestic.lock
 __pycache__/
 

@@ -68,6 +68,15 @@ See **[docs/FEATURES.md](docs/FEATURES.md)** for the full feature catalog and **
 
 ---
 
+## Code Signing Policy
+
+- **Windows Authenticode:** Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/) *(onboarding in progress — see [docs/CODE-SIGNING.md](docs/CODE-SIGNING.md))*.
+- **Release Manifest Integrity:** Update manifests (`channel.json`) support detached offline Ed25519 signatures (`channel.json.sig`) verified in-app against pinned public keys in `src-tauri/channel-pubkeys.json`.
+- **Team & Review Roles:** Committers, reviewers, and release approvers are the repository maintainers of `Seen-Tomorrow/blackwell-ops`. Release signing is restricted to CI builds from protected repository revisions.
+- **Privacy:** Blackwell Ops runs 100% locally with **zero analytics or user telemetry**. Network calls occur only on explicit user actions (model downloads from Hugging Face, vendor SDK downloads from NVIDIA/Microsoft/Kitware/Ninja, optional web search via user-supplied Brave API key, or update checks against GitHub Releases).
+
+---
+
 ## Links
 
 - **Full Feature Catalog:** [docs/FEATURES.md](docs/FEATURES.md)

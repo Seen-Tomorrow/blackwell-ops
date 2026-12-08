@@ -1,0 +1,110 @@
+name: signpath-release
+
+# Manual release-signing workflow for SignPath Foundation (GPL-3.0 OSS program).
+# Triggered only via workflow_dispatch — never runs on push/PR so CI stays green
+# while SignPath onboarding is in progress. See docs/CODE-SIGNING.md for setup.
+
+on:
+  workflow_dispatch:
+    inputs:
+      signing_policy:
+        description: "SignPath signing policy slug (test-signing or release-signing)"
+        required: true
+        default: "release-signing"
+        type: choice
+        options:
+          - test-signing
+          - release-signing
+
+permissions:
+  contents: read
+
+env:
+  npm_config_cache: .npm
+  CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+
+jobs:
+  build-and-sign:
+    name: Build & Sign Blackwell Ops (Windows x64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies & build frontend
+        run: |
+          npm ci
+          npm run build:frontend
+          npm run css:audit
+
+      - name: Fabricate gitignored bundle placeholders for cargo/tauri-build
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force src-tauri/runtime-bundle/runtime-catalog | Out-Null
+          Set-Content src-tauri/runtime-bundle/.ci-placeholder "placeholder"
+          Set-Content src-tauri/runtime-bundle/runtime-catalog/.ci-placeholder "placeholder"
+
+      - name: Setup Rust (pinned)
+        uses: dtolnay/rust-toolchain@1.95.0
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Build release PE (blackwell-ops.exe)
+        shell: pwsh
+        run: |
+          cargo build --release --locked --manifest-path src-tauri/Cargo.toml --bin blackwell-ops
+          $exe = "src-tauri/target/release/blackwell-ops.exe"
+          if (-not (Test-Path $exe)) { throw "Missing $exe" }
+          New-Item -ItemType Directory -Force unsigned-pe | Out-Null
+          Copy-Item $exe unsigned-pe/blackwell-ops.exe
+
+      - name: Upload unsigned PE artifact
+        id: upload-unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: blackwell-ops-unsigned-pe
+          path: unsigned-pe/blackwell-ops.exe
+          retention-days: 7
+
+      - name: Submit signing request to SignPath Foundation
+        if: ${{ env.HAS_SIGNPATH_TOKEN == 'true' }}
+        env:
+          HAS_SIGNPATH_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORG_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'blackwell-ops' }}
+          signing-policy-slug: ${{ inputs.signing_policy }}
+          artifact-configuration-slug: 'pe-artifact'
+          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-pe
+
+      - name: Pack lean APP_UPDATE .7z (post-signing)
+        shell: pwsh
+        run: |
+          $ver = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $exe = if (Test-Path "signed-pe/blackwell-ops.exe") { "signed-pe/blackwell-ops.exe" } else { "unsigned-pe/blackwell-ops.exe" }
+          $label = if (Test-Path "signed-pe/blackwell-ops.exe") { "signed" } else { "unsigned-dryrun" }
+          Write-Host "Packing v$ver ($label) from $exe"
+          New-Item -ItemType Directory -Force release-out | Out-Null
+          $out = "release-out/APP_UPDATE_Blackwell-Ops-v$ver.7z"
+          pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/pack-app-update.ps1 -Version $ver -Output $out -ExePath (Resolve-Path $exe).Path
+          $hash = (Get-FileHash -Algorithm SHA256 $out).Hash.ToLowerInvariant()
+          Write-Host "SHA-256 ($out): $hash"
+
+      - name: Upload packed app update artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: blackwell-ops-app-update
+          path: release-out/*
+          retention-days: 14

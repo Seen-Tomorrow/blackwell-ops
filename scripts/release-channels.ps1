@@ -37,6 +37,17 @@ function Get-ChannelManifestAssetName {
     return 'channel.json'
 }
 
+function Get-ChannelManifestSigAssetName {
+    return 'channel.json.sig'
+}
+
+function Get-PinnedChannelPubkeys {
+    $path = Join-Path (Get-RepoRootFromChannels) 'src-tauri\channel-pubkeys.json'
+    if (-not (Test-Path -LiteralPath $path)) { return @() }
+    $doc = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
+    return @($doc.keys)
+}
+
 function Test-SemverGreater {
     param(
         [Parameter(Mandatory = $true)][string]$Candidate,
@@ -380,6 +391,21 @@ function Invoke-ChannelManifestVerify {
             }
             if (([string]$doc.latest.sha256).ToLowerInvariant() -ne $ExpectedSha256.ToLowerInvariant()) {
                 throw "Post-ship verify failed for '$Tag': latest.sha256 mismatch."
+            }
+        }
+        if (@(Get-PinnedChannelPubkeys).Count -gt 0) {
+            $sigTmp = "$tmp.sig"
+            try {
+                gh release download $Tag --repo $Repo --pattern (Get-ChannelManifestSigAssetName) --output $sigTmp --clobber 2>&1 | Out-Null
+                if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $sigTmp)) {
+                    throw "Post-ship verify failed for '$Tag': could not download channel.json.sig."
+                }
+                & (Join-Path (Get-RepoRootFromChannels) 'scripts\channel-sign.ps1') -Mode verify -InFile $tmp -SigFile $sigTmp
+                if ($LASTEXITCODE -ne 0) {
+                    throw "Post-ship verify failed for '$Tag': channel.json.sig verification failed."
+                }
+            } finally {
+                Remove-Item -LiteralPath $sigTmp -Force -ErrorAction SilentlyContinue
             }
         }
     } finally {

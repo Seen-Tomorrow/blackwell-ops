@@ -27,17 +27,17 @@ the other column. Both are needed.
 
 ## 2. What must be signed
 
-Every PE we hand a user, and the installer that carries them:
+Every PE Blackwell Ops hands a user, plus the update manifest chain:
 
-| Binary | Built by | Notes |
-|---|---|---|
-| `blackwell-ops.exe` | `tauri build` | main app |
-| `OYM Link.exe` | `link/app` | tray app; shipped inside the NSIS package |
-| `oym-link.exe` | `link` | device CLI |
-| `oym-link-service.exe` | `link/service` | SYSTEM service host |
-| `OYM-Link-Setup.exe` | `scripts/make-link-installer.ps1` | NSIS wrapper |
-| its `Uninstall.exe` | NSIS | **must** be signed — an unsigned uninstaller beside signed files is a heuristic signal |
-| engine PEs (`llama-server.exe`, …) | Foundry packs | third-party build; optional, sign only if we take ownership of the pack |
+| Artifact | Built by | Signed by | Notes |
+|---|---|---|---|
+| `blackwell-ops.exe` | `tauri build` / CI | SignPath Foundation (Authenticode) | Main app PE |
+| `FULL_SETUP_Blackwell-Ops-v*.exe` | NSIS | SignPath Foundation (Authenticode) | First-time installer |
+| `Uninstall.exe` | NSIS | SignPath Foundation (Authenticode) | Must be signed alongside installed PEs |
+| `channel.json` (`app`, `full`, `engines`) | `majestic` / CI | Offline Ed25519 (`channel.json.sig`) | Verified in-app via `src-tauri/channel-pubkeys.json` |
+| engine PEs (`llama-server.exe`, …) | Foundry packs | Optional (third-party `llama.cpp`) | SHA-256 pinned inside signed `engines/channel.json` |
+
+*(OYM Link binaries moved to standalone repository `../oym-link`; see `docs/OYM-LINK-SPLIT.md`.)*
 
 Rules:
 
@@ -70,16 +70,16 @@ What that means for our flow: **local `majestic` builds cannot be signed.** The 
 to be produced in a workflow, signed there, and published from there. DEV builds stay unsigned —
 which is fine, they never leave the box.
 
-Sketch of the flow, once approved:
+Sketch of the flow (chosen path for Blackwell Ops):
 
-1. Apply at `about.signpath.io/foundation` with: repo URL, license, release page, a maintainer
-   contact. Review takes days, not minutes.
-2. Add the SignPath GitHub App to the repo, with the project slug + policy slug they issue.
-3. A workflow step uploads the built `*.exe` set as an artifact, requests signing with an
-   artifact configuration naming the files to sign (`**/*.exe` over the package directory), then
-   downloads the signed result.
-4. Publish the **signed** artifacts, then compute `channel.json` hashes from them.
-5. CI never holds a key: the action authenticates with a short-lived token scoped to one artifact.
+1. **Apply at `about.signpath.io/foundation`** with:
+   - Repository: `https://github.com/Seen-Tomorrow/blackwell-ops` (`GPL-3.0-only`)
+   - Code signing policy: published in `README.md` (attribution, committers/reviewers/approvers, and zero-telemetry privacy statement).
+2. **Connect GitHub Actions:** Install the SignPath GitHub App and set repo secret `SIGNPATH_API_TOKEN` plus repo variables `SIGNPATH_ORG_ID` and `SIGNPATH_PROJECT_SLUG` (`blackwell-ops`).
+3. **Run `.github/workflows/signpath-release.yml` (`workflow_dispatch`):** Builds `blackwell-ops.exe` on `windows-latest` with the pinned Rust `1.95.0` toolchain, uploads the unsigned PE artifact, submits it to SignPath (`signpath/github-action-submit-signing-request@v1`), downloads the signed PE, and packs `APP_UPDATE_Blackwell-Ops-v<ver>.7z` **after** signing so SHA-256 hashes match the signed bytes.
+4. **Sign `channel.json` with offline Ed25519 (`channel.json.sig`):**
+   - One-time setup: run `pwsh scripts/channel-sign.ps1 -Mode init` to generate the offline keypair (`scripts/majestic/.channel-signing.key`, gitignored — back up offline!) and pin the public key in `src-tauri/channel-pubkeys.json`.
+   - Every `majestic` ship signs `channel.json` → `channel.json.sig`, uploads both, and refuses to publish unsigned manifests once a public key is pinned. The client verifies `channel.json.sig` over exact manifest bytes before parsing or trusting updates.
 
 ## 4. Paid: Azure Artifact Signing (~$9.99/month)
 

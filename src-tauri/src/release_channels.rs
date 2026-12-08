@@ -7,12 +7,132 @@
 
 use std::sync::OnceLock;
 
+use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+use ring::signature::{UnparsedPublicKey, ED25519};
 use serde::Deserialize;
 
 pub const CHANNELS_JSON: &str = include_str!("../release-channels.json");
+pub const CHANNEL_PUBKEYS_JSON: &str = include_str!("../channel-pubkeys.json");
 
 /// Fixed manifest asset name inside every product channel (`docs/RELEASE-CHANNELS.md` §4).
 pub const MANIFEST_ASSET: &str = "channel.json";
+/// Detached Ed25519 signature over the exact UTF-8 bytes of `channel.json`.
+pub const MANIFEST_SIG_ASSET: &str = "channel.json.sig";
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelPubkey {
+    pub key_id: String,
+    pub public_key: String,
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub label: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ChannelPubkeysFile {
+    schema_version: u32,
+    #[serde(default)]
+    keys: Vec<ChannelPubkey>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelManifestSignature {
+    pub schema_version: u32,
+    pub algorithm: String,
+    pub key_id: String,
+    pub signature: String,
+}
+
+pub fn pinned_pubkeys() -> &'static [ChannelPubkey] {
+    static KEYS: OnceLock<Vec<ChannelPubkey>> = OnceLock::new();
+    KEYS.get_or_init(|| match serde_json::from_str::<ChannelPubkeysFile>(CHANNEL_PUBKEYS_JSON) {
+        Ok(file) if file.schema_version == 1 => file.keys,
+        Ok(file) => {
+            log::error!(
+                "[release-channels] unsupported channel-pubkeys.json schemaVersion {}",
+                file.schema_version
+            );
+            Vec::new()
+        }
+        Err(e) => {
+            log::error!("[release-channels] embedded channel-pubkeys.json is invalid: {e}");
+            Vec::new()
+        }
+    })
+}
+
+/// True once at least one Ed25519 public key is pinned in `src-tauri/channel-pubkeys.json`.
+/// When true, every downloaded `channel.json` must carry a valid detached `channel.json.sig`.
+pub fn signature_verification_required() -> bool {
+    !pinned_pubkeys().is_empty()
+}
+
+pub fn verify_manifest_signature_with_keys(
+    raw_manifest: &[u8],
+    raw_sig: &[u8],
+    keys: &[ChannelPubkey],
+) -> Result<(), String> {
+    if keys.is_empty() {
+        return Err("no channel signing public keys configured".to_string());
+    }
+    let sig_doc: ChannelManifestSignature = serde_json::from_slice(raw_sig)
+        .map_err(|e| format!("invalid {MANIFEST_SIG_ASSET}: {e}"))?;
+    if sig_doc.schema_version != 1 {
+        return Err(format!(
+            "{MANIFEST_SIG_ASSET} schemaVersion {} (expected 1)",
+            sig_doc.schema_version
+        ));
+    }
+    if !sig_doc.algorithm.eq_ignore_ascii_case("ed25519") {
+        return Err(format!(
+            "{MANIFEST_SIG_ASSET} unsupported algorithm '{}'",
+            sig_doc.algorithm
+        ));
+    }
+    let key = keys
+        .iter()
+        .find(|k| k.key_id.eq_ignore_ascii_case(sig_doc.key_id.trim()))
+        .ok_or_else(|| {
+            format!(
+                "{MANIFEST_SIG_ASSET} signed by unrecognized keyId '{}'",
+                sig_doc.key_id
+            )
+        })?;
+    let pub_bytes = B64
+        .decode(key.public_key.trim())
+        .map_err(|e| format!("pinned public key '{}' invalid base64: {e}", key.key_id))?;
+    if pub_bytes.len() != 32 {
+        return Err(format!(
+            "pinned public key '{}' has length {} (expected 32)",
+            key.key_id,
+            pub_bytes.len()
+        ));
+    }
+    let sig_bytes = B64
+        .decode(sig_doc.signature.trim())
+        .map_err(|e| format!("{MANIFEST_SIG_ASSET} invalid base64 signature: {e}"))?;
+    if sig_bytes.len() != 64 {
+        return Err(format!(
+            "{MANIFEST_SIG_ASSET} signature length {} (expected 64)",
+            sig_bytes.len()
+        ));
+    }
+    UnparsedPublicKey::new(&ED25519, &pub_bytes)
+        .verify(raw_manifest, &sig_bytes)
+        .map_err(|_| {
+            format!(
+                "{MANIFEST_SIG_ASSET} Ed25519 signature verification failed for keyId '{}'",
+                key.key_id
+            )
+        })
+}
+
+pub fn verify_manifest_signature(raw_manifest: &[u8], raw_sig: &[u8]) -> Result<(), String> {
+    verify_manifest_signature_with_keys(raw_manifest, raw_sig, pinned_pubkeys())
+}
 
 pub const TAG_APP: &str = "app";
 pub const TAG_FULL: &str = "full";
@@ -359,5 +479,64 @@ mod tests {
         let current = manifest.entry("ggml-master", "edge").unwrap();
         assert_eq!(current.build, "b12190-f7591a6a");
         assert_eq!(current.version, "0.9.0-dev");
+    }
+
+    #[test]
+    fn embedded_pubkeys_file_parses() {
+        let doc: ChannelPubkeysFile =
+            serde_json::from_str(CHANNEL_PUBKEYS_JSON).expect("channel-pubkeys.json parses");
+        assert_eq!(doc.schema_version, 1);
+    }
+
+    #[test]
+    fn ed25519_manifest_signature_verifies_and_rejects_tamper() {
+        use ring::rand::SystemRandom;
+        use ring::signature::{Ed25519KeyPair, KeyPair};
+        use sha2::{Digest, Sha256};
+
+        let rng = SystemRandom::new();
+        let pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
+        let pair = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).unwrap();
+        let pub_bytes = pair.public_key().as_ref();
+        let key_id = hex::encode(&Sha256::digest(pub_bytes)[..8]);
+        let keys = vec![ChannelPubkey {
+            key_id: key_id.clone(),
+            public_key: B64.encode(pub_bytes),
+            label: Some("test".into()),
+        }];
+
+        let manifest = br#"{"schemaVersion":1,"channel":"app","latest":{"version":"1.1.48"}}"#;
+        let sig = pair.sign(manifest);
+        let sig_json = serde_json::json!({
+            "schemaVersion": 1,
+            "algorithm": "ed25519",
+            "keyId": key_id,
+            "signature": B64.encode(sig.as_ref()),
+        })
+        .to_string();
+
+        assert!(verify_manifest_signature_with_keys(manifest, sig_json.as_bytes(), &keys).is_ok());
+
+        let mut tampered = manifest.to_vec();
+        tampered[20] ^= 0x01;
+        assert!(verify_manifest_signature_with_keys(&tampered, sig_json.as_bytes(), &keys).is_err());
+
+        let wrong_key = serde_json::json!({
+            "schemaVersion": 1,
+            "algorithm": "ed25519",
+            "keyId": "0000000000000000",
+            "signature": B64.encode(sig.as_ref()),
+        })
+        .to_string();
+        assert!(verify_manifest_signature_with_keys(manifest, wrong_key.as_bytes(), &keys).is_err());
+
+        let bad_sig = serde_json::json!({
+            "schemaVersion": 1,
+            "algorithm": "ed25519",
+            "keyId": keys[0].key_id,
+            "signature": B64.encode([0u8; 64]),
+        })
+        .to_string();
+        assert!(verify_manifest_signature_with_keys(manifest, bad_sig.as_bytes(), &keys).is_err());
     }
 }
