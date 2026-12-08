@@ -33,10 +33,37 @@ pub fn default_sdk_dir() -> PathBuf {
     crate::config::app_root_dir().join(SDK_DIR_NAME)
 }
 
+/// Shared HTTP client configuration for official vendor CDN requests (NVIDIA, Microsoft,
+/// Kitware, Ninja, Mozilla). Enforces connect + read timeouts so hung sockets fail cleanly.
+pub fn build_http_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .user_agent("blackwell-ops-vendor-toolchain/5")
+        .connect_timeout(std::time::Duration::from_secs(20))
+        .read_timeout(std::time::Duration::from_secs(60))
+        .build()
+        .map_err(|e| format!("HTTP client init failed: {e}"))
+}
+
+/// Raw schema version from `sdk/manifest.json` (`0` when absent or unreadable).
+/// Kept independent of `VendorToolchainManifest` parsing so older/outdated manifests
+/// still report their real version to `pack_is_outdated`.
+pub fn load_installed_manifest_version(root: &Path) -> u32 {
+    let Ok(raw) = std::fs::read_to_string(root.join("manifest.json")) else {
+        return 0;
+    };
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return 0;
+    };
+    val.get("version")
+        .and_then(|v| v.as_u64())
+        .and_then(|v| u32::try_from(v).ok())
+        .unwrap_or(0)
+}
+
 pub fn load_installed_manifest(root: &Path) -> Option<VendorToolchainManifest> {
     let raw = std::fs::read_to_string(root.join("manifest.json")).ok()?;
     let m: VendorToolchainManifest = serde_json::from_str(&raw).ok()?;
-    (m.version == VENDOR_TOOLCHAIN_MANIFEST_VERSION).then_some(m)
+    (m.version >= VENDOR_TOOLCHAIN_MANIFEST_VERSION).then_some(m)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -77,15 +104,12 @@ pub async fn vendor_list_exp_versions(force_refresh: Option<bool>) -> Result<Exp
     let (cuda_versions, msvc_series) = match cached {
         Some(hit) => hit,
         None => {
-            let client = reqwest::Client::builder()
-                .user_agent("blackwell-ops-vendor-toolchain/5")
-                .connect_timeout(std::time::Duration::from_secs(20))
-                .read_timeout(std::time::Duration::from_secs(60))
-                .build()
-                .map_err(|e| format!("HTTP client init failed: {e}"))?;
+            let client = build_http_client()?;
             let cudas = list_exp_cuda_versions(&client).await?;
+            let cache_dir = default_sdk_dir().join(".cache");
             let (_, cat) =
-                ms_msvc::fetch_vs_catalog(&client, ms_msvc::VS18_STABLE_CHANNEL_URL).await?;
+                ms_msvc::fetch_vs_catalog(&client, ms_msvc::VS18_STABLE_CHANNEL_URL, &cache_dir)
+                    .await?;
             let msvcs: Vec<MsvcSeriesOption> = ms_msvc::list_available_msvc_series(&cat)
                 .into_iter()
                 .filter(|(s, _)| s.starts_with("14.5"))
@@ -405,12 +429,14 @@ pub fn crt_ready_at(root: &Path) -> bool {
 pub fn winsdk_ready_at(root: &Path, win_sdk_version: &str) -> bool {
     let kits = root.join("host/kits/10");
     let inc = kits.join(format!("Include/{win_sdk_version}"));
-    let lib = kits.join(format!("Lib/{win_sdk_version}/um/x64/kernel32.lib"));
+    let um_lib = kits.join(format!("Lib/{win_sdk_version}/um/x64/kernel32.lib"));
+    let ucrt_lib = kits.join(format!("Lib/{win_sdk_version}/ucrt/x64/ucrt.lib"));
     let rc = kits.join(format!("bin/{win_sdk_version}/x64/rc.exe"));
     inc.join("ucrt/corecrt.h").is_file()
         && inc.join("shared/winapifamily.h").is_file()
         && (inc.join("um/Windows.h").is_file() || inc.join("um/windows.h").is_file())
-        && lib.is_file()
+        && um_lib.is_file()
+        && ucrt_lib.is_file()
         && rc.is_file()
 }
 
@@ -444,7 +470,19 @@ pub fn msvc_toolset_ready_at(root: &Path, vs_year: &str, resolved_msvc_ver: &str
     }
     let msvc_dir = vs_dir.join("VC/Tools/MSVC").join(actual);
     msvc_dir.join("bin/Hostx64/x64/cl.exe").is_file()
+        && msvc_dir.join("bin/Hostx64/x64/ml64.exe").is_file()
+        && msvc_dir.join("include/vcruntime.h").is_file()
         && msvc_dir.join("lib/x64/msvcrt.lib").is_file()
+}
+
+/// True when `version` is a 2-part `major.minor` selector (e.g. `"13.5"`) that must be
+/// expanded to a concrete 3-part `major.minor.patch` before querying NVIDIA's redistrib CDN.
+fn is_two_part_version(version: &str) -> bool {
+    let parts: Vec<&str> = version.trim().split('.').collect();
+    parts.len() == 2
+        && parts
+            .iter()
+            .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
 }
 
 pub async fn build_provision_plan(
@@ -454,6 +492,7 @@ pub async fn build_provision_plan(
     scope: ProvisionScope,
 ) -> Result<(VendorProfileDef, ProvisionPlan), String> {
     let mut resolved = profile.clone();
+    let prov = provider_for(resolved.backend);
     if resolved.backend == AcceleratorBackend::Cuda {
         if resolved.backend_version.eq_ignore_ascii_case("latest") {
             let exp_versions = list_exp_cuda_versions(client).await?;
@@ -461,7 +500,21 @@ pub async fn build_provision_plan(
                 format!("No NVIDIA CUDA version >= EDGE ({EDGE_CUDA_VERSION}) found")
             })?;
             resolved.backend_version = newest;
-        } else if !resolved.pinned && !is_at_least_edge_cuda(&resolved.backend_version) {
+        } else if is_two_part_version(&resolved.backend_version) {
+            let prefix = format!("{}.", resolved.backend_version.trim());
+            let all = prov.list_available_versions(client).await?;
+            let matched = all
+                .into_iter()
+                .find(|v| v.starts_with(&prefix))
+                .ok_or_else(|| {
+                    format!(
+                        "No NVIDIA CUDA {}.* release found on official redistrib CDN",
+                        resolved.backend_version.trim()
+                    )
+                })?;
+            resolved.backend_version = matched;
+        }
+        if !resolved.pinned && !is_at_least_edge_cuda(&resolved.backend_version) {
             return Err(format!(
                 "Profile '{}' only supports CUDA >= EDGE ({EDGE_CUDA_VERSION}); got '{}'. Use 'stable' for CUDA {STABLE_CUDA_VERSION}.",
                 resolved.id, resolved.backend_version
@@ -469,18 +522,62 @@ pub async fn build_provision_plan(
         }
     }
 
-    let prov = provider_for(resolved.backend);
+    // Check existing backend installation so:
+    //  1. A RuntimeOnly request never downgrades/wipes an installed BuildSdk on disk.
+    //  2. A BuildSdk delta run (e.g. adding MSVC 14.53 on an already-installed CUDA version)
+    //     skips re-downloading unchanged NVIDIA archives.
+    let rel_dir = prov.rel_dir_for_version(&resolved.backend_version);
+    let existing_manifest = load_installed_manifest(root);
+    let existing_backend = existing_manifest.as_ref().and_then(|m| {
+        m.backends
+            .iter()
+            .find(|b| b.backend == resolved.backend && b.rel_dir == rel_dir)
+    });
+    let existing_backend_readiness = prov.check_readiness(root, &resolved.backend_version);
+    let same_installed_version =
+        existing_backend.is_some_and(|b| b.version == resolved.backend_version);
+    let skip_backend_download = match scope {
+        ProvisionScope::RuntimeOnly => {
+            (existing_backend_readiness.build_ready && same_installed_version)
+                || (existing_backend_readiness.runtime_ready && same_installed_version)
+        }
+        ProvisionScope::BuildSdk => {
+            existing_backend_readiness.build_ready && same_installed_version
+        }
+    };
+    // If a BuildSdk is already present in this `vX.Y` dir for a different patch version and
+    // a RuntimeOnly request targets the same `vX.Y` dir, upgrade backend archives to BuildSdk
+    // so the atomic swap never strips nvcc/headers/libs.
+    let backend_fetch_scope = if matches!(scope, ProvisionScope::RuntimeOnly)
+        && existing_backend_readiness.build_ready
+    {
+        ProvisionScope::BuildSdk
+    } else {
+        scope
+    };
+
     let (resolved_msvc_version, host_archives, backend_archives) =
         if matches!(scope, ProvisionScope::RuntimeOnly) {
-            let backend_archives = prov
-                .resolve_archives(client, &resolved.backend_version, scope)
-                .await?;
+            let backend_archives = if skip_backend_download {
+                Vec::new()
+            } else {
+                prov.resolve_archives(client, &resolved.backend_version, backend_fetch_scope)
+                    .await?
+            };
             (String::new(), Vec::new(), backend_archives)
         } else {
-            let ((_, catalog), backend_archives) = tokio::try_join!(
-                ms_msvc::fetch_vs_catalog(client, ms_msvc::VS18_STABLE_CHANNEL_URL),
-                prov.resolve_archives(client, &resolved.backend_version, scope)
-            )?;
+            let cache_dir = root.join(".cache");
+            let ((_, catalog), backend_archives) = if skip_backend_download {
+                let cat =
+                    ms_msvc::fetch_vs_catalog(client, ms_msvc::VS18_STABLE_CHANNEL_URL, &cache_dir)
+                        .await?;
+                (cat, Vec::new())
+            } else {
+                tokio::try_join!(
+                    ms_msvc::fetch_vs_catalog(client, ms_msvc::VS18_STABLE_CHANNEL_URL, &cache_dir),
+                    prov.resolve_archives(client, &resolved.backend_version, backend_fetch_scope)
+                )?
+            };
             let (resolved_msvc_version, mut host_archives) = ms_msvc::resolve_msvc_packages(
                 &catalog,
                 &resolved.msvc_prefix,
@@ -503,27 +600,25 @@ pub async fn build_provision_plan(
                 }
             });
 
-            if matches!(scope, ProvisionScope::BuildSdk) {
-                if !winsdk_ready_at(root, &resolved.win_sdk_version) {
-                    let sdk_archives = ms_msvc::resolve_winsdk_archives(
-                        client,
-                        &catalog,
-                        &resolved.win_sdk_package_id,
-                    )
-                    .await?;
-                    host_archives.extend(sdk_archives);
-                }
-                if !cmake_ready_at(root) {
-                    host_archives.push(
-                        oss_tools::resolve_cmake_archive(client, &resolved.cmake_version).await?,
-                    );
-                }
-                if !ninja_ready_at(root) {
-                    host_archives.push(oss_tools::resolve_ninja_archive());
-                }
-                if !sccache_ready_at(root) {
-                    host_archives.push(oss_tools::resolve_sccache_archive());
-                }
+            if !winsdk_ready_at(root, &resolved.win_sdk_version) {
+                let sdk_archives = ms_msvc::resolve_winsdk_archives(
+                    client,
+                    &catalog,
+                    &resolved.win_sdk_package_id,
+                )
+                .await?;
+                host_archives.extend(sdk_archives);
+            }
+            if !cmake_ready_at(root) {
+                host_archives.push(
+                    oss_tools::resolve_cmake_archive(client, &resolved.cmake_version).await?,
+                );
+            }
+            if !ninja_ready_at(root) {
+                host_archives.push(oss_tools::resolve_ninja_archive());
+            }
+            if !sccache_ready_at(root) {
+                host_archives.push(oss_tools::resolve_sccache_archive());
             }
             (resolved_msvc_version, host_archives, backend_archives)
         };
@@ -589,12 +684,7 @@ fn merge_manifest(
         .as_ref()
         .map(|m| m.backends.clone())
         .unwrap_or_default();
-    let prev_was_build = backends.iter().any(|b| {
-        b.backend == profile.backend
-            && b.rel_dir == rel_dir
-            && matches!(b.scope, ProvisionScope::BuildSdk)
-    });
-    let effective_scope = if prev_was_build {
+    let effective_scope = if readiness.backend.build_ready {
         ProvisionScope::BuildSdk
     } else {
         plan.scope
@@ -608,11 +698,29 @@ fn merge_manifest(
     backends.retain(|b| !(b.backend == new_backend.backend && b.rel_dir == new_backend.rel_dir));
     backends.push(new_backend);
 
+    let mut merged_profile = profile;
+    if matches!(plan.scope, ProvisionScope::RuntimeOnly)
+        && merged_profile
+            .msvc_prefix
+            .to_ascii_lowercase()
+            .starts_with("latest")
+    {
+        if let Some(prev_prefix) = existing.as_ref().and_then(|m| {
+            m.profiles
+                .iter()
+                .find(|p| p.id.eq_ignore_ascii_case(&merged_profile.id))
+                .map(|p| p.msvc_prefix.clone())
+                .filter(|p| !p.is_empty() && !p.to_ascii_lowercase().starts_with("latest"))
+        }) {
+            merged_profile.msvc_prefix = prev_prefix;
+        }
+    }
+
     let mut profiles = existing
         .map(|m| m.profiles)
         .unwrap_or_default();
-    profiles.retain(|p| !p.id.eq_ignore_ascii_case(&profile.id));
-    profiles.push(profile);
+    profiles.retain(|p| !p.id.eq_ignore_ascii_case(&merged_profile.id));
+    profiles.push(merged_profile);
 
     VendorToolchainManifest {
         version: VENDOR_TOOLCHAIN_MANIFEST_VERSION,
@@ -651,14 +759,23 @@ fn cleanup_stale_staging_dirs(root: &Path) {
     if let Ok(entries) = std::fs::read_dir(root) {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
-            if name.starts_with(".staging-") {
+            if name.starts_with(".staging-") || name.starts_with(".vt-stage-") {
+                let _ = std::fs::remove_dir_all(entry.path());
+            }
+        }
+    }
+    let cuda_backends = root.join("backends/cuda");
+    if let Ok(entries) = std::fs::read_dir(cuda_backends) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with(".old-") {
                 let _ = std::fs::remove_dir_all(entry.path());
             }
         }
     }
 }
 
-fn atomic_swap_dir(staging: &Path, target: &Path) -> Result<(), String> {
+pub(crate) fn atomic_swap_dir(staging: &Path, target: &Path) -> Result<(), String> {
     if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|e| format!("Failed to create {}: {e}", parent.display()))?;
@@ -675,12 +792,12 @@ fn atomic_swap_dir(staging: &Path, target: &Path) -> Result<(), String> {
     }
     let had_target = target.exists();
     if had_target {
-        std::fs::rename(target, &backup)
+        crate::fs_util::retry_fs_op(|| std::fs::rename(target, &backup))
             .map_err(|e| format!("Failed to stage backup {}: {e}", backup.display()))?;
     }
-    if let Err(e) = std::fs::rename(staging, target) {
+    if let Err(e) = crate::fs_util::retry_fs_op(|| std::fs::rename(staging, target)) {
         if had_target {
-            let _ = std::fs::rename(&backup, target);
+            let _ = crate::fs_util::retry_fs_op(|| std::fs::rename(&backup, target));
         }
         return Err(format!("Failed to finalize {}: {e}", target.display()));
     }
@@ -691,18 +808,7 @@ fn atomic_swap_dir(staging: &Path, target: &Path) -> Result<(), String> {
 }
 
 pub fn atomic_write_file(path: &Path, contents: &[u8]) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| format!("Failed to create {}: {e}", parent.display()))?;
-    }
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, contents)
-        .map_err(|e| format!("Failed to write {}: {e}", tmp.display()))?;
-    if path.exists() {
-        let _ = std::fs::remove_file(path);
-    }
-    std::fs::rename(&tmp, path)
-        .map_err(|e| format!("Failed to finalize {}: {e}", path.display()))
+    crate::fs_util::write_atomic(path, contents)
 }
 
 pub async fn execute_provision_plan(
@@ -783,9 +889,9 @@ pub async fn execute_provision_plan(
             }
         };
 
-        let base_bytes = completed_bytes;
-        let on_bytes_cb = |b: u64| emit("download", &item_id, idx, base_bytes + b);
         for (url, sha, dest) in &downloads {
+            let base_bytes = completed_bytes;
+            let on_bytes_cb = |b: u64| emit("download", &item_id, idx, base_bytes + b);
             completed_bytes += download_verified_cancellable(
                 client,
                 url,
@@ -810,7 +916,16 @@ pub async fn execute_provision_plan(
         match &arch.kind {
             ArchiveKind::Zip => {
                 let archive_path = cache_dir.join(&arch.filename);
-                extract_zip_or_vsix(&archive_path, &dest_dir, arch.strip_top_dir, false).await?;
+                if arch.id.starts_with("sccache-") {
+                    let _sccache_guard = crate::foundry_toolchain::sccache_install_lock()
+                        .lock()
+                        .await;
+                    extract_zip_or_vsix(&archive_path, &dest_dir, arch.strip_top_dir, false)
+                        .await?;
+                } else {
+                    extract_zip_or_vsix(&archive_path, &dest_dir, arch.strip_top_dir, false)
+                        .await?;
+                }
                 if arch.id.starts_with("cmake-") {
                     oss_tools::prune_cmake_dir(&dest_dir);
                 }
@@ -893,9 +1008,19 @@ pub async fn execute_provision_plan(
             ));
         }
 
+        if cancel_ref.is_some_and(|c| c.load(Ordering::Relaxed)) {
+            let _ = std::fs::remove_dir_all(&staging_root);
+            return Err("Cancelled".to_string());
+        }
+
         let swap_res = atomic_swap_dir(&staging_backend_dir, &target_backend_dir);
         let _ = std::fs::remove_dir_all(&staging_root);
         swap_res?;
+    }
+
+    if cancel_ref.is_some_and(|c| c.load(Ordering::Relaxed)) {
+        cleanup_stale_staging_dirs(&plan.root);
+        return Err("Cancelled".to_string());
     }
 
     if saw_winsdk_msi {
@@ -925,6 +1050,11 @@ pub async fn execute_provision_plan(
         )?;
     }
 
+    if cancel_ref.is_some_and(|c| c.load(Ordering::Relaxed)) {
+        cleanup_stale_staging_dirs(&plan.root);
+        return Err("Cancelled".to_string());
+    }
+
     let mut effective_plan = plan.clone();
     effective_plan.resolved_msvc_version = actual_msvc_version;
     let readiness = check_root_readiness(&plan.root, profile);
@@ -952,10 +1082,7 @@ pub async fn execute_provision_plan(
     }
 
     let manifest_path = plan.root.join("manifest.json");
-    let existing = std::fs::read_to_string(&manifest_path)
-        .ok()
-        .and_then(|s| serde_json::from_str::<VendorToolchainManifest>(&s).ok())
-        .filter(|m| m.version == VENDOR_TOOLCHAIN_MANIFEST_VERSION);
+    let existing = load_installed_manifest(&plan.root);
     let manifest = merge_manifest(existing, profile.clone(), &effective_plan, &readiness);
 
     let json = serde_json::to_string_pretty(&manifest)
@@ -995,7 +1122,8 @@ pub fn check_root_readiness(root: &Path, profile: &VendorProfileDef) -> RootRead
     if !ninja_ready_at(root) {
         missing_host_build.push("host/cmake/bin/ninja.exe".to_string());
     }
-    let sdk_inc = root.join(format!("host/kits/10/Include/{}", profile.win_sdk_version));
+    let kits = root.join("host/kits/10");
+    let sdk_inc = kits.join(format!("Include/{}", profile.win_sdk_version));
     if !sdk_inc.join("ucrt/corecrt.h").is_file() {
         missing_host_build.push("host/kits/10/Include/.../ucrt/corecrt.h".to_string());
     }
@@ -1004,6 +1132,24 @@ pub fn check_root_readiness(root: &Path, profile: &VendorProfileDef) -> RootRead
     }
     if !sdk_inc.join("um/Windows.h").is_file() && !sdk_inc.join("um/windows.h").is_file() {
         missing_host_build.push("host/kits/10/Include/.../um/Windows.h".to_string());
+    }
+    if !kits
+        .join(format!("Lib/{}/um/x64/kernel32.lib", profile.win_sdk_version))
+        .is_file()
+    {
+        missing_host_build.push("host/kits/10/Lib/.../um/x64/kernel32.lib".to_string());
+    }
+    if !kits
+        .join(format!("Lib/{}/ucrt/x64/ucrt.lib", profile.win_sdk_version))
+        .is_file()
+    {
+        missing_host_build.push("host/kits/10/Lib/.../ucrt/x64/ucrt.lib".to_string());
+    }
+    if !kits
+        .join(format!("bin/{}/x64/rc.exe", profile.win_sdk_version))
+        .is_file()
+    {
+        missing_host_build.push("host/kits/10/bin/.../x64/rc.exe".to_string());
     }
 
     let crt_ready = missing_crt.is_empty();
@@ -1078,15 +1224,10 @@ pub async fn run_cli() -> Option<i32> {
 
     let sub = args.get(2).map(String::as_str).unwrap_or("help");
     let as_json = has_flag(&args, "--json");
-    let client = match reqwest::Client::builder()
-        .user_agent("blackwell-ops-vendor-toolchain/5")
-        .connect_timeout(std::time::Duration::from_secs(20))
-        .read_timeout(std::time::Duration::from_secs(60))
-        .build()
-    {
+    let client = match build_http_client() {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("HTTP client init failed: {e}");
+            eprintln!("{e}");
             return Some(1);
         }
     };
@@ -1117,7 +1258,14 @@ pub async fn run_cli() -> Option<i32> {
                 }
             };
             let msvc_versions = if has_flag(&args, "--msvc") {
-                match ms_msvc::fetch_vs_catalog(&client, ms_msvc::VS18_STABLE_CHANNEL_URL).await {
+                let cache_dir = default_sdk_dir().join(".cache");
+                match ms_msvc::fetch_vs_catalog(
+                    &client,
+                    ms_msvc::VS18_STABLE_CHANNEL_URL,
+                    &cache_dir,
+                )
+                .await
+                {
                     Ok((_, cat)) => {
                         let all = ms_msvc::list_available_msvc_series(&cat);
                         if exp_only {
@@ -1493,11 +1641,13 @@ mod tests {
         std::fs::create_dir_all(kits.join("Include/10.0.26100.0/shared")).unwrap();
         std::fs::create_dir_all(kits.join("Include/10.0.26100.0/um")).unwrap();
         std::fs::create_dir_all(kits.join("Lib/10.0.26100.0/um/x64")).unwrap();
+        std::fs::create_dir_all(kits.join("Lib/10.0.26100.0/ucrt/x64")).unwrap();
         std::fs::create_dir_all(kits.join("bin/10.0.26100.0/x64")).unwrap();
         std::fs::write(kits.join("Include/10.0.26100.0/ucrt/corecrt.h"), b"x").unwrap();
         std::fs::write(kits.join("Include/10.0.26100.0/shared/winapifamily.h"), b"x").unwrap();
         std::fs::write(kits.join("Include/10.0.26100.0/um/Windows.h"), b"x").unwrap();
         std::fs::write(kits.join("Lib/10.0.26100.0/um/x64/kernel32.lib"), b"x").unwrap();
+        std::fs::write(kits.join("Lib/10.0.26100.0/ucrt/x64/ucrt.lib"), b"x").unwrap();
         std::fs::write(kits.join("bin/10.0.26100.0/x64/rc.exe"), b"x").unwrap();
         assert!(winsdk_ready_at(&dir, "10.0.26100.0"));
 
@@ -1513,8 +1663,11 @@ mod tests {
 
         let msvc_dir = dir.join("host/vs/2026/VC/Tools/MSVC/14.51.36231");
         std::fs::create_dir_all(msvc_dir.join("bin/Hostx64/x64")).unwrap();
+        std::fs::create_dir_all(msvc_dir.join("include")).unwrap();
         std::fs::create_dir_all(msvc_dir.join("lib/x64")).unwrap();
         std::fs::write(msvc_dir.join("bin/Hostx64/x64/cl.exe"), b"x").unwrap();
+        std::fs::write(msvc_dir.join("bin/Hostx64/x64/ml64.exe"), b"x").unwrap();
+        std::fs::write(msvc_dir.join("include/vcruntime.h"), b"x").unwrap();
         std::fs::write(msvc_dir.join("lib/x64/msvcrt.lib"), b"x").unwrap();
         assert!(msvc_toolset_ready_at(&dir, "2026", "14.51.99999"));
         assert!(!msvc_toolset_ready_at(&dir, "2026", "14.53.36930"));
@@ -1545,5 +1698,68 @@ mod tests {
         assert!(!cache.join("msi-cabs").exists());
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn runtime_only_merge_preserves_concrete_exp_msvc_prefix_and_truthful_scope() {
+        let exp_build = VendorProfileDef {
+            backend_version: "13.5.1".into(),
+            msvc_prefix: "14.53".into(),
+            ..find_default_profile("exp").unwrap()
+        };
+        let plan_build = ProvisionPlan {
+            root: PathBuf::from("sdk"),
+            profile_id: "exp".into(),
+            backend: AcceleratorBackend::Cuda,
+            backend_version: "13.5.1".into(),
+            scope: ProvisionScope::BuildSdk,
+            resolved_msvc_version: "14.53.36930".into(),
+            host_archives: vec![],
+            backend_archives: vec![],
+            total_download_bytes: 0,
+        };
+        let ready_build = RootReadiness {
+            root: PathBuf::from("sdk"),
+            profile_id: "exp".into(),
+            crt_ready: true,
+            missing_crt: vec![],
+            host_build_ready: true,
+            missing_host_build: vec![],
+            backend: BackendReadiness {
+                backend: AcceleratorBackend::Cuda,
+                version: "13.5.1".into(),
+                runtime_ready: true,
+                build_ready: true,
+                missing_runtime: vec![],
+                missing_build: vec![],
+            },
+        };
+        let m1 = merge_manifest(None, exp_build, &plan_build, &ready_build);
+
+        // RuntimeOnly pass for exp (which starts with default msvc_prefix = "latest-14.5")
+        // must preserve the already-resolved "14.53" prefix and keep BuildSdk when disk is build_ready.
+        let exp_rt = VendorProfileDef {
+            backend_version: "13.5.1".into(),
+            ..find_default_profile("exp").unwrap()
+        };
+        let plan_rt = ProvisionPlan {
+            scope: ProvisionScope::RuntimeOnly,
+            resolved_msvc_version: String::new(),
+            ..plan_build
+        };
+        let m2 = merge_manifest(Some(m1), exp_rt, &plan_rt, &ready_build);
+        let p = m2.profiles.iter().find(|p| p.id == "exp").unwrap();
+        assert_eq!(p.msvc_prefix, "14.53");
+        let b = m2.backends.iter().find(|b| b.rel_dir == "backends/cuda/v13.5").unwrap();
+        assert_eq!(b.scope, ProvisionScope::BuildSdk);
+    }
+
+    #[test]
+    fn two_part_version_detector_distinguishes_major_minor_from_patch() {
+        assert!(is_two_part_version("13.5"));
+        assert!(is_two_part_version("12.9"));
+        assert!(!is_two_part_version("13.5.1"));
+        assert!(!is_two_part_version("latest"));
+        assert!(!is_two_part_version("13."));
     }
 }

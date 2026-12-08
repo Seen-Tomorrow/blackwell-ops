@@ -3122,17 +3122,11 @@ pub async fn foundry_clear_sccache() -> Result<(), String> {
         // Best effort: a stale/absent server is fine; failure to stop is reported by
         // the directory removal if handles are still held.
         let _ = tokio::task::spawn_blocking(move || {
-            let mut cmd = std::process::Command::new(exe);
-            cmd.arg("--stop-server")
-                .stdin(std::process::Stdio::null())
+            let _ = crate::archive_util::command_no_window(&exe)
+                .arg("--stop-server")
                 .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null());
-            #[cfg(windows)]
-            {
-                use std::os::windows::process::CommandExt;
-                cmd.creation_flags(0x0800_0000);
-            }
-            let _ = cmd.status();
+                .stderr(std::process::Stdio::null())
+                .status();
         })
         .await;
     }

@@ -1,7 +1,7 @@
-# Smoke-test: cmake configure (+ optional build) for one profile using portable toolchain.
-# Verifies slimmed toolchain still satisfies Foundry cmake (NVCC, ml64, CUDAToolkit_ROOT).
+# Smoke-test: cmake configure (+ optional build) for one profile using portable vendor SDK (v5).
+# Verifies portable sdk/ layout still satisfies Foundry cmake (NVCC, ml64, Ninja Multi-Config, CUDAToolkit_ROOT).
 param(
-    [string]$Profile = "stable",
+    [string]$Profile = "edge",
     [string]$AppRoot = "",
     [string]$ToolchainRoot = "",
     [string]$ProviderId = "ggml-master",
@@ -17,19 +17,30 @@ function Ensure-Dir([string]$Path) {
     if (-not (Test-Path $Path)) { New-Item -ItemType Directory -Path $Path -Force | Out-Null }
 }
 
-$Toolchain = if ($ToolchainRoot) { $ToolchainRoot } else { Join-Path $AppRoot "toolchain" }
-$Manifest = Get-Content (Join-Path $Toolchain "manifest.json") | ConvertFrom-Json
+$Sdk = if ($ToolchainRoot) { $ToolchainRoot } else { Join-Path $AppRoot "sdk" }
+$Manifest = Get-Content (Join-Path $Sdk "manifest.json") -Raw | ConvertFrom-Json
 $prof = $Manifest.profiles | Where-Object { $_.id -eq $Profile } | Select-Object -First 1
-if (-not $prof) { throw "Profile '$Profile' not in manifest" }
+if (-not $prof) { throw "Profile '$Profile' not in $Sdk\manifest.json" }
 
-$vsKey = $prof.vs
-$vsDef = $Manifest.vs.$vsKey
-$Devcmd = Join-Path $Toolchain ($vsDef.devcmd -replace '/', '\')
-$CudaRoot = Join-Path $Toolchain "cuda\v$($prof.cuda)"
+$vsKey = [string]$prof.vs_year
+$cudaFull = [string]$prof.backend_version
+$cudaParts = $cudaFull.Split('.')
+$cudaShort = if ($cudaParts.Length -ge 2) { "$($cudaParts[0]).$($cudaParts[1])" } else { $cudaFull }
+
+$msvcRoot = Join-Path $Sdk "host\vs\$vsKey\VC\Tools\MSVC"
+$msvcPrefix = [string]$prof.msvc_prefix
+$msvcVer = (Get-ChildItem -LiteralPath $msvcRoot -Directory | Where-Object { $_.Name -like "$msvcPrefix.*" } | Sort-Object Name -Descending | Select-Object -First 1).Name
+if (-not $msvcVer) { throw "MSVC series $msvcPrefix not found under $msvcRoot" }
+
+$Devcmd = Join-Path $Sdk "host\vs\$vsKey\devcmd-$msvcPrefix.bat"
+if (-not (Test-Path $Devcmd)) { $Devcmd = Join-Path $Sdk "host\vs\$vsKey\devcmd.bat" }
+$CudaRoot = Join-Path $Sdk "backends\cuda\v$cudaShort"
 $Nvcc = Join-Path $CudaRoot "bin\nvcc.exe"
-$Ml64 = Join-Path $Toolchain "vs\$vsKey\VC\Tools\MSVC\$($vsDef.msvc_version)\bin\Hostx64\x64\ml64.exe"
+$Ml64 = Join-Path $msvcRoot "$msvcVer\bin\Hostx64\x64\ml64.exe"
+$Cmake = Join-Path $Sdk "host\cmake\bin\cmake.exe"
+$Ninja = Join-Path $Sdk "host\cmake\bin\ninja.exe"
 
-foreach ($p in @($Devcmd, $Nvcc, $Ml64)) {
+foreach ($p in @($Devcmd, $Nvcc, $Ml64, $Cmake, $Ninja)) {
     if (-not (Test-Path $p)) { throw "Missing: $p" }
 }
 
@@ -46,28 +57,23 @@ if (Test-Path $WorkRoot) { Remove-Item $WorkRoot -Recurse -Force }
 Ensure-Dir $WorkRoot
 
 $BuildDir = Join-Path $WorkRoot "build"
-$CudaVar = "CUDA_PATH_V$($prof.cuda.Replace('.','_'))"
-$VsInstance = Join-Path $Toolchain "vs\$vsKey"
-$CmakeVsVersion = $Manifest.vs.$vsKey.cmake_version
-$Gen = "-G `"$($prof.generator)`" -A $($prof.arch) -DCMAKE_GENERATOR_INSTANCE=`"$VsInstance,version=$CmakeVsVersion`""
-$Toolset = "-T `"cuda=$($prof.cuda)`""
-$ForcedCuda = "-DCMAKE_CUDA_COMPILER=`"$($Nvcc.Replace('\','/'))`" -DCUDAToolkit_ROOT=`"$($CudaRoot.Replace('\','/'))`" -DCMAKE_VS_PLATFORM_TOOLSET_CUDA=`"$($prof.cuda)`""
+$CudaVar = "CUDA_PATH_V$($cudaShort.Replace('.','_'))"
+$Gen = '-G "Ninja Multi-Config"'
+$ForcedCuda = "-DCMAKE_CUDA_COMPILER=`"$($Nvcc.Replace('\','/'))`" -DCUDAToolkit_ROOT=`"$($CudaRoot.Replace('\','/'))`""
 $AsmFlag = "-DCMAKE_ASM_COMPILER=`"$($Ml64.Replace('\','/'))`""
 $Flags = "-DLLAMA_CURL=OFF -DGGML_CUDA=ON -DGGML_NATIVE=OFF -DLLAMA_BUILD_SERVER=ON -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DCMAKE_CUDA_ARCHITECTURES=`"$CudaArch`" -DGGML_CUDA_PEER_TO_PEER=ON"
 $Ml64Bin = Split-Path $Ml64 -Parent
-$Cmake = Join-Path $Toolchain "cmake\bin\cmake.exe"
-if (-not (Test-Path $Cmake)) { throw "Missing portable cmake: $Cmake (re-run populate-foundry-toolchain.ps1)" }
 
 $bat = @"
 @echo off
 set "CUDA_PATH="
 set "$CudaVar="
-call "$Devcmd" -arch=amd64 -host_arch=amd64
+call "$Devcmd"
 set "PATH=$Ml64Bin;%PATH%"
 set "CUDA_PATH=$CudaRoot"
 set "$CudaVar=$CudaRoot"
 set "PATH=$CudaRoot\bin;%PATH%"
-"$Cmake" -B "$BuildDir" -S "$SrcDir" $Gen $Toolset $ForcedCuda $AsmFlag $Flags
+"$Cmake" -B "$BuildDir" -S "$SrcDir" $Gen $ForcedCuda $AsmFlag $Flags
 if errorlevel 1 exit /b 1
 "@
 if ($Build) {
@@ -78,8 +84,8 @@ if ($Build) {
 $batPath = Join-Path $WorkRoot "_test_cfg.bat"
 Set-Content $batPath $bat -Encoding ASCII
 $phase = if ($Build) { "configure + build" } else { "configure" }
-Write-Host "Running $phase for profile '$Profile' (CUDA $($prof.cuda), VS $vsKey)..."
-Write-Host "Toolchain: $Toolchain"
+Write-Host "Running $phase for profile '$Profile' (CUDA $cudaFull, VS $vsKey / MSVC $msvcVer)..."
+Write-Host "SDK: $Sdk"
 cmd /c $batPath
 $code = $LASTEXITCODE
 if ($code -ne 0) {

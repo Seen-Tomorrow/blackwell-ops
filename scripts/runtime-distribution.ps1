@@ -219,7 +219,7 @@ function Test-RuntimeDistributionFile {
 # Every shipped engine binary imports vcruntime140.dll, vcruntime140_1.dll and
 # msvcp140.dll; ggml-base.dll additionally imports vcomp140.dll (OpenMP). All four are
 # staged from ONE complete runtime set, never mixed across redist versions. The build
-# toolchain carries the canonical set at {toolchain}/msvc-runtime/x64; the packer falls
+# SDK carries the canonical set at {sdk}/host/crt/x64; the packer falls
 # back to one VC Redist x64 tree (CRT + OpenMP), then System32.
 # On a machine that never had VC++ 2015-2022 x64, LoadLibrary fails before the engine
 # writes a single log line, so the failure looks like an app bug, not a missing runtime.
@@ -320,7 +320,7 @@ function Find-MsvcRuntimeSet {
     <#
     .SYNOPSIS
         Returns the newest complete four-DLL runtime set from ONE source, or $null.
-        Candidates: toolchain/msvc-runtime/x64, one VC Redist tree (CRT + OpenMP),
+        Candidates: sdk/host/crt/x64, one VC Redist tree (CRT + OpenMP),
         and the installed redist in System32. Never mixes a CRT from one version with
         vcomp140 from another; the highest vcruntime140 version wins.
     #>

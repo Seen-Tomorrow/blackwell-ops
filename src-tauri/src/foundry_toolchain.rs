@@ -108,6 +108,7 @@ pub struct ProfileCheck {
     pub label: String,
     pub cuda: String,
     pub vs_label: String,
+    pub msvc: String,
     pub ready: bool,
     pub missing: Vec<String>,
 }
@@ -369,59 +370,74 @@ pub async fn resolve_sccache_probed() -> Option<PathBuf> {
         .flatten()
 }
 
-/// Download and verify official Mozilla `sccache` into `sdk/sccache/sccache.exe`
-/// on demand when an existing SDK predates bundled sccache provisioning.
-#[cfg(windows)]
-pub async fn ensure_sccache_available() -> Result<PathBuf, String> {
+/// Shared lock serializing writes to `sdk/sccache` between on-demand installs
+/// (`ensure_sccache_available`) and full SDK provisioning (`vendor_toolchain::execute_provision_plan`).
+pub(crate) fn sccache_install_lock() -> &'static tokio::sync::Mutex<()> {
     static SCCACHE_INSTALL_LOCK: std::sync::OnceLock<tokio::sync::Mutex<()>> =
         std::sync::OnceLock::new();
+    SCCACHE_INSTALL_LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+}
 
+/// Download and verify official Mozilla `sccache` into `sdk/sccache/sccache.exe`
+/// on demand when an existing SDK predates bundled sccache provisioning.
+///
+/// Downloads and extracts inside a private `sdk/.sccache-stage` directory (never
+/// `sdk/.cache`), then atomically swaps into `sdk/sccache` under `sccache_install_lock`
+/// so a concurrent SDK install can never clobber or observe a partial binary.
+#[cfg(windows)]
+pub async fn ensure_sccache_available() -> Result<PathBuf, String> {
     if let Some(exe) = resolve_sccache_probed().await {
         return Ok(exe);
     }
 
-    let _guard = SCCACHE_INSTALL_LOCK
-        .get_or_init(|| tokio::sync::Mutex::new(()))
-        .lock()
-        .await;
+    let _guard = sccache_install_lock().lock().await;
 
     if let Some(exe) = resolve_sccache_probed().await {
         return Ok(exe);
     }
 
     let arch = crate::vendor_toolchain::oss_tools::resolve_sccache_archive();
-    let cache_dir = toolchain_dir().join(".cache");
-    std::fs::create_dir_all(&cache_dir)
-        .map_err(|e| format!("Failed to create sccache cache dir: {e}"))?;
-    let zip_path = cache_dir.join(&arch.filename);
+    let stage_root = toolchain_dir().join(".sccache-stage");
+    if stage_root.exists() {
+        let _ = std::fs::remove_dir_all(&stage_root);
+    }
+    std::fs::create_dir_all(&stage_root)
+        .map_err(|e| format!("Failed to create sccache staging dir: {e}"))?;
 
-    let client = reqwest::Client::builder()
-        .user_agent("blackwell-ops-vendor-toolchain/5")
-        .connect_timeout(std::time::Duration::from_secs(20))
-        .read_timeout(std::time::Duration::from_secs(60))
-        .build()
-        .map_err(|e| format!("Failed to build HTTP client: {e}"))?;
-
-    crate::vendor_toolchain::downloader::download_verified_cancellable(
-        &client,
-        &arch.url,
-        &arch.sha256,
-        &zip_path,
-        None,
-        None,
-    )
-    .await?;
-
+    let zip_path = stage_root.join(&arch.filename);
+    let out_dir = stage_root.join("out");
     let dest_dir = toolchain_dir().join(&arch.extract_rel_dir);
-    let extract_res = crate::vendor_toolchain::downloader::extract_zip_or_vsix(
-        &zip_path,
-        &dest_dir,
-        arch.strip_top_dir,
-        false,
-    )
+
+    let install_res: Result<(), String> = async {
+        let client = crate::vendor_toolchain::build_http_client()?;
+        crate::vendor_toolchain::downloader::download_verified_cancellable(
+            &client,
+            &arch.url,
+            &arch.sha256,
+            &zip_path,
+            None,
+            None,
+        )
+        .await?;
+
+        crate::vendor_toolchain::downloader::extract_zip_or_vsix(
+            &zip_path,
+            &out_dir,
+            arch.strip_top_dir,
+            false,
+        )
+        .await?;
+
+        if !out_dir.join("sccache.exe").is_file() {
+            return Err("sccache archive did not contain sccache.exe".to_string());
+        }
+
+        crate::vendor_toolchain::atomic_swap_dir(&out_dir, &dest_dir)
+    }
     .await;
-    let _ = std::fs::remove_file(&zip_path);
-    extract_res?;
+
+    let _ = std::fs::remove_dir_all(&stage_root);
+    install_res?;
 
     let exe = resolve_sccache_probed().await.ok_or_else(|| {
         "Extracted sccache archive, but sccache.exe failed `--version`.".to_string()
@@ -506,14 +522,6 @@ pub fn embedded_manifest() -> Result<ToolchainManifest, String> {
             asset: "NVIDIA CUDA 12.9.2".to_string(),
             sha256: String::new(),
             size_bytes: 556_488_617,
-        },
-        ToolchainPackDef {
-            id: "build".to_string(),
-            kind: "build".to_string(),
-            cuda: Some("13.4".to_string()),
-            asset: "EDGE Build SDK".to_string(),
-            sha256: String::new(),
-            size_bytes: edge_build_bytes,
         },
         ToolchainPackDef {
             id: "build-edge".to_string(),
@@ -765,12 +773,19 @@ impl ResolvedProfile {
                     .iter()
                     .find(|p| p.id.eq_ignore_ascii_case("exp"))
                 {
-                    let vs_dir = self.vs_instance_dir();
-                    if let Some(dir) = crate::vendor_toolchain::ms_msvc::detect_extracted_msvc_dir(
-                        &vs_dir,
-                        &exp_p.msvc_prefix,
-                    ) {
-                        return dir;
+                    let prefix = exp_p.msvc_prefix.trim();
+                    if !prefix.is_empty() && !prefix.to_ascii_lowercase().starts_with("latest") {
+                        let vs_dir = self.vs_instance_dir();
+                        if let Some(dir) =
+                            crate::vendor_toolchain::ms_msvc::detect_extracted_msvc_dir(
+                                &vs_dir, prefix,
+                            )
+                        {
+                            return dir;
+                        }
+                        // Concrete EXP series is missing on disk — return the missing series
+                        // instead of silently falling back to EDGE's toolset.
+                        return prefix.to_string();
                     }
                 }
             }
@@ -876,6 +891,7 @@ impl ResolvedProfile {
             label: self.def.label.clone(),
             cuda: self.def.cuda.clone(),
             vs_label: vs.map(|v| v.label.clone()).unwrap_or_else(|| self.def.vs.clone()),
+            msvc: msvc_ver,
             ready: missing.is_empty(),
             missing,
         }
@@ -1126,7 +1142,7 @@ pub fn scrub_foreign_cuda_from_path(path: &str) -> String {
         .join(";")
 }
 
-/// App-root-relative path for debug console (`\toolchain\cuda\...`).
+/// App-root-relative path for debug console (`\sdk\backends\cuda\...`).
 fn toolchain_console_path(path: &std::path::Path) -> String {
     let rel = crate::config::to_relative_path(path);
     format!("\\{}", rel.replace('/', "\\"))
@@ -1167,12 +1183,17 @@ pub fn portable_cuda_env_for_profile(binary_profile: &str) -> Result<PortableCud
 
     let cuda_path_var_name = cuda_path_var(&cuda_version);
     // Prepend the portable MSVC CRT so the batch-spawned engine (NoBSproof console path)
-    // resolves vcruntime140/msvcp140 the same way the piped path does. App-local copies
-    // beside the exe still win the OS search order, so this is only a fallback.
-    if let Some(crt) = msvc_crt_dir_for_profile(binary_profile) {
-        if missing_crt_in(&crt).is_empty() {
-            toolchain_bins.insert(0, crt.to_string_lossy().to_string());
-        }
+    // resolves vcruntime140/msvcp140 the same way the piped path does (`sdk/host/crt/x64`
+    // first, matching `apply_msvc_crt_to_command`). App-local copies beside the exe still
+    // win the OS search order, so this is only a fallback.
+    let runtime_crt = msvc_runtime_dir();
+    let crt_dir = if missing_crt_in(&runtime_crt).is_empty() {
+        Some(runtime_crt)
+    } else {
+        msvc_crt_dir_for_profile(binary_profile).filter(|d| missing_crt_in(d).is_empty())
+    };
+    if let Some(crt) = crt_dir {
+        toolchain_bins.insert(0, crt.to_string_lossy().to_string());
     }
     Ok(PortableCudaEnv {
         cuda_version,
@@ -1421,16 +1442,16 @@ fn resolve_profile_from_manifest(
                 .iter()
                 .find(|p| p.id.eq_ignore_ascii_case("exp"))
             {
-                let vs_dir = root.join("host").join("vs").join(&def.vs);
-                let detected = crate::vendor_toolchain::ms_msvc::detect_extracted_msvc_dir(
-                    &vs_dir,
-                    &exp_p.msvc_prefix,
-                );
-                if let Some(msvc_ver) = detected {
-                    let bat = crate::vendor_toolchain::devcmd::devcmd_filename_for_msvc(&msvc_ver);
-                    if vs_dir.join(&bat).is_file() {
-                        devcmd_rel = format!("host/vs/{}/{bat}", def.vs);
-                    }
+                let prefix = exp_p.msvc_prefix.trim();
+                if !prefix.is_empty() && !prefix.to_ascii_lowercase().starts_with("latest") {
+                    let vs_dir = root.join("host").join("vs").join(&def.vs);
+                    let detected = crate::vendor_toolchain::ms_msvc::detect_extracted_msvc_dir(
+                        &vs_dir, prefix,
+                    );
+                    let target_ver = detected.as_deref().unwrap_or(prefix);
+                    let bat =
+                        crate::vendor_toolchain::devcmd::devcmd_filename_for_msvc(target_ver);
+                    devcmd_rel = format!("host/vs/{}/{bat}", def.vs);
                 }
             }
         }
@@ -1548,9 +1569,8 @@ pub fn install_info(driver_major: Option<u32>) -> Result<ToolchainInstallInfo, S
             .unwrap_or_default()
     });
 
-    let pack_installed_version = crate::vendor_toolchain::load_installed_manifest(&tc_dir)
-        .map(|m| m.version)
-        .unwrap_or(0);
+    let pack_installed_version =
+        crate::vendor_toolchain::load_installed_manifest_version(&tc_dir);
     let pack_expected_version = embedded_manifest_version();
 
     Ok(ToolchainInstallInfo {
@@ -1724,7 +1744,7 @@ mod crt_tests {
 }
 
 /// Guards the promise in this module's doc comment: every Foundry build input
-/// resolves under <app_root>/toolchain/, never a Visual Studio / CUDA / CMake
+/// resolves under <app_root>/sdk/, never a Visual Studio / CUDA / CMake
 /// install that happens to exist on the machine.
 ///
 /// These are derivation and manifest assertions, not filesystem probes, so they

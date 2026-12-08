@@ -41,6 +41,14 @@ pub(crate) fn command_no_window(program: &Path) -> std::process::Command {
     cmd
 }
 
+#[cfg(not(windows))]
+pub(crate) fn command_no_window(program: &Path) -> std::process::Command {
+    use std::process::Stdio;
+    let mut cmd = std::process::Command::new(program);
+    cmd.stdin(Stdio::null());
+    cmd
+}
+
 /// Clear the read-only attribute on one file (no-op on other platforms).
 #[cfg(windows)]
 fn clear_readonly_file(path: &Path) {
@@ -67,10 +75,13 @@ fn clear_readonly_under(dir: &Path) {
         return;
     };
     for entry in entries.flatten() {
+        let Ok(ft) = entry.file_type() else {
+            continue;
+        };
         let path = entry.path();
-        if path.is_dir() {
+        if ft.is_dir() {
             clear_readonly_under(&path);
-        } else {
+        } else if ft.is_file() {
             clear_readonly_file(&path);
         }
     }

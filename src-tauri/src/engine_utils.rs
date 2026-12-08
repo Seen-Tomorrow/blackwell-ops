@@ -32,7 +32,7 @@ pub fn binary_profile_from_path(path: &Path) -> Option<String> {
     None
 }
 
-/// Bind child to `<app_root>/toolchain/cuda` only — fails if portable runtime DLLs are missing.
+/// Bind child to `<app_root>/sdk/backends/cuda/v*` only — fails if portable runtime DLLs are missing.
 pub fn apply_cuda_toolchain_for_profile(
     cmd: &mut std::process::Command,
     binary_profile: &str,

@@ -49,10 +49,57 @@ pub fn validate_sha256_hex(expected: &str) -> Result<String, String> {
     Ok(norm)
 }
 
+/// Append `.part` to `path` without replacing its existing extension
+/// (matches `download_manager::partial_download_path`, avoiding stem collisions).
+pub fn part_path_for(dest_path: &Path) -> std::path::PathBuf {
+    let mut os = dest_path.as_os_str().to_os_string();
+    os.push(".part");
+    std::path::PathBuf::from(os)
+}
+
+/// True for errors that will never succeed on an immediate retry (cancellation,
+/// integrity mismatch, non-retryable HTTP 4xx, or local disk I/O errors).
+fn is_non_retryable_download_error(err: &str) -> bool {
+    if err == "Cancelled"
+        || err.contains("SHA-256 mismatch")
+        || err.starts_with("Failed to create ")
+        || err.starts_with("Write failed for ")
+        || err.starts_with("Flush failed for ")
+        || err.starts_with("Failed to finalize ")
+    {
+        return true;
+    }
+    if let Some(rest) = err.strip_prefix("HTTP ") {
+        if let Some(code) = rest.split_whitespace().next().and_then(|s| s.parse::<u16>().ok()) {
+            // Retry 408 Request Timeout, 429 Too Many Requests, and 5xx; fail fast on other 4xx.
+            if (400..500).contains(&code) && code != 408 && code != 429 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Sleep for `total` while polling `cancel` every 100ms so user cancellation responds promptly.
+async fn sleep_cancellable(total: std::time::Duration, cancel: Option<&AtomicBool>) -> bool {
+    let deadline = std::time::Instant::now() + total;
+    loop {
+        if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+            return true;
+        }
+        let now = std::time::Instant::now();
+        if now >= deadline {
+            return false;
+        }
+        let step = (deadline - now).min(std::time::Duration::from_millis(100));
+        tokio::time::sleep(step).await;
+    }
+}
+
 /// Download `url` to `dest_path`, verifying SHA-256 against `expected_sha256` before renaming.
 ///
-/// Retries transient failures up to 3 attempts with a 2s/4s backoff. Cancellation
-/// and SHA-256 mismatch are final and never retried.
+/// Retries transient failures up to 3 attempts with a 2s/4s backoff. Cancellation,
+/// SHA-256 mismatch, non-retryable HTTP 4xx, and local I/O errors are never retried.
 pub async fn download_verified_cancellable(
     client: &reqwest::Client,
     url: &str,
@@ -89,17 +136,18 @@ pub async fn download_verified_cancellable(
         match download_verified_once(client, url, &expected, dest_path, cancel, on_bytes).await {
             Ok(len) => return Ok(len),
             Err(err) => {
-                let final_failure = err == "Cancelled"
-                    || err.contains("SHA-256 mismatch")
-                    || attempt >= MAX_ATTEMPTS;
-                if final_failure {
+                if attempt >= MAX_ATTEMPTS || is_non_retryable_download_error(&err) {
                     return Err(err);
                 }
                 log::warn!(
                     "[downloader] attempt {attempt}/{MAX_ATTEMPTS} failed for {url}: {err} - retrying"
                 );
-                tokio::time::sleep(std::time::Duration::from_secs(2 * attempt as u64)).await;
-                if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+                if sleep_cancellable(
+                    std::time::Duration::from_secs(2 * attempt as u64),
+                    cancel,
+                )
+                .await
+                {
                     return Err("Cancelled".to_string());
                 }
             }
@@ -119,7 +167,7 @@ async fn download_verified_once(
     cancel: Option<&AtomicBool>,
     on_bytes: Option<&(dyn Fn(u64) + Send + Sync)>,
 ) -> Result<u64, String> {
-    let part_path = dest_path.with_extension("part");
+    let part_path = part_path_for(dest_path);
     let (total, actual) = download_to_part(client, url, &part_path, cancel, on_bytes)
         .await
         .map_err(|e| {
@@ -134,10 +182,7 @@ async fn download_verified_once(
         ));
     }
 
-    if dest_path.exists() {
-        let _ = std::fs::remove_file(dest_path);
-    }
-    std::fs::rename(&part_path, dest_path).map_err(|e| {
+    crate::fs_util::retry_fs_op(|| std::fs::rename(&part_path, dest_path)).map_err(|e| {
         let _ = std::fs::remove_file(&part_path);
         format!("Failed to finalize {}: {e}", dest_path.display())
     })?;
@@ -210,7 +255,15 @@ pub async fn extract_zip_or_vsix(
     let archive = archive_path.to_path_buf();
     let dest = dest_dir.to_path_buf();
     tokio::task::spawn_blocking(move || {
-        let stage = dest.with_file_name(format!(
+        // Stage beside the downloaded archive (inside `.cache/` or `.sccache-stage/`),
+        // never beside `dest`, so crashed extractions are cleaned up by cache pruning
+        // and never leave stray `.vt-stage-*` dirs inside `sdk/host/` or `sdk/`.
+        let stage_parent = archive
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .or_else(|| dest.parent())
+            .unwrap_or_else(|| Path::new("."));
+        let stage = stage_parent.join(format!(
             ".vt-stage-{}",
             archive
                 .file_stem()
@@ -330,8 +383,21 @@ mod tests {
         .await
         .unwrap_err();
         assert_eq!(err, "Cancelled");
-        assert!(!dir.join("uncached.part").exists());
+        assert!(!dir.join("uncached.bin.part").exists());
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn non_retryable_error_classification_keeps_transient_network_errors_retryable() {
+        assert!(is_non_retryable_download_error("Cancelled"));
+        assert!(is_non_retryable_download_error("SHA-256 mismatch for https://x: expected a, got b"));
+        assert!(is_non_retryable_download_error("HTTP 404 Not Found downloading https://x"));
+        assert!(is_non_retryable_download_error("HTTP 403 Forbidden downloading https://x"));
+        assert!(is_non_retryable_download_error("Failed to create C:/x: denied"));
+        assert!(!is_non_retryable_download_error("HTTP 429 Too Many Requests downloading https://x"));
+        assert!(!is_non_retryable_download_error("HTTP 503 Service Unavailable downloading https://x"));
+        assert!(!is_non_retryable_download_error("Stream error downloading https://x: reset"));
+        assert!(!is_non_retryable_download_error("Download failed for https://x: timed out"));
     }
 }

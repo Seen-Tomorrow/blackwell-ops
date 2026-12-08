@@ -159,6 +159,7 @@ fn save_cached_vs_catalog(
 pub async fn fetch_vs_catalog(
     client: &reqwest::Client,
     channel_url: &str,
+    disk_cache_dir: &Path,
 ) -> Result<(String, std::sync::Arc<VsCatalog>), String> {
     let cache = VS_CATALOG_CACHE.get_or_init(|| tokio::sync::Mutex::new(None));
     {
@@ -184,9 +185,8 @@ pub async fn fetch_vs_catalog(
         .map_err(|e| format!("Failed to read {channel_url}: {e}"))?;
     let (product_ver, vsman_payload) = extract_vsman_payload(&ch_text)?;
 
-    let disk_cache_dir = super::default_sdk_dir().join(".cache");
     if let Some(disk_cat) =
-        load_cached_vs_catalog(&disk_cache_dir, channel_url, &vsman_payload.url)
+        load_cached_vs_catalog(disk_cache_dir, channel_url, &vsman_payload.url)
     {
         let catalog = std::sync::Arc::new(disk_cat);
         let mut guard = cache.lock().await;
@@ -228,7 +228,7 @@ pub async fn fetch_vs_catalog(
     let parsed: VsCatalog = serde_json::from_slice(&cat_bytes)
         .map_err(|e| format!("Failed to parse VisualStudio.vsman JSON: {e}"))?;
     save_cached_vs_catalog(
-        &disk_cache_dir,
+        disk_cache_dir,
         channel_url,
         &vsman_payload.url,
         etag,
@@ -328,10 +328,21 @@ pub fn list_available_msvc_series(catalog: &VsCatalog) -> Vec<(String, String)> 
     best.into_values().rev().collect()
 }
 
-/// Diagnostic for why `list_available_msvc_series` came back empty: distinguishes
-/// "catalog has no MSVC packages at all" (schema or package-id change) from
-/// "series present but incomplete".
-fn empty_series_error(catalog: &VsCatalog, wanted: &str) -> String {
+/// Diagnostic for why `resolve_msvc_packages` could not resolve a series selector:
+/// distinguishes an empty/renamed catalog, incomplete series, and complete series that
+/// exist under other prefixes (e.g. only 14.44 present when 14.5x was requested).
+fn empty_series_error(
+    catalog: &VsCatalog,
+    available: &[(String, String)],
+    wanted: &str,
+) -> String {
+    if !available.is_empty() {
+        let found: Vec<&str> = available.iter().map(|(s, _)| s.as_str()).collect();
+        return format!(
+            "No {wanted} MSVC series in VS catalog (available complete x64 series: {})",
+            found.join(", ")
+        );
+    }
     let vc_count = catalog
         .packages
         .iter()
@@ -356,10 +367,8 @@ fn pkg_to_vsix_archive(
         .payloads
         .first()
         .ok_or_else(|| format!("VS package {} has no payload", pkg.id))?;
-    let sha256 = p.sha256.trim().to_ascii_lowercase();
-    if sha256.len() != 64 || !sha256.chars().all(|c| c.is_ascii_hexdigit()) {
-        return Err(format!("VS package {} has invalid sha256 '{}'", pkg.id, p.sha256));
-    }
+    let sha256 = super::downloader::validate_sha256_hex(&p.sha256)
+        .map_err(|_| format!("VS package {} has invalid sha256 '{}'", pkg.id, p.sha256))?;
     let filename = p
         .file_name
         .rsplit(['/', '\\'])
@@ -387,17 +396,18 @@ pub fn resolve_msvc_packages(
     scope: ProvisionScope,
 ) -> Result<(String, Vec<ResolvedArchive>), String> {
     let effective_prefix = if msvc_prefix.eq_ignore_ascii_case("latest-14.5") {
-        list_available_msvc_series(catalog)
-            .into_iter()
+        let available = list_available_msvc_series(catalog);
+        available
+            .iter()
             .find(|(s, _)| s.starts_with("14.5"))
-            .map(|(s, _)| s)
-            .ok_or_else(|| empty_series_error(catalog, "14.5x"))?
+            .map(|(s, _)| s.clone())
+            .ok_or_else(|| empty_series_error(catalog, &available, "14.5x"))?
     } else if msvc_prefix.eq_ignore_ascii_case("latest") {
-        list_available_msvc_series(catalog)
-            .into_iter()
-            .next()
-            .map(|(s, _)| s)
-            .ok_or_else(|| empty_series_error(catalog, "complete x64"))?
+        let available = list_available_msvc_series(catalog);
+        available
+            .first()
+            .map(|(s, _)| s.clone())
+            .ok_or_else(|| empty_series_error(catalog, &available, "complete x64"))?
     } else {
         msvc_prefix.trim().to_string()
     };
@@ -508,13 +518,8 @@ pub async fn resolve_winsdk_archives(
             .await
             .map_err(|e| format!("Failed to read {msi_rel}: {e}"))?;
 
-        let msi_sha = msi_payload.sha256.trim().to_ascii_lowercase();
-        if msi_sha.len() != 64 || !msi_sha.chars().all(|c| c.is_ascii_hexdigit()) {
-            return Err(format!(
-                "MSI {msi_rel} has invalid sha256 '{}'",
-                msi_payload.sha256
-            ));
-        }
+        let msi_sha = super::downloader::validate_sha256_hex(&msi_payload.sha256)
+            .map_err(|_| format!("MSI {msi_rel} has invalid sha256 '{}'", msi_payload.sha256))?;
         let actual = hex::encode(Sha256::digest(&bytes));
         if !actual.eq_ignore_ascii_case(&msi_sha) {
             return Err(format!(
@@ -529,10 +534,8 @@ pub async fn resolve_winsdk_archives(
                 continue;
             }
             if let Some(cp) = cab_by_basename.get(cab_name.as_str()) {
-                let c_sha = cp.sha256.trim().to_ascii_lowercase();
-                if c_sha.len() != 64 || !c_sha.chars().all(|c| c.is_ascii_hexdigit()) {
-                    return Err(format!("CAB {cab_name} has invalid sha256 '{}'", cp.sha256));
-                }
+                let c_sha = super::downloader::validate_sha256_hex(&cp.sha256)
+                    .map_err(|_| format!("CAB {cab_name} has invalid sha256 '{}'", cp.sha256))?;
                 cab_archives.push(ResolvedArchive {
                     id: format!("{sdk_package_id}-cab-{cab_name}"),
                     vendor: "Microsoft".to_string(),
@@ -696,11 +699,23 @@ pub fn prune_winsdk_stage(
 /// Inspect `vs_dir/VC/Tools/MSVC/` to find the actual extracted toolset directory name
 /// (Microsoft's VSIX package `version` can be a patch number like `14.51.36263` while
 /// the folder inside the archive is `14.51.36231`).
+///
+/// When `expected_version` names a numeric `major.minor` series (e.g. `"14.51"` or
+/// `"14.53.36930"`), never falls back to an unrelated series on disk — returning `None`
+/// lets callers detect that the requested toolset is missing instead of silently using
+/// a sibling series.
 pub fn detect_extracted_msvc_dir(vs_dir: &Path, expected_version: &str) -> Option<String> {
     let msvc_root = vs_dir.join("VC").join("Tools").join("MSVC");
     let mut parts = expected_version.trim().split('.');
     let prefix = match (parts.next(), parts.next()) {
-        (Some(a), Some(b)) if !a.is_empty() && !b.is_empty() => format!("{a}.{b}."),
+        (Some(a), Some(b))
+            if !a.is_empty()
+                && !b.is_empty()
+                && a.chars().all(|c| c.is_ascii_digit())
+                && b.chars().all(|c| c.is_ascii_digit()) =>
+        {
+            format!("{a}.{b}.")
+        }
         _ => String::new(),
     };
     let mut dirs: Vec<String> = std::fs::read_dir(&msvc_root)
@@ -714,9 +729,7 @@ pub fn detect_extracted_msvc_dir(vs_dir: &Path, expected_version: &str) -> Optio
         return Some(exact.clone());
     }
     if !prefix.is_empty() {
-        if let Some(matched) = dirs.iter().rev().find(|d| d.starts_with(&prefix)) {
-            return Some(matched.clone());
-        }
+        return dirs.iter().rev().find(|d| d.starts_with(&prefix)).cloned();
     }
     dirs.pop()
 }
@@ -851,6 +864,21 @@ mod tests {
             .unwrap_err();
         assert!(err.contains("complete x64 series"), "{err}");
         assert!(err.contains("CRT.Redist.X64.base"), "{err}");
+
+        // Catalog with complete 14.44 series but no 14.5x must report available series
+        // instead of claiming no complete series exist.
+        let only_1444 = VsCatalog {
+            packages: sample_catalog()
+                .packages
+                .into_iter()
+                .filter(|p| p.id.contains("14.44"))
+                .collect(),
+        };
+        let err = resolve_msvc_packages(&only_1444, "latest-14.5", "2026", ProvisionScope::BuildSdk)
+            .unwrap_err();
+        assert!(err.contains("14.5x"), "{err}");
+        assert!(err.contains("14.44"), "{err}");
+        assert!(!err.contains("none form a complete"), "{err}");
     }
 
     #[test]
@@ -907,6 +935,14 @@ mod tests {
         std::fs::create_dir_all(tmp.join("VC/Tools/MSVC/14.51.36231")).unwrap();
         assert_eq!(
             detect_extracted_msvc_dir(&tmp, "14.51.36263").as_deref(),
+            Some("14.51.36231")
+        );
+        // Asking for a different major.minor series must NOT silently return 14.51.
+        assert_eq!(detect_extracted_msvc_dir(&tmp, "14.53"), None);
+        assert_eq!(detect_extracted_msvc_dir(&tmp, "14.53.36930"), None);
+        // Non-numeric / empty selector falls back to newest installed dir.
+        assert_eq!(
+            detect_extracted_msvc_dir(&tmp, "latest").as_deref(),
             Some("14.51.36231")
         );
         let _ = std::fs::remove_dir_all(&tmp);

@@ -121,12 +121,9 @@ pub fn parse_redistrib_archives(
             .get("sha256")
             .and_then(|v| v.as_str())
             .ok_or_else(|| format!("NVIDIA component '{key}' missing sha256"))?;
-        let sha256 = sha256_raw.trim().to_ascii_lowercase();
-        if sha256.len() != 64 || !sha256.chars().all(|c| c.is_ascii_hexdigit()) {
-            return Err(format!(
-                "NVIDIA component '{key}' has invalid sha256 '{sha256_raw}'"
-            ));
-        }
+        let sha256 = super::downloader::validate_sha256_hex(sha256_raw).map_err(|_| {
+            format!("NVIDIA component '{key}' has invalid sha256 '{sha256_raw}'")
+        })?;
         let size_bytes = parse_size_value(win.get("size"))?;
         let filename = rel_path
             .rsplit('/')
