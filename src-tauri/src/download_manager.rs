@@ -76,12 +76,15 @@ fn is_provider_task(task: &DownloadTask) -> bool {
     task.task_kind == TASK_KIND_PROVIDER
 }
 
+/// Single-file HTTP tasks handled by `download_worker` that run a post-download step
+/// (app updates and engine provider packs). Vendor-direct SDK tasks (`TASK_KIND_TOOLCHAIN`)
+/// run through `vendor_toolchain::execute_provision_plan`, never `download_worker`.
 fn is_post_download_task(task: &DownloadTask) -> bool {
-    is_toolchain_task(task) || is_app_task(task) || is_provider_task(task)
+    is_app_task(task) || is_provider_task(task)
 }
 
 fn needs_github_auth(task: &DownloadTask) -> bool {
-    is_toolchain_task(task) || is_app_task(task) || is_provider_task(task)
+    is_app_task(task) || is_provider_task(task)
 }
 
 /// Hub hosts that need Bearer hf_token for gated repos. LFS/CAS CDNs do not.
@@ -310,16 +313,15 @@ fn remove_quant_batch(batch_id: &str) {
 /// Maximum number of concurrent downloads.
 const DEFAULT_MAX_CONCURRENT: usize = 3;
 
-/// SDK archives are provisioned into the shared `sdk/` tree via `vendor_toolchain`, and the Build pack
-/// clears that tree before installing. Downloads may run in parallel, but installs must
-/// not: a CUDA runtime extract racing a Full-pack replace is how a half-installed
-/// toolchain is born. Extract waits its turn instead of refusing the second download.
+/// SDK archives are provisioned into the shared `sdk/` tree via `vendor_toolchain`.
+/// Both planning (`build_provision_plan`) and execution (`execute_provision_plan`) run
+/// under this lock so concurrent SDK installs see each other's installed host components
+/// (delta skip) and never race on `sdk/.cache` or `sdk/manifest.json`.
 ///
 /// The on-demand sccache install (`foundry_toolchain::ensure_sccache_available`, called
-/// from the Foundry build path) is deliberately not serialized here: it has its own
-/// `SCCACHE_INSTALL_LOCK`, and an SDK install can hold this lock for minutes while a
-/// build only needs the compiler cache. The race is benign - the install is idempotent,
-/// the exe swap is atomic, and it double-checks under its own lock.
+/// from the Foundry build path) uses a private `sdk/.sccache-stage` directory (never
+/// `sdk/.cache`) and coordinates writes to `sdk/sccache` via `foundry_toolchain::sccache_install_lock()`
+/// with atomic directory swap, so it never blocks on multi-minute SDK downloads and never races.
 static TOOLCHAIN_INSTALL_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 static VENDOR_CANCEL_FLAGS: std::sync::LazyLock<
     std::sync::Mutex<HashMap<String, Arc<std::sync::atomic::AtomicBool>>>,
@@ -430,6 +432,9 @@ pub struct DownloadManager {
     /// Xet delta task IDs that currently have a live async worker in this process.
     /// Empty after app restart so `resume_download` knows to spawn a fresh Xet worker.
     active_xet_workers: HashSet<String>,
+    /// Original request arguments `(pack, cuda_version, msvc_prefix)` for vendor-direct
+    /// toolchain tasks so retrying a failed task replays the exact user selection.
+    vendor_task_requests: HashMap<String, (String, Option<String>, Option<String>)>,
 }
 
 impl DownloadManager {
@@ -440,6 +445,7 @@ impl DownloadManager {
             max_concurrent: DEFAULT_MAX_CONCURRENT,
             app_update_handle: None,
             active_xet_workers: HashSet::new(),
+            vendor_task_requests: HashMap::new(),
         }
     }
 
@@ -741,6 +747,7 @@ impl DownloadManager {
             .collect();
         for id in stale_ids {
             self.tasks.remove(&id);
+            self.vendor_task_requests.remove(&id);
             remove_task_from_manifest(&id);
         }
 
@@ -767,7 +774,7 @@ impl DownloadManager {
             speed_bps: 0,
             pause_offset: 0,
             error: None,
-            status_message: Some("Resolving official vendor manifests…".to_string()),
+            status_message: Some("Waiting for SDK install lock…".to_string()),
             retry_count: 0,
             eta_seconds: 0,
             hf_author: String::new(),
@@ -779,6 +786,8 @@ impl DownloadManager {
             task_kind: TASK_KIND_TOOLCHAIN.to_string(),
             priority: 100,
         };
+        self.vendor_task_requests
+            .insert(task_id.clone(), (pack_key, cuda_version, msvc_prefix));
         self.tasks.insert(task_id.clone(), task);
 
         if let Some(handle) = self.app_update_handle.clone() {
@@ -801,22 +810,81 @@ impl DownloadManager {
         let manager_arc = self_arc;
         let tid = task_id.clone();
         tokio::spawn(async move {
-            let client = match reqwest::Client::builder()
-                .user_agent("blackwell-ops-vendor-toolchain/5")
-                .connect_timeout(std::time::Duration::from_secs(20))
-                .read_timeout(std::time::Duration::from_secs(60))
-                .build()
+            let finish_failed = |mgr: Arc<RwLock<DownloadManager>>,
+                                 id: String,
+                                 err_msg: String| async move {
+                if let Ok(mut flags) = VENDOR_CANCEL_FLAGS.lock() {
+                    flags.remove(&id);
+                }
+                let app_handle = {
+                    let mut dm = mgr.write().await;
+                    if let Some(t) = dm.tasks.get_mut(&id) {
+                        t.status = DownloadStatus::Failed;
+                        t.error = Some(err_msg);
+                        t.status_message = None;
+                        t.speed_bps = 0;
+                        t.eta_seconds = 0;
+                        record_download_history(history_from_task(t, "failed"));
+                    }
+                    dm.app_update_handle.clone()
+                };
+                if let Some(handle) = app_handle {
+                    crate::ipc_emit::emit_guarded(
+                        &handle,
+                        "download-event",
+                        serde_json::json!({
+                            "type": "failed",
+                            "taskId": id,
+                            "taskKind": "toolchain",
+                        }),
+                    );
+                }
+            };
+
+            let finish_cancelled = |mgr: Arc<RwLock<DownloadManager>>, id: String| async move {
+                if let Ok(mut flags) = VENDOR_CANCEL_FLAGS.lock() {
+                    flags.remove(&id);
+                }
+                let app_handle = {
+                    let mut dm = mgr.write().await;
+                    dm.tasks.remove(&id);
+                    dm.vendor_task_requests.remove(&id);
+                    remove_task_from_manifest(&id);
+                    dm.app_update_handle.clone()
+                };
+                if let Some(handle) = app_handle {
+                    crate::ipc_emit::emit_guarded(
+                        &handle,
+                        "download-event",
+                        serde_json::json!({
+                            "type": "cancelled",
+                            "taskId": id,
+                            "taskKind": "toolchain",
+                        }),
+                    );
+                }
+            };
+
+            // Acquire the SDK install lock BEFORE planning so concurrent installs observe
+            // already-installed host components (delta skip) and never race on `.cache/`.
+            let _install_guard = TOOLCHAIN_INSTALL_LOCK.lock().await;
+
+            if cancel_flag.load(std::sync::atomic::Ordering::Relaxed) {
+                finish_cancelled(Arc::clone(&manager_arc), tid).await;
+                return;
+            }
+
             {
+                let mut dm = manager_arc.write().await;
+                if let Some(t) = dm.tasks.get_mut(&tid) {
+                    t.status_message = Some("Resolving official vendor manifests…".to_string());
+                }
+            }
+
+            let client = match crate::vendor_toolchain::build_http_client() {
                 Ok(c) => c,
                 Err(e) => {
-                    let mut dm = manager_arc.write().await;
-                    if let Some(t) = dm.tasks.get_mut(&tid) {
-                        t.status = DownloadStatus::Failed;
-                        t.error = Some(format!("HTTP client init failed: {e}"));
-                    }
-                    if let Ok(mut flags) = VENDOR_CANCEL_FLAGS.lock() {
-                        flags.remove(&tid);
-                    }
+                    finish_failed(Arc::clone(&manager_arc), tid, e).await;
                     return;
                 }
             };
@@ -827,39 +895,24 @@ impl DownloadManager {
                 {
                     Ok(p) => p,
                     Err(e) => {
-                        let mut dm = manager_arc.write().await;
-                        if let Some(t) = dm.tasks.get_mut(&tid) {
-                            t.status = DownloadStatus::Failed;
-                            t.error = Some(e);
-                        }
-                        if let Ok(mut flags) = VENDOR_CANCEL_FLAGS.lock() {
-                            flags.remove(&tid);
-                        }
+                        finish_failed(Arc::clone(&manager_arc), tid, e).await;
                         return;
                     }
                 };
 
             if cancel_flag.load(std::sync::atomic::Ordering::Relaxed) {
-                if let Ok(mut flags) = VENDOR_CANCEL_FLAGS.lock() {
-                    flags.remove(&tid);
-                }
-                let app_handle = {
-                    let mut dm = manager_arc.write().await;
-                    dm.tasks.remove(&tid);
-                    remove_task_from_manifest(&tid);
-                    dm.app_update_handle.clone()
-                };
-                if let Some(handle) = app_handle {
-                    crate::ipc_emit::emit_guarded(
-                        &handle,
-                        "download-event",
-                        serde_json::json!({
-                            "type": "cancelled",
-                            "taskId": tid,
-                            "taskKind": "toolchain",
-                        }),
-                    );
-                }
+                finish_cancelled(Arc::clone(&manager_arc), tid).await;
+                return;
+            }
+
+            // Require roughly 2x compressed size (downloaded archives + extracted payload)
+            // before writing bytes to disk.
+            if let Err(space_err) = ensure_space_for_download(
+                &sdk_root.to_string_lossy(),
+                plan.total_download_bytes.saturating_mul(2),
+                &resolved_profile.label,
+            ) {
+                finish_failed(Arc::clone(&manager_arc), tid, space_err).await;
                 return;
             }
 
@@ -879,11 +932,10 @@ impl DownloadManager {
                             plan.resolved_msvc_version
                         ),
                     };
-                    t.status_message = Some("Waiting for SDK install lock…".to_string());
+                    t.status_message = Some("Downloading official SDK components…".to_string());
                 }
             }
 
-            let _install_guard = TOOLCHAIN_INSTALL_LOCK.lock().await;
             let mgr_prog = Arc::clone(&manager_arc);
             let tid_prog = tid.clone();
             let rate_state = std::sync::Mutex::new((std::time::Instant::now(), 0u64, 0u64));
@@ -951,52 +1003,48 @@ impl DownloadManager {
                 crate::vendor_toolchain::prune_extracted_archives_cache(&sdk_root);
             }
 
-            if let Ok(mut flags) = VENDOR_CANCEL_FLAGS.lock() {
-                flags.remove(&tid);
-            }
-
             let was_cancelled = cancel_flag.load(std::sync::atomic::Ordering::Relaxed)
                 || matches!(&exec_res, Err(e) if e == "Cancelled");
 
-            let (event_type, app_handle) = {
-                let mut dm = manager_arc.write().await;
-                let evt = if was_cancelled {
-                    dm.tasks.remove(&tid);
-                    remove_task_from_manifest(&tid);
-                    "cancelled"
-                } else {
-                    if let Some(t) = dm.tasks.get_mut(&tid) {
-                        match exec_res {
-                            Ok(_) => {
-                                t.status = DownloadStatus::Completed;
-                                t.downloaded_bytes = t.total_bytes;
-                                t.error = None;
-                                t.status_message = Some("SDK installed".to_string());
-                            }
-                            Err(e) => {
-                                t.status = DownloadStatus::Failed;
-                                t.error = Some(e);
-                                t.status_message = None;
-                            }
-                        }
-                        t.speed_bps = 0;
-                        t.eta_seconds = 0;
-                    }
-                    "completed"
-                };
-                (evt, dm.app_update_handle.clone())
-            };
+            if was_cancelled {
+                finish_cancelled(Arc::clone(&manager_arc), tid).await;
+                return;
+            }
 
-            if let Some(handle) = app_handle {
-                crate::ipc_emit::emit_guarded(
-                    &handle,
-                    "download-event",
-                    serde_json::json!({
-                        "type": event_type,
-                        "taskId": tid,
-                        "taskKind": "toolchain",
-                    }),
-                );
+            match exec_res {
+                Ok(_) => {
+                    if let Ok(mut flags) = VENDOR_CANCEL_FLAGS.lock() {
+                        flags.remove(&tid);
+                    }
+                    let app_handle = {
+                        let mut dm = manager_arc.write().await;
+                        dm.vendor_task_requests.remove(&tid);
+                        if let Some(t) = dm.tasks.get_mut(&tid) {
+                            t.status = DownloadStatus::Completed;
+                            t.downloaded_bytes = t.total_bytes;
+                            t.error = None;
+                            t.status_message = Some("SDK installed".to_string());
+                            t.speed_bps = 0;
+                            t.eta_seconds = 0;
+                            record_download_history(history_from_task(t, "completed"));
+                        }
+                        dm.app_update_handle.clone()
+                    };
+                    if let Some(handle) = app_handle {
+                        crate::ipc_emit::emit_guarded(
+                            &handle,
+                            "download-event",
+                            serde_json::json!({
+                                "type": "completed",
+                                "taskId": tid,
+                                "taskKind": "toolchain",
+                            }),
+                        );
+                    }
+                }
+                Err(e) => {
+                    finish_failed(Arc::clone(&manager_arc), tid, e).await;
+                }
             }
         });
 
@@ -1470,6 +1518,10 @@ impl DownloadManager {
     /// Pause a running download. Worker flushes progress and sets `pause_offset` on exit.
     pub fn pause_task(&mut self, task_id: &str) -> Result<(), String> {
         match self.tasks.get_mut(task_id) {
+            Some(task) if is_toolchain_task(task) => Err(
+                "SDK component installs cannot be paused; cancel and restart to reuse already-verified archives."
+                    .to_string(),
+            ),
             Some(task) => match task.status {
                 DownloadStatus::Downloading => {
                     task.status = DownloadStatus::Paused;
@@ -1498,11 +1550,13 @@ impl DownloadManager {
         };
         let batch_id = task.batch_id.clone();
         let dest_path = task.dest_path.clone();
+        let is_tc = is_toolchain_task(task);
         let label = if task.hf_model_id.is_empty() {
             task.file_name.clone()
         } else {
             format!("{} / {}", task.hf_model_id, task.quant_type)
         };
+        self.vendor_task_requests.remove(task_id);
 
         let mut part_paths: Vec<String> = Vec::new();
         let mut manifest_ids: Vec<String> = Vec::new();
@@ -1541,7 +1595,9 @@ impl DownloadManager {
                 t.eta_seconds = 0;
             }
             manifest_ids.push(task_id.to_string());
-            part_paths.push(partial_download_path(&dest_path));
+            if !is_tc {
+                part_paths.push(partial_download_path(&dest_path));
+            }
             crate::output_console::emit_blackwell_output_console_utils_line(
                 format!("[download] cancel {label}"),
                 crate::output_console::BlackwellOutputConsoleLineStyle::Warning,
@@ -1568,12 +1624,56 @@ impl DownloadManager {
         Ok(part_paths)
     }
 
-    /// Resume a paused download. Resets status to Queued and spawns a new worker.
+    /// Resume a paused download (or retry a failed app/provider/toolchain task).
     pub async fn resume_download(
         &mut self,
         task_id: String,
         self_arc: Arc<RwLock<Self>>,
     ) -> Result<(), String> {
+        // Vendor-direct SDK tasks never go through single-file `download_worker`:
+        // retrying replays `start_toolchain_download` with the saved pack/overrides,
+        // automatically reusing any SHA-256-verified archives left in `sdk/.cache/`.
+        if let Some(task) = self.tasks.get(&task_id) {
+            if is_toolchain_task(task) {
+                match task.status {
+                    DownloadStatus::Failed if task.error.as_deref() != Some("Cancelled") => {
+                        let (pack_key, cuda_ver, msvc_pref) = self
+                            .vendor_task_requests
+                            .remove(&task_id)
+                            .unwrap_or_else(|| (task.quant_type.clone(), None, None));
+                        self.tasks.remove(&task_id);
+                        return self
+                            .start_toolchain_download(
+                                Some(pack_key),
+                                cuda_ver,
+                                msvc_pref,
+                                self_arc,
+                            )
+                            .await
+                            .map(|_| ());
+                    }
+                    DownloadStatus::Failed => {
+                        return Err(
+                            "Cancelled SDK download cannot be resumed; start a new install."
+                                .to_string(),
+                        );
+                    }
+                    DownloadStatus::Queued | DownloadStatus::Downloading | DownloadStatus::Scanning => {
+                        return Err(format!(
+                            "Task {} is already active (status: {:?})",
+                            task_id, task.status
+                        ));
+                    }
+                    _ => {
+                        return Err(format!(
+                            "SDK task {} cannot be resumed (status: {:?})",
+                            task_id, task.status
+                        ));
+                    }
+                }
+            }
+        }
+
         match self.tasks.get_mut(&task_id) {
             Some(task) => match task.status {
                 DownloadStatus::Paused if task.task_kind == TASK_KIND_XET => {
@@ -1779,6 +1879,7 @@ impl DownloadManager {
             // In-memory removal under lock.
             for id in &to_remove {
                 self.tasks.remove(id);
+                self.vendor_task_requests.remove(id);
             }
 
             // Manifest cleanup — batch outside lock on blocking pool.
@@ -2383,7 +2484,7 @@ async fn mark_completed_worker(
 ) {
     // Read what the post-download step needs. Nothing is mutated yet: a digest failure
     // below must not leave a `Completed` task — or a "completed" history row — behind.
-    let (batch_id, is_toolchain, is_app, expected_sha256) = {
+    let (batch_id, is_app, expected_sha256) = {
         let mut dm = manager.write().await;
         let Some(task) = dm.tasks.get_mut(task_id) else {
             return;
@@ -2409,12 +2510,7 @@ async fn mark_completed_worker(
         if expected.is_some() {
             task.status_message = Some("Verifying integrity…".to_string());
         }
-        (
-            task.batch_id.clone(),
-            is_toolchain_task(task),
-            is_app_task(task),
-            expected,
-        )
+        (task.batch_id.clone(), is_app_task(task), expected)
     };
 
     // Integrity gate — the only place a finished download is accepted. Hashing happens on
@@ -2518,7 +2614,7 @@ async fn mark_completed_worker(
         if !matches!(task.status, DownloadStatus::Downloading) {
             return;
         }
-        if !is_toolchain && !is_app {
+        if !is_app {
             task.status = DownloadStatus::Completed;
             record_download_history(history_from_task(task, "completed"));
             if task.task_kind == TASK_KIND_HF {
@@ -2535,7 +2631,7 @@ async fn mark_completed_worker(
         task.status_message = None;
     }
 
-    if !is_toolchain && !is_app {
+    if !is_app {
         remove_task_from_manifest(task_id);
     }
 
@@ -3251,11 +3347,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn resume_failed_zero_byte_toolchain_task_restarts_cleanly() {
+    async fn resume_failed_zero_byte_provider_task_restarts_cleanly() {
         let manager = Arc::new(RwLock::new(DownloadManager::new()));
-        let task_id = "failed-fw-block-toolchain".to_string();
+        let task_id = "failed-fw-block-provider".to_string();
         let tmp_dest = std::env::temp_dir()
-            .join("blackwell_test_nonexistent_runtime_pack.7z")
+            .join("blackwell_test_nonexistent_provider_pack.7z")
             .to_string_lossy()
             .to_string();
         {
@@ -3264,10 +3360,10 @@ mod tests {
                 task_id.clone(),
                 DownloadTask {
                     id: task_id.clone(),
-                    hf_model_id: "CUDA 13.4 Runtime".to_string(),
-                    file_name: "runtime-cu134.7z".to_string(),
-                    download_url: "http://127.0.0.1:1/runtime-cu134.7z".to_string(),
-                    total_bytes: 383_000_000,
+                    hf_model_id: "Engine ggml-master [edge]".to_string(),
+                    file_name: "ENGINE_ggml-master-edge.7z".to_string(),
+                    download_url: "http://127.0.0.1:1/ENGINE_ggml-master-edge.7z".to_string(),
+                    total_bytes: 120_000_000,
                     downloaded_bytes: 0,
                     status: DownloadStatus::Failed,
                     dest_path: tmp_dest,
@@ -3277,13 +3373,13 @@ mod tests {
                     status_message: None,
                     retry_count: 3,
                     eta_seconds: 0,
-                    hf_author: String::new(),
-                    quant_type: "runtime-cu134".to_string(),
+                    hf_author: "ggml-master".to_string(),
+                    quant_type: "ggml-master:edge".to_string(),
                     lfs_oid: String::new(),
                     expected_sha256: Some("0".repeat(64)),
                     source_tag: "v1".to_string(),
                     batch_id: None,
-                    task_kind: TASK_KIND_TOOLCHAIN.to_string(),
+                    task_kind: TASK_KIND_PROVIDER.to_string(),
                     priority: 100,
                 },
             );
@@ -3305,7 +3401,45 @@ mod tests {
             remove_task_from_manifest(&task_id);
             res
         };
-        assert!(result.is_ok(), "0-byte failed toolchain task must restart cleanly: {:?}", result);
+        assert!(result.is_ok(), "0-byte failed provider task must restart cleanly: {:?}", result);
+    }
+
+    #[tokio::test]
+    async fn vendor_toolchain_task_rejects_pause_and_cancelled_resume() {
+        let manager = Arc::new(RwLock::new(DownloadManager::new()));
+        let task_id = "vendor-tc-guard-test".to_string();
+        {
+            let mut dm = manager.write().await;
+            dm.tasks.insert(
+                task_id.clone(),
+                DownloadTask {
+                    id: task_id.clone(),
+                    hf_model_id: "CUDA 13.4 Runtime".to_string(),
+                    file_name: "EDGE · CUDA 13.4 Runtime".to_string(),
+                    download_url: "vendor-direct".to_string(),
+                    status: DownloadStatus::Downloading,
+                    dest_path: "sdk".to_string(),
+                    quant_type: "runtime-13.4".to_string(),
+                    task_kind: TASK_KIND_TOOLCHAIN.to_string(),
+                    ..DownloadTask::default()
+                },
+            );
+            assert!(
+                dm.pause_task(&task_id).is_err(),
+                "vendor-direct SDK tasks cannot be paused"
+            );
+            let t = dm.tasks.get_mut(&task_id).unwrap();
+            t.status = DownloadStatus::Failed;
+            t.error = Some("Cancelled".to_string());
+        }
+
+        let res = {
+            let mut dm = manager.write().await;
+            let r = dm.resume_download(task_id.clone(), Arc::clone(&manager)).await;
+            dm.tasks.remove(&task_id);
+            r
+        };
+        assert!(res.is_err(), "cancelled vendor toolchain task must not resume");
     }
 
     fn dummy_task(id: &str, dest: &str, batch_id: Option<String>, status: DownloadStatus) -> DownloadTask {

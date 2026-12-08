@@ -452,18 +452,9 @@ async fn queue_missing_runtime_pack(
         .await;
     drop(dm);
     match res {
-        Ok(tid) => {
+        Ok(_tid) => {
             log::info!(
                 "[binary-update] queued {runtime} before installing {provider_id}/{profile}"
-            );
-            crate::ipc_emit::emit_guarded(
-                app_handle,
-                "download-event",
-                serde_json::json!({
-                    "type": "queued",
-                    "taskId": tid,
-                    "taskKind": "toolchain",
-                }),
             );
         }
         Err(e) => log::warn!("[binary-update] could not queue {runtime}: {e}"),

@@ -404,22 +404,8 @@ pub async fn start_toolchain_download(
     }
     let mut dm = manager.write().await;
     dm.set_app_handle(app.clone());
-    let task_id = dm
-        .start_toolchain_download(pack, cuda_version, msvc_prefix, Arc::clone(&manager))
-        .await?;
-    drop(dm);
-
-    crate::ipc_emit::emit_guarded(
-        &app,
-        "download-event",
-        serde_json::json!({
-            "type": "queued",
-            "taskId": task_id,
-            "taskKind": "toolchain",
-        }),
-    );
-
-    Ok(task_id)
+    dm.start_toolchain_download(pack, cuda_version, msvc_prefix, Arc::clone(&manager))
+        .await
 }
 
 #[tauri::command]

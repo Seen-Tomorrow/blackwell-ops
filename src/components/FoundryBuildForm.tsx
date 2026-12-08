@@ -164,53 +164,6 @@ export default function FoundryBuildForm({
     }
   }, []);
 
-  useEffect(() => {
-    void refreshToolchainInfo();
-    const timer = window.setInterval(() => {
-      if (document.hidden) return;
-      void refreshToolchainInfo();
-    }, 8000);
-    return () => window.clearInterval(timer);
-  }, [refreshToolchainInfo]);
-
-  useTauriListen<{ taskKind?: string }>(
-    "download-event",
-    (payload) => {
-      if (!payload?.taskKind || payload.taskKind === "toolchain") {
-        void refreshToolchainInfo();
-      }
-    },
-    [refreshToolchainInfo],
-  );
-
-  const startRuntimePack = useCallback(
-    async (packId: string) => {
-      setStartError(null);
-      setStartingRt((prev) => {
-        const next = new Set(prev);
-        next.add(packId);
-        return next;
-      });
-      try {
-        await invoke("start_toolchain_download", {
-          pack: packId,
-          cudaVersion: null,
-          msvcPrefix: null,
-        });
-        await refreshToolchainInfo();
-      } catch (e) {
-        setStartError(typeof e === "string" ? e : "Runtime download failed");
-      } finally {
-        setStartingRt((prev) => {
-          const next = new Set(prev);
-          next.delete(packId);
-          return next;
-        });
-      }
-    },
-    [refreshToolchainInfo],
-  );
-
   const loadExpVersions = useCallback(async (forceRefresh = false) => {
     setExpLoading(true);
     setExpError(null);
@@ -236,6 +189,56 @@ export default function FoundryBuildForm({
       setExpLoading(false);
     }
   }, []);
+
+  useEffect(() => {
+    void refreshToolchainInfo();
+    const timer = window.setInterval(() => {
+      if (document.hidden) return;
+      void refreshToolchainInfo();
+    }, 8000);
+    return () => window.clearInterval(timer);
+  }, [refreshToolchainInfo]);
+
+  useTauriListen<{ taskKind?: string }>(
+    "download-event",
+    (payload) => {
+      if (!payload?.taskKind || payload.taskKind === "toolchain") {
+        void refreshToolchainInfo();
+        if (mode === "exp") {
+          void loadExpVersions(false);
+        }
+      }
+    },
+    [refreshToolchainInfo, loadExpVersions, mode],
+  );
+
+  const startRuntimePack = useCallback(
+    async (packId: string, cudaVersion?: string) => {
+      setStartError(null);
+      setStartingRt((prev) => {
+        const next = new Set(prev);
+        next.add(packId);
+        return next;
+      });
+      try {
+        await invoke("start_toolchain_download", {
+          pack: packId,
+          cudaVersion: cudaVersion || null,
+          msvcPrefix: null,
+        });
+        await refreshToolchainInfo();
+      } catch (e) {
+        setStartError(typeof e === "string" ? e : "Runtime download failed");
+      } finally {
+        setStartingRt((prev) => {
+          const next = new Set(prev);
+          next.delete(packId);
+          return next;
+        });
+      }
+    },
+    [refreshToolchainInfo],
+  );
 
   useEffect(() => {
     if (mode === "exp" && !expCatalog && !expLoading) {
@@ -605,7 +608,13 @@ export default function FoundryBuildForm({
                 : undefined;
               const isHighlighted =
                 mode === rtId || (mode === "both" && (rtId === "edge" || rtId === "stable"));
-              const isReady = Boolean(rt?.ready);
+              const isReady =
+                rtId === "exp" && mode === "exp" && selectedExpCuda
+                  ? Boolean(
+                      toolchainInfo?.runtime_versions.some((v) => v.cuda === mm && v.ready),
+                    )
+                  : Boolean(rt?.ready);
+              const startKey = rtId === "exp" ? "runtime-exp" : packId;
               const pct =
                 ownTask && ownTask.totalBytes > 0
                   ? Math.min(100, Math.round((ownTask.downloadedBytes / ownTask.totalBytes) * 100))
@@ -652,11 +661,16 @@ export default function FoundryBuildForm({
                     <button
                       type="button"
                       className="fnd-rt-chip__action"
-                      disabled={startingRt.has(packId)}
+                      disabled={startingRt.has(startKey)}
                       title={`Install CUDA ${cudaDisplay} runtime`}
-                      onClick={() => void startRuntimePack(packId)}
+                      onClick={() =>
+                        void startRuntimePack(
+                          startKey,
+                          rtId === "exp" && selectedExpCuda ? selectedExpCuda : undefined,
+                        )
+                      }
                     >
-                      {startingRt.has(packId) ? "…" : "↓"}
+                      {startingRt.has(startKey) ? "…" : "↓"}
                     </button>
                   )}
                 </div>

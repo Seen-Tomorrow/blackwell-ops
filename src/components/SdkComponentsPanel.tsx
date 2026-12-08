@@ -23,6 +23,7 @@ export interface ProfileCheck {
   id: string;
   cuda: string;
   vs_label: string;
+  msvc?: string;
   ready: boolean;
   missing: string[];
 }
@@ -171,14 +172,18 @@ export default function SdkComponentsPanel({
       if (req === "exp") {
         const expCheck = data.profile_checks.find((c) => c.id === "exp");
         if (!expCheck?.ready) return false;
-        return !expMajorMinor || expCheck.cuda === expMajorMinor;
+        if (expMajorMinor && expCheck.cuda !== expMajorMinor) return false;
+        if (expMsvcPrefix && expCheck.msvc && !expCheck.msvc.startsWith(expMsvcPrefix)) {
+          return false;
+        }
+        return true;
       }
       if (req) {
         return Boolean(data.profile_checks.find((c) => c.id.toLowerCase() === req)?.ready);
       }
       return data.profiles_ready > 0;
     },
-    [requiredProfile, expMajorMinor],
+    [requiredProfile, expMajorMinor, expMsvcPrefix],
   );
 
   useEffect(() => {
@@ -238,8 +243,18 @@ export default function SdkComponentsPanel({
   }
 
   const reqKey = (requiredProfile ?? "edge").toLowerCase();
+  const edgeReady = info.profile_checks.find((c) => c.id === "edge")?.ready ?? false;
+  const stableReady = info.profile_checks.find((c) => c.id === "stable")?.ready ?? false;
   const targetBuildPackId =
-    reqKey === "stable" ? "build-stable" : reqKey === "exp" ? "build-exp" : "build-edge";
+    reqKey === "stable"
+      ? "build-stable"
+      : reqKey === "exp"
+        ? "build-exp"
+        : reqKey === "both"
+          ? edgeReady && !stableReady
+            ? "build-stable"
+            : "build-edge"
+          : "build-edge";
   const buildPack =
     info.packs.find((p) => p.id === targetBuildPackId) ??
     info.packs.find((p) => p.kind === "build");
@@ -251,15 +266,21 @@ export default function SdkComponentsPanel({
     const readyCheck =
       info.profile_checks.find((c) => c.id.toLowerCase() === reqKey) ??
       info.profile_checks.find((c) => c.ready);
+    const msvcShort = readyCheck?.msvc
+      ? readyCheck.msvc.split(".").slice(0, 2).join(".")
+      : "";
     return (
       <div className={`industrial-panel-face ${styles.readyStrip}`}>
         <span className={styles.readyLabel}>FOUNDRY</span>
         <span className={`${styles.statusBadge} ${styles.statusOk}`}>READY</span>
-        {readyCheck && (
+        {reqKey === "both" ? (
+          <span className={styles.readyDetail}>EDGE + STABLE SDKs installed</span>
+        ) : readyCheck ? (
           <span className={styles.readyDetail}>
-            {readyCheck.vs_label} · CUDA {readyCheck.cuda}
+            {readyCheck.vs_label}
+            {msvcShort ? ` · MSVC ${msvcShort}` : ""} · CUDA {readyCheck.cuda}
           </span>
-        )}
+        ) : null}
       </div>
     );
   }
@@ -424,7 +445,12 @@ export default function SdkComponentsPanel({
                         type="button"
                         disabled={starting}
                         className={`${styles.actionBtn} ${styles.actionPrimary}`}
-                        onClick={() => void startPack(pack.id)}
+                        onClick={() =>
+                          void startPack(
+                            isExp ? "runtime-exp" : pack.id,
+                            isExp ? expCudaVersion : undefined,
+                          )
+                        }
                       >
                         <IconDownload />
                         <span>{starting ? "STARTING…" : "INSTALL"}</span>
@@ -535,9 +561,11 @@ export default function SdkComponentsPanel({
                       ? "STARTING…"
                       : buildOutdated
                         ? "UPDATE"
-                        : reqKey === "exp" && expCudaVersion
-                          ? `INSTALL CUDA ${expCudaVersion}`
-                          : "INSTALL"}
+                        : reqKey === "both"
+                          ? `INSTALL ${targetBuildPackId === "build-stable" ? "STABLE" : "EDGE"}`
+                          : reqKey === "exp" && expCudaVersion
+                            ? `INSTALL CUDA ${expCudaVersion}${expMsvcPrefix ? ` · ${expMsvcPrefix}` : ""}`
+                            : "INSTALL"}
                   </span>
                   {!buildStarting && buildPack?.size_bytes ? (
                     <span className={styles.actionSize}>{formatSize(buildPack.size_bytes)}</span>

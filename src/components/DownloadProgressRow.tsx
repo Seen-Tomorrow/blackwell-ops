@@ -245,7 +245,7 @@ export default function DownloadProgressRow({
           ▼
         </button>
       )}
-      {task.status === "downloading" && (
+      {task.status === "downloading" && task.taskKind !== "toolchain" && (
         <button
           type="button"
           onClick={(e) => { void handlePause(e); }}
@@ -260,7 +260,7 @@ export default function DownloadProgressRow({
           onClick={(e) => { void handleResume(e); }}
           className="dl-row-btn dl-row-btn--active rounded-sm border transition-all whitespace-nowrap"
         >
-          RESUME
+          {task.status === "failed" ? "RETRY" : "RESUME"}
         </button>
       )}
       {(task.status === "downloading" ||
