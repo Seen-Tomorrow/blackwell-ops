@@ -37,7 +37,7 @@ Menu: **10 BUMP** → CHECK → PACK → SHIP (plus backups and dry-runs).
 
 ```powershell
 npm run majestic:bump      # 1.0.0 -> 1.0.1 (asks YES), syncs conf/package/Cargo, refreshes lock
-npm run majestic:check     # full: policy rows + Foundry artifacts + pi pin
+npm run majestic:check     # full: policy rows + Foundry artifacts
 npm run majestic:check:app # app-only variant
 
 npm run majestic:pack      # engines first (packs -> engines.json), then app + NSIS
@@ -54,7 +54,7 @@ Dry-run without touching anything: append `-- -DryRun`, e.g. `npm run majestic:s
 
 ## What PACK actually does
 
-1. `Invoke-MajesticCheck` — policy rows, Foundry artifacts for `enginePacks`, pi pin/bundle.
+1. `Invoke-MajesticCheck` — policy rows and Foundry artifacts for `enginePacks`.
 2. `cargo clean -p blackwell-ops --release` and the pinned-lock gate.
 3. **Full variant, in this order:** `npm run prerelease` (stage the `nsisCore` seed from Foundry
    artifacts) -> `pack-provider-runtime.ps1` (packs every `enginePacks` profile, writes `engines.json`) ->
@@ -107,7 +107,7 @@ Nothing is picked by filename — the app reads `channel.json`.
 
 ```powershell
 npm run check                 # tsc + vitest + css + cargo
-npm run majestic:check        # READY + artifacts + pi pin
+npm run majestic:check        # READY + artifacts
 ```
 
 ### 2. Pack without shipping

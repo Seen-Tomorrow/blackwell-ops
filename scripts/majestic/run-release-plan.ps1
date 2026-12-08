@@ -23,7 +23,6 @@ $status_path = Join-Path $out 'job-status.json'
 $jobs_dir = Join-Path $out 'jobs'
 $majestic = Join-Path $script_dir 'majestic.ps1'
 $engine_packer = Join-Path $root 'scripts\pack-provider-runtime.ps1'
-$toolchain_builder = Join-Path $root 'scripts\build-foundry-toolchain.ps1'
 $utf8NoBom = New-Object System.Text.UTF8Encoding $false
 $OutputEncoding = $utf8NoBom
 try { [Console]::OutputEncoding = $utf8NoBom } catch { }
@@ -204,25 +203,6 @@ function Invoke-PlanStep {
         }
         '^pack:link$' {
             Invoke-Majestic -Params @{ Mode = 'pack-link' }
-            return
-        }
-        '^pack:toolchain$' {
-            if ($script:dry_run) {
-                Write-JobLog "[dry-run] would run build-foundry-toolchain.ps1"
-                return
-            }
-            Write-JobLog "RUN build-foundry-toolchain.ps1"
-            $prev = $ErrorActionPreference
-            $ErrorActionPreference = 'Continue'
-            try {
-                & $toolchain_builder *>&1 | ForEach-Object {
-                    if ($null -ne $_ -and "$_".Length -gt 0) { Write-JobLog "$_" }
-                }
-                $code = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
-            } finally {
-                $ErrorActionPreference = $prev
-            }
-            if ($code -ne 0) { throw "build-foundry-toolchain.ps1 failed (exit $code)" }
             return
         }
         '^ship:app$' {

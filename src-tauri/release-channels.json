@@ -12,7 +12,7 @@
       "latest": true,
       "prerelease": false,
       "title": "Blackwell Ops",
-      "blurb": "First-time Windows installer (x64, NVIDIA CUDA). Includes the app and EDGE engine — the setup wizard pulls the CUDA runtime automatically. All future app updates, engine packs, and toolchains install in 1 click inside the app."
+      "blurb": "First-time Windows installer (x64, NVIDIA CUDA). Includes the app and EDGE engine — the setup wizard pulls the CUDA runtime automatically. All future app updates, engine packs, and SDK components install in 1 click inside the app."
     },
     {
       "tag": "app",
@@ -39,19 +39,6 @@
       "prerelease": false,
       "title": "Blackwell Ops — Engine Packs (in-app)",
       "blurb": "In-app engine pack channel (per provider/profile CUDA builds). Downloaded automatically by Blackwell Ops — manual download is not needed."
-    },
-    {
-      "tag": "toolchain",
-      "assetClass": null,
-      "product": "toolchain",
-      "kind": "archive",
-      "versionToken": "manifest",
-      "retention": 10,
-      "retentionUnit": "version",
-      "latest": false,
-      "prerelease": false,
-      "title": "Blackwell Ops — Toolchain Packs (in-app)",
-      "blurb": "In-app CUDA runtimes and Foundry build tools. Downloaded automatically by the setup wizard and Foundry — manual download is not needed."
     },
     {
       "tag": "link",

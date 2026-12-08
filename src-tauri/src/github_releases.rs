@@ -1,7 +1,7 @@
-//! Shared GitHub Releases API — channel manifests, App `.7z`, Full NSIS, engine packs, toolchain.
+//! Shared GitHub Releases API — channel manifests, App `.7z`, Full NSIS, and engine packs.
 //!
 //! Layout is frozen in `docs/RELEASE-CHANNELS.md`: rolling channel tags (`app`, `full`,
-//! `engines`, `toolchain`) whose `channel.json` manifest is the only client interface. Asset
+//! `engines`) whose `channel.json` manifest is the only client interface. Asset
 //! filenames are cosmetic — nothing in this module parses them.
 
 use std::collections::HashMap;

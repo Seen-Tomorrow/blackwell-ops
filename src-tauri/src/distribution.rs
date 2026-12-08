@@ -686,7 +686,7 @@ async fn build_planned_job(
     }
     for artifact in &plan.artifacts {
         match artifact.as_str() {
-            "app" | "full" | "link" | "toolchain" => {}
+            "app" | "full" | "link" => {}
             other if other.starts_with("engine:") => {
                 if parse_engine_id(other).is_none() {
                     return Err(format!("invalid engine artifact '{other}'"));
@@ -704,7 +704,6 @@ async fn build_planned_job(
     let has_app = plan.artifacts.iter().any(|a| a == "app");
     let has_full = plan.artifacts.iter().any(|a| a == "full");
     let has_link = plan.artifacts.iter().any(|a| a == "link");
-    let has_toolchain = plan.artifacts.iter().any(|a| a == "toolchain");
     if do_bump && !(has_app || has_full) {
         return Err("engines never bump — bump applies to app/full only".into());
     }
@@ -783,13 +782,6 @@ async fn build_planned_job(
                 args: serde_json::json!({}),
             });
         }
-        if has_toolchain {
-            steps.push(PlanStep {
-                id: "pack:toolchain".into(),
-                label: "Build toolchain packs".into(),
-                args: serde_json::json!({}),
-            });
-        }
     }
     if ship {
         if has_full {
@@ -836,13 +828,6 @@ async fn build_planned_job(
             steps.push(PlanStep {
                 id: "ship:link".into(),
                 label: "Ship OYM-Link".into(),
-                args: serde_json::json!({}),
-            });
-        }
-        if has_toolchain {
-            steps.push(PlanStep {
-                id: "ship:toolchain".into(),
-                label: "Ship toolchain channel".into(),
                 args: serde_json::json!({}),
             });
         }

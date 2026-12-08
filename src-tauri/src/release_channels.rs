@@ -63,7 +63,7 @@ pub fn has_tag(tag: &str) -> bool {
 }
 
 /// Canonical asset name for a product channel: `<CLASS>_<Product>-<Version>.<ext>`.
-/// `None` for channels without class naming (toolchain) or unknown tags.
+/// `None` for channels without class naming or unknown tags.
 pub fn asset_name(tag: &str, version: &str) -> Option<String> {
     let row = channel(tag)?;
     let class = row.asset_class.as_deref()?;
@@ -264,9 +264,10 @@ mod tests {
     #[test]
     fn embedded_channel_table_parses() {
         // The packer reads the same file; a typo here must fail the build, not the ship.
-        for expected in ["full", "app", "engines", "toolchain", "link"] {
+        for expected in ["full", "app", "engines", "link"] {
             assert!(has_tag(expected), "missing channel {expected}");
         }
+        assert!(!has_tag("toolchain"), "retired toolchain channel must not be listed");
         assert!(!has_tag("v1.1.13"));
     }
 
@@ -284,7 +285,6 @@ mod tests {
             asset_name("link", "b2047").as_deref(),
             Some("OYM_link_b2047.7z")
         );
-        // Toolchain names come from its manifest, not the channel table.
         assert!(asset_name("toolchain", "4.7").is_none());
         assert!(asset_name("nope", "1").is_none());
     }

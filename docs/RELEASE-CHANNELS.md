@@ -36,16 +36,15 @@ Rules that follow:
 | `full` | `FULL_SETUP_` | `FULL_SETUP_Blackwell-Ops-v1.1.13.exe` | semver | 1 | **yes** |
 | `app` | `APP_UPDATE_` | `APP_UPDATE_Blackwell-Ops-v1.1.13.7z` | semver | 10 | no |
 | `engines` | `ENGINE_` | `ENGINE_ggml-master-edge-0.8.0-dev-b12017-5047748f.7z` | build id | 5 per profile | no |
-| `toolchain` | *(existing names)* | `toolchain-rt-13.4-v4.7.7z` | manifest version | 10 sets | no |
 | `link` | `OYM_link_` | `OYM_link_b2047.7z` | build integer | 5 | no (Pre-release) |
 
 `full` is the only release marked **Latest**, so `…/releases/latest` is the installer page
 the website links to. Everything else is `--latest=false`.
 
 Retention of 10 is safe: updates fetch the newest; the retained list is for rollback and
-manual downloads, not for stepping through versions. The toolchain tag is the exception in
-size (~400 MB per pack, 3 packs per manifest version); raise/lower its retention in
-`src-tauri/release-channels.json` if 10 sets ever becomes a storage concern.
+manual downloads, not for stepping through versions. CUDA runtimes and Foundry build tools
+are no longer hosted on GitHub — the client provisions them directly from official vendor
+CDNs into `<app_root>/sdk/`.
 
 ## 3. Naming grammar
 
@@ -66,8 +65,6 @@ size (~400 MB per pack, 3 packs per manifest version); raise/lower its retention
     no semver drop the version segment.
   - link update → `b<build>` (the link client ships builds, not versions)
 - `ext`: `.7z` for archives, `.exe` for installers.
-- Toolchain keeps its existing names (`toolchain-<kind>[-<cuda>]-v<manifest>.7z`): the
-  embedded `toolchain/manifest.json` pins them exactly, and they are already unambiguous.
 
 Examples:
 
@@ -85,7 +82,7 @@ renames an existing asset and never changes the parser for the others.
 
 ## 4. `channel.json`
 
-Fixed asset name in every channel release (except `toolchain`, see §13). Stable URL:
+Fixed asset name in every channel release. Stable URL:
 
 ```
 https://github.com/Seen-Tomorrow/blackwell-ops/releases/download/<tag>/channel.json
@@ -199,7 +196,6 @@ Version numbers are never reused, so a client that already saw `1.1.13` will hap
   reuse a build id for different bytes.
 - **link update:** monotonically increasing build integer; the manifest also carries the
   product version for display.
-- **toolchain:** identity is the manifest version (`v4.7`) embedded in the asset name.
 
 ## 9. Client resolution (target state)
 
@@ -208,7 +204,6 @@ Version numbers are never reused, so a client that already saw `1.1.13` will hap
 | `app` | fetch `app/channel.json` → `latest.version > current` → download `latest.asset`, verify `latest.sha256` |
 | `full` | same; **offered only when newer** (no downgrade offer) |
 | `engines` | fetch `engines/channel.json` → entry for provider/profile → download `asset`, verify its `sha256`; `build` drives the update badge, `version` the label. Embedded `engines.json` is only the offline/repair fallback |
-| `toolchain` | unchanged: embedded `toolchain/manifest.json` names + digests, fixed `toolchain` tag |
 | `link` / `link-setup` | the OYM-Link client reads its own manifests; Blackwell does not consume them |
 
 The Blackwell client never scans releases and never parses asset names. Engine runtime
@@ -240,8 +235,7 @@ nothing in the Blackwell channels or client changes.
 There are no users, so this is a hard cut — no dual-read, no legacy names, no shims.
 
 1. Land the client + packer cutover in one series.
-2. Ship once per channel to create: `full`, `app`, `engines`, `link`, `link-setup`
-   (`toolchain` already exists).
+2. Ship once per channel to create: `full`, `app`, `engines`, `link`, `link-setup`.
 3. Verify on a clean install: app update, full offer, engine install from `engines`.
 4. Delete the old per-version releases (`v*`) and `link-v0.1.0`. Keep the git tags.
 5. Point the website at `…/releases/tag/full`.
@@ -250,8 +244,7 @@ There are no users, so this is a hard cut — no dual-read, no legacy names, no 
 
 - **GitHub "immutable releases" stays OFF.** Rolling channels need mutable releases; if it
   is ever enabled, this design has to change, which is the one thing to avoid.
-- `channel.json` is required in every product channel. Toolchain may add one later
-  (additive; clients ignore unknown assets).
+- `channel.json` is required in every product channel.
 - Asset class prefixes are frozen per channel. Adding a channel is fine; renaming one is not.
 - Manifest is published last, pruning happens after, versions are never reused.
 - One writer: only the release tool uploads to channel tags. No manual `gh release upload`.
@@ -265,3 +258,4 @@ There are no users, so this is a hard cut — no dual-read, no legacy names, no 
 - Release-list scanning (`fetch_recent_version_releases*`) for offers and packs.
 - `link-v<version>` release tags.
 - The "need engines → offer an older Full setup" path.
+- The GitHub `toolchain` release channel and `.7z` toolchain packs (replaced by vendor-direct SDK provisioning into `<app_root>/sdk/`).

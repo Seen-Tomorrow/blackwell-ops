@@ -13,10 +13,13 @@ Assert-True ((New-ChannelAssetName -Tag full -Version '1.1.13') -eq 'FULL_SETUP_
 Assert-True ((New-ChannelAssetName -Tag link -Version 'b2047') -eq 'OYM_link_b2047.7z') 'link name'
 
 # 1b. channel table shape
-foreach ($t in @('full', 'app', 'engines', 'toolchain', 'link')) {
+foreach ($t in @('full', 'app', 'engines', 'link')) {
     $ch = Get-ReleaseChannel -Tag $t
     Assert-True ($null -ne $ch) "channel $t exists"
 }
+$retiredThrew = $false
+try { [void](Get-ReleaseChannel -Tag 'toolchain') } catch { $retiredThrew = $true }
+Assert-True $retiredThrew 'retired toolchain channel rejected'
 Assert-True ((Get-ReleaseChannel -Tag full).latest -eq $true) 'full is Latest'
 Assert-True ((Get-ReleaseChannel -Tag full).retention -eq 1) 'full retention is 1'
 Assert-True ((Get-ReleaseChannel -Tag link).prerelease -eq $true) 'link is Pre-release'

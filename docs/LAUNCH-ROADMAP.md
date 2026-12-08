@@ -93,7 +93,7 @@
 - [ ] `src-tauri/src/xet_client.rs` & `downloads.rs`: Add Xorb HTTP retries, 2x free-space preflight, priority/scheduler integration, and sub-term/checkpoint resilience; persist priority in `download_manager.rs`
 - [x] `src-tauri/src/model_catalog.rs:173` & `file_role.rs:187`: Fix case-sensitive `.gguf` and `imatrix`-as-`Mmproj` fallback (remaining: `.gguf_file` companion discovery in `companions.rs` and deduplicating/updating GGML type tables for FP8/MXFP8 in `gguf_meta.rs`)
 - [x] `src-tauri/src/engine_deps.rs:238`: Include `msvc_runtime_dir()` in `missing_dependencies_for_profile`
-- [ ] `scripts/majestic/majestic.ps1:731-804`, `run-release-plan.ps1:209`, `distribution.rs:938`: Clean dead `pi` functions, headless `Read-Host` in `pack:toolchain`, and hardcoded maintainer path
+- [x] `scripts/majestic/majestic.ps1:731-804`, `run-release-plan.ps1:209`, `distribution.rs`, `release-channels.json`: Removed dead `pi` check block and retired legacy GitHub `toolchain` channel / `pack:toolchain` / `ship:toolchain` (DEV-only `LOCAL_REL_DIR` already honors `BLACKWELL_LOCAL_REL_DIR`)
 - [ ] Delete dead `src/hooks/useKeyboardNav.ts` and restore or document Fusion polling fallback / non-SSE behavior
 
 ---

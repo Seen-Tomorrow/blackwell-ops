@@ -10,7 +10,7 @@ import { isDevBuild } from "@/lib/build";
 import { useDistributionSplitResize } from "@/hooks/useCatalogSplitResize";
 import ConfigTabShell, { configShellStyles } from "./ConfigTabShell";
 
-type Tab = "app" | "engines" | "link" | "toolchain";
+type Tab = "app" | "engines" | "link";
 
 interface ArtifactStatus {
   id: string;
@@ -543,7 +543,6 @@ export default function DistributionDevPanel() {
                 ["app", "MAIN APP"],
                 ["engines", "ENGINES"],
                 ["link", "LINK"],
-                ["toolchain", "TOOLCHAIN"],
               ] as [Tab, string][]
             ).map(([id, label]) => (
               <button
@@ -719,33 +718,6 @@ export default function DistributionDevPanel() {
                     className="value-chip fnd-dev-btn fnd-dev-btn--accent type-tiny font-mono uppercase px-2 py-1 rounded-sm border disabled:opacity-40"
                   >
                     Pack+Ship link
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {tab === "toolchain" && (
-              <div className="space-y-2">
-                <p className="type-label font-mono config-muted leading-relaxed">
-                  CUDA runtimes and Foundry build tools. Changes rarely; the installer and the
-                  setup wizard normally cover it.
-                </p>
-                <div className="flex gap-1.5 flex-wrap">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => runEngine(["toolchain"], ["ship"])}
-                    className="value-chip fnd-dev-btn fnd-dev-btn--warn type-tiny font-mono uppercase px-2 py-1 rounded-sm border disabled:opacity-40"
-                  >
-                    Ship toolchain
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => runEngine(["toolchain"], ["pack", "ship"])}
-                    className="value-chip fnd-dev-btn fnd-dev-btn--accent-ghost type-tiny font-mono uppercase px-2 py-1 rounded-sm border disabled:opacity-40"
-                  >
-                    Build + ship
                   </button>
                 </div>
               </div>

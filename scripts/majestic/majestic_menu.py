@@ -16,7 +16,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 MAJESTIC_DIR = ROOT / "scripts" / "majestic"
 MAJESTIC_PS1 = MAJESTIC_DIR / "majestic.ps1"
-BUILD_TOOLCHAIN_PS1 = ROOT / "scripts" / "build-foundry-toolchain.ps1"
 OUT_DIR = ROOT / ".majestic-out"
 BACKUP_ROOT = ROOT / ".majestic-backup"
 RUNTIME_DIR = ROOT / "src-tauri" / "runtime"
@@ -269,7 +268,7 @@ def offer_pack_backup() -> None:
     if answer in ("", "y", "yes"):
         backup_runtime()
 
-    paranoid = input("Paranoid full backup too? (~15s, saves foundry+toolchain) [y/N]: ").strip().lower()
+    paranoid = input("Paranoid full backup too? (~15s, saves foundry+sdk) [y/N]: ").strip().lower()
     if paranoid in ("y", "yes"):
         backup_paranoid()
 
