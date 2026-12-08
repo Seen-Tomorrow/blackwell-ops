@@ -144,7 +144,160 @@ function Copy-HistoryReleaseEntry {
     $out.sizeBytes = [long]$Entry.sizeBytes
     $out.sha256 = [string]$Entry.sha256
     $out.publishedAt = Format-UtcIsoTimestamp $Entry.publishedAt
+    if ($Entry.PSObject.Properties.Name -contains 'notes' -and -not [string]::IsNullOrWhiteSpace([string]$Entry.notes)) {
+        $out.notes = ([string]$Entry.notes).Trim()
+    }
     return [pscustomobject]$out
+}
+
+# ── Changelog / "What's new" helpers ────────────────────────────────────
+
+function Get-ChangelogSectionForVersion {
+    param(
+        [Parameter(Mandatory = $true)][string]$ChangelogPath,
+        [Parameter(Mandatory = $true)][string]$Version
+    )
+    if (-not (Test-Path -LiteralPath $ChangelogPath)) { return '' }
+    $raw = Get-Content -LiteralPath $ChangelogPath -Raw -Encoding UTF8
+    if ([string]::IsNullOrWhiteSpace($raw)) { return '' }
+
+    $lines = $raw -split "\r?\n"
+    $sections = [ordered]@{}
+    $currentKey = $null
+    $buf = New-Object System.Collections.Generic.List[string]
+
+    foreach ($line in $lines) {
+        if ($line -match '^##\s+\[?v?([0-9]+\.[0-9]+\.[0-9]+[^\]\s]*)\]?' ) {
+            if ($null -ne $currentKey) { $sections[$currentKey] = ($buf -join "`n") }
+            $currentKey = $Matches[1].Trim()
+            $buf.Clear()
+            continue
+        }
+        if ($line -match '^##\s+\[?Unreleased\]?') {
+            if ($null -ne $currentKey) { $sections[$currentKey] = ($buf -join "`n") }
+            $currentKey = 'unreleased'
+            $buf.Clear()
+            continue
+        }
+        if ($null -ne $currentKey) {
+            $buf.Add($line)
+        }
+    }
+    if ($null -ne $currentKey) { $sections[$currentKey] = ($buf -join "`n") }
+
+    $clean = {
+        param([string]$Text)
+        if ([string]::IsNullOrWhiteSpace($Text)) { return '' }
+        # Strip HTML template comments (<!-- ... -->) before checking emptiness.
+        $noComments = [regex]::Replace($Text, '(?s)<!--.*?-->', '')
+        return $noComments.Trim()
+    }
+
+    $verKey = $Version.TrimStart('v')
+    if ($sections.Contains($verKey)) {
+        $hit = & $clean $sections[$verKey]
+        if ($hit) { return $hit }
+    }
+    if ($sections.Contains('unreleased')) {
+        $hit = & $clean $sections['unreleased']
+        if ($hit) { return $hit }
+    }
+    return ''
+}
+
+function Build-GitReleaseNotes {
+    param(
+        [Parameter(Mandatory = $true)][string]$RepoRoot,
+        [string]$SinceRef = '',
+        [int]$MaxCommits = 40
+    )
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) { return '' }
+    Push-Location $RepoRoot
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $range = ''
+        if (-not [string]::IsNullOrWhiteSpace($SinceRef)) {
+            $null = git rev-parse --verify "$SinceRef^{commit}" 2>$null
+            if ($LASTEXITCODE -eq 0) { $range = "$SinceRef..HEAD" }
+        }
+        if (-not $range) {
+            $lastTag = (git describe --tags --abbrev=0 --match 'v*' 2>$null | Select-Object -First 1)
+            if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace([string]$lastTag)) {
+                $range = "$($lastTag.Trim())..HEAD"
+            }
+        }
+        $logArgs = @('log', '--no-merges', "-n$MaxCommits", '--pretty=format:%s')
+        if ($range) { $logArgs += $range }
+        $subjects = @(git @logArgs 2>$null | Where-Object { $_ -and "$_".Trim().Length -gt 0 })
+        $global:LASTEXITCODE = 0
+        if ($subjects.Count -eq 0) { return '' }
+
+        $highlights = New-Object System.Collections.Generic.List[string]
+        $fixes = New-Object System.Collections.Generic.List[string]
+        $other = New-Object System.Collections.Generic.List[string]
+
+        foreach ($s in $subjects) {
+            $line = ([string]$s).Trim()
+            if ($line -match '^chore\(release\):' -or $line -match '^Merge\s') { continue }
+            if ($line -match '^feat(?:\(([^)]+)\))?!?:\s*(.+)$') {
+                $scope = $Matches[1]; $msg = $Matches[2].Trim()
+                $highlights.Add($(if ($scope) { "- **${scope}:** $msg" } else { "- $msg" }))
+            } elseif ($line -match '^fix(?:\(([^)]+)\))?!?:\s*(.+)$') {
+                $scope = $Matches[1]; $msg = $Matches[2].Trim()
+                $fixes.Add($(if ($scope) { "- **${scope}:** $msg" } else { "- $msg" }))
+            } elseif ($line -match '^(?:refactor|perf|docs|chore|ci|build)(?:\(([^)]+)\))?!?:\s*(.+)$') {
+                $scope = $Matches[1]; $msg = $Matches[2].Trim()
+                $other.Add($(if ($scope) { "- **${scope}:** $msg" } else { "- $msg" }))
+            } else {
+                $other.Add("- $line")
+            }
+        }
+
+        $blocks = New-Object System.Collections.Generic.List[string]
+        if ($highlights.Count -gt 0) { $blocks.Add("### Highlights`n" + ($highlights -join "`n")) }
+        if ($fixes.Count -gt 0) { $blocks.Add("### Fixes`n" + ($fixes -join "`n")) }
+        if ($other.Count -gt 0) { $blocks.Add("### Improvements`n" + ($other -join "`n")) }
+        return ($blocks -join "`n`n").Trim()
+    } finally {
+        $global:LASTEXITCODE = 0
+        $ErrorActionPreference = $prevEap
+        Pop-Location
+    }
+}
+
+# Resolve real per-version release notes: explicit notes > CHANGELOG.md > git commits > previous notes.
+function Resolve-ChannelReleaseNotes {
+    param(
+        [Parameter(Mandatory = $true)][string]$RepoRoot,
+        [Parameter(Mandatory = $true)][string]$Version,
+        [string]$ExplicitNotes = '',
+        $PreviousManifest = $null
+    )
+    if (-not [string]::IsNullOrWhiteSpace($ExplicitNotes)) {
+        return ($ExplicitNotes -replace "`r`n", "`n").Trim()
+    }
+    $changelogPath = Join-Path $RepoRoot 'CHANGELOG.md'
+    $fromChangelog = Get-ChangelogSectionForVersion -ChangelogPath $changelogPath -Version $Version
+    if (-not [string]::IsNullOrWhiteSpace($fromChangelog)) {
+        return $fromChangelog
+    }
+    $sinceRef = ''
+    if ($PreviousManifest -and $PreviousManifest.latest) {
+        if ($PreviousManifest.latest.commit) {
+            $sinceRef = [string]$PreviousManifest.latest.commit
+        } elseif ($PreviousManifest.latest.version) {
+            $sinceRef = "v$($PreviousManifest.latest.version)"
+        }
+    }
+    $fromGit = Build-GitReleaseNotes -RepoRoot $RepoRoot -SinceRef $sinceRef
+    if (-not [string]::IsNullOrWhiteSpace($fromGit)) {
+        return $fromGit
+    }
+    if ($PreviousManifest -and $PreviousManifest.latest -and $PreviousManifest.latest.notes) {
+        return ([string]$PreviousManifest.latest.notes).Trim()
+    }
+    return ''
 }
 
 # Newest first, deduped by version (or build integer for `build` channels), capped at retention.

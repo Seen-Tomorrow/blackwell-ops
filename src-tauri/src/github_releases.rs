@@ -644,17 +644,6 @@ async fn fetch_asset_json(
     Ok(body)
 }
 
-/// Latest release `tag_name` for an arbitrary GitHub repo (e.g. the DEV-only pi
-/// update check for `earendil-works/pi`). Cached per-repo for 6h on disk.
-pub async fn fetch_latest_release_tag(repo: &str) -> Result<String, String> {
-    let url = format!("https://api.github.com/repos/{repo}/releases/latest");
-    let body = github_get_json_cached(&url, LATEST_TAG_CACHE_TTL, false).await?;
-    body.get("tag_name")
-        .and_then(|v| v.as_str())
-        .map(String::from)
-        .ok_or_else(|| format!("No tag_name in latest release for {repo}"))
-}
-
 /// Latest published release notes for a provider's upstream repo (FOUNDRY changelog).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -976,8 +965,63 @@ fn empty_offering(channel: &str) -> UpdateChannelOffering {
     }
 }
 
-/// Build an offering from a channel manifest. Only a strictly newer version is offered: the
-/// old "no engines → offer an older Full setup" path is gone (engines come from `engines`).
+/// Collect markdown "What's new" notes from a channel manifest.
+///
+/// - When an update is available (`latest > current`), combines notes across every retained
+///   version strictly newer than `current` (newest first, with `### vX.Y.Z` headers when
+///   multiple releases are spanned) so users jumping several versions see the full changelog.
+/// - When already up to date, keeps `latest.notes` so users can still inspect what changed
+///   in their installed release.
+fn collect_changelog_notes(
+    manifest: &ProductChannelManifest,
+    current_version: &str,
+) -> Option<String> {
+    let latest_notes = manifest
+        .latest
+        .notes
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    if !version_gt(&manifest.latest.version, current_version) {
+        return latest_notes.map(str::to_string);
+    }
+
+    let mut entries: Vec<(&str, &str)> = Vec::new();
+    let mut seen: Vec<&str> = Vec::new();
+    if let Some(n) = latest_notes {
+        entries.push((manifest.latest.version.as_str(), n));
+        seen.push(manifest.latest.version.as_str());
+    }
+    for rel in &manifest.releases {
+        if seen.contains(&rel.version.as_str()) {
+            continue;
+        }
+        if !version_gt(&rel.version, current_version) {
+            continue;
+        }
+        if let Some(n) = rel.notes.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            entries.push((rel.version.as_str(), n));
+            seen.push(rel.version.as_str());
+        }
+    }
+
+    match entries.len() {
+        0 => None,
+        1 => Some(entries[0].1.to_string()),
+        _ => Some(
+            entries
+                .into_iter()
+                .map(|(v, n)| format!("### v{v}\n{n}"))
+                .collect::<Vec<_>>()
+                .join("\n\n"),
+        ),
+    }
+}
+
+/// Build an offering from a channel manifest. Only a strictly newer version is marked
+/// `available: true`; up-to-date manifests still carry `version` and `release_notes` so the
+/// UI can show "What's new" for the current release.
 fn offering_from_manifest(
     channel: &str,
     tag: &str,
@@ -985,19 +1029,17 @@ fn offering_from_manifest(
     current_version: &str,
 ) -> UpdateChannelOffering {
     let latest = &manifest.latest;
-    if !version_gt(&latest.version, current_version) {
-        return empty_offering(channel);
-    }
+    let available = version_gt(&latest.version, current_version);
     let (label, summary) = offering_text(channel);
     UpdateChannelOffering {
         channel: channel.to_string(),
-        available: true,
+        available,
         version: latest.version.clone(),
         tag: tag.to_string(),
         size_bytes: latest.size_bytes,
         label: label.to_string(),
         summary: summary.to_string(),
-        release_notes: latest.notes.clone(),
+        release_notes: collect_changelog_notes(manifest, current_version),
     }
 }
 
@@ -1676,9 +1718,43 @@ mod tests {
         assert_eq!(newer.release_notes.as_deref(), Some("notes"));
 
         // Same version and a downgrade are both "no update" — the old need-engines path that
-        // offered an older Full setup is gone.
-        assert!(!offering_from_manifest(CHANNEL_APP_ONLY, TAG_APP, &manifest, "1.1.13").available);
+        // offered an older Full setup is gone. Up-to-date still carries latest notes for "What's new".
+        let same = offering_from_manifest(CHANNEL_APP_ONLY, TAG_APP, &manifest, "1.1.13");
+        assert!(!same.available);
+        assert_eq!(same.version, "1.1.13");
+        assert_eq!(same.release_notes.as_deref(), Some("notes"));
         assert!(!offering_from_manifest(CHANNEL_APP_ONLY, TAG_APP, &manifest, "1.2.0").available);
+    }
+
+    #[test]
+    fn offering_aggregates_multi_version_changelog_across_skipped_releases() {
+        let sha = "c".repeat(64);
+        let manifest: ProductChannelManifest = serde_json::from_value(serde_json::json!({
+            "schemaVersion": 1,
+            "channel": "app",
+            "latest": {
+                "version": "1.1.48",
+                "asset": "APP_UPDATE_Blackwell-Ops-v1.1.48.7z",
+                "sizeBytes": 1024,
+                "sha256": sha,
+                "notes": "- Added CPU temp widget"
+            },
+            "releases": [
+                { "version": "1.1.48", "asset": "a.7z", "sizeBytes": 1024, "sha256": sha, "notes": "- Added CPU temp widget" },
+                { "version": "1.1.47", "asset": "b.7z", "sizeBytes": 1024, "sha256": sha, "notes": "- Fixed Xet retries" },
+                { "version": "1.1.46", "asset": "c.7z", "sizeBytes": 1024, "sha256": sha, "notes": "- Older already-installed change" }
+            ]
+        }))
+        .unwrap();
+
+        let jump = offering_from_manifest(CHANNEL_APP_ONLY, TAG_APP, &manifest, "1.1.46");
+        assert!(jump.available);
+        let notes = jump.release_notes.expect("aggregated notes");
+        assert!(notes.contains("### v1.1.48"));
+        assert!(notes.contains("Added CPU temp widget"));
+        assert!(notes.contains("### v1.1.47"));
+        assert!(notes.contains("Fixed Xet retries"));
+        assert!(!notes.contains("Older already-installed change"));
     }
 
     #[test]

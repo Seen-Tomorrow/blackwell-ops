@@ -156,6 +156,9 @@ function Get-ShipParams {
     if ($script:allow_repair) {
         $params.AllowRepair = $true
     }
+    if ($script:release_notes_file) {
+        $params.ReleaseNotesFile = $script:release_notes_file
+    }
     if ($script:dry_run -or $script:gate_done) {
         $params.SkipTests = $true
     } else {
@@ -267,6 +270,13 @@ $script:plan_summary = [string]$plan_doc.summary
 $script:started_at = (Get-Date).ToUniversalTime().ToString('o')
 $script:dry_run = [bool]($plan_doc.plan -and $plan_doc.plan.dryRun)
 $script:allow_repair = [bool]($plan_doc.plan -and $plan_doc.plan.allowRepair)
+$script:release_notes_file = ''
+if ($plan_doc.plan -and $plan_doc.plan.PSObject.Properties.Name -contains 'releaseNotes' -and -not [string]::IsNullOrWhiteSpace([string]$plan_doc.plan.releaseNotes)) {
+    $notesPath = Join-Path $out 'release-notes.md'
+    $cleanNotes = (([string]$plan_doc.plan.releaseNotes) -replace "`r`n", "`n").Trim()
+    [System.IO.File]::WriteAllText($notesPath, $cleanNotes + "`n", $utf8NoBom)
+    $script:release_notes_file = $notesPath
+}
 $steps = @($plan_doc.steps)
 $script:step_state = @($steps | ForEach-Object {
         [ordered]@{ id = [string]$_.id; label = [string]$_.label; state = 'pending' }

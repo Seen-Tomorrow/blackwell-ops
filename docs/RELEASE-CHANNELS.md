@@ -107,7 +107,10 @@ https://github.com/Seen-Tomorrow/blackwell-ops/releases/download/<tag>/channel.j
 
 - `latest` is what clients act on. `releases[]` is the retained history (max 10), newest
   first, and is the **only** source the prune step reads.
-- `notes` is the per-version markdown the app shows; the release body is for humans.
+- `notes` is the per-version markdown the app shows (sourced from explicit release notes,
+  `CHANGELOG.md`, or git commits since the previous publish; never static boilerplate).
+  Non-empty `notes` are kept on `releases[]` entries so clients updating across multiple
+  versions can display combined **What's new** notes; the release body is for humans.
 - `link` manifests add `"build": <integer>` (the update unit for that client); Blackwell
   clients ignore unknown fields.
 

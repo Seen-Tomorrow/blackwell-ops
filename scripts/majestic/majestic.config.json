@@ -3,9 +3,6 @@
   "repo": "Seen-Tomorrow/blackwell-ops",
   "ship": {
     "pushTag": true,
-    "pushCommit": true,
-    "releaseNotes": "Published via rolling release channels (`full`, `app`, `engines`). See `docs/RELEASE-CHANNELS.md`.",
-    "appOnlyReleaseNotes": "Lean portable update (~7 MB): app executable, factory templates, plugin catalog, Foundry vendor patches, and bundled 7z. Keeps installed engines and SDKs untouched.",
-    "fullBundleReleaseNotes": "Includes Blackwell Ops plus the EDGE engine seed. First run pulls the matching CUDA runtime automatically; STABLE and Foundry build tools are optional 1-click downloads in CONFIG -> UPDATES."
+    "pushCommit": true
   }
 }

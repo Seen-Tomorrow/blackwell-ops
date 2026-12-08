@@ -1983,7 +1983,11 @@ button.app-status-state:hover .app-status-state__dot {
   color: var(--theme-warn);
 }
 
-/* Release notes body (releaseNotes.tsx) — shared by AppUpdateMenu + UpdatesConfig */
+/* Release notes body (releaseNotes.tsx) — shared by AppUpdateMenu + SoftwareDownloads */
+.notes-strong {
+  color: var(--theme-text);
+}
+
 .notes-code {
   background: var(--fixed-white-a06);
   color: color-mix(in srgb, var(--theme-text) 70%, transparent);

@@ -24,7 +24,7 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
     }
     if (m[1]) {
       parts.push(
-        <strong key={`${keyPrefix}-b-${i}`} className="text-white/75 font-semibold">
+        <strong key={`${keyPrefix}-b-${i}`} className="notes-strong font-semibold">
           {m[1]}
         </strong>,
       );

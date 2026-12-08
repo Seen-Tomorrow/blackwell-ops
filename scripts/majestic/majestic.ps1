@@ -28,7 +28,10 @@ param(
     [switch]$SkipTests,
 
     # Ship: allow re-publishing the same semver (repair)
-    [switch]$AllowRepair
+    [switch]$AllowRepair,
+
+    # Ship: optional UTF-8 markdown file with per-release notes (overrides CHANGELOG.md / git log)
+    [string]$ReleaseNotesFile = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -1120,12 +1123,20 @@ function Invoke-ReleaseTestGate {
 # ── Channel publishing (docs/RELEASE-CHANNELS.md §5) ─────────────────────
 
 function Get-ChannelReleaseNotes {
-    param($Config, [string]$ChannelTag)
-    switch ($ChannelTag) {
-        'app' { if ($Config.ship.appOnlyReleaseNotes) { return [string]$Config.ship.appOnlyReleaseNotes } }
-        'full' { if ($Config.ship.fullBundleReleaseNotes) { return [string]$Config.ship.fullBundleReleaseNotes } }
+    param(
+        $Config,
+        [string]$ChannelTag,
+        [string]$Version = '',
+        $PreviousManifest = $null
+    )
+    if ($ChannelTag -eq 'engines') { return '' }
+    $explicit = ''
+    if ($ReleaseNotesFile -and (Test-Path -LiteralPath $ReleaseNotesFile)) {
+        $explicit = Get-Content -LiteralPath $ReleaseNotesFile -Raw -Encoding UTF8
     }
-    return [string]$Config.ship.releaseNotes
+    $resolved = Resolve-ChannelReleaseNotes -RepoRoot $root -Version $Version -ExplicitNotes $explicit -PreviousManifest $PreviousManifest
+    if ($resolved) { return $resolved }
+    return ''
 }
 
 # Upload assets -> verify -> manifest last -> prune -> body. Any failure before the manifest
@@ -1222,6 +1233,10 @@ function Publish-ChannelRelease {
         }
         $manifestPath = Write-ChannelManifestFile -OutDir $out_root -Tag $Tag -Engines $kept
     } else {
+        $effectiveNotes = $Notes
+        if ([string]::IsNullOrWhiteSpace($effectiveNotes)) {
+            $effectiveNotes = Get-ChannelReleaseNotes -Config $Config -ChannelTag $Tag -Version $Version -PreviousManifest $prev
+        }
         $latest = [PSCustomObject][ordered]@{
             version     = $Version
             commit      = $Commit
@@ -1229,7 +1244,7 @@ function Publish-ChannelRelease {
             sizeBytes   = [long]$Files[0].bytes
             sha256      = [string]$Files[0].sha256
             publishedAt = Format-UtcIsoTimestamp (Get-Date)
-            notes       = $Notes
+            notes       = $effectiveNotes
         }
         $releases = Merge-ChannelReleases -Previous $prev -NewLatest $latest -Retention $channel.retention -VersionToken ([string]$channel.versionToken)
         $manifestPath = Write-ChannelManifestFile -OutDir $out_root -Tag $Tag -Product $channel.product -Latest $latest -Releases $releases
@@ -1494,14 +1509,17 @@ function Invoke-MajesticShip {
                 'package.json',
                 'src-tauri/Cargo.toml',
                 'src-tauri/Cargo.lock',
-                'src-tauri/runtime-catalog/engines.json'
+                'src-tauri/runtime-catalog/engines.json',
+                'CHANGELOG.md'
             )
             $null = Invoke-GitCommitPaths -Paths $releasePaths -Message "chore(release): $tag"
             $commit = (git rev-parse --short HEAD).Trim()
             $shipped_channels = @()
+            $resolved_notes = ''
             foreach ($g in $groups) {
                 $channelTag = [string]$g.Name
-                $notes = Get-ChannelReleaseNotes -Config $Config -ChannelTag $channelTag
+                $notes = Get-ChannelReleaseNotes -Config $Config -ChannelTag $channelTag -Version $version
+                if ($notes -and -not $resolved_notes) { $resolved_notes = $notes }
                 Publish-ChannelRelease -Config $Config -Tag $channelTag -Files @($g.Group) -Version $version -Commit $commit -Notes $notes
                 $shipped_channels += $channelTag
             }
@@ -1510,7 +1528,13 @@ function Invoke-MajesticShip {
             $tag_exists = [bool](git tag -l $tag 2>$null)
             if (-not $tag_exists) {
                 Write-Majestic "Creating local git tag $tag on current commit..." -Color Cyan
-                git tag -a $tag -m "Release $tag"
+                if ($resolved_notes) {
+                    $tagMsgPath = Join-Path $out_root "tag-msg-$tag.txt"
+                    [System.IO.File]::WriteAllText($tagMsgPath, ("Release $tag`n`n$resolved_notes`n"), $script:Utf8NoBom)
+                    git tag -a $tag -F $tagMsgPath
+                } else {
+                    git tag -a $tag -m "Release $tag"
+                }
             } else {
                 Write-Majestic "Local git tag $tag already exists - reusing." -Color DarkGray
             }

@@ -32,7 +32,7 @@ Assert-True ($id.Build -eq 'b12187' -and $id.Version -eq '0.9.0-dev') 'engine id
 $id = ConvertFrom-EngineVersionOutput -Output 'version: 11869 (d327bf1f0)'
 Assert-True ($id.Build -eq 'b11869-d327bf1f' -and $id.Version -eq '') 'engine identity: legacy build-only'
 
-# 2. history merge, newest first, capped, strips notes from releases[]
+# 2. history merge, newest first, capped, preserves non-empty notes for multi-version changelogs
 $sha = 'a' * 64
 $prev = [pscustomobject]@{ releases = @(
     [pscustomobject]@{ version = '1.1.11'; asset = 'APP_UPDATE_Blackwell-Ops-v1.1.11.7z'; sha256 = $sha; sizeBytes = 1048576; publishedAt = '2026-11-07T13:02:51.7102062Z'; notes = 'old' },
@@ -42,10 +42,41 @@ $new = [pscustomobject]@{ version = '1.1.13'; asset = 'APP_UPDATE_Blackwell-Ops-
 $all = @(Merge-ChannelReleases -Previous $prev -NewLatest $new -Retention 10)
 Assert-True ($all.Count -eq 3) 'keeps full history'
 Assert-True ($all[0].version -eq '1.1.13') 'newest first'
-Assert-True (-not ($all[1].PSObject.Properties.Name -contains 'notes')) 'releases[] strips notes'
+Assert-True ($all[0].notes -eq 'n') 'releases[] preserves non-empty notes'
+Assert-True (-not ($all[1].PSObject.Properties.Name -contains 'notes')) 'releases[] omits empty/absent notes'
+Assert-True ($all[2].notes -eq 'old') 'releases[] preserves prior version notes'
 $capped = @(Merge-ChannelReleases -Previous $prev -NewLatest $new -Retention 2)
 Assert-True ($capped.Count -eq 2) 'retention cap'
 Assert-True ($capped[1].version -eq '1.1.12') 'cap keeps previous newest'
+
+# 2b. changelog resolution (explicit > CHANGELOG.md version > [Unreleased])
+$tmpClDir = Join-Path $env:TEMP ('bw-cl-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $tmpClDir -Force | Out-Null
+try {
+    $clPath = Join-Path $tmpClDir 'CHANGELOG.md'
+    $clBody = @"
+# Changelog
+
+## [Unreleased]
+
+<!-- placeholder comment -->
+- Pending item
+
+## [1.1.48] - 2026-12-09
+
+### Highlights
+- Real feature
+"@
+    [System.IO.File]::WriteAllText($clPath, ($clBody -replace "`r`n", "`n"), (New-Object System.Text.UTF8Encoding $false))
+    $sec48 = Get-ChangelogSectionForVersion -ChangelogPath $clPath -Version '1.1.48'
+    Assert-True ($sec48 -match 'Real feature' -and -not ($sec48 -match 'Pending item')) 'changelog exact version section'
+    $sec49 = Get-ChangelogSectionForVersion -ChangelogPath $clPath -Version '1.1.49'
+    Assert-True ($sec49 -match 'Pending item' -and -not ($sec49 -match 'placeholder comment')) 'changelog falls back to Unreleased and strips comments'
+    $expNotes = Resolve-ChannelReleaseNotes -RepoRoot $tmpClDir -Version '1.1.48' -ExplicitNotes 'Manual override note'
+    Assert-True ($expNotes -eq 'Manual override note') 'explicit release notes take precedence'
+} finally {
+    Remove-Item -LiteralPath $tmpClDir -Recurse -Force -ErrorAction SilentlyContinue
+}
 
 # 3. engine retention is per (provider, profile): edge cannot evict stable
 $prevEng = [pscustomobject]@{ engines = @(
