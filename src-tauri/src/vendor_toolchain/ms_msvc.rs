@@ -5,6 +5,7 @@
 //! selects only the taxative x64 `.vsix` and `.msi`/`.cab` payloads.
 
 use super::backend::{ArchiveKind, ProvisionScope, ResolvedArchive};
+use super::MSVC_CRT_DLLS;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -488,13 +489,17 @@ pub async fn resolve_winsdk_archives(
             .map_err(|e| format!("Failed to read {msi_rel}: {e}"))?;
 
         let msi_sha = msi_payload.sha256.trim().to_ascii_lowercase();
-        if !msi_sha.is_empty() {
-            let actual = hex::encode(Sha256::digest(&bytes));
-            if !actual.eq_ignore_ascii_case(&msi_sha) {
-                return Err(format!(
-                    "MSI {msi_rel} SHA-256 mismatch: expected {msi_sha}, got {actual}"
-                ));
-            }
+        if msi_sha.len() != 64 || !msi_sha.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Err(format!(
+                "MSI {msi_rel} has invalid sha256 '{}'",
+                msi_payload.sha256
+            ));
+        }
+        let actual = hex::encode(Sha256::digest(&bytes));
+        if !actual.eq_ignore_ascii_case(&msi_sha) {
+            return Err(format!(
+                "MSI {msi_rel} SHA-256 mismatch: expected {msi_sha}, got {actual}"
+            ));
         }
 
         let refs = find_referenced_cabs(&bytes, &cab_names);
@@ -547,12 +552,6 @@ pub fn extract_msvc_crt_dlls(
     vsix_extract_dir: &Path,
     crt_dest_dir: &Path,
 ) -> Result<Vec<String>, String> {
-    const TARGET_DLLS: &[&str] = &[
-        "vcruntime140.dll",
-        "vcruntime140_1.dll",
-        "msvcp140.dll",
-        "vcomp140.dll",
-    ];
     std::fs::create_dir_all(crt_dest_dir)
         .map_err(|e| format!("Failed to create {}: {e}", crt_dest_dir.display()))?;
 
@@ -572,7 +571,7 @@ pub fn extract_msvc_crt_dlls(
                 continue;
             };
             let lower_name = name.to_ascii_lowercase();
-            let Some(&target) = TARGET_DLLS.iter().find(|&&t| t == lower_name) else {
+            let Some(&target) = MSVC_CRT_DLLS.iter().find(|&&t| t == lower_name) else {
                 continue;
             };
             let path_lower = p.to_string_lossy().to_ascii_lowercase();
@@ -586,7 +585,7 @@ pub fn extract_msvc_crt_dlls(
     }
 
     let mut copied = Vec::new();
-    for &dll in TARGET_DLLS {
+    for dll in MSVC_CRT_DLLS {
         let src = candidates.get(dll).ok_or_else(|| {
             format!(
                 "CRT.Redist.X64.base extraction missing {dll} under {}",

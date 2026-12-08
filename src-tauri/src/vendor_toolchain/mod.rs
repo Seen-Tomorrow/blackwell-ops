@@ -12,8 +12,8 @@ pub mod nvidia_cuda;
 pub mod oss_tools;
 
 use backend::{
-    provider_for, AcceleratorBackend, ArchiveKind, BackendReadiness, ProvisionScope,
-    ResolvedArchive,
+    major_minor_of, provider_for, AcceleratorBackend, ArchiveKind, BackendReadiness,
+    ProvisionScope, ResolvedArchive,
 };
 use downloader::{
     download_verified_cancellable, extract_msi_admin, extract_zip_or_vsix, ProvisionProgress,
@@ -273,7 +273,6 @@ pub struct ProvisionPlan {
     pub host_archives: Vec<ResolvedArchive>,
     pub backend_archives: Vec<ResolvedArchive>,
     pub total_download_bytes: u64,
-    pub notes: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -390,16 +389,17 @@ pub fn prune_extracted_archives_cache(root: &Path) {
     }
 }
 
+/// CRT redistributable DLLs required under `host/crt/x64`.
+pub const MSVC_CRT_DLLS: [&str; 4] = [
+    "vcruntime140.dll",
+    "vcruntime140_1.dll",
+    "msvcp140.dll",
+    "vcomp140.dll",
+];
+
 pub fn crt_ready_at(root: &Path) -> bool {
     let crt_dir = root.join("host/crt/x64");
-    [
-        "vcruntime140.dll",
-        "vcruntime140_1.dll",
-        "msvcp140.dll",
-        "vcomp140.dll",
-    ]
-    .iter()
-    .all(|dll| crt_dir.join(dll).is_file())
+    MSVC_CRT_DLLS.iter().all(|dll| crt_dir.join(dll).is_file())
 }
 
 pub fn winsdk_ready_at(root: &Path, win_sdk_version: &str) -> bool {
@@ -487,6 +487,11 @@ pub async fn build_provision_plan(
                 &resolved.vs_year,
                 scope,
             )?;
+            // Write the resolved series back so the manifest records a concrete prefix
+            // (e.g. "14.51") instead of the "latest-14.5" selector.
+            if !resolved_msvc_version.is_empty() {
+                resolved.msvc_prefix = major_minor_of(&resolved_msvc_version);
+            }
 
             let has_crt = crt_ready_at(root);
             let has_msvc = msvc_toolset_ready_at(root, &resolved.vs_year, &resolved_msvc_version);
@@ -529,18 +534,6 @@ pub async fn build_provision_plan(
         .map(|a| a.total_bytes())
         .sum();
 
-    let notes = vec![
-        "All packages resolved from official vendor CDNs (NVIDIA, Microsoft, Kitware, Ninja)"
-            .to_string(),
-        format!(
-            "Resolved MSVC toolset {} (prefix {}) and {} {}",
-            resolved_msvc_version,
-            resolved.msvc_prefix,
-            resolved.backend.as_str(),
-            resolved.backend_version
-        ),
-    ];
-
     let plan = ProvisionPlan {
         root: root.to_path_buf(),
         profile_id: resolved.id.clone(),
@@ -551,7 +544,6 @@ pub async fn build_provision_plan(
         host_archives,
         backend_archives,
         total_download_bytes,
-        notes,
     };
     Ok((resolved, plan))
 }
@@ -562,55 +554,35 @@ fn merge_manifest(
     plan: &ProvisionPlan,
     readiness: &RootReadiness,
 ) -> VendorToolchainManifest {
-    let host = if matches!(plan.scope, ProvisionScope::BuildSdk)
-        && !plan.resolved_msvc_version.is_empty()
-    {
-        let mut msvc_toolsets = existing
-            .as_ref()
-            .map(|m| m.host.msvc_toolsets.clone())
-            .unwrap_or_default();
-        let series_key = format!(
-            "{}-{}",
-            profile.vs_year,
-            devcmd::devcmd_filename_for_msvc(&plan.resolved_msvc_version)
-        );
-        let devcmd_rel = format!(
-            "host/vs/{}/{}",
-            profile.vs_year,
-            devcmd::devcmd_filename_for_msvc(&plan.resolved_msvc_version)
-        );
-        msvc_toolsets.insert(
-            series_key,
-            InstalledMsvc {
-                vs_year: profile.vs_year.clone(),
-                msvc_version: plan.resolved_msvc_version.clone(),
-                devcmd_rel,
-            },
-        );
-        InstalledHostState {
-            vs_year: profile.vs_year.clone(),
-            msvc_version: plan.resolved_msvc_version.clone(),
-            win_sdk_version: profile.win_sdk_version.clone(),
-            cmake_version: profile.cmake_version.clone(),
-            crt_ready: readiness.crt_ready,
-            build_ready: readiness.host_build_ready,
-            msvc_toolsets,
-        }
-    } else if let Some(prev) = existing.as_ref() {
-        let mut h = prev.host.clone();
-        h.crt_ready = h.crt_ready || readiness.crt_ready;
-        h
-    } else {
-        InstalledHostState {
+    let mut host = existing
+        .as_ref()
+        .map(|m| m.host.clone())
+        .unwrap_or_else(|| InstalledHostState {
             vs_year: profile.vs_year.clone(),
             msvc_version: String::new(),
             win_sdk_version: profile.win_sdk_version.clone(),
             cmake_version: profile.cmake_version.clone(),
-            crt_ready: readiness.crt_ready,
+            crt_ready: false,
             build_ready: false,
             msvc_toolsets: BTreeMap::new(),
-        }
-    };
+        });
+    host.crt_ready = host.crt_ready || readiness.crt_ready;
+    if matches!(plan.scope, ProvisionScope::BuildSdk) && !plan.resolved_msvc_version.is_empty() {
+        host.vs_year = profile.vs_year.clone();
+        host.msvc_version = plan.resolved_msvc_version.clone();
+        host.win_sdk_version = profile.win_sdk_version.clone();
+        host.cmake_version = profile.cmake_version.clone();
+        host.build_ready = readiness.host_build_ready;
+        let devcmd_bat = devcmd::devcmd_filename_for_msvc(&plan.resolved_msvc_version);
+        host.msvc_toolsets.insert(
+            format!("{}-{}", profile.vs_year, devcmd_bat),
+            InstalledMsvc {
+                vs_year: profile.vs_year.clone(),
+                msvc_version: plan.resolved_msvc_version.clone(),
+                devcmd_rel: format!("host/vs/{}/{}", profile.vs_year, devcmd_bat),
+            },
+        );
+    }
 
     let rel_dir = provider_for(profile.backend).rel_dir_for_version(&profile.backend_version);
     let mut backends = existing
@@ -651,7 +623,12 @@ fn merge_manifest(
     }
 }
 
-fn cleanup_stale_staging_dirs(cache_dir: &Path) {
+/// Remove leftovers from a previous crashed or cancelled provision run.
+///
+/// Safe at the start of `execute_provision_plan`: the run holds the toolchain
+/// install lock, so nothing else is writing these paths.
+fn cleanup_stale_staging_dirs(root: &Path) {
+    let cache_dir = root.join(".cache");
     for sub in ["winsdk-admin", "crt-redist-stage"] {
         let p = cache_dir.join(sub);
         if p.exists() {
@@ -661,7 +638,20 @@ fn cleanup_stale_staging_dirs(cache_dir: &Path) {
     if let Ok(entries) = std::fs::read_dir(cache_dir) {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
-            if name.starts_with(".vt-stage-") {
+            if name.starts_with(".vt-stage-") || name.ends_with(".part") {
+                let path = entry.path();
+                if path.is_dir() {
+                    let _ = std::fs::remove_dir_all(&path);
+                } else {
+                    let _ = std::fs::remove_file(&path);
+                }
+            }
+        }
+    }
+    if let Ok(entries) = std::fs::read_dir(root) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with(".staging-") {
                 let _ = std::fs::remove_dir_all(entry.path());
             }
         }
@@ -725,7 +715,7 @@ pub async fn execute_provision_plan(
     let cache_dir = plan.root.join(".cache");
     std::fs::create_dir_all(&cache_dir)
         .map_err(|e| format!("Failed to create {}: {e}", cache_dir.display()))?;
-    cleanup_stale_staging_dirs(&cache_dir);
+    cleanup_stale_staging_dirs(&plan.root);
 
     let all: Vec<&ResolvedArchive> = plan
         .host_archives
@@ -760,77 +750,58 @@ pub async fn execute_provision_plan(
         }
         emit("download", &arch.id, idx, completed_bytes);
 
-        match &arch.kind {
+        let item_id = arch.id.clone();
+        let downloads: Vec<(&str, &str, PathBuf)> = match &arch.kind {
             ArchiveKind::Zip | ArchiveKind::SevenZip | ArchiveKind::RawBinary => {
-                let archive_path = cache_dir.join(&arch.filename);
-                let base_bytes = completed_bytes;
-                let item_id = arch.id.clone();
-                let on_bytes_cb = |b: u64| emit("download", &item_id, idx, base_bytes + b);
-                completed_bytes += download_verified_cancellable(
-                    client,
-                    &arch.url,
-                    &arch.sha256,
-                    &archive_path,
-                    cancel_ref,
-                    Some(&on_bytes_cb),
-                )
-                .await?;
+                vec![(arch.url.as_str(), arch.sha256.as_str(), cache_dir.join(&arch.filename))]
             }
-            ArchiveKind::Vsix => {
-                let archive_path = cache_dir.join(format!("{}.vsix", arch.id));
-                let base_bytes = completed_bytes;
-                let item_id = arch.id.clone();
-                let on_bytes_cb = |b: u64| emit("download", &item_id, idx, base_bytes + b);
-                completed_bytes += download_verified_cancellable(
-                    client,
-                    &arch.url,
-                    &arch.sha256,
-                    &archive_path,
-                    cancel_ref,
-                    Some(&on_bytes_cb),
-                )
-                .await?;
-            }
+            ArchiveKind::Vsix => vec![(
+                arch.url.as_str(),
+                arch.sha256.as_str(),
+                cache_dir.join(format!("{}.vsix", arch.id)),
+            )],
             ArchiveKind::MsiWithCabs { cab_archives } => {
                 saw_winsdk_msi = true;
                 std::fs::create_dir_all(&msi_stage_dir)
                     .map_err(|e| format!("Failed to create {}: {e}", msi_stage_dir.display()))?;
-                for cab in cab_archives {
-                    let cab_path = msi_stage_dir.join(&cab.filename);
-                    let base_bytes = completed_bytes;
-                    let item_id = arch.id.clone();
-                    let on_bytes_cb = |b: u64| emit("download", &item_id, idx, base_bytes + b);
-                    completed_bytes += download_verified_cancellable(
-                        client,
-                        &cab.url,
-                        &cab.sha256,
-                        &cab_path,
-                        cancel_ref,
-                        Some(&on_bytes_cb),
-                    )
-                    .await?;
-                }
-                let msi_path = msi_stage_dir.join(&arch.filename);
-                let base_bytes = completed_bytes;
-                let item_id = arch.id.clone();
-                let on_bytes_cb = |b: u64| emit("download", &item_id, idx, base_bytes + b);
-                completed_bytes += download_verified_cancellable(
-                    client,
-                    &arch.url,
-                    &arch.sha256,
-                    &msi_path,
-                    cancel_ref,
-                    Some(&on_bytes_cb),
-                )
-                .await?;
+                let mut items: Vec<(&str, &str, PathBuf)> = cab_archives
+                    .iter()
+                    .map(|cab| {
+                        (
+                            cab.url.as_str(),
+                            cab.sha256.as_str(),
+                            msi_stage_dir.join(&cab.filename),
+                        )
+                    })
+                    .collect();
+                items.push((
+                    arch.url.as_str(),
+                    arch.sha256.as_str(),
+                    msi_stage_dir.join(&arch.filename),
+                ));
+                items
             }
+        };
+
+        let base_bytes = completed_bytes;
+        let on_bytes_cb = |b: u64| emit("download", &item_id, idx, base_bytes + b);
+        for (url, sha, dest) in &downloads {
+            completed_bytes += download_verified_cancellable(
+                client,
+                url,
+                sha,
+                dest,
+                cancel_ref,
+                Some(&on_bytes_cb),
+            )
+            .await?;
         }
     }
 
     // Phase 2: Extract host archives, then extract backend archives into a staging dir and swap atomically.
     for (idx, arch) in plan.host_archives.iter().enumerate() {
         if cancel_ref.is_some_and(|c| c.load(Ordering::Relaxed)) {
-            cleanup_stale_staging_dirs(&cache_dir);
+            cleanup_stale_staging_dirs(&plan.root);
             return Err("Cancelled".to_string());
         }
         emit("extract", &arch.id, idx, completed_bytes);
@@ -998,12 +969,7 @@ pub async fn execute_provision_plan(
 pub fn check_root_readiness(root: &Path, profile: &VendorProfileDef) -> RootReadiness {
     let crt_dir = root.join("host/crt/x64");
     let mut missing_crt = Vec::new();
-    for dll in [
-        "vcruntime140.dll",
-        "vcruntime140_1.dll",
-        "msvcp140.dll",
-        "vcomp140.dll",
-    ] {
+    for dll in MSVC_CRT_DLLS {
         if !crt_dir.join(dll).is_file() {
             missing_crt.push(format!("host/crt/x64/{dll}"));
         }
@@ -1023,10 +989,10 @@ pub fn check_root_readiness(root: &Path, profile: &VendorProfileDef) -> RootRead
             ));
         }
     }
-    if !root.join("host/cmake/bin/cmake.exe").is_file() {
+    if !cmake_ready_at(root) {
         missing_host_build.push("host/cmake/bin/cmake.exe".to_string());
     }
-    if !root.join("host/cmake/bin/ninja.exe").is_file() {
+    if !ninja_ready_at(root) {
         missing_host_build.push("host/cmake/bin/ninja.exe".to_string());
     }
     let sdk_inc = root.join(format!("host/kits/10/Include/{}", profile.win_sdk_version));
@@ -1357,7 +1323,6 @@ mod tests {
             host_archives: vec![],
             backend_archives: vec![],
             total_download_bytes: 0,
-            notes: vec![],
         };
         let dummy_ready = RootReadiness {
             root: PathBuf::from("sdk"),
@@ -1488,7 +1453,6 @@ mod tests {
             host_archives: Vec::new(),
             backend_archives: Vec::new(),
             total_download_bytes: 0,
-            notes: Vec::new(),
         };
         let m1 = merge_manifest(None, edge.clone(), &edge_plan, &dummy_ready(&edge, true));
         assert_eq!(m1.host.vs_year, "2026");
@@ -1505,7 +1469,6 @@ mod tests {
             host_archives: Vec::new(),
             backend_archives: Vec::new(),
             total_download_bytes: 0,
-            notes: Vec::new(),
         };
         let m2 = merge_manifest(Some(m1), stable.clone(), &stable_rt_plan, &dummy_ready(&stable, false));
         assert_eq!(m2.host.vs_year, "2026");
