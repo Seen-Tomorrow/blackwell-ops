@@ -664,15 +664,150 @@ impl TermKey {
     }
 }
 
-/// Build lookup table from exact term identity → byte offset in the old local file.
-fn index_local_terms(old_terms: &[ReconstructionTerm]) -> HashMap<TermKey, u64> {
-    let mut map = HashMap::with_capacity(old_terms.len());
-    let mut offset = 0u64;
-    for t in old_terms {
-        map.entry(TermKey::from_term(t)).or_insert(offset);
-        offset += t.unpacked_length;
+/// Lookup table from local file terms → byte offset in the old local file.
+/// Supports both exact term identity matches and exact-start prefix sub-ranges
+/// (when a new recipe splits an existing Xorb term at chunk boundary `ne < oe`,
+/// the prefix `[os, ne)` starts at the exact same local byte offset).
+#[derive(Default)]
+struct LocalTermIndex {
+    exact: HashMap<TermKey, u64>,
+    by_start: HashMap<(String, u32), Vec<(u32, u64, u64)>>,
+}
+
+impl LocalTermIndex {
+    fn from_terms(old_terms: &[ReconstructionTerm]) -> Self {
+        let mut exact = HashMap::with_capacity(old_terms.len());
+        let mut by_start: HashMap<(String, u32), Vec<(u32, u64, u64)>> =
+            HashMap::with_capacity(old_terms.len());
+        let mut offset = 0u64;
+        for t in old_terms {
+            exact.entry(TermKey::from_term(t)).or_insert(offset);
+            by_start
+                .entry((t.hash.clone(), t.range.start))
+                .or_default()
+                .push((t.range.end, t.unpacked_length, offset));
+            offset += t.unpacked_length;
+        }
+        Self { exact, by_start }
     }
-    map
+
+    fn resolve(&self, term: &ReconstructionTerm) -> Option<u64> {
+        if let Some(&off) = self.exact.get(&TermKey::from_term(term)) {
+            return Some(off);
+        }
+        let candidates = self.by_start.get(&(term.hash.clone(), term.range.start))?;
+        candidates.iter().find_map(|&(old_end, old_len, src_off)| {
+            (term.range.end <= old_end && term.unpacked_length <= old_len).then_some(src_off)
+        })
+    }
+}
+
+/// Persisted checkpoint for an in-progress `.xet.part` reconstruction so transient
+/// network failures or pauses resume without re-copying local terms or re-fetching
+/// completed Xorbs.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct XetCheckpoint {
+    target_xet_hash: String,
+    total_bytes: u64,
+    local_copy_done: bool,
+    completed_terms: Vec<usize>,
+}
+
+fn xet_checkpoint_path(local_path: &str) -> PathBuf {
+    PathBuf::from(format!("{local_path}.xet.ckpt.json"))
+}
+
+fn read_xet_checkpoint(path: &Path) -> Option<XetCheckpoint> {
+    let raw = std::fs::read_to_string(path).ok()?;
+    serde_json::from_str(&raw).ok()
+}
+
+fn write_xet_checkpoint(path: &Path, ckpt: &XetCheckpoint) {
+    let _ = crate::fs_util::write_json_atomic(path, ckpt);
+}
+
+const XORB_FETCH_MAX_RETRIES: usize = 4;
+const XET_FREE_SPACE_HEADROOM_BYTES: u64 = 64 * 1024 * 1024;
+
+fn is_retryable_xorb_status(status: reqwest::StatusCode) -> bool {
+    status == reqwest::StatusCode::REQUEST_TIMEOUT
+        || status == reqwest::StatusCode::TOO_MANY_REQUESTS
+        || status.is_server_error()
+}
+
+async fn fetch_xorb_range_with_retry(
+    client: &reqwest::Client,
+    url: &str,
+    range_hdr: &str,
+    hook: Option<&XetProgressHook>,
+) -> Result<Vec<u8>, String> {
+    let mut last_err = String::new();
+    for attempt in 0..=XORB_FETCH_MAX_RETRIES {
+        if let Some(h) = hook {
+            while (h.is_paused)() {
+                if (h.is_cancelled)() {
+                    return Err("Cancelled".to_string());
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            }
+            if (h.is_cancelled)() {
+                return Err("Cancelled".to_string());
+            }
+        }
+
+        match client
+            .get(url)
+            .header(reqwest::header::RANGE, range_hdr)
+            .send()
+            .await
+        {
+            Ok(resp) => {
+                let status = resp.status();
+                if status.is_success() || status == reqwest::StatusCode::PARTIAL_CONTENT {
+                    match resp.bytes().await {
+                        Ok(bytes) => return Ok(bytes.to_vec()),
+                        Err(e) => {
+                            last_err = format!("Xorb read failed: {e}");
+                        }
+                    }
+                } else {
+                    last_err = format!("Xorb fetch HTTP {status}");
+                    if !is_retryable_xorb_status(status) {
+                        return Err(last_err);
+                    }
+                }
+            }
+            Err(e) => {
+                last_err = format!("Xorb fetch failed: {e}");
+            }
+        }
+
+        if attempt < XORB_FETCH_MAX_RETRIES {
+            let backoff_ms = (500u64 << attempt).min(4_000);
+            tokio::time::sleep(std::time::Duration::from_millis(backoff_ms)).await;
+        }
+    }
+    Err(format!(
+        "{last_err} (after {} retries)",
+        XORB_FETCH_MAX_RETRIES
+    ))
+}
+
+fn check_xet_free_space(local_path: &str, total_bytes: u64, existing_part_bytes: u64) -> Result<(), String> {
+    let Some(free) = crate::download_manager::free_space_for_path(local_path) else {
+        return Ok(());
+    };
+    let required = total_bytes.saturating_add(XET_FREE_SPACE_HEADROOM_BYTES);
+    let available = free.saturating_add(existing_part_bytes);
+    if available < required {
+        return Err(format!(
+            "Not enough free disk space for atomic Xet delta swap (needs ~{} free for temp copy alongside existing file; {} available).",
+            fmt_bytes(required),
+            fmt_bytes(available),
+        ));
+    }
+    Ok(())
 }
 
 /// Find the `FetchRangeInfo` covering `[start, end)` for `xorb_hash`.
@@ -830,12 +965,12 @@ async fn estimate_xet_delta_with_context(
     let total_bytes: u64 = new_rec.terms.iter().map(|t| t.unpacked_length).sum();
     let local_index = local_recipe
         .as_ref()
-        .map(|(_, terms)| index_local_terms(terms))
+        .map(|(_, terms)| LocalTermIndex::from_terms(terms))
         .unwrap_or_default();
 
     let mut reused_bytes = 0u64;
     for term in &new_rec.terms {
-        if local_index.contains_key(&TermKey::from_term(term)) {
+        if local_index.resolve(term).is_some() {
             reused_bytes += term.unpacked_length;
         }
     }
@@ -968,7 +1103,7 @@ pub async fn xet_delta_update_with_progress(
 
     let local_index = local_recipe
         .as_ref()
-        .map(|(_, terms)| index_local_terms(terms))
+        .map(|(_, terms)| LocalTermIndex::from_terms(terms))
         .unwrap_or_default();
 
     // Plan each term: ReuseLocal(old_offset) vs FetchRemote(FetchRangeInfo).
@@ -979,6 +1114,7 @@ pub async fn xet_delta_update_with_progress(
             len: u64,
         },
         FetchRemote {
+            term_idx: usize,
             dest_offset: u64,
             term: ReconstructionTerm,
             fetch: FetchRangeInfo,
@@ -990,9 +1126,8 @@ pub async fn xet_delta_update_with_progress(
     let mut remote_unpacked = 0u64;
     let mut dest_offset = 0u64;
 
-    for term in &new_rec.terms {
-        let key = TermKey::from_term(term);
-        if let Some(&src_offset) = local_index.get(&key) {
+    for (term_idx, term) in new_rec.terms.iter().enumerate() {
+        if let Some(src_offset) = local_index.resolve(term) {
             plans.push(TermPlan::ReuseLocal {
                 dest_offset,
                 src_offset,
@@ -1012,6 +1147,7 @@ pub async fn xet_delta_update_with_progress(
                 ));
             };
             plans.push(TermPlan::FetchRemote {
+                term_idx,
                 dest_offset,
                 term: term.clone(),
                 fetch: fetch.clone(),
@@ -1050,16 +1186,36 @@ pub async fn xet_delta_update_with_progress(
     }
 
     // Prepare temporary output file in the same directory so rename is atomic on NTFS.
+    // Reuse an existing `.xet.part` + checkpoint when the target hash & size match.
     let part_path = PathBuf::from(format!("{local_path}.xet.part"));
-    {
+    let ckpt_path = xet_checkpoint_path(local_path);
+    let existing_part_len = std::fs::metadata(&part_path).map(|m| m.len()).unwrap_or(0);
+    check_xet_free_space(local_path, total_bytes, existing_part_len)?;
+
+    let mut ckpt = read_xet_checkpoint(&ckpt_path)
+        .filter(|c| {
+            c.target_xet_hash == new_xet_hash
+                && c.total_bytes == total_bytes
+                && existing_part_len == total_bytes
+        })
+        .unwrap_or(XetCheckpoint {
+            target_xet_hash: new_xet_hash.clone(),
+            total_bytes,
+            local_copy_done: false,
+            completed_terms: Vec::new(),
+        });
+
+    if !ckpt.local_copy_done || existing_part_len != total_bytes {
         let f = std::fs::File::create(&part_path)
             .map_err(|e| format!("Failed to create {}: {e}", part_path.display()))?;
         f.set_len(total_bytes)
             .map_err(|e| format!("Failed to preallocate {} bytes: {e}", total_bytes))?;
+        ckpt.local_copy_done = false;
+        ckpt.completed_terms.clear();
     }
 
-    // 1. Copy all reused local terms sequentially from old file -> part file.
-    if bytes_reused > 0 {
+    // 1. Copy all reused local terms sequentially from old file -> part file (skip if checkpointed).
+    if bytes_reused > 0 && !ckpt.local_copy_done {
         let src_path = path.to_path_buf();
         let dst_path = part_path.clone();
         let copy_jobs: Vec<(u64, u64, u64)> = plans
@@ -1101,62 +1257,70 @@ pub async fn xet_delta_update_with_progress(
         })
         .await
         .map_err(|e| format!("Local copy task panicked: {e}"))??;
+        ckpt.local_copy_done = true;
+        write_xet_checkpoint(&ckpt_path, &ckpt);
+    } else if bytes_reused == 0 && !ckpt.local_copy_done {
+        ckpt.local_copy_done = true;
+        write_xet_checkpoint(&ckpt_path, &ckpt);
     }
 
-    // 2. Fetch and decode only the unmatched remote terms in parallel.
-    let remote_jobs: Vec<(u64, ReconstructionTerm, FetchRangeInfo)> = plans
-        .into_iter()
-        .filter_map(|p| match p {
-            TermPlan::FetchRemote {
-                dest_offset,
-                term,
-                fetch,
-            } => Some((dest_offset, term, fetch)),
-            _ => None,
-        })
-        .collect();
+    // 2. Fetch and decode only the unmatched remote terms not yet in checkpoint.
+    let done_set: std::collections::HashSet<usize> = ckpt.completed_terms.iter().copied().collect();
+    let mut resumed_remote_bytes = 0u64;
+    let mut remote_jobs: Vec<(usize, u64, ReconstructionTerm, FetchRangeInfo)> = Vec::new();
+    for p in plans {
+        if let TermPlan::FetchRemote {
+            term_idx,
+            dest_offset,
+            term,
+            fetch,
+        } = p
+        {
+            if done_set.contains(&term_idx) {
+                resumed_remote_bytes += term.unpacked_length;
+            } else {
+                remote_jobs.push((term_idx, dest_offset, term, fetch));
+            }
+        }
+    }
+    if resumed_remote_bytes > 0 {
+        xet_log(
+            format!(
+                "[xet-delta] resuming checkpoint: {} terms ({}) already written",
+                done_set.len(),
+                fmt_bytes(resumed_remote_bytes),
+            ),
+            BlackwellOutputConsoleLineStyle::Normal,
+        );
+    }
 
     let http_client = build_http_client(true)?;
     let part_path_arc = Arc::new(part_path.clone());
+    let ckpt_path_arc = Arc::new(ckpt_path.clone());
+    let ckpt_state = Arc::new(Mutex::new(ckpt));
     let write_lock = Arc::new(Mutex::new(()));
-    let progress_done = Arc::new(AtomicU64::new(bytes_reused));
+    let progress_done = Arc::new(AtomicU64::new(bytes_reused + resumed_remote_bytes));
+    if resumed_remote_bytes > 0 {
+        if let Some(ref h) = hook {
+            (h.on_progress)((bytes_reused + resumed_remote_bytes).min(total_bytes), total_bytes, None);
+        }
+    }
 
     let results: Vec<Result<u64, String>> = stream::iter(remote_jobs)
-        .map(|(d_off, term, fetch)| {
+        .map(|(term_idx, d_off, term, fetch)| {
             let client = http_client.clone();
             let dst_path = Arc::clone(&part_path_arc);
+            let ckpt_p = Arc::clone(&ckpt_path_arc);
+            let ckpt_m = Arc::clone(&ckpt_state);
             let lock = Arc::clone(&write_lock);
             let prog = Arc::clone(&progress_done);
             let hook_clone = hook.clone();
             async move {
-                if let Some(ref h) = hook_clone {
-                    while (h.is_paused)() {
-                        if (h.is_cancelled)() {
-                            return Err("Cancelled".to_string());
-                        }
-                        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-                    }
-                    if (h.is_cancelled)() {
-                        return Err("Cancelled".to_string());
-                    }
-                }
                 let unpacked_len = term.unpacked_length;
                 let range_hdr = format!("bytes={}-{}", fetch.url_range.start, fetch.url_range.end);
-                let resp = client
-                    .get(&fetch.url)
-                    .header(reqwest::header::RANGE, &range_hdr)
-                    .send()
-                    .await
-                    .map_err(|e| format!("Xorb fetch failed: {e}"))?;
-                if !resp.status().is_success()
-                    && resp.status() != reqwest::StatusCode::PARTIAL_CONTENT
-                {
-                    return Err(format!("Xorb fetch HTTP {}", resp.status()));
-                }
-                let compressed = resp
-                    .bytes()
-                    .await
-                    .map_err(|e| format!("Xorb read failed: {e}"))?;
+                let compressed =
+                    fetch_xorb_range_with_retry(&client, &fetch.url, &range_hdr, hook_clone.as_ref())
+                        .await?;
                 let dl_len = compressed.len() as u64;
 
                 let decoded = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
@@ -1193,6 +1357,23 @@ pub async fn xet_delta_update_with_progress(
                 .await
                 .map_err(|e| format!("Xorb write task panicked: {e}"))??;
 
+                // Record completed term in checkpoint (flush every 4 terms to keep I/O tiny).
+                let flush_snapshot = {
+                    if let Ok(mut g) = ckpt_m.lock() {
+                        g.completed_terms.push(term_idx);
+                        if g.completed_terms.len() % 4 == 0 {
+                            Some(g.clone())
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    }
+                };
+                if let Some(snap) = flush_snapshot {
+                    write_xet_checkpoint(&ckpt_p, &snap);
+                }
+
                 let done = prog.fetch_add(unpacked_len, Ordering::Relaxed) + unpacked_len;
                 if let Some(ref h) = hook_clone {
                     (h.on_progress)(done.min(total_bytes), total_bytes, None);
@@ -1206,18 +1387,30 @@ pub async fn xet_delta_update_with_progress(
         .await;
 
     let mut bytes_downloaded = 0u64;
+    let mut first_err: Option<String> = None;
     for res in results {
         match res {
             Ok(n) => bytes_downloaded += n,
             Err(e) => {
-                let _ = std::fs::remove_file(&part_path);
-                xet_log(
-                    format!("[xet-delta] ERROR {e}"),
-                    BlackwellOutputConsoleLineStyle::Error,
-                );
-                return Err(e);
+                if first_err.is_none() {
+                    first_err = Some(e);
+                }
             }
         }
+    }
+    if let Some(e) = first_err {
+        if e == "Cancelled" {
+            let _ = std::fs::remove_file(&part_path);
+            let _ = std::fs::remove_file(&ckpt_path);
+        } else if let Ok(g) = ckpt_state.lock() {
+            // Preserve partial reconstruction + checkpoint so Retry resumes cleanly.
+            write_xet_checkpoint(&ckpt_path, &g);
+        }
+        xet_log(
+            format!("[xet-delta] ERROR {e}"),
+            BlackwellOutputConsoleLineStyle::Error,
+        );
+        return Err(e);
     }
 
     // 3. Optional SHA-256 verification against HF LFS OID.
@@ -1248,6 +1441,7 @@ pub async fn xet_delta_update_with_progress(
 
         if actual != expected_lower {
             let _ = std::fs::remove_file(&part_path);
+            let _ = std::fs::remove_file(&ckpt_path);
             let msg = format!(
                 "SHA-256 mismatch after Xet delta (expected {}…, got {}…)",
                 &expected_lower[..12],
@@ -1274,6 +1468,7 @@ pub async fn xet_delta_update_with_progress(
         return Err(format!("Failed to promote Xet-updated file: {e}"));
     }
     let _ = std::fs::remove_file(&bak_path);
+    let _ = std::fs::remove_file(&ckpt_path);
 
     write_cached_recipe(path, &new_xet_hash, &new_rec.terms);
 
@@ -1391,7 +1586,7 @@ mod tests {
     }
 
     #[test]
-    fn index_local_terms_computes_exact_byte_offsets() {
+    fn local_term_index_resolves_exact_and_prefix_sub_terms() {
         let terms = vec![
             ReconstructionTerm {
                 hash: "aaa".into(),
@@ -1404,8 +1599,53 @@ mod tests {
                 range: ChunkRange { start: 4, end: 9 },
             },
         ];
-        let idx = index_local_terms(&terms);
-        assert_eq!(idx.get(&TermKey::from_term(&terms[0])), Some(&0));
-        assert_eq!(idx.get(&TermKey::from_term(&terms[1])), Some(&100));
+        let idx = LocalTermIndex::from_terms(&terms);
+        assert_eq!(idx.resolve(&terms[0]), Some(0));
+        assert_eq!(idx.resolve(&terms[1]), Some(100));
+
+        // Prefix sub-term [4, 7) inside [4, 9) starts at the exact same local byte offset.
+        let prefix = ReconstructionTerm {
+            hash: "bbb".into(),
+            unpacked_length: 150,
+            range: ChunkRange { start: 4, end: 7 },
+        };
+        assert_eq!(idx.resolve(&prefix), Some(100));
+
+        // Interior sub-term [5, 8) does NOT share start offset — must not guess.
+        let interior = ReconstructionTerm {
+            hash: "bbb".into(),
+            unpacked_length: 120,
+            range: ChunkRange { start: 5, end: 8 },
+        };
+        assert_eq!(idx.resolve(&interior), None);
+    }
+
+    #[test]
+    fn xorb_retry_status_retries_transient_only() {
+        assert!(is_retryable_xorb_status(reqwest::StatusCode::TOO_MANY_REQUESTS));
+        assert!(is_retryable_xorb_status(reqwest::StatusCode::REQUEST_TIMEOUT));
+        assert!(is_retryable_xorb_status(reqwest::StatusCode::BAD_GATEWAY));
+        assert!(!is_retryable_xorb_status(reqwest::StatusCode::FORBIDDEN));
+        assert!(!is_retryable_xorb_status(reqwest::StatusCode::NOT_FOUND));
+    }
+
+    #[test]
+    fn xet_checkpoint_round_trips_on_disk() {
+        let dir = std::env::temp_dir().join(format!("bw-xet-ckpt-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let ckpt_p = dir.join("model.gguf.xet.ckpt.json");
+        let orig = XetCheckpoint {
+            target_xet_hash: "deadbeef".into(),
+            total_bytes: 123_456,
+            local_copy_done: true,
+            completed_terms: vec![1, 3, 7],
+        };
+        write_xet_checkpoint(&ckpt_p, &orig);
+        let loaded = read_xet_checkpoint(&ckpt_p).expect("load checkpoint");
+        assert_eq!(loaded.target_xet_hash, orig.target_xet_hash);
+        assert_eq!(loaded.total_bytes, orig.total_bytes);
+        assert!(loaded.local_copy_done);
+        assert_eq!(loaded.completed_terms, vec![1, 3, 7]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -58,6 +58,12 @@ struct ManifestEntry {
     /// re-create it at 0 %.
     #[serde(default, rename = "downloadedBytes")]
     downloaded_bytes: u64,
+    #[serde(default = "default_manifest_priority")]
+    priority: u32,
+}
+
+fn default_manifest_priority() -> u32 {
+    100
 }
 
 fn default_manifest_task_kind() -> String {
@@ -257,8 +263,30 @@ fn persist_task_to_manifest(task: &DownloadTask) {
         batch_id: task.batch_id.clone(),
         task_kind: task.task_kind.clone(),
         downloaded_bytes: task.downloaded_bytes.max(task.pause_offset),
+        priority: task.priority,
     });
     save_manifest(&manifest);
+}
+
+/// Update priorities in-place for entries already persisted in the manifest (single RMW).
+fn update_manifest_priorities_if_present(updates: &[(String, u32)]) {
+    if updates.is_empty() {
+        return;
+    }
+    let _guard = manifest_guard();
+    let mut manifest = load_manifest();
+    let mut dirty = false;
+    for (id, prio) in updates {
+        if let Some(entry) = manifest.get_mut(id) {
+            if entry.priority != *prio {
+                entry.priority = *prio;
+                dirty = true;
+            }
+        }
+    }
+    if dirty {
+        save_manifest(&manifest);
+    }
 }
 
 /// Remove a task from the manifest.
@@ -494,16 +522,42 @@ impl DownloadManager {
         task_id
     }
 
-    /// Transition a pre-registered Queued Xet task to Downloading.
-    pub fn set_xet_task_downloading(&mut self, task_id: &str, status_message: Option<String>) {
-        if let Some(t) = self.tasks.get_mut(task_id) {
-            if t.status != DownloadStatus::Failed {
-                t.status = DownloadStatus::Downloading;
-                if status_message.is_some() {
-                    t.status_message = status_message;
+    /// Atomically claim a download concurrency slot for a Xet task under the
+    /// same `(priority ASC, id ASC)` scheduler as regular HTTP downloads.
+    ///
+    /// Returns:
+    /// - `None` if the task was cancelled, failed, or removed (caller should abort).
+    /// - `Some(true)` if the slot was claimed (or the task is already Downloading).
+    /// - `Some(false)` if still queued behind a higher-priority/active task or paused.
+    pub fn try_claim_xet_download_slot(
+        &mut self,
+        task_id: &str,
+        status_message: Option<String>,
+    ) -> Option<bool> {
+        let status = self.tasks.get(task_id)?.status.clone();
+        match status {
+            DownloadStatus::Downloading => Some(true),
+            DownloadStatus::Queued => {
+                if self.can_claim_download_slot(task_id) {
+                    if let Some(t) = self.tasks.get_mut(task_id) {
+                        t.status = DownloadStatus::Downloading;
+                        if status_message.is_some() {
+                            t.status_message = status_message;
+                        }
+                    }
+                    Some(true)
+                } else {
+                    Some(false)
                 }
             }
+            DownloadStatus::Paused => Some(false),
+            DownloadStatus::Failed | DownloadStatus::Completed | DownloadStatus::Scanning => None,
         }
+    }
+
+    /// Return current `(priority, id)` key for a queued/paused task, if present.
+    pub fn task_priority_key(&self, task_id: &str) -> Option<(u32, String)> {
+        self.tasks.get(task_id).map(|t| (t.priority, t.id.clone()))
     }
 
     /// Update progress / speed / status message for an active Xet delta task.
@@ -1319,7 +1373,7 @@ impl DownloadManager {
                     expected_sha256: entry.expected_sha256,
                     batch_id: entry.batch_id,
                     task_kind: TASK_KIND_XET.to_string(),
-                    priority: 100,
+                    priority: entry.priority,
                 });
                 continue;
             }
@@ -1399,7 +1453,7 @@ impl DownloadManager {
                 expected_sha256: entry.expected_sha256,
                 batch_id: entry.batch_id,
                 task_kind: entry.task_kind,
-                priority: 100,
+                priority: entry.priority,
             });
         }
 
@@ -1775,6 +1829,7 @@ impl DownloadManager {
             return Err("Only queued or paused tasks can be reprioritized".to_string());
         }
         task.priority = priority;
+        update_manifest_priorities_if_present(&[(task_id.to_string(), priority)]);
         Ok(priority)
     }
 
@@ -1820,15 +1875,18 @@ impl DownloadManager {
         }
 
         let mut new_priority = 100u32;
+        let mut updates = Vec::with_capacity(group.len());
         for (idx, (id, _)) in group.iter().enumerate() {
             let p = ((idx as u32) + 1) * 10;
             if let Some(t) = self.tasks.get_mut(id) {
                 t.priority = p;
+                updates.push((id.clone(), p));
                 if id == task_id {
                     new_priority = p;
                 }
             }
         }
+        update_manifest_priorities_if_present(&updates);
         Ok(new_priority)
     }
 
@@ -3721,5 +3779,57 @@ mod tests {
         assert_eq!(dm.tasks.get("t-04").unwrap().priority, 10);
         assert_eq!(dm.tasks.get("t-02").unwrap().priority, 20);
         assert_eq!(dm.tasks.get("t-03").unwrap().priority, 30);
+    }
+
+    #[test]
+    fn xet_slot_claim_respects_priority_and_concurrency_cap() {
+        let mut dm = DownloadManager::new();
+        dm.max_concurrent = 1;
+        dm.tasks.insert(
+            "x-01".to_string(),
+            dummy_task("x-01", "a.gguf", None, DownloadStatus::Queued),
+        );
+        dm.tasks.insert(
+            "x-02".to_string(),
+            dummy_task("x-02", "b.gguf", None, DownloadStatus::Queued),
+        );
+        dm.set_task_priority("x-02", 10).unwrap();
+
+        assert_eq!(dm.try_claim_xet_download_slot("x-01", None), Some(false));
+        assert_eq!(
+            dm.try_claim_xet_download_slot("x-02", Some("running".into())),
+            Some(true)
+        );
+        assert_eq!(dm.tasks.get("x-02").unwrap().status, DownloadStatus::Downloading);
+        // Concurrency cap=1 blocks x-01 while x-02 is active.
+        assert_eq!(dm.try_claim_xet_download_slot("x-01", None), Some(false));
+    }
+
+    #[test]
+    fn manifest_entry_persists_priority_and_defaults_legacy_rows() {
+        let json_with_prio = serde_json::json!({
+            "task_id": "t-1",
+            "hfModelId": "org/repo",
+            "file_name": "m.gguf",
+            "download_url": "https://example.invalid/m.gguf",
+            "total_bytes": 100,
+            "dest_path": "C:/m.gguf",
+            "quantType": "Q4_K_M",
+            "priority": 20
+        });
+        let entry: ManifestEntry = serde_json::from_value(json_with_prio).unwrap();
+        assert_eq!(entry.priority, 20);
+
+        let json_default = serde_json::json!({
+            "task_id": "t-2",
+            "hfModelId": "org/repo",
+            "file_name": "m.gguf",
+            "download_url": "https://example.invalid/m.gguf",
+            "total_bytes": 100,
+            "dest_path": "C:/m.gguf",
+            "quantType": "Q4_K_M"
+        });
+        let legacy: ManifestEntry = serde_json::from_value(json_default).unwrap();
+        assert_eq!(legacy.priority, 100);
     }
 }

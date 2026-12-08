@@ -561,6 +561,26 @@ fn make_xet_progress_hook(
     }
 }
 
+/// Wait for the download scheduler to grant a concurrency slot to `task_id`
+/// under `(priority ASC, id ASC)`. Returns `false` if the task was cancelled or removed.
+async fn wait_for_xet_slot(
+    manager: &Arc<RwLock<DownloadManager>>,
+    task_id: &str,
+    status_message: Option<String>,
+) -> bool {
+    loop {
+        let claim = {
+            let mut dm = manager.write().await;
+            dm.try_claim_xet_download_slot(task_id, status_message.clone())
+        };
+        match claim {
+            Some(true) => return true,
+            Some(false) => tokio::time::sleep(std::time::Duration::from_millis(250)).await,
+            None => return false,
+        }
+    }
+}
+
 /// Re-run a recovered Xet delta task when the user clicks RESUME after an app restart.
 #[allow(clippy::too_many_arguments)]
 pub async fn run_recovered_xet_task(
@@ -575,6 +595,9 @@ pub async fn run_recovered_xet_task(
     quant_type: String,
     file_name: String,
 ) {
+    if !wait_for_xet_slot(&manager, &task_id, Some("Xet delta resuming…".to_string())).await {
+        return;
+    }
     let hook = make_xet_progress_hook(Arc::clone(&manager), app.clone(), task_id.clone(), None);
     let expected = (!lfs_oid.is_empty()).then_some(lfs_oid.as_str());
     let res = crate::xet_client::xet_delta_update_with_progress(
@@ -757,6 +780,22 @@ pub async fn xet_update_model_file(
                         stale_candidates.push((idx, part, sibling, sibling_str));
                     }
 
+                    // Preflight free space for the largest shard needing atomic temp copy + swap.
+                    if let Some(max_shard_bytes) =
+                        stale_candidates.iter().map(|(_, p, _, _)| p.size_bytes).max()
+                    {
+                        if let Some(free) = crate::download_manager::free_space_for_path(&local_path) {
+                            let needed = max_shard_bytes.saturating_add(64 * 1024 * 1024);
+                            if free < needed {
+                                return Err(format!(
+                                    "Not enough free disk space for atomic Xet delta swap (needs ~{} free for largest shard temp copy; {} available).",
+                                    crate::model_catalog::calc_size_str_from_bytes(needed),
+                                    crate::model_catalog::calc_size_str_from_bytes(free),
+                                ));
+                            }
+                        }
+                    }
+
                     let batch_items: Vec<(String, String)> = stale_candidates
                         .iter()
                         .map(|(_, part, _, sibling_str)| (sibling_str.clone(), part.url.clone()))
@@ -822,9 +861,42 @@ pub async fn xet_update_model_file(
                         );
                     }
 
-                    for (q_pos, (idx, part, sibling, sibling_str, task_id)) in queued_shards.iter().enumerate() {
+                    let mut remaining = queued_shards;
+                    while !remaining.is_empty() {
+                        // Pick the highest-priority remaining shard under `(priority ASC, id ASC)`.
+                        let next_pos = {
+                            let dm = dm_arc.read().await;
+                            remaining
+                                .iter()
+                                .enumerate()
+                                .min_by_key(|(_, (_, _, _, _, tid))| {
+                                    dm.task_priority_key(tid)
+                                        .unwrap_or((u32::MAX, tid.clone()))
+                                })
+                                .map(|(i, _)| i)
+                                .unwrap_or(0)
+                        };
+                        let (idx, part, sibling, sibling_str, task_id) = remaining.remove(next_pos);
                         let shard_prefix = (parts.len() > 1)
                             .then(|| format!("Shard {}/{}", idx + 1, parts.len()));
+                        let planning_msg = Some(
+                            shard_prefix
+                                .as_deref()
+                                .map(|p| format!("{p} · Xet delta planning…"))
+                                .unwrap_or_else(|| "Xet delta planning…".to_string()),
+                        );
+                        if !wait_for_xet_slot(&dm_arc, &task_id, planning_msg).await {
+                            for (_, _, _, _, rem_id) in &remaining {
+                                let mut dm = dm_arc.write().await;
+                                dm.finish_xet_task(
+                                    rem_id,
+                                    crate::types::DownloadStatus::Failed,
+                                    Some("Cancelled".to_string()),
+                                    None,
+                                );
+                            }
+                            return Err("Cancelled".to_string());
+                        }
                         if parts.len() > 1 {
                             crate::output_console::emit_blackwell_output_console_utils_line(
                                 format!(
@@ -834,19 +906,6 @@ pub async fn xet_update_model_file(
                                     part.file_name
                                 ),
                                 crate::output_console::BlackwellOutputConsoleLineStyle::Highlight,
-                            );
-                        }
-
-                        {
-                            let mut dm = dm_arc.write().await;
-                            dm.set_xet_task_downloading(
-                                task_id,
-                                Some(
-                                    shard_prefix
-                                        .as_deref()
-                                        .map(|p| format!("{p} · Xet delta planning…"))
-                                        .unwrap_or_else(|| "Xet delta planning…".to_string()),
-                                ),
                             );
                         }
                         crate::ipc_emit::emit_guarded(
@@ -863,7 +922,7 @@ pub async fn xet_update_model_file(
                         );
                         let expected = (!part.lfs_oid.is_empty()).then_some(part.lfs_oid.as_str());
                         let res = crate::xet_client::xet_delta_update_with_progress(
-                            sibling_str,
+                            &sibling_str,
                             &part.url,
                             expected,
                             Some(hook),
@@ -875,14 +934,14 @@ pub async fn xet_update_model_file(
                                 let mut dm = dm_arc.write().await;
                                 if r.status == "fallback_full" {
                                     dm.finish_xet_task(
-                                        task_id,
+                                        &task_id,
                                         crate::types::DownloadStatus::Failed,
                                         r.reason.clone(),
                                         None,
                                     );
                                 } else {
                                     dm.finish_xet_task(
-                                        task_id,
+                                        &task_id,
                                         crate::types::DownloadStatus::Completed,
                                         None,
                                         Some(if r.status == "already_current" {
@@ -903,13 +962,13 @@ pub async fn xet_update_model_file(
                             Err(e) => {
                                 let mut dm = dm_arc.write().await;
                                 dm.finish_xet_task(
-                                    task_id,
+                                    &task_id,
                                     crate::types::DownloadStatus::Failed,
                                     Some(e.clone()),
                                     None,
                                 );
-                                // Also cancel remaining pre-queued shards in this set.
-                                for (_, _, _, _, rem_id) in &queued_shards[q_pos + 1..] {
+                                // Also fail remaining pre-queued shards in this set.
+                                for (_, _, _, _, rem_id) in &remaining {
                                     dm.finish_xet_task(
                                         rem_id,
                                         crate::types::DownloadStatus::Failed,
@@ -940,12 +999,12 @@ pub async fn xet_update_model_file(
                         }
 
                         if r.status == "updated" || r.status == "already_current" {
-                            let size_bytes = std::fs::metadata(sibling)
+                            let size_bytes = std::fs::metadata(&sibling)
                                 .map(|m| m.len())
                                 .unwrap_or(part.size_bytes);
                             let mut updated_meta = crate::model_cache::get_hf_metadata_with_cache(
                                 &model_cache,
-                                sibling_str,
+                                &sibling_str,
                             )
                             .unwrap_or_else(|| crate::types::HfMetadata {
                                 hf_model_id: repo_id.clone(),
@@ -963,7 +1022,7 @@ pub async fn xet_update_model_file(
                             if !part.lfs_oid.is_empty() {
                                 updated_meta.lfs_oid = part.lfs_oid.clone();
                             }
-                            let _ = crate::model_cache::set_hf_metadata(sibling_str, updated_meta);
+                            let _ = crate::model_cache::set_hf_metadata(&sibling_str, updated_meta);
                         }
                     }
 
@@ -1025,8 +1084,8 @@ pub async fn xet_update_model_file(
                 .unwrap_or_default(),
             expected_sha256.clone().unwrap_or_default(),
             total_guess,
-            crate::types::DownloadStatus::Downloading,
-            Some("Xet delta planning…".to_string()),
+            crate::types::DownloadStatus::Queued,
+            Some("Queued · Xet delta…".to_string()),
         )
     };
     crate::ipc_emit::emit_guarded(
@@ -1034,6 +1093,9 @@ pub async fn xet_update_model_file(
         "download-event",
         serde_json::json!({ "type": "queued", "taskId": task_id }),
     );
+    if !wait_for_xet_slot(&dm_arc, &task_id, Some("Xet delta planning…".to_string())).await {
+        return Err("Cancelled".to_string());
+    }
     let hook = make_xet_progress_hook(Arc::clone(&dm_arc), Some(app.clone()), task_id.clone(), None);
     let res = crate::xet_client::xet_delta_update_with_progress(
         &local_path,
