@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import EngineBanner from "./EngineBanner";
 import AnsiText from "./AnsiText";
 import TabPageHeader from "./TabPageHeader";
+import { ConnectClientModal } from "./ConnectClientPresets";
 
 import type { StackEntry } from "../lib/types";
 import { sanitizeAlias } from "../lib/types";
@@ -55,11 +56,13 @@ function StackRow({
   expanded,
   onToggle,
   onStop,
+  onConnect,
 }: {
   entry: StackEntry;
   expanded: boolean;
   onToggle: () => void;
   onStop: (slotIdx: number) => void;
+  onConnect: (slotIdx: number) => void;
 }) {
   const fusion = useFusionSlot(entry.idx);
   const phase = rowPhase(entry.status, fusion?.phase);
@@ -139,6 +142,16 @@ function StackRow({
             <span><b>SPLIT</b> {entry.splitMode || "none"}</span>
             <span><b>PARALLEL</b> {entry.parallel ?? 1}</span>
             <span><b>VRAM</b> {vramGb ? `${vramGb} GB` : "—"}</span>
+            {entry.port > 0 && (entry.status === "RUNNING" || entry.status === "LOADING") && (
+              <button
+                type="button"
+                className="stack-row__stop"
+                onClick={() => onConnect(entry.idx)}
+                title="Copy 1-click client presets for this engine"
+              >
+                CONNECT CLIENT
+              </button>
+            )}
           </div>
           <StackLogTail idx={entry.idx} status={entry.status} />
         </div>
@@ -190,6 +203,8 @@ export default function StackView({ stack, onStop, onStopAll }: StackViewProps) 
   const errorCount = activeSlots.filter((e) => e.status === "ERROR").length;
 
   const [openSlot, setOpenSlot] = useState<number | null>(null);
+  const [connectSlotIdx, setConnectSlotIdx] = useState<number | null>(null);
+  const [connectOpen, setConnectOpen] = useState(false);
 
   // One or two engines: keep the inspector open so the tab is not a lone row.
   // A fleet: rows stay collapsed until the user picks one.
@@ -215,13 +230,27 @@ export default function StackView({ stack, onStop, onStopAll }: StackViewProps) 
           </span>
         )}
         actions={(
-          <button
-            onClick={onStopAll}
-            disabled={activeSlots.length === 0}
-            className="px-2 py-0.5 type-tiny font-mono eng-stop-all transition-colors rounded-sm disabled:opacity-30 disabled:cursor-not-allowed shrink-0"
-          >
-            STOP ALL
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setConnectSlotIdx(openSlot ?? activeSlots[0]?.idx ?? null);
+                setConnectOpen(true);
+              }}
+              disabled={onlineCount + loadingCount === 0}
+              className="px-2 py-0.5 type-tiny font-mono eng-stop-all transition-colors rounded-sm disabled:opacity-30 disabled:cursor-not-allowed shrink-0"
+              title="1-click API presets for Codex, Claude Code, Cline, Roo Code, OpenCode, Open WebUI, Continue"
+            >
+              CONNECT CLIENT
+            </button>
+            <button
+              onClick={onStopAll}
+              disabled={activeSlots.length === 0}
+              className="px-2 py-0.5 type-tiny font-mono eng-stop-all transition-colors rounded-sm disabled:opacity-30 disabled:cursor-not-allowed shrink-0"
+            >
+              STOP ALL
+            </button>
+          </div>
         )}
       />
 
@@ -258,11 +287,22 @@ export default function StackView({ stack, onStop, onStopAll }: StackViewProps) 
                 expanded={openSlot === entry.idx}
                 onToggle={() => setOpenSlot((prev) => (prev === entry.idx ? null : entry.idx))}
                 onStop={onStop}
+                onConnect={(idx) => {
+                  setConnectSlotIdx(idx);
+                  setConnectOpen(true);
+                }}
               />
             ))}
           </div>
         )}
       </div>
+
+      <ConnectClientModal
+        open={connectOpen}
+        engines={activeSlots}
+        initialSlotIdx={connectSlotIdx}
+        onClose={() => setConnectOpen(false)}
+      />
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ModelEntry, StackEntry } from "../lib/types";
+import { ConnectClientPresets } from "./ConnectClientPresets";
 import {
   CATALOG_ENDPOINTS_MAX,
   CATALOG_PINS_MAX,
@@ -492,48 +493,51 @@ export default function CatalogQuickStrip({
                     </button>
                   </div>
                   {liveEngines.length > 0 ? (
-                    <div className="catalog-seats-api__list">
-                      {liveEngines.map((eng) => {
-                        const baseUrl = `http://127.0.0.1:${eng.port}/v1`;
-                        const modelId = eng.alias || eng.model_name || `engine-${eng.idx + 1}`;
-                        const urlKey = `url-${eng.idx}`;
-                        const idKey = `id-${eng.idx}`;
-                        return (
-                          <div key={eng.idx} className="catalog-seats-api__row">
-                            <div className="catalog-seats-api__row-head">
-                              <span className="catalog-seats-api__alias">{modelId}</span>
-                              <span
-                                className={`catalog-seats-api__status${
-                                  eng.status === "RUNNING" ? " catalog-seats-api__status--live" : ""
-                                }`}
-                              >
-                                {eng.status} · :{eng.port}
-                              </span>
+                    <>
+                      <div className="catalog-seats-api__list">
+                        {liveEngines.map((eng) => {
+                          const baseUrl = `http://127.0.0.1:${eng.port}/v1`;
+                          const modelId = eng.alias || eng.model_name || `engine-${eng.idx + 1}`;
+                          const urlKey = `url-${eng.idx}`;
+                          const idKey = `id-${eng.idx}`;
+                          return (
+                            <div key={eng.idx} className="catalog-seats-api__row">
+                              <div className="catalog-seats-api__row-head">
+                                <span className="catalog-seats-api__alias">{modelId}</span>
+                                <span
+                                  className={`catalog-seats-api__status${
+                                    eng.status === "RUNNING" ? " catalog-seats-api__status--live" : ""
+                                  }`}
+                                >
+                                  {eng.status} · :{eng.port}
+                                </span>
+                              </div>
+                              <div className="catalog-seats-api__url-row">
+                                <span className="catalog-seats-api__code" title={baseUrl}>
+                                  {baseUrl}
+                                </span>
+                                <button
+                                  type="button"
+                                  className="catalog-seats-api__copy"
+                                  onClick={() => copyText(urlKey, baseUrl)}
+                                >
+                                  {copiedKey === urlKey ? "COPIED" : "COPY URL"}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="catalog-seats-api__copy"
+                                  title={`Copy model id: ${modelId}`}
+                                  onClick={() => copyText(idKey, modelId)}
+                                >
+                                  {copiedKey === idKey ? "COPIED" : "ID"}
+                                </button>
+                              </div>
                             </div>
-                            <div className="catalog-seats-api__url-row">
-                              <span className="catalog-seats-api__code" title={baseUrl}>
-                                {baseUrl}
-                              </span>
-                              <button
-                                type="button"
-                                className="catalog-seats-api__copy"
-                                onClick={() => copyText(urlKey, baseUrl)}
-                              >
-                                {copiedKey === urlKey ? "COPIED" : "COPY URL"}
-                              </button>
-                              <button
-                                type="button"
-                                className="catalog-seats-api__copy"
-                                title={`Copy model id: ${modelId}`}
-                                onClick={() => copyText(idKey, modelId)}
-                              >
-                                {copiedKey === idKey ? "COPIED" : "ID"}
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
+                          );
+                        })}
+                      </div>
+                      <ConnectClientPresets engines={liveEngines} compact />
+                    </>
                   ) : (
                     <p className="catalog-seats-help__blurb">
                       No running engines yet. Launch a set to expose local OpenAI-compatible
