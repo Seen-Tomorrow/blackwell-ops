@@ -23,6 +23,8 @@ foreach ($retired in @('toolchain', 'link')) {
 }
 Assert-True ((Get-ReleaseChannel -Tag full).latest -eq $true) 'full is Latest'
 Assert-True ((Get-ReleaseChannel -Tag full).retention -eq 1) 'full retention is 1'
+Assert-True (Test-Path -LiteralPath (Join-Path (Get-RepoRootFromChannels) 'scripts\channel-sign.ps1')) 'repo root resolves channel-sign.ps1'
+Assert-True (@(Get-PinnedChannelPubkeys).Count -ge 1) 'pinned channel pubkeys load cleanly'
 
 # 1c. engine identity parsing (the shapes llama-server --version prints)
 $id = ConvertFrom-EngineVersionOutput -Output 'version: 0.8.0-dev (build 12017, commit 5047748f0)'

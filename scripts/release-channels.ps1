@@ -41,6 +41,10 @@ function Get-ChannelManifestSigAssetName {
     return 'channel.json.sig'
 }
 
+function Get-RepoRootFromChannels {
+    return (Split-Path -Parent (Split-Path -Parent $script:ReleaseChannelsPath))
+}
+
 function Get-PinnedChannelPubkeys {
     $path = Join-Path (Get-RepoRootFromChannels) 'src-tauri\channel-pubkeys.json'
     if (-not (Test-Path -LiteralPath $path)) { return @() }
