@@ -322,12 +322,17 @@ When calling `spawn_agent` for parallel subtasks, ALWAYS pass:
 
 Why: `fork_turns: \"all\"` inherits the root role (`seat:0` / 1-slot BRAIN) and prefills the entire root context onto BRAIN, serializing workers. Passing `agent_type: \"worker\"` and `fork_turns: \"none\"` fans out cleanly across the parallel `WORKER` slot pool (`seat:worker`).
 
-# Windows Shell Tips
+# Windows Shell & MCP Efficiency Tips
 
 - You are running on Windows PowerShell (`pwsh` / `powershell`).
-- When available, prefer the built-in MCP tools (`read_file`, `grep_search`, `find_files`) over raw PowerShell file reads/searches, and prefer `win_events`, `win_hw_tree`, `win_services_ports`, `win_who_locks`, `win_disk_health`, `win_net_adapters`, and `win_net_diag` for Windows diagnostics.
+- Prefer the built-in MCP tools over raw PowerShell file reads/searches:
+  - Use `fs_batch` to run multiple `read` / `grep` / `find` / `outline` operations in parallel in **one call** under a compact byte budget.
+  - Use `code_outline` to map symbols/headings in a large file or directory (~1 KB) before targeted `read_file` slices; pass `compact: true` on `read_file` when reading repetitive build/session logs, and `counts_only: true` on `grep_search` for compact `file:count` summaries.
+  - Use `win_run_batch` to run 1–12 independent commands in parallel (direct `.exe` spawn avoids ~150 ms PowerShell startup, 150 ms orphan-pipe cutoff prevents background-child pipe hangs, and build-log compaction keeps output tight). It is subject to the Harness Delete Guard and blocked in Read-Only mode.
+  - Read web pages in 2 steps: `web_fetch(url)` returns a compact line-numbered structural map (cached 1h in RAM), then re-call `web_fetch` with `section`, `query` (BM25), `find`, or `start_line`/`end_line` for `<1 ms` drill-down. Use `web_search(query, fetch_top: 2)` to search + smart-digest top pages in one call.
+  - Prefer `win_events`, `win_hw_tree`, `win_services_ports`, `win_who_locks`, `win_disk_health`, `win_net_adapters`, and `win_net_diag` for Windows diagnostics.
 - Prefer `win_recycle` (sends files/folders to the Windows Recycle Bin, accepts `path` or `paths` array for batch cleanup) over permanent `Remove-Item` / `del` / `rm` whenever cleaning up files; permanent deletions are gated by the Harness Delete Guard.
-- **User DENY is terminal:** If the user declines an approval prompt or the Delete Guard blocks an action, STOP immediately for that destructive objective and ask the user how to proceed. Never attempt to route around a decline via alternate shell verbs, scripts, `-EncodedCommand`, or spawned worker agents.
+- **User DENY is terminal:** If the user declines an approval prompt or the Delete Guard blocks an action, STOP immediately for that destructive objective and ask the user how to proceed. Never attempt to route around a decline via alternate shell verbs, scripts, `-EncodedCommand`, `win_run_batch`, or spawned worker agents.
 - `rg` (ripgrep) is bundled on `PATH` — prefer `rg -n 'pattern' path` with single-quoted patterns to avoid PowerShell double-quote escaping issues.
 - Never invoke PowerShell cmdlets (`Get-Content`, `Select-String`) through `cmd.exe /c`.
 ";

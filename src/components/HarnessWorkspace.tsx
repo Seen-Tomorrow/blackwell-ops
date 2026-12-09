@@ -1717,7 +1717,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                       />
                       <span className="harness-tools-row__text">
                         <strong>Filesystem</strong>
-                        <span className="type-tiny">read_file · grep_search · find_files</span>
+                        <span className="type-tiny">read_file · grep_search · find_files · code_outline · fs_batch</span>
                       </span>
                     </label>
                     <label className="harness-tools-row">
@@ -1733,7 +1733,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                       />
                       <span className="harness-tools-row__text">
                         <strong>Windows Servicing</strong>
-                        <span className="type-tiny">win_events · win_hw_tree · win_services_ports · win_who_locks · win_pe · win_reg · win_disk</span>
+                        <span className="type-tiny">win_run_batch · win_events · win_hw_tree · win_services_ports · win_who_locks · win_pe · win_reg · win_disk</span>
                       </span>
                     </label>
                     <label className="harness-tools-row">
@@ -1765,7 +1765,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                       />
                       <span className="harness-tools-row__text">
                         <strong>Web Search &amp; Fetch</strong>
-                        <span className="type-tiny">web_search (Brave API) · web_fetch</span>
+                        <span className="type-tiny">web_search (+ fetch_top) · web_fetch (smart digest + RAM cache)</span>
                       </span>
                     </label>
                     {mcpWeb && (

@@ -248,6 +248,7 @@ struct LoopbackMcpConfigPatch {
     mcp_net: Option<bool>,
     mcp_web: Option<bool>,
     elevated: Option<bool>,
+    read_only: Option<bool>,
     brave_api_key: Option<String>,
 }
 
@@ -284,6 +285,7 @@ async fn loopback_mcp_config(
         || patch.mcp_net.is_some()
         || patch.mcp_web.is_some()
         || patch.elevated.is_some()
+        || patch.read_only.is_some()
         || patch.brave_api_key.is_some()
     {
         if let Ok(mut g) = state.mcp_config.write() {
@@ -301,6 +303,9 @@ async fn loopback_mcp_config(
             }
             if let Some(el) = patch.elevated {
                 g.elevated = el;
+            }
+            if let Some(ro) = patch.read_only {
+                g.read_only = ro;
             }
             if let Some(key) = patch.brave_api_key {
                 g.brave_api_key = if key.trim().is_empty() { None } else { Some(key) };

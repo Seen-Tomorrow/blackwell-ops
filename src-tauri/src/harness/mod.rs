@@ -362,6 +362,8 @@ pub async fn harness_start_server(
         let mut guard = mgr.inner.lock().await;
         guard.mcp_config.brave_api_key = load_brave_api_key_from_keyring();
         guard.mcp_config.elevated = want_elevated;
+        guard.mcp_config.read_only =
+            mgr.delete_guard.mode() == guard::DeleteGuardMode::ReadOnly;
         if guard.router.is_none() {
             let handle = start_seat_router().await?;
             handle.update_seats(seats);
@@ -498,6 +500,7 @@ pub async fn harness_start_server(
             Some(mcp_cfg_snapshot.net),
             Some(mcp_cfg_snapshot.web),
             Some(true),
+            Some(mcp_cfg_snapshot.read_only),
             Some(mcp_cfg_snapshot.brave_api_key.unwrap_or_default()),
         );
         mcp_url_override = Some(format!("http://127.0.0.1:{sidecar_port}/mcp"));
@@ -736,6 +739,7 @@ async fn launch_dev_mcp_binary(
         Some(cfg.net),
         Some(cfg.web),
         Some(elevated),
+        Some(cfg.read_only),
         cfg.brave_api_key.clone(),
     );
     crate::external_agents::emit_dbg(&format!(
@@ -753,6 +757,7 @@ fn sync_mcp_sidecar_http(
     mcp_net: Option<bool>,
     mcp_web: Option<bool>,
     elevated: Option<bool>,
+    read_only: Option<bool>,
     brave_api_key: Option<String>,
 ) {
     let body = json!({
@@ -762,6 +767,7 @@ fn sync_mcp_sidecar_http(
         "mcpNet": mcp_net,
         "mcpWeb": mcp_web,
         "elevated": elevated,
+        "readOnly": read_only,
         "braveApiKey": brave_api_key,
     });
     let url = format!("{base_url}/_config");
@@ -784,6 +790,7 @@ fn sync_dev_mcp_sidecar(
     mcp_net: Option<bool>,
     mcp_web: Option<bool>,
     elevated: Option<bool>,
+    read_only: Option<bool>,
     brave_api_key: Option<String>,
 ) {
     if let Some(base) = install::dev_mcp_base_url() {
@@ -796,6 +803,7 @@ fn sync_dev_mcp_sidecar(
             mcp_net,
             mcp_web,
             elevated,
+            read_only,
             brave_api_key,
         );
     }
@@ -810,6 +818,7 @@ fn sync_dev_mcp_sidecar(
     _mcp_net: Option<bool>,
     _mcp_web: Option<bool>,
     _elevated: Option<bool>,
+    _read_only: Option<bool>,
     _brave_api_key: Option<String>,
 ) {
 }
@@ -848,14 +857,16 @@ pub async fn harness_set_mcp_config(
 ) -> Result<HarnessStatus, String> {
     let web = mcp_web.unwrap_or(true);
     let clean_key = load_brave_api_key_from_keyring();
-    let (elevated, dev_token, elevated_sidecar) = {
+    let (elevated, read_only, dev_token, elevated_sidecar) = {
         let mut guard = mgr.inner.lock().await;
+        let ro = mgr.delete_guard.mode() == guard::DeleteGuardMode::ReadOnly;
         let cfg = harness_bridge::mcp_fs::McpToolsConfig {
             fs: mcp_fs,
             win: mcp_win,
             net: mcp_net,
             web,
             elevated: guard.mcp_config.elevated,
+            read_only: ro,
             brave_api_key: clean_key.clone(),
         };
         guard.mcp_config = cfg.clone();
@@ -864,6 +875,7 @@ pub async fn harness_set_mcp_config(
         }
         (
             guard.mcp_config.elevated,
+            ro,
             guard.dev_mcp_token.clone(),
             guard
                 .elevated_mcp
@@ -881,6 +893,7 @@ pub async fn harness_set_mcp_config(
             Some(mcp_net),
             Some(web),
             Some(elevated),
+            Some(read_only),
             Some(clean_key.clone().unwrap_or_default()),
         );
     }
@@ -892,6 +905,7 @@ pub async fn harness_set_mcp_config(
         Some(mcp_net),
         Some(web),
         Some(elevated),
+        Some(read_only),
         Some(clean_key.unwrap_or_default()),
     );
     Ok(mgr.status_snapshot().await)
@@ -904,6 +918,46 @@ pub async fn harness_set_delete_guard(
 ) -> Result<HarnessStatus, String> {
     let parsed = guard::DeleteGuardMode::parse(&mode);
     mgr.delete_guard.set_mode(parsed);
+    let read_only = parsed == guard::DeleteGuardMode::ReadOnly;
+    let (dev_token, elevated_sidecar) = {
+        let mut guard = mgr.inner.lock().await;
+        guard.mcp_config.read_only = read_only;
+        if let Some(router) = guard.router.as_ref() {
+            router.set_mcp_config(guard.mcp_config.clone());
+        }
+        (
+            guard.dev_mcp_token.clone(),
+            guard
+                .elevated_mcp
+                .as_ref()
+                .map(|s| (s.port, s.token.clone())),
+        )
+    };
+    if let Some((port, tok)) = elevated_sidecar {
+        sync_mcp_sidecar_http(
+            &format!("http://127.0.0.1:{port}"),
+            Some(&tok),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(read_only),
+            None,
+        );
+    }
+    sync_dev_mcp_sidecar(
+        dev_token.as_deref(),
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        Some(read_only),
+        None,
+    );
     crate::external_agents::emit_dbg(&format!(
         "[harness-guard] mode -> {}",
         parsed.as_str()
@@ -947,12 +1001,14 @@ pub async fn harness_thread_start(
                     None,
                     None,
                     None,
+                    None,
                 );
             }
             let dev_tok = guard.dev_mcp_token.clone();
             sync_dev_mcp_sidecar(
                 dev_tok.as_deref(),
                 Some(cwd.clone()),
+                None,
                 None,
                 None,
                 None,

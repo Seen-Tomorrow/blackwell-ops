@@ -1,5 +1,10 @@
 //! Lightweight in-process MCP (Streamable HTTP) filesystem/search tools for the
-//! embedded Codex harness: `read_file`, `grep_search`, and `find_files`.
+//! embedded Codex harness:
+//! - `read_file`    — BOM/UTF-16 aware reader with optional `compact` log folding + RAM cache
+//! - `grep_search`  — Bundled ripgrep search with optional `counts_only` (`rg -c`)
+//! - `find_files`   — Bundled ripgrep file listing
+//! - `code_outline` — Multi-language symbol/heading extractor (file or directory)
+//! - `fs_batch`     — Parallel read-only batch (`read`/`grep`/`find`/`outline`) under a shared budget
 //!
 //! Mounted at `POST /mcp` on the existing local Seat Router (`127.0.0.1:{port}`).
 //! Eliminates Windows PowerShell quoting friction for local models.
@@ -10,9 +15,14 @@ use axum::{
     Json,
 };
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Instant, SystemTime};
+
+use crate::digest::{self, BatchEntry, CodeFenceState};
 
 const MAX_READ_LINES: usize = 400;
 const MAX_READ_BYTES: usize = 32 * 1024;
@@ -22,6 +32,16 @@ const MAX_GREP_MATCHES_CAP: usize = 200;
 const MAX_GREP_COLUMNS: &str = "1000";
 const MAX_FIND_FILES_DEFAULT: usize = 200;
 const MAX_FIND_FILES_CAP: usize = 500;
+const MAX_OUTLINE_LINES_DEFAULT: usize = 200;
+const MAX_OUTLINE_LINES_CAP: usize = 500;
+const MAX_OUTLINE_DIR_FILES: usize = 120;
+const MAX_OUTLINE_FILE_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_FS_BATCH_OPS: usize = 16;
+const DEFAULT_FS_BATCH_BUDGET: usize = 12_000;
+const MAX_FS_BATCH_BUDGET: usize = 32_000;
+
+const FILE_CACHE_MAX_ENTRIES: usize = 512;
+const FILE_CACHE_MAX_BYTES: usize = 32 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct McpToolsConfig {
@@ -30,6 +50,7 @@ pub struct McpToolsConfig {
     pub net: bool,
     pub web: bool,
     pub elevated: bool,
+    pub read_only: bool,
     pub brave_api_key: Option<String>,
 }
 
@@ -41,6 +62,7 @@ impl Default for McpToolsConfig {
             net: true,
             web: true,
             elevated: false,
+            read_only: false,
             brave_api_key: None,
         }
     }
@@ -55,6 +77,122 @@ pub(crate) fn resolve_root_for_win(
 
 pub(crate) fn resolve_path_for_win(raw_path: &str, root: &Path) -> Result<PathBuf, String> {
     resolve_target_path(raw_path, root, true)
+}
+
+// ---------------------------------------------------------------------------
+// Mtime-verified 32 MiB LRU RAM read cache (no open directory handles)
+// ---------------------------------------------------------------------------
+
+#[derive(Clone)]
+struct CachedTextFile {
+    len: u64,
+    modified: SystemTime,
+    text: Arc<String>,
+    encoding_note: Option<&'static str>,
+    last_used: Instant,
+}
+
+#[derive(Default)]
+struct FileReadCache {
+    entries: HashMap<PathBuf, CachedTextFile>,
+    total_bytes: usize,
+}
+
+impl FileReadCache {
+    fn get_if_fresh(&mut self, path: &Path, len: u64, modified: SystemTime) -> Option<(Arc<String>, Option<&'static str>)> {
+        if let Some(entry) = self.entries.get_mut(path) {
+            if entry.len == len && entry.modified == modified {
+                entry.last_used = Instant::now();
+                return Some((entry.text.clone(), entry.encoding_note));
+            }
+        }
+        None
+    }
+
+    fn insert(
+        &mut self,
+        path: PathBuf,
+        len: u64,
+        modified: SystemTime,
+        text: Arc<String>,
+        encoding_note: Option<&'static str>,
+    ) {
+        let size = text.len();
+        if size > 4 * 1024 * 1024 {
+            return;
+        }
+        if let Some(old) = self.entries.remove(&path) {
+            self.total_bytes = self.total_bytes.saturating_sub(old.text.len());
+        }
+        while (self.entries.len() >= FILE_CACHE_MAX_ENTRIES
+            || self.total_bytes + size > FILE_CACHE_MAX_BYTES)
+            && !self.entries.is_empty()
+        {
+            let oldest = self
+                .entries
+                .iter()
+                .min_by_key(|(_, v)| v.last_used)
+                .map(|(k, _)| k.clone());
+            if let Some(k) = oldest {
+                if let Some(rem) = self.entries.remove(&k) {
+                    self.total_bytes = self.total_bytes.saturating_sub(rem.text.len());
+                }
+            } else {
+                break;
+            }
+        }
+        self.total_bytes += size;
+        self.entries.insert(
+            path,
+            CachedTextFile {
+                len,
+                modified,
+                text,
+                encoding_note,
+                last_used: Instant::now(),
+            },
+        );
+    }
+}
+
+static FILE_CACHE: OnceLock<Mutex<FileReadCache>> = OnceLock::new();
+
+fn read_text_file_cached(
+    resolved: &Path,
+    max_bytes: u64,
+) -> Result<(Arc<String>, Option<&'static str>), String> {
+    let meta = std::fs::metadata(resolved).map_err(|e| format!("{e}"))?;
+    if meta.is_dir() {
+        return Err("path is a directory".to_string());
+    }
+    if meta.len() > max_bytes {
+        return Err(format!(
+            "file size ({} bytes) exceeds {} MiB limit",
+            meta.len(),
+            max_bytes / (1024 * 1024)
+        ));
+    }
+    let mtime = meta.modified().ok();
+    if let Some(mt) = mtime {
+        if let Ok(mut guard) = FILE_CACHE.get_or_init(|| Mutex::new(FileReadCache::default())).lock() {
+            if let Some(hit) = guard.get_if_fresh(resolved, meta.len(), mt) {
+                return Ok(hit);
+            }
+        }
+    }
+
+    let mut file = std::fs::File::open(resolved).map_err(|e| format!("{e}"))?;
+    let mut bytes = Vec::with_capacity(meta.len().min(max_bytes) as usize);
+    file.read_to_end(&mut bytes).map_err(|e| format!("{e}"))?;
+
+    let (decoded, note) = decode_text_bytes(&bytes);
+    let arc = Arc::new(decoded);
+    if let Some(mt) = mtime {
+        if let Ok(mut guard) = FILE_CACHE.get_or_init(|| Mutex::new(FileReadCache::default())).lock() {
+            guard.insert(resolved.to_path_buf(), meta.len(), mt, arc.clone(), note);
+        }
+    }
+    Ok((arc, note))
 }
 
 fn resolve_rg_binary() -> (PathBuf, bool) {
@@ -83,21 +221,22 @@ fn tool_definitions() -> Value {
     json!([
         {
             "name": "read_file",
-            "description": "Read a text file with 1-based line numbers. Supports UTF-8 (strips BOM), UTF-16LE/BE (with BOM), lossy UTF-8 fallback, and LF/CRLF/lone-CR line endings. Capped at 400 lines and 32 KB per call (long single lines truncated at 32 KB). Relative paths resolve against `root` or the active workspace root. Rejects reversed ranges (end_line < start_line).",
+            "description": "Read a text file with 1-based line numbers (mtime-verified RAM cache). Supports UTF-8 (strips BOM), UTF-16LE/BE (with BOM), lossy UTF-8 fallback, and LF/CRLF/lone-CR line endings. Set compact=true to strip ANSI escapes and fold repetitive build/log lines. Capped at 400 lines and 32 KB per call.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "path": { "type": "string", "description": "Absolute or workspace-relative file path" },
                     "root": { "type": "string", "description": "Optional explicit workspace root for resolving relative paths" },
                     "start_line": { "type": "integer", "minimum": 1, "description": "1-based inclusive start line (default 1)" },
-                    "end_line": { "type": "integer", "minimum": 1, "description": "1-based inclusive end line (must be >= start_line)" }
+                    "end_line": { "type": "integer", "minimum": 1, "description": "1-based inclusive end line (must be >= start_line)" },
+                    "compact": { "type": "boolean", "description": "Strip ANSI escapes and fold repetitive build/log lines (default false)" }
                 },
                 "required": ["path"]
             }
         },
         {
             "name": "grep_search",
-            "description": "Fast regex search via bundled ripgrep (--crlf, --no-config, --max-columns 1000). Respects .gitignore and skips hidden files unless hidden/no_ignore are true. Globs normalize '\\' to '/' and are case-insensitive on Windows by default. Relative paths resolve against `root` or the active workspace root. Default max_results=100 (cap 200).",
+            "description": "Fast regex search via bundled ripgrep (--crlf, --no-config, --max-columns 1000). Set counts_only=true for compact per-file match counts (rg -c). Respects .gitignore and skips hidden files unless hidden/no_ignore are true. Default max_results=100 (cap 200).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -111,18 +250,19 @@ fn tool_definitions() -> Value {
                     "word_regexp": { "type": "boolean", "description": "Match whole words only (-w, default false)" },
                     "multiline": { "type": "boolean", "description": "Enable multiline matching (--multiline --multiline-dotall, default false)" },
                     "pcre2": { "type": "boolean", "description": "Enable PCRE2 engine for lookarounds/backreferences (--pcre2, default false)" },
+                    "counts_only": { "type": "boolean", "description": "Return compact file:count summary instead of matching lines (default false)" },
                     "hidden": { "type": "boolean", "description": "Search hidden files and directories (--hidden, default false)" },
                     "no_ignore": { "type": "boolean", "description": "Ignore .gitignore/.ignore files (--no-ignore, default false)" },
                     "follow": { "type": "boolean", "description": "Follow symlinks/junctions (--follow, default false)" },
                     "text": { "type": "boolean", "description": "Search binary files as text (--text, default false)" },
-                    "max_results": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Maximum matching lines (default 100, cap 200)" }
+                    "max_results": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Maximum matching lines or files (default 100, cap 200)" }
                 },
                 "required": ["pattern"]
             }
         },
         {
             "name": "find_files",
-            "description": "List files via bundled ripgrep (--files --no-config). Respects .gitignore and skips hidden files unless hidden/no_ignore are true. Globs normalize '\\' to '/' and are case-insensitive on Windows by default. Relative paths resolve against `root` or the active workspace root. Default max_results=200 (cap 500).",
+            "description": "List files via bundled ripgrep (--files --no-config). Respects .gitignore and skips hidden files unless hidden/no_ignore are true. Default max_results=200 (cap 500).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -135,6 +275,54 @@ fn tool_definitions() -> Value {
                     "follow": { "type": "boolean", "description": "Follow symlinks/junctions (--follow, default false)" },
                     "max_results": { "type": "integer", "minimum": 1, "maximum": 500, "description": "Maximum files to return (default 200, cap 500)" }
                 }
+            }
+        },
+        {
+            "name": "code_outline",
+            "description": "Extract compact symbol/heading outlines (file:line: declaration) for Rust, TS/JS/TSX, Python, Go, C/C++/CUDA, C#, Java, PowerShell, Markdown, TOML, and CSS. Works on a single file or a directory (respecting .gitignore). Use before read_file to map large files in ~1 KB.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "File or directory path (default '.')" },
+                    "root": { "type": "string", "description": "Optional explicit workspace root for resolving relative paths" },
+                    "glob": { "type": "string", "description": "Optional file glob when path is a directory (e.g. '*.rs', 'src/**/*.ts')" },
+                    "filter": { "type": "string", "description": "Optional case-insensitive substring filter on matched declarations" },
+                    "max_lines": { "type": "integer", "minimum": 1, "maximum": 500, "description": "Maximum outline entries to return (default 200, cap 500)" }
+                }
+            }
+        },
+        {
+            "name": "fs_batch",
+            "description": "Execute 1 to 16 read-only filesystem operations (`read`, `grep`, `find`, `outline`) in parallel in a single call, enforcing a compact shared byte budget (default 12000 B) so multi-file exploration takes 1 turn instead of many.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "ops": {
+                        "type": "array",
+                        "description": "List of 1 to 16 read-only operations to run concurrently",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "op": { "type": "string", "enum": ["read", "grep", "find", "outline"], "description": "Operation kind" },
+                                "path": { "type": "string", "description": "File or directory path" },
+                                "pattern": { "type": "string", "description": "Search pattern (required for op='grep')" },
+                                "glob": { "type": "string", "description": "Optional glob filter (grep/find/outline)" },
+                                "filter": { "type": "string", "description": "Optional declaration filter (outline)" },
+                                "start_line": { "type": "integer", "minimum": 1, "description": "Start line (read)" },
+                                "end_line": { "type": "integer", "minimum": 1, "description": "End line (read)" },
+                                "case_insensitive": { "type": "boolean", "description": "Case-insensitive grep" },
+                                "fixed_strings": { "type": "boolean", "description": "Literal grep (-F)" },
+                                "counts_only": { "type": "boolean", "description": "Per-file match counts (grep)" },
+                                "compact": { "type": "boolean", "description": "Compact log folding (read)" },
+                                "max_results": { "type": "integer", "minimum": 1, "maximum": 500, "description": "Per-op line/result limit" }
+                            },
+                            "required": ["op"]
+                        }
+                    },
+                    "root": { "type": "string", "description": "Optional explicit workspace root for all ops" },
+                    "max_output_bytes": { "type": "integer", "minimum": 1000, "maximum": 32000, "description": "Shared response byte budget across all ops (default 12000, cap 32000)" }
+                },
+                "required": ["ops"]
             }
         }
     ])
@@ -197,7 +385,6 @@ fn expand_env_and_tilde(raw: &str) -> String {
             s = format!("{home}{rest}");
         }
     }
-    // Expand Windows %VAR% tokens.
     let mut out = String::with_capacity(s.len());
     let mut chars = s.chars().peekable();
     while let Some(c) = chars.next() {
@@ -362,6 +549,7 @@ fn run_read_file(args: &Value, default_root: Option<&Path>) -> Result<String, St
 
     let start_line = parse_optional_usize(args, "start_line", 1, usize::MAX)?.unwrap_or(1);
     let requested_end = parse_optional_usize(args, "end_line", 1, usize::MAX)?;
+    let compact = parse_optional_bool(args, "compact", false)?;
     if let Some(end) = requested_end {
         if end < start_line {
             return Err(format!(
@@ -370,45 +558,32 @@ fn run_read_file(args: &Value, default_root: Option<&Path>) -> Result<String, St
         }
     }
 
-    let meta = std::fs::metadata(&resolved).map_err(|e| {
-        format!(
-            "read_file '{raw_path}' failed: {e} (resolved: {}, root: {})",
-            resolved.display(),
-            root.display()
-        )
-    })?;
-    if meta.is_dir() {
-        return Err(format!(
-            "read_file '{raw_path}' failed: path is a directory, use find_files instead (resolved: {}, root: {})",
-            resolved.display(),
-            root.display()
-        ));
-    }
-    if meta.len() > MAX_FILE_READ_BYTES {
-        return Err(format!(
-            "read_file '{raw_path}' failed: file size ({} bytes) exceeds 16 MiB limit (resolved: {})",
-            meta.len(),
-            resolved.display()
-        ));
-    }
+    let (decoded_arc, encoding_note) = read_text_file_cached(&resolved, MAX_FILE_READ_BYTES)
+        .map_err(|e| {
+            if e == "path is a directory" {
+                format!(
+                    "read_file '{raw_path}' failed: path is a directory, use find_files instead (resolved: {}, root: {})",
+                    resolved.display(),
+                    root.display()
+                )
+            } else {
+                format!(
+                    "read_file '{raw_path}' failed: {e} (resolved: {}, root: {})",
+                    resolved.display(),
+                    root.display()
+                )
+            }
+        })?;
 
-    let mut file = std::fs::File::open(&resolved).map_err(|e| {
-        format!(
-            "read_file '{raw_path}' failed: {e} (resolved: {}, root: {})",
-            resolved.display(),
-            root.display()
-        )
-    })?;
-    let mut bytes = Vec::with_capacity(meta.len().min(MAX_FILE_READ_BYTES) as usize);
-    file.read_to_end(&mut bytes).map_err(|e| {
-        format!(
-            "read_file '{raw_path}' read error: {e} (resolved: {})",
-            resolved.display()
-        )
-    })?;
+    let compacted_owned: String;
+    let source_text: &str = if compact {
+        compacted_owned = digest::compact_log(decoded_arc.as_str());
+        &compacted_owned
+    } else {
+        decoded_arc.as_str()
+    };
 
-    let (decoded, encoding_note) = decode_text_bytes(&bytes);
-    let lines = split_lines_all_endings(&decoded);
+    let lines = split_lines_all_endings(source_text);
     let total = lines.len();
     if total == 0 {
         return Ok(format!("[{raw_path}: empty file]"));
@@ -555,6 +730,7 @@ fn run_grep_search(args: &Value, default_root: Option<&Path>) -> Result<String, 
     let word_regexp = parse_optional_bool(args, "word_regexp", false)?;
     let multiline = parse_optional_bool(args, "multiline", false)?;
     let pcre2 = parse_optional_bool(args, "pcre2", false)?;
+    let counts_only = parse_optional_bool(args, "counts_only", false)?;
     let hidden = parse_optional_bool(args, "hidden", false)?;
     let no_ignore = parse_optional_bool(args, "no_ignore", false)?;
     let follow = parse_optional_bool(args, "follow", false)?;
@@ -565,16 +741,20 @@ fn run_grep_search(args: &Value, default_root: Option<&Path>) -> Result<String, 
 
     let (rg_bin, _is_bundled) = resolve_rg_binary();
     let mut cmd = Command::new(rg_bin);
-    cmd.args([
-        "-n",
-        "--no-heading",
-        "--color=never",
-        "--crlf",
-        "--no-config",
-        "--max-columns",
-        MAX_GREP_COLUMNS,
-        "--max-columns-preview",
-    ]);
+    if counts_only {
+        cmd.args(["--count", "--color=never", "--crlf", "--no-config"]);
+    } else {
+        cmd.args([
+            "-n",
+            "--no-heading",
+            "--color=never",
+            "--crlf",
+            "--no-config",
+            "--max-columns",
+            MAX_GREP_COLUMNS,
+            "--max-columns-preview",
+        ]);
+    }
     if case_insensitive {
         cmd.arg("-i");
     }
@@ -612,7 +792,6 @@ fn run_grep_search(args: &Value, default_root: Option<&Path>) -> Result<String, 
 
     let res = run_rg_streamed(cmd, max_results)?;
     if res.lines.is_empty() {
-        // Exit code 1 = normal "no matches" in ripgrep.
         if !res.stderr.is_empty() && res.exit_code != Some(1) {
             return Err(format!(
                 "{} (resolved: {}, root: {})",
@@ -635,7 +814,8 @@ fn run_grep_search(args: &Value, default_root: Option<&Path>) -> Result<String, 
     let mut out = res.lines.join("\n");
     if res.truncated {
         out.push_str(&format!(
-            "\n[truncated to {max_results} matches; narrow path/glob or raise max_results]"
+            "\n[truncated to {max_results} {}; narrow path/glob or raise max_results]",
+            if counts_only { "files" } else { "matches" }
         ));
     }
     if !res.stderr.is_empty() {
@@ -725,6 +905,463 @@ fn run_find_files(args: &Value, default_root: Option<&Path>) -> Result<String, S
     Ok(out)
 }
 
+// ---------------------------------------------------------------------------
+// `code_outline` — Multi-language symbol / heading outline extractor
+// ---------------------------------------------------------------------------
+
+fn starts_with_keyword(s: &str, kw: &str) -> bool {
+    if let Some(rest) = s.strip_prefix(kw) {
+        rest.is_empty()
+            || rest.starts_with([' ', '\t', '(', '<', ':', '{', '!'])
+    } else {
+        false
+    }
+}
+
+fn is_outline_line(ext: &str, line: &str) -> bool {
+    let trimmed = line.trim_start();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let indent = line.len() - trimmed.len();
+
+    match ext {
+        "rs" => {
+            if trimmed.starts_with("//") || trimmed.starts_with("/*") || trimmed.starts_with('*') {
+                return false;
+            }
+            let mut s = trimmed;
+            if let Some(rest) = s.strip_prefix("pub") {
+                if rest.starts_with('(') {
+                    if let Some(close) = rest.find(')') {
+                        s = rest[close + 1..].trim_start();
+                    }
+                } else if rest.starts_with([' ', '\t']) {
+                    s = rest.trim_start();
+                }
+            }
+            for qual in ["default ", "async ", "unsafe ", "const "] {
+                if let Some(r) = s.strip_prefix(qual) {
+                    s = r.trim_start();
+                }
+            }
+            if let Some(r) = s.strip_prefix("extern ") {
+                if let Some(fn_pos) = r.find("fn ") {
+                    s = &r[fn_pos..];
+                }
+            }
+            // Limit nested `const`/`static` noise to top-level or lightly indented items.
+            if (starts_with_keyword(s, "const") || starts_with_keyword(s, "static")) && indent <= 4 {
+                return s.contains(':');
+            }
+            starts_with_keyword(s, "fn")
+                || starts_with_keyword(s, "struct")
+                || starts_with_keyword(s, "enum")
+                || starts_with_keyword(s, "trait")
+                || starts_with_keyword(s, "impl")
+                || starts_with_keyword(s, "mod")
+                || starts_with_keyword(s, "type")
+                || trimmed.starts_with("macro_rules!")
+        }
+        "ts" | "tsx" | "js" | "jsx" | "mjs" | "cjs" => {
+            if trimmed.starts_with("//") || trimmed.starts_with("/*") || trimmed.starts_with('*') {
+                return false;
+            }
+            let mut s = trimmed;
+            for qual in ["export ", "default ", "declare ", "abstract ", "async "] {
+                if let Some(r) = s.strip_prefix(qual) {
+                    s = r.trim_start();
+                }
+            }
+            if starts_with_keyword(s, "function")
+                || starts_with_keyword(s, "class")
+                || starts_with_keyword(s, "interface")
+                || starts_with_keyword(s, "type")
+                || starts_with_keyword(s, "enum")
+                || starts_with_keyword(s, "namespace")
+            {
+                return true;
+            }
+            // Top-level exported or arrow function consts (`export const Foo = ...`)
+            if indent == 0 && (trimmed.starts_with("export const ") || trimmed.starts_with("export let ")) {
+                return true;
+            }
+            if indent == 0 && starts_with_keyword(s, "const") && s.contains("=>") {
+                return true;
+            }
+            false
+        }
+        "py" | "pyi" => {
+            if trimmed.starts_with('#') {
+                return false;
+            }
+            indent <= 4
+                && (starts_with_keyword(trimmed, "def")
+                    || trimmed.starts_with("async def ")
+                    || starts_with_keyword(trimmed, "class"))
+        }
+        "go" => {
+            if trimmed.starts_with("//") {
+                return false;
+            }
+            starts_with_keyword(trimmed, "func")
+                || (starts_with_keyword(trimmed, "type")
+                    && (trimmed.contains(" struct") || trimmed.contains(" interface")))
+        }
+        "c" | "h" | "cc" | "cpp" | "cxx" | "hpp" | "hh" | "cu" | "cuh" => {
+            if trimmed.starts_with("//") || trimmed.starts_with("/*") || trimmed.starts_with('*') {
+                return false;
+            }
+            if indent > 4 {
+                return false;
+            }
+            if trimmed.starts_with("#define ") {
+                return indent == 0;
+            }
+            if starts_with_keyword(trimmed, "struct")
+                || starts_with_keyword(trimmed, "class")
+                || starts_with_keyword(trimmed, "enum")
+                || starts_with_keyword(trimmed, "namespace")
+                || trimmed.starts_with("template<")
+                || trimmed.starts_with("template <")
+            {
+                return !trimmed.ends_with(';');
+            }
+            // Column-0 C/C++ function definition heuristic.
+            indent == 0
+                && trimmed.contains('(')
+                && (trimmed.ends_with('{') || trimmed.ends_with(')'))
+                && !trimmed.starts_with("if ")
+                && !trimmed.starts_with("for ")
+                && !trimmed.starts_with("while ")
+                && !trimmed.starts_with("switch ")
+                && !trimmed.starts_with("return ")
+        }
+        "cs" | "java" | "kt" | "swift" => {
+            if trimmed.starts_with("//") || trimmed.starts_with("/*") || trimmed.starts_with('*') {
+                return false;
+            }
+            if indent > 8 {
+                return false;
+            }
+            let mut s = trimmed;
+            for qual in [
+                "public ", "private ", "protected ", "internal ", "static ", "final ", "sealed ",
+                "abstract ", "override ", "virtual ", "async ", "suspend ", "open ", "data ",
+            ] {
+                while let Some(r) = s.strip_prefix(qual) {
+                    s = r.trim_start();
+                }
+            }
+            starts_with_keyword(s, "class")
+                || starts_with_keyword(s, "interface")
+                || starts_with_keyword(s, "struct")
+                || starts_with_keyword(s, "enum")
+                || starts_with_keyword(s, "record")
+                || starts_with_keyword(s, "namespace")
+                || starts_with_keyword(s, "fun")
+                || starts_with_keyword(s, "func")
+                || starts_with_keyword(s, "protocol")
+        }
+        "ps1" | "psm1" | "psd1" => {
+            if trimmed.starts_with('#') {
+                return false;
+            }
+            let low = trimmed.to_ascii_lowercase();
+            starts_with_keyword(&low, "function")
+                || starts_with_keyword(&low, "filter")
+                || starts_with_keyword(&low, "class")
+                || starts_with_keyword(&low, "enum")
+        }
+        "toml" | "ini" => indent == 0 && trimmed.starts_with('[') && trimmed.ends_with(']'),
+        "css" => {
+            if trimmed.starts_with("/*") || trimmed.starts_with('*') {
+                return false;
+            }
+            indent == 0
+                && (trimmed.starts_with("@media")
+                    || trimmed.starts_with("@keyframes")
+                    || trimmed.starts_with("@layer")
+                    || (trimmed.ends_with('{') && trimmed.len() <= 100))
+        }
+        _ => false,
+    }
+}
+
+fn outline_single_file(
+    resolved: &Path,
+    display_name: &str,
+    filter_lower: Option<&str>,
+    max_lines: usize,
+    out: &mut Vec<String>,
+    truncated: &mut bool,
+) -> Result<(), String> {
+    let ext = resolved
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+
+    let (text, _) = read_text_file_cached(resolved, MAX_OUTLINE_FILE_BYTES)?;
+    let is_md = ext == "md" || ext == "mdx";
+    let mut fence = CodeFenceState::default();
+
+    for (idx, line) in split_lines_all_endings(&text).iter().enumerate() {
+        let matched = if is_md {
+            if fence.step(line) {
+                false
+            } else {
+                let t = line.trim_start();
+                let hashes = t.bytes().take_while(|&b| b == b'#').count();
+                (1..=6).contains(&hashes) && t.as_bytes().get(hashes) == Some(&b' ')
+            }
+        } else {
+            is_outline_line(&ext, line)
+        };
+
+        if !matched {
+            continue;
+        }
+        let decl = line.trim();
+        if let Some(flt) = filter_lower {
+            if !decl.to_ascii_lowercase().contains(flt) {
+                continue;
+            }
+        }
+        if out.len() >= max_lines {
+            *truncated = true;
+            return Ok(());
+        }
+        let clean_decl = if decl.len() > 160 {
+            format!("{}...", truncate_utf8(decl, 157))
+        } else {
+            decl.to_string()
+        };
+        out.push(format!("{display_name}:{}: {clean_decl}", idx + 1));
+    }
+    Ok(())
+}
+
+fn run_code_outline(args: &Value, default_root: Option<&Path>) -> Result<String, String> {
+    let root = effective_workspace_root(args, default_root)?;
+    let raw_path = match args.get("path") {
+        None | Some(Value::Null) => ".",
+        Some(v) => v
+            .as_str()
+            .ok_or_else(|| format!("invalid string argument 'path': got {v}"))?,
+    };
+    let resolved = resolve_target_path(raw_path, &root, false)?;
+    let glob = match args.get("glob") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(
+            v.as_str()
+                .ok_or_else(|| format!("invalid string argument 'glob': got {v}"))?,
+        ),
+    };
+    let filter_lower = args
+        .get("filter")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_ascii_lowercase());
+    let max_lines = parse_optional_usize(args, "max_lines", 1, MAX_OUTLINE_LINES_CAP)?
+        .unwrap_or(MAX_OUTLINE_LINES_DEFAULT);
+
+    let meta = std::fs::metadata(&resolved).map_err(|e| {
+        format!(
+            "code_outline '{raw_path}' failed: {e} (resolved: {}, root: {})",
+            resolved.display(),
+            root.display()
+        )
+    })?;
+
+    let mut out = Vec::new();
+    let mut truncated = false;
+
+    if meta.is_file() {
+        let display = resolved
+            .strip_prefix(&root)
+            .unwrap_or(&resolved)
+            .to_string_lossy()
+            .replace('\\', "/");
+        outline_single_file(
+            &resolved,
+            &display,
+            filter_lower.as_deref(),
+            max_lines,
+            &mut out,
+            &mut truncated,
+        )
+        .map_err(|e| format!("code_outline '{raw_path}' failed: {e}"))?;
+    } else {
+        let (rg_bin, _) = resolve_rg_binary();
+        let mut cmd = Command::new(rg_bin);
+        cmd.args(["--files", "--color=never", "--no-config"]);
+        if cfg!(windows) {
+            cmd.arg("--glob-case-insensitive");
+        }
+        if let Some(g) = glob.filter(|s| !s.trim().is_empty()) {
+            cmd.args(["-g", &normalize_glob(g), "-g", "!.*", "-g", "!.*/**"]);
+        }
+        cmd.arg(&resolved);
+        let listed = run_rg_streamed(cmd, MAX_OUTLINE_DIR_FILES)?;
+        for file_line in listed.lines {
+            let fp = PathBuf::from(&file_line);
+            let display = fp
+                .strip_prefix(&root)
+                .unwrap_or(&fp)
+                .to_string_lossy()
+                .replace('\\', "/");
+            let _ = outline_single_file(
+                &fp,
+                &display,
+                filter_lower.as_deref(),
+                max_lines,
+                &mut out,
+                &mut truncated,
+            );
+            if truncated {
+                break;
+            }
+        }
+    }
+
+    if out.is_empty() {
+        return Ok("[no outline declarations found]".to_string());
+    }
+
+    let mut text = out.join("\n");
+    if truncated {
+        text.push_str(&format!(
+            "\n[truncated to {max_lines} declarations; narrow path/glob/filter or raise max_lines]"
+        ));
+    }
+    Ok(text)
+}
+
+// ---------------------------------------------------------------------------
+// `fs_batch` — Parallel read-only FS batch with shared water-filling budget
+// ---------------------------------------------------------------------------
+
+fn run_single_fs_op(op_val: &Value, shared_root: Option<&Path>) -> BatchEntry {
+    let t0 = Instant::now();
+    let op = op_val
+        .get("op")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    let path_hint = op_val
+        .get("path")
+        .and_then(|v| v.as_str())
+        .unwrap_or(".");
+    let label = match op.as_str() {
+        "grep" => {
+            let pat = op_val.get("pattern").and_then(|v| v.as_str()).unwrap_or("");
+            format!("grep '{}' in {}", pat, path_hint)
+        }
+        "read" => {
+            let s = op_val.get("start_line").and_then(|v| v.as_u64());
+            let e = op_val.get("end_line").and_then(|v| v.as_u64());
+            match (s, e) {
+                (Some(a), Some(b)) => format!("read {}:{}-{}", path_hint, a, b),
+                (Some(a), None) => format!("read {}:{}-", path_hint, a),
+                _ => format!("read {}", path_hint),
+            }
+        }
+        "find" => {
+            let g = op_val.get("glob").and_then(|v| v.as_str()).unwrap_or("*");
+            format!("find {} ({})", path_hint, g)
+        }
+        "outline" => format!("outline {}", path_hint),
+        other => format!("unknown op '{}'", other),
+    };
+
+    let res = match op.as_str() {
+        "read" => run_read_file(op_val, shared_root),
+        "grep" => run_grep_search(op_val, shared_root),
+        "find" => run_find_files(op_val, shared_root),
+        "outline" => {
+            // Map optional `max_results` alias to `max_lines` for convenience.
+            if op_val.get("max_lines").is_none() && op_val.get("max_results").is_some() {
+                let mut cloned = op_val.clone();
+                if let Some(obj) = cloned.as_object_mut() {
+                    if let Some(mr) = obj.get("max_results").cloned() {
+                        obj.insert("max_lines".to_string(), mr);
+                    }
+                }
+                run_code_outline(&cloned, shared_root)
+            } else {
+                run_code_outline(op_val, shared_root)
+            }
+        }
+        other => Err(format!(
+            "unsupported fs_batch op '{other}' (expected read|grep|find|outline)"
+        )),
+    };
+
+    let elapsed_ms = t0.elapsed().as_millis();
+    match res {
+        Ok(body) => BatchEntry {
+            label,
+            ok: true,
+            body,
+            elapsed_ms,
+        },
+        Err(err) => BatchEntry {
+            label,
+            ok: false,
+            body: err,
+            elapsed_ms,
+        },
+    }
+}
+
+fn run_fs_batch(args: &Value, default_root: Option<&Path>) -> Result<String, String> {
+    let ops = args
+        .get("ops")
+        .and_then(|v| v.as_array())
+        .ok_or_else(|| "missing required array argument 'ops'".to_string())?;
+    if ops.is_empty() {
+        return Err("argument 'ops' must contain at least 1 operation".to_string());
+    }
+    if ops.len() > MAX_FS_BATCH_OPS {
+        return Err(format!(
+            "fs_batch accepts at most {MAX_FS_BATCH_OPS} operations per call (got {})",
+            ops.len()
+        ));
+    }
+
+    let root = effective_workspace_root(args, default_root)?;
+    let budget = parse_optional_usize(args, "max_output_bytes", 1_000, MAX_FS_BATCH_BUDGET)?
+        .unwrap_or(DEFAULT_FS_BATCH_BUDGET);
+
+    let root_ref = root.as_path();
+    let entries: Vec<BatchEntry> = std::thread::scope(|scope| {
+        let handles: Vec<_> = ops
+            .iter()
+            .map(|op_val| scope.spawn(move || run_single_fs_op(op_val, Some(root_ref))))
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| {
+                h.join().unwrap_or_else(|_| BatchEntry {
+                    label: "fs_batch op".into(),
+                    ok: false,
+                    body: "worker thread panicked".into(),
+                    elapsed_ms: 0,
+                })
+            })
+            .collect()
+    });
+
+    Ok(digest::format_budgeted_batch(&entries, budget))
+}
+
+// ---------------------------------------------------------------------------
+// MCP Streamable HTTP JSON-RPC Router
+// ---------------------------------------------------------------------------
+
 pub async fn handle_mcp(Json(req): Json<Value>) -> Response {
     handle_mcp_with_config(req, None, McpToolsConfig::default()).await
 }
@@ -750,7 +1387,7 @@ pub async fn handle_mcp_with_config(
         "initialize" => Ok(json!({
             "protocolVersion": "2025-03-26",
             "capabilities": { "tools": {} },
-            "serverInfo": { "name": "blackwell-fs", "version": "0.3.0" }
+            "serverInfo": { "name": "blackwell-fs", "version": "0.4.0" }
         })),
         "ping" => Ok(json!({})),
         "tools/list" => {
@@ -762,6 +1399,7 @@ pub async fn handle_mcp_with_config(
             }
             if mcp_cfg.win {
                 tools.extend(crate::mcp_win::tool_definitions());
+                tools.push(crate::runner_win::tool_definition());
             }
             if mcp_cfg.net {
                 tools.extend(crate::mcp_net::tool_definitions());
@@ -790,9 +1428,14 @@ pub async fn handle_mcp_with_config(
                 _ => tokio::task::spawn_blocking(move || {
                     let root_ref = default_root.as_deref();
                     match name.as_str() {
-                        "read_file" | "grep_search" | "find_files" if !mcp_cfg.fs => Err(format!(
-                            "tool '{name}' is disabled in Harness config (Filesystem MCP is OFF)"
-                        )),
+                        "read_file" | "grep_search" | "find_files" | "code_outline"
+                        | "fs_batch"
+                            if !mcp_cfg.fs =>
+                        {
+                            Err(format!(
+                                "tool '{name}' is disabled in Harness config (Filesystem MCP is OFF)"
+                            ))
+                        }
                         "win_who_locks"
                         | "win_events"
                         | "win_hw_tree"
@@ -803,12 +1446,17 @@ pub async fn handle_mcp_with_config(
                         | "win_reg_snapshot"
                         | "win_disk_health"
                         | "win_recycle"
+                        | "win_run_batch"
                             if !mcp_cfg.win =>
                         {
                             Err(format!(
                                 "tool '{name}' is disabled in Harness config (Windows Service MCP is OFF)"
                             ))
                         }
+                        "win_run_batch" if mcp_cfg.read_only => Err(
+                            "win_run_batch is blocked in Read-Only mode (Harness Delete Guard)"
+                                .to_string(),
+                        ),
                         "win_net_adapters" | "win_net_diag" | "win_firewall_rules"
                             if !mcp_cfg.net =>
                         {
@@ -819,6 +1467,8 @@ pub async fn handle_mcp_with_config(
                         "read_file" => run_read_file(&args, root_ref),
                         "grep_search" => run_grep_search(&args, root_ref),
                         "find_files" => run_find_files(&args, root_ref),
+                        "code_outline" => run_code_outline(&args, root_ref),
+                        "fs_batch" => run_fs_batch(&args, root_ref),
                         "win_who_locks" => crate::mcp_win::run_win_who_locks(&args, root_ref),
                         "win_events" => crate::mcp_win::run_win_events(&args),
                         "win_hw_tree" => crate::mcp_win::run_win_hw_tree(&args),
@@ -829,6 +1479,7 @@ pub async fn handle_mcp_with_config(
                         "win_reg_snapshot" => crate::mcp_win::run_win_reg_snapshot(&args),
                         "win_disk_health" => crate::mcp_win::run_win_disk_health(),
                         "win_recycle" => crate::mcp_win::run_win_recycle(&args, root_ref),
+                        "win_run_batch" => crate::runner_win::run_win_run_batch(&args, root_ref),
                         "win_net_adapters" => crate::mcp_net::run_win_net_adapters(&args),
                         "win_net_diag" => crate::mcp_net::run_win_net_diag(&args),
                         "win_firewall_rules" => crate::mcp_net::run_win_firewall_rules(&args),
@@ -896,10 +1547,9 @@ mod tests {
     }
 
     #[test]
-    fn read_file_handles_bom_utf16_lone_cr_reversed_range_and_long_first_line() {
+    fn read_file_handles_bom_utf16_lone_cr_compact_and_long_first_line() {
         let dir = temp_fixture_dir("read");
 
-        // UTF-8 BOM stripped
         let utf8_bom = dir.join("bom.txt");
         let mut bytes = vec![0xEF, 0xBB, 0xBF];
         bytes.extend_from_slice(b"bom-alpha\nsecond\n");
@@ -908,7 +1558,6 @@ mod tests {
         assert!(out.starts_with("1: bom-alpha\n"), "got: {out:?}");
         assert!(!out.contains('\u{feff}'));
 
-        // UTF-16LE with BOM
         let utf16 = dir.join("utf16.txt");
         let mut u16_bytes = vec![0xFF, 0xFE];
         for cu in "hello\r\nworld".encode_utf16() {
@@ -918,13 +1567,22 @@ mod tests {
         let out = run_read_file(&json!({ "path": "utf16.txt" }), Some(&dir)).unwrap();
         assert_eq!(out, "1: hello\n2: world\n");
 
-        // Lone CR normalized
         let lone_cr = dir.join("cr.txt");
         std::fs::write(&lone_cr, b"one\rtwo\rthree").unwrap();
         let out = run_read_file(&json!({ "path": "cr.txt" }), Some(&dir)).unwrap();
         assert_eq!(out, "1: one\n2: two\n3: three\n");
 
-        // Reversed range returns clear error (no panic)
+        let noisy = dir.join("build.log");
+        std::fs::write(
+            &noisy,
+            "\x1b[32mCompiling\x1b[0m a\nCompiling b\nCompiling c\nCompiling d\nCompiling e\nrepeat\nrepeat\nrepeat\n",
+        )
+        .unwrap();
+        let compact_out =
+            run_read_file(&json!({ "path": "build.log", "compact": true }), Some(&dir)).unwrap();
+        assert!(!compact_out.contains('\x1b'));
+        assert!(compact_out.contains("repeat  [x3]"), "got: {compact_out}");
+
         let err = run_read_file(
             &json!({ "path": "cr.txt", "start_line": 3, "end_line": 1 }),
             Some(&dir),
@@ -932,21 +1590,66 @@ mod tests {
         .unwrap_err();
         assert!(err.contains("end_line (1) < start_line (3)"));
 
-        // First line > 32 KB is truncated cleanly
         let huge = dir.join("huge.txt");
         std::fs::write(&huge, "x".repeat(45_000)).unwrap();
         let out = run_read_file(&json!({ "path": "huge.txt" }), Some(&dir)).unwrap();
         assert!(out.len() <= MAX_READ_BYTES + 64);
         assert!(out.contains("[line truncated at 32 KB]"));
 
-        // Strict numeric validation rejects string/float/negative
         assert!(run_read_file(&json!({ "path": "cr.txt", "start_line": "2" }), Some(&dir)).is_err());
         assert!(run_read_file(&json!({ "path": "cr.txt", "start_line": -1 }), Some(&dir)).is_err());
 
-        // Quoted path works
         let quoted = format!("\"{}\"", lone_cr.display());
         let out = run_read_file(&json!({ "path": quoted }), Some(&dir)).unwrap();
         assert!(out.contains("1: one"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn code_outline_and_fs_batch_work_across_languages() {
+        ensure_rg_on_path();
+        let dir = temp_fixture_dir("outline_batch");
+        std::fs::write(
+            dir.join("lib.rs"),
+            "pub struct Engine;\npub async fn start_engine() {}\nfn internal_helper() {}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("app.tsx"),
+            "export interface Props { id: string }\nexport function AppView() { return null; }\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("README.md"),
+            "# Title\n```sh\n# not a heading\n```\n## Section Two\nBody\n",
+        )
+        .unwrap();
+
+        let rs_out = run_code_outline(&json!({ "path": "lib.rs" }), Some(&dir)).unwrap();
+        assert!(rs_out.contains("lib.rs:1: pub struct Engine;"), "got: {rs_out}");
+        assert!(rs_out.contains("lib.rs:2: pub async fn start_engine()"), "got: {rs_out}");
+
+        let md_out = run_code_outline(&json!({ "path": "README.md" }), Some(&dir)).unwrap();
+        assert!(md_out.contains("# Title"));
+        assert!(md_out.contains("## Section Two"));
+        assert!(!md_out.contains("# not a heading"));
+
+        let batch = run_fs_batch(
+            &json!({
+                "ops": [
+                    { "op": "outline", "path": "app.tsx" },
+                    { "op": "grep", "pattern": "start_engine", "counts_only": true },
+                    { "op": "read", "path": "lib.rs", "start_line": 1, "end_line": 2 },
+                    { "op": "find", "glob": "*.rs" }
+                ]
+            }),
+            Some(&dir),
+        )
+        .unwrap();
+        assert!(batch.contains("export function AppView"), "got: {batch}");
+        assert!(batch.contains("lib.rs:1"), "got: {batch}");
+        assert!(batch.contains("pub struct Engine"), "got: {batch}");
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -956,7 +1659,6 @@ mod tests {
         ensure_rg_on_path();
         let dir = temp_fixture_dir("rg");
 
-        // CRLF file
         std::fs::write(dir.join("crlf.txt"), b"alpha\r\nbeta\r\n").unwrap();
         let out = run_grep_search(
             &json!({ "pattern": "^alpha$", "path": "crlf.txt" }),
@@ -965,7 +1667,13 @@ mod tests {
         .unwrap();
         assert!(out.contains("1:alpha"), "got: {out}");
 
-        // Multiline + PCRE2
+        let counts = run_grep_search(
+            &json!({ "pattern": "alpha|beta", "path": "crlf.txt", "counts_only": true }),
+            Some(&dir),
+        )
+        .unwrap();
+        assert!(counts.contains('2'), "got: {counts}");
+
         let multi = run_grep_search(
             &json!({ "pattern": "alpha.*beta", "path": "crlf.txt", "multiline": true }),
             Some(&dir),
@@ -980,18 +1688,15 @@ mod tests {
         .unwrap();
         assert!(pcre.contains("1:alpha"));
 
-        // find_files propagates nonexistent path & bad glob as errors (not [no files found])
         assert!(run_find_files(&json!({ "path": "does-not-exist-xyz" }), Some(&dir)).is_err());
         assert!(run_find_files(&json!({ "path": ".", "glob": "[" }), Some(&dir)).is_err());
 
-        // Strict bool validation rejects string "true"
         assert!(run_grep_search(
             &json!({ "pattern": "alpha", "case_insensitive": "true" }),
             Some(&dir)
         )
         .is_err());
 
-        // Hidden file found only when hidden=true
         std::fs::write(dir.join(".secret"), "hidden-needle\n").unwrap();
         let no_hidden =
             run_grep_search(&json!({ "pattern": "hidden-needle" }), Some(&dir)).unwrap();
@@ -1003,7 +1708,6 @@ mod tests {
         .unwrap();
         assert!(with_hidden.contains("hidden-needle"));
 
-        // Hidden file excluded by default in find_files (even with glob) unless hidden=true
         std::fs::write(dir.join(".hidden-file.txt"), "secret\n").unwrap();
         let find_default = run_find_files(&json!({ "glob": "*.txt" }), Some(&dir)).unwrap();
         assert!(!find_default.contains(".hidden-file.txt"), "got: {find_default}");
@@ -1029,7 +1733,6 @@ mod tests {
         let url = format!("http://127.0.0.1:{}/mcp", router.port());
         let client = reqwest::Client::new();
 
-        // Unauthenticated requests must be rejected with 401
         let unauth = client
             .post(&url)
             .json(&json!({ "jsonrpc": "2.0", "id": 0, "method": "ping" }))
@@ -1038,7 +1741,6 @@ mod tests {
             .unwrap();
         assert_eq!(unauth.status(), axum::http::StatusCode::UNAUTHORIZED);
 
-        // Relative read_file resolves against workspace_root (not process CWD)
         let read_res: Value = client
             .post(&url)
             .bearer_auth(router.auth_token())
@@ -1060,7 +1762,6 @@ mod tests {
             .unwrap()
             .contains("2:     println!(\"needle_value\");"));
 
-        // Relative find_files with glob
         let find_res: Value = client
             .post(&url)
             .bearer_auth(router.auth_token())

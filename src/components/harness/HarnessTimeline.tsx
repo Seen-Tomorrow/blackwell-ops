@@ -225,7 +225,9 @@ function ToolCard({ item }: { item: HarnessTimelineItem }) {
       item.command.startsWith("web_") ||
       item.command === "read_file" ||
       item.command === "grep_search" ||
-      item.command === "find_files");
+      item.command === "find_files" ||
+      item.command === "code_outline" ||
+      item.command === "fs_batch");
   const badge = item.type === "fileChange" ? "EDIT" : isMcpCmd ? "MCP" : "SHELL";
   const preview = item.command || item.filePath || item.text || badge;
   const statusLabel =

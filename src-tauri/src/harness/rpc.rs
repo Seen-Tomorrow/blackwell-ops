@@ -161,6 +161,131 @@ impl CodexRpcClient {
                                     .and_then(|m| m.get("tool_name"))
                                     .and_then(|v| v.as_str())
                                     .unwrap_or("");
+                                if tool_name == "win_run_batch" {
+                                    let tp_val = meta
+                                        .and_then(|m| m.get("tool_params"))
+                                        .cloned()
+                                        .unwrap_or_else(|| json!({}));
+                                    let mode = guard.mode();
+                                    let turn_id = params_val
+                                        .get("turnId")
+                                        .and_then(|v| v.as_str())
+                                        .unwrap_or("");
+                                    let turn_declined = !turn_id.is_empty()
+                                        && turn_override_out.lock().get(turn_id) == Some(&false);
+                                    let tamper = guard.check_win_run_batch_tamper(&tp_val);
+                                    let destructive = guard.check_win_run_batch_cmds(&tp_val);
+
+                                    let hard_block: Option<(String, String)> =
+                                        if let Some(r) = tamper {
+                                            let preview = tp_val
+                                                .get("cmds")
+                                                .and_then(|v| v.as_array())
+                                                .map(|a| {
+                                                    a.iter()
+                                                        .filter_map(|v| v.as_str())
+                                                        .collect::<Vec<_>>()
+                                                        .join(" ; ")
+                                                })
+                                                .filter(|s| !s.is_empty())
+                                                .unwrap_or_else(|| {
+                                                    "blackwell.win_run_batch".to_string()
+                                                });
+                                            Some((r, preview))
+                                        } else if mode == super::guard::DeleteGuardMode::ReadOnly {
+                                            Some((
+                                                "Read-Only mode (win_run_batch disabled)"
+                                                    .to_string(),
+                                                "blackwell.win_run_batch".to_string(),
+                                            ))
+                                        } else if let Some((ref r, ref cmds_str)) = destructive {
+                                            if mode == super::guard::DeleteGuardMode::Block {
+                                                Some((r.clone(), cmds_str.clone()))
+                                            } else if mode != super::guard::DeleteGuardMode::Allow
+                                                && turn_declined
+                                            {
+                                                Some((
+                                                    format!(
+                                                        "{r} (locked after decline in this turn)"
+                                                    ),
+                                                    cmds_str.clone(),
+                                                ))
+                                            } else {
+                                                None
+                                            }
+                                        } else {
+                                            None
+                                        };
+
+                                    if let Some((reason, cmd_desc)) = hard_block {
+                                        crate::external_agents::emit_dbg(&format!(
+                                            "[harness-guard] BLOCKED ({reason}): {cmd_desc}"
+                                        ));
+                                        let _ = app_out.emit(
+                                            "harness-rpc-event",
+                                            &json!({
+                                                "kind": "notification",
+                                                "method": "blackwell/guardFlag",
+                                                "params": {
+                                                    "threadId": params_val.get("threadId").cloned().unwrap_or(Value::Null),
+                                                    "command": cmd_desc,
+                                                    "reason": reason,
+                                                    "action": "blocked",
+                                                },
+                                            }),
+                                        );
+                                        let payload = json!({
+                                            "jsonrpc": "2.0",
+                                            "id": id_val,
+                                            "result": { "action": "decline" },
+                                        });
+                                        if let Ok(s) = serde_json::to_string(&payload) {
+                                            super::wire_log::log_line("rpc-in", &s);
+                                            let _ = auto_tx.send(s);
+                                        }
+                                        continue;
+                                    }
+
+                                    match (mode, destructive) {
+                                        (super::guard::DeleteGuardMode::Allow, _) | (_, None) => {
+                                            let payload = json!({
+                                                "jsonrpc": "2.0",
+                                                "id": id_val,
+                                                "result": { "action": "accept" },
+                                            });
+                                            if let Ok(s) = serde_json::to_string(&payload) {
+                                                super::wire_log::log_line("rpc-in", &s);
+                                                let _ = auto_tx.send(s);
+                                            }
+                                            continue;
+                                        }
+                                        (_, Some((reason, cmds_str))) => {
+                                            let _ = app_out.emit(
+                                                "harness-rpc-event",
+                                                &json!({
+                                                    "kind": "notification",
+                                                    "method": "blackwell/guardFlag",
+                                                    "params": {
+                                                        "threadId": params_val.get("threadId").cloned().unwrap_or(Value::Null),
+                                                        "command": cmds_str,
+                                                        "reason": reason,
+                                                        "action": "prompted",
+                                                    },
+                                                }),
+                                            );
+                                            if let Some(obj) = params_val.as_object_mut() {
+                                                obj.insert(
+                                                    "guardReason".to_string(),
+                                                    Value::String(reason),
+                                                );
+                                                obj.insert(
+                                                    "command".to_string(),
+                                                    Value::String(cmds_str),
+                                                );
+                                            }
+                                        }
+                                    }
+                                } else {
                                 let mut tool_paths: Vec<&str> = Vec::new();
                                 if let Some(tp) = meta.and_then(|m| m.get("tool_params")) {
                                     if let Some(p) = tp.get("path").and_then(|v| v.as_str()) {
@@ -300,6 +425,7 @@ impl CodexRpcClient {
                                 if let Some(obj) = params_val.as_object_mut() {
                                     obj.insert("guardReason".to_string(), Value::String(reason));
                                 }
+                                }
                             } else if method_str.ends_with("requestApproval") {
                                 let mode = guard.mode();
                                 let turn_id = params_val
@@ -414,6 +540,7 @@ impl CodexRpcClient {
                                     .get("_meta")
                                     .and_then(|m| m.get("tool_name"))
                                     .and_then(|v| v.as_str())
+                                    .filter(|&name| name != "win_run_batch")
                                     .map(|s| s.to_string())
                             } else {
                                 None

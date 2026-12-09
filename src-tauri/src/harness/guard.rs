@@ -294,6 +294,61 @@ impl DeleteGuard {
         None
     }
 
+    /// Inspects `win_run_batch` MCP arguments (`cmds`, `cwd`, `root`) for tamper attempts.
+    pub fn check_win_run_batch_tamper(&self, tool_params: &Value) -> Option<String> {
+        let mut path_refs: Vec<&str> = Vec::new();
+        if let Some(cwd) = tool_params.get("cwd").and_then(|v| v.as_str()) {
+            path_refs.push(cwd);
+        }
+        if let Some(root) = tool_params.get("root").and_then(|v| v.as_str()) {
+            path_refs.push(root);
+        }
+        if let Some(reason) = self.check_tamper_paths(&path_refs) {
+            return Some(reason);
+        }
+        if let Some(cmds) = tool_params.get("cmds").and_then(|v| v.as_array()) {
+            for item in cmds {
+                if let Some(cmd) = item.as_str() {
+                    let synth = serde_json::json!({ "command": cmd });
+                    if let Some(reason) =
+                        self.check_tamper("item/commandExecution/requestApproval", &synth)
+                    {
+                        return Some(reason);
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    /// Inspects every command in `win_run_batch`'s `cmds` array against the Delete Guard rules.
+    /// Returns `Some((reason, offending_cmds_joined))` if any command is destructive or malformed.
+    pub fn check_win_run_batch_cmds(&self, tool_params: &Value) -> Option<(String, String)> {
+        let Some(cmds) = tool_params.get("cmds").and_then(|v| v.as_array()) else {
+            return Some((
+                "Invalid win_run_batch payload (missing cmds array)".to_string(),
+                "win_run_batch".to_string(),
+            ));
+        };
+        let mut first_reason: Option<String> = None;
+        let mut flagged_cmds: Vec<String> = Vec::new();
+        for item in cmds {
+            let Some(cmd) = item.as_str() else {
+                return Some((
+                    "Invalid win_run_batch payload (non-string command)".to_string(),
+                    "win_run_batch".to_string(),
+                ));
+            };
+            if let Some(reason) = self.match_command(cmd) {
+                if first_reason.is_none() {
+                    first_reason = Some(reason);
+                }
+                flagged_cmds.push(cmd.to_string());
+            }
+        }
+        first_reason.map(|r| (r, flagged_cmds.join("\n")))
+    }
+
     /// Returns `Some(reason)` if the approval request matches a destructive rule.
     pub fn check_approval(&self, method: &str, params: &Value) -> Option<String> {
         if method.contains("fileChange") {
@@ -489,5 +544,32 @@ mod tests {
         assert!(g
             .match_command("rg $(Remove-Item -Recurse -Force C:\\temp) .")
             .is_some());
+    }
+
+    #[test]
+    fn win_run_batch_guard_catches_hidden_destructive_and_tamper_cmds() {
+        let g = test_guard();
+        let safe = serde_json::json!({
+            "cmds": ["git status -sb", "cargo check --locked", "npm run typecheck"]
+        });
+        assert_eq!(g.check_win_run_batch_tamper(&safe), None);
+        assert_eq!(g.check_win_run_batch_cmds(&safe), None);
+
+        let mixed = serde_json::json!({
+            "cmds": ["git status", "Remove-Item -Recurse -Force C:\\temp\\foo"]
+        });
+        let hit = g.check_win_run_batch_cmds(&mixed).expect("expected destructive hit");
+        assert!(hit.1.contains("Remove-Item"));
+
+        let tamper_cmd = serde_json::json!({
+            "cmds": ["Set-Content C:\\app\\config\\harness-delete-guard.json '{}'"]
+        });
+        assert!(g.check_win_run_batch_tamper(&tamper_cmd).is_some());
+
+        let tamper_cwd = serde_json::json!({
+            "cwd": "C:\\app\\config\\external-tools\\codex-home\\rules",
+            "cmds": ["dir"]
+        });
+        assert!(g.check_win_run_batch_tamper(&tamper_cwd).is_some());
     }
 }
