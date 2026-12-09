@@ -366,6 +366,9 @@ pub struct ReleasePlan {
     pub dry_run: bool,
     #[serde(default)]
     pub allow_repair: bool,
+    /// Skip the vitest + cargo test release gate (e.g. when `npm run check` just passed).
+    #[serde(default)]
+    pub skip_tests: bool,
     /// Optional per-release markdown changelog passed to `majestic.ps1 -ReleaseNotesFile`.
     #[serde(default)]
     pub release_notes: String,
@@ -736,6 +739,16 @@ async fn build_planned_job(
         .collect();
 
     let mut steps: Vec<PlanStep> = Vec::new();
+    if ship && (has_app || has_full) && !plan.skip_tests {
+        // Run the test gate BEFORE `bump`: bumping Cargo.toml invalidates the warm
+        // debug test binary and forces a ~22s recompile, and failing early avoids
+        // committing/pushing a bump or spending a minute on a release build.
+        steps.push(PlanStep {
+            id: "gate".into(),
+            label: "Test gate (vitest + cargo test)".into(),
+            args: serde_json::json!({}),
+        });
+    }
     if do_bump {
         steps.push(PlanStep {
             id: "bump".into(),

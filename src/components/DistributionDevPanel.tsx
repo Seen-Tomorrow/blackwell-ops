@@ -96,6 +96,7 @@ interface ReleasePlan {
   bump: "none" | "patch";
   dryRun: boolean;
   allowRepair: boolean;
+  skipTests?: boolean;
   releaseNotes?: string;
 }
 
@@ -175,6 +176,7 @@ export default function DistributionDevPanel() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bump, setBump] = useState(true);
   const [dryRun, setDryRun] = useState(false);
+  const [skipTests, setSkipTests] = useState(false);
   const [releaseNotes, setReleaseNotes] = useState("");
   const [draftingNotes, setDraftingNotes] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -391,6 +393,7 @@ export default function DistributionDevPanel() {
           bump: bumpMode,
           dryRun,
           allowRepair: false,
+          skipTests,
         },
       })
         .then((p) => {
@@ -408,7 +411,7 @@ export default function DistributionDevPanel() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [dash, busy, selectedArtifacts, bump, dryRun]);
+  }, [dash, busy, selectedArtifacts, bump, dryRun, skipTests]);
 
   const planText = useMemo(() => {
     if (!dash) return "";
@@ -447,10 +450,11 @@ export default function DistributionDevPanel() {
         bump: bumpMode,
         dryRun,
         allowRepair: false,
+        skipTests,
         releaseNotes: releaseNotes.trim() || undefined,
       });
     },
-    [selectedArtifacts, bump, dryRun, releaseNotes, runPlan],
+    [selectedArtifacts, bump, dryRun, skipTests, releaseNotes, runPlan],
   );
 
   const runPreset = useCallback(
@@ -461,10 +465,11 @@ export default function DistributionDevPanel() {
         bump: "patch",
         dryRun,
         allowRepair: false,
+        skipTests,
         releaseNotes: releaseNotes.trim() || undefined,
       });
     },
-    [dryRun, releaseNotes, runPlan],
+    [dryRun, skipTests, releaseNotes, runPlan],
   );
 
   const runEngine = useCallback(
@@ -771,6 +776,17 @@ export default function DistributionDevPanel() {
                     onChange={(e) => setDryRun(e.target.checked)}
                   />{" "}
                   dry run
+                </label>
+                <label
+                  className="dist-opt type-tiny font-mono"
+                  title="Skip vitest + cargo test gate (use when you already ran npm run check)"
+                >
+                  <input
+                    type="checkbox"
+                    checked={skipTests}
+                    onChange={(e) => setSkipTests(e.target.checked)}
+                  />{" "}
+                  skip tests
                 </label>
               </div>
             </div>

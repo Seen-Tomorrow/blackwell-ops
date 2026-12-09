@@ -159,7 +159,7 @@ function Get-ShipParams {
     if ($script:release_notes_file) {
         $params.ReleaseNotesFile = $script:release_notes_file
     }
-    if ($script:dry_run -or $script:gate_done) {
+    if ($script:dry_run -or $script:skip_tests -or $script:gate_done) {
         $params.SkipTests = $true
     } else {
         $script:gate_done = $true
@@ -171,6 +171,16 @@ function Invoke-PlanStep {
     param($Step)
     $id = [string]$Step.id
     switch -Regex ($id) {
+        '^gate$' {
+            if ($script:skip_tests) {
+                Write-JobLog "Release gate skipped (skipTests=true)"
+                $script:gate_done = $true
+                return
+            }
+            Invoke-Majestic -Params @{ Mode = 'gate' }
+            $script:gate_done = $true
+            return
+        }
         '^bump$' {
             Invoke-Majestic -Params @{ Mode = 'bump' }
             return
@@ -270,6 +280,7 @@ $script:plan_summary = [string]$plan_doc.summary
 $script:started_at = (Get-Date).ToUniversalTime().ToString('o')
 $script:dry_run = [bool]($plan_doc.plan -and $plan_doc.plan.dryRun)
 $script:allow_repair = [bool]($plan_doc.plan -and $plan_doc.plan.allowRepair)
+$script:skip_tests = [bool]($plan_doc.plan -and $plan_doc.plan.PSObject.Properties.Name -contains 'skipTests' -and $plan_doc.plan.skipTests)
 $script:release_notes_file = ''
 if ($plan_doc.plan -and $plan_doc.plan.PSObject.Properties.Name -contains 'releaseNotes' -and -not [string]::IsNullOrWhiteSpace([string]$plan_doc.plan.releaseNotes)) {
     $notesPath = Join-Path $out 'release-notes.md'
@@ -295,6 +306,16 @@ try {
     Write-JobLog "Repo: $root"
     Write-JobLog "Summary: $($script:plan_summary)"
     Write-JobLog "Windowless job - progress goes to the DISTRIBUTION panel / job-log.txt."
+
+    # Run the test gate before `bump` even if the caller omitted an explicit `gate` step:
+    # `bump` edits Cargo.toml and invalidates the warm debug test cache (~22s recompile).
+    $has_gate_step = @($steps | Where-Object { [string]$_.id -eq 'gate' }).Count -gt 0
+    $has_app_ship = @($steps | Where-Object { [string]$_.id -in @('ship:app', 'ship:full') }).Count -gt 0
+    if (-not $has_gate_step -and $has_app_ship -and -not $script:dry_run -and -not $script:skip_tests) {
+        Set-JobStatus -State 'running' -Message "Pre-bump test gate (vitest + cargo test)"
+        Invoke-Majestic -Params @{ Mode = 'gate' }
+        $script:gate_done = $true
+    }
 
     $index = 0
     foreach ($step in $steps) {

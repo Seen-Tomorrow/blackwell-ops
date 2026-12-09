@@ -6,7 +6,7 @@
 
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('check', 'pack', 'ship', 'bump', 'pack-provider', 'ship-provider', 'ship-engines')]
+    [ValidateSet('check', 'gate', 'pack', 'ship', 'bump', 'pack-provider', 'ship-provider', 'ship-engines')]
     [string]$Mode,
 
     [ValidateSet('app', 'full')]
@@ -1570,6 +1570,13 @@ switch ($Mode) {
     'check' {
         $ready = Invoke-MajesticCheck -Config $config -Variant $Variant
         if (-not $ready) { exit 1 }
+    }
+    'gate' {
+        if ($DryRun) {
+            Write-Majestic "[dry-run] would run release test gate (npm test + cargo test)" -Color Yellow
+        } else {
+            Invoke-ReleaseTestGate
+        }
     }
     'pack' { Invoke-MajesticPack -Config $config -Variant $Variant }
     'ship' { Invoke-MajesticShip -Config $config }
