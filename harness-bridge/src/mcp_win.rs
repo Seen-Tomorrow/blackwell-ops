@@ -152,62 +152,6 @@ pub fn tool_definitions() -> Vec<Value> {
     ]
 }
 
-/// Encode a PowerShell script as UTF-16LE Base64 for `-EncodedCommand` (100% immune to quoting).
-fn encode_ps_utf16le_base64(script: &str) -> String {
-    use base64::Engine;
-    let mut bytes = Vec::with_capacity(script.len() * 2);
-    for unit in script.encode_utf16() {
-        bytes.extend_from_slice(&unit.to_le_bytes());
-    }
-    base64::engine::general_purpose::STANDARD.encode(&bytes)
-}
-
-fn run_ps_json(script: &str) -> Result<Value, String> {
-    let encoded = encode_ps_utf16le_base64(script);
-    let mut cmd = Command::new("powershell.exe");
-    apply_no_window(&mut cmd);
-    // Isolate Windows PowerShell 5.1 from inherited PowerShell 7 PSModulePath entries
-    // (avoids Microsoft.PowerShell.Security type-data conflicts on Get-AuthenticodeSignature).
-    let sys_root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
-    cmd.env(
-        "PSModulePath",
-        format!("{sys_root}\\System32\\WindowsPowerShell\\v1.0\\Modules"),
-    );
-    cmd.args([
-        "-NoProfile",
-        "-NonInteractive",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-EncodedCommand",
-        &encoded,
-    ])
-    .stdin(Stdio::null())
-    .stdout(Stdio::piped())
-    .stderr(Stdio::piped());
-
-    let output = cmd
-        .output()
-        .map_err(|e| format!("failed to launch powershell.exe: {e}"))?;
-    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-    if !output.status.success() && stdout.is_empty() {
-        return Err(if stderr.is_empty() {
-            format!("powershell exited with {:?}", output.status.code())
-        } else {
-            stderr
-        });
-    }
-    if stdout.is_empty() {
-        return Ok(json!([]));
-    }
-    serde_json::from_str::<Value>(&stdout)
-        .map_err(|e| format!("failed to parse JSON from PowerShell: {e} (stderr: {stderr})"))
-}
-
-fn ps_single_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "''"))
-}
-
 // ---------------------------------------------------------------------------
 // 1. win_who_locks — Win32 Restart Manager API (rstrtmgr.dll)
 // ---------------------------------------------------------------------------
@@ -769,7 +713,7 @@ pub fn run_win_events(args: &Value) -> Result<String, String> {
 }
 
 // ---------------------------------------------------------------------------
-// 3. win_hw_tree — PnP hardware bus tree with driver & timestamps
+// 3. win_hw_tree — Native Win32 cfgmgr32.dll PnP bus tree
 // ---------------------------------------------------------------------------
 
 pub fn run_win_hw_tree(args: &Value) -> Result<String, String> {
@@ -793,112 +737,41 @@ pub fn run_win_hw_tree(args: &Value) -> Result<String, String> {
         .unwrap_or(40)
         .clamp(1, 150) as usize;
 
-    let filter_ps = ps_single_quote(filter);
-    let problems_ps = if problems_only { "$true" } else { "$false" };
-    let present_flag = if include_phantom { "" } else { "-PresentOnly" };
-
-    let script = format!(
-        r#"$ErrorActionPreference = 'SilentlyContinue'
-$flt = {filter_ps}
-$probOnly = {problems_ps}
-$allDevs = @(Get-PnpDevice {present_flag})
-$nameById = @{{}}
-foreach ($d in $allDevs) {{
-  if ($d.InstanceId) {{ $nameById[$d.InstanceId] = $d.FriendlyName }}
-}}
-$devs = $allDevs
-if ($probOnly) {{
-  $devs = $devs | Where-Object {{ $_.Status -ne 'OK' -or ($_.Problem -ne $null -and $_.Problem -ne 0) }}
-}}
-if ($flt -ne '') {{
-  $devs = $devs | Where-Object {{
-    $_.FriendlyName -like "*$flt*" -or $_.Class -like "*$flt*" -or $_.InstanceId -like "*$flt*" -or $_.Manufacturer -like "*$flt*"
-  }}
-}}
-$devs = @($devs | Select-Object -First {limit})
-$parentCache = @{{}}
-$out = @($devs | ForEach-Object {{
-  $id = $_.InstanceId
-  $props = Get-PnpDeviceProperty -InstanceId $id -KeyName 'DEVPKEY_Device_Parent','DEVPKEY_Device_DriverVersion','DEVPKEY_Device_FirstInstallDate','DEVPKEY_Device_LastArrivalDate','DEVPKEY_Device_ProblemCode'
-  $pmap = @{{}}
-  foreach ($p in $props) {{ $pmap[$p.KeyName] = $p.Data }}
-  $chain = @()
-  $cur = $pmap['DEVPKEY_Device_Parent']
-  $depth = 0
-  while ($cur -and $depth -lt 5) {{
-    $pName = $nameById[$cur]
-    $pLabel = if ($pName) {{ "$pName [$cur]" }} else {{ $cur }}
-    $chain += $pLabel
-    if (-not $parentCache.ContainsKey($cur)) {{
-      $nextP = Get-PnpDeviceProperty -InstanceId $cur -KeyName 'DEVPKEY_Device_Parent'
-      $parentCache[$cur] = if ($nextP) {{ $nextP.Data }} else {{ $null }}
-    }}
-    $cur = $parentCache[$cur]
-    $depth++
-  }}
-  [PSCustomObject]@{{
-    name = $_.FriendlyName
-    cls = $_.Class
-    status = $_.Status
-    prob = $pmap['DEVPKEY_Device_ProblemCode']
-    drv = $pmap['DEVPKEY_Device_DriverVersion']
-    first = if ($pmap['DEVPKEY_Device_FirstInstallDate']) {{ ([datetime]$pmap['DEVPKEY_Device_FirstInstallDate']).ToString('yyyy-MM-dd HH:mm') }} else {{ '' }}
-    last = if ($pmap['DEVPKEY_Device_LastArrivalDate']) {{ ([datetime]$pmap['DEVPKEY_Device_LastArrivalDate']).ToString('yyyy-MM-dd HH:mm') }} else {{ '' }}
-    id = $id
-    ancestry = $chain
-  }}
-}})
-ConvertTo-Json -InputObject $out -Depth 4 -Compress
-"#
-    );
-
-    let val = run_ps_json(&script)?;
-    let arr = match val {
-        Value::Array(a) => a,
-        Value::Object(o) => vec![Value::Object(o)],
-        _ => Vec::new(),
-    };
-    if arr.is_empty() {
+    let devs = crate::win32_native::enumerate_pnp_devices(
+        filter,
+        problems_only,
+        include_phantom,
+        limit,
+    )?;
+    if devs.is_empty() {
         return Ok("[no matching PnP devices]".to_string());
     }
 
-    let mut lines = vec![format!("Matched {} PnP device(s):", arr.len())];
-    for d in &arr {
-        let name = d.get("name").and_then(|v| v.as_str()).unwrap_or("(unnamed)");
-        let cls = d.get("cls").and_then(|v| v.as_str()).unwrap_or("?");
-        let status = d.get("status").and_then(|v| v.as_str()).unwrap_or("?");
-        let prob = d.get("prob").and_then(|v| v.as_u64()).unwrap_or(0);
-        let drv = d.get("drv").and_then(|v| v.as_str()).unwrap_or("");
-        let first = d.get("first").and_then(|v| v.as_str()).unwrap_or("");
-        let last = d.get("last").and_then(|v| v.as_str()).unwrap_or("");
-        let id = d.get("id").and_then(|v| v.as_str()).unwrap_or("");
-
-        let mut meta = vec![format!("status={status}")];
-        if prob != 0 {
-            meta.push(format!("CM_PROB={prob}"));
+    let mut lines = vec![format!("Matched {} PnP device(s):", devs.len())];
+    for d in &devs {
+        let mut meta = vec![format!("status={}", d.status)];
+        if d.problem_code != 0 {
+            meta.push(format!("CM_PROB={}", d.problem_code));
         }
-        if !drv.is_empty() {
-            meta.push(format!("drv={drv}"));
+        if !d.driver_version.is_empty() {
+            meta.push(format!("drv={}", d.driver_version));
         }
-        if !first.is_empty() {
-            meta.push(format!("first={first}"));
+        if !d.first_install.is_empty() {
+            meta.push(format!("first={}", d.first_install));
         }
-        if !last.is_empty() {
-            meta.push(format!("arrived={last}"));
+        if !d.last_arrival.is_empty() {
+            meta.push(format!("arrived={}", d.last_arrival));
         }
-        lines.push(format!("- [{cls}] {name} ({}) | {id}", meta.join(", ")));
-        if let Some(anc) = d.get("ancestry").and_then(|v| v.as_array()) {
-            if !anc.is_empty() {
-                let chain: Vec<&str> = anc.iter().filter_map(|v| v.as_str()).collect();
-                lines.push(format!("    parent chain: {}", chain.join(" <- ")));
-            }
+        lines.push(format!("- [{}] {} ({}) | {}", d.cls, d.name, meta.join(", "), d.id));
+        if !d.ancestry.is_empty() {
+            lines.push(format!("    parent chain: {}", d.ancestry.join(" <- ")));
         }
     }
     Ok(lines.join("\n"))
 }
 
 // ---------------------------------------------------------------------------
-// 4. win_services_ports — Services + listening TCP/UDP ports mapped to PID
+// 4. win_services_ports — Native Win32 SCM + iphlpapi TCP/UDP + Toolhelp32
 // ---------------------------------------------------------------------------
 
 pub fn run_win_services_ports(args: &Value) -> Result<String, String> {
@@ -928,116 +801,64 @@ pub fn run_win_services_ports(args: &Value) -> Result<String, String> {
         .unwrap_or(60)
         .clamp(1, 200) as usize;
 
-    let filter_ps = ps_single_quote(filter);
-    let mode_ps = ps_single_quote(&mode);
-    let run_only_ps = if running_only { "$true" } else { "$false" };
-
-    let script = format!(
-        r#"$ErrorActionPreference = 'SilentlyContinue'
-$flt = {filter_ps}
-$mode = {mode_ps}
-$runOnly = {run_only_ps}
-$procs = @{{}}
-Get-CimInstance Win32_Process | ForEach-Object {{
-  $procs[[int]$_.ProcessId] = @{{ name = $_.Name; exe = $_.ExecutablePath }}
-}}
-$svcs = @()
-if ($mode -eq 'both' -or $mode -eq 'services') {{
-  $rawSvc = Get-CimInstance Win32_Service
-  if ($runOnly) {{ $rawSvc = $rawSvc | Where-Object {{ $_.State -eq 'Running' }} }}
-  if ($flt -ne '') {{
-    $rawSvc = $rawSvc | Where-Object {{
-      $_.Name -like "*$flt*" -or $_.DisplayName -like "*$flt*" -or $_.PathName -like "*$flt*"
-    }}
-  }}
-  $svcs = @($rawSvc | Select-Object -First {limit} | ForEach-Object {{
-    [PSCustomObject]@{{
-      name = $_.Name
-      disp = $_.DisplayName
-      state = $_.State
-      start = $_.StartMode
-      pid = $_.ProcessId
-      path = $_.PathName
-    }}
-  }})
-}}
-$ports = @()
-if ($mode -eq 'both' -or $mode -eq 'ports') {{
-  $tcp = Get-NetTCPConnection -State Listen | ForEach-Object {{
-    $p = $procs[[int]$_.OwningProcess]
-    [PSCustomObject]@{{
-      proto = 'TCP'
-      addr = $_.LocalAddress
-      port = $_.LocalPort
-      pid = $_.OwningProcess
-      proc = if ($p) {{ $p.name }} else {{ '' }}
-      exe = if ($p) {{ $p.exe }} else {{ '' }}
-    }}
-  }}
-  $udp = Get-NetUDPEndpoint | ForEach-Object {{
-    $p = $procs[[int]$_.OwningProcess]
-    [PSCustomObject]@{{
-      proto = 'UDP'
-      addr = $_.LocalAddress
-      port = $_.LocalPort
-      pid = $_.OwningProcess
-      proc = if ($p) {{ $p.name }} else {{ '' }}
-      exe = if ($p) {{ $p.exe }} else {{ '' }}
-    }}
-  }}
-  $allP = @($tcp) + @($udp)
-  if ($flt -ne '') {{
-    $allP = $allP | Where-Object {{
-      "$($_.port)" -like "*$flt*" -or $_.proc -like "*$flt*" -or $_.exe -like "*$flt*"
-    }}
-  }}
-  $ports = @($allP | Sort-Object port, proto | Select-Object -First {limit})
-}}
-ConvertTo-Json -InputObject ([PSCustomObject]@{{ services = $svcs; ports = $ports }}) -Depth 4 -Compress
-"#
-    );
-
-    let val = run_ps_json(&script)?;
+    let flt_lower = filter.to_ascii_lowercase();
     let mut out = Vec::new();
 
     if mode == "both" || mode == "services" {
-        let svcs = val
-            .get("services")
-            .and_then(|v| v.as_array())
-            .cloned()
-            .unwrap_or_default();
+        let svcs: Vec<_> = crate::win32_native::enumerate_services()?
+            .into_iter()
+            .filter(|s| !running_only || s.state.eq_ignore_ascii_case("Running"))
+            .filter(|s| {
+                if flt_lower.is_empty() {
+                    return true;
+                }
+                s.name.to_ascii_lowercase().contains(&flt_lower)
+                    || s.display_name.to_ascii_lowercase().contains(&flt_lower)
+                    || s.binary_path.to_ascii_lowercase().contains(&flt_lower)
+            })
+            .take(limit)
+            .collect();
         out.push(format!("=== Services ({}) ===", svcs.len()));
         for s in &svcs {
-            let name = s.get("name").and_then(|v| v.as_str()).unwrap_or("");
-            let disp = s.get("disp").and_then(|v| v.as_str()).unwrap_or("");
-            let state = s.get("state").and_then(|v| v.as_str()).unwrap_or("");
-            let start = s.get("start").and_then(|v| v.as_str()).unwrap_or("");
-            let pid = s.get("pid").and_then(|v| v.as_u64()).unwrap_or(0);
-            let path = s.get("path").and_then(|v| v.as_str()).unwrap_or("");
             out.push(format!(
-                "- {name} ({disp}) | {state}/{start} | PID {pid} | {path}"
+                "- {} ({}) | {}/{} | PID {} | {}",
+                s.name, s.display_name, s.state, s.start_mode, s.pid, s.binary_path
             ));
         }
     }
 
     if mode == "both" || mode == "ports" {
-        let ports = val
-            .get("ports")
-            .and_then(|v| v.as_array())
-            .cloned()
-            .unwrap_or_default();
+        let procs = crate::win32_native::snapshot_processes();
+        let mut ports: Vec<_> = crate::win32_native::enumerate_listening_ports()?
+            .into_iter()
+            .map(|p| {
+                let (proc_name, exe) = procs
+                    .get(&p.pid)
+                    .cloned()
+                    .unwrap_or_else(|| (String::new(), String::new()));
+                (p, proc_name, exe)
+            })
+            .filter(|(p, proc_name, exe)| {
+                if flt_lower.is_empty() {
+                    return true;
+                }
+                p.port.to_string().contains(&flt_lower)
+                    || proc_name.to_ascii_lowercase().contains(&flt_lower)
+                    || exe.to_ascii_lowercase().contains(&flt_lower)
+            })
+            .collect();
+        ports.sort_by(|(a, _, _), (b, _, _)| a.port.cmp(&b.port).then_with(|| a.proto.cmp(b.proto)));
+        ports.truncate(limit);
+
         out.push(format!("=== Listening Ports ({}) ===", ports.len()));
-        for p in &ports {
-            let proto = p.get("proto").and_then(|v| v.as_str()).unwrap_or("");
-            let addr = p.get("addr").and_then(|v| v.as_str()).unwrap_or("");
-            let port = p.get("port").and_then(|v| v.as_u64()).unwrap_or(0);
-            let pid = p.get("pid").and_then(|v| v.as_u64()).unwrap_or(0);
-            let proc = p.get("proc").and_then(|v| v.as_str()).unwrap_or("");
-            let exe = p.get("exe").and_then(|v| v.as_str()).unwrap_or("");
+        for (p, proc_name, exe) in &ports {
             if exe.is_empty() {
-                out.push(format!("- {proto} {addr}:{port} | PID {pid} {proc}"));
+                out.push(format!("- {} {}:{} | PID {} {}", p.proto, p.addr, p.port, p.pid, proc_name));
             } else {
-                out.push(format!("- {proto} {addr}:{port} | PID {pid} {proc} ({exe})"));
+                out.push(format!(
+                    "- {} {}:{} | PID {} {} ({})",
+                    p.proto, p.addr, p.port, p.pid, proc_name, exe
+                ));
             }
         }
     }
@@ -1220,19 +1041,11 @@ pub fn run_win_pe_inspect(args: &Value, default_root: Option<&Path>) -> Result<S
         format!("Arch: {arch} | Subsystem: {subsystem} | Size: {} bytes", bytes.len()),
     ];
     if check_sig {
-        let sig_script = format!(
-            "$s = Get-AuthenticodeSignature -LiteralPath {}; [PSCustomObject]@{{ status = \"$($s.Status)\"; signer = if ($s.SignerCertificate) {{ $s.SignerCertificate.Subject }} else {{ '' }} }} | ConvertTo-Json -Compress",
-            ps_single_quote(&resolved.to_string_lossy())
-        );
-        if let Ok(sig) = run_ps_json(&sig_script) {
-            let raw_status = sig.get("status").and_then(|v| v.as_str()).unwrap_or("").trim();
-            let status = if raw_status.is_empty() { "Unknown" } else { raw_status };
-            let signer = sig.get("signer").and_then(|v| v.as_str()).unwrap_or("").trim();
-            if signer.is_empty() {
-                out.push(format!("Signature: {status}"));
-            } else {
-                out.push(format!("Signature: {status} ({signer})"));
-            }
+        let (status, signer) = crate::win32_native::verify_pe_authenticode(&resolved);
+        if signer.is_empty() {
+            out.push(format!("Signature: {status}"));
+        } else {
+            out.push(format!("Signature: {status} ({signer})"));
         }
     }
     if missing.is_empty() {
@@ -1248,7 +1061,7 @@ pub fn run_win_pe_inspect(args: &Value, default_root: Option<&Path>) -> Result<S
 }
 
 // ---------------------------------------------------------------------------
-// 6. win_autoruns — Startup, Run keys, Scheduled Tasks, Auto Services
+// 6. win_autoruns — Native Win32 Registry, Startup folders, schtasks, SCM
 // ---------------------------------------------------------------------------
 
 pub fn run_win_autoruns(args: &Value) -> Result<String, String> {
@@ -1267,97 +1080,113 @@ pub fn run_win_autoruns(args: &Value) -> Result<String, String> {
         .unwrap_or(80)
         .clamp(1, 200) as usize;
 
-    let filter_ps = ps_single_quote(filter);
-    let inc_ms_ps = if include_ms { "$true" } else { "$false" };
+    let mut items: Vec<(&'static str, String, String, String)> = Vec::new();
 
-    let script = format!(
-        r#"$ErrorActionPreference = 'SilentlyContinue'
-$flt = {filter_ps}
-$incMs = {inc_ms_ps}
-$items = New-Object System.Collections.Generic.List[object]
+    // 1. Registry Run / RunOnce keys
+    let run_keys = [
+        (
+            crate::win32_native::HKEY_LOCAL_MACHINE,
+            r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run",
+            r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run",
+        ),
+        (
+            crate::win32_native::HKEY_LOCAL_MACHINE,
+            r"SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce",
+            r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce",
+        ),
+        (
+            crate::win32_native::HKEY_CURRENT_USER,
+            r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run",
+            r"HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Run",
+        ),
+        (
+            crate::win32_native::HKEY_CURRENT_USER,
+            r"SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce",
+            r"HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce",
+        ),
+        (
+            crate::win32_native::HKEY_LOCAL_MACHINE,
+            r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run",
+            r"HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run",
+        ),
+    ];
+    for (root, subkey, label) in run_keys {
+        for (name, val) in crate::win32_native::reg_enum_string_values(root, subkey) {
+            items.push(("Registry", label.to_string(), name, val));
+        }
+    }
 
-$runKeys = @(
-  'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run',
-  'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce',
-  'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run',
-  'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce',
-  'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run'
-)
-foreach ($rk in $runKeys) {{
-  $props = Get-ItemProperty -Path $rk
-  if ($props) {{
-    foreach ($p in $props.PSObject.Properties) {{
-      if ($p.Name -like 'PS*') {{ continue }}
-      $items.Add([PSCustomObject]@{{ kind = 'Registry'; loc = $rk; name = $p.Name; cmd = "$($p.Value)" }})
-    }}
-  }}
-}}
+    // 2. Startup folders
+    for dir in crate::win32_native::startup_folder_paths() {
+        if let Ok(rd) = std::fs::read_dir(&dir) {
+            for entry in rd.flatten() {
+                if entry.file_type().map(|t| t.is_file()).unwrap_or(false) {
+                    let name = entry.file_name().to_string_lossy().into_owned();
+                    if name.eq_ignore_ascii_case("desktop.ini") {
+                        continue;
+                    }
+                    let full = entry.path().to_string_lossy().into_owned();
+                    items.push(("StartupFolder", dir.clone(), name, full));
+                }
+            }
+        }
+    }
 
-$startupDirs = @(
-  [Environment]::GetFolderPath('Startup'),
-  [Environment]::GetFolderPath('CommonStartup')
-)
-foreach ($sd in $startupDirs) {{
-  if ($sd -and (Test-Path -LiteralPath $sd)) {{
-    Get-ChildItem -LiteralPath $sd -File | ForEach-Object {{
-      $items.Add([PSCustomObject]@{{ kind = 'StartupFolder'; loc = $sd; name = $_.Name; cmd = $_.FullName }})
-    }}
-  }}
-}}
+    // 3. Enabled Scheduled Tasks
+    for task in crate::win32_native::enumerate_scheduled_tasks() {
+        if !task.enabled {
+            continue;
+        }
+        if !include_ms && task.task_path.to_ascii_lowercase().starts_with(r"\microsoft\") {
+            continue;
+        }
+        items.push(("ScheduledTask", task.task_path, task.task_name, task.command));
+    }
 
-Get-ScheduledTask | Where-Object {{ $_.State -ne 'Disabled' }} | ForEach-Object {{
-  if (-not $incMs -and $_.TaskPath -like '\Microsoft\*') {{ return }}
-  $act = ($_.Actions | ForEach-Object {{ "$($_.Execute) $($_.Arguments)".Trim() }}) -join '; '
-  $items.Add([PSCustomObject]@{{ kind = 'ScheduledTask'; loc = $_.TaskPath; name = $_.TaskName; cmd = $act }})
-}}
+    // 4. Auto-start Services
+    if let Ok(svcs) = crate::win32_native::enumerate_services() {
+        for s in svcs {
+            if !s.start_mode.eq_ignore_ascii_case("Auto") {
+                continue;
+            }
+            if !include_ms
+                && s.binary_path
+                    .to_ascii_lowercase()
+                    .contains(r"\windows\system32\")
+            {
+                continue;
+            }
+            items.push(("AutoService", s.state, s.name, s.binary_path));
+        }
+    }
 
-Get-CimInstance Win32_Service -Filter "StartMode='Auto'" | ForEach-Object {{
-  if (-not $incMs -and $_.PathName -like '*\Windows\system32\*') {{ return }}
-  $items.Add([PSCustomObject]@{{ kind = 'AutoService'; loc = $_.State; name = $_.Name; cmd = "$($_.PathName)" }})
-}}
+    let flt_lower = filter.to_ascii_lowercase();
+    let matched: Vec<_> = items
+        .into_iter()
+        .filter(|(kind, loc, name, cmd)| {
+            if flt_lower.is_empty() {
+                return true;
+            }
+            kind.to_ascii_lowercase().contains(&flt_lower)
+                || name.to_ascii_lowercase().contains(&flt_lower)
+                || cmd.to_ascii_lowercase().contains(&flt_lower)
+                || loc.to_ascii_lowercase().contains(&flt_lower)
+        })
+        .take(limit)
+        .collect();
 
-$res = $items
-if ($flt -ne '') {{
-  $res = $res | Where-Object {{ $_.name -like "*$flt*" -or $_.cmd -like "*$flt*" -or $_.loc -like "*$flt*" }}
-}}
-$res = @($res | Select-Object -First {limit} | ForEach-Object {{
-  $missing = $false
-  $raw = "$($_.cmd)".Trim()
-  if ($raw -ne '') {{
-    $exe = ''
-    if ($raw.StartsWith('"')) {{
-      $q2 = $raw.IndexOf('"', 1)
-      if ($q2 -gt 1) {{ $exe = $raw.Substring(1, $q2 - 1) }}
-    }} else {{
-      $exe = ($raw -split '\s+', 2)[0]
-    }}
-    $exe = [Environment]::ExpandEnvironmentVariables($exe)
-    if ($exe -match '^[A-Za-z]:\\' -and -not (Test-Path -LiteralPath $exe)) {{
-      $missing = $true
-    }}
-  }}
-  [PSCustomObject]@{{ kind = $_.kind; loc = $_.loc; name = $_.name; cmd = $_.cmd; missing = $missing }}
-}})
-ConvertTo-Json -InputObject $res -Depth 3 -Compress
-"#
-    );
-
-    let val = run_ps_json(&script)?;
-    let arr = match val {
-        Value::Array(a) => a,
-        Value::Object(o) => vec![Value::Object(o)],
-        _ => Vec::new(),
-    };
-    if arr.is_empty() {
+    if matched.is_empty() {
         return Ok("[no matching autorun entries]".to_string());
     }
-    let mut out = vec![format!("Autoruns ({} entries):", arr.len())];
-    for item in &arr {
-        let kind = item.get("kind").and_then(|v| v.as_str()).unwrap_or("");
-        let loc = item.get("loc").and_then(|v| v.as_str()).unwrap_or("");
-        let name = item.get("name").and_then(|v| v.as_str()).unwrap_or("");
-        let cmd = item.get("cmd").and_then(|v| v.as_str()).unwrap_or("");
-        let missing = item.get("missing").and_then(|v| v.as_bool()).unwrap_or(false);
+    let mut out = vec![format!("Autoruns ({} entries):", matched.len())];
+    for (kind, loc, name, cmd) in &matched {
+        let exe_raw = crate::win32_native::extract_command_executable(cmd);
+        let exe = crate::win32_native::expand_env_strings(&exe_raw);
+        let is_drive_path = exe.len() >= 3
+            && exe.as_bytes()[0].is_ascii_alphabetic()
+            && exe.as_bytes()[1] == b':'
+            && exe.as_bytes()[2] == b'\\';
+        let missing = is_drive_path && !Path::new(&exe).exists();
         let tag = if missing { " [MISSING]" } else { "" };
         out.push(format!("- [{kind}]{tag} {name} ({loc}) -> {cmd}"));
     }
@@ -1491,63 +1320,28 @@ pub fn run_win_reg_snapshot(args: &Value) -> Result<String, String> {
 }
 
 // ---------------------------------------------------------------------------
-// 8. win_disk_health — Physical disk / NVMe SMART counters
+// 8. win_disk_health — Native Win32 IOCTL_STORAGE_QUERY_PROPERTY + NVMe SMART
 // ---------------------------------------------------------------------------
 
 pub fn run_win_disk_health() -> Result<String, String> {
-    let script = r#"$ErrorActionPreference = 'SilentlyContinue'
-$disks = @(Get-PhysicalDisk | ForEach-Object {
-  $rel = $_ | Get-StorageReliabilityCounter
-  [PSCustomObject]@{
-    num = $_.DeviceId
-    name = $_.FriendlyName
-    bus = "$($_.BusType)"
-    media = "$($_.MediaType)"
-    health = "$($_.HealthStatus)"
-    op = "$($_.OperationalStatus)"
-    gb = [math]::Round($_.Size / 1GB, 1)
-    temp = if ($rel) { $rel.Temperature } else { $null }
-    wear = if ($rel) { $rel.Wear } else { $null }
-    readErr = if ($rel) { $rel.ReadErrorsTotal } else { $null }
-    writeErr = if ($rel) { $rel.WriteErrorsTotal } else { $null }
-    hours = if ($rel) { $rel.PowerOnHours } else { $null }
-  }
-})
-ConvertTo-Json -InputObject $disks -Depth 3 -Compress
-"#;
-
-    let val = run_ps_json(script)?;
-    let arr = match val {
-        Value::Array(a) => a,
-        Value::Object(o) => vec![Value::Object(o)],
-        _ => Vec::new(),
-    };
-    if arr.is_empty() {
-        return Ok("[no physical disks reported by Get-PhysicalDisk]".to_string());
+    let disks = crate::win32_native::enumerate_physical_disks()?;
+    if disks.is_empty() {
+        return Ok("[no physical disks reported]".to_string());
     }
-    let mut lines = vec![format!("Physical Disks ({}):", arr.len())];
-    for d in &arr {
-        let num = d.get("num").and_then(|v| v.as_str()).unwrap_or("?");
-        let name = d.get("name").and_then(|v| v.as_str()).unwrap_or("?");
-        let bus = d.get("bus").and_then(|v| v.as_str()).unwrap_or("?");
-        let media = d.get("media").and_then(|v| v.as_str()).unwrap_or("?");
-        let health = d.get("health").and_then(|v| v.as_str()).unwrap_or("?");
-        let gb = d.get("gb").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let mut lines = vec![format!("Physical Disks ({}):", disks.len())];
+    for d in &disks {
         let mut smart = Vec::new();
-        if let Some(t) = d.get("temp").and_then(|v| v.as_i64()) {
+        if let Some(t) = d.temp_c {
             smart.push(format!("{t}C"));
         }
-        if let Some(w) = d.get("wear").and_then(|v| v.as_i64()) {
+        if let Some(w) = d.wear_pct {
             smart.push(format!("wear={w}%"));
         }
-        if let Some(h) = d.get("hours").and_then(|v| v.as_i64()) {
+        if let Some(h) = d.power_on_hours {
             smart.push(format!("{h}h"));
         }
-        if let Some(re) = d.get("readErr").and_then(|v| v.as_i64()) {
-            smart.push(format!("readErr={re}"));
-        }
-        if let Some(we) = d.get("writeErr").and_then(|v| v.as_i64()) {
-            smart.push(format!("writeErr={we}"));
+        if let Some(err) = d.media_errors {
+            smart.push(format!("mediaErr={err}"));
         }
         let smart_str = if smart.is_empty() {
             "SMART=n/a (may need Admin)".to_string()
@@ -1555,7 +1349,8 @@ ConvertTo-Json -InputObject $disks -Depth 3 -Compress
             smart.join(", ")
         };
         lines.push(format!(
-            "- Disk {num}: {name} | {gb} GB {bus}/{media} | {health} | {smart_str}"
+            "- Disk {}: {} | {} GB {}/{} | {} | {}",
+            d.num, d.name, d.gb, d.bus, d.media, d.health, smart_str
         ));
     }
     Ok(lines.join("\n"))
@@ -1777,12 +1572,45 @@ mod tests {
         assert!(missing.is_err(), "expected error for nonexistent log, got: {missing:?}");
 
         let sp = run_win_services_ports(&json!({
+            "mode": "both",
+            "limit": 8
+        }))
+        .unwrap();
+        assert!(sp.contains("=== Services ("), "got: {sp}");
+        assert!(sp.contains("=== Listening Ports ("), "got: {sp}");
+
+        let sp_ev = run_win_services_ports(&json!({
             "mode": "services",
             "filter": "EventLog",
             "limit": 5
         }))
         .unwrap();
-        assert!(sp.contains("EventLog"), "got: {sp}");
+        assert!(sp_ev.contains("EventLog"), "got: {sp_ev}");
+    }
+
+    #[test]
+    fn win_hw_tree_and_autoruns_return_structured_output() {
+        let hw = run_win_hw_tree(&json!({ "filter": "Display", "limit": 5 })).unwrap();
+        assert!(hw.contains("Matched ") && hw.contains("parent chain:"), "got: {hw}");
+
+        let ar = run_win_autoruns(&json!({ "include_microsoft": true, "limit": 12 })).unwrap();
+        assert!(ar.contains("Autoruns ("), "got: {ar}");
+
+        let ar_tasks = run_win_autoruns(&json!({
+            "filter": "ScheduledTask",
+            "include_microsoft": true,
+            "limit": 6
+        }))
+        .unwrap();
+        assert!(ar_tasks.contains("[ScheduledTask]"), "got: {ar_tasks}");
+
+        let ar_svcs = run_win_autoruns(&json!({
+            "filter": "AutoService",
+            "include_microsoft": false,
+            "limit": 6
+        }))
+        .unwrap();
+        assert!(ar_svcs.contains("[AutoService]"), "got: {ar_svcs}");
     }
 
     #[test]

@@ -1,22 +1,11 @@
 //! Windows Network Stack servicing MCP tools for the embedded Codex harness:
-//! - `win_net_adapters`   — NIC link speed, status, driver version, MAC, IPv4/IPv6, gateway, DNS
+//! - `win_net_adapters`   — Pure-Rust Win32 `GetAdaptersAddresses` + Registry NIC driver version
 //! - `win_net_diag`       — Pure-Rust sub-second DNS resolution + TCP port connect latency test
-//! - `win_firewall_rules` — Active Windows Defender Firewall rules by name, port, or program
+//! - `win_firewall_rules` — Pure-Rust Windows Firewall registry store + `SHLoadIndirectString`
 
 use serde_json::{json, Value};
 use std::net::{TcpStream, ToSocketAddrs};
-use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
-
-#[cfg(windows)]
-fn apply_no_window(cmd: &mut Command) {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    cmd.creation_flags(CREATE_NO_WINDOW);
-}
-
-#[cfg(not(windows))]
-fn apply_no_window(_cmd: &mut Command) {}
 
 pub fn tool_definitions() -> Vec<Value> {
     vec![
@@ -60,61 +49,8 @@ pub fn tool_definitions() -> Vec<Value> {
     ]
 }
 
-fn ps_single_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "''"))
-}
-
-fn encode_ps_utf16le_base64(script: &str) -> String {
-    use base64::Engine;
-    let mut bytes = Vec::with_capacity(script.len() * 2);
-    for unit in script.encode_utf16() {
-        bytes.extend_from_slice(&unit.to_le_bytes());
-    }
-    base64::engine::general_purpose::STANDARD.encode(&bytes)
-}
-
-fn run_ps_json(script: &str) -> Result<Value, String> {
-    let encoded = encode_ps_utf16le_base64(script);
-    let mut cmd = Command::new("powershell.exe");
-    apply_no_window(&mut cmd);
-    let sys_root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
-    cmd.env(
-        "PSModulePath",
-        format!("{sys_root}\\System32\\WindowsPowerShell\\v1.0\\Modules"),
-    );
-    cmd.args([
-        "-NoProfile",
-        "-NonInteractive",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-EncodedCommand",
-        &encoded,
-    ])
-    .stdin(Stdio::null())
-    .stdout(Stdio::piped())
-    .stderr(Stdio::piped());
-
-    let output = cmd
-        .output()
-        .map_err(|e| format!("failed to launch powershell.exe: {e}"))?;
-    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-    if !output.status.success() && stdout.is_empty() {
-        return Err(if stderr.is_empty() {
-            format!("powershell exited with {:?}", output.status.code())
-        } else {
-            stderr
-        });
-    }
-    if stdout.is_empty() {
-        return Ok(json!([]));
-    }
-    serde_json::from_str::<Value>(&stdout)
-        .map_err(|e| format!("failed to parse JSON from PowerShell: {e} (stderr: {stderr})"))
-}
-
 // ---------------------------------------------------------------------------
-// 1. win_net_adapters
+// 1. win_net_adapters — Pure Win32 iphlpapi.dll GetAdaptersAddresses
 // ---------------------------------------------------------------------------
 
 pub fn run_win_net_adapters(args: &Value) -> Result<String, String> {
@@ -128,73 +64,38 @@ pub fn run_win_net_adapters(args: &Value) -> Result<String, String> {
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
 
-    let filter_ps = ps_single_quote(filter);
-    let up_ps = if up_only { "$true" } else { "$false" };
+    let flt = filter.to_ascii_lowercase();
+    let adapters: Vec<_> = crate::win32_native::enumerate_net_adapters()?
+        .into_iter()
+        .filter(|a| !up_only || a.status.eq_ignore_ascii_case("Up"))
+        .filter(|a| {
+            if flt.is_empty() {
+                return true;
+            }
+            a.name.to_ascii_lowercase().contains(&flt)
+                || a.desc.to_ascii_lowercase().contains(&flt)
+                || a.ipv4.to_ascii_lowercase().contains(&flt)
+                || a.ipv6.to_ascii_lowercase().contains(&flt)
+        })
+        .collect();
 
-    let script = format!(
-        r#"$ErrorActionPreference = 'SilentlyContinue'
-$flt = {filter_ps}
-$upOnly = {up_ps}
-$ipMap = @{{}}
-Get-NetIPConfiguration | ForEach-Object {{
-  $ipMap[$_.InterfaceIndex] = $_
-}}
-$adapters = @(Get-NetAdapter)
-if ($upOnly) {{ $adapters = $adapters | Where-Object {{ $_.Status -eq 'Up' }} }}
-$out = @($adapters | ForEach-Object {{
-  $cfg = $ipMap[$_.ifIndex]
-  $v4 = if ($cfg -and $cfg.IPv4Address) {{ ($cfg.IPv4Address | ForEach-Object {{ "$($_.IPAddress)/$($_.PrefixLength)" }}) -join ', ' }} else {{ '' }}
-  $v6 = if ($cfg -and $cfg.IPv6Address) {{ ($cfg.IPv6Address | Where-Object {{ $_.AddressState -ne 'Deprecated' }} | ForEach-Object {{ "$($_.IPAddress)/$($_.PrefixLength)" }}) -join ', ' }} else {{ '' }}
-  $gw = if ($cfg -and $cfg.IPv4DefaultGateway) {{ ($cfg.IPv4DefaultGateway | ForEach-Object {{ $_.NextHop }}) -join ', ' }} else {{ '' }}
-  $dns = if ($cfg -and $cfg.DNSServer) {{ ($cfg.DNSServer | ForEach-Object {{ $_.ServerAddresses }} | Where-Object {{ $_ -notlike 'fec0:*' }}) -join ', ' }} else {{ '' }}
-  [PSCustomObject]@{{
-    name = $_.Name
-    desc = $_.InterfaceDescription
-    status = "$($_.Status)"
-    speed = $_.LinkSpeed
-    mac = $_.MacAddress
-    drv = $_.DriverVersion
-    ipv4 = $v4
-    ipv6 = $v6
-    gw = $gw
-    dns = $dns
-  }}
-}})
-if ($flt -ne '') {{
-  $out = @($out | Where-Object {{ $_.name -like "*$flt*" -or $_.desc -like "*$flt*" -or $_.ipv4 -like "*$flt*" -or $_.ipv6 -like "*$flt*" }})
-}}
-ConvertTo-Json -InputObject $out -Depth 3 -Compress
-"#
-    );
-
-    let val = run_ps_json(&script)?;
-    let arr = match val {
-        Value::Array(a) => a,
-        Value::Object(o) => vec![Value::Object(o)],
-        _ => Vec::new(),
-    };
-    if arr.is_empty() {
+    if adapters.is_empty() {
         return Ok("[no matching network adapters]".to_string());
     }
-    let mut lines = vec![format!("Network Adapters ({}):", arr.len())];
-    for a in &arr {
-        let name = a.get("name").and_then(|v| v.as_str()).unwrap_or("?");
-        let desc = a.get("desc").and_then(|v| v.as_str()).unwrap_or("");
-        let status = a.get("status").and_then(|v| v.as_str()).unwrap_or("?");
-        let speed = a.get("speed").and_then(|v| v.as_str()).unwrap_or("");
-        let mac = a.get("mac").and_then(|v| v.as_str()).unwrap_or("");
-        let drv = a.get("drv").and_then(|v| v.as_str()).unwrap_or("");
-        let ipv4 = a.get("ipv4").and_then(|v| v.as_str()).unwrap_or("");
-        let ipv6 = a.get("ipv6").and_then(|v| v.as_str()).unwrap_or("");
-        let gw = a.get("gw").and_then(|v| v.as_str()).unwrap_or("");
-        let dns = a.get("dns").and_then(|v| v.as_str()).unwrap_or("");
-
-        lines.push(format!("- {name} [{status}, {speed}] | {desc} | drv={drv} | MAC={mac}"));
-        if !ipv4.is_empty() || !ipv6.is_empty() || !gw.is_empty() || !dns.is_empty() {
-            if ipv6.is_empty() {
-                lines.push(format!("    IPv4={ipv4} | GW={gw} | DNS={dns}"));
+    let mut lines = vec![format!("Network Adapters ({}):", adapters.len())];
+    for a in &adapters {
+        lines.push(format!(
+            "- {} [{}, {}] | {} | drv={} | MAC={}",
+            a.name, a.status, a.speed, a.desc, a.drv, a.mac
+        ));
+        if !a.ipv4.is_empty() || !a.ipv6.is_empty() || !a.gw.is_empty() || !a.dns.is_empty() {
+            if a.ipv6.is_empty() {
+                lines.push(format!("    IPv4={} | GW={} | DNS={}", a.ipv4, a.gw, a.dns));
             } else {
-                lines.push(format!("    IPv4={ipv4} | IPv6={ipv6} | GW={gw} | DNS={dns}"));
+                lines.push(format!(
+                    "    IPv4={} | IPv6={} | GW={} | DNS={}",
+                    a.ipv4, a.ipv6, a.gw, a.dns
+                ));
             }
         }
     }
@@ -256,7 +157,7 @@ pub fn run_win_net_diag(args: &Value) -> Result<String, String> {
 }
 
 // ---------------------------------------------------------------------------
-// 3. win_firewall_rules
+// 3. win_firewall_rules — Pure Win32 Registry + SHLoadIndirectString
 // ---------------------------------------------------------------------------
 
 pub fn run_win_firewall_rules(args: &Value) -> Result<String, String> {
@@ -280,73 +181,47 @@ pub fn run_win_firewall_rules(args: &Value) -> Result<String, String> {
         .unwrap_or(50)
         .clamp(1, 150) as usize;
 
-    let dir_ps = match direction.as_str() {
-        "inbound" => "'Inbound'",
-        "outbound" => "'Outbound'",
-        "both" => "''",
-        other => return Err(format!("invalid 'direction': '{other}' (expected inbound|outbound|both)")),
+    let want_dir = match direction.as_str() {
+        "inbound" => Some("Inbound"),
+        "outbound" => Some("Outbound"),
+        "both" => None,
+        other => {
+            return Err(format!(
+                "invalid 'direction': '{other}' (expected inbound|outbound|both)"
+            ))
+        }
     };
-    let filter_ps = ps_single_quote(filter);
-    let enabled_ps = if enabled_only { "$true" } else { "$false" };
 
-    let script = format!(
-        r#"$ErrorActionPreference = 'SilentlyContinue'
-$flt = {filter_ps}
-$dir = {dir_ps}
-$enOnly = {enabled_ps}
-$rules = Get-NetFirewallRule
-if ($enOnly) {{ $rules = $rules | Where-Object {{ $_.Enabled -eq 'True' }} }}
-if ($dir -ne '') {{ $rules = $rules | Where-Object {{ "$($_.Direction)" -eq $dir }} }}
-$isPortFlt = ($flt -match '^\d+$')
-if ($flt -ne '' -and -not $isPortFlt) {{
-  $rules = $rules | Where-Object {{
-    $_.DisplayName -like "*$flt*" -or $_.Name -like "*$flt*" -or $_.DisplayGroup -like "*$flt*"
-  }}
-}}
-if (-not $isPortFlt) {{
-  $rules = @($rules | Select-Object -First {limit})
-}}
-$out = @()
-foreach ($r in $rules) {{
-  $pf = $r | Get-NetFirewallPortFilter
-  $lport = if ($pf) {{ "$($pf.LocalPort)" }} else {{ 'Any' }}
-  if ($isPortFlt -and ($lport -notlike "*$flt*")) {{ continue }}
-  $af = $r | Get-NetFirewallApplicationFilter
-  $out += [PSCustomObject]@{{
-    name = $r.DisplayName
-    dir = "$($r.Direction)"
-    action = "$($r.Action)"
-    prof = "$($r.Profile)"
-    proto = if ($pf) {{ "$($pf.Protocol)" }} else {{ 'Any' }}
-    lport = $lport
-    prog = if ($af) {{ "$($af.Program)" }} else {{ 'Any' }}
-  }}
-  if ($out.Count -ge {limit}) {{ break }}
-}}
-ConvertTo-Json -InputObject $out -Depth 3 -Compress
-"#
-    );
+    let is_port_flt = !filter.is_empty() && filter.bytes().all(|b| b.is_ascii_digit());
+    let flt_lower = filter.to_ascii_lowercase();
 
-    let val = run_ps_json(&script)?;
-    let arr = match val {
-        Value::Array(a) => a,
-        Value::Object(o) => vec![Value::Object(o)],
-        _ => Vec::new(),
-    };
-    if arr.is_empty() {
+    let matched: Vec<_> = crate::win32_native::enumerate_firewall_rules()?
+        .into_iter()
+        .filter(|r| !enabled_only || r.enabled)
+        .filter(|r| want_dir.map_or(true, |d| r.direction.eq_ignore_ascii_case(d)))
+        .filter(|r| {
+            if filter.is_empty() {
+                return true;
+            }
+            if is_port_flt {
+                return r.local_port.contains(filter);
+            }
+            r.display_name.to_ascii_lowercase().contains(&flt_lower)
+                || r.raw_name.to_ascii_lowercase().contains(&flt_lower)
+                || r.group.to_ascii_lowercase().contains(&flt_lower)
+                || r.program.to_ascii_lowercase().contains(&flt_lower)
+        })
+        .take(limit)
+        .collect();
+
+    if matched.is_empty() {
         return Ok("[no matching Windows Firewall rules]".to_string());
     }
-    let mut lines = vec![format!("Firewall Rules ({}):", arr.len())];
-    for r in &arr {
-        let name = r.get("name").and_then(|v| v.as_str()).unwrap_or("");
-        let dir = r.get("dir").and_then(|v| v.as_str()).unwrap_or("");
-        let action = r.get("action").and_then(|v| v.as_str()).unwrap_or("");
-        let prof = r.get("prof").and_then(|v| v.as_str()).unwrap_or("");
-        let proto = r.get("proto").and_then(|v| v.as_str()).unwrap_or("Any");
-        let lport = r.get("lport").and_then(|v| v.as_str()).unwrap_or("Any");
-        let prog = r.get("prog").and_then(|v| v.as_str()).unwrap_or("Any");
+    let mut lines = vec![format!("Firewall Rules ({}):", matched.len())];
+    for r in &matched {
         lines.push(format!(
-            "- [{dir}/{action}] {name} | {proto}:{lport} | profile={prof} | prog={prog}"
+            "- [{}/{}] {} | {}:{} | profile={} | prog={}",
+            r.direction, r.action, r.display_name, r.protocol, r.local_port, r.profile, r.program
         ));
     }
     Ok(lines.join("\n"))
@@ -357,9 +232,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn win_net_adapters_and_diag_return_structured_output() {
+    fn win_net_adapters_diag_and_firewall_return_structured_output() {
         let adapters = run_win_net_adapters(&json!({})).unwrap();
         assert!(adapters.contains("Network Adapters"), "got: {adapters}");
+
+        let fw = run_win_firewall_rules(&json!({ "direction": "both", "enabled_only": true, "limit": 8 })).unwrap();
+        assert!(fw.contains("Firewall Rules"), "got: {fw}");
 
         // Loopback TCP listener to test win_net_diag offline/deterministically
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
