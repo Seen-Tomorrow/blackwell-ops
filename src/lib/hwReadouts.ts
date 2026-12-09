@@ -138,7 +138,7 @@ export function cpuTempTitle(cpu: CpuInfo): string {
   if (t != null && Number.isFinite(t) && t > 0) {
     return `CPU temperature ${t.toFixed(1)}°C`;
   }
-  return "CPU temperature unavailable — uses Windows ACPI thermal zones, HWiNFO (Shared Memory enabled), or Core Temp";
+  return "CPU temperature unavailable — uses Windows ACPI thermal zones, HWiNFO (Shared Memory enabled), Core Temp, MSI Afterburner, or AIDA64";
 }
 
 /* ── NVML throttle reasons ──────────────────────────────────────── */

@@ -3,11 +3,13 @@
 //! Priority order (all in-process, zero subprocesses, zero Ring0 drivers):
 //! 1. HWiNFO shared memory (`Global\HWiNFO_SENS_SM2` / `Local\HWiNFO_SENS_SM2`)
 //! 2. Core Temp shared memory (`CoreTempMappingObjectEx` / `CoreTempMappingObject`)
-//! 3. Windows PDH `\Thermal Zone Information(*)\Temperature` (native ACPI thermal zones)
+//! 3. MSI Afterburner shared memory (`MAHMSharedMemory`)
+//! 4. AIDA64 shared memory (`AIDA64_SensorValues`)
+//! 5. Windows PDH `\Thermal Zone Information(*)\Temperature` (native ACPI thermal zones)
 //!
 //! Desktop AMD/Intel boards that omit ACPI thermal zones simply return `None` until the
-//! user runs HWiNFO (with Shared Memory enabled) or Core Temp, at which point readings pick
-//! up automatically without restarting the app.
+//! user runs HWiNFO (Shared Memory enabled), Core Temp, MSI Afterburner, or AIDA64, at
+//! which point readings pick up automatically without restarting the app.
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -225,6 +227,110 @@ pub fn parse_coretemp_cpu_temp(bytes: &[u8]) -> Option<f32> {
     max_temp.map(round_tenth)
 }
 
+/// Parse an MSI Afterburner `MAHMSharedMemory` snapshot and return CPU temperature in °C.
+pub fn parse_afterburner_cpu_temp(bytes: &[u8]) -> Option<f32> {
+    if bytes.len() < 32 {
+        return None;
+    }
+    let sig = read_u32_le(bytes, 0)?;
+    // 'MAHM' (0x4D41484D) or 'MHAM' depending on literal endianness.
+    if sig != 0x4D41_484D && sig != 0x4D48_414D {
+        return None;
+    }
+    let header_sz = read_u32_le(bytes, 8)? as usize;
+    let entry_cnt = (read_u32_le(bytes, 12)? as usize).min(1024);
+    let entry_sz = read_u32_le(bytes, 16)? as usize;
+    if header_sz < 32 || entry_sz < 0x518 {
+        return None;
+    }
+
+    let mut best: Option<(u8, f64)> = None;
+    for i in 0..entry_cnt {
+        let Some(base) = i.checked_mul(entry_sz).and_then(|d| header_sz.checked_add(d)) else {
+            break;
+        };
+        if base + 0x518 > bytes.len() {
+            break;
+        }
+        let name = cstr_slice(&bytes[base..base + 260]).to_ascii_lowercase();
+        let units = cstr_slice(&bytes[base + 260..base + 520]);
+        let raw = read_f32_le(bytes, base + 0x514)? as f64;
+        if !raw.is_finite() || raw >= 1e10 {
+            continue;
+        }
+        let temp_c = if units.contains('F') || units.contains('f') {
+            (raw - 32.0) * 5.0 / 9.0
+        } else {
+            raw
+        };
+        if !valid_temp_c(temp_c) {
+            continue;
+        }
+        let rank = if name == "cpu temperature" || name == "cpu package temperature" {
+            Some(0u8)
+        } else if name.starts_with("cpu") && name.contains("temp") {
+            Some(1u8)
+        } else {
+            None
+        };
+        if let Some(r) = rank {
+            if best.map_or(true, |(br, _)| r < br) {
+                best = Some((r, temp_c));
+                if r == 0 {
+                    break;
+                }
+            }
+        }
+    }
+    best.map(|(_, t)| round_tenth(t))
+}
+
+/// Parse an AIDA64 `AIDA64_SensorValues` XML shared-memory snapshot for CPU temperature in °C.
+pub fn parse_aida64_cpu_temp(bytes: &[u8]) -> Option<f32> {
+    let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+    let text = std::str::from_utf8(&bytes[..end]).ok()?;
+    let mut best: Option<(u8, f64)> = None;
+    let mut rem = text;
+    while let Some(pos) = rem.find("<temp>") {
+        let after = &rem[pos + 6..];
+        let Some(close) = after.find("</temp>") else {
+            break;
+        };
+        let block = &after[..close];
+        rem = &after[close + 7..];
+
+        let tag = |name: &str| -> Option<&str> {
+            let open = format!("<{name}>");
+            let close = format!("</{name}>");
+            let s = block.find(&open)? + open.len();
+            let e = block[s..].find(&close)?;
+            Some(block[s..s + e].trim())
+        };
+        let id = tag("id").unwrap_or("").to_ascii_uppercase();
+        let label = tag("label").unwrap_or("").to_ascii_lowercase();
+        let val: f64 = tag("value")?.parse().ok()?;
+        if !valid_temp_c(val) {
+            continue;
+        }
+        let rank = if id == "TCPU" || id == "TCPUPKG" || id == "TDIODE" || label == "cpu diode" || label == "cpu package" {
+            Some(0u8)
+        } else if id.starts_with("TCPU") || label == "cpu" || label.starts_with("cpu ") {
+            Some(1u8)
+        } else {
+            None
+        };
+        if let Some(r) = rank {
+            if best.map_or(true, |(br, _)| r < br) {
+                best = Some((r, val));
+                if r == 0 {
+                    break;
+                }
+            }
+        }
+    }
+    best.map(|(_, t)| round_tenth(t))
+}
+
 struct CpuTempSampler {
     last_shm_miss: Option<Instant>,
     #[cfg(windows)]
@@ -331,6 +437,16 @@ fn sample_shared_memory_windows() -> Option<f32> {
     }
     for name in &["CoreTempMappingObjectEx", "CoreTempMappingObject"] {
         if let Some(temp) = read_shared_memory_with(name, parse_coretemp_cpu_temp) {
+            return Some(temp);
+        }
+    }
+    for name in &["MAHMSharedMemory", r"Global\MAHMSharedMemory"] {
+        if let Some(temp) = read_shared_memory_with(name, parse_afterburner_cpu_temp) {
+            return Some(temp);
+        }
+    }
+    for name in &["AIDA64_SensorValues", r"Global\AIDA64_SensorValues"] {
+        if let Some(temp) = read_shared_memory_with(name, parse_aida64_cpu_temp) {
             return Some(temp);
         }
     }
@@ -610,5 +726,25 @@ mod tests {
         assert_eq!(kelvin_to_celsius(0.0), None);
         assert_eq!(kelvin_to_celsius(200.0), None); // -73 C rejected
         assert_eq!(kelvin_to_celsius(500.0), None); // 226 C rejected
+    }
+
+    #[test]
+    fn afterburner_and_aida64_parsers_extract_cpu_temp() {
+        let mut mahm = vec![0u8; 32 + 1324 * 2];
+        mahm[0..4].copy_from_slice(&0x4D41_484Du32.to_le_bytes());
+        mahm[8..12].copy_from_slice(&32u32.to_le_bytes());
+        mahm[12..16].copy_from_slice(&2u32.to_le_bytes());
+        mahm[16..20].copy_from_slice(&1324u32.to_le_bytes());
+        write_cstr(&mut mahm[32..32 + 260], "GPU temperature");
+        write_cstr(&mut mahm[32 + 260..32 + 520], "C");
+        mahm[32 + 0x514..32 + 0x518].copy_from_slice(&44.0f32.to_le_bytes());
+        let e2 = 32 + 1324;
+        write_cstr(&mut mahm[e2..e2 + 260], "CPU temperature");
+        write_cstr(&mut mahm[e2 + 260..e2 + 520], "C");
+        mahm[e2 + 0x514..e2 + 0x518].copy_from_slice(&67.8f32.to_le_bytes());
+        assert_eq!(parse_afterburner_cpu_temp(&mahm), Some(67.8));
+
+        let xml = b"<temp><id>TGPU1</id><label>GPU</label><value>41</value></temp><temp><id>TCPUPKG</id><label>CPU Package</label><value>62.5</value></temp>\0";
+        assert_eq!(parse_aida64_cpu_temp(xml), Some(62.5));
     }
 }
