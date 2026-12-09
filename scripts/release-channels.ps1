@@ -333,6 +333,21 @@ function Merge-ChannelReleases {
     return @($sorted | Select-Object -First $Retention)
 }
 
+function Get-EngineVersionSortKey {
+    param($Entry)
+    $maj = 0; $min = 0; $pat = 0
+    if ($Entry.PSObject.Properties.Name -contains 'version' -and $Entry.version) {
+        if ([string]$Entry.version -match '^v?(\d+)\.(\d+)\.(\d+)') {
+            $maj = [int]$Matches[1]; $min = [int]$Matches[2]; $pat = [int]$Matches[3]
+        }
+    }
+    $buildNo = 0
+    if ($Entry.PSObject.Properties.Name -contains 'build' -and $Entry.build) {
+        if ([string]$Entry.build -match '^b(\d+)') { $buildNo = [int]$Matches[1] }
+    }
+    return ('{0:D6}.{1:D6}.{2:D6}.{3:D10}' -f $maj, $min, $pat, $buildNo)
+}
+
 # Engines are retained per (provider, profile): shipping `edge` must never evict `stable`
 # or another provider's builds.
 function Merge-EngineChannelEntries {
@@ -346,12 +361,12 @@ function Merge-EngineChannelEntries {
     $byProfile = $all | Group-Object { '{0}/{1}' -f $_.provider.ToLowerInvariant(), $_.profile.ToLowerInvariant() }
     foreach ($grp in $byProfile) {
         $kept += @($grp.Group |
-            Sort-Object { [int](($_.build -replace '^b(\d+).*$', '$1')) } -Descending |
+            Sort-Object { Get-EngineVersionSortKey $_ } -Descending |
             Select-Object -First $Retention)
     }
 
     return @($kept | Sort-Object `
-        @{ Expression = { [int](($_.build -replace '^b(\d+).*$', '$1')) }; Descending = $true }, `
+        @{ Expression = { Get-EngineVersionSortKey $_ }; Descending = $true }, `
         @{ Expression = { $_.provider }; Descending = $false }, `
         @{ Expression = { $_.profile }; Descending = $false })
 }

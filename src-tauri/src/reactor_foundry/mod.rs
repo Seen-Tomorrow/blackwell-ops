@@ -645,13 +645,15 @@ async fn stage_git_ops<'a>(ctx: &BuildCtx<'a>) -> Result<std::path::PathBuf, Str
             format!("Invalid engine root (no parent): {}", engine_root.display())
         })?;
         let heartbeat = spawn_repo_heartbeat(app_handle.clone(), "cloning repository", BuildPhase::GitClone);
-        let clone_output = git_hidden_output(
+        // Treeless partial clone (`--filter=blob:none`) fetches only HEAD blobs (fast like
+        // `--depth 1`) while keeping the full commit graph so CMake's `git rev-list --count HEAD`
+        // reports the true upstream LLAMA_BUILD_NUMBER and PR merges find their merge-base.
+        let mut clone_output = git_hidden_output(
             git_exe.clone(),
             clone_parent.to_path_buf(),
             vec![
                 "clone".into(),
-                "--depth".into(),
-                "1".into(),
+                "--filter=blob:none".into(),
                 "--recursive".into(),
                 git_url.clone(),
                 "-b".into(),
@@ -661,6 +663,32 @@ async fn stage_git_ops<'a>(ctx: &BuildCtx<'a>) -> Result<std::path::PathBuf, Str
         )
         .await
         .map_err(|e| format!("Git clone failed: {}", e))?;
+
+        // Fallback for custom git hosts that do not advertise partial-clone filter support.
+        if !clone_output.status.success() {
+            let stderr_l = String::from_utf8_lossy(&clone_output.stderr).to_ascii_lowercase();
+            if stderr_l.contains("filter") {
+                if src_dir.exists() {
+                    let _ = tokio::fs::remove_dir_all(&src_dir).await;
+                }
+                clone_output = git_hidden_output(
+                    git_exe.clone(),
+                    clone_parent.to_path_buf(),
+                    vec![
+                        "clone".into(),
+                        "--depth".into(),
+                        "1".into(),
+                        "--recursive".into(),
+                        git_url.clone(),
+                        "-b".into(),
+                        branch.to_string(),
+                        src_dir.to_string_lossy().into_owned(),
+                    ],
+                )
+                .await
+                .map_err(|e| format!("Git clone failed: {}", e))?;
+            }
+        }
         heartbeat.abort();
 
         if !clone_output.status.success() {

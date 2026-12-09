@@ -141,13 +141,33 @@ fn scan_catalog(
     None
 }
 
-/// Build number from an engine identity: `b11887-6050b467`, or a legacy stored
-/// `version: 0.7.0-dev (build 11869, commit …)` string.
+/// Parse a leading `MAJOR.MINOR.PATCH` semver tuple from an engine version string
+/// (e.g. `"1.1.1-dev (build 755)"`, `"version: 1.1.0-dev (build 12949)"`, `"0.9.0-dev"`).
+pub fn version_semver(version: &str) -> Option<(u64, u64, u64)> {
+    let t = version.trim();
+    let t = t.strip_prefix("version:").map(str::trim).unwrap_or(t);
+    let t = t.strip_prefix('v').unwrap_or(t);
+    let token = t
+        .split(|c: char| c.is_whitespace() || c == '(' || c == '-' || c == '+')
+        .next()?;
+    let mut parts = token.split('.');
+    let major = parts.next()?.parse::<u64>().ok()?;
+    let minor = parts.next()?.parse::<u64>().ok()?;
+    let patch = parts.next()?.parse::<u64>().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some((major, minor, patch))
+}
+
+/// Build number from an engine identity: `b11887-6050b467`, `1.1.1-dev (build 755)`,
+/// or a bare 3+ digit build number.
 pub fn version_build_number(version: &str) -> Option<u64> {
     let t = version.trim();
     if let Some(rest) = t.strip_prefix('b') {
         let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-        if digits.len() >= 3 {
+        let after = rest.as_bytes().get(digits.len()).copied();
+        if !digits.is_empty() && matches!(after, None | Some(b'-')) {
             return digits.parse().ok();
         }
     }
@@ -156,33 +176,71 @@ pub fn version_build_number(version: &str) -> Option<u64> {
             .chars()
             .take_while(|c| c.is_ascii_digit())
             .collect();
-        if digits.len() >= 3 {
+        if !digits.is_empty() {
             return digits.parse().ok();
         }
+    }
+    let digits: String = t.chars().take_while(|c| c.is_ascii_digit()).collect();
+    if digits.len() >= 3 && digits.len() == t.len() {
+        return digits.parse().ok();
     }
     None
 }
 
+/// Compare two engine identities using `(semver, build_number)` ordering:
+/// - When both sides carry a `MAJOR.MINOR.PATCH` semver and they differ, semver wins
+///   (so `1.1.1-dev (build 755)` is newer than `1.1.0-dev (build 12949)` even if a
+///   shallow clone produced a smaller commit count).
+/// - Otherwise compare by build number when both sides have one.
+pub fn compare_engine_identity(
+    a_version: &str,
+    a_build: &str,
+    b_version: &str,
+    b_build: &str,
+) -> Option<std::cmp::Ordering> {
+    let sa = version_semver(a_version).or_else(|| version_semver(a_build));
+    let sb = version_semver(b_version).or_else(|| version_semver(b_build));
+    if let (Some(va), Some(vb)) = (sa, sb) {
+        if va != vb {
+            return Some(va.cmp(&vb));
+        }
+    }
+    let ba = version_build_number(a_build).or_else(|| version_build_number(a_version));
+    let bb = version_build_number(b_build).or_else(|| version_build_number(b_version));
+    match (ba, bb) {
+        (Some(na), Some(nb)) => Some(na.cmp(&nb)),
+        _ => None,
+    }
+}
+
 /// No explicit preference: the newest *engine build* wins, whatever its source. Ordering by
-/// build id (not file mtime) is stable across copies; sources with unreadable identities fall
-/// back to pack > local build > bundled seed.
+/// `(semver, build id)` (not file mtime) is stable across copies; sources with unreadable
+/// identities fall back to pack > local build > bundled seed.
 fn auto_pick_source(
     bundled: &Option<(String, BuildInfo)>,
     foundry: &Option<(String, BuildInfo)>,
     catalog: &Option<(String, BuildInfo)>,
 ) -> &'static str {
-    let mut best: Option<(&'static str, u64)> = None;
+    let mut best: Option<(&'static str, &str)> = None;
     for (id, entry) in [
         (SOURCE_CATALOG, catalog),
         (SOURCE_FOUNDRY, foundry),
         (SOURCE_BUNDLED, bundled),
     ] {
         let Some((_, info)) = entry else { continue };
-        let Some(number) = version_build_number(&info.version) else {
+        if version_semver(&info.version).is_none() && version_build_number(&info.version).is_none()
+        {
             continue;
+        }
+        let wins = match best {
+            None => true,
+            Some((_, cur_ver)) => {
+                compare_engine_identity(&info.version, &info.version, cur_ver, cur_ver)
+                    == Some(std::cmp::Ordering::Greater)
+            }
         };
-        if best.map_or(true, |(_, current)| number > current) {
-            best = Some((id, number));
+        if wins {
+            best = Some((id, info.version.as_str()));
         }
     }
     if let Some((id, _)) = best {
@@ -460,6 +518,26 @@ mod source_tests {
         assert_eq!(
             auto_pick_source(&build_entry(11900), &build_entry(11887), &build_entry(11870)),
             SOURCE_BUNDLED
+        );
+    }
+
+    /// Higher upstream semver wins even when a shallow local clone has a lower commit count.
+    #[test]
+    fn newer_semver_beats_higher_shallow_build_number() {
+        let older_pack = entry("1.1.0-dev (build 12949)");
+        let newer_local = entry("1.1.1-dev (build 755)");
+        let bundled = entry("0.9.0-dev (build 12192)");
+        assert_eq!(
+            auto_pick_source(&bundled, &newer_local, &older_pack),
+            SOURCE_FOUNDRY
+        );
+        assert_eq!(
+            compare_engine_identity("1.1.1-dev (build 755)", "", "1.1.0-dev", "b12949-ee467158"),
+            Some(std::cmp::Ordering::Greater)
+        );
+        assert_eq!(
+            compare_engine_identity("1.1.0-dev (build 12949)", "", "1.1.0-dev", "b12950-aaaaaaaa"),
+            Some(std::cmp::Ordering::Less)
         );
     }
 

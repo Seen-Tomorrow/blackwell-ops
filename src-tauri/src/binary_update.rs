@@ -209,45 +209,55 @@ fn version_commit(v: &str) -> Option<String> {
     found
 }
 
-/// Build number from `b11870-...`; bundled semver strings have none.
-fn version_build_number(v: &str) -> Option<u64> {
-    let t = v.trim();
-    // `b11870-74bca395` (sidecar / pack names)
-    let bare = t.strip_prefix('b').unwrap_or(t);
-    let digits: String = bare.chars().take_while(|c| c.is_ascii_digit()).collect();
-    if digits.len() >= 3 {
-        return digits.parse().ok();
-    }
-    // `0.7.0-dev (build 11870)` (probed server line)
-    if let Some(pos) = t.find("build ") {
-        let digits: String = t[pos + 6..]
-            .chars()
-            .take_while(|c| c.is_ascii_digit())
-            .collect();
-        if digits.len() >= 3 {
-            return digits.parse().ok();
-        }
-    }
-    None
-}
-
 /// True only when the published pack is genuinely newer than what is installed. A local build
-/// of a different (newer) commit must not advertise the older pack as an update.
-fn is_newer_pack(installed: &str, latest: &str) -> bool {
-    if norm_release_version(installed) == norm_release_version(latest) {
+/// of a newer semver or commit must not advertise an older pack as an update.
+fn is_newer_pack(installed: &str, latest_version: &str, latest_build: &str) -> bool {
+    if norm_release_version(installed) == norm_release_version(latest_build) {
         return false;
     }
-    let same_commit = match (version_commit(installed), version_commit(latest)) {
+    let same_commit = match (version_commit(installed), version_commit(latest_build)) {
         (Some(a), Some(b)) => a == b || a.starts_with(&b) || b.starts_with(&a),
         _ => false,
     };
     if same_commit {
         return false;
     }
-    match (version_build_number(installed), version_build_number(latest)) {
-        (Some(i), Some(l)) => l > i,
-        _ => true,
+    match crate::profile_binaries::compare_engine_identity(
+        installed,
+        installed,
+        latest_version,
+        latest_build,
+    ) {
+        Some(std::cmp::Ordering::Less) => true,
+        Some(std::cmp::Ordering::Equal | std::cmp::Ordering::Greater) => false,
+        None => true,
     }
+}
+
+/// True when the published pack should light the `UPDATE AVAILABLE` badge for a profile:
+/// the active binary must be genuinely older than the published pack, AND any already-downloaded
+/// `catalog` copy must also be older (switching away from an already-current downloaded pack
+/// to a local or bundled build must not re-advertise the same pack as a new download).
+fn should_advertise_pack_update(
+    active_version: Option<&str>,
+    catalog_version: Option<&str>,
+    latest_version: &str,
+    latest_build: &str,
+) -> bool {
+    let Some(active) = active_version else {
+        return false;
+    };
+    if is_placeholder_install_version(active) {
+        return false;
+    }
+    if let Some(cat) = catalog_version {
+        if !is_placeholder_install_version(cat)
+            && !is_newer_pack(cat, latest_version, latest_build)
+        {
+            return false;
+        }
+    }
+    is_newer_pack(active, latest_version, latest_build)
 }
 
 /// Human label for a published engine pack: `0.8.0-dev (build 12017)` — the shape the ENGINE
@@ -258,7 +268,7 @@ fn engine_display_version(llama_version: &str, build: &str) -> String {
     if version.is_empty() {
         return build.to_string();
     }
-    match version_build_number(build) {
+    match crate::profile_binaries::version_build_number(build) {
         Some(n) => format!("{version} (build {n})"),
         None => version.to_string(),
     }
@@ -358,17 +368,24 @@ pub async fn check_binary_updates(
             ),
         };
 
-        // Header/CONFIG badges: only real versioned upgrades of something already installed.
-        // Comparison runs on the machine identity (build id), display uses llama's version.
+        let latest_semver = entry.map(|e| e.version.as_str()).unwrap_or("");
+        let catalog_version = provider
+            .as_ref()
+            .and_then(|p| p.inventory_per_env.get(profile))
+            .and_then(|inv| inv.catalog.as_ref())
+            .and_then(|c| c.info.as_ref())
+            .map(|info| info.version.as_str());
+
+        // Header/CONFIG badges: only real versioned upgrades of something already installed
+        // when neither the active binary nor the already-downloaded pack is current.
         let available = pack_available
             && has_binary
-            && installed_version
-                .as_ref()
-                .map(|v| !is_placeholder_install_version(v))
-                .unwrap_or(false)
-            && installed_version
-                .as_ref()
-                .is_some_and(|inst| is_newer_pack(inst, &latest_build));
+            && should_advertise_pack_update(
+                installed_version.as_deref(),
+                catalog_version,
+                latest_semver,
+                &latest_build,
+            );
 
         let latest_version = match entry {
             Some(e) => engine_display_version(&e.version, &e.build),
@@ -555,10 +572,10 @@ pub fn activate_provider_pack(
         let catalog_info =
             crate::engine_utils::enrich_build_info_cuda_arch(base_info, &provider.build_profile);
 
-        let prev_active_build = provider
+        let prev_active_version = provider
             .build_info_per_env
             .get(profile)
-            .and_then(|b| crate::profile_binaries::version_build_number(&b.version));
+            .map(|b| b.version.clone());
 
         // Upsert inv.catalog unconditionally (first-time pack download has inv.catalog == None).
         let inv = provider
@@ -571,12 +588,20 @@ pub fn activate_provider_pack(
         });
 
         // Auto-activate catalog when the downloaded pack is at least as new as the active build.
-        let new_build = crate::profile_binaries::version_build_number(&catalog_info.version);
-        let should_activate = match (new_build, prev_active_build) {
-            (Some(new_b), Some(cur_b)) => new_b >= cur_b,
-            (Some(_), None) => true,
-            (None, None) => !provider.binary_source_per_env.contains_key(profile),
-            (None, Some(_)) => false,
+        let new_has_id = crate::profile_binaries::version_semver(&catalog_info.version).is_some()
+            || crate::profile_binaries::version_build_number(&catalog_info.version).is_some();
+        let should_activate = match prev_active_version.as_deref() {
+            Some(cur_v) => match crate::profile_binaries::compare_engine_identity(
+                &catalog_info.version,
+                &catalog_info.version,
+                cur_v,
+                cur_v,
+            ) {
+                Some(std::cmp::Ordering::Greater | std::cmp::Ordering::Equal) => true,
+                Some(std::cmp::Ordering::Less) => false,
+                None => new_has_id || !provider.binary_source_per_env.contains_key(profile),
+            },
+            None => new_has_id || !provider.binary_source_per_env.contains_key(profile),
         };
         if should_activate {
             provider.binary_source_per_env.insert(
@@ -816,28 +841,64 @@ pub async fn get_startup_updates(app_handle: tauri::AppHandle) -> Result<Startup
 
 #[cfg(test)]
 mod version_tests {
-    use super::{engine_display_version, is_newer_pack};
+    use super::{engine_display_version, is_newer_pack, should_advertise_pack_update};
 
     #[test]
     fn same_commit_is_not_an_update() {
-        assert!(!is_newer_pack("0.7.0-dev (d327bf1f)", "b11869-d327bf1f"));
+        assert!(!is_newer_pack("0.7.0-dev (d327bf1f)", "0.7.0-dev", "b11869-d327bf1f"));
     }
 
     #[test]
     fn local_build_of_a_newer_commit_is_not_downgraded() {
-        assert!(!is_newer_pack("b11887-6050b467", "b11870-74bca395"));
+        assert!(!is_newer_pack("b11887-6050b467", "", "b11870-74bca395"));
     }
 
     #[test]
     fn newer_pack_is_an_update() {
-        assert!(is_newer_pack("b11800-6abcdef", "b11870-74bca395"));
+        assert!(is_newer_pack("b11800-6abcdef", "", "b11870-74bca395"));
     }
 
     #[test]
-    fn probed_version_and_channel_build_compare_by_build_number() {
-        assert!(!is_newer_pack("0.8.0-dev (build 12017)", "b12017-5047748f"));
-        assert!(is_newer_pack("0.8.0-dev (build 12017)", "b12187-5047748f"));
-        assert!(!is_newer_pack("0.9.0-dev (build 12187)", "b12017-5047748f"));
+    fn probed_version_and_channel_build_compare_by_semver_then_build() {
+        assert!(!is_newer_pack("0.8.0-dev (build 12017)", "0.8.0-dev", "b12017-5047748f"));
+        assert!(is_newer_pack("0.8.0-dev (build 12017)", "0.8.0-dev", "b12187-5047748f"));
+        assert!(!is_newer_pack("0.9.0-dev (build 12187)", "0.8.0-dev", "b12017-5047748f"));
+        // Higher upstream semver with a smaller shallow commit count is NOT older.
+        assert!(!is_newer_pack("1.1.1-dev (build 755)", "1.1.0-dev", "b12949-ee467158"));
+        assert!(!is_newer_pack("1.1.1-dev (build 1)", "1.1.0-dev", "b12949-ee467158"));
+        assert!(is_newer_pack("0.9.0-dev (build 12192)", "1.1.0-dev", "b12949-ee467158"));
+    }
+
+    #[test]
+    fn switching_to_local_build_when_catalog_is_current_does_not_retrigger_update() {
+        // Downloaded pack is already at 1.1.0-dev (12949); switching active to newer local build
+        // (even with a shallow build number) or another local source must not advertise 12949 again.
+        assert!(!should_advertise_pack_update(
+            Some("1.1.1-dev (build 755)"),
+            Some("1.1.0-dev (build 12949)"),
+            "1.1.0-dev",
+            "b12949-ee467158",
+        ));
+        assert!(!should_advertise_pack_update(
+            Some("1.1.0-dev (build 42)"),
+            Some("1.1.0-dev (build 12949)"),
+            "1.1.0-dev",
+            "b12949-ee467158",
+        ));
+        // When a genuinely newer pack lands on the channel (1.2.0-dev), update lights up again.
+        assert!(should_advertise_pack_update(
+            Some("1.1.1-dev (build 755)"),
+            Some("1.1.0-dev (build 12949)"),
+            "1.2.0-dev",
+            "b13500-deadbeef",
+        ));
+        // Without a downloaded catalog copy, older bundled build still shows update.
+        assert!(should_advertise_pack_update(
+            Some("0.9.0-dev (build 12192)"),
+            None,
+            "1.1.0-dev",
+            "b12949-ee467158",
+        ));
     }
 
     #[test]

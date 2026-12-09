@@ -124,6 +124,22 @@ pub(crate) async fn git_hard_sync_branch(
     src_dir: &std::path::Path,
     branch: &str,
 ) -> Result<(), String> {
+    // Restore the full commit graph (without historical blobs) if this clone was created
+    // shallow, so CMake's `git rev-list --count HEAD` reports the true LLAMA_BUILD_NUMBER.
+    if is_shallow_repo(git_exe, src_dir).await {
+        let _ = git_hidden_output(
+            git_exe.to_path_buf(),
+            src_dir.to_path_buf(),
+            vec![
+                "fetch".into(),
+                "--filter=blob:none".into(),
+                "--unshallow".into(),
+                "origin".into(),
+            ],
+        )
+        .await;
+    }
+
     let remote_ref = format!("origin/{branch}");
     // Explicit refspec: a bare `git fetch origin <branch>` only updates FETCH_HEAD —
     // the remote-tracking ref is created only when it is already known, so a branch

@@ -95,6 +95,11 @@ $keptEdge = @($kept | Where-Object { $_.profile -eq 'edge' })
 $keptStable = @($kept | Where-Object { $_.profile -eq 'stable' })
 Assert-True ($keptEdge.Count -eq 3) 'retains 3 newest edge builds'
 Assert-True ($keptStable.Count -eq 1 -and $keptStable[0].build -eq 'b11869-d327bf1f') 'edge never evicts stable'
+$shallowNewer = @(
+    [pscustomobject]@{ build = 'b755-0a59041a'; provider = 'ggml-master'; profile = 'edge'; asset = 'ENGINE_edge_755.7z'; version = '1.1.1-dev'; sha256 = $sha; sizeBytes = 100000000; cuda = '13.4' }
+)
+$keptSemver = @(Merge-EngineChannelEntries -Previous ([pscustomobject]@{ engines = $kept }) -NewEntries $shallowNewer -Retention 3 | Where-Object { $_.profile -eq 'edge' })
+Assert-True ($keptSemver[0].version -eq '1.1.1-dev') 'higher engine semver outranks higher legacy build number'
 
 # 4. manifest files & date round-trip regression
 $dir = Join-Path $env:TEMP ('bw-relch-' + [guid]::NewGuid().ToString('N'))

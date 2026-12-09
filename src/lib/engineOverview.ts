@@ -195,13 +195,21 @@ export function buildEngineOverview(
   };
 }
 
-/** Build number from `b11887-6050b467`; null for unknown identities. */
+/** Leading `MAJOR.MINOR.PATCH` semver tuple from an engine version string, or null. */
+export function semverOf(version: string | null | undefined): [number, number, number] | null {
+  if (!version) return null;
+  const cleaned = version.trim().replace(/^version:\s*/i, "").replace(/^v/i, "");
+  const m = /^(\d+)\.(\d+)\.(\d+)(?:$|[-\s(+])/.exec(cleaned);
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+}
+
+/** Build number from `b11887-6050b467` or `1.1.1-dev (build 755)`; null for unknown identities. */
 export function buildNumberOf(version: string | null | undefined): number | null {
   if (!version) return null;
   const text = version.trim();
-  const bare = /^b(\d{3,})/i.exec(text);
+  const bare = /^b(\d+)(?:$|-)/i.exec(text);
   if (bare) return Number(bare[1]);
-  const parenthesized = /\(build\s+(\d{3,})\)/i.exec(text);
+  const parenthesized = /\(build\s+(\d+)\)/i.exec(text);
   return parenthesized ? Number(parenthesized[1]) : null;
 }
 
@@ -226,8 +234,8 @@ export type PackDownloadAction = "download" | "redownload" | "update";
 
 /**
  * The catalogue only knows packs: no downloaded copy → DOWNLOAD; same build → RE-DOWNLOAD;
- * a higher published build → UPDATE. A lower published build stays DOWNLOAD (the user may
- * deliberately want it).
+ * a higher published `(semver, build)` → UPDATE. A lower published build stays DOWNLOAD
+ * (the user may deliberately want it).
  */
 export function packDownloadAction(
   packVersion: string | null,
@@ -235,6 +243,13 @@ export function packDownloadAction(
 ): PackDownloadAction {
   if (!catalogVersion) return "download";
   if (packVersion && packVersion === catalogVersion) return "redownload";
+  const ps = semverOf(packVersion);
+  const ls = semverOf(catalogVersion);
+  if (ps && ls) {
+    for (let i = 0; i < 3; i++) {
+      if (ps[i] !== ls[i]) return ps[i] > ls[i] ? "update" : "download";
+    }
+  }
   const pack = buildNumberOf(packVersion);
   const local = buildNumberOf(catalogVersion);
   if (pack !== null && local !== null) {

@@ -132,15 +132,6 @@ struct EngineSource {
     build: String,
 }
 
-fn parse_engine_build_number(build: &str) -> Option<u64> {
-    build
-        .strip_prefix('b')?
-        .split('-')
-        .next()?
-        .parse::<u64>()
-        .ok()
-}
-
 /// Read `build-info.txt`:
 /// - foundry: `<version> (build N)` + `commit <sha>`
 /// - pack sidecar: `<version> (build N)` or `b<build>-<sha>`
@@ -507,11 +498,15 @@ async fn build_distribution_state(
             };
             let sha = String::new();
             let packed_build = packed.map(|p| p.build.clone()).unwrap_or_default();
-            let source_build = source.as_ref().map(|s| s.build.clone());
-            let source_newer = match (source_build.as_deref(), packed_build.as_str()) {
-                (Some(s), packed) if !packed.is_empty() => {
-                    parse_engine_build_number(s).unwrap_or(0)
-                        > parse_engine_build_number(packed).unwrap_or(0)
+            let packed_ver = packed.map(|p| p.llama_version.as_str()).unwrap_or("");
+            let source_newer = match (&source, packed_build.as_str()) {
+                (Some(src), pb) if !pb.is_empty() => {
+                    crate::profile_binaries::compare_engine_identity(
+                        &src.version,
+                        &src.build,
+                        packed_ver,
+                        pb,
+                    ) == Some(std::cmp::Ordering::Greater)
                 }
                 (Some(_), _) => true,
                 _ => false,

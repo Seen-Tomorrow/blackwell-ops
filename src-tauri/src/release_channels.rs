@@ -329,7 +329,7 @@ impl EngineChannelManifest {
     }
 
     /// The current entry for a profile. `engines[]` keeps retained builds for rollback and
-    /// prune input (newest first today), so never trust the order — pick the highest build.
+    /// prune input (newest first today), so never trust the order — pick the highest `(semver, build)`.
     pub fn entry(&self, provider: &str, profile: &str) -> Option<&EngineChannelEntry> {
         self.engines
             .iter()
@@ -337,7 +337,12 @@ impl EngineChannelManifest {
                 e.provider.eq_ignore_ascii_case(provider)
                     && e.profile.eq_ignore_ascii_case(profile)
             })
-            .max_by_key(|e| engine_build_number(&e.build))
+            .max_by_key(|e| {
+                (
+                    crate::profile_binaries::version_semver(&e.version).unwrap_or((0, 0, 0)),
+                    engine_build_number(&e.build),
+                )
+            })
     }
 }
 
