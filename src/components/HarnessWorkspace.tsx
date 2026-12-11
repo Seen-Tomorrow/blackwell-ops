@@ -1916,12 +1916,12 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                     ))}
                     {swarmMode === "tiered" && brainSeat && brainParallel <= 1 && (
                       <div className="harness-swarm-warn type-tiny">
-                        BRAIN has 1 slot — specialists auto-route to WORKER until BRAIN runs with --parallel 2+ (keep UNIFIED-KV off so S1 stays reserved for root).
+                        BRAIN has 1 slot — specialists auto-route to WORKER until BRAIN runs with --parallel 2+ (reserves S1 for root).
                       </div>
                     )}
                     {swarmMode === "brain_first" && brainSeat && brainParallel <= 1 && (
                       <div className="harness-swarm-warn type-tiny">
-                        BRAIN has 1 slot — subagents serialize on slot 0. Use --parallel 2–4 with UNIFIED-KV off to keep slot 0 reserved for root.
+                        BRAIN has 1 slot — subagents serialize on slot 0. Use --parallel 2–4 to keep slot 0 reserved for root.
                       </div>
                     )}
                     <div className="harness-tools-popover__hint type-tiny">

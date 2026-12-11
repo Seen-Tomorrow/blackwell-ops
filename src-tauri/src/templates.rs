@@ -967,6 +967,41 @@ impl ProviderTemplate {
             args.push("--no-warmup".into());
         }
 
+        // In unified KV mode with parallel >= 2, llama-server eagerly clears every idle
+        // slot on each new request unless `--no-cache-idle-slots` is passed. Keep idle
+        // slots warm in VRAM unless `--no-kv-unified` or an explicit idle-slot flag is set.
+        let mut effective_parallel = config.get_parallel();
+        let mut kv_split = false;
+        let mut idx = 0;
+        while idx < args.len() {
+            let a = args[idx].as_str();
+            if a == "--parallel" || a == "-np" {
+                if let Some(val) = args.get(idx + 1).and_then(|s| s.parse::<i64>().ok()) {
+                    effective_parallel = val;
+                    idx += 1;
+                }
+            } else if let Some(val) = a
+                .strip_prefix("--parallel=")
+                .or_else(|| a.strip_prefix("-np="))
+                .and_then(|s| s.parse::<i64>().ok())
+            {
+                effective_parallel = val;
+            } else if a == "--no-kv-unified" || a == "-no-kvu" {
+                kv_split = true;
+            } else if a == "--kv-unified" || a == "-kvu" {
+                kv_split = false;
+            }
+            idx += 1;
+        }
+        if effective_parallel >= 2
+            && !kv_split
+            && !args
+                .iter()
+                .any(|a| a == "--cache-idle-slots" || a == "--no-cache-idle-slots")
+        {
+            args.push("--no-cache-idle-slots".into());
+        }
+
         if sp.fit_style.as_str() == "ggml_fit_params"
             && config
                 .extra_params
@@ -1416,6 +1451,102 @@ mod build_cmd_tests {
         let joined = sample_template().build_command(&config, "", &[ctx]).join(" ");
         assert!(joined.contains("--warmup"), "{joined}");
         assert!(!joined.contains("--no-warmup"), "{joined}");
+    }
+
+    #[test]
+    fn unified_multi_slot_keeps_idle_slots_in_vram_unless_split_or_overridden() {
+        let mut parallel = arg_param("parallel", "--parallel", "3");
+        parallel.order = 0;
+        let mut unified = arg_param("unified_kv", "--no-kv-unified", "on");
+        unified.ptype = "switch_inverted".to_string();
+        unified.values = vec![serde_json::json!("on"), serde_json::json!("off")];
+        unified.order = 1;
+        let params = vec![parallel, unified];
+
+        // parallel >= 2 with unified KV ON -> injects --no-cache-idle-slots once.
+        let mut extra = HashMap::new();
+        extra.insert("parallel".to_string(), serde_json::json!("3"));
+        extra.insert("unified_kv".to_string(), serde_json::json!("on"));
+        let config = EngineConfig {
+            alias: "BRAIN".to_string(),
+            model_path: "model.gguf".to_string(),
+            port: 8888,
+            backend_type: "ggml-master".to_string(),
+            binary_profile: String::new(),
+            extra_params: extra,
+        };
+        let args = sample_template().build_command(&config, "", &params);
+        assert_eq!(
+            args.iter().filter(|a| *a == "--no-cache-idle-slots").count(),
+            1,
+            "{args:?}"
+        );
+
+        // parallel == 1 -> omitted.
+        let mut single_extra = HashMap::new();
+        single_extra.insert("parallel".to_string(), serde_json::json!("1"));
+        single_extra.insert("unified_kv".to_string(), serde_json::json!("on"));
+        let single_cfg = EngineConfig {
+            extra_params: single_extra,
+            ..config.clone()
+        };
+        let single_args = sample_template().build_command(&single_cfg, "", &params);
+        assert!(
+            !single_args.iter().any(|a| a == "--no-cache-idle-slots"),
+            "{single_args:?}"
+        );
+
+        // Split KV (--no-kv-unified) -> omitted.
+        let mut split_extra = HashMap::new();
+        split_extra.insert("parallel".to_string(), serde_json::json!("3"));
+        split_extra.insert("unified_kv".to_string(), serde_json::json!("off"));
+        let split_cfg = EngineConfig {
+            extra_params: split_extra,
+            ..config.clone()
+        };
+        let split_args = sample_template().build_command(&split_cfg, "", &params);
+        assert!(split_args.iter().any(|a| a == "--no-kv-unified"), "{split_args:?}");
+        assert!(
+            !split_args.iter().any(|a| a == "--no-cache-idle-slots"),
+            "{split_args:?}"
+        );
+
+        // Explicit --cache-idle-slots override wins.
+        let mut override_extra = config.extra_params.clone();
+        override_extra.insert(
+            "__test_args_add".to_string(),
+            serde_json::json!(["--cache-idle-slots"]),
+        );
+        let override_cfg = EngineConfig {
+            extra_params: override_extra,
+            ..config.clone()
+        };
+        let override_args = sample_template().build_command(&override_cfg, "", &params);
+        assert!(override_args.iter().any(|a| a == "--cache-idle-slots"), "{override_args:?}");
+        assert!(
+            !override_args.iter().any(|a| a == "--no-cache-idle-slots"),
+            "{override_args:?}"
+        );
+
+        // Explicit --no-cache-idle-slots is not duplicated.
+        let mut explicit_extra = config.extra_params.clone();
+        explicit_extra.insert(
+            "__test_args_add".to_string(),
+            serde_json::json!(["--no-cache-idle-slots"]),
+        );
+        let explicit_cfg = EngineConfig {
+            extra_params: explicit_extra,
+            ..config
+        };
+        let explicit_args = sample_template().build_command(&explicit_cfg, "", &params);
+        assert_eq!(
+            explicit_args
+                .iter()
+                .filter(|a| *a == "--no-cache-idle-slots")
+                .count(),
+            1,
+            "{explicit_args:?}"
+        );
     }
 
     /// A saved placement has to reach the CLI. `tensor_split` is a `text` row the panel cannot

@@ -295,7 +295,13 @@ impl HarnessManager {
             }
 
             let (slot_ctx, unified_pool) = effective_slot_ctx(probe_data.slot_ctx, e.n_ctx, par);
-            if probe_changed && unified_pool && derive_role(&e.alias) == "brain" {
+            let has_no_cache_idle_slots = crate::session_log::launch_cmd_for_port(e.port)
+                .is_some_and(|cmd| cmd.contains("--no-cache-idle-slots"));
+            if probe_changed
+                && unified_pool
+                && !has_no_cache_idle_slots
+                && derive_role(&e.alias) == "brain"
+            {
                 crate::output_console::emit_blackwell_output_console_utils_line(
                     &format!(
                         "[harness] {} shares one unified KV pool across {par} slots: llama-server's idle-slot cache \
