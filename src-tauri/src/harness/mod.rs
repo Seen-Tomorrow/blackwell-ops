@@ -6,7 +6,7 @@ pub mod rpc;
 pub mod wire_log;
 
 use crate::engine::AppContext;
-use harness_bridge::seat_router::{start_seat_router, SeatRouterHandle, SeatTarget};
+use harness_bridge::seat_router::{start_seat_router, SeatRouterHandle, SeatTarget, SwarmMode};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -31,7 +31,9 @@ pub struct HarnessStatus {
     pub dev_mcp_elevated: bool,
     pub delete_guard: String,
     pub delete_guard_rules_path: String,
+    pub swarm_mode: String,
     pub brave_key_configured: bool,
+    pub config_stale: bool,
 }
 
 struct ElevatedMcpSidecar {
@@ -40,17 +42,36 @@ struct ElevatedMcpSidecar {
     token: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct SeatProbeKey {
+    port: u16,
+    n_ctx: usize,
+    parallel: i64,
+    model_path: String,
+    model_name: String,
+}
+
+#[derive(Debug, Clone, Default)]
+struct SeatProbeData {
+    slot_ctx: Option<u64>,
+    reasoning_levels: Option<Vec<String>>,
+}
+
 struct HarnessInner {
     router: Option<SeatRouterHandle>,
     rpc: Option<Arc<rpc::CodexRpcClient>>,
     last_max_threads: Option<usize>,
-    last_context_window: Option<u64>,
+    last_seat_models: Option<Vec<install::SeatModelMeta>>,
+    last_swarm_mode: Option<SwarmMode>,
+    seat_probe_cache: std::collections::HashMap<SeatProbeKey, SeatProbeData>,
+    swarm_mode: SwarmMode,
     mcp_config: harness_bridge::mcp_fs::McpToolsConfig,
     elevated_mcp: Option<ElevatedMcpSidecar>,
     dev_mcp_pid: Option<u32>,
     dev_mcp_elevated: bool,
     dev_mcp_token: Option<String>,
     last_workspace_root: Option<String>,
+    config_stale: bool,
 }
 
 fn load_brave_api_key_from_keyring() -> Option<String> {
@@ -103,7 +124,16 @@ pub async fn run_mcp_serve_cli() -> Option<i32> {
 
 pub struct HarnessManager {
     inner: Mutex<HarnessInner>,
+    /// Serialize rpc spawn/stop transitions (always acquire before `inner`).
+    rpc_lifecycle: Mutex<()>,
     delete_guard: Arc<guard::DeleteGuard>,
+}
+
+struct SyncSeatsResult {
+    seats: Vec<SeatTarget>,
+    max_threads: usize,
+    seat_models: Vec<install::SeatModelMeta>,
+    has_loading: bool,
 }
 
 impl HarnessManager {
@@ -115,14 +145,19 @@ impl HarnessManager {
                 router: None,
                 rpc: None,
                 last_max_threads: None,
-                last_context_window: None,
+                last_seat_models: None,
+                last_swarm_mode: None,
+                seat_probe_cache: std::collections::HashMap::new(),
+                swarm_mode: SwarmMode::default(),
                 mcp_config,
                 elevated_mcp: None,
                 dev_mcp_pid: None,
                 dev_mcp_elevated: false,
                 dev_mcp_token: None,
                 last_workspace_root: None,
+                config_stale: false,
             }),
+            rpc_lifecycle: Mutex::new(()),
             delete_guard: Arc::new(guard::DeleteGuard::new(guard::default_rules_path())),
         }
     }
@@ -159,40 +194,136 @@ impl HarnessManager {
                     .is_some_and(crate::engine_utils::is_process_alive),
             delete_guard: self.delete_guard.mode().as_str().to_string(),
             delete_guard_rules_path: self.delete_guard.rules_path().display().to_string(),
+            swarm_mode: guard.swarm_mode.as_str().to_string(),
             brave_key_configured: guard.mcp_config.brave_api_key.is_some(),
+            config_stale: running && guard.config_stale,
         }
     }
 
     async fn sync_seats_from_stack(
         &self,
         stack: &Arc<Mutex<crate::engine_stack::EngineStack>>,
-    ) -> (Vec<SeatTarget>, usize, Option<u64>) {
+        probe_timeout: std::time::Duration,
+    ) -> SyncSeatsResult {
         let entries = {
             let guard = stack.lock().await;
             guard.get_status()
         };
-        let planned_context_window = entries
+        let has_loading = entries.iter().any(|e| e.status == "LOADING");
+        let (active_swarm_mode, cached_probes) = {
+            let guard = self.inner.lock().await;
+            (guard.swarm_mode, guard.seat_probe_cache.clone())
+        };
+        let brain_parallel = entries
             .iter()
             .filter(|e| e.status == "RUNNING" || e.status == "LOADING")
             .find(|e| derive_role(&e.alias) == "brain")
-            .or_else(|| {
-                entries
-                    .iter()
-                    .find(|e| e.status == "RUNNING" || e.status == "LOADING")
-            })
-            .map(|e| e.n_ctx as u64)
-            .filter(|&c| c > 0);
-        let planned_max_threads = entries
+            .map(|e| e.parallel.max(1) as usize);
+        let worker_parallel = entries
             .iter()
             .filter(|e| e.status == "RUNNING" || e.status == "LOADING")
             .find(|e| derive_role(&e.alias) == "worker")
-            .or_else(|| {
-                entries
-                    .iter()
-                    .find(|e| e.status == "RUNNING" || e.status == "LOADING")
-            })
-            .map(|e| (e.parallel.max(1) as usize + 1).clamp(2, 17))
-            .unwrap_or(5);
+            .map(|e| e.parallel.max(1) as usize);
+        let any_parallel = entries
+            .iter()
+            .find(|e| e.status == "RUNNING" || e.status == "LOADING")
+            .map(|e| e.parallel.max(1) as usize);
+        let planned_max_threads = compute_max_subagent_threads(
+            active_swarm_mode,
+            brain_parallel,
+            worker_parallel,
+            any_parallel,
+        );
+
+        let mut updated_probes: Vec<(SeatProbeKey, SeatProbeData)> = Vec::new();
+        let probe_client = reqwest::Client::builder()
+            .connect_timeout(probe_timeout.min(std::time::Duration::from_millis(500)))
+            .timeout(probe_timeout)
+            .build()
+            .ok();
+
+        let mut seat_models: Vec<install::SeatModelMeta> = Vec::new();
+        for e in entries
+            .iter()
+            .filter(|e| e.status == "RUNNING" || e.status == "LOADING")
+        {
+            let par = e.parallel.max(1) as usize;
+            let key = SeatProbeKey {
+                port: e.port,
+                n_ctx: e.n_ctx,
+                parallel: e.parallel,
+                model_path: e.model_path.clone(),
+                model_name: e.model_name.clone(),
+            };
+            let mut probe_data = cached_probes.get(&key).cloned().unwrap_or_default();
+            let mut probe_changed = false;
+
+            if e.status == "RUNNING" && e.port > 0 {
+                if let Some(ref client) = probe_client {
+                    let need_ctx = probe_data.slot_ctx.is_none();
+                    let need_reasoning = probe_data.reasoning_levels.is_none();
+                    if need_ctx || need_reasoning {
+                        let (probed_ctx, probed_reasoning) = tokio::join!(
+                            async {
+                                if need_ctx {
+                                    crate::bench_prompts::probe_min_slot_n_ctx(client, e.port).await
+                                } else {
+                                    0
+                                }
+                            },
+                            async {
+                                if need_reasoning {
+                                    crate::engine_props::probe_reasoning_effort_levels(
+                                        client, e.port,
+                                    )
+                                    .await
+                                } else {
+                                    None
+                                }
+                            }
+                        );
+                        if need_ctx && probed_ctx >= 4096 {
+                            probe_data.slot_ctx = Some(probed_ctx as u64);
+                            probe_changed = true;
+                        }
+                        if let Some(levels) = probed_reasoning {
+                            probe_data.reasoning_levels = Some(levels);
+                            probe_changed = true;
+                        }
+                    }
+                }
+            }
+
+            let (slot_ctx, unified_pool) = effective_slot_ctx(probe_data.slot_ctx, e.n_ctx, par);
+            if probe_changed && unified_pool && derive_role(&e.alias) == "brain" {
+                crate::output_console::emit_blackwell_output_console_utils_line(
+                    &format!(
+                        "[harness] {} shares one unified KV pool across {par} slots: llama-server's idle-slot cache \
+                         clears S1 (root) on each specialist turn unless --no-cache-idle-slots is set. Relaunch \
+                         with UNIFIED-KV off (or add --no-cache-idle-slots and --kv-unified-per-slot). Codex \
+                         windows capped to n_ctx/{par} = {slot_ctx}.",
+                        if e.alias.trim().is_empty() { "BRAIN" } else { e.alias.trim() }
+                    ),
+                    crate::output_console::BlackwellOutputConsoleLineStyle::Warning,
+                );
+            }
+            let reasoning_levels = probe_data.reasoning_levels.clone().unwrap_or_default();
+            if probe_changed {
+                updated_probes.push((key, probe_data));
+            }
+            seat_models.push(install::SeatModelMeta {
+                seat_id: format!("seat:{}", e.idx),
+                alias: if !e.alias.trim().is_empty() {
+                    e.alias.clone()
+                } else {
+                    e.model_name.clone()
+                },
+                role: derive_role(&e.alias),
+                slot_context_window: slot_ctx,
+                vision: e.vision,
+                reasoning_levels,
+            });
+        }
 
         let seats: Vec<SeatTarget> = entries
             .into_iter()
@@ -204,8 +335,14 @@ impl HarnessManager {
                 } else {
                     e.model_name.clone()
                 };
+                let seat_id = format!("seat:{}", e.idx);
+                let slot_ctx = seat_models
+                    .iter()
+                    .find(|m| m.seat_id == seat_id)
+                    .map(|m| m.slot_context_window)
+                    .unwrap_or(0);
                 SeatTarget {
-                    seat_id: format!("seat:{}", e.idx),
+                    seat_id,
                     alias: e.alias,
                     port: e.port,
                     upstream_model,
@@ -213,6 +350,7 @@ impl HarnessManager {
                     slot_idx: e.idx,
                     vision: e.vision,
                     parallel: e.parallel.max(1) as usize,
+                    slot_ctx,
                 }
             })
             .collect();
@@ -226,27 +364,177 @@ impl HarnessManager {
             .unwrap_or_else(|| "default".to_string());
 
         let mut guard = self.inner.lock().await;
+        for (k, v) in updated_probes {
+            guard.seat_probe_cache.insert(k, v);
+        }
+        let swarm_mode = guard.swarm_mode;
         if let Some(router) = guard.router.as_ref() {
             router.update_seats(seats.clone());
+            router.set_swarm_mode(swarm_mode);
             if guard.last_max_threads != Some(max_threads)
-                || guard.last_context_window != planned_context_window
+                || guard.last_seat_models.as_ref() != Some(&seat_models)
+                || guard.last_swarm_mode != Some(swarm_mode)
             {
                 let _ = install::ensure_codex_home(
                     router.port(),
                     &default_model,
                     max_threads,
-                    planned_context_window,
+                    &seat_models,
                     guard
                         .elevated_mcp
                         .as_ref()
                         .map(|s| format!("http://127.0.0.1:{}/mcp", s.port))
                         .as_deref(),
+                    swarm_mode,
                 );
                 guard.last_max_threads = Some(max_threads);
-                guard.last_context_window = planned_context_window;
+                guard.last_seat_models = Some(seat_models.clone());
+                guard.last_swarm_mode = Some(swarm_mode);
+                if guard
+                    .rpc
+                    .as_ref()
+                    .is_some_and(|r| crate::engine_utils::is_process_alive(r.pid()))
+                {
+                    guard.config_stale = true;
+                }
             }
         }
-        (seats, planned_max_threads, planned_context_window)
+        SyncSeatsResult {
+            seats,
+            max_threads,
+            seat_models,
+            has_loading,
+        }
+    }
+
+    async fn maybe_auto_restart_rpc(&self, app: &AppHandle, skip_if_loading: bool) {
+        enum CheckState {
+            Skip,
+            Deferred,
+            Ready,
+        }
+
+        let check = {
+            let guard = self.inner.lock().await;
+            let Some(rpc) = guard.rpc.as_ref() else {
+                return;
+            };
+            if !guard.config_stale || !crate::engine_utils::is_process_alive(rpc.pid()) {
+                CheckState::Skip
+            } else if skip_if_loading
+                || rpc.is_elevated()
+                || rpc.has_active_work()
+                || guard
+                    .router
+                    .as_ref()
+                    .is_some_and(|r| r.in_flight_requests() > 0)
+            {
+                CheckState::Deferred
+            } else {
+                CheckState::Ready
+            }
+        };
+
+        match check {
+            CheckState::Skip => return,
+            CheckState::Deferred => {
+                let snapshot = self.status_snapshot().await;
+                let _ = tauri::Emitter::emit(app, "harness-status-changed", &snapshot);
+                return;
+            }
+            CheckState::Ready => {}
+        }
+
+        let _life = self.rpc_lifecycle.lock().await;
+        let prep = {
+            let mut guard = self.inner.lock().await;
+            let alive = guard
+                .rpc
+                .as_ref()
+                .is_some_and(|r| crate::engine_utils::is_process_alive(r.pid()));
+            let blocked = skip_if_loading
+                || guard.rpc.as_ref().is_some_and(|r| r.is_elevated() || r.has_active_work())
+                || guard
+                    .router
+                    .as_ref()
+                    .is_some_and(|r| r.in_flight_requests() > 0);
+            if !guard.config_stale || !alive || blocked {
+                None
+            } else {
+                let router_token = guard
+                    .router
+                    .as_ref()
+                    .map(|r| r.auth_token().to_string())
+                    .unwrap_or_default();
+                let mcp_token = if install::dev_mcp_base_url().is_some() {
+                    guard.dev_mcp_token.clone().unwrap_or_else(|| router_token.clone())
+                } else {
+                    router_token.clone()
+                };
+                guard.rpc.take().map(|old_rpc| (old_rpc, router_token, mcp_token))
+            }
+        };
+
+        let Some((old_rpc, router_token, mcp_token)) = prep else {
+            return;
+        };
+
+        old_rpc.stop().await;
+        let codex_home = install::home_dir();
+        let spawn_res = rpc::CodexRpcClient::spawn(
+            &install::binary_path(),
+            &codex_home,
+            false,
+            &router_token,
+            &mcp_token,
+            self.delete_guard.clone(),
+            app.clone(),
+        );
+        match spawn_res {
+            Ok(client) => match client.handshake().await {
+                Ok(_) => {
+                    {
+                        let mut guard = self.inner.lock().await;
+                        guard.rpc = Some(client);
+                        guard.config_stale = false;
+                    }
+                    wire_log::log_line(
+                        "harness",
+                        "{\"event\":\"auto_restart\",\"reason\":\"config_changed\"}",
+                    );
+                    crate::external_agents::emit_dbg(
+                        "[harness] Auto-restarted codex-app-server (config updated)",
+                    );
+                    let snapshot = self.status_snapshot().await;
+                    let _ = tauri::Emitter::emit(app, "harness-status-changed", &snapshot);
+                }
+                Err(e) => {
+                    client.stop().await;
+                    {
+                        let mut guard = self.inner.lock().await;
+                        guard.config_stale = false;
+                    }
+                    crate::external_agents::emit_dbg(&format!(
+                        "[harness] Auto-restart codex-app-server handshake failed: {e}"
+                    ));
+                    let _ = tauri::Emitter::emit(app, "harness-running", &json!({ "running": false }));
+                    let snapshot = self.status_snapshot().await;
+                    let _ = tauri::Emitter::emit(app, "harness-status-changed", &snapshot);
+                }
+            },
+            Err(e) => {
+                {
+                    let mut guard = self.inner.lock().await;
+                    guard.config_stale = false;
+                }
+                crate::external_agents::emit_dbg(&format!(
+                    "[harness] Auto-restart codex-app-server spawn failed: {e}"
+                ));
+                let _ = tauri::Emitter::emit(app, "harness-running", &json!({ "running": false }));
+                let snapshot = self.status_snapshot().await;
+                let _ = tauri::Emitter::emit(app, "harness-status-changed", &snapshot);
+            }
+        }
     }
 
     async fn active_rpc(&self) -> Result<Arc<rpc::CodexRpcClient>, String> {
@@ -263,6 +551,7 @@ impl HarnessManager {
 
     pub async fn shutdown(&self) {
         let mut guard = self.inner.lock().await;
+        guard.config_stale = false;
         if let Some(rpc) = guard.rpc.take() {
             rpc.stop().await;
         }
@@ -310,6 +599,46 @@ fn derive_role(alias: &str) -> String {
     }
 }
 
+/// One slot's usable window for Codex (`context_window` / UI gauge) and whether the
+/// engine shares a unified KV pool. On a unified pool every slot's `/slots` `n_ctx` is
+/// the whole pool, which no two slots can fill at once, so cap at `n_ctx / parallel`.
+/// A split cache reports its real per-slot size (`n_ctx / parallel`, rounded up).
+fn effective_slot_ctx(probed: Option<u64>, n_ctx: usize, parallel: usize) -> (u64, bool) {
+    let par = parallel.max(1);
+    let share = ((n_ctx / par) as u64).max(4096);
+    match probed {
+        Some(p) if par >= 2 && n_ctx > 0 && p * 4 >= (n_ctx as u64) * 3 => (share, true),
+        Some(p) => (p, false),
+        None => (share, false),
+    }
+}
+
+/// Codex's `[agents] max_threads` counts spawned child subagents only (excluding root).
+/// Map it 1:1 to non-root physical engine slots so subagents never over-subscribe the
+/// live engines and thrash KV slots:
+/// - `WorkerPool`: `worker.parallel` (root stays on BRAIN).
+/// - `Tiered` / `BrainFirst`: `(brain.parallel - 1) + worker.parallel` (S1 reserved for root).
+fn compute_max_subagent_threads(
+    mode: SwarmMode,
+    brain_parallel: Option<usize>,
+    worker_parallel: Option<usize>,
+    any_parallel: Option<usize>,
+) -> usize {
+    let raw = match mode {
+        SwarmMode::WorkerPool => worker_parallel
+            .or_else(|| brain_parallel.map(|bp| bp.saturating_sub(1).max(1)))
+            .or(any_parallel)
+            .unwrap_or(4),
+        SwarmMode::Tiered | SwarmMode::BrainFirst => match (brain_parallel, worker_parallel) {
+            (Some(bp), Some(wp)) => bp.saturating_sub(1) + wp,
+            (Some(bp), None) => bp.saturating_sub(1).max(1),
+            (None, Some(wp)) => wp,
+            (None, None) => any_parallel.unwrap_or(4),
+        },
+    };
+    raw.clamp(1, 16)
+}
+
 #[tauri::command]
 pub async fn harness_status(mgr: State<'_, HarnessManager>) -> Result<HarnessStatus, String> {
     Ok(mgr.status_snapshot().await)
@@ -320,6 +649,16 @@ pub async fn harness_install(
     app: AppHandle,
     mgr: State<'_, HarnessManager>,
 ) -> Result<HarnessStatus, String> {
+    let _life = mgr.rpc_lifecycle.lock().await;
+    let running_rpc = {
+        let mut guard = mgr.inner.lock().await;
+        guard.config_stale = false;
+        guard.rpc.take()
+    };
+    if let Some(old) = running_rpc {
+        old.stop().await;
+        let _ = tauri::Emitter::emit(&app, "harness-running", &json!({ "running": false }));
+    }
     if let Err(e) = install::install_pinned(&app).await {
         let _ = tauri::Emitter::emit(
             &app,
@@ -328,14 +667,23 @@ pub async fn harness_install(
         );
         return Err(e);
     }
-    Ok(mgr.status_snapshot().await)
+    let snapshot = mgr.status_snapshot().await;
+    let _ = tauri::Emitter::emit(&app, "harness-status-changed", &snapshot);
+    Ok(snapshot)
 }
 
 #[tauri::command]
-pub async fn harness_uninstall(mgr: State<'_, HarnessManager>) -> Result<HarnessStatus, String> {
+pub async fn harness_uninstall(
+    app: AppHandle,
+    mgr: State<'_, HarnessManager>,
+) -> Result<HarnessStatus, String> {
+    let _life = mgr.rpc_lifecycle.lock().await;
     mgr.shutdown().await;
+    let _ = tauri::Emitter::emit(&app, "harness-running", &json!({ "running": false }));
     install::uninstall()?;
-    Ok(mgr.status_snapshot().await)
+    let snapshot = mgr.status_snapshot().await;
+    let _ = tauri::Emitter::emit(&app, "harness-status-changed", &snapshot);
+    Ok(snapshot)
 }
 
 #[tauri::command]
@@ -344,13 +692,31 @@ pub async fn harness_start_server(
     ctx: State<'_, AppContext>,
     mgr: State<'_, HarnessManager>,
     elevated: Option<bool>,
+    swarm_mode: Option<SwarmMode>,
+    force_restart: Option<bool>,
 ) -> Result<HarnessStatus, String> {
     if !install::is_installed() {
         return Err("codex-app-server is not installed".to_string());
     }
+    let _life = mgr.rpc_lifecycle.lock().await;
     let want_elevated = elevated.unwrap_or(false);
+    let want_force_restart = force_restart.unwrap_or(false);
+    if let Some(mode) = swarm_mode {
+        let mut guard = mgr.inner.lock().await;
+        guard.swarm_mode = mode;
+        if let Some(router) = guard.router.as_ref() {
+            router.set_swarm_mode(mode);
+        }
+    }
 
-    let (seats, max_threads, context_window) = mgr.sync_seats_from_stack(&ctx.stack).await;
+    let SyncSeatsResult {
+        seats,
+        max_threads,
+        seat_models,
+        ..
+    } = mgr
+        .sync_seats_from_stack(&ctx.stack, std::time::Duration::from_millis(2500))
+        .await;
     let default_model = seats
         .iter()
         .find(|s| s.role == "brain")
@@ -358,22 +724,51 @@ pub async fn harness_start_server(
         .map(|s| s.seat_id.clone())
         .unwrap_or_else(|| "default".to_string());
 
-    let (router_port, router_token, mcp_cfg_snapshot, workspace_snapshot, old_elevated_mcp) = {
+    let (router_port, router_token, swarm_mode_snapshot, mcp_cfg_snapshot, workspace_snapshot, old_elevated_mcp) = {
         let mut guard = mgr.inner.lock().await;
         guard.mcp_config.brave_api_key = load_brave_api_key_from_keyring();
         guard.mcp_config.elevated = want_elevated;
         guard.mcp_config.read_only =
             mgr.delete_guard.mode() == guard::DeleteGuardMode::ReadOnly;
+        let current_swarm_mode = guard.swarm_mode;
         if guard.router.is_none() {
             let handle = start_seat_router().await?;
             handle.update_seats(seats);
+            handle.set_swarm_mode(current_swarm_mode);
             handle.set_mcp_config(guard.mcp_config.clone());
+            let app_for_router = app.clone();
+            handle.set_notice_callback(Arc::new(move |notice| {
+                let line = format!("[seat-router] {}", notice.message);
+                if notice.kind == "spawn_normalized" || notice.kind == "brain_subagent_cap" {
+                    crate::external_agents::emit_dbg(&line);
+                } else {
+                    crate::output_console::emit_blackwell_output_console_utils_line(
+                        &line,
+                        crate::output_console::BlackwellOutputConsoleLineStyle::Warning,
+                    );
+                }
+                wire_log::log_line(
+                    "seat-router",
+                    &serde_json::to_string(&notice).unwrap_or(line),
+                );
+                let _ = tauri::Emitter::emit(
+                    &app_for_router,
+                    "harness-rpc-event",
+                    &json!({
+                        "kind": "notification",
+                        "method": "blackwell/routerNotice",
+                        "params": notice,
+                    }),
+                );
+            }));
             guard.router = Some(handle);
         } else if let Some(router) = guard.router.as_ref() {
+            router.set_swarm_mode(current_swarm_mode);
             router.set_mcp_config(guard.mcp_config.clone());
         }
         guard.last_max_threads = Some(max_threads);
-        guard.last_context_window = context_window;
+        guard.last_seat_models = Some(seat_models.clone());
+        guard.last_swarm_mode = Some(current_swarm_mode);
         let (r_port, r_tok) = {
             let router = guard.router.as_ref().unwrap();
             (router.port(), router.auth_token().to_string())
@@ -386,6 +781,7 @@ pub async fn harness_start_server(
         (
             r_port,
             r_tok,
+            current_swarm_mode,
             guard.mcp_config.clone(),
             guard.last_workspace_root.clone(),
             old_sidecar,
@@ -511,8 +907,9 @@ pub async fn harness_start_server(
         router_port,
         &default_model,
         max_threads,
-        context_window,
+        &seat_models,
         mcp_url_override.as_deref(),
+        swarm_mode_snapshot,
     )?;
 
     let (already_running, old_rpc) = {
@@ -522,10 +919,11 @@ pub async fn harness_start_server(
             .as_ref()
             .is_some_and(|r| crate::engine_utils::is_process_alive(r.pid()));
         if alive {
-            let same_mode = guard
-                .rpc
-                .as_ref()
-                .is_some_and(|r| r.is_elevated() == want_elevated);
+            let same_mode = !want_force_restart
+                && guard
+                    .rpc
+                    .as_ref()
+                    .is_some_and(|r| r.is_elevated() == want_elevated);
             if same_mode {
                 (true, None)
             } else {
@@ -567,6 +965,7 @@ pub async fn harness_start_server(
             router.set_mcp_config(guard.mcp_config.clone());
         }
         guard.rpc = Some(client);
+        guard.config_stale = false;
     }
 
     #[cfg(debug_assertions)]
@@ -583,13 +982,25 @@ pub async fn harness_start_server(
         }
     }
 
-    Ok(mgr.status_snapshot().await)
+    let snapshot = mgr.status_snapshot().await;
+    if snapshot.running {
+        let _ = tauri::Emitter::emit(&app, "harness-running", &json!({ "running": true }));
+    }
+    let _ = tauri::Emitter::emit(&app, "harness-status-changed", &snapshot);
+    Ok(snapshot)
 }
 
 #[tauri::command]
-pub async fn harness_stop_server(mgr: State<'_, HarnessManager>) -> Result<HarnessStatus, String> {
+pub async fn harness_stop_server(
+    app: AppHandle,
+    mgr: State<'_, HarnessManager>,
+) -> Result<HarnessStatus, String> {
+    let _life = mgr.rpc_lifecycle.lock().await;
     mgr.shutdown().await;
-    Ok(mgr.status_snapshot().await)
+    let _ = tauri::Emitter::emit(&app, "harness-running", &json!({ "running": false }));
+    let snapshot = mgr.status_snapshot().await;
+    let _ = tauri::Emitter::emit(&app, "harness-status-changed", &snapshot);
+    Ok(snapshot)
 }
 
 #[cfg(debug_assertions)]
@@ -849,6 +1260,7 @@ pub async fn harness_dev_restart_mcp(
 
 #[tauri::command]
 pub async fn harness_set_mcp_config(
+    app: AppHandle,
     mgr: State<'_, HarnessManager>,
     mcp_fs: bool,
     mcp_win: bool,
@@ -869,9 +1281,19 @@ pub async fn harness_set_mcp_config(
             read_only: ro,
             brave_api_key: clean_key.clone(),
         };
+        let tools_changed = (guard.mcp_config.fs, guard.mcp_config.win, guard.mcp_config.net, guard.mcp_config.web)
+            != (cfg.fs, cfg.win, cfg.net, cfg.web);
         guard.mcp_config = cfg.clone();
         if let Some(router) = guard.router.as_ref() {
             router.set_mcp_config(cfg);
+        }
+        if tools_changed
+            && guard
+                .rpc
+                .as_ref()
+                .is_some_and(|r| crate::engine_utils::is_process_alive(r.pid()))
+        {
+            guard.config_stale = true;
         }
         (
             guard.mcp_config.elevated,
@@ -908,6 +1330,7 @@ pub async fn harness_set_mcp_config(
         Some(read_only),
         Some(clean_key.unwrap_or_default()),
     );
+    mgr.maybe_auto_restart_rpc(&app, false).await;
     Ok(mgr.status_snapshot().await)
 }
 
@@ -966,15 +1389,47 @@ pub async fn harness_set_delete_guard(
 }
 
 #[tauri::command]
+pub async fn harness_set_swarm_mode(
+    app: AppHandle,
+    ctx: State<'_, AppContext>,
+    mgr: State<'_, HarnessManager>,
+    mode: SwarmMode,
+) -> Result<HarnessStatus, String> {
+    {
+        let mut guard = mgr.inner.lock().await;
+        guard.swarm_mode = mode;
+        if let Some(router) = guard.router.as_ref() {
+            router.set_swarm_mode(mode);
+        }
+    }
+    // Re-sync seats + refresh codex-home config.toml & AGENTS.md if router is live.
+    let sync = mgr
+        .sync_seats_from_stack(&ctx.stack, std::time::Duration::from_millis(450))
+        .await;
+    mgr.maybe_auto_restart_rpc(&app, sync.has_loading).await;
+    crate::external_agents::emit_dbg(&format!(
+        "[harness] swarm routing mode -> {}",
+        mode.as_str()
+    ));
+    Ok(mgr.status_snapshot().await)
+}
+
+#[tauri::command]
 pub async fn harness_list_seats(
+    app: AppHandle,
     ctx: State<'_, AppContext>,
     mgr: State<'_, HarnessManager>,
 ) -> Result<Vec<SeatTarget>, String> {
-    Ok(mgr.sync_seats_from_stack(&ctx.stack).await.0)
+    let sync = mgr
+        .sync_seats_from_stack(&ctx.stack, std::time::Duration::from_millis(450))
+        .await;
+    mgr.maybe_auto_restart_rpc(&app, sync.has_loading).await;
+    Ok(sync.seats)
 }
 
 #[tauri::command]
 pub async fn harness_thread_start(
+    app: AppHandle,
     ctx: State<'_, AppContext>,
     mgr: State<'_, HarnessManager>,
     cwd: String,
@@ -982,7 +1437,10 @@ pub async fn harness_thread_start(
     sandbox: Option<String>,
     approval_policy: Option<String>,
 ) -> Result<Value, String> {
-    mgr.sync_seats_from_stack(&ctx.stack).await;
+    let sync = mgr
+        .sync_seats_from_stack(&ctx.stack, std::time::Duration::from_millis(450))
+        .await;
+    mgr.maybe_auto_restart_rpc(&app, sync.has_loading).await;
     {
         let mut guard = mgr.inner.lock().await;
         if !cwd.trim().is_empty() {
@@ -1031,6 +1489,23 @@ pub async fn harness_thread_start(
     .await
 }
 
+async fn request_with_thread_resume(
+    rpc: &rpc::CodexRpcClient,
+    thread_id: &str,
+    method: &str,
+    params: Value,
+) -> Result<Value, String> {
+    match rpc.request(method, params.clone()).await {
+        Ok(v) => Ok(v),
+        Err(e) if e.contains("thread not found") => {
+            rpc.request("thread/resume", json!({ "threadId": thread_id }))
+                .await?;
+            rpc.request(method, params).await
+        }
+        Err(e) => Err(e),
+    }
+}
+
 #[tauri::command]
 pub async fn harness_thread_fork(
     mgr: State<'_, HarnessManager>,
@@ -1048,7 +1523,7 @@ pub async fn harness_thread_fork(
         }
         params["cwd"] = Value::String(dir);
     }
-    rpc.request("thread/fork", params).await
+    request_with_thread_resume(&rpc, &thread_id, "thread/fork", params).await
 }
 
 #[tauri::command]
@@ -1059,11 +1534,15 @@ pub async fn harness_thread_list(mgr: State<'_, HarnessManager>) -> Result<Value
 
 #[tauri::command]
 pub async fn harness_thread_resume(
+    app: AppHandle,
     ctx: State<'_, AppContext>,
     mgr: State<'_, HarnessManager>,
     thread_id: String,
 ) -> Result<Value, String> {
-    mgr.sync_seats_from_stack(&ctx.stack).await;
+    let sync = mgr
+        .sync_seats_from_stack(&ctx.stack, std::time::Duration::from_millis(450))
+        .await;
+    mgr.maybe_auto_restart_rpc(&app, sync.has_loading).await;
     let rpc = mgr.active_rpc().await?;
     rpc.request("thread/resume", json!({ "threadId": thread_id }))
         .await
@@ -1075,8 +1554,13 @@ pub async fn harness_thread_archive(
     thread_id: String,
 ) -> Result<Value, String> {
     let rpc = mgr.active_rpc().await?;
-    rpc.request("thread/archive", json!({ "threadId": thread_id }))
-        .await
+    request_with_thread_resume(
+        &rpc,
+        &thread_id,
+        "thread/archive",
+        json!({ "threadId": thread_id }),
+    )
+    .await
 }
 
 #[tauri::command]
@@ -1085,12 +1569,18 @@ pub async fn harness_thread_compact(
     thread_id: String,
 ) -> Result<Value, String> {
     let rpc = mgr.active_rpc().await?;
-    rpc.request("thread/compact/start", json!({ "threadId": thread_id }))
-        .await
+    request_with_thread_resume(
+        &rpc,
+        &thread_id,
+        "thread/compact/start",
+        json!({ "threadId": thread_id }),
+    )
+    .await
 }
 
 #[tauri::command]
 pub async fn harness_turn_start(
+    app: AppHandle,
     ctx: State<'_, AppContext>,
     mgr: State<'_, HarnessManager>,
     thread_id: String,
@@ -1099,7 +1589,10 @@ pub async fn harness_turn_start(
     effort: Option<String>,
     images: Option<Vec<String>>,
 ) -> Result<Value, String> {
-    mgr.sync_seats_from_stack(&ctx.stack).await;
+    let sync = mgr
+        .sync_seats_from_stack(&ctx.stack, std::time::Duration::from_millis(450))
+        .await;
+    mgr.maybe_auto_restart_rpc(&app, sync.has_loading).await;
     let rpc = mgr.active_rpc().await?;
     let imgs = images.unwrap_or_default();
     let mut input: Vec<Value> = Vec::new();
@@ -1125,15 +1618,7 @@ pub async fn harness_turn_start(
             params["effort"] = Value::String(eff.trim().to_string());
         }
     }
-    match rpc.request("turn/start", params.clone()).await {
-        Ok(v) => Ok(v),
-        Err(e) if e.contains("thread not found") => {
-            rpc.request("thread/resume", json!({ "threadId": thread_id }))
-                .await?;
-            rpc.request("turn/start", params).await
-        }
-        Err(e) => Err(e),
-    }
+    request_with_thread_resume(&rpc, &thread_id, "turn/start", params).await
 }
 
 #[tauri::command]
@@ -1187,4 +1672,54 @@ pub async fn harness_respond_approval(
         turn_id.as_deref(),
         apply_to_turn == Some(true),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slot_ctx_caps_unified_pool_and_keeps_split_cache() {
+        // Split cache: llama rounds the per-slot size up (262144 / 3 -> 87552).
+        assert_eq!(effective_slot_ctx(Some(87_552), 262_144, 3), (87_552, false));
+        // Unified pool: every slot reports the whole pool -> concurrent-safe share.
+        assert_eq!(effective_slot_ctx(Some(262_144), 262_144, 3), (87_381, true));
+        // Single slot owns the whole window.
+        assert_eq!(effective_slot_ctx(Some(131_072), 131_072, 1), (131_072, false));
+        // No probe yet -> share.
+        assert_eq!(effective_slot_ctx(None, 131_072, 2), (65_536, false));
+    }
+
+    #[test]
+    fn max_subagent_threads_matches_non_root_physical_slots_1_to_1() {
+        // 2+4 config -> 1 root + 1 specialist + 4 workers = 5 subagents (6 total).
+        assert_eq!(
+            compute_max_subagent_threads(SwarmMode::Tiered, Some(2), Some(4), Some(2)),
+            5
+        );
+        assert_eq!(
+            compute_max_subagent_threads(SwarmMode::BrainFirst, Some(2), Some(4), Some(2)),
+            5
+        );
+        // Workers Only on 2+4 -> 4 worker subagents (+ 1 root on BRAIN).
+        assert_eq!(
+            compute_max_subagent_threads(SwarmMode::WorkerPool, Some(2), Some(4), Some(2)),
+            4
+        );
+        // 3+4 Tiered -> 2 specialists + 4 workers = 6 subagents (+ 1 root = 7 total).
+        assert_eq!(
+            compute_max_subagent_threads(SwarmMode::Tiered, Some(3), Some(4), Some(3)),
+            6
+        );
+        // 1+4 Tiered -> 0 specialists + 4 workers = 4 subagents (+ 1 root = 5 total).
+        assert_eq!(
+            compute_max_subagent_threads(SwarmMode::Tiered, Some(1), Some(4), Some(1)),
+            4
+        );
+        // 3+0 single-engine BRAIN -> 2 subagents (+ 1 root = 3 total).
+        assert_eq!(
+            compute_max_subagent_threads(SwarmMode::BrainFirst, Some(3), None, Some(3)),
+            2
+        );
+    }
 }

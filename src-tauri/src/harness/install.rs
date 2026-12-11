@@ -225,12 +225,231 @@ pub fn dev_mcp_base_url() -> Option<String> {
     None
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SeatModelMeta {
+    pub seat_id: String,
+    pub alias: String,
+    pub role: String,
+    pub slot_context_window: u64,
+    pub vision: bool,
+    pub reasoning_levels: Vec<String>,
+}
+
+const DEFAULT_FALLBACK_SLOT_CTX: u64 = 131_072;
+
+fn codex_effort_entry(raw: &str) -> Option<(&'static str, &'static str)> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "none" => Some(("none", "No extended reasoning")),
+        "minimal" => Some(("minimal", "Minimal reasoning overhead")),
+        "low" => Some(("low", "Fast responses with lighter reasoning")),
+        "medium" => Some(("medium", "Balanced speed and reasoning depth")),
+        "high" => Some(("high", "Greater reasoning depth for complex tasks")),
+        "xhigh" => Some(("xhigh", "Extra high reasoning depth for hard tasks")),
+        "max" => Some(("max", "Maximum reasoning depth")),
+        _ => None,
+    }
+}
+
+/// Filter engine `/props` effort levels down to the enum values accepted by
+/// `codex-app-server`'s `model_catalog_json` schema and pick a default that is
+/// guaranteed to be present in the resolved list.
+fn resolve_reasoning_levels(raw: &[String]) -> (Vec<(&'static str, &'static str)>, &'static str) {
+    let mut resolved: Vec<(&'static str, &'static str)> = Vec::new();
+    for level in raw {
+        if let Some(entry) = codex_effort_entry(level) {
+            if !resolved.iter().any(|(e, _)| *e == entry.0) {
+                resolved.push(entry);
+            }
+        }
+    }
+    if resolved.is_empty() {
+        resolved = vec![
+            ("low", "Fast responses with lighter reasoning"),
+            ("medium", "Balanced speed and reasoning depth"),
+            ("high", "Greater reasoning depth for complex tasks"),
+        ];
+    }
+    const DEFAULT_PREFERENCE: [&str; 7] =
+        ["medium", "low", "high", "minimal", "xhigh", "max", "none"];
+    let default_level = DEFAULT_PREFERENCE
+        .iter()
+        .find_map(|pref| resolved.iter().find(|(e, _)| e == pref).map(|(e, _)| *e))
+        .unwrap_or(resolved[0].0);
+    (resolved, default_level)
+}
+
+const LOCAL_BASE_INSTRUCTIONS: &str = "\
+You are a local coding and systems agent running inside Blackwell Ops. Be precise, direct, and safe.
+
+Your capabilities:
+- Inspect and edit files in the workspace, run shell commands, and call built-in Blackwell MCP tools.
+- Follow all instructions in AGENTS.md files whose scope covers files you touch; more-deeply-nested AGENTS.md files take precedence on conflicts, and direct user/developer instructions take precedence over AGENTS.md.
+- Keep responses concise, lead with outcomes, state assumptions clearly, and give brief preambles before tool calls.
+- Respect approval prompts and the Harness Delete Guard; never bypass a declined action.
+";
+
+fn build_catalog_entry(
+    slug: &str,
+    display_name: &str,
+    description: &str,
+    slot_context_window: u64,
+    vision: bool,
+    reasoning_levels: &[String],
+    visibility: &str,
+    priority: u32,
+) -> serde_json::Value {
+    let ctx = slot_context_window.max(4096);
+    let auto_compact = (ctx * 85) / 100;
+    // codex-app-server's InputModality enum only accepts "text" and "image"
+    // ("video" fails model_catalog_json parsing and falls back to cloud defaults).
+    let modalities = if vision {
+        json!(["text", "image"])
+    } else {
+        json!(["text"])
+    };
+    let (resolved_levels, default_reasoning) = resolve_reasoning_levels(reasoning_levels);
+    let supported_reasoning: Vec<serde_json::Value> = resolved_levels
+        .into_iter()
+        .map(|(effort, desc)| json!({ "effort": effort, "description": desc }))
+        .collect();
+    json!({
+        "slug": slug,
+        "display_name": display_name,
+        "description": description,
+        "context_window": ctx,
+        "auto_compact_token_limit": auto_compact,
+        "default_reasoning_level": default_reasoning,
+        "supported_reasoning_levels": supported_reasoning,
+        "shell_type": "shell_command",
+        "visibility": visibility,
+        "supported_in_api": true,
+        "priority": priority,
+        "base_instructions": LOCAL_BASE_INSTRUCTIONS,
+        "prefer_websockets": false,
+        "support_verbosity": false,
+        "default_verbosity": "low",
+        "input_modalities": modalities,
+        "supports_parallel_tool_calls": true,
+        "supports_reasoning_summaries": false,
+        "default_reasoning_summary": "none",
+        "truncation_policy": { "mode": "tokens", "limit": 10000 },
+        "experimental_supported_tools": []
+    })
+}
+
+pub fn build_model_catalog_json(seat_models: &[SeatModelMeta]) -> serde_json::Value {
+    let brain_meta = seat_models
+        .iter()
+        .find(|s| s.role.eq_ignore_ascii_case("brain"))
+        .or_else(|| seat_models.first());
+    let worker_meta = seat_models
+        .iter()
+        .find(|s| s.role.eq_ignore_ascii_case("worker"))
+        .or_else(|| seat_models.first());
+
+    let brain_ctx = brain_meta
+        .map(|s| s.slot_context_window)
+        .filter(|&c| c >= 4096)
+        .unwrap_or(DEFAULT_FALLBACK_SLOT_CTX);
+    let brain_vision = brain_meta.is_some_and(|s| s.vision);
+    let brain_reasoning: &[String] = brain_meta
+        .map(|s| s.reasoning_levels.as_slice())
+        .unwrap_or(&[]);
+    let brain_name = brain_meta
+        .map(|s| s.alias.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("BRAIN");
+
+    let worker_ctx = worker_meta
+        .map(|s| s.slot_context_window)
+        .filter(|&c| c >= 4096)
+        .unwrap_or(DEFAULT_FALLBACK_SLOT_CTX);
+    let worker_vision = worker_meta.is_some_and(|s| s.vision);
+    let worker_reasoning: &[String] = worker_meta
+        .map(|s| s.reasoning_levels.as_slice())
+        .unwrap_or(&[]);
+    let worker_name = worker_meta
+        .map(|s| s.alias.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("WORKER");
+
+    let mut models: Vec<serde_json::Value> = Vec::with_capacity(seat_models.len() + 3);
+    let mut seen_slugs: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut priority: u32 = 1;
+
+    models.push(build_catalog_entry(
+        "seat:brain",
+        &format!("{brain_name} (seat:brain)"),
+        "Local BRAIN seat for orchestration and high-IQ specialist work.",
+        brain_ctx,
+        brain_vision,
+        brain_reasoning,
+        "list",
+        priority,
+    ));
+    seen_slugs.insert("seat:brain".to_string());
+    priority += 1;
+
+    models.push(build_catalog_entry(
+        "seat:worker",
+        &format!("{worker_name} (seat:worker)"),
+        "Local WORKER seat for fast parallel subtasks and exploration.",
+        worker_ctx,
+        worker_vision,
+        worker_reasoning,
+        "list",
+        priority,
+    ));
+    seen_slugs.insert("seat:worker".to_string());
+    priority += 1;
+
+    for seat in seat_models {
+        let slug = seat.seat_id.trim();
+        if slug.is_empty() || !seen_slugs.insert(slug.to_ascii_lowercase()) {
+            continue;
+        }
+        let label = if seat.alias.trim().is_empty() {
+            slug.to_string()
+        } else {
+            format!("{} ({slug})", seat.alias.trim())
+        };
+        let desc = format!("Local {} seat ({slug}).", seat.role);
+        models.push(build_catalog_entry(
+            slug,
+            &label,
+            &desc,
+            seat.slot_context_window,
+            seat.vision,
+            &seat.reasoning_levels,
+            "hide",
+            priority,
+        ));
+        priority += 1;
+    }
+
+    if seen_slugs.insert("default".to_string()) {
+        models.push(build_catalog_entry(
+            "default",
+            &format!("{brain_name} (default)"),
+            "Default local Blackwell Ops seat.",
+            brain_ctx,
+            brain_vision,
+            brain_reasoning,
+            "hide",
+            priority,
+        ));
+    }
+
+    json!({ "models": models })
+}
+
 pub fn ensure_codex_home(
     router_port: u16,
     default_model: &str,
     max_threads: usize,
-    context_window: Option<u64>,
+    seat_models: &[SeatModelMeta],
     mcp_url_override: Option<&str>,
+    swarm_mode: harness_bridge::seat_router::SwarmMode,
 ) -> Result<PathBuf, String> {
     let home = home_dir();
     std::fs::create_dir_all(&home).map_err(|e| format!("create codex_home: {e}"))?;
@@ -238,20 +457,23 @@ pub fn ensure_codex_home(
     std::fs::create_dir_all(&agents_dir).map_err(|e| format!("create agents dir: {e}"))?;
     std::fs::write(
         agents_dir.join("worker.toml"),
-        "model = \"seat:worker\"\nsandbox_mode = \"danger-full-access\"\napproval_policy = \"on-request\"\n",
+        "model = \"seat:worker\"\nsandbox_mode = \"danger-full-access\"\napproval_policy = \"on-request\"\ndeveloper_instructions = \"You are a WORKER subagent running on seat:worker (parallel worker pool). Execute your assigned subtask directly and return a concise result to the orchestrator.\"\n",
     )
         .map_err(|e| format!("write agents/worker.toml: {e}"))?;
+    std::fs::write(
+        agents_dir.join("specialist.toml"),
+        "model = \"seat:brain\"\nsandbox_mode = \"danger-full-access\"\napproval_policy = \"on-request\"\ndeveloper_instructions = \"You are a SPECIALIST subagent running on seat:brain (high-IQ BRAIN specialist slot). Execute your assigned subtask thoroughly and return a concise result to the orchestrator.\"\n",
+    )
+        .map_err(|e| format!("write agents/specialist.toml: {e}"))?;
 
-    let ctx_lines = match context_window.filter(|&c| c >= 4096) {
-        Some(ctx) => {
-            let auto_compact = (ctx * 85) / 100;
-            format!(
-                "model_context_window = {ctx}\n\
-                 model_auto_compact_token_limit = {auto_compact}\n"
-            )
-        }
-        None => String::new(),
-    };
+    let catalog_path = home.join("models.json");
+    let catalog_json = build_model_catalog_json(seat_models);
+    let catalog_text = serde_json::to_string_pretty(&catalog_json)
+        .map_err(|e| format!("serialize models.json: {e}"))?;
+    std::fs::write(&catalog_path, format!("{catalog_text}\n"))
+        .map_err(|e| format!("write models.json: {e}"))?;
+    let catalog_toml_lit = serde_json::to_string(&catalog_path.to_string_lossy().into_owned())
+        .map_err(|e| format!("escape model_catalog_json path: {e}"))?;
 
     let mcp_url = match mcp_url_override {
         Some(url) => url.to_string(),
@@ -266,12 +488,23 @@ pub fn ensure_codex_home(
         },
     };
 
+    let (default_agent_desc, default_agent_file) = match swarm_mode {
+        harness_bridge::seat_router::SwarmMode::BrainFirst => (
+            "Default subagent running on the BRAIN specialist slots (S1 reserved for root)",
+            "agents/specialist.toml",
+        ),
+        _ => (
+            "Default subagent running on the parallel worker seat",
+            "agents/worker.toml",
+        ),
+    };
+
     let config = format!(
         "model = \"{default_model}\"\n\
          model_provider = \"local_llama\"\n\
+         model_catalog_json = {catalog_toml_lit}\n\
          sandbox_mode = \"danger-full-access\"\n\
          approval_policy = \"on-request\"\n\
-         {ctx_lines}\
          \n\
          [features]\n\
          multi_agent_v2 = true\n\
@@ -281,8 +514,8 @@ pub fn ensure_codex_home(
          max_depth = 1\n\
          \n\
          [agents.default]\n\
-         description = \"Default subagent running on the parallel worker seat\"\n\
-         config_file = \"agents/worker.toml\"\n\
+         description = \"{default_agent_desc}\"\n\
+         config_file = \"{default_agent_file}\"\n\
          \n\
          [agents.worker]\n\
          description = \"Fast parallel worker seat for code edits, searches, and concurrent subtasks\"\n\
@@ -291,6 +524,10 @@ pub fn ensure_codex_home(
          [agents.explorer]\n\
          description = \"Fast parallel codebase explorer running on the worker seat\"\n\
          config_file = \"agents/worker.toml\"\n\
+         \n\
+         [agents.specialist]\n\
+         description = \"High-IQ specialist running on BRAIN (S1 reserved for root) for hard debugging, complex refactors, and adversarial review\"\n\
+         config_file = \"agents/specialist.toml\"\n\
          \n\
          [analytics]\n\
          enabled = false\n\
@@ -312,16 +549,37 @@ pub fn ensure_codex_home(
     std::fs::write(home.join("config.toml"), config)
         .map_err(|e| format!("write config.toml: {e}"))?;
 
-    let agents_md = "\
-# Blackwell Ops Multi-Agent Routing
+    let routing_section = match swarm_mode {
+        harness_bridge::seat_router::SwarmMode::WorkerPool => "\
+# Blackwell Ops Multi-Agent Routing (Workers Only)
 
 When calling `spawn_agent` for parallel subtasks, ALWAYS pass:
-- `agent_type: \"worker\"`
+- `agent_type: \"worker\"` (or `\"explorer\"` for read-only codebase discovery)
 - `fork_turns: \"none\"`
 - a self-contained task description in `message`
 
-Why: `fork_turns: \"all\"` inherits the root role (`seat:0` / 1-slot BRAIN) and prefills the entire root context onto BRAIN, serializing workers. Passing `agent_type: \"worker\"` and `fork_turns: \"none\"` fans out cleanly across the parallel `WORKER` slot pool (`seat:worker`).
+Why: `fork_turns: \"all\"` inherits the root role (`seat:0` / BRAIN) and prefills the entire root context onto BRAIN. Passing `agent_type: \"worker\"` and `fork_turns: \"none\"` keeps BRAIN dedicated to orchestration while fanning out cleanly across the parallel `WORKER` slot pool (`seat:worker`).",
+        harness_bridge::seat_router::SwarmMode::Tiered => "\
+# Blackwell Ops Multi-Agent Routing (Tiered: Root + Specialist + Workers)
 
+Choose the subagent role based on task difficulty, and ALWAYS pass `fork_turns: \"none\"` with a self-contained `message`:
+- **Routine / parallel subtasks** (exploration, grep/reads, mechanical edits, tests, summaries): pass `agent_type: \"worker\"` or `\"explorer\"` (`seat:worker`, parallel WORKER pool).
+- **Hard reasoning subtasks** (tricky debugging, concurrency/architecture fixes, adversarial code review of worker patches): pass `agent_type: \"specialist\"` (`seat:brain`, runs on BRAIN's non-root slots while slot 0 stays reserved for you; requires BRAIN `--parallel >= 2`, otherwise auto-routes to WORKER).
+
+Why `fork_turns: \"none\"`: copying the full root conversation into every child duplicates huge KV prefixes; self-contained task briefs keep every slot lean and fast.",
+        harness_bridge::seat_router::SwarmMode::BrainFirst => "\
+# Blackwell Ops Multi-Agent Routing (Brain First)
+
+When calling `spawn_agent`, ALWAYS pass `fork_turns: \"none\"` with a self-contained `message`:
+- **Primary coding / reasoning subtasks**: pass `agent_type: \"specialist\"` (`seat:brain`; the router reserves 1 slot for the root orchestrator and caps concurrent subagents to `parallel - 1`).
+- **Simple grunt work / wide read-only searches**: pass `agent_type: \"explorer\"` or `\"worker\"` (`seat:worker` when a WORKER engine is running).
+
+Why `fork_turns: \"none\"`: fresh self-contained child contexts prevent multiplying root KV usage across BRAIN slots.",
+    };
+
+    let agents_md = format!(
+        "{routing_section}\n\n\
+- Subagents run at max_depth = 1 (they cannot spawn nested subagents): decompose parallel work from the root orchestrator and always pass explicit agent_type.\n\n\
 # Windows Shell & MCP Efficiency Tips
 
 - You are running on Windows PowerShell (`pwsh` / `powershell`).
@@ -335,7 +593,8 @@ Why: `fork_turns: \"all\"` inherits the root role (`seat:0` / 1-slot BRAIN) and 
 - **User DENY is terminal:** If the user declines an approval prompt or the Delete Guard blocks an action, STOP immediately for that destructive objective and ask the user how to proceed. Never attempt to route around a decline via alternate shell verbs, scripts, `-EncodedCommand`, `win_run_batch`, or spawned worker agents.
 - `rg` (ripgrep) is bundled on `PATH` — prefer `rg -n 'pattern' path` with single-quoted patterns to avoid PowerShell double-quote escaping issues.
 - Never invoke PowerShell cmdlets (`Get-Content`, `Select-String`) through `cmd.exe /c`.
-";
+"
+    );
     std::fs::write(home.join("AGENTS.md"), agents_md)
         .map_err(|e| format!("write AGENTS.md: {e}"))?;
     write_guard_exec_rules(&home)?;
@@ -406,4 +665,103 @@ fn write_builtin_skills(home: &std::path::Path) -> Result<(), String> {
             .map_err(|e| format!("write skill {name}/SKILL.md: {e}"))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn model_catalog_assigns_distinct_per_seat_windows_modalities_and_reasoning() {
+        let seats = vec![
+            SeatModelMeta {
+                seat_id: "seat:0".into(),
+                alias: "BRAIN".into(),
+                role: "brain".into(),
+                slot_context_window: 131_072,
+                vision: false,
+                reasoning_levels: vec!["low".into(), "medium".into(), "xhigh".into()],
+            },
+            SeatModelMeta {
+                seat_id: "seat:1".into(),
+                alias: "WORKER".into(),
+                role: "worker".into(),
+                slot_context_window: 65_536,
+                vision: true,
+                reasoning_levels: vec![
+                    "none".into(),
+                    "minimal".into(),
+                    "low".into(),
+                    "medium".into(),
+                    "high".into(),
+                    "xhigh".into(),
+                    "max".into(),
+                ],
+            },
+        ];
+        let catalog = build_model_catalog_json(&seats);
+        let arr = catalog["models"].as_array().unwrap();
+        let find = |slug: &str| arr.iter().find(|m| m["slug"] == slug).unwrap();
+        let efforts = |m: &serde_json::Value| -> Vec<String> {
+            m["supported_reasoning_levels"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|x| x["effort"].as_str().unwrap().to_string())
+                .collect()
+        };
+
+        let brain = find("seat:brain");
+        assert_eq!(brain["context_window"], 131_072);
+        assert_eq!(brain["auto_compact_token_limit"], (131_072 * 85) / 100);
+        assert_eq!(brain["input_modalities"], json!(["text"]));
+        assert_eq!(brain["visibility"], "list");
+        assert_eq!(brain["default_reasoning_level"], "medium");
+        assert_eq!(efforts(brain), vec!["low", "medium", "xhigh"]);
+
+        let worker = find("seat:worker");
+        assert_eq!(worker["context_window"], 65_536);
+        assert_eq!(worker["auto_compact_token_limit"], (65_536 * 85) / 100);
+        assert_eq!(worker["input_modalities"], json!(["text", "image"]));
+        assert_eq!(worker["visibility"], "list");
+        assert_eq!(worker["default_reasoning_level"], "medium");
+        assert_eq!(
+            efforts(worker),
+            vec!["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+        );
+
+        let s0 = find("seat:0");
+        assert_eq!(s0["context_window"], 131_072);
+        assert_eq!(s0["visibility"], "hide");
+        assert_eq!(efforts(s0), vec!["low", "medium", "xhigh"]);
+
+        let s1 = find("seat:1");
+        assert_eq!(s1["context_window"], 65_536);
+        assert_eq!(s1["visibility"], "hide");
+        assert_eq!(
+            efforts(s1),
+            vec!["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+        );
+
+        assert_eq!(find("default")["context_window"], 131_072);
+        assert_eq!(efforts(find("default")), vec!["low", "medium", "xhigh"]);
+    }
+
+    #[test]
+    fn reasoning_levels_filter_unknowns_pick_valid_default_and_fallback() {
+        let (levels, def) = resolve_reasoning_levels(&[
+            "bogus".into(),
+            "HIGH".into(),
+            "high".into(),
+            "max".into(),
+        ]);
+        let names: Vec<&str> = levels.iter().map(|(e, _)| *e).collect();
+        assert_eq!(names, vec!["high", "max"]);
+        assert_eq!(def, "high");
+
+        let (fallback, fallback_def) = resolve_reasoning_levels(&[]);
+        let fb_names: Vec<&str> = fallback.iter().map(|(e, _)| *e).collect();
+        assert_eq!(fb_names, vec!["low", "medium", "high"]);
+        assert_eq!(fallback_def, "medium");
+    }
 }

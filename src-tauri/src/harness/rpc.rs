@@ -5,11 +5,11 @@
 
 use parking_lot::Mutex;
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc};
 use tauri::{AppHandle, Emitter};
 use tokio::sync::oneshot;
@@ -17,10 +17,12 @@ use tokio::sync::oneshot;
 pub struct CodexRpcClient {
     pid: u32,
     elevated: bool,
+    stopping: Arc<AtomicBool>,
     stdin_tx: Mutex<Option<mpsc::Sender<String>>>,
     pending: Arc<Mutex<HashMap<u64, oneshot::Sender<Value>>>>,
     pending_server_requests: Arc<Mutex<HashMap<String, (Value, Option<String>)>>>,
     turn_recycle_override: Arc<Mutex<HashMap<String, bool>>>,
+    active_turns: Arc<Mutex<HashSet<String>>>,
     next_id: AtomicU64,
 }
 
@@ -98,6 +100,8 @@ impl CodexRpcClient {
             Arc::new(Mutex::new(HashMap::new()));
         let turn_recycle_override: Arc<Mutex<HashMap<String, bool>>> =
             Arc::new(Mutex::new(HashMap::new()));
+        let active_turns: Arc<Mutex<HashSet<String>>> = Arc::new(Mutex::new(HashSet::new()));
+        let stopping = Arc::new(AtomicBool::new(false));
 
         std::thread::Builder::new()
             .name("codex-rpc-stdin".into())
@@ -120,6 +124,8 @@ impl CodexRpcClient {
         let pending_out = pending.clone();
         let server_reqs_out = pending_server_requests.clone();
         let turn_override_out = turn_recycle_override.clone();
+        let active_turns_out = active_turns.clone();
+        let stopping_out = stopping.clone();
         let auto_tx = stdin_tx.clone();
         let app_out = app_handle.clone();
         std::thread::Builder::new()
@@ -562,14 +568,29 @@ impl CodexRpcClient {
                     }
 
                     if let Some(method) = msg.get("method").and_then(|m| m.as_str()) {
-                        if method == "turn/completed" {
-                            if let Some(tid) = msg
-                                .get("params")
-                                .and_then(|p| p.get("turn"))
-                                .and_then(|t| t.get("id"))
-                                .and_then(|v| v.as_str())
-                            {
-                                turn_override_out.lock().remove(tid);
+                        let turn_id = msg
+                            .get("params")
+                            .and_then(|p| {
+                                p.get("turn")
+                                    .and_then(|t| t.get("id"))
+                                    .or_else(|| p.get("turnId"))
+                            })
+                            .and_then(|v| v.as_str())
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty());
+                        if method == "turn/started" {
+                            if let Some(tid) = turn_id {
+                                active_turns_out.lock().insert(tid.to_string());
+                            }
+                        } else if matches!(
+                            method,
+                            "turn/completed" | "turn/failed" | "turn/interrupted" | "turn/cancelled"
+                        ) {
+                            if let Some(tid) = turn_id {
+                                active_turns_out.lock().remove(tid);
+                                if method == "turn/completed" {
+                                    turn_override_out.lock().remove(tid);
+                                }
                             }
                         }
                         let _ = app_out.emit(
@@ -583,6 +604,9 @@ impl CodexRpcClient {
                     }
                 }
                 let _ = child.wait();
+                if !stopping_out.load(Ordering::SeqCst) {
+                    let _ = app_out.emit("harness-running", &json!({ "running": false }));
+                }
             })
             .map_err(|e| format!("spawn stdout thread: {e}"))?;
 
@@ -602,10 +626,12 @@ impl CodexRpcClient {
         Ok(Arc::new(Self {
             pid,
             elevated,
+            stopping,
             stdin_tx: Mutex::new(Some(stdin_tx)),
             pending,
             pending_server_requests,
             turn_recycle_override,
+            active_turns,
             next_id: AtomicU64::new(1),
         }))
     }
@@ -616,6 +642,12 @@ impl CodexRpcClient {
 
     pub fn is_elevated(&self) -> bool {
         self.elevated
+    }
+
+    pub fn has_active_work(&self) -> bool {
+        !self.active_turns.lock().is_empty()
+            || !self.pending_server_requests.lock().is_empty()
+            || !self.pending.lock().is_empty()
     }
 
     fn send_json(&self, val: &Value) -> Result<(), String> {
@@ -720,6 +752,7 @@ impl CodexRpcClient {
     }
 
     pub async fn stop(&self) {
+        self.stopping.store(true, Ordering::SeqCst);
         self.stdin_tx.lock().take();
         let _ = crate::engine_utils::kill_process_by_pid(self.pid).await;
     }

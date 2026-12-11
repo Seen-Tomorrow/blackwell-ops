@@ -9,7 +9,12 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-fn parse_reasoning_caps(body: &Value) -> Value {
+pub struct ReasoningCaps {
+    pub supported: bool,
+    pub levels: Vec<String>,
+}
+
+pub fn extract_reasoning_caps(body: &Value) -> ReasoningCaps {
     let caps = body.get("chat_template_caps");
     let supported = caps
         .and_then(|c| c.get("supports_reasoning_effort"))
@@ -27,7 +32,39 @@ fn parse_reasoning_caps(body: &Value) -> Value {
         })
         .unwrap_or_default();
 
-    json!({ "supported": supported, "levels": levels })
+    ReasoningCaps { supported, levels }
+}
+
+fn parse_reasoning_caps(body: &Value) -> Value {
+    let caps = extract_reasoning_caps(body);
+    json!({ "supported": caps.supported, "levels": caps.levels })
+}
+
+/// Probe a live engine's `/props` for its chat-template reasoning effort levels.
+/// Returns `None` if the engine could not be reached or returned an error,
+/// `Some(vec)` when `/props` succeeded (empty when unsupported or disabled).
+pub async fn probe_reasoning_effort_levels(
+    client: &reqwest::Client,
+    port: u16,
+) -> Option<Vec<String>> {
+    if port == 0 {
+        return None;
+    }
+    let response = client
+        .get(format!("http://127.0.0.1:{port}/props"))
+        .send()
+        .await
+        .ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let body: Value = response.json().await.ok()?;
+    let caps = extract_reasoning_caps(&body);
+    if caps.supported {
+        Some(caps.levels)
+    } else {
+        Some(Vec::new())
+    }
 }
 
 /// Query the live engine's `/props` for the chat-template effort levels.

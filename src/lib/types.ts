@@ -1360,6 +1360,8 @@ export interface GpuControlSavedState {
   presets: GpuControlPreset[];
 }
 
+export type HarnessSwarmMode = "worker_pool" | "tiered" | "brain_first";
+
 export interface HarnessStatus {
   installed: boolean;
   installedVersion: string | null;
@@ -1376,7 +1378,9 @@ export interface HarnessStatus {
   devMcpElevated?: boolean;
   deleteGuard?: "readonly" | "ask" | "block" | "allow";
   deleteGuardRulesPath?: string;
+  swarmMode?: HarnessSwarmMode;
   braveKeyConfigured?: boolean;
+  configStale?: boolean;
 }
 
 export interface HarnessSeatTarget {
@@ -1388,6 +1392,8 @@ export interface HarnessSeatTarget {
   slotIdx: number;
   vision?: boolean;
   parallel?: number;
+  /** Window of one physical slot (backend `/slots` probe; same as Codex `models.json`). 0 = unknown. */
+  slotCtx?: number;
 }
 
 /** Sanitize alias for CLI/API use — replaces spaces and commas with hyphens. */

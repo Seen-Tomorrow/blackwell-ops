@@ -653,6 +653,7 @@ async fn main() {
             harness::harness_stop_server,
             harness::harness_set_mcp_config,
             harness::harness_set_delete_guard,
+            harness::harness_set_swarm_mode,
             harness::harness_dev_restart_mcp,
             harness::harness_list_seats,
             harness::harness_thread_start,
