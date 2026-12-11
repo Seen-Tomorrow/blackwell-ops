@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { HarnessSeatTarget, HarnessStatus } from "./types";
+import type { HarnessSeatTarget, HarnessStatus, HarnessSwarmMode } from "./types";
 
-export type { HarnessSeatTarget, HarnessStatus };
+export type { HarnessSeatTarget, HarnessStatus, HarnessSwarmMode };
 
 export type HarnessRpcEvent = {
   kind: "notification" | "request";
@@ -81,8 +81,11 @@ export type HarnessApprovalPrompt = {
 export const harnessStatus = () => invoke<HarnessStatus>("harness_status");
 export const harnessInstall = () => invoke<HarnessStatus>("harness_install");
 export const harnessUninstall = () => invoke<HarnessStatus>("harness_uninstall");
-export const harnessStartServer = (elevated = false) =>
-  invoke<HarnessStatus>("harness_start_server", { elevated });
+export const harnessStartServer = (
+  elevated = false,
+  swarmMode?: HarnessSwarmMode,
+  forceRestart = false,
+) => invoke<HarnessStatus>("harness_start_server", { elevated, swarmMode, forceRestart });
 export const harnessStopServer = () => invoke<HarnessStatus>("harness_stop_server");
 export const harnessSetMcpConfig = (
   mcpFs: boolean,
@@ -100,6 +103,8 @@ export const harnessDevRestartMcp = () =>
   invoke<HarnessStatus>("harness_dev_restart_mcp");
 export const harnessSetDeleteGuard = (mode: "readonly" | "ask" | "block" | "allow") =>
   invoke<HarnessStatus>("harness_set_delete_guard", { mode });
+export const harnessSetSwarmMode = (mode: HarnessSwarmMode) =>
+  invoke<HarnessStatus>("harness_set_swarm_mode", { mode });
 export const harnessListSeats = () => invoke<HarnessSeatTarget[]>("harness_list_seats");
 
 export const openWorkspaceFolderDialog = () =>

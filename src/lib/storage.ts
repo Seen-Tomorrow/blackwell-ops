@@ -114,6 +114,8 @@ export const KEYS = {
   harnessChatFontSize: `${STORAGE_PREFIX}harness-chat-font-size`,
   /** Embedded harness: MITM Delete Guard mode ("ask" | "block" | "allow", default "ask"). */
   harnessDeleteGuard: `${STORAGE_PREFIX}harness-delete-guard`,
+  /** Embedded harness: multi-agent swarm routing mode ("worker_pool" | "tiered" | "brain_first"). */
+  harnessSwarmMode: `${STORAGE_PREFIX}harness-swarm-mode`,
 
 
   appTheme: `${STORAGE_PREFIX}app-theme`,

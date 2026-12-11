@@ -6,6 +6,8 @@ type TokenUsage = HarnessThreadState["tokenUsage"];
 
 type Props = {
   seats: HarnessSeat[];
+  /** Backend-probed window of one slot per seat id (matches Codex `models.json`). */
+  slotCtxBySeat?: Record<string, number>;
   activeSeat: HarnessSeat | null;
   brainUsage?: TokenUsage;
   workerUsage?: TokenUsage;
@@ -21,16 +23,26 @@ function fmtTok(n: number): string {
   return String(n);
 }
 
+/** Backend probe first; before it answers, fall back to the same `n_ctx / parallel` share the backend uses. */
+function slotCtxForSeat(seat: HarnessSeat | null, probed?: Record<string, number>): number {
+  const fromProbe = seat ? probed?.[seat.seatId] : undefined;
+  if (fromProbe && fromProbe > 0) return fromProbe;
+  if (!seat?.nCtx || seat.nCtx <= 0) return 131_072;
+  const par = Math.max(1, seat.parallel ?? 1);
+  return Math.max(4096, Math.floor(seat.nCtx / par));
+}
+
 function SeatFuelColumn({
   label,
   seat,
+  nCtx,
   usage,
 }: {
   label: string;
   seat: HarnessSeat | null;
+  nCtx: number;
   usage?: TokenUsage;
 }) {
-  const nCtx = seat?.nCtx && seat.nCtx > 0 ? seat.nCtx : 131_072;
   const used = usage?.lastInput ?? 0;
   const cached = Math.min(used, usage?.lastCached ?? 0);
   const fresh = Math.max(0, used - cached);
@@ -90,6 +102,7 @@ function SeatFuelColumn({
 
 export default function HarnessCtxGauge({
   seats,
+  slotCtxBySeat,
   activeSeat,
   brainUsage,
   workerUsage,
@@ -104,7 +117,7 @@ export default function HarnessCtxGauge({
   const workerSeat = seats.find((s) => s.role === "worker") ?? null;
   const hasDual = Boolean(brainSeat && workerSeat && brainSeat.seatId !== workerSeat.seatId);
 
-  const nCtx = brainSeat?.nCtx && brainSeat.nCtx > 0 ? brainSeat.nCtx : 131_072;
+  const nCtx = slotCtxForSeat(brainSeat, slotCtxBySeat);
   const used = brainUsage?.lastInput ?? 0;
   const cached = Math.min(used, brainUsage?.lastCached ?? 0);
   const fillPct = Math.min(100, Math.round((used / nCtx) * 1000) / 10);
@@ -115,7 +128,7 @@ export default function HarnessCtxGauge({
   const circ = 2 * Math.PI * r;
   const dashOffset = circ * (1 - Math.min(1, fillPct / 100));
 
-  const wCtx = workerSeat?.nCtx && workerSeat.nCtx > 0 ? workerSeat.nCtx : 131_072;
+  const wCtx = slotCtxForSeat(workerSeat, slotCtxBySeat);
   const wUsed = workerUsage?.lastInput ?? 0;
   const wPct = Math.min(100, Math.round((wUsed / wCtx) * 100));
 
@@ -171,9 +184,9 @@ export default function HarnessCtxGauge({
       {open && (
         <div className={`harness-ctx-popover ${hasDual ? "harness-ctx-popover--dual" : ""}`}>
           <div className={hasDual ? "harness-ctx-dual-cols" : ""}>
-            <SeatFuelColumn label="BRAIN" seat={brainSeat} usage={brainUsage} />
+            <SeatFuelColumn label="BRAIN" seat={brainSeat} nCtx={nCtx} usage={brainUsage} />
             {hasDual && (
-              <SeatFuelColumn label="WORKER" seat={workerSeat} usage={workerUsage} />
+              <SeatFuelColumn label="WORKER" seat={workerSeat} nCtx={wCtx} usage={workerUsage} />
             )}
           </div>
 

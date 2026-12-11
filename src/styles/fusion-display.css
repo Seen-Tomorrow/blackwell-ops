@@ -5612,6 +5612,28 @@ html[data-side-bezel="brush"] {
   box-shadow: 0 0 6px var(--fixed-amber-500-a4);
 }
 
+.ctx-bar-track--root {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--theme-accent) 45%, transparent);
+}
+
+.ctx-bar-root-tick {
+  position: absolute;
+  top: 0;
+  left: 15%;
+  right: 15%;
+  height: 2px;
+  border-radius: 0 0 1px 1px;
+  background: var(--theme-accent);
+  box-shadow: 0 0 4px color-mix(in srgb, var(--theme-accent) 55%, transparent);
+  z-index: 2;
+  pointer-events: none;
+}
+
+.ctx-bar-slot-label--root {
+  color: var(--theme-accent-bright);
+  font-weight: 700;
+}
+
 .fusion-slot-cap-chip {
   font-size: var(--type-hairline);
   font-weight: 600;

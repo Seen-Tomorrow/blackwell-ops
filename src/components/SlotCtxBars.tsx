@@ -6,6 +6,8 @@ interface SlotCtxBarsProps {
   ctxTotal: number;
   ctxPerSlot: number;
   parallel: number;
+  /** Slot index physically pinned to the BRAIN root orchestrator (0 = S1). */
+  rootSlotIndex?: number;
 }
 
 interface SlotBarData {
@@ -114,9 +116,9 @@ function aggregateSlotBarData(
   return { maxPct, anyProcessing, anySpec, inUse, peakCapacity, totalDecoded };
 }
 
-function slotTooltip(slot: SlotBarData): string {
+function slotTooltip(slot: SlotBarData, isRoot = false): string {
   const parts = [
-    `S${slot.index + 1}`,
+    isRoot ? `S${slot.index + 1} (BRAIN ROOT — reserved)` : `S${slot.index + 1}`,
     `${Math.round(slot.pct)}% of ${formatTokenCount(slot.capacity)}`,
   ];
   if (slot.sessionDecoded > 0) parts.push(`${slot.sessionDecoded.toLocaleString()} gen tok`);
@@ -151,6 +153,7 @@ function BarTrack({
   isProcessing,
   isActive,
   speculative,
+  isRoot,
   emptyLabel,
   fillTitle,
   dense,
@@ -159,6 +162,7 @@ function BarTrack({
   isProcessing: boolean;
   isActive: boolean;
   speculative?: boolean;
+  isRoot?: boolean;
   emptyLabel?: ReactNode;
   fillTitle?: string;
   dense?: boolean;
@@ -167,7 +171,9 @@ function BarTrack({
     <div
       className={`ctx-bar-track flex-1 min-h-0 w-full overflow-hidden relative ${
         isActive ? "ctx-bar-track--active" : "ctx-bar-track--empty"
-      }${speculative ? " ctx-bar-track--spec" : ""}${isProcessing ? " ctx-bar-track--live" : ""}`}
+      }${speculative ? " ctx-bar-track--spec" : ""}${isRoot ? " ctx-bar-track--root" : ""}${
+        isProcessing ? " ctx-bar-track--live" : ""
+      }`}
       title={fillTitle}
     >
       {emptyLabel && pct <= 0 && (
@@ -215,11 +221,12 @@ function BarTrack({
         />
       )}
       {speculative && <span className="ctx-bar-spec-tick" aria-hidden />}
+      {isRoot && !speculative && <span className="ctx-bar-root-tick" aria-hidden />}
     </div>
   );
 }
 
-function SlotCtxBars({ slotCtx, ctxTotal, ctxPerSlot, parallel }: SlotCtxBarsProps) {
+function SlotCtxBars({ slotCtx, ctxTotal, ctxPerSlot, parallel, rootSlotIndex }: SlotCtxBarsProps) {
   const numSlots = Math.max(1, parallel || 1);
   const useAggregate = numSlots > MAX_INDIVIDUAL_SLOTS;
   const dense = numSlots > BARS_PER_ROW;
@@ -314,7 +321,9 @@ function SlotCtxBars({ slotCtx, ctxTotal, ctxPerSlot, parallel }: SlotCtxBarsPro
         </div>
 
         <div className="ctx-solo-gauge__scale" aria-hidden>
-          <span>S1</span>
+          <span className={rootSlotIndex === 0 ? "ctx-bar-slot-label--root" : undefined}>
+            {rootSlotIndex === 0 ? "S1·ROOT" : "S1"}
+          </span>
           <span>25%</span>
           <span>50%</span>
           <span>75%</span>
@@ -335,41 +344,50 @@ function SlotCtxBars({ slotCtx, ctxTotal, ctxPerSlot, parallel }: SlotCtxBarsPro
       return (
         <>
           <div className="relative flex gap-0.5 flex-1 min-h-[28px] h-full items-stretch min-w-0">
-            {slots.map((slot) => (
-              <div key={slot.index} className="flex flex-col min-w-0 h-full" style={equalBarStyle}>
-                <BarTrack
-                  pct={slot.pct}
-                  isProcessing={slot.isProcessing}
-                  isActive={slot.isProcessing || slot.pct > 0}
-                  speculative={slot.speculative}
-                  emptyLabel={
-                    <span className="ctx-bar-capacity-chip fusion-slot-cap-chip">
-                      {formatTokenCount(slot.capacity)}
-                    </span>
-                  }
-                  fillTitle={slotTooltip(slot)}
-                />
-              </div>
-            ))}
+            {slots.map((slot) => {
+              const isRoot = rootSlotIndex === slot.index;
+              return (
+                <div key={slot.index} className="flex flex-col min-w-0 h-full" style={equalBarStyle}>
+                  <BarTrack
+                    pct={slot.pct}
+                    isProcessing={slot.isProcessing}
+                    isActive={slot.isProcessing || slot.pct > 0}
+                    speculative={slot.speculative}
+                    isRoot={isRoot}
+                    emptyLabel={
+                      <span className="ctx-bar-capacity-chip fusion-slot-cap-chip">
+                        {formatTokenCount(slot.capacity)}
+                      </span>
+                    }
+                    fillTitle={slotTooltip(slot, isRoot)}
+                  />
+                </div>
+              );
+            })}
           </div>
 
           <div className="flex gap-0.5 mt-0.5 flex-shrink-0 min-w-0">
-            {slots.map((slot) => (
-              <div
-                key={slot.index}
-                className="flex flex-col items-center min-w-0"
-                style={equalBarStyle}
-              >
-                <span
-                  className={`ctx-bar-slot-label type-micro font-mono px-1 py-0.5 rounded-sm leading-none${
-                    slot.isProcessing ? " ctx-bar-slot-label--live" : ""
-                  }${slot.speculative ? " ctx-bar-slot-label--spec" : ""}`}
-                  title={slotTooltip(slot)}
+            {slots.map((slot) => {
+              const isRoot = rootSlotIndex === slot.index;
+              return (
+                <div
+                  key={slot.index}
+                  className="flex flex-col items-center min-w-0"
+                  style={equalBarStyle}
                 >
-                  S{slot.index + 1}
-                </span>
-              </div>
-            ))}
+                  <span
+                    className={`ctx-bar-slot-label type-micro font-mono px-1 py-0.5 rounded-sm leading-none${
+                      slot.isProcessing ? " ctx-bar-slot-label--live" : ""
+                    }${slot.speculative ? " ctx-bar-slot-label--spec" : ""}${
+                      isRoot ? " ctx-bar-slot-label--root" : ""
+                    }`}
+                    title={slotTooltip(slot, isRoot)}
+                  >
+                    {isRoot ? `S${slot.index + 1}·ROOT` : `S${slot.index + 1}`}
+                  </span>
+                </div>
+              );
+            })}
           </div>
         </>
       );
@@ -389,31 +407,37 @@ function SlotCtxBars({ slotCtx, ctxTotal, ctxPerSlot, parallel }: SlotCtxBarsPro
             className="flex flex-1 min-h-0 gap-px items-stretch min-w-0"
             style={{ flex: "1 1 0%" }}
           >
-            {row.map((slot) => (
-              <div
-                key={slot.index}
-                className="flex flex-col min-w-0 h-full gap-px"
-                style={equalBarStyle}
-                title={slotTooltip(slot)}
-              >
-                <BarTrack
-                  pct={slot.pct}
-                  isProcessing={slot.isProcessing}
-                  isActive={slot.isProcessing || slot.pct > 0}
-                  speculative={slot.speculative}
-                  dense
-                  fillTitle={slotTooltip(slot)}
-                />
-                <span
-                  className={`ctx-bar-slot-label text-center font-mono leading-none rounded-sm flex-shrink-0 ${
-                    slot.isProcessing ? "ctx-bar-slot-label--live" : ""
-                  }${slot.speculative ? " ctx-bar-slot-label--spec" : ""}`}
-                  style={{ fontSize: numSlots > 16 ? 5 : 6, padding: "1px 0" }}
+            {row.map((slot) => {
+              const isRoot = rootSlotIndex === slot.index;
+              return (
+                <div
+                  key={slot.index}
+                  className="flex flex-col min-w-0 h-full gap-px"
+                  style={equalBarStyle}
+                  title={slotTooltip(slot, isRoot)}
                 >
-                  {slot.index + 1}
-                </span>
-              </div>
-            ))}
+                  <BarTrack
+                    pct={slot.pct}
+                    isProcessing={slot.isProcessing}
+                    isActive={slot.isProcessing || slot.pct > 0}
+                    speculative={slot.speculative}
+                    isRoot={isRoot}
+                    dense
+                    fillTitle={slotTooltip(slot, isRoot)}
+                  />
+                  <span
+                    className={`ctx-bar-slot-label text-center font-mono leading-none rounded-sm flex-shrink-0 ${
+                      slot.isProcessing ? "ctx-bar-slot-label--live" : ""
+                    }${slot.speculative ? " ctx-bar-slot-label--spec" : ""}${
+                      isRoot ? " ctx-bar-slot-label--root" : ""
+                    }`}
+                    style={{ fontSize: numSlots > 16 ? 5 : 6, padding: "1px 0" }}
+                  >
+                    {isRoot ? "R" : slot.index + 1}
+                  </span>
+                </div>
+              );
+            })}
             {row.length < BARS_PER_ROW &&
               Array.from({ length: BARS_PER_ROW - row.length }, (_, pad) => (
                 <div key={`pad-${pad}`} className="min-w-0" style={equalBarStyle} aria-hidden />

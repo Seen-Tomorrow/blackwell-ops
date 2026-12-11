@@ -11,6 +11,8 @@ import FusionBooter from "./FusionBooter";
 import type { FusionShareLaunchConfig } from "../lib/fusionShareCapture";
 import FusionBenchTrayLatch from "./FusionBenchTrayLatch";
 import SlotCtxBars, { formatTokenCount, fusionSlotColumnLayout } from "./SlotCtxBars";
+import { aliasRole } from "../lib/harnessBinding";
+import { useHarnessRunning } from "../lib/harnessRunningStore";
 import FusionHeroSparkline from "./FusionHeroSparkline";
 import FusionMicroReadout from "./FusionMicroReadout";
 import type { GpuInfo } from "../lib/types";
@@ -255,6 +257,7 @@ export default function FusionOverlay({
   useEffect(() => subscribeBenchPortStore(displayPort, () => setBenchPortTick((n) => n + 1)), [displayPort]);
   const benchPort = getBenchPortState(displayPort);
   const { mode: heroTpsMode, setMode: setHeroTpsMode } = useFusionHeroTpsMode();
+  const harnessRunning = useHarnessRunning();
   const { open: benchTrayOpen, toggle: toggleBenchTray } = useFusionBenchTray();
 
   const handleCloseBenchResults = useCallback(() => {
@@ -627,6 +630,11 @@ export default function FusionOverlay({
                 ctxTotal={ctxTotal}
                 ctxPerSlot={ctxPerSlot}
                 parallel={fusion.parallel}
+                rootSlotIndex={
+                  harnessRunning && aliasRole(alias) === "brain" && (fusion.parallel || 1) >= 2
+                    ? 0
+                    : undefined
+                }
               />
             </div>
 

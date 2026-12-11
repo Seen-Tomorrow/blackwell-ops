@@ -12,6 +12,8 @@ import {
 } from "../lib/fusionSlotStore";
 import { useTauriListen } from "../hooks/useTauriListen";
 import { useFusionStoreRevision } from "../lib/fusionSlotStore";
+import { harnessStatus } from "../lib/harnessClient";
+import { setHarnessRunning } from "../lib/harnessRunningStore";
 
 function isRunningEntry(s: StackEntry): boolean {
   return s.status === "RUNNING" || s.status === "LOADING";
@@ -64,6 +66,12 @@ export function FusionProvider({
   }, [hydrateFromBackend]);
 
   useEffect(() => {
+    void harnessStatus()
+      .then((st) => setHarnessRunning(Boolean(st?.running)))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
     const missing = stack.some(
       (s) => isRunningEntry(s) && s.supportsFusion !== false && !getFusionSlot(s.idx),
     );
@@ -72,6 +80,10 @@ export function FusionProvider({
 
   useTauriListen<FusionUpdate>("fusion-update", (payload) => {
     applyFusionUpdate(payload);
+  });
+
+  useTauriListen<{ running: boolean }>("harness-running", (payload) => {
+    setHarnessRunning(Boolean(payload?.running));
   });
 
   useTauriListen<{ slot: number }>("slot-cleared", (payload) => {

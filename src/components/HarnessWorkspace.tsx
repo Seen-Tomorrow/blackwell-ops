@@ -4,16 +4,19 @@ import { isDevBuild } from "../lib/build";
 import { loadCatalogEndpoints, type EndpointSet } from "../lib/catalogQuickAccess";
 import { EVENTS } from "../lib/events";
 import { deriveHarnessSeats } from "../lib/harnessBinding";
+import { setHarnessRunning } from "../lib/harnessRunningStore";
 import {
   applyHarnessRpcEvent,
   formatRelativeAge,
   harnessInstall,
+  harnessListSeats,
   harnessRespondApproval,
   harnessStartServer,
   harnessStatus,
   harnessStopServer,
   harnessSetMcpConfig,
   harnessSetDeleteGuard,
+  harnessSetSwarmMode,
   harnessDevRestartMcp,
   harnessThreadArchive,
   harnessThreadCompact,
@@ -32,6 +35,7 @@ import {
   type HarnessInstallProgress,
   type HarnessRpcEvent,
   type HarnessStatus,
+  type HarnessSwarmMode,
   type HarnessThreadState,
 } from "../lib/harnessClient";
 import {
@@ -324,8 +328,47 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
     () => deriveHarnessSeats(stack, catalogEndpoints),
     [stack, catalogEndpoints],
   );
+  // Per-slot windows come from the backend probe (same value Codex gets in
+  // models.json); the stack only knows the engine total.
+  const seatSignature = seats
+    .map((s) => `${s.seatId}:${s.port}:${s.status}:${s.nCtx ?? 0}:${s.parallel ?? 1}`)
+    .join("|");
+  const [slotCtxBySeat, setSlotCtxBySeat] = useState<Record<string, number>>({});
   const [status, setStatus] = useState<HarnessStatus | null>(null);
+  useEffect(() => {
+    if (status) setHarnessRunning(Boolean(status.running));
+  }, [status?.running]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void harnessListSeats()
+      .then((targets) => {
+        if (cancelled) return;
+        const next: Record<string, number> = {};
+        for (const t of targets) {
+          if (t.slotCtx && t.slotCtx > 0) next[t.seatId] = t.slotCtx;
+        }
+        setSlotCtxBySeat(next);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [seatSignature, status?.running]);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  busyRef.current = busy;
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  const userStoppedRef = useRef(false);
+  const autoStartFailedRef = useRef(false);
+  const autoStartingRef = useRef(false);
+  const [prefsSynced, setPrefsSynced] = useState(false);
   const [installProgress, setInstallProgress] = useState<HarnessInstallProgress | null>(null);
   const [loadingThreadId, setLoadingThreadId] = useState<string | null>(null);
   const [compacting, setCompacting] = useState(false);
@@ -349,6 +392,13 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
     const saved = readStorage(KEYS.harnessDeleteGuard);
     return saved === "readonly" || saved === "block" || saved === "allow" ? saved : "ask";
   });
+  const [swarmMode, setSwarmMode] = useState<HarnessSwarmMode>(() => {
+    const saved = readStorage(KEYS.harnessSwarmMode);
+    return saved === "tiered" || saved === "brain_first" ? saved : "worker_pool";
+  });
+  const swarmModeRef = useRef<HarnessSwarmMode>(swarmMode);
+  swarmModeRef.current = swarmMode;
+  const [swarmMenuOpen, setSwarmMenuOpen] = useState<boolean>(false);
   const [showThinking, setShowThinking] = useState<boolean>(
     () => readStorage(KEYS.harnessShowThinking) !== "0",
   );
@@ -411,9 +461,18 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
   }, []);
 
   useEffect(() => {
-    void harnessSetMcpConfig(mcpFs, mcpWin, mcpNet, mcpWeb).catch(() => {});
-    void harnessSetDeleteGuard(deleteGuard).catch(() => {});
-  }, []); // sync initial persisted MCP toggles & Delete Guard on mount
+    let active = true;
+    void Promise.allSettled([
+      harnessSetMcpConfig(mcpFs, mcpWin, mcpNet, mcpWeb),
+      harnessSetDeleteGuard(deleteGuard),
+      harnessSetSwarmMode(swarmMode),
+    ]).finally(() => {
+      if (active) setPrefsSynced(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, []); // sync initial persisted MCP toggles, Delete Guard & Swarm Mode on mount before autostart
 
   const [threads, setThreads] = useState<Record<string, HarnessThreadState>>({});
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
@@ -429,6 +488,30 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
     () => seats.find((s) => s.seatId === selectedSeatId) ?? seats[0] ?? null,
     [seats, selectedSeatId],
   );
+  const brainSeat = useMemo(() => seats.find((s) => s.role === "brain") ?? null, [seats]);
+  const workerSeat = useMemo(() => seats.find((s) => s.role === "worker") ?? null, [seats]);
+  const brainParallel = Math.max(1, brainSeat?.parallel ?? 1);
+  const brainSpecSlots = Math.max(0, brainParallel - 1);
+  const workerParallel = workerSeat ? Math.max(1, workerSeat.parallel ?? 1) : 0;
+  const swarmPoolSummary = useMemo(() => {
+    if (brainSeat && workerSeat) {
+      if (swarmMode === "worker_pool") {
+        return `BRAIN ${brainParallel} (root) · WORKER ${workerParallel}`;
+      }
+      return brainSpecSlots > 0
+        ? `BRAIN 1 root + ${brainSpecSlots} spec · WORKER ${workerParallel}`
+        : `BRAIN 1 (root only) · WORKER ${workerParallel}`;
+    }
+    if (brainSeat) {
+      return brainSpecSlots > 0
+        ? `BRAIN 1 root + ${brainSpecSlots} spec · no WORKER`
+        : "BRAIN 1 slot · no WORKER";
+    }
+    if (workerSeat) {
+      return `WORKER ${workerParallel} slot${workerParallel === 1 ? "" : "s"}`;
+    }
+    return "No live engines";
+  }, [brainSeat, workerSeat, brainParallel, brainSpecSlots, workerParallel, swarmMode]);
   const visionSeats = useMemo(() => seats.filter((s) => s.vision), [seats]);
 
   useEffect(() => {
@@ -493,6 +576,50 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
   useEffect(() => {
     void refreshStatus();
   }, [refreshStatus]);
+
+  useTauriListen<HarnessStatus>("harness-status-changed", (st) => {
+    setStatus(st);
+  });
+
+  useTauriListen<{ running?: boolean }>("harness-running", (payload) => {
+    if (payload?.running === false) {
+      autoStartFailedRef.current = true;
+      void refreshStatus();
+    }
+  });
+
+  useEffect(() => {
+    if (!visible) {
+      autoStartFailedRef.current = false;
+      return;
+    }
+    if (
+      !prefsSynced ||
+      !status?.installed ||
+      status.running ||
+      busyRef.current ||
+      userStoppedRef.current ||
+      autoStartFailedRef.current ||
+      autoStartingRef.current
+    ) {
+      return;
+    }
+    autoStartingRef.current = true;
+    setBusy(true);
+    setError(null);
+    void harnessStartServer(false, swarmModeRef.current)
+      .then((st) => {
+        if (mountedRef.current) setStatus(st);
+      })
+      .catch((e) => {
+        autoStartFailedRef.current = true;
+        if (mountedRef.current) setError(String(e));
+      })
+      .finally(() => {
+        autoStartingRef.current = false;
+        if (mountedRef.current) setBusy(false);
+      });
+  }, [visible, prefsSynced, status?.installed, status?.running]);
 
   useTauriListen<HarnessRpcEvent>("harness-rpc-event", (payload) => {
     if (payload.kind === "request" && payload.requestId) {
@@ -599,10 +726,16 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
   };
 
   const handleInstall = async () => {
+    const wasElevated = Boolean(status?.elevated);
+    autoStartFailedRef.current = false;
     setBusy(true);
     setError(null);
     try {
-      setStatus(await harnessInstall());
+      let st = await harnessInstall();
+      if (!wasElevated && !userStoppedRef.current) {
+        st = await harnessStartServer(false, swarmModeRef.current);
+      }
+      setStatus(st);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -626,10 +759,12 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
   };
 
   const handleStart = async () => {
+    userStoppedRef.current = false;
+    autoStartFailedRef.current = false;
     setBusy(true);
     setError(null);
     try {
-      setStatus(await harnessStartServer());
+      setStatus(await harnessStartServer(false, swarmMode));
     } catch (e) {
       setError(String(e));
     } finally {
@@ -638,6 +773,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
   };
 
   const handleStop = async () => {
+    userStoppedRef.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -656,13 +792,36 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
     }
   };
 
+  const handleRestartApply = async () => {
+    userStoppedRef.current = false;
+    autoStartFailedRef.current = false;
+    setBusy(true);
+    setError(null);
+    try {
+      const st = await harnessStartServer(Boolean(status?.elevated), swarmMode, true);
+      setStatus(st);
+      await handleRefreshThreads();
+    } catch (e) {
+      setError(String(e));
+      try {
+        setStatus(await harnessStatus());
+      } catch {
+        // ignore status refresh failure
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleToggleElevated = async () => {
     if (!status?.installed || busy) return;
+    userStoppedRef.current = false;
+    autoStartFailedRef.current = false;
     const nextElevated = !status.elevated;
     setBusy(true);
     setError(null);
     try {
-      const st = await harnessStartServer(nextElevated);
+      const st = await harnessStartServer(nextElevated, swarmMode);
       setStatus(st);
       await handleRefreshThreads();
     } catch (e) {
@@ -818,6 +977,16 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
 
   const runSlashCommand = async (cmd: SlashCommandDef) => {
     if (cmd.kind === "prompt") {
+      if (cmd.id === "swarm") {
+        const prefix =
+          swarmMode === "tiered"
+            ? "Fan out this task using spawn_agent (agent_type: worker for parallel subtasks, agent_type: specialist for complex reasoning/review, fork_turns: none): "
+            : swarmMode === "brain_first"
+              ? "Fan out this task using spawn_agent (agent_type: specialist for coding/reasoning, agent_type: explorer for searches, fork_turns: none): "
+              : cmd.promptPrefix ?? "";
+        setPrompt(prefix);
+        return;
+      }
       setPrompt(cmd.promptPrefix ?? "");
       return;
     }
@@ -870,8 +1039,10 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
 
     try {
       if (!status.running) {
+        userStoppedRef.current = false;
+        autoStartFailedRef.current = false;
         setBusy(true);
-        const started = await harnessStartServer();
+        const started = await harnessStartServer(false, swarmMode);
         setStatus(started);
         setBusy(false);
       }
@@ -1125,6 +1296,30 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
               onClick={handleStart}
             >
               Start
+            </button>
+          )}
+          {status?.installed &&
+            status.pinnedVersion &&
+            status.installedVersion !== status.pinnedVersion && (
+              <button
+                type="button"
+                className="harness-ghost-btn harness-ghost-btn--warn"
+                disabled={busy}
+                title={`Update codex-app-server (${status.installedVersion ?? "unknown"} → ${status.pinnedVersion})`}
+                onClick={handleInstall}
+              >
+                {busy ? "Updating..." : "Update"}
+              </button>
+            )}
+          {status?.running && status.configStale && (
+            <button
+              type="button"
+              className="harness-ghost-btn harness-ghost-btn--warn"
+              disabled={busy}
+              title="Restart Codex to apply updated seats/config"
+              onClick={() => void handleRestartApply()}
+            >
+              ↻ Apply
             </button>
           )}
           {status?.running && (
@@ -1651,6 +1846,91 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                 </span>
               </button>
 
+              <div className="harness-tools-wrap">
+                <button
+                  type="button"
+                  className={`harness-cap-pill${swarmMenuOpen ? " harness-cap-pill--active" : ""}`}
+                  title={`Swarm routing: ${
+                    swarmMode === "worker_pool"
+                      ? "Workers Only"
+                      : swarmMode === "tiered"
+                        ? "Tiered (Root + Specialist + Workers)"
+                        : "Brain First"
+                  } · ${swarmPoolSummary}`}
+                  onClick={() => {
+                    setSwarmMenuOpen((v) => !v);
+                    setToolsMenuOpen(false);
+                  }}
+                >
+                  <span>
+                    {swarmMode === "worker_pool"
+                      ? "Swarm: Workers"
+                      : swarmMode === "tiered"
+                        ? "Swarm: Tiered"
+                        : "Swarm: Brain"}
+                  </span>
+                  <span className="harness-caret">▾</span>
+                </button>
+                {swarmMenuOpen && (
+                  <div className="harness-tools-popover">
+                    <div className="harness-tools-popover__title type-tiny">SWARM ROUTING MODE</div>
+                    <div className="harness-swarm-pool-summary type-tiny">
+                      Live pool: {swarmPoolSummary}
+                    </div>
+                    {(
+                      [
+                        {
+                          id: "worker_pool" as const,
+                          title: "Workers Only",
+                          desc: "All subagents route to WORKER pool; BRAIN stays 100% dedicated to the root orchestrator.",
+                        },
+                        {
+                          id: "tiered" as const,
+                          title: "Tiered (Root + Spec + Workers)",
+                          desc: "Default/worker/explorer → WORKER; explicit specialist → BRAIN (reserves 1 slot for root).",
+                        },
+                        {
+                          id: "brain_first" as const,
+                          title: "Brain First",
+                          desc: "Default/specialist → BRAIN (reserves 1 slot for root); explorer/worker → WORKER if live.",
+                        },
+                      ] as const
+                    ).map((opt) => (
+                      <label key={opt.id} className="harness-tools-row">
+                        <input
+                          type="radio"
+                          name="harness-swarm-mode"
+                          checked={swarmMode === opt.id}
+                          onChange={() => {
+                            setSwarmMode(opt.id);
+                            writeStorage(KEYS.harnessSwarmMode, opt.id);
+                            void harnessSetSwarmMode(opt.id).then(setStatus).catch(() => {});
+                            setSwarmMenuOpen(false);
+                          }}
+                        />
+                        <span className="harness-tools-row__text">
+                          <strong>{opt.title}</strong>
+                          <span className="type-tiny">{opt.desc}</span>
+                        </span>
+                      </label>
+                    ))}
+                    {swarmMode === "tiered" && brainSeat && brainParallel <= 1 && (
+                      <div className="harness-swarm-warn type-tiny">
+                        BRAIN has 1 slot — specialists auto-route to WORKER until BRAIN runs with --parallel 2+ (keep UNIFIED-KV off so S1 stays reserved for root).
+                      </div>
+                    )}
+                    {swarmMode === "brain_first" && brainSeat && brainParallel <= 1 && (
+                      <div className="harness-swarm-warn type-tiny">
+                        BRAIN has 1 slot — subagents serialize on slot 0. Use --parallel 2–4 with UNIFIED-KV off to keep slot 0 reserved for root.
+                      </div>
+                    )}
+                    <div className="harness-tools-popover__hint type-tiny">
+                      Active immediately in Seat Router; Codex reloads config automatically when idle.
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <button
                 type="button"
                 className="harness-cap-pill"
@@ -1697,7 +1977,10 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                   type="button"
                   className={`harness-cap-pill${toolsMenuOpen ? " harness-cap-pill--active" : ""}`}
                   title="Configure built-in MCP toolsets (Filesystem & Windows Servicing)"
-                  onClick={() => setToolsMenuOpen((v) => !v)}
+                  onClick={() => {
+                    setToolsMenuOpen((v) => !v);
+                    setSwarmMenuOpen(false);
+                  }}
                 >
                   <span>⚙ Tools</span>
                 </button>
@@ -1816,7 +2099,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                       </div>
                     )}
                     <div className="harness-tools-popover__hint type-tiny">
-                      Active immediately on /mcp; restart Codex to refresh its cached tool list.
+                      Active immediately on /mcp; Codex refreshes its tool list automatically when idle.
                     </div>
                   </div>
                 )}
@@ -1824,6 +2107,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
 
               <HarnessCtxGauge
                 seats={seats}
+                slotCtxBySeat={slotCtxBySeat}
                 activeSeat={selectedSeat}
                 brainUsage={brainTokenUsage}
                 workerUsage={workerTokenUsage}

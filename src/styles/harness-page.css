@@ -361,6 +361,17 @@
   color: var(--theme-text);
 }
 
+.harness-ghost-btn--warn {
+  color: var(--theme-warn);
+  background: color-mix(in srgb, var(--theme-warn) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--theme-warn) 38%, transparent);
+}
+
+.harness-ghost-btn--warn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--theme-warn) 22%, transparent);
+  color: var(--theme-warn);
+}
+
 .harness-icon-btn {
   border: none;
   background: transparent;
@@ -1870,4 +1881,21 @@
   background: color-mix(in srgb, var(--theme-warn) 10%, transparent);
   color: var(--theme-warn);
   font-weight: 600;
+}
+
+.harness-swarm-pool-summary {
+  padding: 4px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--theme-border);
+  background: color-mix(in srgb, var(--theme-text) 5%, transparent);
+  color: var(--theme-text);
+  font-weight: 600;
+}
+
+.harness-swarm-warn {
+  padding: 5px 8px;
+  border-radius: 5px;
+  border-left: 2px solid var(--theme-warn);
+  background: color-mix(in srgb, var(--theme-warn) 10%, transparent);
+  color: var(--theme-warn);
 }
