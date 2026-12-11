@@ -462,4 +462,65 @@ describe("buildLaunchConfig policy metadata", () => {
     expect(unplaced.extra_params?.tensor_split).toBe("");
     expect(unplaced.extra_params?.__fit_off).toBeUndefined();
   });
+
+  it("emits unified_kv off/on from each endpoint seat bag across Full Auto and Assisted", () => {
+    const templateWithUnifiedKv: UserEditedTemplateParam[] = [
+      ...template,
+      param("unified_kv", ["on", "off"], {
+        flag: "--no-kv-unified",
+        ptype: "switch_inverted",
+        ui_group: "PERFORMANCE",
+        defaultValue: "on",
+        factoryDefault: "on",
+      }),
+    ];
+    const model = {
+      path: "C:/models/test.gguf",
+      author: "t",
+      name: "test",
+      quant: "Q4",
+      size_str: "1G",
+      vision: false,
+    };
+
+    for (const policyId of ["full_auto", "assisted_essentials"] as const) {
+      const slotSeat = buildLaunchConfig({
+        model,
+        finalAlias: "BRAIN",
+        profileValues: { ctx: 262144, parallel: 3, unified_kv: "off" },
+        policy: getLaunchPolicy(policyId),
+        effectiveBackendType: "ggml-master",
+        selectedBinaryProfile: "edge",
+        fitLaunchSupported: false,
+        essentialFactoryKeys: essentialKeys,
+        allParamsResolved: templateWithUnifiedKv,
+        gpus: [],
+        runningSlotsForPlan: [],
+        vramManifest: null,
+        testFlagsEnabled: false,
+        testFlags: "",
+        testFlagsMode: "add",
+      });
+      expect(slotSeat.extra_params?.unified_kv).toBe("off");
+
+      const unifiedSeat = buildLaunchConfig({
+        model,
+        finalAlias: "WORKER",
+        profileValues: { ctx: 524288, parallel: 4, unified_kv: "on" },
+        policy: getLaunchPolicy(policyId),
+        effectiveBackendType: "ggml-master",
+        selectedBinaryProfile: "edge",
+        fitLaunchSupported: false,
+        essentialFactoryKeys: essentialKeys,
+        allParamsResolved: templateWithUnifiedKv,
+        gpus: [],
+        runningSlotsForPlan: [],
+        vramManifest: null,
+        testFlagsEnabled: false,
+        testFlags: "",
+        testFlagsMode: "add",
+      });
+      expect(unifiedSeat.extra_params?.unified_kv).toBe("on");
+    }
+  });
 });

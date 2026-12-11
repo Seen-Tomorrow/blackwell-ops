@@ -67,6 +67,7 @@ import {
   type LaunchSeat,
   boostMethodFromSeat,
   captureSeatFromPanel,
+  isCapturableParamKey,
   normalizeModelPath,
   orderSeatsForLaunch,
   resolveLaunchPlan,
@@ -182,6 +183,7 @@ import { useTheme } from "../context/ThemeContext";
 
 import { useFoundry } from "../hooks/useFoundry";
 import { isDevBuild } from "../lib/build";
+import { factoryDefaultsFromParams } from "../lib/buildLaunchConfig";
 import { buildLaunchFullConfig } from "../lib/buildLaunchFullConfig";
 import { resolveLaunchChromePolicy } from "../lib/launchChromePolicy";
 import { committedSlotsFromStack } from "../services/vram/shared";
@@ -2860,24 +2862,27 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
         console.error("[endpoint-edit] applySpecBoostProfiles failed:", err);
       }
 
+      const factory = factoryDefaultsFromParams(allParamsResolved);
       const clearStale: Record<string, unknown> = {};
       for (const k of Object.keys(config)) {
         if (
-          !(
-            k.startsWith("mtp_")
-            || k.startsWith("dflash_")
-            || k === "dflash_draft_model"
-            || k === "spec_draft_model"
-          )
+          k.startsWith("mtp_")
+          || k.startsWith("dflash_")
+          || k === "dflash_draft_model"
+          || k === "spec_draft_model"
         ) {
+          if (!(k in bag.paramOverrides)) clearStale[k] = "";
           continue;
         }
-        if (!(k in bag.paramOverrides)) clearStale[k] = "";
+        if (isCapturableParamKey(k) && !(k in bag.paramOverrides) && factory[k] !== undefined) {
+          clearStale[k] = factory[k];
+        }
       }
       updateParams({ ...clearStale, ...bag.paramOverrides });
     },
     [
       config,
+      allParamsResolved,
       effectiveBackendType,
       setFullAuto,
       setConfigViewMode,

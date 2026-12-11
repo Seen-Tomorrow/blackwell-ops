@@ -49,6 +49,7 @@ export const COCKPIT_FLAG_PARAM_KEYS = ["vision", "flash_attn", "load_mode"] as 
 /** Primary cockpit controls (sliders / toggles) always owned by live cockpit UI. */
 export const COCKPIT_OWNED_PARAM_KEYS: ReadonlySet<string> = new Set([
   "parallel",
+  "unified_kv",
   "kv_quant",
   "reasoning",
   "ctx",

@@ -9,6 +9,7 @@
 
 import type { LaunchPolicyId } from "./launchPolicy";
 import { isLaunchPolicyId } from "./launchPolicy";
+import { COMPAT_KEYS, SAMPLER_KEYS } from "./engineSurfaces";
 import type { SpecBoostMethod } from "./specProfiles";
 import { SPEC_PROFILE_PARAM_KEYS } from "./specProfiles";
 import type { ModelEntry, StackEntry } from "./types";
@@ -64,6 +65,7 @@ function defaultPortPolicy(): PortPolicy {
 const CAPTURE_KEYS = [
   "ctx",
   "parallel",
+  "unified_kv",
   "kv_quant",
   "reasoning",
   "vision",
@@ -71,8 +73,13 @@ const CAPTURE_KEYS = [
   "load_mode",
   "batch",
   "ubatch",
-  "temp",
-  "top_p",
+  "cache_ram",
+  ...COMPAT_KEYS,
+  ...SAMPLER_KEYS,
+  "cpu_moe",
+  "n_cpu_moe",
+  "moe_cache_mib",
+  "moe_cache_cpu_share",
   "split",
   "base_port",
   "device",
@@ -85,7 +92,7 @@ const CAPTURE_KEYS = [
 
 const CAPTURE_KEY_SET = new Set<string>(CAPTURE_KEYS);
 
-function isCapturableParamKey(key: string): boolean {
+export function isCapturableParamKey(key: string): boolean {
   if (CAPTURE_KEY_SET.has(key)) return true;
   // Profile submenu knobs may gain keys beyond the fixed list.
   if (key.startsWith("mtp_") || key.startsWith("dflash_")) return true;

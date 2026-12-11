@@ -173,4 +173,48 @@ describe("captureSeatFromPanel", () => {
     expect(normalizeModelPath(seat.modelPath)).toBe(normalizeModelPath(model.path));
     expect(seat.paramOverrides.ctx).toBe(8192);
   });
+
+  it("captures unified_kv, cache_ram, compat, and sampler knobs independently per seat", () => {
+    const brainSeat = captureSeatFromPanel({
+      model,
+      providerId: "ggml-master",
+      policyId: "assisted_essentials",
+      config: {
+        ctx: 262144,
+        parallel: 3,
+        unified_kv: "off",
+        cache_ram: 8192,
+        jinja: "on",
+        temp: 0.6,
+        min_p: 0.05,
+        n_cpu_moe: 0,
+      },
+      role: "brain",
+      seatId: "ep-brain",
+    });
+    const workerSeat = captureSeatFromPanel({
+      model: { ...model, path: "C:\\models\\worker.gguf", name: "Worker" },
+      providerId: "ggml-master",
+      policyId: "assisted_essentials",
+      config: {
+        ctx: 524288,
+        parallel: 4,
+        unified_kv: "on",
+        cache_ram: 8192,
+        jinja: "on",
+        temp: 0.3,
+        min_p: 0.05,
+      },
+      role: "worker",
+      seatId: "ep-worker",
+    });
+
+    expect(brainSeat.paramOverrides.unified_kv).toBe("off");
+    expect(workerSeat.paramOverrides.unified_kv).toBe("on");
+    expect(brainSeat.paramOverrides.cache_ram).toBe(8192);
+    expect(brainSeat.paramOverrides.jinja).toBe("on");
+    expect(brainSeat.paramOverrides.min_p).toBe(0.05);
+    expect(brainSeat.paramOverrides.n_cpu_moe).toBe(0);
+    expect(workerSeat.paramOverrides.temp).toBe(0.3);
+  });
 });

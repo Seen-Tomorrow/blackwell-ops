@@ -267,6 +267,7 @@ export function mergeLaunchValues(input: {
  */
 const FULL_AUTO_SEED_COCKPIT_KEYS = new Set([
   "parallel",
+  "unified_kv",
   "kv_quant",
   "reasoning",
   "ctx",
