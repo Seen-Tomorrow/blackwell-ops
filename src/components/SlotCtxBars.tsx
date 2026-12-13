@@ -14,11 +14,15 @@ interface SlotBarData {
   index: number;
   isProcessing: boolean;
   speculative: boolean;
+  phase: "IDLE" | "PP" | "TG";
+  genTps: number;
+  ppTps: number;
   pct: number;
   capacity: number;
   sessionDecoded: number;
   promptTokens: number;
   promptProcessed: number;
+  promptCache: number;
   nRemain: number | null;
 }
 
@@ -78,15 +82,21 @@ function buildSlotBarData(
     const slot = slotCtx.find((s) => s.id === i);
     const capacity = slotCapacity(slot, ctxPerSlot, ctxTotal);
     const { pct, tokenBase } = slotUsage(slot, capacity);
+    const isProcessing = slot?.is_processing ?? false;
+    const phase = slot?.phase ?? (isProcessing ? "TG" : "IDLE");
     return {
       index: i,
-      isProcessing: slot?.is_processing ?? false,
+      isProcessing,
       speculative: slot?.speculative ?? false,
+      phase,
+      genTps: slot?.genTps ?? 0,
+      ppTps: slot?.ppTps ?? 0,
       pct,
       capacity,
       sessionDecoded: tokenBase,
       promptTokens: slot?.promptTokens ?? 0,
       promptProcessed: slot?.promptTokensProcessed ?? 0,
+      promptCache: slot?.promptTokensCache ?? 0,
       nRemain: slot?.nRemain != null && slot.nRemain >= 0 ? slot.nRemain : null,
     };
   });
@@ -129,6 +139,14 @@ function slotTooltip(slot: SlotBarData, isRoot = false): string {
         : `pp ${slot.promptTokens.toLocaleString()}`,
     );
   }
+  if (slot.phase === "PP") {
+    parts.push(slot.ppTps > 0 ? `PP ${Math.round(slot.ppTps)} tok/s` : "PP");
+  } else if (slot.phase === "TG") {
+    parts.push(slot.genTps > 0 ? `TG ${slot.genTps.toFixed(1)} tok/s` : "TG");
+  }
+  if (slot.promptCache > 0 && slot.promptTokens > 0) {
+    parts.push(`cache ${Math.round((slot.promptCache / slot.promptTokens) * 100)}%`);
+  }
   if (slot.nRemain != null) parts.push(`remain ${slot.nRemain.toLocaleString()}`);
   if (slot.speculative) parts.push("spec");
   if (slot.isProcessing) parts.push("live");
@@ -154,6 +172,10 @@ function BarTrack({
   isActive,
   speculative,
   isRoot,
+  phase,
+  genTps,
+  promptCache,
+  sessionDecoded,
   emptyLabel,
   fillTitle,
   dense,
@@ -163,16 +185,25 @@ function BarTrack({
   isActive: boolean;
   speculative?: boolean;
   isRoot?: boolean;
+  phase?: "IDLE" | "PP" | "TG";
+  genTps?: number;
+  promptCache?: number;
+  sessionDecoded?: number;
   emptyLabel?: ReactNode;
   fillTitle?: string;
   dense?: boolean;
 }) {
+  const isPp = phase === "PP";
+  const cachedSlicePct =
+    isPp && promptCache && sessionDecoded && sessionDecoded > 0
+      ? Math.min(82, (promptCache / sessionDecoded) * 100)
+      : 0;
   return (
     <div
       className={`ctx-bar-track flex-1 min-h-0 w-full overflow-hidden relative ${
         isActive ? "ctx-bar-track--active" : "ctx-bar-track--empty"
       }${speculative ? " ctx-bar-track--spec" : ""}${isRoot ? " ctx-bar-track--root" : ""}${
-        isProcessing ? " ctx-bar-track--live" : ""
+        isPp ? " ctx-bar-track--pp" : isProcessing ? " ctx-bar-track--live" : ""
       }`}
       title={fillTitle}
     >
@@ -212,13 +243,29 @@ function BarTrack({
       {pct > 0 && (
         <div
           className={`ctx-bar-fill absolute bottom-0 left-0 right-0 z-[1] ${
-            isProcessing ? "ctx-bar-fill--processing" : "ctx-bar-fill--idle"
-          }${speculative ? " ctx-bar-fill--spec" : ""}`}
+            isPp
+              ? "ctx-bar-fill--pp"
+              : isProcessing
+                ? "ctx-bar-fill--processing"
+                : "ctx-bar-fill--idle"
+          }${speculative && !isPp ? " ctx-bar-fill--spec" : ""}`}
           style={{
             height: `${pct}%`,
             transition: "height 0.3s ease",
           }}
-        />
+        >
+          {cachedSlicePct > 0 && (
+            <div
+              className="ctx-bar-fill--cached absolute bottom-0 left-0 right-0"
+              style={{ height: `${cachedSlicePct}%` }}
+            />
+          )}
+        </div>
+      )}
+      {phase === "TG" && !dense && genTps != null && genTps > 0 && (
+        <span className="ctx-bar-slot-tps font-mono" aria-hidden>
+          {genTps >= 100 ? Math.round(genTps) : genTps.toFixed(0)}
+        </span>
       )}
       {speculative && <span className="ctx-bar-spec-tick" aria-hidden />}
       {isRoot && !speculative && <span className="ctx-bar-root-tick" aria-hidden />}
@@ -354,6 +401,10 @@ function SlotCtxBars({ slotCtx, ctxTotal, ctxPerSlot, parallel, rootSlotIndex }:
                     isActive={slot.isProcessing || slot.pct > 0}
                     speculative={slot.speculative}
                     isRoot={isRoot}
+                    phase={slot.phase}
+                    genTps={slot.genTps}
+                    promptCache={slot.promptCache}
+                    sessionDecoded={slot.sessionDecoded}
                     emptyLabel={
                       <span className="ctx-bar-capacity-chip fusion-slot-cap-chip">
                         {formatTokenCount(slot.capacity)}
@@ -377,7 +428,11 @@ function SlotCtxBars({ slotCtx, ctxTotal, ctxPerSlot, parallel, rootSlotIndex }:
                 >
                   <span
                     className={`ctx-bar-slot-label type-micro font-mono px-1 py-0.5 rounded-sm leading-none${
-                      slot.isProcessing ? " ctx-bar-slot-label--live" : ""
+                      slot.phase === "PP"
+                        ? " ctx-bar-slot-label--pp"
+                        : slot.isProcessing
+                          ? " ctx-bar-slot-label--live"
+                          : ""
                     }${slot.speculative ? " ctx-bar-slot-label--spec" : ""}${
                       isRoot ? " ctx-bar-slot-label--root" : ""
                     }`}
@@ -422,12 +477,20 @@ function SlotCtxBars({ slotCtx, ctxTotal, ctxPerSlot, parallel, rootSlotIndex }:
                     isActive={slot.isProcessing || slot.pct > 0}
                     speculative={slot.speculative}
                     isRoot={isRoot}
+                    phase={slot.phase}
+                    genTps={slot.genTps}
+                    promptCache={slot.promptCache}
+                    sessionDecoded={slot.sessionDecoded}
                     dense
                     fillTitle={slotTooltip(slot, isRoot)}
                   />
                   <span
                     className={`ctx-bar-slot-label text-center font-mono leading-none rounded-sm flex-shrink-0 ${
-                      slot.isProcessing ? "ctx-bar-slot-label--live" : ""
+                      slot.phase === "PP"
+                        ? "ctx-bar-slot-label--pp"
+                        : slot.isProcessing
+                          ? "ctx-bar-slot-label--live"
+                          : ""
                     }${slot.speculative ? " ctx-bar-slot-label--spec" : ""}${
                       isRoot ? " ctx-bar-slot-label--root" : ""
                     }`}

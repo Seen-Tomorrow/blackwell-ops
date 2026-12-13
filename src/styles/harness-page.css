@@ -116,6 +116,11 @@
   height: 304px;
 }
 
+.harness-fusion-screen--swarm {
+  height: 176px;
+  min-height: 160px;
+}
+
 .harness-fusion-empty {
   margin: auto;
   color: var(--theme-text-muted);

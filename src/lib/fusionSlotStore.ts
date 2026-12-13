@@ -59,6 +59,9 @@ function fusionPayloadEqual(a: FusionUpdate, b: FusionUpdate): boolean {
         && s.promptTokensProcessed === t.promptTokensProcessed
         && s.promptTokensCache === t.promptTokensCache
         && (s.nCtxSlot ?? 0) === (t.nCtxSlot ?? 0)
+        && (s.phase ?? "IDLE") === (t.phase ?? "IDLE")
+        && Math.round((s.genTps ?? 0) * 10) === Math.round((t.genTps ?? 0) * 10)
+        && Math.round(s.ppTps ?? 0) === Math.round(t.ppTps ?? 0)
       );
     })
   );
@@ -130,7 +133,7 @@ export function getAllFusionSlots(): FusionUpdate[] {
   return Array.from(slots.values());
 }
 
-function subscribeFusionSlot(slotIdx: number, cb: () => void): () => void {
+export function subscribeFusionSlot(slotIdx: number, cb: () => void): () => void {
   let set = slotSubs.get(slotIdx);
   if (!set) {
     set = new Set();

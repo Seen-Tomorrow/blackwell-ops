@@ -1,23 +1,37 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { loadCatalogEndpoints, type EndpointSet } from "../lib/catalogQuickAccess";
+import { getFusionSlot, subscribeFusionSlot } from "../lib/fusionSlotStore";
 import { deriveHarnessSeats } from "../lib/harnessBinding";
 import { KEYS, readStorage, writeStorage } from "../lib/storage";
-import type { StackEntry } from "../lib/types";
+import {
+  SWARM_SAMPLE_INTERVAL_MS,
+  getSwarmHistory,
+  recordSwarmThreadTransitions,
+  sampleSwarmHistory,
+  syncSwarmEngines,
+} from "../lib/swarmHistoryStore";
+import type { HarnessThreadState } from "../lib/harnessClient";
+import type { FusionUpdate, StackEntry } from "../lib/types";
 import FusionDualStage, { type FusionPaneIdentity } from "./FusionDualStage";
 import FusionPane from "./FusionPane";
+import HarnessSwarmStrip from "./harness/HarnessSwarmStrip";
+import { buildSwarmSummary } from "./harness/swarmTelemetry";
 
-type FusionLayout = "side" | "stack" | "single";
+type FusionLayout = "swarm" | "side" | "stack" | "single";
 
 type Props = {
   stack: StackEntry[];
   endpoints?: EndpointSet;
   selectedSeatId?: string;
   visible?: boolean;
+  threads?: Record<string, HarnessThreadState>;
+  activeThreadId?: string | null;
+  onWatchThread?: (thread: HarnessThreadState) => void;
 };
 
 function readLayout(): FusionLayout {
   const raw = readStorage(KEYS.harnessFusionLayout);
-  if (raw === "stack" || raw === "single" || raw === "side") return raw;
+  if (raw === "swarm" || raw === "stack" || raw === "single" || raw === "side") return raw;
   return "side";
 }
 
@@ -40,6 +54,9 @@ export default function HarnessFusionStrip({
   endpoints,
   selectedSeatId,
   visible = true,
+  threads,
+  activeThreadId,
+  onWatchThread,
 }: Props) {
   const [collapsed, setCollapsed] = useState<boolean>(
     () => readStorage(KEYS.harnessFusionCollapsed) === "1",
@@ -75,8 +92,71 @@ export default function HarnessFusionStrip({
     return liveEntries[0];
   }, [liveEntries, selectedSeatId]);
 
-  const isDual = liveEntries.length >= 2 && layout !== "single";
+  const isDual = liveEntries.length >= 2 && (layout === "side" || layout === "stack");
   const anyLoading = liveEntries.some((e) => e.status === "LOADING");
+  const entryKey = liveEntries.map((e) => `${e.idx}:${e.port}:${e.parallel ?? 1}`).join("|");
+
+  const snapshotsRef = useRef<Map<number, FusionUpdate>>(new Map());
+  const entriesRef = useRef(liveEntries);
+  entriesRef.current = liveEntries;
+  const threadsRef = useRef(threads ?? {});
+  threadsRef.current = threads ?? {};
+  const activeThreadIdRef = useRef(activeThreadId ?? null);
+  activeThreadIdRef.current = activeThreadId ?? null;
+
+  // Keep the 30s SWARM ring buffers warm across layout switches (SIDE / STACK / SINGLE / collapsed).
+  useEffect(() => {
+    syncSwarmEngines(liveEntries.length === 0 ? "" : entryKey);
+    if (liveEntries.length === 0 || anyLoading) {
+      return;
+    }
+
+    for (const e of entriesRef.current) {
+      const snap = getFusionSlot(e.idx);
+      if (snap) snapshotsRef.current.set(e.idx, snap);
+    }
+    const unsubs = entriesRef.current.map((e) =>
+      subscribeFusionSlot(e.idx, () => {
+        const snap = getFusionSlot(e.idx);
+        if (snap) snapshotsRef.current.set(e.idx, snap);
+      }),
+    );
+
+    const pushSample = () => {
+      const summary = buildSwarmSummary(
+        entriesRef.current,
+        snapshotsRef.current,
+        threadsRef.current,
+        activeThreadIdRef.current,
+      );
+      sampleSwarmHistory(summary, performance.now());
+    };
+
+    if (performance.now() - getSwarmHistory().lastSampleAt >= SWARM_SAMPLE_INTERVAL_MS) {
+      pushSample();
+    }
+    const timer = setInterval(pushSample, SWARM_SAMPLE_INTERVAL_MS);
+
+    return () => {
+      clearInterval(timer);
+      for (const u of unsubs) u();
+    };
+  }, [entryKey, anyLoading, liveEntries.length]);
+
+  useEffect(() => {
+    if (entriesRef.current.length === 0 || anyLoading) return;
+    const summary = buildSwarmSummary(
+      entriesRef.current,
+      snapshotsRef.current,
+      threadsRef.current,
+      activeThreadIdRef.current,
+    );
+    recordSwarmThreadTransitions(summary, threadsRef.current, performance.now());
+  }, [threads, entryKey, anyLoading]);
+
+  const modeOptions: readonly FusionLayout[] =
+    liveEntries.length >= 2 ? ["swarm", "side", "stack", "single"] : ["swarm", "single"];
+  const effectiveSwarm = layout === "swarm" && !anyLoading && liveEntries.length > 0;
 
   return (
     <div className="harness-fusion">
@@ -96,9 +176,9 @@ export default function HarnessFusionStrip({
           )}
         </div>
 
-        {!collapsed && liveEntries.length >= 2 && (
+        {!collapsed && liveEntries.length >= 1 && (
           <div className="harness-topbar__group">
-            {(["side", "stack", "single"] as const).map((mode) => (
+            {modeOptions.map((mode) => (
               <button
                 key={mode}
                 type="button"
@@ -117,7 +197,11 @@ export default function HarnessFusionStrip({
       {!collapsed && visible && (
         <div
           className={`harness-fusion-screen phosphor-screen-inner phosphor-display-surface ${
-            isDual && layout === "stack" ? "harness-fusion-screen--stack" : ""
+            effectiveSwarm
+              ? "harness-fusion-screen--swarm"
+              : isDual && layout === "stack"
+                ? "harness-fusion-screen--stack"
+                : ""
           }`}
         >
           {liveEntries.length === 0 ? (
@@ -153,6 +237,13 @@ export default function HarnessFusionStrip({
                 );
               })}
             </div>
+          ) : layout === "swarm" ? (
+            <HarnessSwarmStrip
+              entries={liveEntries}
+              threads={threads ?? {}}
+              activeThreadId={activeThreadId ?? null}
+              onWatchThread={onWatchThread}
+            />
           ) : isDual ? (
             <FusionDualStage
               orient={layout === "stack" ? "stack" : "side"}

@@ -1252,6 +1252,9 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
         endpoints={catalogEndpoints}
         selectedSeatId={selectedSeatId}
         visible={visible}
+        threads={threads}
+        activeThreadId={activeThreadId}
+        onWatchThread={(t) => void handleOpenSplit(t)}
       />
 
       <div className="harness-topbar">

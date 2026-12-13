@@ -5629,9 +5629,53 @@ html[data-side-bezel="brush"] {
   pointer-events: none;
 }
 
-.ctx-bar-slot-label--root {
+.ctx-bar-slot-label--root,
+.phosphor-screen-inner .ctx-bar-slot-label--root {
   color: var(--theme-accent-bright);
   font-weight: 700;
+}
+
+.ctx-bar-track--pp {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--theme-warn) 52%, transparent);
+}
+
+.ctx-bar-fill--pp {
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--theme-warn) 88%, var(--display-face-text) 12%) 0%,
+      var(--theme-warn) 65%,
+      color-mix(in srgb, var(--theme-warn) 78%, var(--theme-bg) 22%) 100%
+    );
+  box-shadow: 0 0 8px color-mix(in srgb, var(--theme-warn) 35%, transparent);
+}
+
+.ctx-bar-fill--cached {
+  background: color-mix(in srgb, var(--theme-accent) 45%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--theme-accent-bright) 70%, transparent);
+}
+
+.ctx-bar-slot-label--pp,
+.phosphor-screen-inner .ctx-bar-slot-label--pp {
+  color: var(--theme-warn);
+  font-weight: 700;
+  box-shadow: 0 0 6px color-mix(in srgb, var(--theme-warn) 35%, transparent);
+}
+
+.ctx-bar-slot-tps {
+  position: absolute;
+  bottom: 2px;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  pointer-events: none;
+  text-align: center;
+  font-size: var(--type-hairline);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: var(--display-face-text);
+  text-shadow: 0 1px 2px color-mix(in srgb, var(--theme-bg) 90%, transparent);
 }
 
 .fusion-slot-cap-chip {
