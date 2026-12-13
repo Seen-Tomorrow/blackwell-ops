@@ -41,6 +41,12 @@ pub struct SlotCtxInfo {
     /// Per-slot KV budget from engine (`/slots` n_ctx or log `n_ctx_slot`).
     #[serde(rename = "nCtxSlot")]
     pub n_ctx_slot: usize,
+    #[serde(default)]
+    pub phase: InferencePhase,
+    #[serde(rename = "genTps", default)]
+    pub gen_tps: f64,
+    #[serde(rename = "ppTps", default)]
+    pub pp_tps: f64,
 }
 
 // ── FusionUpdate — curated data structure for frontend subscribers ───
@@ -278,7 +284,13 @@ fn hash_slot_ctx(ctx: &[SlotCtxInfo]) -> u64 {
             .wrapping_mul(31)
             .wrapping_add(s.prompt_tokens_cache as u64)
             .wrapping_mul(31)
-            .wrapping_add(s.is_processing as u64);
+            .wrapping_add(s.is_processing as u64)
+            .wrapping_mul(31)
+            .wrapping_add(phase_tag(&s.phase) as u64)
+            .wrapping_mul(31)
+            .wrapping_add((s.gen_tps * 10.0).round() as u64)
+            .wrapping_mul(31)
+            .wrapping_add(s.pp_tps.round() as u64);
     }
     h
 }

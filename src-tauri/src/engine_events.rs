@@ -335,10 +335,13 @@ pub fn aggregate(port: u16) -> Option<SlotTelemetry> {
     for lane in &lanes {
         out.n_ctx += lane.n_ctx;
         out.n_ctx_used += lane.n_ctx_used;
-        out.pp_processed += lane.pp_processed;
-        out.pp_cache += lane.pp_cache;
-        out.pp_total += lane.pp_total;
-        out.pp_time_ms = out.pp_time_ms.max(lane.pp_time_ms);
+        if lane.phase == "PP" {
+            out.pp_processed += lane.pp_processed;
+            out.pp_cache += lane.pp_cache;
+            out.pp_total += lane.pp_total;
+            out.pp_time_ms = out.pp_time_ms.max(lane.pp_time_ms);
+            pp_rate += lane.prefill_tps();
+        }
         out.gen_decoded += lane.gen_decoded;
         if lane.phase == "TG" {
             out.gen_tps += lane.live_gen_tps();
@@ -346,7 +349,6 @@ pub fn aggregate(port: u16) -> Option<SlotTelemetry> {
         out.spec_accepted_total += lane.spec_accepted_total;
         out.spec_draft_total += lane.spec_draft_total;
         out.seq = out.seq.max(lane.seq);
-        pp_rate += lane.prefill_tps();
         if let Some(t) = lane.ttft_ms() {
             ttft = Some(ttft.map_or(t, |cur: f64| cur.min(t)));
         }
@@ -1057,5 +1059,31 @@ mod tests {
         assert!(agg_tg.t_request_start.is_some());
         assert!(agg_tg.t_prefill_end.is_some());
         assert!(agg_tg.t_first_token.is_some());
+    }
+
+    #[test]
+    fn aggregate_pp_counters_ignore_already_decoding_lanes() {
+        let port = 9602;
+        let mut buf = String::from(concat!(
+            "data: {\"type\":\"state\",\"slot\":0,\"phase\":\"PP\",\"busy\":1,\"peak\":1,\"n_ctx\":4096,\"n_ctx_used\":0,\"seq\":1}\n\n",
+            "data: {\"type\":\"prompt_progress\",\"slot\":0,\"total\":50000,\"cache\":0,\"processed\":50000,\"time_ms\":20000.0,\"seq\":2}\n\n",
+            "data: {\"type\":\"state\",\"slot\":0,\"phase\":\"TG\",\"busy\":1,\"peak\":1,\"n_ctx\":4096,\"n_ctx_used\":50000,\"seq\":3}\n\n",
+            "data: {\"type\":\"gen_progress\",\"slot\":0,\"decoded\":10,\"gen_ms\":100.0,\"tps\":100.0,\"seq\":4}\n\n",
+            "data: {\"type\":\"state\",\"slot\":1,\"phase\":\"PP\",\"busy\":2,\"peak\":2,\"n_ctx\":4096,\"n_ctx_used\":0,\"seq\":5}\n\n",
+            "data: {\"type\":\"prompt_progress\",\"slot\":1,\"total\":4096,\"cache\":0,\"processed\":1024,\"time_ms\":500.0,\"seq\":6}\n\n"
+        ));
+        for evt in take_frames(&mut buf) {
+            apply(port, &evt);
+        }
+        let agg = aggregate(port).expect("aggregate during overlap");
+        assert_eq!(agg.phase, "PP");
+        assert_eq!(agg.pp_processed, 1024);
+        assert_eq!(agg.pp_total, 4096);
+        assert_eq!(agg.pp_time_ms, 500.0);
+        assert!(
+            (agg.prefill_tps() - 2048.0).abs() < 1.0,
+            "got {}",
+            agg.prefill_tps()
+        );
     }
 }

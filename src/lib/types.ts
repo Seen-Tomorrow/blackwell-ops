@@ -793,6 +793,9 @@ export interface SlotCtxInfo {
   speculative?: boolean;
   /** Per-slot KV budget from engine (`/slots` n_ctx or log `n_ctx_slot`). */
   nCtxSlot?: number;
+  phase?: 'IDLE' | 'PP' | 'TG';
+  genTps?: number;
+  ppTps?: number;
 }
 
 /** FUSION real-time engine monitoring data — emitted from Rust /slots + /metrics fusion brain. */

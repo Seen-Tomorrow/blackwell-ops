@@ -28,6 +28,9 @@ fn render_tick_ms() -> u64 {
     crate::log_hub::telemetry_tick_ms().max(1)
 }
 
+/// Minimum newly evaluated (uncached) tokens required to overwrite the hero PREFILL rate.
+const MIN_MEANINGFUL_PP_TOKENS: u64 = 1024;
+
 /// Map an engine `state` phase onto the UI's three-value phase.
 ///
 /// `WAIT` (slot queued) is displayed as idle: it is not work in progress, and the engine emits no
@@ -86,6 +89,10 @@ pub struct SseBrain {
     last_stats_log_at: Option<Instant>,
     /// Set by `close_request` so the next tick can dump the FINAL line once.
     just_closed: bool,
+    /// Last steady PP rate from a meaningful (>= MIN_MEANINGFUL_PP_TOKENS) prefill.
+    last_meaningful_pp_tps: f64,
+    /// Per-lane last_request signature already folded into `last_meaningful_pp_tps`.
+    last_folded_req: HashMap<i32, (u64, u64)>,
 }
 
 impl SseBrain {
@@ -121,6 +128,8 @@ impl SseBrain {
             request_epoch: 0,
             last_stats_log_at: None,
             just_closed: false,
+            last_meaningful_pp_tps: 0.0,
+            last_folded_req: HashMap::new(),
         }
     }
 
@@ -190,6 +199,40 @@ impl SseBrain {
         meter::clamp_display_tps(wave_tokens as f64 / (elapsed_ms as f64 / 1000.0))
     }
 
+    fn fold_lane_pp(&mut self, lane: &crate::engine_events::SlotTelemetry) {
+        if lane.phase == "PP" {
+            let evaluated = (lane.pp_processed - lane.pp_cache).max(0) as u64;
+            if evaluated >= MIN_MEANINGFUL_PP_TOKENS {
+                let rate = meter::steady_prefill_tps(evaluated as f64, lane.pp_time_ms);
+                if rate > 0.0 {
+                    self.last_meaningful_pp_tps = rate;
+                }
+            }
+        }
+        if let Some(r) = &lane.last_request {
+            let sig = (r.tokens_evaluated, r.prompt_ms.to_bits());
+            if self.last_folded_req.get(&lane.slot).copied() != Some(sig) {
+                self.last_folded_req.insert(lane.slot, sig);
+                if r.tokens_evaluated >= MIN_MEANINGFUL_PP_TOKENS {
+                    let rate = meter::steady_prefill_tps(r.tokens_evaluated as f64, r.prompt_ms);
+                    if rate > 0.0 {
+                        self.last_meaningful_pp_tps = rate;
+                    }
+                }
+            }
+        }
+    }
+
+    fn select_pp_rate(&self, evaluated: u64, raw: f64) -> f64 {
+        if evaluated >= MIN_MEANINGFUL_PP_TOKENS && raw > 0.0 {
+            raw
+        } else if self.last_meaningful_pp_tps > 0.0 {
+            self.last_meaningful_pp_tps
+        } else {
+            raw
+        }
+    }
+
     /// Fold one snapshot into the lifecycle and the request-local latches.
     ///
     /// The caller fetches the snapshot once per tick and hands the *same* view to
@@ -206,6 +249,13 @@ impl SseBrain {
             // brain (stop_brain emits the terminal update).
             return;
         };
+        if lanes.is_empty() {
+            self.fold_lane_pp(t);
+        } else {
+            for lane in lanes {
+                self.fold_lane_pp(lane);
+            }
+        }
         let phase = stream_phase(&t.phase);
         let busy = lanes.iter().filter(|l| lane_busy(l)).count();
         if busy > self.peak_wave {
@@ -334,9 +384,10 @@ impl SseBrain {
         // Prefill: live stream window while PP, then the completed request's slot clock.
         let (pp_rate, pp_progress, pp_tokens, pp_total) = match t {
             Some(t) if t.phase == "PP" => {
-                let evaluated = (t.pp_processed - t.pp_cache).max(0) as f64;
+                let evaluated_u64 = (t.pp_processed - t.pp_cache).max(0) as u64;
+                let raw = meter::steady_prefill_tps(evaluated_u64 as f64, t.pp_time_ms);
                 (
-                    meter::steady_prefill_tps(evaluated, t.pp_time_ms),
+                    self.select_pp_rate(evaluated_u64, raw),
                     if t.pp_total > 0 {
                         (t.pp_processed as f64 / t.pp_total as f64).clamp(0.0, 1.0)
                     } else {
@@ -347,12 +398,17 @@ impl SseBrain {
                 )
             }
             Some(t) => {
-                let steady = t
+                let (eval_u64, raw) = t
                     .last_request
                     .as_ref()
-                    .map(|r| meter::steady_prefill_tps(r.tokens_evaluated as f64, r.prompt_ms))
-                    .unwrap_or(0.0);
-                (steady, 0.0, 0, 0)
+                    .map(|r| {
+                        (
+                            r.tokens_evaluated,
+                            meter::steady_prefill_tps(r.tokens_evaluated as f64, r.prompt_ms),
+                        )
+                    })
+                    .unwrap_or((0, 0.0));
+                (self.select_pp_rate(eval_u64, raw), 0.0, 0, 0)
             }
             None => (0.0, 0.0, 0, 0),
         };
@@ -430,6 +486,17 @@ impl SseBrain {
                     // The telemetry stream does not carry per-lane spec flags.
                     speculative: false,
                     n_ctx_slot: if l.n_ctx > 0 { l.n_ctx as usize } else { ctx_per_slot },
+                    phase: stream_phase(&l.phase),
+                    gen_tps: if l.phase == "TG" {
+                        meter::clamp_display_tps(l.live_gen_tps())
+                    } else {
+                        0.0
+                    },
+                    pp_tps: if l.phase == "PP" {
+                        l.prefill_tps()
+                    } else {
+                        0.0
+                    },
                 }
             })
             .collect();
@@ -830,5 +897,115 @@ mod tests {
         assert_eq!(u.gen_tokens_per_request_slots, 0);
         assert_eq!(u.request_elapsed_ms, 0, "TIME must stay 0 during PP ramp");
         assert!(brain.wave_start.is_none());
+    }
+
+    #[test]
+    fn slot_ctx_exposes_simultaneous_tg_and_pp_lanes_with_cache() {
+        let port = 9995;
+        let mut brain = SseBrain::new(&FusionConfig {
+            port,
+            parallel: 4,
+            ..config(4)
+        });
+        let now = Instant::now();
+        crate::engine_events::ingest_for_test(
+            port,
+            concat!(
+                "data: {\"type\":\"state\",\"slot\":0,\"phase\":\"PP\",\"busy\":1,\"peak\":1,\"n_ctx\":102400,\"n_ctx_used\":0,\"seq\":1}\n\n",
+                "data: {\"type\":\"state\",\"slot\":0,\"phase\":\"TG\",\"busy\":1,\"peak\":1,\"n_ctx\":102400,\"n_ctx_used\":1024,\"seq\":2}\n\n",
+                "data: {\"type\":\"gen_progress\",\"slot\":0,\"decoded\":16,\"gen_ms\":100.0,\"tps\":160.0,\"seq\":3}\n\n",
+                "data: {\"type\":\"state\",\"slot\":1,\"phase\":\"PP\",\"busy\":2,\"peak\":2,\"n_ctx\":102400,\"n_ctx_used\":0,\"seq\":4}\n\n",
+                "data: {\"type\":\"prompt_progress\",\"slot\":1,\"total\":12400,\"cache\":10400,\"processed\":11400,\"time_ms\":500.0,\"seq\":5}\n\n"
+            ),
+        );
+        let (snap, lanes) = brain.stream_view();
+        brain.observe(snap.as_ref(), &lanes, now);
+        let u = brain.build_update(snap.as_ref(), &lanes, now);
+
+        let s0 = u.slot_ctx.iter().find(|s| s.id == 0).expect("slot 0");
+        let s1 = u.slot_ctx.iter().find(|s| s.id == 1).expect("slot 1");
+        assert_eq!(s0.phase, InferencePhase::Tg);
+        assert!(s0.gen_tps > 0.0, "decoding slot must report gen_tps");
+        assert_eq!(s0.pp_tps, 0.0);
+
+        assert_eq!(s1.phase, InferencePhase::PP);
+        assert!(s1.pp_tps > 0.0, "prefilling slot must report pp_tps");
+        assert_eq!(s1.pp_tps as u64, 2000);
+        assert_eq!(s1.prompt_tokens_cache, 10400);
+        assert_eq!(s1.gen_tps, 0.0);
+    }
+
+    #[test]
+    fn small_prefill_holds_last_meaningful_pp_rate() {
+        let port = 9994;
+        let mut brain = SseBrain::new(&FusionConfig {
+            port,
+            parallel: 1,
+            ..config(1)
+        });
+        let now = Instant::now();
+        // Meaningful 4096-token prefill (~2100 tok/s).
+        crate::engine_events::ingest_for_test(
+            port,
+            concat!(
+                "data: {\"type\":\"state\",\"slot\":0,\"phase\":\"PP\",\"busy\":1,\"peak\":1,\"n_ctx\":32768,\"n_ctx_used\":0,\"seq\":1}\n\n",
+                "data: {\"type\":\"prompt_progress\",\"slot\":0,\"total\":4096,\"cache\":0,\"processed\":4096,\"time_ms\":2000.0,\"seq\":2}\n\n",
+                "data: {\"type\":\"request_end\",\"slot\":0,\"task\":1,\"prompt_ms\":2000.0,\"predicted_ms\":500.0,\"tokens_evaluated\":4096,\"tokens_predicted\":32,\"cache_hit_tokens\":0,\"spec_accepted\":0,\"spec_draft\":0,\"lib_prompt_ms\":1950.0,\"lib_tokens_evaluated\":4096,\"seq\":3}\n\n",
+                "data: {\"type\":\"state\",\"slot\":0,\"phase\":\"IDLE\",\"busy\":0,\"peak\":1,\"n_ctx\":32768,\"n_ctx_used\":4128,\"seq\":4}\n\n"
+            ),
+        );
+        let (snap, lanes) = brain.stream_view();
+        brain.observe(snap.as_ref(), &lanes, now);
+        let first = brain.build_update(snap.as_ref(), &lanes, now);
+        assert!(first.prefill_tps_session > 2000.0, "got {}", first.prefill_tps_session);
+
+        // Tiny cached tool-call turn: only 50 new tokens in 250 ms (~250 tok/s raw).
+        crate::engine_events::ingest_for_test(
+            port,
+            concat!(
+                "data: {\"type\":\"state\",\"slot\":0,\"phase\":\"PP\",\"busy\":1,\"peak\":1,\"n_ctx\":32768,\"n_ctx_used\":0,\"seq\":5}\n\n",
+                "data: {\"type\":\"prompt_progress\",\"slot\":0,\"total\":40000,\"cache\":39950,\"processed\":40000,\"time_ms\":250.0,\"seq\":6}\n\n"
+            ),
+        );
+        let (snap, lanes) = brain.stream_view();
+        brain.observe(snap.as_ref(), &lanes, now + Duration::from_secs(1));
+        let during_small_pp = brain.build_update(snap.as_ref(), &lanes, now + Duration::from_secs(1));
+        assert_eq!(during_small_pp.prefill_tps_session, first.prefill_tps_session);
+        assert_eq!(during_small_pp.prefill_tokens, 40000);
+        assert!((during_small_pp.prefill_progress - 1.0).abs() < 1e-9);
+
+        crate::engine_events::ingest_for_test(
+            port,
+            concat!(
+                "data: {\"type\":\"request_end\",\"slot\":0,\"task\":2,\"prompt_ms\":250.0,\"predicted_ms\":100.0,\"tokens_evaluated\":50,\"tokens_predicted\":10,\"cache_hit_tokens\":39950,\"spec_accepted\":0,\"spec_draft\":0,\"lib_prompt_ms\":200.0,\"lib_tokens_evaluated\":50,\"seq\":7}\n\n",
+                "data: {\"type\":\"state\",\"slot\":0,\"phase\":\"IDLE\",\"busy\":0,\"peak\":1,\"n_ctx\":32768,\"n_ctx_used\":40010,\"seq\":8}\n\n"
+            ),
+        );
+        let (snap, lanes) = brain.stream_view();
+        brain.observe(snap.as_ref(), &lanes, now + Duration::from_secs(2));
+        let after_small_pp = brain.build_update(snap.as_ref(), &lanes, now + Duration::from_secs(2));
+        assert_eq!(after_small_pp.prefill_tps_session, first.prefill_tps_session);
+    }
+
+    #[test]
+    fn cold_engine_small_prefill_falls_back_to_raw_rate() {
+        let port = 9993;
+        let mut brain = SseBrain::new(&FusionConfig {
+            port,
+            parallel: 1,
+            ..config(1)
+        });
+        let now = Instant::now();
+        crate::engine_events::ingest_for_test(
+            port,
+            concat!(
+                "data: {\"type\":\"state\",\"slot\":0,\"phase\":\"PP\",\"busy\":1,\"peak\":1,\"n_ctx\":32768,\"n_ctx_used\":0,\"seq\":1}\n\n",
+                "data: {\"type\":\"prompt_progress\",\"slot\":0,\"total\":128,\"cache\":0,\"processed\":128,\"time_ms\":150.0,\"seq\":2}\n\n"
+            ),
+        );
+        let (snap, lanes) = brain.stream_view();
+        brain.observe(snap.as_ref(), &lanes, now);
+        let u = brain.build_update(snap.as_ref(), &lanes, now);
+        assert!(u.prefill_tps_session > 0.0, "cold engine should still show raw rate");
     }
 }

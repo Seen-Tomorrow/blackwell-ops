@@ -23,6 +23,7 @@ pub const INTER_REQUEST_GAP_HOLD_MS: u64 = 1200;
 pub enum InferencePhase {
     #[default]
     Idle,
+    #[serde(rename = "PP")]
     PP, // Prompt Processing (prefill)
     Tg, // Token Generation
 }
@@ -276,5 +277,24 @@ mod tests {
             tg_burst_started_at: None,
         });
         assert_eq!(r.peak_gen_tokens_request, 5000, "never rewinds the token latch");
+    }
+
+    #[test]
+    fn inference_phase_serializes_as_idle_pp_tg() {
+        assert_eq!(serde_json::to_string(&InferencePhase::Idle).unwrap(), "\"IDLE\"");
+        assert_eq!(serde_json::to_string(&InferencePhase::PP).unwrap(), "\"PP\"");
+        assert_eq!(serde_json::to_string(&InferencePhase::Tg).unwrap(), "\"TG\"");
+        assert_eq!(
+            serde_json::from_str::<InferencePhase>("\"PP\"").unwrap(),
+            InferencePhase::PP
+        );
+        assert_eq!(
+            serde_json::from_str::<InferencePhase>("\"TG\"").unwrap(),
+            InferencePhase::Tg
+        );
+        assert_eq!(
+            serde_json::from_str::<InferencePhase>("\"IDLE\"").unwrap(),
+            InferencePhase::Idle
+        );
     }
 }
