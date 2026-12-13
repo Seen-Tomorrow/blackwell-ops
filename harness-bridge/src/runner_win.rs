@@ -32,8 +32,8 @@ const MIN_TIMEOUT_MS: u64 = 500;
 const MAX_TIMEOUT_MS: u64 = 120_000;
 const ORPHAN_PIPE_GRACE_MS: u64 = 150;
 const MAX_CAPTURE_BYTES: usize = 2 * 1024 * 1024;
-const DEFAULT_BATCH_BUDGET: usize = 12_000;
-const MAX_BATCH_BUDGET: usize = 32_000;
+const DEFAULT_BATCH_BUDGET: usize = 24_000;
+const MAX_BATCH_BUDGET: usize = 64_000;
 
 pub fn tool_definition() -> Value {
     json!({
@@ -51,7 +51,7 @@ pub fn tool_definition() -> Value {
                 "root": { "type": "string", "description": "Optional explicit workspace root for resolving relative cwd" },
                 "timeout_ms": { "type": "integer", "minimum": 500, "maximum": 120000, "description": "Per-command timeout in ms (default 30000, max 120000)" },
                 "compact": { "type": "boolean", "description": "Strip ANSI escapes and fold repetitive build/test lines (default true)" },
-                "max_output_bytes": { "type": "integer", "minimum": 1000, "maximum": 32000, "description": "Total response byte budget shared across all commands (default 12000, cap 32000)" }
+                "max_output_bytes": { "type": "integer", "minimum": 1000, "maximum": 64000, "description": "Total response byte budget shared across all commands (default 24000, cap 64000)" }
             },
             "required": ["cmds"]
         }

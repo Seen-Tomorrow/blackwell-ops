@@ -43,6 +43,11 @@ pub struct SeatTarget {
     /// `context_window` in codex-home `models.json`; 0 = unknown.
     #[serde(default)]
     pub slot_ctx: u64,
+    /// Supported reasoning effort levels reported by the engine (filtered to
+    /// canonical Codex effort names). Internal to Rust routing; skipped from
+    /// serde so IPC `HarnessSeatTarget` wire keys stay unchanged.
+    #[serde(skip)]
+    pub reasoning_levels: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -1245,6 +1250,44 @@ fn sanitize_spawn_agent_tool_schema(tool: &mut Value, policy: SeatPolicy) {
     }
 }
 
+fn sanitize_shell_tool_schema(tool: &mut Value, ns_map: &HashMap<String, String>) {
+    let is_shell = tool
+        .get("name")
+        .and_then(|v| v.as_str())
+        .is_some_and(|n| n == "exec_command" || n == "shell_command");
+    if !is_shell {
+        return;
+    }
+    let has_fs_mcp = ns_map.contains_key("read_file")
+        || ns_map.contains_key("find_files")
+        || ns_map.contains_key("grep_search");
+    if !has_fs_mcp {
+        return;
+    }
+    let batch_hint = if ns_map.contains_key("win_run_batch") {
+        " For running 1-12 independent CLI commands (e.g. cargo check + git status) in parallel without PowerShell startup tax or pipe hangs, prefer `win_run_batch`."
+    } else {
+        ""
+    };
+    let banner = format!(
+        "BLACKWELL OPS RULE (MANDATORY): Spawning PowerShell costs ~670ms per call. NEVER use this shell tool for reading files (`Get-Content`/`gc`/`cat`/`type`), listing directories (`Get-ChildItem`/`gci`/`ls`/`dir`), or text search (`Select-String`/`rg`/`grep`). ALWAYS use the 15ms native Rust Blackwell MCP tools instead: `read_file`, `find_files`, `grep_search`, `code_outline`, or `fs_batch` (parallel multi-file reads/searches in 1 call).{batch_hint} Reserve this shell tool strictly for builds, tests, git, or commands genuinely requiring a shell."
+    );
+    if let Some(obj) = tool.as_object_mut() {
+        let existing = obj
+            .get("description")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        if !existing.contains("BLACKWELL OPS RULE (MANDATORY)") {
+            let merged = if existing.trim().is_empty() {
+                banner
+            } else {
+                format!("{banner}\n\n{existing}")
+            };
+            obj.insert("description".to_string(), Value::String(merged));
+        }
+    }
+}
+
 pub struct NormalizedResponsesInput {
     pub ns_map: HashMap<String, String>,
     pub has_spawn_agent_tool: bool,
@@ -1378,12 +1421,91 @@ pub fn normalize_responses_input(
                 flat.push(tool);
             }
         }
+        for tool in &mut flat {
+            sanitize_shell_tool_schema(tool, &ns_map);
+        }
         *tools = flat;
     }
     NormalizedResponsesInput {
         ns_map,
         has_spawn_agent_tool,
     }
+}
+
+fn canonical_effort_rank(raw: &str) -> Option<(&'static str, u8)> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "none" => Some(("none", 0)),
+        "minimal" => Some(("minimal", 1)),
+        "low" => Some(("low", 2)),
+        "medium" => Some(("medium", 3)),
+        "high" => Some(("high", 4)),
+        "xhigh" => Some(("xhigh", 5)),
+        "max" => Some(("max", 6)),
+        _ => None,
+    }
+}
+
+fn canonical_supported_efforts(raw: &[String]) -> Vec<(&'static str, u8)> {
+    let mut out = Vec::new();
+    for item in raw {
+        if let Some(pair) = canonical_effort_rank(item) {
+            if !out.iter().any(|(name, _)| *name == pair.0) {
+                out.push(pair);
+            }
+        }
+    }
+    out
+}
+
+fn default_effort_for_levels(raw: &[String]) -> Option<&'static str> {
+    let supported = canonical_supported_efforts(raw);
+    if supported.is_empty() {
+        return None;
+    }
+    const PREF: [&str; 7] = ["medium", "low", "high", "minimal", "xhigh", "max", "none"];
+    PREF.iter()
+        .find_map(|p| supported.iter().find(|(n, _)| n == p).map(|(n, _)| *n))
+        .or_else(|| Some(supported[0].0))
+}
+
+/// Clamps a requested reasoning effort to a level guaranteed to be supported by
+/// the target seat (exact match -> highest supported <= requested -> lowest supported > requested).
+pub fn clamp_effort_for_levels(requested: &str, raw: &[String]) -> Option<&'static str> {
+    let supported = canonical_supported_efforts(raw);
+    if supported.is_empty() {
+        return None;
+    }
+    let Some((req_name, req_rank)) = canonical_effort_rank(requested) else {
+        return default_effort_for_levels(raw);
+    };
+    if supported.iter().any(|(n, _)| *n == req_name) {
+        return Some(req_name);
+    }
+    if let Some((best, _)) = supported
+        .iter()
+        .filter(|(_, r)| *r <= req_rank)
+        .max_by_key(|(_, r)| *r)
+    {
+        return Some(*best);
+    }
+    supported
+        .iter()
+        .min_by_key(|(_, r)| *r)
+        .map(|(n, _)| *n)
+}
+
+fn seats_have_incompatible_efforts(source_levels: &[String], target_levels: &[String]) -> bool {
+    let target = canonical_supported_efforts(target_levels);
+    if target.is_empty() {
+        return false;
+    }
+    let source = canonical_supported_efforts(source_levels);
+    if source.is_empty() {
+        return false;
+    }
+    source
+        .iter()
+        .any(|(s_name, _)| !target.iter().any(|(t_name, _)| t_name == s_name))
 }
 
 fn non_empty_str_field(map: &serde_json::Map<String, Value>, key: &str) -> Option<String> {
@@ -1412,6 +1534,32 @@ pub fn normalize_spawn_agent_arguments(
     policy: SeatPolicy,
     spill_default_to_worker: bool,
 ) -> Option<NormalizedSpawnArgs> {
+    normalize_spawn_agent_arguments_for_source(
+        args_str,
+        seats,
+        policy,
+        spill_default_to_worker,
+        None,
+    )
+}
+
+/// Full `spawn_agent` normalizer that also accounts for the parent seat's
+/// `reasoning_levels`:
+/// - Treats `agent_type = "default"` as unset so Codex never inherits root's `seat:0`.
+/// - Injects explicit `model` whenever `reasoning_effort` is passed without `model`
+///   (works around Codex validating `reasoning_effort` against parent's `seat:0` before
+///   loading `agents/worker.toml`).
+/// - Clamps `reasoning_effort` to the target seat's supported levels.
+/// - When `reasoning_effort` is omitted and the parent seat supports efforts unsupported
+///   by the target seat (e.g. BRAIN `xhigh` -> WORKER without `xhigh`), pins `model` +
+///   target default `reasoning_effort` so parent turn effort cannot fail the spawn.
+pub fn normalize_spawn_agent_arguments_for_source(
+    args_str: &str,
+    seats: &[SeatTarget],
+    policy: SeatPolicy,
+    spill_default_to_worker: bool,
+    source_seat_id: Option<&str>,
+) -> Option<NormalizedSpawnArgs> {
     let trimmed = args_str.trim();
     if trimmed.is_empty() {
         return None;
@@ -1421,9 +1569,22 @@ pub fn normalize_spawn_agent_arguments(
     };
 
     let mut fork_turns = non_empty_str_field(&map, "fork_turns").map(|s| s.to_ascii_lowercase());
-    let mut agent_type = non_empty_str_field(&map, "agent_type");
+    let raw_agent_type = non_empty_str_field(&map, "agent_type");
+    let had_default_role = raw_agent_type
+        .as_deref()
+        .is_some_and(|a| a.eq_ignore_ascii_case("default"));
+    let mut agent_type = if had_default_role {
+        map.remove("agent_type");
+        None
+    } else {
+        raw_agent_type
+    };
     let mut model = non_empty_str_field(&map, "model");
+    let reasoning_effort = non_empty_str_field(&map, "reasoning_effort");
     let mut reasons: Vec<&'static str> = Vec::new();
+    if had_default_role {
+        reasons.push("replaced agent_type=default with explicit local seat role");
+    }
 
     if let Some(ref m) = model {
         if !seats.is_empty() && resolve_seat(seats, m).is_none() {
@@ -1530,10 +1691,6 @@ pub fn normalize_spawn_agent_arguments(
         reasons.push("set fork_turns=none for explicit agent_type/model override");
     }
 
-    if reasons.is_empty() {
-        return None;
-    }
-
     let target_seat_id = if let Some(ref m) = model {
         resolve_seat(seats, m)
             .map(|s| {
@@ -1571,6 +1728,62 @@ pub fn normalize_spawn_agent_arguments(
             ),
         }
     };
+
+    let target_seat = target_seat_id
+        .as_deref()
+        .and_then(|slug| resolve_seat(seats, slug));
+    let source_seat = source_seat_id.and_then(|id| resolve_seat(seats, id));
+
+    if let Some(ref req_effort) = reasoning_effort {
+        // Codex validates explicit `reasoning_effort` against `model.unwrap_or(parent_model)`
+        // BEFORE applying `agent_type`'s `config_file`, so pin `model` to the target seat slug
+        // whenever `reasoning_effort` is passed without `model`.
+        if model.is_none() && !seats.is_empty() {
+            if let Some(ref slug) = target_seat_id {
+                map.insert("model".to_string(), Value::String(slug.clone()));
+                reasons.push("pinned explicit model for reasoning_effort validation");
+            }
+        }
+        if let Some(ref ts) = target_seat {
+            if let Some(clamped) = clamp_effort_for_levels(req_effort, &ts.reasoning_levels) {
+                if !req_effort.eq_ignore_ascii_case(clamped) {
+                    map.insert(
+                        "reasoning_effort".to_string(),
+                        Value::String(clamped.to_string()),
+                    );
+                    reasons.push("clamped reasoning_effort to target seat supported level");
+                }
+            }
+        }
+    } else if let Some(ref ts) = target_seat {
+        // When `reasoning_effort` is omitted and the parent seat has efforts unsupported by the
+        // target seat (e.g. BRAIN supports `xhigh` while WORKER does not), pin `model` and the
+        // target seat's default effort so parent runtime turn effort cannot fail the spawn.
+        let cross_seat = source_seat
+            .as_ref()
+            .is_some_and(|ss| ss.seat_id != ts.seat_id);
+        let incompatible = source_seat.as_ref().is_some_and(|ss| {
+            seats_have_incompatible_efforts(&ss.reasoning_levels, &ts.reasoning_levels)
+        });
+        if cross_seat && incompatible {
+            if let Some(def_effort) = default_effort_for_levels(&ts.reasoning_levels) {
+                if model.is_none() {
+                    if let Some(ref slug) = target_seat_id {
+                        map.insert("model".to_string(), Value::String(slug.clone()));
+                    }
+                }
+                map.insert(
+                    "reasoning_effort".to_string(),
+                    Value::String(def_effort.to_string()),
+                );
+                reasons.push("pinned target default reasoning_effort to prevent parent effort mismatch");
+            }
+        }
+    }
+
+    if reasons.is_empty() {
+        return None;
+    }
 
     serde_json::to_string(&Value::Object(map))
         .ok()
@@ -1641,6 +1854,7 @@ fn rewrite_function_calls_in_value(
     ns_map: &HashMap<String, String>,
     seats: &[SeatTarget],
     policy: SeatPolicy,
+    source_seat_id: Option<&str>,
     decide_spill: &mut impl FnMut(&str, &str) -> bool,
     on_spawn_normalized: &mut impl FnMut(&str, &NormalizedSpawnArgs),
 ) -> bool {
@@ -1653,6 +1867,7 @@ fn rewrite_function_calls_in_value(
                     ns_map,
                     seats,
                     policy,
+                    source_seat_id,
                     decide_spill,
                     on_spawn_normalized,
                 ) {
@@ -1687,9 +1902,13 @@ fn rewrite_function_calls_in_value(
                             .unwrap_or("spawn_agent")
                             .to_string();
                         let spill = decide_spill(&call_key, args_str);
-                        if let Some(norm) =
-                            normalize_spawn_agent_arguments(args_str, seats, policy, spill)
-                        {
+                        if let Some(norm) = normalize_spawn_agent_arguments_for_source(
+                            args_str,
+                            seats,
+                            policy,
+                            spill,
+                            source_seat_id,
+                        ) {
                             map.insert(
                                 "arguments".to_string(),
                                 Value::String(norm.arguments.clone()),
@@ -1706,6 +1925,7 @@ fn rewrite_function_calls_in_value(
                     ns_map,
                     seats,
                     policy,
+                    source_seat_id,
                     decide_spill,
                     on_spawn_normalized,
                 ) {
@@ -1726,6 +1946,26 @@ pub fn rewrite_sse_line(
     decide_spill: &mut impl FnMut(&str, &str) -> bool,
     on_spawn_normalized: &mut impl FnMut(&str, &NormalizedSpawnArgs),
 ) -> String {
+    rewrite_sse_line_for_source(
+        line,
+        ns_map,
+        seats,
+        policy,
+        None,
+        decide_spill,
+        on_spawn_normalized,
+    )
+}
+
+fn rewrite_sse_line_for_source(
+    line: &str,
+    ns_map: &HashMap<String, String>,
+    seats: &[SeatTarget],
+    policy: SeatPolicy,
+    source_seat_id: Option<&str>,
+    decide_spill: &mut impl FnMut(&str, &str) -> bool,
+    on_spawn_normalized: &mut impl FnMut(&str, &NormalizedSpawnArgs),
+) -> String {
     if !line.starts_with("data:") || !line.contains("function_call") {
         return line.to_string();
     }
@@ -1741,6 +1981,7 @@ pub fn rewrite_sse_line(
         ns_map,
         seats,
         policy,
+        source_seat_id,
         decide_spill,
         on_spawn_normalized,
     ) {
@@ -1752,11 +1993,12 @@ pub fn rewrite_sse_line(
 }
 
 fn rewrite_sse_line_with_ctx(line: &str, ctx: &SseRewriteCtx) -> String {
-    rewrite_sse_line(
+    rewrite_sse_line_for_source(
         line,
         &ctx.ns_map,
         &ctx.seats,
         ctx.policy,
+        Some(ctx.source_seat_id.as_str()),
         &mut |call_key, args_str| {
             let Ok(mut assigned) = ctx.brain_spec_assigned.lock() else {
                 return false;
@@ -2097,6 +2339,21 @@ async fn handle_responses(
                 obj.insert("id_slot".to_string(), json!(slot_id));
             }
         }
+        if !seat.reasoning_levels.is_empty() {
+            if let Some(eff_val) = obj
+                .get_mut("reasoning")
+                .and_then(|r| r.as_object_mut())
+                .and_then(|r| r.get_mut("effort"))
+            {
+                if let Some(req_eff) = eff_val.as_str() {
+                    if let Some(clamped) = clamp_effort_for_levels(req_eff, &seat.reasoning_levels) {
+                        if !req_eff.eq_ignore_ascii_case(clamped) {
+                            *eff_val = Value::String(clamped.to_string());
+                        }
+                    }
+                }
+            }
+        }
     }
     let normalized = normalize_responses_input(&mut body, policy);
 
@@ -2275,6 +2532,7 @@ mod tests {
                 vision: false,
                 parallel: 1,
                 slot_ctx: 0,
+                reasoning_levels: Vec::new(),
             },
             SeatTarget {
                 seat_id: "seat:1".into(),
@@ -2286,6 +2544,7 @@ mod tests {
                 vision: true,
                 parallel: 4,
                 slot_ctx: 0,
+                reasoning_levels: Vec::new(),
             },
         ]
     }
@@ -2784,6 +3043,7 @@ mod tests {
                 vision: false,
                 parallel: 1,
                 slot_ctx: 0,
+                reasoning_levels: Vec::new(),
             },
             SeatTarget {
                 seat_id: "seat:1".into(),
@@ -2795,6 +3055,7 @@ mod tests {
                 vision: false,
                 parallel: 4,
                 slot_ctx: 0,
+                reasoning_levels: Vec::new(),
             },
         ]);
 
@@ -2927,6 +3188,7 @@ mod tests {
             vision: false,
             parallel: 1,
             slot_ctx: 0,
+            reasoning_levels: Vec::new(),
         }]);
 
         let notices: Arc<Mutex<Vec<RouterNotice>>> = Arc::new(Mutex::new(Vec::new()));
@@ -3278,6 +3540,7 @@ mod tests {
                 vision: false,
                 parallel: 3,
                 slot_ctx: 0,
+                reasoning_levels: Vec::new(),
             },
             SeatTarget {
                 seat_id: "seat:1".into(),
@@ -3289,6 +3552,7 @@ mod tests {
                 vision: false,
                 parallel: 4,
                 slot_ctx: 0,
+                reasoning_levels: Vec::new(),
             },
         ]);
 
@@ -3709,6 +3973,7 @@ mod tests {
             vision: false,
             parallel: 2,
             slot_ctx: 0,
+            reasoning_levels: Vec::new(),
         }]);
         router.set_swarm_mode(SwarmMode::BrainFirst);
 
@@ -3754,5 +4019,122 @@ mod tests {
         assert!(body2.contains("response.completed"));
 
         router.shutdown();
+    }
+
+    #[test]
+    fn spawn_agent_pins_model_and_clamps_reasoning_effort_across_mismatched_seats() {
+        let mut seats = sample_seats();
+        seats[0].reasoning_levels = vec!["low".into(), "medium".into(), "xhigh".into()];
+        seats[0].parallel = 3;
+        seats[1].reasoning_levels = vec![
+            "none".into(),
+            "minimal".into(),
+            "low".into(),
+            "medium".into(),
+            "high".into(),
+            "max".into(),
+        ];
+        let tiered = SeatPolicy::from_seats(SwarmMode::Tiered, &seats);
+
+        // 1) Root on seat:0 (xhigh capable) spawns worker without reasoning_effort:
+        //    must pin model=seat:worker + worker default effort (medium) so inherited xhigh never fails.
+        let n1 = normalize_spawn_agent_arguments_for_source(
+            r#"{"task_name":"w1","message":"Build CLI","agent_type":"worker","fork_turns":"none"}"#,
+            &seats,
+            tiered,
+            false,
+            Some("seat:0"),
+        )
+        .expect("should pin worker default effort across incompatible seats");
+        let v1: Value = serde_json::from_str(&n1.arguments).unwrap();
+        assert_eq!(v1["agent_type"], "worker");
+        assert_eq!(v1["model"], "seat:worker");
+        assert_eq!(v1["reasoning_effort"], "medium");
+
+        // 2) Root on seat:0 spawns worker with explicit reasoning_effort="high" and NO model:
+        //    must pin model=seat:worker (so Codex validates against seat:worker, NOT seat:0) and keep "high".
+        let n2 = normalize_spawn_agent_arguments_for_source(
+            r#"{"task_name":"w1","message":"Build CLI","agent_type":"worker","reasoning_effort":"high","fork_turns":"none"}"#,
+            &seats,
+            tiered,
+            false,
+            Some("seat:0"),
+        )
+        .expect("should pin model=seat:worker for explicit reasoning_effort");
+        let v2: Value = serde_json::from_str(&n2.arguments).unwrap();
+        assert_eq!(v2["model"], "seat:worker");
+        assert_eq!(v2["reasoning_effort"], "high");
+
+        // 3) Root spawns with reasoning_effort="high" and agent_type="default" (or omitted):
+        //    must replace default -> worker, set fork_turns=none, pin model=seat:worker, keep "high".
+        let n3 = normalize_spawn_agent_arguments_for_source(
+            r#"{"task_name":"w2","message":"Tests","agent_type":"default","reasoning_effort":"high"}"#,
+            &seats,
+            tiered,
+            false,
+            Some("seat:0"),
+        )
+        .expect("should replace agent_type=default");
+        let v3: Value = serde_json::from_str(&n3.arguments).unwrap();
+        assert_eq!(v3["agent_type"], "worker");
+        assert_eq!(v3["fork_turns"], "none");
+        assert_eq!(v3["model"], "seat:worker");
+        assert_eq!(v3["reasoning_effort"], "high");
+
+        // 4) Unsupported effort on target seat is clamped cleanly:
+        //    - xhigh on worker (max rank below xhigh is high) -> clamped to high
+        //    - high on specialist/brain (low/medium/xhigh) -> clamped to medium
+        let n4 = normalize_spawn_agent_arguments_for_source(
+            r#"{"task_name":"w3","message":"Hard","agent_type":"worker","reasoning_effort":"xhigh","fork_turns":"none"}"#,
+            &seats,
+            tiered,
+            false,
+            Some("seat:0"),
+        )
+        .unwrap();
+        let v4: Value = serde_json::from_str(&n4.arguments).unwrap();
+        assert_eq!(v4["model"], "seat:worker");
+        assert_eq!(v4["reasoning_effort"], "high");
+
+        let n5 = normalize_spawn_agent_arguments_for_source(
+            r#"{"task_name":"s1","message":"Arch","agent_type":"specialist","reasoning_effort":"high","fork_turns":"none"}"#,
+            &seats,
+            tiered,
+            false,
+            Some("seat:0"),
+        )
+        .unwrap();
+        let v5: Value = serde_json::from_str(&n5.arguments).unwrap();
+        assert_eq!(v5["model"], "seat:brain");
+        assert_eq!(v5["reasoning_effort"], "medium");
+    }
+
+    #[test]
+    fn sanitizes_exec_command_schema_when_blackwell_fs_mcp_is_present() {
+        let wp_no_worker = SeatPolicy {
+            mode: SwarmMode::WorkerPool,
+            has_worker_seat: false,
+            brain_parallel: 1,
+        };
+        let mut body = json!({
+            "tools": [
+                { "type": "function", "name": "exec_command", "description": "Run a shell command." },
+                {
+                    "type": "namespace",
+                    "name": "mcp__blackwell",
+                    "tools": [
+                        { "type": "function", "name": "read_file" },
+                        { "type": "function", "name": "fs_batch" },
+                        { "type": "function", "name": "win_run_batch" }
+                    ]
+                }
+            ]
+        });
+        normalize_responses_input(&mut body, wp_no_worker);
+        let desc = body["tools"][0]["description"].as_str().unwrap();
+        assert!(desc.contains("BLACKWELL OPS RULE (MANDATORY)"), "got: {desc}");
+        assert!(desc.contains("fs_batch"));
+        assert!(desc.contains("win_run_batch"));
+        assert!(desc.contains("Run a shell command."));
     }
 }

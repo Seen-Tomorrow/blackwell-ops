@@ -37,8 +37,8 @@ const MAX_OUTLINE_LINES_CAP: usize = 500;
 const MAX_OUTLINE_DIR_FILES: usize = 120;
 const MAX_OUTLINE_FILE_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_FS_BATCH_OPS: usize = 16;
-const DEFAULT_FS_BATCH_BUDGET: usize = 12_000;
-const MAX_FS_BATCH_BUDGET: usize = 32_000;
+const DEFAULT_FS_BATCH_BUDGET: usize = 32_000;
+const MAX_FS_BATCH_BUDGET: usize = 64_000;
 
 const FILE_CACHE_MAX_ENTRIES: usize = 512;
 const FILE_CACHE_MAX_BYTES: usize = 32 * 1024 * 1024;
@@ -293,7 +293,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "fs_batch",
-            "description": "Execute 1 to 16 read-only filesystem operations (`read`, `grep`, `find`, `outline`) in parallel in a single call, enforcing a compact shared byte budget (default 12000 B) so multi-file exploration takes 1 turn instead of many.",
+            "description": "Execute 1 to 16 read-only filesystem operations (`read`, `grep`, `find`, `outline`) in parallel in a single call, enforcing a shared byte budget (default 32000 B, cap 64000 B) so multi-file exploration takes 1 turn instead of many.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -320,7 +320,7 @@ fn tool_definitions() -> Value {
                         }
                     },
                     "root": { "type": "string", "description": "Optional explicit workspace root for all ops" },
-                    "max_output_bytes": { "type": "integer", "minimum": 1000, "maximum": 32000, "description": "Shared response byte budget across all ops (default 12000, cap 32000)" }
+                    "max_output_bytes": { "type": "integer", "minimum": 1000, "maximum": 64000, "description": "Shared response byte budget across all ops (default 32000, cap 64000)" }
                 },
                 "required": ["ops"]
             }
@@ -429,7 +429,14 @@ fn effective_workspace_root(args: &Value, default_root: Option<&Path>) -> Result
                 return Err("argument 'root' must not be empty".to_string());
             }
             let expanded = expand_env_and_tilde(cleaned);
-            return Ok(PathBuf::from(expanded));
+            let p = PathBuf::from(expanded);
+            if p.is_absolute() {
+                return Ok(p);
+            }
+            if let Some(base) = default_root {
+                return Ok(base.join(p));
+            }
+            return Ok(p);
         }
     }
     if let Some(root) = default_root {
@@ -1782,6 +1789,23 @@ mod tests {
         assert!(find_text.contains("alpha.rs") && !find_text.contains("beta.txt"));
 
         router.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn relative_root_joins_onto_default_root() {
+        let dir = temp_fixture_dir("relroot");
+        let sub = dir.join("crates").join("worker");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::write(sub.join("lib.rs"), "pub fn ok() -> u32 { 42 }\n").unwrap();
+
+        let out = run_read_file(
+            &json!({ "root": "crates/worker", "path": "lib.rs" }),
+            Some(&dir),
+        )
+        .unwrap();
+        assert!(out.contains("pub fn ok() -> u32 { 42 }"), "got: {out}");
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

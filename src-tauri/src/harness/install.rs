@@ -283,6 +283,7 @@ You are a local coding and systems agent running inside Blackwell Ops. Be precis
 
 Your capabilities:
 - Inspect and edit files in the workspace, run shell commands, and call built-in Blackwell MCP tools.
+- MANDATORY TOOL POLICY: For ALL file reads, directory listings, symbol outlines, and text searches, ALWAYS use the 15ms native Rust Blackwell MCP tools (`read_file`, `fs_batch`, `find_files`, `grep_search`, `code_outline`) instead of spawning PowerShell (`Get-Content`, `type`, `cat`, `Get-ChildItem`, `ls`, `dir`, `Select-String`, which cost ~670ms each). Use `fs_batch` to read/search multiple files in parallel in 1 call. Reserve `exec_command` strictly for builds, tests, git, and commands that genuinely require a shell.
 - Follow all instructions in AGENTS.md files whose scope covers files you touch; more-deeply-nested AGENTS.md files take precedence on conflicts, and direct user/developer instructions take precedence over AGENTS.md.
 - Keep responses concise, lead with outcomes, state assumptions clearly, and give brief preambles before tool calls.
 - Respect approval prompts and the Harness Delete Guard; never bypass a declined action.
@@ -321,6 +322,7 @@ fn build_catalog_entry(
         "default_reasoning_level": default_reasoning,
         "supported_reasoning_levels": supported_reasoning,
         "shell_type": "shell_command",
+        "apply_patch_tool_type": "function",
         "visibility": visibility,
         "supported_in_api": true,
         "priority": priority,
@@ -455,15 +457,43 @@ pub fn ensure_codex_home(
     std::fs::create_dir_all(&home).map_err(|e| format!("create codex_home: {e}"))?;
     let agents_dir = home.join("agents");
     std::fs::create_dir_all(&agents_dir).map_err(|e| format!("create agents dir: {e}"))?;
-    std::fs::write(
-        agents_dir.join("worker.toml"),
-        "model = \"seat:worker\"\nsandbox_mode = \"danger-full-access\"\napproval_policy = \"on-request\"\ndeveloper_instructions = \"You are a WORKER subagent running on seat:worker (parallel worker pool). Execute your assigned subtask directly and return a concise result to the orchestrator.\"\n",
-    )
+    let brain_meta = seat_models
+        .iter()
+        .find(|s| s.role.eq_ignore_ascii_case("brain"))
+        .or_else(|| seat_models.first());
+    let worker_meta = seat_models
+        .iter()
+        .find(|s| s.role.eq_ignore_ascii_case("worker"))
+        .or_else(|| seat_models.first());
+    let (_, brain_default_effort) = resolve_reasoning_levels(
+        brain_meta
+            .map(|s| s.reasoning_levels.as_slice())
+            .unwrap_or(&[]),
+    );
+    let (_, worker_default_effort) = resolve_reasoning_levels(
+        worker_meta
+            .map(|s| s.reasoning_levels.as_slice())
+            .unwrap_or(&[]),
+    );
+
+    let worker_toml = format!(
+        "model = \"seat:worker\"\n\
+         model_reasoning_effort = \"{worker_default_effort}\"\n\
+         sandbox_mode = \"danger-full-access\"\n\
+         approval_policy = \"on-request\"\n\
+         developer_instructions = \"You are a WORKER subagent running on seat:worker (parallel worker pool). Execute your assigned subtask directly and return a concise result to the orchestrator. MANDATORY TOOL RULE: Use native Rust Blackwell MCP tools (read_file, fs_batch, find_files, grep_search, code_outline) for ALL file reads, directory listings, and searches (15ms vs 670ms PowerShell); NEVER use exec_command with Get-Content, type, cat, Get-ChildItem, ls, dir, or Select-String. Batch multi-file reads/searches with fs_batch.\"\n"
+    );
+    std::fs::write(agents_dir.join("worker.toml"), worker_toml)
         .map_err(|e| format!("write agents/worker.toml: {e}"))?;
-    std::fs::write(
-        agents_dir.join("specialist.toml"),
-        "model = \"seat:brain\"\nsandbox_mode = \"danger-full-access\"\napproval_policy = \"on-request\"\ndeveloper_instructions = \"You are a SPECIALIST subagent running on seat:brain (high-IQ BRAIN specialist slot). Execute your assigned subtask thoroughly and return a concise result to the orchestrator.\"\n",
-    )
+
+    let specialist_toml = format!(
+        "model = \"seat:brain\"\n\
+         model_reasoning_effort = \"{brain_default_effort}\"\n\
+         sandbox_mode = \"danger-full-access\"\n\
+         approval_policy = \"on-request\"\n\
+         developer_instructions = \"You are a SPECIALIST subagent running on seat:brain (high-IQ BRAIN specialist slot). Execute your assigned subtask thoroughly and return a concise result to the orchestrator. MANDATORY TOOL RULE: Use native Rust Blackwell MCP tools (read_file, fs_batch, find_files, grep_search, code_outline) for ALL file reads, directory listings, and searches (15ms vs 670ms PowerShell); NEVER use exec_command with Get-Content, type, cat, Get-ChildItem, ls, dir, or Select-String. Batch multi-file reads/searches with fs_batch.\"\n"
+    );
+    std::fs::write(agents_dir.join("specialist.toml"), specialist_toml)
         .map_err(|e| format!("write agents/specialist.toml: {e}"))?;
 
     let catalog_path = home.join("models.json");
@@ -717,6 +747,7 @@ mod tests {
         assert_eq!(brain["input_modalities"], json!(["text"]));
         assert_eq!(brain["visibility"], "list");
         assert_eq!(brain["default_reasoning_level"], "medium");
+        assert_eq!(brain["apply_patch_tool_type"], "function");
         assert_eq!(efforts(brain), vec!["low", "medium", "xhigh"]);
 
         let worker = find("seat:worker");
@@ -763,5 +794,19 @@ mod tests {
         let fb_names: Vec<&str> = fallback.iter().map(|(e, _)| *e).collect();
         assert_eq!(fb_names, vec!["low", "medium", "high"]);
         assert_eq!(fallback_def, "medium");
+
+        // Mismatched BRAIN (low/medium/xhigh) vs WORKER (none..high/max) both resolve valid defaults.
+        let (_, brain_def) =
+            resolve_reasoning_levels(&["low".into(), "medium".into(), "xhigh".into()]);
+        let (_, worker_def) = resolve_reasoning_levels(&[
+            "none".into(),
+            "minimal".into(),
+            "low".into(),
+            "medium".into(),
+            "high".into(),
+            "max".into(),
+        ]);
+        assert_eq!(brain_def, "medium");
+        assert_eq!(worker_def, "medium");
     }
 }

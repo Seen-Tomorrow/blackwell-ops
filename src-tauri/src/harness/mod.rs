@@ -342,11 +342,11 @@ impl HarnessManager {
                     e.model_name.clone()
                 };
                 let seat_id = format!("seat:{}", e.idx);
-                let slot_ctx = seat_models
-                    .iter()
-                    .find(|m| m.seat_id == seat_id)
-                    .map(|m| m.slot_context_window)
-                    .unwrap_or(0);
+                let seat_meta = seat_models.iter().find(|m| m.seat_id == seat_id);
+                let slot_ctx = seat_meta.map(|m| m.slot_context_window).unwrap_or(0);
+                let reasoning_levels = seat_meta
+                    .map(|m| m.reasoning_levels.clone())
+                    .unwrap_or_default();
                 SeatTarget {
                     seat_id,
                     alias: e.alias,
@@ -357,6 +357,7 @@ impl HarnessManager {
                     vision: e.vision,
                     parallel: e.parallel.max(1) as usize,
                     slot_ctx,
+                    reasoning_levels,
                 }
             })
             .collect();
