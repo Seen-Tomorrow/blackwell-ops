@@ -2642,6 +2642,20 @@ mod imp {
 
     pub fn enumerate_scheduled_tasks() -> Vec<ScheduledTaskInfo> {
         use std::os::windows::process::CommandExt;
+        use std::sync::{Mutex, OnceLock};
+        use std::time::{Duration, Instant};
+
+        const CACHE_TTL: Duration = Duration::from_secs(30);
+        static CACHE: OnceLock<Mutex<Option<(Instant, Vec<ScheduledTaskInfo>)>>> = OnceLock::new();
+        let cache = CACHE.get_or_init(|| Mutex::new(None));
+        if let Ok(guard) = cache.lock() {
+            if let Some((ts, ref cached)) = *guard {
+                if ts.elapsed() < CACHE_TTL {
+                    return cached.clone();
+                }
+            }
+        }
+
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         let mut cmd = Command::new("schtasks.exe");
         cmd.creation_flags(CREATE_NO_WINDOW)
@@ -2656,7 +2670,11 @@ mod imp {
             return Vec::new();
         }
         let text = String::from_utf8_lossy(&out.stdout);
-        parse_schtasks_csv(&text)
+        let parsed = parse_schtasks_csv(&text);
+        if let Ok(mut guard) = cache.lock() {
+            *guard = Some((Instant::now(), parsed.clone()));
+        }
+        parsed
     }
 }
 

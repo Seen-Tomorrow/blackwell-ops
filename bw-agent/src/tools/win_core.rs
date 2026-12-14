@@ -1151,8 +1151,16 @@ pub fn run_win_autoruns(args: &Value) -> Result<String, String> {
         }
     }
 
-    // 3. Enabled Scheduled Tasks
-    for task in crate::tools::win32_native::enumerate_scheduled_tasks() {
+    // 3 & 4. Enabled Scheduled Tasks (30s cached) + Auto-start Services in parallel
+    let (tasks, svcs_res) = std::thread::scope(|s| {
+        let t_handle = s.spawn(crate::tools::win32_native::enumerate_scheduled_tasks);
+        let s_handle = s.spawn(crate::tools::win32_native::enumerate_services);
+        (
+            t_handle.join().unwrap_or_default(),
+            s_handle.join().unwrap_or_else(|_| Ok(Vec::new())),
+        )
+    });
+    for task in tasks {
         if !task.enabled {
             continue;
         }
@@ -1161,9 +1169,7 @@ pub fn run_win_autoruns(args: &Value) -> Result<String, String> {
         }
         items.push(("ScheduledTask", task.task_path, task.task_name, task.command));
     }
-
-    // 4. Auto-start Services
-    if let Ok(svcs) = crate::tools::win32_native::enumerate_services() {
+    if let Ok(svcs) = svcs_res {
         for s in svcs {
             if !s.start_mode.eq_ignore_ascii_case("Auto") {
                 continue;

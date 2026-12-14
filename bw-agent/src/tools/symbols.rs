@@ -13,7 +13,7 @@ use std::time::Instant;
 
 const MAX_INDEX_FILES: usize = 20_000;
 const MAX_SOURCE_FILE_BYTES: u64 = 1024 * 1024; // 1 MiB per source file
-const DEFAULT_MAX_RESULTS: usize = 50;
+const DEFAULT_MAX_RESULTS: usize = 25;
 const CAP_MAX_RESULTS: usize = 200;
 
 #[derive(Debug, Clone)]
@@ -74,15 +74,15 @@ impl SymbolIndex {
         std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf())
     }
 
-    fn ensure_built(&self, root: &Path) -> PathBuf {
+    fn ensure_built(&self, root: &Path) -> (PathBuf, bool) {
         let key = Self::canonical_root(root);
         if self.tables.read().contains_key(&key) {
-            return key;
+            return (key, false);
         }
         let table = build_workspace_table(&key);
         let mut guard = self.tables.write();
         guard.entry(key.clone()).or_insert(table);
-        key
+        (key, true)
     }
 
     /// Incrementally re-indexes a single modified/created file in <1 ms if its
@@ -136,7 +136,7 @@ impl SymbolIndex {
         scope_prefix: Option<&str>,
         max_results: usize,
     ) -> String {
-        let key = self.ensure_built(root);
+        let (key, was_cold) = self.ensure_built(root);
         let cap = max_results.clamp(1, CAP_MAX_RESULTS);
         let q_raw = query.trim();
         // Support qualified queries like `engine.open` or `Engine::open` by matching the leaf too.
@@ -208,22 +208,25 @@ impl SymbolIndex {
         prefix.sort_by(|a, b| a.name_lower.len().cmp(&b.name_lower.len()).then(a.rel_path.cmp(&b.rel_path)));
         substr.sort_by(|a, b| a.name_lower.len().cmp(&b.name_lower.len()).then(a.rel_path.cmp(&b.rel_path)));
 
+        let build_tag = if was_cold {
+            format!("built in {}ms", table.build_ms)
+        } else {
+            "cached".to_string()
+        };
         let total_matches = exact.len() + prefix.len() + substr.len();
         if total_matches == 0 {
             return format!(
-                "[no symbol definitions matching '{q_raw}' across {} indexed files ({} symbols, built in {}ms)]",
+                "[no symbol definitions matching '{q_raw}' across {} indexed files ({} symbols, {build_tag})]",
                 table.files.len(),
-                table.total_symbols(),
-                table.build_ms
+                table.total_symbols()
             );
         }
 
         let mut lines = Vec::with_capacity(cap.min(total_matches) + 2);
         lines.push(format!(
-            "Symbol index ({} files, {} symbols, {}ms build) — {} match(es) for '{q_raw}':",
+            "Symbol index ({} files, {} symbols, {build_tag}) — {} match(es) for '{q_raw}':",
             table.files.len(),
             table.total_symbols(),
-            table.build_ms,
             total_matches
         ));
         for e in exact.into_iter().chain(prefix).chain(substr).take(cap) {
@@ -237,7 +240,7 @@ impl SymbolIndex {
 
     /// Lists all indexed symbols in a single file (or files under a small directory) in <1 ms.
     pub fn list_file_symbols(&self, root: &Path, target: &Path, max_results: usize) -> String {
-        let key = self.ensure_built(root);
+        let (key, _) = self.ensure_built(root);
         let cap = max_results.clamp(1, CAP_MAX_RESULTS);
         let norm_target = std::fs::canonicalize(target).unwrap_or_else(|_| target.to_path_buf());
 
@@ -301,7 +304,7 @@ impl SymbolIndex {
         scope_prefix: Option<&str>,
         max_results: usize,
     ) -> String {
-        let key = self.ensure_built(root);
+        let (key, _) = self.ensure_built(root);
         let cap = max_results.clamp(1, CAP_MAX_RESULTS);
         let raw = symbol.trim();
         let ident = raw
@@ -492,7 +495,7 @@ fn build_workspace_table(root: &Path) -> WorkspaceTable {
     table
 }
 
-fn is_indexable_source(path: &Path) -> bool {
+pub fn is_indexable_source(path: &Path) -> bool {
     let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
         return false;
     };
@@ -772,7 +775,16 @@ fn extract_line_symbol(ext: &str, trimmed: &str) -> Option<(&'static str, String
         }
         "c" | "h" | "cc" | "cpp" | "hpp" | "cu" | "cuh" => {
             let mut s = trimmed;
-            for kw in ["__global__ ", "__device__ ", "__host__ ", "static ", "inline ", "extern \"C\" "] {
+            for kw in [
+                "__global__ ",
+                "__device__ ",
+                "__host__ ",
+                "__forceinline__ ",
+                "__noinline__ ",
+                "static ",
+                "inline ",
+                "extern \"C\" ",
+            ] {
                 while let Some(rest) = s.strip_prefix(kw) {
                     s = rest.trim_start();
                 }
@@ -898,6 +910,19 @@ mod tests {
 
         let zig_hit = idx.query_definitions(&dir, "KvPool", None, 20);
         assert!(zig_hit.contains("zig/kv.zig:1 [struct]"), "{zig_hit}");
+        assert!(zig_hit.contains("cached"), "warm query should say cached: {zig_hit}");
+
+        // CUDA __device__ __forceinline__ extraction
+        let cu_file = dir.join("zig/argmax.cu");
+        std::fs::write(
+            &cu_file,
+            "__device__ __forceinline__ int tf_max_warp(int x) { return x; }\n__global__ void tf_argmax_kernel(float* out) {}\n",
+        )
+        .unwrap();
+        idx.refresh_file(&dir, &cu_file);
+        let cu_list = idx.list_file_symbols(&dir, &cu_file, 20);
+        assert!(cu_list.contains("tf_max_warp"), "{cu_list}");
+        assert!(cu_list.contains("tf_argmax_kernel"), "{cu_list}");
 
         let callers = idx.find_callers(&dir, "open_engine", None, 20);
         assert!(callers.contains("src/main.rs:2:"), "{callers}");

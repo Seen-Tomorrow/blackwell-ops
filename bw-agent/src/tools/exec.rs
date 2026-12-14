@@ -427,8 +427,8 @@ fn run_single_command(
     let _ = child.wait();
 
     let mut combined = String::new();
-    let out_str = String::from_utf8_lossy(&out_bytes);
-    let err_str = String::from_utf8_lossy(&err_bytes);
+    let out_str = decode_process_bytes(&out_bytes);
+    let err_str = decode_process_bytes(&err_bytes);
     if !out_str.is_empty() {
         combined.push_str(&out_str);
     }
@@ -455,6 +455,48 @@ fn run_single_command(
         duration_ms: t0.elapsed().as_millis() as u64,
         output: final_output,
     }
+}
+
+fn decode_process_bytes(bytes: &[u8]) -> String {
+    if bytes.is_empty() {
+        return String::new();
+    }
+    if let Ok(s) = std::str::from_utf8(bytes) {
+        return s.to_string();
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Globalization::{MultiByteToWideChar, CP_OEMCP};
+        // Under CREATE_NO_WINDOW (no attached UTF-8 console), cmd.exe and built-in
+        // Windows tools emit OEM codepage bytes (CP437/CP850/CP1252). Decode via
+        // Win32 MultiByteToWideChar(CP_OEMCP) so accents/Unicode stay intact.
+        unsafe {
+            let needed = MultiByteToWideChar(
+                CP_OEMCP,
+                0,
+                bytes.as_ptr(),
+                bytes.len().min(i32::MAX as usize) as i32,
+                std::ptr::null_mut(),
+                0,
+            );
+            if needed > 0 {
+                let mut wide = vec![0u16; needed as usize];
+                let written = MultiByteToWideChar(
+                    CP_OEMCP,
+                    0,
+                    bytes.as_ptr(),
+                    bytes.len().min(i32::MAX as usize) as i32,
+                    wide.as_mut_ptr(),
+                    needed,
+                );
+                if written > 0 {
+                    wide.truncate(written as usize);
+                    return String::from_utf16_lossy(&wide);
+                }
+            }
+        }
+    }
+    String::from_utf8_lossy(bytes).into_owned()
 }
 
 fn spawn_capped_reader<R: Read + Send + 'static>(mut reader: R, tx: mpsc::Sender<Vec<u8>>) {
@@ -806,6 +848,8 @@ fn build_command(raw_cmd: &str, cwd: &Path, bundled_bin: Option<&Path>) -> (Comm
     if let Some(p) = joined_path {
         cmd.env("PATH", p);
     }
+    // Ensure Python children always emit UTF-8 even under CREATE_NO_WINDOW.
+    cmd.env("PYTHONUTF8", "1").env("PYTHONIOENCODING", "utf-8");
     (cmd, spawn_mode)
 }
 
@@ -978,5 +1022,9 @@ mod tests {
             ])
         );
         assert!(try_parse_simple_argv(r#"echo "hello $env:USERNAME""#).is_none());
+        assert_eq!(decode_process_bytes("éèê".as_bytes()), "éèê");
+        // Non-UTF-8 OEM bytes must decode cleanly without replacement chars on Windows.
+        let non_utf8 = decode_process_bytes(&[0x82, 0x8A, 0x88]);
+        assert!(!non_utf8.contains('\u{FFFD}'), "got replacement char: {non_utf8}");
     }
 }

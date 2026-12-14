@@ -15,6 +15,7 @@ use tokio_util::sync::CancellationToken;
 const MAX_READ_LINES: usize = 400;
 const MAX_READ_BYTES: usize = 32 * 1024;
 const MAX_GREP_DEFAULT: usize = 100;
+const MAX_GREP_COUNTS_DEFAULT: usize = 25;
 const MAX_GREP_CAP: usize = 200;
 const MAX_FIND_DEFAULT: usize = 500;
 const MAX_FIND_CAP: usize = 1_500;
@@ -276,12 +277,17 @@ fn run_grep_op(args: &Value, target: &Path, root: &Path, rg_bin: &Path) -> Resul
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
         .ok_or_else(|| "Missing required non-empty 'pattern'".to_string())?;
+    let counts_only = args.get("counts_only").and_then(Value::as_bool).unwrap_or(false);
+    let default_max = if counts_only {
+        MAX_GREP_COUNTS_DEFAULT
+    } else {
+        MAX_GREP_DEFAULT
+    };
     let max_results = args
         .get("max_results")
         .and_then(Value::as_u64)
-        .unwrap_or(MAX_GREP_DEFAULT as u64)
+        .unwrap_or(default_max as u64)
         .clamp(1, MAX_GREP_CAP as u64) as usize;
-    let counts_only = args.get("counts_only").and_then(Value::as_bool).unwrap_or(false);
     let case_insensitive = args
         .get("case_insensitive")
         .and_then(Value::as_bool)
@@ -348,6 +354,12 @@ fn run_grep_op(args: &Value, target: &Path, root: &Path, rg_bin: &Path) -> Resul
     }
 
     let stdout = String::from_utf8_lossy(&output.stdout);
+    if counts_only {
+        return Ok(format_grep_counts_summary(
+            stdout.lines().map(|l| normalize_rel_prefix(l, root)),
+            max_results,
+        ));
+    }
     let mut lines: Vec<String> = Vec::new();
     let mut truncated = false;
     for line in stdout.lines() {
@@ -366,6 +378,46 @@ fn run_grep_op(args: &Value, target: &Path, root: &Path, rg_bin: &Path) -> Resul
         ));
     }
     Ok(lines.join("\n"))
+}
+
+fn format_grep_counts_summary<I: Iterator<Item = String>>(lines: I, max_results: usize) -> String {
+    let mut rows: Vec<(String, usize)> = Vec::new();
+    let mut total_matches: usize = 0;
+    for line in lines {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Some((file, cnt_str)) = trimmed.rsplit_once(':') {
+            if let Ok(cnt) = cnt_str.trim().parse::<usize>() {
+                total_matches += cnt;
+                rows.push((file.to_string(), cnt));
+                continue;
+            }
+        }
+        if let Ok(cnt) = trimmed.parse::<usize>() {
+            total_matches += cnt;
+            rows.push(("(target)".to_string(), cnt));
+        }
+    }
+    if rows.is_empty() {
+        return "[no matches]".to_string();
+    }
+    rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let total_files = rows.len();
+    let mut out = Vec::with_capacity(max_results.min(total_files) + 2);
+    out.push(format!(
+        "total: {total_matches} match(es) across {total_files} file(s)"
+    ));
+    for (file, cnt) in rows.into_iter().take(max_results) {
+        out.push(format!("{file}:{cnt}"));
+    }
+    if total_files > max_results {
+        out.push(format!(
+            "... [showing top {max_results} of {total_files} matching files — pass max_results to see more]"
+        ));
+    }
+    out.join("\n")
 }
 
 fn is_binary_ext(path: &Path) -> bool {
@@ -519,6 +571,12 @@ fn fallback_rust_grep(
 
     let mut out = Vec::new();
     let mut truncated = false;
+    if counts_only {
+        return Ok(format_grep_counts_summary(
+            per_chunk.into_iter().flatten(),
+            max_results,
+        ));
+    }
     for chunk_res in per_chunk {
         for line in chunk_res {
             if out.len() >= max_results {
@@ -648,6 +706,17 @@ fn run_outline_op(args: &Value, target: &Path, ctx: &ToolContext) -> Result<Stri
         .and_then(Value::as_str)
         .map(|s| s.trim().to_ascii_lowercase())
         .filter(|s| !s.is_empty());
+
+    // Delegate indexed source files (Rust/Zig/TS/JS/Py/C/C++/CUDA/Go) directly to the
+    // multi-language SymbolIndex (0 ms from RAM) when no markdown-only outline is requested.
+    if target.is_file()
+        && filter.is_none()
+        && crate::tools::symbols::is_indexable_source(target)
+    {
+        return Ok(ctx
+            .symbol_index
+            .list_file_symbols(&ctx.workspace_root, target, max_lines));
+    }
 
     let mut targets = Vec::new();
     if target.is_file() {
@@ -1076,5 +1145,13 @@ mod tests {
         assert!(pos("start_line") < pos("end_line"));
         assert!(pos("path") < pos("counts_only"));
         assert!(pos("counts_only") < pos("max_results"));
+
+        let summary = format_grep_counts_summary(
+            vec!["a.rs:3".into(), "b.rs:15".into(), "c.rs:7".into()].into_iter(),
+            2,
+        );
+        assert!(summary.starts_with("total: 25 match(es) across 3 file(s)"), "{summary}");
+        assert!(summary.contains("b.rs:15\nc.rs:7"), "{summary}");
+        assert!(summary.contains("showing top 2 of 3"), "{summary}");
     }
 }
