@@ -361,7 +361,9 @@ fn run_grep_op(args: &Value, target: &Path, root: &Path, rg_bin: &Path) -> Resul
         return Ok("[no matches]".to_string());
     }
     if truncated {
-        lines.push(format!("... [truncated at {max_results} matches]"));
+        lines.push(format!(
+            "... [truncated at {max_results} matches — tip: pass counts_only=true, narrow path/glob, or use fs_batch op='symbol' for <1ms definitions]"
+        ));
     }
     Ok(lines.join("\n"))
 }
@@ -534,7 +536,9 @@ fn fallback_rust_grep(
         Ok("[no matches]".to_string())
     } else {
         if truncated {
-            out.push(format!("... [truncated at {max_results} matches]"));
+            out.push(format!(
+                "... [truncated at {max_results} matches — tip: pass counts_only=true, narrow path/glob, or use fs_batch op='symbol' for <1ms definitions]"
+            ));
         }
         Ok(out.join("\n"))
     }
@@ -808,7 +812,7 @@ impl Tool for FsBatchTool {
     fn schema(&self) -> ToolSchema {
         ToolSchema {
             name: self.name().into(),
-            description: "Execute 1 to 16 read-only filesystem operations ('read', 'grep', 'find', 'outline') in parallel in a single turn under a proportional water-filling byte budget. Strongly preferred over multiple sequential read/grep calls. For op='find', set counts_only=true to count files per directory in 1 call without listing all paths; for broad op='grep' over large trees, set counts_only=true or narrow path/glob.".into(),
+            description: "Execute 1 to 16 read-only filesystem & code-intel operations ('symbol', 'read', 'grep', 'find', 'outline') in parallel in a single turn under an auto-scaled water-filling byte budget. ALWAYS prefer fs_batch over multiple sequential read/grep calls. Example: {\"ops\":[{\"op\":\"symbol\",\"query\":\"Engine\"},{\"op\":\"symbol\",\"callers\":\"open_slot\"},{\"op\":\"find\",\"path\":\"zig\",\"counts_only\":true},{\"op\":\"read\",\"path\":\"src/lib.rs\",\"start_line\":1,\"end_line\":120}]}.".into(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -818,8 +822,10 @@ impl Tool for FsBatchTool {
                         "items": {
                             "type": "object",
                             "properties": {
-                                "op": { "type": "string", "enum": ["read", "grep", "find", "outline"] },
-                                "path": { "type": "string" },
+                                "op": { "type": "string", "enum": ["symbol", "read", "grep", "find", "outline"] },
+                                "path": { "type": "string", "description": "File or directory scope (default '.')" },
+                                "query": { "type": "string", "description": "For op='symbol': find definitions matching symbol name in <1ms (Rust/Zig/TS/Py/C/CUDA)" },
+                                "callers": { "type": "string", "description": "For op='symbol': find call-sites/references to identifier across indexed source files" },
                                 "start_line": { "type": "integer", "minimum": 1 },
                                 "end_line": { "type": "integer", "minimum": 1 },
                                 "compact": { "type": "boolean" },
@@ -827,7 +833,7 @@ impl Tool for FsBatchTool {
                                 "glob": { "type": "string" },
                                 "case_insensitive": { "type": "boolean" },
                                 "fixed_strings": { "type": "boolean" },
-                                "counts_only": { "type": "boolean" },
+                                "counts_only": { "type": "boolean", "description": "For op='find' or 'grep': return compact per-directory/per-file counts instead of full listings" },
                                 "max_depth": { "type": "integer", "minimum": 1, "maximum": 32 },
                                 "filter": { "type": "string" },
                                 "max_results": { "type": "integer", "minimum": 1 },
@@ -898,6 +904,7 @@ impl Tool for FsBatchTool {
                 let policy = ctx.policy.clone();
                 let read_cache = ctx.read_cache.clone();
                 let read_tracker = ctx.read_tracker.clone();
+                let symbol_index = ctx.symbol_index.clone();
                 let workspace_root = ctx.workspace_root.clone();
                 let bundled_bin_dir = ctx.bundled_bin_dir.clone();
                 let rg_bin = rg.clone();
@@ -908,6 +915,7 @@ impl Tool for FsBatchTool {
                         policy,
                         read_cache,
                         read_tracker,
+                        symbol_index,
                         bundled_bin_dir,
                         brave_api_key: None,
                     };
@@ -918,6 +926,8 @@ impl Tool for FsBatchTool {
                     let path_label = op_val.get("path").and_then(Value::as_str).unwrap_or(".");
                     let header = format!("=== [{idx}] {kind} ({path_label}) ===");
                     let body = match kind {
+                        "symbol" => run_symbol_op(&op_val, &sub_ctx)
+                            .unwrap_or_else(|e| format!("[error: {e}]")),
                         "read" => run_read_op(&op_val, &sub_ctx)
                             .map(|(t, _)| t)
                             .unwrap_or_else(|e| format!("[error: {e}]")),
@@ -956,6 +966,56 @@ impl Tool for FsBatchTool {
             ToolOutput::ok(digest::format_batch_waterfill(entries, budget))
         })
     }
+}
+
+fn run_symbol_op(args: &Value, ctx: &ToolContext) -> Result<String, String> {
+    let max_results = args
+        .get("max_results")
+        .and_then(Value::as_u64)
+        .map(|v| v as usize)
+        .unwrap_or_else(crate::tools::symbols::default_symbol_max_results);
+    let raw_path = args.get("path").and_then(Value::as_str).map(str::trim);
+    let scope_rel: Option<String> = match raw_path {
+        Some(p) if !p.is_empty() && p != "." => {
+            let resolved = ctx.policy.resolve_file_read(p)?;
+            Some(display_rel(&resolved, &ctx.workspace_root))
+        }
+        _ => None,
+    };
+
+    if let Some(callers) = args
+        .get("callers")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        return Ok(ctx.symbol_index.find_callers(
+            &ctx.workspace_root,
+            callers,
+            scope_rel.as_deref(),
+            max_results,
+        ));
+    }
+
+    if let Some(query) = args
+        .get("query")
+        .or_else(|| args.get("pattern"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        return Ok(ctx.symbol_index.query_definitions(
+            &ctx.workspace_root,
+            query,
+            scope_rel.as_deref(),
+            max_results,
+        ));
+    }
+
+    let target = ctx.policy.resolve_file_read(raw_path.unwrap_or("."))?;
+    Ok(ctx
+        .symbol_index
+        .list_file_symbols(&ctx.workspace_root, &target, max_results))
 }
 
 fn display_rel(path: &Path, root: &Path) -> String {

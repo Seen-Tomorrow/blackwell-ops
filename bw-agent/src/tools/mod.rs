@@ -12,6 +12,7 @@ pub mod mcp_client;
 mod net_core;
 pub mod plan;
 pub mod swarm;
+pub mod symbols;
 pub mod web;
 #[allow(dead_code)]
 mod web_core;
@@ -73,6 +74,8 @@ pub struct ToolContext {
     pub policy: Arc<SecurityPolicy>,
     pub read_cache: Arc<FileReadCache>,
     pub read_tracker: Arc<ReadTracker>,
+    /// Shared per-workspace incremental multi-language symbol index.
+    pub symbol_index: Arc<symbols::SymbolIndex>,
     /// Optional bundled `bin/` directory containing `rg.exe` / `git`.
     pub bundled_bin_dir: Option<PathBuf>,
     /// Optional Brave Search API key for `web_search`.

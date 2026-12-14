@@ -849,6 +849,7 @@ impl AgentRuntime {
                     policy: self.policy.clone(),
                     read_cache: self.read_cache.clone(),
                     read_tracker: self.read_tracker.clone(),
+                    symbol_index: crate::tools::symbols::SymbolIndex::shared(),
                     bundled_bin_dir: self.bundled_bin_dir.clone(),
                     brave_api_key: self.brave_api_key.clone(),
                 };

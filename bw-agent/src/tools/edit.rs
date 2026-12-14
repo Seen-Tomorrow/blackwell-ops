@@ -39,7 +39,7 @@ impl Tool for EditFileTool {
     fn schema(&self) -> ToolSchema {
         ToolSchema {
             name: self.name().into(),
-            description: "Atomically apply 1 or more exact-substring edits to a workspace file. Validates all edits in memory before writing (no partial corruption), preserves LF/CRLF line endings, guards against external file changes since last read, and supports dry_run preview.".into(),
+            description: "Atomically apply 1 to 20 exact-substring edits to a workspace file in a single call (prefer batching all edits for a file into one edits[] array; emit parallel edit_file calls for multiple files). Validates all edits in memory before writing, preserves LF/CRLF, guards against stale reads (returning fresh content on conflict), and supports dry_run preview.".into(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -308,6 +308,7 @@ fn run_edit_file(args: &Value, ctx: &ToolContext) -> ToolOutput {
     }
 
     ctx.read_cache.invalidate(&resolved);
+    ctx.symbol_index.refresh_file(&ctx.workspace_root, &resolved);
     if let Ok(new_meta) = std::fs::metadata(&resolved) {
         ctx.read_tracker.record(
             resolved.clone(),
@@ -456,6 +457,7 @@ impl Tool for WriteFileTool {
             }
 
             ctx.read_cache.invalidate(&resolved);
+            ctx.symbol_index.refresh_file(&ctx.workspace_root, &resolved);
             if let Ok(meta) = std::fs::metadata(&resolved) {
                 ctx.read_tracker.record(
                     resolved.clone(),
@@ -657,6 +659,7 @@ mod tests {
             policy: Arc::new(SecurityPolicy::new(WorkspacePolicy::single_root(dir), None)),
             read_cache: Arc::new(FileReadCache::new()),
             read_tracker: Arc::new(ReadTracker::new()),
+            symbol_index: Arc::new(crate::tools::symbols::SymbolIndex::new()),
             bundled_bin_dir: None,
             brave_api_key: None,
         }

@@ -335,6 +335,7 @@ async fn win_diag_batch_runs_native_win32_ops_in_parallel() {
         policy: Arc::new(SecurityPolicy::new(WorkspacePolicy::single_root(&dir), None)),
         read_cache: Arc::new(FileReadCache::new()),
         read_tracker: Arc::new(ReadTracker::new()),
+        symbol_index: Arc::new(bw_agent::tools::symbols::SymbolIndex::new()),
         bundled_bin_dir: None,
         brave_api_key: None,
     };

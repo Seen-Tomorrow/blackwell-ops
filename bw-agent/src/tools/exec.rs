@@ -48,7 +48,7 @@ impl Tool for ExecBatchTool {
     fn schema(&self) -> ToolSchema {
         ToolSchema {
             name: self.name().into(),
-            description: "Execute 1 to 12 Windows commands with native Win32 Job Object isolation, 150 ms orphan-pipe cutoff, ANSI stripping & build-log compaction, and a water-filling output budget. Simple commands spawn directly without PowerShell overhead; pipelines/cmdlets fall back to pwsh/powershell. Set sequential=true to chain dependent commands (stops on first non-zero exit).".into(),
+            description: "Execute 1 to 12 Windows commands with native Win32 Job Object isolation, 150 ms orphan-pipe cutoff, ANSI stripping, auto-structured [DIAGNOSTICS] for Cargo/Zig/tsc/Vitest/Pytest, and a water-filling output budget. Simple commands (including quoted inline scripts like python -c \"...\") spawn directly via CreateProcess; set sequential=true for build->test chains. Example: {\"cmds\":[\"cargo check\",\"cargo test\"],\"sequential\":true}.".into(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -901,6 +901,7 @@ mod tests {
             policy: policy.clone(),
             read_cache: Arc::new(FileReadCache::new()),
             read_tracker: Arc::new(ReadTracker::new()),
+            symbol_index: Arc::new(crate::tools::symbols::SymbolIndex::new()),
             bundled_bin_dir: None,
             brave_api_key: None,
         };
