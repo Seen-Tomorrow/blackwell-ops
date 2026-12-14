@@ -606,7 +606,11 @@ pub async fn native_harness_turn_start(
         cancel.clone(),
     ));
 
-    let root_registry = Arc::new(mgr.registry.with_swarm_tools(coordinator.clone()));
+    let root_registry = Arc::new(
+        mgr.registry
+            .with_swarm_tools(coordinator.clone())
+            .with_plan_tool(),
+    );
 
     let runtime = AgentRuntime {
         registry: root_registry,

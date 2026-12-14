@@ -647,3 +647,65 @@
   font-family: var(--font-mono);
   font-size: var(--type-micro);
 }
+
+.planStrip {
+  border-bottom: 1px solid color-mix(in srgb, var(--theme-border) 85%, transparent);
+  background: color-mix(in srgb, var(--theme-panel) 78%, transparent);
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+}
+
+.planSummary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 12px;
+  cursor: pointer;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--theme-accent-bright);
+}
+
+.planNote {
+  font-weight: 400;
+  color: var(--theme-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.planList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 14px;
+  padding: 0 12px 7px;
+}
+
+.planRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--type-hairline);
+}
+
+.planIcon {
+  font-weight: 700;
+}
+
+.planDone {
+  color: var(--theme-accent-bright);
+}
+
+.planActive {
+  color: var(--theme-info);
+  font-weight: 600;
+}
+
+.planBlocked {
+  color: var(--theme-warn);
+}
+
+.planPending {
+  color: var(--theme-text-muted);
+}

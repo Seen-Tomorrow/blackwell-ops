@@ -148,6 +148,13 @@ export type NativeSessionDetail = {
   checkpoints?: NativeTurnCheckpoint[];
 };
 
+export type NativePlanStepStatus = "pending" | "in_progress" | "completed" | "blocked";
+
+export type NativePlanStep = {
+  title: string;
+  status: NativePlanStepStatus;
+};
+
 export type NativeAgentEvent =
   | { type: "sessionCreated"; cwd: string; seatId: string; title: string }
   | { type: "turnStarted"; turnId: string; userText: string; seatId: string; slotId?: number | null }
@@ -195,6 +202,7 @@ export type NativeAgentEvent =
     }
   | { type: "steerInjected"; turnId: string; text: string }
   | { type: "fileCheckpointUpdated"; turnId: string; fileCount: number; relPath: string }
+  | { type: "planUpdated"; turnId: string; explanation?: string | null; steps: NativePlanStep[] }
   | {
       type: "subagentSpawned";
       turnId: string;
@@ -304,6 +312,8 @@ export type NativeSessionView = {
   activeTurnId: string | null;
   entries: NativeTimelineEntry[];
   subagents: Record<string, NativeSubagentView>;
+  plan: NativePlanStep[];
+  planExplanation?: string | null;
   lastMetrics: NativeTurnMetrics | null;
   slotCtx: number;
   updatedAtMs: number;
@@ -390,6 +400,46 @@ export const nativeHarnessListFiles = (args: {
   query?: string;
   limit?: number;
 }) => invoke<string[]>("native_harness_list_files", args);
+
+export function extractLatestPlanFromMessages(
+  messages: NativeChatMessage[],
+): { steps: NativePlanStep[]; explanation: string | null } {
+  let steps: NativePlanStep[] = [];
+  let explanation: string | null = null;
+  for (const msg of messages) {
+    if (msg.role !== "assistant" || !msg.tool_calls) continue;
+    for (const tc of msg.tool_calls) {
+      if (tc.name !== "update_plan") continue;
+      try {
+        const parsed = JSON.parse(tc.arguments) as {
+          explanation?: string;
+          steps?: Array<{ title?: string; step?: string; status?: string }>;
+        };
+        if (Array.isArray(parsed.steps) && parsed.steps.length > 0) {
+          steps = parsed.steps
+            .map((s) => {
+              const title = (s.title ?? s.step ?? "").trim();
+              const raw = (s.status ?? "pending").trim().toLowerCase();
+              const status: NativePlanStepStatus =
+                raw === "completed" || raw === "done" || raw === "complete"
+                  ? "completed"
+                  : raw === "in_progress" || raw === "in-progress" || raw === "active"
+                    ? "in_progress"
+                    : raw === "blocked" || raw === "failed" || raw === "skipped"
+                      ? "blocked"
+                      : "pending";
+              return { title, status };
+            })
+            .filter((s) => s.title.length > 0);
+          explanation = typeof parsed.explanation === "string" ? parsed.explanation : null;
+        }
+      } catch {
+        // ignore malformed args
+      }
+    }
+  }
+  return { steps, explanation };
+}
 
 export function buildEntriesFromMessages(messages: NativeChatMessage[]): NativeTimelineEntry[] {
   const entries: NativeTimelineEntry[] = [];
@@ -747,6 +797,14 @@ export function applyNativeAgentEvent(
       status: "active",
       activeTurnId: ev.turnId,
       entries: nextEntries,
+      updatedAtMs,
+    };
+  }
+  if (ev.type === "planUpdated") {
+    return {
+      ...prev,
+      plan: ev.steps,
+      planExplanation: ev.explanation ?? null,
       updatedAtMs,
     };
   }

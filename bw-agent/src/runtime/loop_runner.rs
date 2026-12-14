@@ -855,6 +855,17 @@ impl AgentRuntime {
 
                 let output: ToolOutput = tool.execute(args, &ctx, cancel).await;
                 if output.ok {
+                    if let Some(ref plan_upd) = output.plan_update {
+                        self.emit(
+                            &session_id,
+                            &agent_id,
+                            AgentEvent::PlanUpdated {
+                                turn_id: turn_id.clone(),
+                                explanation: plan_upd.explanation.clone(),
+                                steps: plan_upd.steps.clone(),
+                            },
+                        );
+                    }
                     if let (Some(ref ckpt), Some(ref target_p)) = (&self.checkpoints, &write_target_path) {
                         if tc.name == "edit_file" || tc.name == "write_file" {
                             ckpt.record_after_write(&turn_id, target_p, output.diff.as_deref());

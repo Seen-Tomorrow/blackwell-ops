@@ -12,6 +12,7 @@ import { openWorkspaceFolderDialog, type HarnessThreadState } from "../../lib/ha
 import {
   applyNativeAgentEvent,
   buildEntriesFromMessages,
+  extractLatestPlanFromMessages,
   nativeHarnessCheckpointRevertFile,
   nativeHarnessCheckpointRevertTurn,
   nativeHarnessCheckpointsList,
@@ -383,6 +384,8 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
       activeTurnId: null,
       entries: buildEntriesFromMessages(detail.messages),
       subagents: {},
+      plan: [],
+      planExplanation: null,
       lastMetrics: detail.lastMetrics ?? null,
       slotCtx: detail.meta.slotCtx,
       updatedAtMs: detail.meta.updatedAtMs,
@@ -415,6 +418,7 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
     if (sessions[sessionId]) return;
     try {
       const detail = await nativeHarnessSessionLoad(sessionId);
+      const restoredPlan = extractLatestPlanFromMessages(detail.messages);
       const view: NativeSessionView = {
         id: detail.meta.id,
         title: detail.meta.title,
@@ -424,6 +428,8 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
         activeTurnId: null,
         entries: buildEntriesFromMessages(detail.messages),
         subagents: {},
+        plan: restoredPlan.steps,
+        planExplanation: restoredPlan.explanation,
         lastMetrics: detail.lastMetrics ?? null,
         slotCtx: detail.meta.slotCtx,
         updatedAtMs: detail.meta.updatedAtMs,
@@ -1103,6 +1109,47 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
                 ← BACK TO ROOT
               </button>
             </div>
+          )}
+
+          {!watchedSubagent && activeSession && activeSession.plan.length > 0 && (
+            <details className={styles.planStrip} data-native-plan="" open>
+              <summary className={styles.planSummary}>
+                <span>
+                  PLAN ·{" "}
+                  {activeSession.plan.filter((s) => s.status === "completed").length}/
+                  {activeSession.plan.length} DONE
+                </span>
+                {activeSession.planExplanation && (
+                  <span className={styles.planNote}>{activeSession.planExplanation}</span>
+                )}
+              </summary>
+              <div className={styles.planList}>
+                {activeSession.plan.map((step, idx) => {
+                  const icon =
+                    step.status === "completed"
+                      ? "✓"
+                      : step.status === "in_progress"
+                        ? "▶"
+                        : step.status === "blocked"
+                          ? "!"
+                          : "○";
+                  const tone =
+                    step.status === "completed"
+                      ? styles.planDone
+                      : step.status === "in_progress"
+                        ? styles.planActive
+                        : step.status === "blocked"
+                          ? styles.planBlocked
+                          : styles.planPending;
+                  return (
+                    <div key={`${idx}-${step.title}`} className={`${styles.planRow} ${tone}`}>
+                      <span className={styles.planIcon}>{icon}</span>
+                      <span>{step.title}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </details>
           )}
 
           <div className={styles.timeline}>

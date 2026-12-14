@@ -28,6 +28,22 @@ impl EventEnvelope {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanStepStatus {
+    Pending,
+    InProgress,
+    Completed,
+    Blocked,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanStep {
+    pub title: String,
+    pub status: PlanStepStatus,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProposedToolCall {
@@ -131,6 +147,11 @@ pub enum AgentEvent {
         turn_id: String,
         file_count: usize,
         rel_path: String,
+    },
+    PlanUpdated {
+        turn_id: String,
+        explanation: Option<String>,
+        steps: Vec<PlanStep>,
     },
     SubagentSpawned {
         turn_id: String,
@@ -250,5 +271,20 @@ mod tests {
         assert_eq!(sub["promptTokens"], 100);
         assert_eq!(sub["cachedTokens"], 80);
         assert_eq!(sub["completionTokens"], 20);
+
+        let plan = serde_json::to_value(AgentEvent::PlanUpdated {
+            turn_id: "t2".into(),
+            explanation: Some("Started".into()),
+            steps: vec![PlanStep {
+                title: "Write tests".into(),
+                status: PlanStepStatus::InProgress,
+            }],
+        })
+        .unwrap();
+        assert_eq!(plan["type"], "planUpdated");
+        assert_eq!(plan["turnId"], "t2");
+        assert_eq!(plan["explanation"], "Started");
+        assert_eq!(plan["steps"][0]["title"], "Write tests");
+        assert_eq!(plan["steps"][0]["status"], "in_progress");
     }
 }

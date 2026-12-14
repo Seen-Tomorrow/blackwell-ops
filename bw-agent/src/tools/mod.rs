@@ -10,6 +10,7 @@ pub mod fs;
 pub mod mcp_client;
 #[allow(dead_code)]
 mod net_core;
+pub mod plan;
 pub mod swarm;
 pub mod web;
 #[allow(dead_code)]
@@ -21,6 +22,7 @@ mod win_core;
 pub mod win_diag;
 pub mod win_maint;
 
+use crate::events::PlanStep;
 use crate::llm::{BoxFuture, ToolSchema};
 use crate::policy::{PolicyDecision, SecurityPolicy, ToolPack};
 use crate::tools::cache::{FileReadCache, ReadTracker};
@@ -29,6 +31,12 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
+
+#[derive(Debug, Clone)]
+pub struct PlanUpdatePayload {
+    pub explanation: Option<String>,
+    pub steps: Vec<PlanStep>,
+}
 
 #[derive(Debug, Clone, Default)]
 pub struct ToolOutput {
@@ -39,6 +47,7 @@ pub struct ToolOutput {
     pub exit_code: Option<i32>,
     pub file_sha256_before: Option<String>,
     pub file_sha256_after: Option<String>,
+    pub plan_update: Option<PlanUpdatePayload>,
 }
 
 impl ToolOutput {
@@ -149,6 +158,13 @@ impl ToolRegistry {
         next.register(Arc::new(swarm::SpawnAgentsTool::new(coordinator.clone())));
         next.register(Arc::new(swarm::WaitAgentsTool::new(coordinator.clone())));
         next.register(Arc::new(swarm::ControlAgentTool::new(coordinator)));
+        next
+    }
+
+    /// Returns a copy of this registry augmented with the root-only `update_plan` tool.
+    pub fn with_plan_tool(&self) -> Self {
+        let mut next = self.clone();
+        next.register(Arc::new(plan::UpdatePlanTool));
         next
     }
 

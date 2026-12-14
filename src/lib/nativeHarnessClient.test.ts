@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyNativeAgentEvent,
   buildEntriesFromMessages,
+  extractLatestPlanFromMessages,
   toHarnessThreadStates,
   type NativeEventEnvelope,
   type NativeSessionView,
@@ -17,6 +18,8 @@ function baseSession(): NativeSessionView {
     activeTurnId: null,
     entries: [],
     subagents: {},
+    plan: [],
+    planExplanation: null,
     lastMetrics: null,
     slotCtx: 65536,
     updatedAtMs: 1000,
@@ -239,5 +242,44 @@ describe("nativeHarnessClient reducer & adapters", () => {
       expect(rebuilt[1].isSteer).toBe(true);
       expect(rebuilt[1].text).toBe("Use dark theme");
     }
+  });
+
+  it("updates live plan steps from planUpdated events and reloads from message history", () => {
+    let s = baseSession();
+    s = applyNativeAgentEvent(
+      s,
+      wrap({
+        type: "planUpdated",
+        turnId: "t3",
+        explanation: "Step 1 complete",
+        steps: [
+          { title: "Inspect repo", status: "completed" },
+          { title: "Patch module", status: "in_progress" },
+          { title: "Run tests", status: "pending" },
+        ],
+      }),
+    );
+    expect(s.plan).toHaveLength(3);
+    expect(s.plan[0].status).toBe("completed");
+    expect(s.planExplanation).toBe("Step 1 complete");
+
+    const extracted = extractLatestPlanFromMessages([
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          {
+            id: "c1",
+            name: "update_plan",
+            arguments: JSON.stringify({
+              explanation: "Done",
+              steps: [{ title: "Ship feature", status: "completed" }],
+            }),
+          },
+        ],
+      },
+    ]);
+    expect(extracted.steps).toEqual([{ title: "Ship feature", status: "completed" }]);
+    expect(extracted.explanation).toBe("Done");
   });
 });

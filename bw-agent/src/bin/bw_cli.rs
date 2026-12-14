@@ -341,6 +341,13 @@ async fn run_cli(cli: CliArgs) -> Result<(), String> {
             } => {
                 eprintln!("[swarm] finished {name} ({status}, {elapsed_ms}ms)");
             }
+            AgentEvent::PlanUpdated { steps, .. } => {
+                let done = steps
+                    .iter()
+                    .filter(|s| s.status == bw_agent::events::PlanStepStatus::Completed)
+                    .count();
+                eprintln!("[plan] {done}/{} completed", steps.len());
+            }
             AgentEvent::TurnMetrics { metrics, .. } if env.agent_id == "root" => {
                 eprintln!(
                     "[metrics] step={} kv={:.0}% prompt={} cached={} gen={} tps={:.1}",
@@ -388,7 +395,11 @@ async fn run_cli(cli: CliArgs) -> Result<(), String> {
         cancel.clone(),
     ));
 
-    let root_registry = Arc::new(base_registry.with_swarm_tools(coordinator.clone()));
+    let root_registry = Arc::new(
+        base_registry
+            .with_swarm_tools(coordinator.clone())
+            .with_plan_tool(),
+    );
     let runtime = AgentRuntime {
         registry: root_registry,
         policy: policy.clone(),
