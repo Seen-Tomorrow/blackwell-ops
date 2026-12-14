@@ -43,7 +43,7 @@ const OPS_SUB_NAV_ALL: { id: Tab; label: string; devOnly?: boolean }[] = [
   { id: "catalog", label: "OPS" },
   { id: "stack", label: "RUNNING" },
   { id: "harness", label: "HARNESS" },
-  { id: "native-harness", label: "BW NATIVE", devOnly: true },
+  { id: "native-harness", label: "BW NATIVE" },
   { id: "logs", label: "LOGS" },
 ];
 

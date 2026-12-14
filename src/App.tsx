@@ -36,7 +36,6 @@ import {
 } from "./lib/storage";
 import { dispatchAppEvent, EVENTS, consumePendingConfigSubTab, type NavigateConfigDetail } from "./lib/events";
 import type { ConfigSubTab, FoundrySubTab } from "./lib/appNav";
-import { isDevBuild } from "./lib/build";
 import { isSetupNavTabAllowed } from "./lib/setupGuide";
 import { commitStagedDraftValues, discardStagedDraftValues } from "./lib/specDraft";
 import { useLibrarySchedule } from "./hooks/useLibrarySchedule";
@@ -72,7 +71,7 @@ function App() {
   const [nativeHarnessMounted, setNativeHarnessMounted] = useState(false);
   useEffect(() => {
     if (activeTab === "harness") setHarnessMounted(true);
-    if (activeTab === "native-harness" && isDevBuild()) setNativeHarnessMounted(true);
+    if (activeTab === "native-harness") setNativeHarnessMounted(true);
   }, [activeTab]);
   const [configSubTab, setConfigSubTab] = useState<ConfigSubTab>(
     () => consumePendingConfigSubTab() ?? "providers",
@@ -162,7 +161,7 @@ function App() {
       setActiveTab("harness");
     };
     const nativeHarnessNavHandler = () => {
-      if (!isDevBuild() || setupActiveRef.current) return;
+      if (setupActiveRef.current) return;
       setActiveTab("native-harness");
     };
     const unsubPowerUser = subscribeStorage(KEYS.powerUser, () => requestAnimationFrame(handler));
@@ -689,7 +688,7 @@ function App() {
           </div>
         )}
 
-        {isDevBuild() && nativeHarnessMounted && (
+        {nativeHarnessMounted && (
           <div
             className={activeTab === "native-harness" ? "h-full min-h-0" : "hidden"}
             aria-hidden={activeTab !== "native-harness"}
