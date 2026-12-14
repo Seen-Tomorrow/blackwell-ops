@@ -14,6 +14,7 @@ use crate::llm::{
 use futures_util::StreamExt;
 use serde_json::{json, Map, Value};
 use std::collections::VecDeque;
+use std::sync::OnceLock;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
@@ -39,13 +40,25 @@ pub struct LlamaServerClient {
     caps: ModelCaps,
 }
 
+fn shared_streaming_client() -> Result<reqwest::Client, LlmError> {
+    static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(5))
+                .pool_max_idle_per_host(16)
+                .tcp_nodelay(true)
+                // Streaming responses can run long; cancellation uses CancellationToken.
+                .build()
+                .map_err(|e| format!("HTTP client init failed: {e}"))
+        })
+        .clone()
+        .map_err(LlmError::new)
+}
+
 impl LlamaServerClient {
     pub fn new(base_url: impl Into<String>, caps: ModelCaps) -> Result<Self, LlmError> {
-        let http = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(5))
-            // Streaming responses can run long; cancellation uses CancellationToken.
-            .build()
-            .map_err(|e| LlmError::new(format!("HTTP client init failed: {e}")))?;
+        let http = shared_streaming_client()?;
         let base_url = base_url.into().trim_end_matches('/').to_string();
         Ok(Self {
             base_url,
