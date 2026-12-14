@@ -12,7 +12,7 @@ import { isSetupNavTabAllowed } from "../lib/setupGuide";
 import type { SetupPhase } from "../lib/setupGuide";
 import {
   PRIMARY_NAV,
-  OPS_SUB_NAV,
+  opsSubNavOptions,
   configSubNavOptions,
   DOWNLOADS_SUB_NAV,
   FOUNDRY_SUB_NAV,
@@ -142,7 +142,7 @@ function HeaderNav({
 
   const opsOptions = useMemo(
     () =>
-      OPS_SUB_NAV.map((o) => {
+      opsSubNavOptions().map((o) => {
         const locked = setupGuideActive && !isSetupNavTabAllowed(o.id);
         return {
           id: o.id,

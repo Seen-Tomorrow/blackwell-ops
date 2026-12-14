@@ -1,0 +1,741 @@
+//! Windows-native command & batch execution tool (`exec_batch`).
+//!
+//! Capabilities:
+//! - Direct `.exe` spawn when no shell operators exist (avoids ~150 ms pwsh startup)
+//! - Safe `.cmd`/`.bat` launch via `cmd.exe /d /s /c ""path" args"` (`raw_arg`)
+//! - Uses `std::process::Command` + `CREATE_NO_WINDOW` (safe in Windows release builds)
+//! - Dedicated per-command Win32 Job Object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`)
+//! - 150 ms orphan-pipe cutoff so background grandchildren holding stdout/stderr never hang
+//! - Parallel (default) OR `sequential: true` (stop-on-error) execution under a water-filling budget
+//! - Typed `check_policy` inspects every command in `cmds` before execution
+
+use crate::llm::{BoxFuture, ToolSchema};
+use crate::policy::{PolicyDecision, SecurityPolicy, ToolPack};
+use crate::tools::digest::{self, BatchEntry};
+use crate::tools::{Tool, ToolContext, ToolOutput};
+use serde_json::{json, Value};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+use tokio_util::sync::CancellationToken;
+
+const MAX_BATCH_CMDS: usize = 12;
+const DEFAULT_TIMEOUT_MS: u64 = 30_000;
+const MIN_TIMEOUT_MS: u64 = 500;
+const MAX_TIMEOUT_MS: u64 = 120_000;
+const ORPHAN_PIPE_GRACE_MS: u64 = 150;
+const MAX_CAPTURE_BYTES: usize = 2 * 1024 * 1024;
+const DEFAULT_BATCH_BUDGET: usize = 24_000;
+const MAX_BATCH_BUDGET: usize = 64_000;
+
+pub struct ExecBatchTool;
+
+impl Tool for ExecBatchTool {
+    fn name(&self) -> &'static str {
+        "exec_batch"
+    }
+
+    fn pack(&self) -> ToolPack {
+        ToolPack::Exec
+    }
+
+    fn is_mutating(&self) -> bool {
+        false
+    }
+
+    fn schema(&self) -> ToolSchema {
+        ToolSchema {
+            name: self.name().into(),
+            description: "Execute 1 to 12 Windows commands with native Win32 Job Object isolation, 150 ms orphan-pipe cutoff, ANSI stripping & build-log compaction, and a water-filling output budget. Simple commands spawn directly without PowerShell overhead; pipelines/cmdlets fall back to pwsh/powershell. Set sequential=true to chain dependent commands (stops on first non-zero exit).".into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "cmds": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "1 to 12 commands to execute"
+                    },
+                    "sequential": { "type": "boolean", "description": "Run commands sequentially, stopping on first non-zero exit (default false = parallel)" },
+                    "cwd": { "type": "string", "description": "Optional working directory (workspace-relative or absolute)" },
+                    "timeout_ms": { "type": "integer", "minimum": 500, "maximum": 120000, "description": "Per-command timeout in ms (default 30000, max 120000)" },
+                    "compact": { "type": "boolean", "description": "Strip ANSI escapes and fold repetitive build/test lines (default true)" },
+                    "max_output_bytes": { "type": "integer", "minimum": 1000, "maximum": 64000, "description": "Total response byte budget shared across commands (default 24000, cap 64000)" }
+                },
+                "required": ["cmds"]
+            }),
+        }
+    }
+
+    fn summarize_call(&self, args: &Value) -> String {
+        let Some(cmds) = args.get("cmds").and_then(Value::as_array) else {
+            return "exec_batch".into();
+        };
+        let list: Vec<&str> = cmds.iter().filter_map(Value::as_str).collect();
+        if list.len() == 1 {
+            list[0].to_string()
+        } else {
+            format!("{} cmds: {}", list.len(), list.join(" ; "))
+        }
+    }
+
+    fn check_policy(&self, args: &Value, policy: &SecurityPolicy) -> PolicyDecision {
+        if !policy.is_tool_visible(self.pack(), false) {
+            return PolicyDecision::Deny {
+                reason: "Tool 'exec_batch' is disabled by active security policy".into(),
+            };
+        }
+        if let Some(cwd) = args.get("cwd").and_then(Value::as_str) {
+            if let Err(reason) = policy.resolve_file_read(cwd) {
+                return PolicyDecision::Deny { reason };
+            }
+        }
+        let Some(cmds) = args.get("cmds").and_then(Value::as_array) else {
+            return PolicyDecision::Allow; // Let execute return validation error.
+        };
+        let mut ask_reason: Option<String> = None;
+        let mut flagged: Vec<String> = Vec::new();
+        for item in cmds {
+            let Some(cmd) = item.as_str() else {
+                continue;
+            };
+            match policy.check_command(cmd) {
+                PolicyDecision::Deny { reason } => return PolicyDecision::Deny { reason },
+                PolicyDecision::Ask { reason, summary } => {
+                    if ask_reason.is_none() {
+                        ask_reason = Some(reason);
+                    }
+                    flagged.push(summary);
+                }
+                PolicyDecision::Allow => {}
+            }
+        }
+        if let Some(reason) = ask_reason {
+            return PolicyDecision::Ask {
+                reason,
+                summary: flagged.join("\n"),
+            };
+        }
+        PolicyDecision::Allow
+    }
+
+    fn execute<'a>(
+        &'a self,
+        args: Value,
+        ctx: &'a ToolContext,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, ToolOutput> {
+        Box::pin(async move {
+            let Some(cmds_val) = args.get("cmds").and_then(Value::as_array) else {
+                return ToolOutput::err("Missing required array parameter 'cmds'");
+            };
+            if cmds_val.is_empty() {
+                return ToolOutput::err("'cmds' must contain at least 1 command");
+            }
+            if cmds_val.len() > MAX_BATCH_CMDS {
+                return ToolOutput::err(format!(
+                    "'cmds' exceeds maximum of {MAX_BATCH_CMDS} commands per batch"
+                ));
+            }
+            let mut cmds = Vec::with_capacity(cmds_val.len());
+            for item in cmds_val {
+                match item.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                    Some(s) => cmds.push(s.to_string()),
+                    None => return ToolOutput::err("All entries in 'cmds' must be non-empty strings"),
+                }
+            }
+
+            let cwd = match args.get("cwd").and_then(Value::as_str) {
+                Some(raw) if !raw.trim().is_empty() => match ctx.policy.resolve_file_read(raw) {
+                    Ok(p) => p,
+                    Err(e) => return ToolOutput::err(e),
+                },
+                _ => ctx.workspace_root.clone(),
+            };
+            let sequential = args.get("sequential").and_then(Value::as_bool).unwrap_or(false);
+            let compact = args.get("compact").and_then(Value::as_bool).unwrap_or(true);
+            let timeout = Duration::from_millis(
+                args.get("timeout_ms")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(DEFAULT_TIMEOUT_MS)
+                    .clamp(MIN_TIMEOUT_MS, MAX_TIMEOUT_MS),
+            );
+            let budget = args
+                .get("max_output_bytes")
+                .and_then(Value::as_u64)
+                .unwrap_or(DEFAULT_BATCH_BUDGET as u64)
+                .clamp(1_000, MAX_BATCH_BUDGET as u64) as usize;
+            let bundled_bin = ctx.bundled_bin_dir.clone();
+
+            let mut results: Vec<CmdRunResult> = Vec::with_capacity(cmds.len());
+            if sequential {
+                for cmd_str in cmds {
+                    if cancel.is_cancelled() {
+                        return ToolOutput::err("Command batch cancelled");
+                    }
+                    let c_cwd = cwd.clone();
+                    let c_bin = bundled_bin.clone();
+                    let c_tok = cancel.clone();
+                    let res = tokio::task::spawn_blocking(move || {
+                        run_single_command(&cmd_str, &c_cwd, c_bin.as_deref(), timeout, compact, &c_tok)
+                    })
+                    .await
+                    .unwrap_or_else(|e| CmdRunResult::spawn_err("cmd", format!("task panic: {e}")));
+                    let failed = res.exit_code != Some(0);
+                    results.push(res);
+                    if failed {
+                        break;
+                    }
+                }
+            } else {
+                let mut handles = Vec::with_capacity(cmds.len());
+                for cmd_str in cmds {
+                    let c_cwd = cwd.clone();
+                    let c_bin = bundled_bin.clone();
+                    let c_tok = cancel.clone();
+                    handles.push(tokio::task::spawn_blocking(move || {
+                        run_single_command(&cmd_str, &c_cwd, c_bin.as_deref(), timeout, compact, &c_tok)
+                    }));
+                }
+                for h in handles {
+                    let res = h
+                        .await
+                        .unwrap_or_else(|e| CmdRunResult::spawn_err("cmd", format!("task panic: {e}")));
+                    results.push(res);
+                }
+            }
+
+            let all_ok = results.iter().all(|r| r.exit_code == Some(0));
+            let last_exit = results.last().and_then(|r| r.exit_code);
+            let entries: Vec<BatchEntry> = results
+                .into_iter()
+                .enumerate()
+                .map(|(idx, r)| {
+                    let mode_tag = if r.direct { "direct" } else { "shell" };
+                    let status_str = match (r.timed_out, r.cancelled, r.exit_code) {
+                        (true, _, _) => "TIMEOUT".to_string(),
+                        (_, true, _) => "CANCELLED".to_string(),
+                        (_, _, Some(c)) => format!("exit={c}"),
+                        _ => "spawn-error".to_string(),
+                    };
+                    let header = format!(
+                        "=== [{idx}] `{}` ({status_str}, {}ms, {mode_tag}) ===",
+                        r.cmd, r.duration_ms
+                    );
+                    let body = if r.output.trim().is_empty() {
+                        "[no output]".to_string()
+                    } else {
+                        r.output
+                    };
+                    BatchEntry { header, body }
+                })
+                .collect();
+
+            ToolOutput {
+                ok: all_ok,
+                content: digest::format_batch_waterfill(entries, budget),
+                exit_code: last_exit,
+                ..Default::default()
+            }
+        })
+    }
+}
+
+struct CmdRunResult {
+    cmd: String,
+    exit_code: Option<i32>,
+    timed_out: bool,
+    cancelled: bool,
+    direct: bool,
+    duration_ms: u64,
+    output: String,
+}
+
+impl CmdRunResult {
+    fn spawn_err(cmd: &str, msg: String) -> Self {
+        Self {
+            cmd: cmd.to_string(),
+            exit_code: None,
+            timed_out: false,
+            cancelled: false,
+            direct: false,
+            duration_ms: 0,
+            output: msg,
+        }
+    }
+}
+
+fn run_single_command(
+    raw_cmd: &str,
+    cwd: &Path,
+    bundled_bin: Option<&Path>,
+    timeout: Duration,
+    compact: bool,
+    cancel: &CancellationToken,
+) -> CmdRunResult {
+    let t0 = Instant::now();
+    let (mut cmd, direct) = build_command(raw_cmd, cwd, bundled_bin);
+    cmd.current_dir(cwd)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            return CmdRunResult {
+                cmd: raw_cmd.to_string(),
+                exit_code: None,
+                timed_out: false,
+                cancelled: false,
+                direct,
+                duration_ms: t0.elapsed().as_millis() as u64,
+                output: format!("Failed to spawn command: {e}"),
+            };
+        }
+    };
+
+    #[cfg(windows)]
+    let job = WinJobGuard::attach(&child);
+
+    let (tx_out, rx_out) = mpsc::channel::<Vec<u8>>();
+    let (tx_err, rx_err) = mpsc::channel::<Vec<u8>>();
+
+    if let Some(stdout) = child.stdout.take() {
+        spawn_capped_reader(stdout, tx_out);
+    } else {
+        let _ = tx_out.send(Vec::new());
+    }
+    if let Some(stderr) = child.stderr.take() {
+        spawn_capped_reader(stderr, tx_err);
+    } else {
+        let _ = tx_err.send(Vec::new());
+    }
+
+    let mut exit_code = None;
+    let mut timed_out = false;
+    let mut cancelled = false;
+
+    loop {
+        if cancel.is_cancelled() {
+            cancelled = true;
+            let _ = child.kill();
+            break;
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                exit_code = status.code();
+                break;
+            }
+            Ok(None) => {
+                if t0.elapsed() >= timeout {
+                    timed_out = true;
+                    let _ = child.kill();
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(12));
+            }
+            Err(_) => break,
+        }
+    }
+
+    // 150 ms orphan-pipe cutoff: collect stdout/stderr quickly, then close the
+    // Win32 Job Object so detached grandchildren holding pipes cannot stall us.
+    let grace = Duration::from_millis(ORPHAN_PIPE_GRACE_MS);
+    let out_bytes = rx_out.recv_timeout(grace).unwrap_or_default();
+    let err_bytes = rx_err.recv_timeout(grace).unwrap_or_default();
+
+    #[cfg(windows)]
+    drop(job);
+
+    let _ = child.wait();
+
+    let mut combined = String::new();
+    let out_str = String::from_utf8_lossy(&out_bytes);
+    let err_str = String::from_utf8_lossy(&err_bytes);
+    if !out_str.is_empty() {
+        combined.push_str(&out_str);
+    }
+    if !err_str.is_empty() {
+        if !combined.is_empty() && !combined.ends_with('\n') {
+            combined.push('\n');
+        }
+        combined.push_str(&err_str);
+    }
+
+    let final_output = if compact {
+        digest::compact_build_log(&combined)
+    } else {
+        digest::strip_ansi_and_progress(&combined)
+    };
+
+    CmdRunResult {
+        cmd: raw_cmd.to_string(),
+        exit_code,
+        timed_out,
+        cancelled,
+        direct,
+        duration_ms: t0.elapsed().as_millis() as u64,
+        output: final_output,
+    }
+}
+
+fn spawn_capped_reader<R: Read + Send + 'static>(mut reader: R, tx: mpsc::Sender<Vec<u8>>) {
+    std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let mut chunk = [0u8; 8192];
+        loop {
+            match reader.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(n) => {
+                    if buf.len() < MAX_CAPTURE_BYTES {
+                        let take = n.min(MAX_CAPTURE_BYTES - buf.len());
+                        buf.extend_from_slice(&chunk[..take]);
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        let _ = tx.send(buf);
+    });
+}
+
+fn contains_shell_syntax(cmd: &str) -> bool {
+    cmd.contains('\n')
+        || cmd.contains('\r')
+        || cmd.contains('|')
+        || cmd.contains('&')
+        || cmd.contains(';')
+        || cmd.contains('>')
+        || cmd.contains('<')
+        || cmd.contains('`')
+        || cmd.contains('$')
+        || cmd.contains('%')
+        || cmd.contains('(')
+        || cmd.contains(')')
+        || cmd.contains('*')
+        || cmd.contains('?')
+}
+
+fn try_parse_simple_argv(cmd: &str) -> Option<Vec<String>> {
+    let trimmed = cmd.trim();
+    if trimmed.is_empty() || contains_shell_syntax(trimmed) {
+        return None;
+    }
+    let mut args = Vec::new();
+    let mut cur = String::new();
+    let mut in_token = false;
+    let mut quote: Option<char> = None;
+    let chars: Vec<char> = trimmed.chars().collect();
+    let mut i = 0usize;
+    while i < chars.len() {
+        let ch = chars[i];
+        match quote {
+            Some(q) => {
+                if ch == q {
+                    quote = None;
+                } else if q == '"' && ch == '\\' && i + 1 < chars.len() && chars[i + 1] == '"' {
+                    cur.push('"');
+                    i += 1;
+                } else {
+                    cur.push(ch);
+                }
+                in_token = true;
+            }
+            None => {
+                if ch == '"' || ch == '\'' {
+                    quote = Some(ch);
+                    in_token = true;
+                } else if ch.is_whitespace() {
+                    if in_token {
+                        args.push(std::mem::take(&mut cur));
+                        in_token = false;
+                    }
+                } else {
+                    cur.push(ch);
+                    in_token = true;
+                }
+            }
+        }
+        i += 1;
+    }
+    if quote.is_some() {
+        return None;
+    }
+    if in_token {
+        args.push(cur);
+    }
+    if args.is_empty() {
+        None
+    } else {
+        Some(args)
+    }
+}
+
+fn augmented_path_dirs(bundled_bin: Option<&Path>) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(bin) = bundled_bin {
+        if bin.is_dir() {
+            dirs.push(bin.to_path_buf());
+            let git_cmd = bin.join("git").join("cmd");
+            if git_cmd.is_dir() {
+                dirs.push(git_cmd);
+            }
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let bin = dir.join("bin");
+            if bin.is_dir() {
+                dirs.push(bin.clone());
+                let git_cmd = bin.join("git").join("cmd");
+                if git_cmd.is_dir() {
+                    dirs.push(git_cmd);
+                }
+            }
+        }
+    }
+    if let Some(existing) = std::env::var_os("PATH") {
+        dirs.extend(std::env::split_paths(&existing));
+    }
+    dirs
+}
+
+fn resolve_executable(program: &str, cwd: &Path, path_dirs: &[PathBuf]) -> Option<PathBuf> {
+    let exts = [".exe", ".com", ".cmd", ".bat"];
+    let has_sep = program.contains('\\') || program.contains('/') || program.contains(':');
+
+    let check = |base: &Path| -> Option<PathBuf> {
+        let ext_low = base
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| format!(".{}", e.to_ascii_lowercase()));
+        if let Some(ref ext) = ext_low {
+            if exts.contains(&ext.as_str()) && base.is_file() {
+                return Some(base.to_path_buf());
+            }
+        }
+        for ext in exts {
+            let mut os = base.as_os_str().to_os_string();
+            os.push(ext);
+            let candidate = PathBuf::from(os);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+        if ext_low.is_none() && base.is_file() {
+            return Some(base.to_path_buf());
+        }
+        None
+    };
+
+    if has_sep {
+        let p = PathBuf::from(program);
+        let full = if p.is_absolute() { p } else { cwd.join(p) };
+        return check(&full);
+    }
+
+    for dir in std::iter::once(cwd).chain(path_dirs.iter().map(PathBuf::as_path)) {
+        if let Some(hit) = check(&dir.join(program)) {
+            return Some(hit);
+        }
+    }
+    None
+}
+
+fn quote_win_token(s: &str) -> String {
+    if !s.is_empty() && !s.chars().any(|c| matches!(c, ' ' | '\t' | '"')) {
+        return s.to_string();
+    }
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    let mut backslashes = 0usize;
+    for ch in s.chars() {
+        if ch == '\\' {
+            backslashes += 1;
+        } else if ch == '"' {
+            for _ in 0..(backslashes * 2 + 1) {
+                out.push('\\');
+            }
+            out.push('"');
+            backslashes = 0;
+        } else {
+            for _ in 0..backslashes {
+                out.push('\\');
+            }
+            backslashes = 0;
+            out.push(ch);
+        }
+    }
+    for _ in 0..(backslashes * 2) {
+        out.push('\\');
+    }
+    out.push('"');
+    out
+}
+
+fn build_command(raw_cmd: &str, cwd: &Path, bundled_bin: Option<&Path>) -> (Command, bool) {
+    let path_dirs = augmented_path_dirs(bundled_bin);
+    let joined_path = std::env::join_paths(&path_dirs).ok();
+
+    let (mut cmd, direct) = if let Some(argv) = try_parse_simple_argv(raw_cmd) {
+        if let Some(resolved) = resolve_executable(&argv[0], cwd, &path_dirs) {
+            let ext = resolved
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|s| s.to_ascii_lowercase())
+                .unwrap_or_default();
+            if ext == "cmd" || ext == "bat" {
+                #[cfg(windows)]
+                {
+                    use std::os::windows::process::CommandExt;
+                    let mut c = Command::new("cmd.exe");
+                    let mut inner = format!("\"{}\"", resolved.display());
+                    for a in &argv[1..] {
+                        inner.push(' ');
+                        inner.push_str(&quote_win_token(a));
+                    }
+                    c.raw_arg(format!("/d /s /c \"{inner}\""));
+                    (c, true)
+                }
+                #[cfg(not(windows))]
+                {
+                    let mut c = Command::new(&resolved);
+                    c.args(&argv[1..]);
+                    (c, true)
+                }
+            } else {
+                let mut c = Command::new(&resolved);
+                c.args(&argv[1..]);
+                (c, true)
+            }
+        } else {
+            build_shell_fallback(raw_cmd, cwd, &path_dirs)
+        }
+    } else {
+        build_shell_fallback(raw_cmd, cwd, &path_dirs)
+    };
+
+    if let Some(p) = joined_path {
+        cmd.env("PATH", p);
+    }
+    (cmd, direct)
+}
+
+fn build_shell_fallback(raw_cmd: &str, cwd: &Path, path_dirs: &[PathBuf]) -> (Command, bool) {
+    #[cfg(windows)]
+    {
+        let shell = resolve_executable("pwsh", cwd, path_dirs)
+            .or_else(|| resolve_executable("powershell", cwd, path_dirs))
+            .unwrap_or_else(|| PathBuf::from("powershell.exe"));
+        let mut c = Command::new(shell);
+        c.args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", raw_cmd]);
+        (c, false)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (cwd, path_dirs);
+        let mut c = Command::new("sh");
+        c.args(["-c", raw_cmd]);
+        (c, false)
+    }
+}
+
+#[cfg(windows)]
+struct WinJobGuard {
+    handle: windows_sys::Win32::Foundation::HANDLE,
+}
+
+#[cfg(windows)]
+impl WinJobGuard {
+    fn attach(child: &std::process::Child) -> Option<Self> {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::JobObjects::{
+            AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+            SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        };
+
+        unsafe {
+            let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if job.is_null() {
+                return None;
+            }
+            let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            let ok = SetInformationJobObject(
+                job,
+                JobObjectExtendedLimitInformation,
+                &info as *const _ as *const _,
+                std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            );
+            if ok == 0 {
+                CloseHandle(job);
+                return None;
+            }
+            let proc_handle = child.as_raw_handle() as windows_sys::Win32::Foundation::HANDLE;
+            let _ = AssignProcessToJobObject(job, proc_handle);
+            Some(Self { handle: job })
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for WinJobGuard {
+    fn drop(&mut self) {
+        unsafe {
+            windows_sys::Win32::Foundation::CloseHandle(self.handle);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::policy::WorkspacePolicy;
+    use crate::tools::cache::{FileReadCache, ReadTracker};
+    use std::sync::Arc;
+
+    #[tokio::test]
+    async fn exec_batch_runs_parallel_and_sequential_and_policy_blocks_destructive() {
+        let dir = std::env::temp_dir().join(format!("bw-agent-exec-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let policy = Arc::new(SecurityPolicy::new(WorkspacePolicy::single_root(&dir), None));
+        let ctx = ToolContext {
+            workspace_root: dir.clone(),
+            policy: policy.clone(),
+            read_cache: Arc::new(FileReadCache::new()),
+            read_tracker: Arc::new(ReadTracker::new()),
+            bundled_bin_dir: None,
+            brave_api_key: None,
+        };
+
+        let tool = ExecBatchTool;
+        assert!(matches!(
+            tool.check_policy(&json!({ "cmds": ["rm -rf dist"] }), &policy),
+            PolicyDecision::Ask { .. }
+        ));
+
+        let out = tool
+            .execute(
+                json!({ "cmds": ["cmd /c echo hello-native", "cmd /c echo second-cmd"] }),
+                &ctx,
+                CancellationToken::new(),
+            )
+            .await;
+        assert!(out.ok, "expected ok: {}", out.content);
+        assert!(out.content.contains("hello-native"));
+        assert!(out.content.contains("second-cmd"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

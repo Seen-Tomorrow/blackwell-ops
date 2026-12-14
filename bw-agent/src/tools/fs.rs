@@ -1,0 +1,782 @@
+//! Native filesystem & search tools (`read_file`, `grep_search`, `fs_batch`).
+//!
+//! Uses `std::process::Command` + `CREATE_NO_WINDOW` for bundled `rg.exe`
+//! (release-safe on Windows) and shares the mtime-verified `FileReadCache`.
+
+use crate::llm::{BoxFuture, ToolSchema};
+use crate::policy::{PolicyDecision, SecurityPolicy, ToolPack};
+use crate::tools::digest::{self, BatchEntry};
+use crate::tools::{Tool, ToolContext, ToolOutput};
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use tokio_util::sync::CancellationToken;
+
+const MAX_READ_LINES: usize = 400;
+const MAX_READ_BYTES: usize = 32 * 1024;
+const MAX_GREP_DEFAULT: usize = 100;
+const MAX_GREP_CAP: usize = 200;
+const MAX_FIND_DEFAULT: usize = 200;
+const MAX_FIND_CAP: usize = 500;
+const MAX_OUTLINE_DEFAULT: usize = 200;
+const MAX_OUTLINE_CAP: usize = 500;
+const MAX_FS_BATCH_OPS: usize = 16;
+const DEFAULT_FS_BATCH_BUDGET: usize = 32_000;
+const MAX_FS_BATCH_BUDGET: usize = 64_000;
+
+#[cfg(windows)]
+fn apply_no_window(cmd: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    cmd.creation_flags(CREATE_NO_WINDOW);
+}
+
+#[cfg(not(windows))]
+fn apply_no_window(_cmd: &mut Command) {}
+
+fn find_rg_binary(ctx: &ToolContext) -> PathBuf {
+    if let Some(ref bin_dir) = ctx.bundled_bin_dir {
+        let bundled = bin_dir.join("rg.exe");
+        if bundled.is_file() {
+            return bundled;
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let bundled = dir.join("bin").join("rg.exe");
+            if bundled.is_file() {
+                return bundled;
+            }
+        }
+    }
+    PathBuf::from("rg")
+}
+
+// ============================================================================
+// 1. read_file
+// ============================================================================
+
+pub struct ReadFileTool;
+
+impl Tool for ReadFileTool {
+    fn name(&self) -> &'static str {
+        "read_file"
+    }
+
+    fn pack(&self) -> ToolPack {
+        ToolPack::Fs
+    }
+
+    fn is_mutating(&self) -> bool {
+        false
+    }
+
+    fn schema(&self) -> ToolSchema {
+        ToolSchema {
+            name: self.name().into(),
+            description: "Read a text file with 1-based line numbers (mtime-verified RAM cache). Supports UTF-8/UTF-16 and LF/CRLF. Prefer fs_batch when reading multiple files.".into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "Workspace-relative or absolute file path" },
+                    "start_line": { "type": "integer", "minimum": 1, "description": "1-based inclusive start line (default 1)" },
+                    "end_line": { "type": "integer", "minimum": 1, "description": "1-based inclusive end line (capped at 400 lines per call)" },
+                    "compact": { "type": "boolean", "description": "Strip ANSI escapes and fold repetitive log lines (default false)" }
+                },
+                "required": ["path"]
+            }),
+        }
+    }
+
+    fn summarize_call(&self, args: &Value) -> String {
+        let path = args.get("path").and_then(Value::as_str).unwrap_or("?");
+        match (
+            args.get("start_line").and_then(Value::as_u64),
+            args.get("end_line").and_then(Value::as_u64),
+        ) {
+            (Some(s), Some(e)) => format!("{path}:{s}-{e}"),
+            (Some(s), None) => format!("{path}:{s}-"),
+            _ => path.to_string(),
+        }
+    }
+
+    fn execute<'a>(
+        &'a self,
+        args: Value,
+        ctx: &'a ToolContext,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, ToolOutput> {
+        Box::pin(async move {
+            match run_read_op(&args, ctx) {
+                Ok((text, resolved)) => ToolOutput {
+                    ok: true,
+                    content: text,
+                    file_path: Some(resolved.display().to_string()),
+                    ..Default::default()
+                },
+                Err(e) => ToolOutput::err(e),
+            }
+        })
+    }
+}
+
+pub(crate) fn run_read_op(args: &Value, ctx: &ToolContext) -> Result<(String, PathBuf), String> {
+    let raw_path = args
+        .get("path")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "Missing required string parameter 'path'".to_string())?;
+    let resolved = ctx.policy.resolve_file_read(raw_path)?;
+    let (text_arc, stamp, enc_note) = ctx.read_cache.read_text(&resolved)?;
+    ctx.read_tracker.record(resolved.clone(), stamp);
+
+    let compact = args.get("compact").and_then(Value::as_bool).unwrap_or(false);
+    let owned_compact;
+    let body: &str = if compact {
+        owned_compact = digest::compact_build_log(&text_arc);
+        &owned_compact
+    } else {
+        &text_arc
+    };
+
+    let lines: Vec<&str> = body.lines().collect();
+    let total_lines = lines.len();
+    let start_line = args
+        .get("start_line")
+        .and_then(Value::as_u64)
+        .unwrap_or(1)
+        .max(1) as usize;
+    let req_end = args
+        .get("end_line")
+        .and_then(Value::as_u64)
+        .map(|v| v as usize)
+        .unwrap_or_else(|| start_line.saturating_add(MAX_READ_LINES - 1));
+    if req_end < start_line {
+        return Err(format!("end_line ({req_end}) must be >= start_line ({start_line})"));
+    }
+    let end_line = req_end
+        .min(start_line.saturating_add(MAX_READ_LINES - 1))
+        .min(total_lines.max(1));
+
+    let rel_display = display_rel(&resolved, &ctx.workspace_root);
+    let enc_suffix = enc_note.map(|e| format!(" [{e}]")).unwrap_or_default();
+
+    if total_lines == 0 {
+        return Ok((format!("[{rel_display}: empty file (0 lines){enc_suffix}]"), resolved));
+    }
+    if start_line > total_lines {
+        return Ok((
+            format!("[{rel_display}: start_line {start_line} exceeds file length ({total_lines} lines)]"),
+            resolved,
+        ));
+    }
+
+    let mut out = String::new();
+    let mut rendered_end = start_line - 1;
+    let mut byte_truncated = false;
+    for line_no in start_line..=end_line {
+        let line_str = lines[line_no - 1].strip_suffix('\r').unwrap_or(lines[line_no - 1]);
+        let formatted = format!("{line_no:>4}: {line_str}\n");
+        if out.len() + formatted.len() > MAX_READ_BYTES && rendered_end >= start_line {
+            byte_truncated = true;
+            break;
+        }
+        out.push_str(&formatted);
+        rendered_end = line_no;
+    }
+
+    let mut header = format!(
+        "File: {rel_display} (lines {start_line}-{rendered_end} of {total_lines}{enc_suffix})"
+    );
+    if byte_truncated || rendered_end < total_lines {
+        header.push_str(&format!(
+            " — call with start_line={} for more",
+            rendered_end + 1
+        ));
+    }
+    Ok((format!("{header}\n{out}"), resolved))
+}
+
+// ============================================================================
+// 2. grep_search
+// ============================================================================
+
+pub struct GrepSearchTool;
+
+impl Tool for GrepSearchTool {
+    fn name(&self) -> &'static str {
+        "grep_search"
+    }
+
+    fn pack(&self) -> ToolPack {
+        ToolPack::Fs
+    }
+
+    fn is_mutating(&self) -> bool {
+        false
+    }
+
+    fn schema(&self) -> ToolSchema {
+        ToolSchema {
+            name: self.name().into(),
+            description: "Fast regex/literal code search via ripgrep (respects .gitignore). Set counts_only=true for compact per-file hit counts. Prefer fs_batch for multiple searches.".into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "pattern": { "type": "string", "description": "Regex or literal search pattern" },
+                    "path": { "type": "string", "description": "Directory or file to search (default '.')" },
+                    "glob": { "type": "string", "description": "Optional glob filter (e.g. '*.rs', 'src/**/*.tsx')" },
+                    "case_insensitive": { "type": "boolean", "description": "Case-insensitive search (default false)" },
+                    "fixed_strings": { "type": "boolean", "description": "Treat pattern as literal text (-F, default false)" },
+                    "counts_only": { "type": "boolean", "description": "Return per-file match counts only (-c, default false)" },
+                    "max_results": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Max result lines (default 100, cap 200)" }
+                },
+                "required": ["pattern"]
+            }),
+        }
+    }
+
+    fn summarize_call(&self, args: &Value) -> String {
+        let pat = args.get("pattern").and_then(Value::as_str).unwrap_or("?");
+        let path = args.get("path").and_then(Value::as_str).unwrap_or(".");
+        format!("/{pat}/ in {path}")
+    }
+
+    fn execute<'a>(
+        &'a self,
+        args: Value,
+        ctx: &'a ToolContext,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, ToolOutput> {
+        let rg = find_rg_binary(ctx);
+        Box::pin(async move {
+            let root = ctx.workspace_root.clone();
+            let resolved = match ctx
+                .policy
+                .resolve_file_read(args.get("path").and_then(Value::as_str).unwrap_or("."))
+            {
+                Ok(p) => p,
+                Err(e) => return ToolOutput::err(e),
+            };
+            let res = tokio::task::spawn_blocking(move || run_grep_op(&args, &resolved, &root, &rg))
+                .await
+                .unwrap_or_else(|e| Err(format!("grep task panicked: {e}")));
+            match res {
+                Ok(text) => ToolOutput::ok(text),
+                Err(e) => ToolOutput::err(e),
+            }
+        })
+    }
+}
+
+fn run_grep_op(args: &Value, target: &Path, root: &Path, rg_bin: &Path) -> Result<String, String> {
+    let pattern = args
+        .get("pattern")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "Missing required non-empty 'pattern'".to_string())?;
+    let max_results = args
+        .get("max_results")
+        .and_then(Value::as_u64)
+        .unwrap_or(MAX_GREP_DEFAULT as u64)
+        .clamp(1, MAX_GREP_CAP as u64) as usize;
+    let counts_only = args.get("counts_only").and_then(Value::as_bool).unwrap_or(false);
+    let case_insensitive = args
+        .get("case_insensitive")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let fixed_strings = args
+        .get("fixed_strings")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let glob = args.get("glob").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+
+    let mut cmd = Command::new(rg_bin);
+    apply_no_window(&mut cmd);
+    cmd.current_dir(root)
+        .arg("--no-config")
+        .arg("--crlf")
+        .arg("--color=never")
+        .arg("--max-columns")
+        .arg("1000")
+        .arg("--max-columns-preview");
+    if counts_only {
+        cmd.arg("--count");
+    } else {
+        cmd.arg("--line-number").arg("--with-filename");
+    }
+    if case_insensitive {
+        cmd.arg("--ignore-case");
+    }
+    if fixed_strings {
+        cmd.arg("--fixed-strings");
+    }
+    if let Some(g) = glob {
+        cmd.arg("--iglob").arg(g);
+    }
+    cmd.arg("--").arg(pattern).arg(target);
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    let output = match cmd.output() {
+        Ok(o) => o,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            // Pure-Rust fallback if rg.exe isn't on PATH or bundled.
+            return fallback_rust_grep(pattern, target, root, case_insensitive, fixed_strings, counts_only, max_results);
+        }
+        Err(e) => return Err(format!("Failed to execute rg: {e}")),
+    };
+
+    let code = output.status.code().unwrap_or(-1);
+    if code == 1 {
+        return Ok("[no matches]".to_string());
+    }
+    if code != 0 && code != 1 {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("rg error (exit {code}): {}", stderr.trim()));
+    }
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let mut lines: Vec<String> = Vec::new();
+    let mut truncated = false;
+    for line in stdout.lines() {
+        if lines.len() >= max_results {
+            truncated = true;
+            break;
+        }
+        lines.push(normalize_rel_prefix(line, root));
+    }
+    if lines.is_empty() {
+        return Ok("[no matches]".to_string());
+    }
+    if truncated {
+        lines.push(format!("... [truncated at {max_results} matches]"));
+    }
+    Ok(lines.join("\n"))
+}
+
+fn fallback_rust_grep(
+    pattern: &str,
+    target: &Path,
+    root: &Path,
+    case_insensitive: bool,
+    fixed_strings: bool,
+    counts_only: bool,
+    max_results: usize,
+) -> Result<String, String> {
+    let rx_pat = if fixed_strings {
+        regex::escape(pattern)
+    } else {
+        pattern.to_string()
+    };
+    let rx_str = if case_insensitive {
+        format!("(?i){rx_pat}")
+    } else {
+        rx_pat
+    };
+    let rx = regex::Regex::new(&rx_str).map_err(|e| format!("Invalid regex: {e}"))?;
+
+    let mut files = Vec::new();
+    collect_files_walk(target, 4000, &mut files);
+    let mut out = Vec::new();
+
+    for f in files {
+        if out.len() >= max_results {
+            out.push(format!("... [truncated at {max_results} matches]"));
+            break;
+        }
+        let Ok(raw) = std::fs::read(&f) else { continue };
+        let Ok((text, _)) = crate::tools::cache::decode_text_bytes(&raw) else {
+            continue;
+        };
+        let rel = display_rel(&f, root);
+        if counts_only {
+            let count = text.lines().filter(|l| rx.is_match(l)).count();
+            if count > 0 {
+                out.push(format!("{rel}:{count}"));
+            }
+        } else {
+            for (idx, line) in text.lines().enumerate() {
+                if rx.is_match(line) {
+                    out.push(format!("{rel}:{}:{}", idx + 1, line.trim_end_matches('\r')));
+                    if out.len() >= max_results {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    if out.is_empty() {
+        Ok("[no matches]".to_string())
+    } else {
+        Ok(out.join("\n"))
+    }
+}
+
+fn run_find_op(args: &Value, target: &Path, root: &Path, rg_bin: &Path) -> Result<String, String> {
+    let max_results = args
+        .get("max_results")
+        .and_then(Value::as_u64)
+        .unwrap_or(MAX_FIND_DEFAULT as u64)
+        .clamp(1, MAX_FIND_CAP as u64) as usize;
+    let glob = args.get("glob").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+
+    let mut cmd = Command::new(rg_bin);
+    apply_no_window(&mut cmd);
+    cmd.current_dir(root)
+        .arg("--files")
+        .arg("--no-config")
+        .arg("--color=never");
+    if let Some(g) = glob {
+        cmd.arg("--iglob").arg(g);
+    }
+    cmd.arg(target)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    match cmd.output() {
+        Ok(o) if o.status.success() => {
+            let stdout = String::from_utf8_lossy(&o.stdout);
+            let mut files: Vec<String> = Vec::new();
+            let mut truncated = false;
+            for line in stdout.lines() {
+                if files.len() >= max_results {
+                    truncated = true;
+                    break;
+                }
+                files.push(normalize_rel_prefix(line, root));
+            }
+            if files.is_empty() {
+                return Ok("[no files]".to_string());
+            }
+            if truncated {
+                files.push(format!("... [truncated at {max_results} files]"));
+            }
+            Ok(files.join("\n"))
+        }
+        _ => {
+            let mut files = Vec::new();
+            collect_files_walk(target, max_results + 1, &mut files);
+            let mut out: Vec<String> = files
+                .into_iter()
+                .take(max_results)
+                .map(|p| display_rel(&p, root))
+                .collect();
+            if let Some(g) = glob {
+                let needle = g.trim_matches('*').to_ascii_lowercase();
+                out.retain(|s| s.to_ascii_lowercase().contains(&needle));
+            }
+            if out.is_empty() {
+                Ok("[no files]".to_string())
+            } else {
+                Ok(out.join("\n"))
+            }
+        }
+    }
+}
+
+fn run_outline_op(args: &Value, target: &Path, ctx: &ToolContext) -> Result<String, String> {
+    let max_lines = args
+        .get("max_lines")
+        .and_then(Value::as_u64)
+        .unwrap_or(MAX_OUTLINE_DEFAULT as u64)
+        .clamp(1, MAX_OUTLINE_CAP as u64) as usize;
+    let filter = args
+        .get("filter")
+        .and_then(Value::as_str)
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty());
+
+    let mut targets = Vec::new();
+    if target.is_file() {
+        targets.push(target.to_path_buf());
+    } else if target.is_dir() {
+        collect_files_walk(target, 120, &mut targets);
+    } else {
+        return Err(format!("Path does not exist: {}", target.display()));
+    }
+
+    let mut entries = Vec::new();
+    for file in targets {
+        if entries.len() >= max_lines {
+            break;
+        }
+        let Ok((text, _, _)) = ctx.read_cache.read_text(&file) else {
+            continue;
+        };
+        let rel = display_rel(&file, &ctx.workspace_root);
+        for (idx, line) in text.lines().enumerate() {
+            let trimmed = line.trim();
+            if is_outline_line(trimmed) {
+                if let Some(ref f) = filter {
+                    if !trimmed.to_ascii_lowercase().contains(f) {
+                        continue;
+                    }
+                }
+                entries.push(format!("{rel}:{}: {trimmed}", idx + 1));
+                if entries.len() >= max_lines {
+                    break;
+                }
+            }
+        }
+    }
+
+    if entries.is_empty() {
+        Ok("[no outline symbols found]".to_string())
+    } else {
+        Ok(entries.join("\n"))
+    }
+}
+
+fn is_outline_line(t: &str) -> bool {
+    t.starts_with("pub fn ")
+        || t.starts_with("pub async fn ")
+        || t.starts_with("fn ")
+        || t.starts_with("async fn ")
+        || t.starts_with("pub struct ")
+        || t.starts_with("struct ")
+        || t.starts_with("pub enum ")
+        || t.starts_with("enum ")
+        || t.starts_with("pub trait ")
+        || t.starts_with("trait ")
+        || t.starts_with("impl ")
+        || t.starts_with("impl<")
+        || t.starts_with("export function ")
+        || t.starts_with("export async function ")
+        || t.starts_with("export default function ")
+        || t.starts_with("export class ")
+        || t.starts_with("export interface ")
+        || t.starts_with("export type ")
+        || t.starts_with("function ")
+        || t.starts_with("class ")
+        || t.starts_with("def ")
+        || t.starts_with("async def ")
+        || t.starts_with("# ")
+        || t.starts_with("## ")
+        || t.starts_with("### ")
+}
+
+fn collect_files_walk(dir: &Path, limit: usize, out: &mut Vec<PathBuf>) {
+    if out.len() >= limit {
+        return;
+    }
+    if dir.is_file() {
+        out.push(dir.to_path_buf());
+        return;
+    }
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut entries: Vec<PathBuf> = rd.filter_map(|e| e.ok().map(|x| x.path())).collect();
+    entries.sort();
+    for p in entries {
+        if out.len() >= limit {
+            break;
+        }
+        let name = p
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if matches!(
+            name.as_str(),
+            ".git" | "node_modules" | "target" | "dist" | ".cargo" | "tmp"
+        ) {
+            continue;
+        }
+        if p.is_dir() {
+            collect_files_walk(&p, limit, out);
+        } else if p.is_file() {
+            out.push(p);
+        }
+    }
+}
+
+// ============================================================================
+// 3. fs_batch
+// ============================================================================
+
+pub struct FsBatchTool;
+
+impl Tool for FsBatchTool {
+    fn name(&self) -> &'static str {
+        "fs_batch"
+    }
+
+    fn pack(&self) -> ToolPack {
+        ToolPack::Fs
+    }
+
+    fn is_mutating(&self) -> bool {
+        false
+    }
+
+    fn schema(&self) -> ToolSchema {
+        ToolSchema {
+            name: self.name().into(),
+            description: "Execute 1 to 16 read-only filesystem operations ('read', 'grep', 'find', 'outline') in parallel in a single turn under a proportional water-filling byte budget. Strongly preferred over multiple sequential read/grep calls.".into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "ops": {
+                        "type": "array",
+                        "description": "1 to 16 read-only operations to execute concurrently",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "op": { "type": "string", "enum": ["read", "grep", "find", "outline"] },
+                                "path": { "type": "string" },
+                                "start_line": { "type": "integer", "minimum": 1 },
+                                "end_line": { "type": "integer", "minimum": 1 },
+                                "compact": { "type": "boolean" },
+                                "pattern": { "type": "string" },
+                                "glob": { "type": "string" },
+                                "case_insensitive": { "type": "boolean" },
+                                "fixed_strings": { "type": "boolean" },
+                                "counts_only": { "type": "boolean" },
+                                "filter": { "type": "string" },
+                                "max_results": { "type": "integer", "minimum": 1 },
+                                "max_lines": { "type": "integer", "minimum": 1 }
+                            },
+                            "required": ["op"]
+                        }
+                    },
+                    "max_output_bytes": { "type": "integer", "minimum": 2000, "maximum": 64000, "description": "Total shared output byte budget (default 32000, cap 64000)" }
+                },
+                "required": ["ops"]
+            }),
+        }
+    }
+
+    fn summarize_call(&self, args: &Value) -> String {
+        let count = args
+            .get("ops")
+            .and_then(Value::as_array)
+            .map(Vec::len)
+            .unwrap_or(0);
+        format!("{count} parallel fs ops")
+    }
+
+    fn check_policy(&self, args: &Value, policy: &SecurityPolicy) -> PolicyDecision {
+        if !policy.is_tool_visible(self.pack(), false) {
+            return PolicyDecision::Deny {
+                reason: "Tool 'fs_batch' is disabled by security policy".into(),
+            };
+        }
+        if let Some(ops) = args.get("ops").and_then(Value::as_array) {
+            if ops.is_empty() || ops.len() > MAX_FS_BATCH_OPS {
+                return PolicyDecision::Allow; // Let execute return clear validation error.
+            }
+        }
+        PolicyDecision::Allow
+    }
+
+    fn execute<'a>(
+        &'a self,
+        args: Value,
+        ctx: &'a ToolContext,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, ToolOutput> {
+        let rg = find_rg_binary(ctx);
+        Box::pin(async move {
+            let Some(ops) = args.get("ops").and_then(Value::as_array).cloned() else {
+                return ToolOutput::err("Missing required array parameter 'ops'");
+            };
+            if ops.is_empty() {
+                return ToolOutput::err("'ops' must contain at least 1 operation");
+            }
+            if ops.len() > MAX_FS_BATCH_OPS {
+                return ToolOutput::err(format!(
+                    "'ops' exceeds maximum of {MAX_FS_BATCH_OPS} operations per batch"
+                ));
+            }
+            let budget = args
+                .get("max_output_bytes")
+                .and_then(Value::as_u64)
+                .unwrap_or(DEFAULT_FS_BATCH_BUDGET as u64)
+                .clamp(2_000, MAX_FS_BATCH_BUDGET as u64) as usize;
+
+            let mut handles = Vec::with_capacity(ops.len());
+            for (idx, op_val) in ops.into_iter().enumerate() {
+                let policy = ctx.policy.clone();
+                let read_cache = ctx.read_cache.clone();
+                let read_tracker = ctx.read_tracker.clone();
+                let workspace_root = ctx.workspace_root.clone();
+                let bundled_bin_dir = ctx.bundled_bin_dir.clone();
+                let rg_bin = rg.clone();
+
+                handles.push(tokio::task::spawn_blocking(move || {
+                    let sub_ctx = ToolContext {
+                        workspace_root: workspace_root.clone(),
+                        policy,
+                        read_cache,
+                        read_tracker,
+                        bundled_bin_dir,
+                        brave_api_key: None,
+                    };
+                    let kind = op_val
+                        .get("op")
+                        .and_then(Value::as_str)
+                        .unwrap_or("unknown");
+                    let path_label = op_val.get("path").and_then(Value::as_str).unwrap_or(".");
+                    let header = format!("=== [{idx}] {kind} ({path_label}) ===");
+                    let body = match kind {
+                        "read" => run_read_op(&op_val, &sub_ctx)
+                            .map(|(t, _)| t)
+                            .unwrap_or_else(|e| format!("[error: {e}]")),
+                        "grep" => match sub_ctx.policy.resolve_file_read(path_label) {
+                            Ok(target) => run_grep_op(&op_val, &target, &workspace_root, &rg_bin)
+                                .unwrap_or_else(|e| format!("[error: {e}]")),
+                            Err(e) => format!("[error: {e}]"),
+                        },
+                        "find" => match sub_ctx.policy.resolve_file_read(path_label) {
+                            Ok(target) => run_find_op(&op_val, &target, &workspace_root, &rg_bin)
+                                .unwrap_or_else(|e| format!("[error: {e}]")),
+                            Err(e) => format!("[error: {e}]"),
+                        },
+                        "outline" => match sub_ctx.policy.resolve_file_read(path_label) {
+                            Ok(target) => run_outline_op(&op_val, &target, &sub_ctx)
+                                .unwrap_or_else(|e| format!("[error: {e}]")),
+                            Err(e) => format!("[error: {e}]"),
+                        },
+                        other => format!("[error: unsupported op '{other}']"),
+                    };
+                    BatchEntry { header, body }
+                }));
+            }
+
+            let mut entries = Vec::with_capacity(handles.len());
+            for h in handles {
+                match h.await {
+                    Ok(entry) => entries.push(entry),
+                    Err(e) => entries.push(BatchEntry {
+                        header: "=== [panic] ===".into(),
+                        body: format!("[error: {e}]"),
+                    }),
+                }
+            }
+
+            ToolOutput::ok(digest::format_batch_waterfill(entries, budget))
+        })
+    }
+}
+
+fn display_rel(path: &Path, root: &Path) -> String {
+    path.strip_prefix(root)
+        .map(|p| p.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_else(|_| path.to_string_lossy().replace('\\', "/"))
+}
+
+fn normalize_rel_prefix(line: &str, root: &Path) -> String {
+    let root_norm = root.to_string_lossy().replace('\\', "/");
+    let line_norm = line.replace('\\', "/");
+    if let Some(rest) = line_norm.strip_prefix(&format!("{root_norm}/")) {
+        rest.to_string()
+    } else {
+        line_norm
+    }
+}

@@ -1,0 +1,270 @@
+//! Append-only JSONL session persistence (`sessions/<id>.jsonl`).
+//!
+//! Zero SQLite, zero migration shims: each session is a human-inspectable JSONL
+//! stream of typed records (header, messages, turn metrics, compaction checkpoints).
+
+use crate::events::TurnMetricsPayload;
+use crate::llm::ChatMessage;
+use serde::{Deserialize, Serialize};
+use std::fs::OpenOptions;
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionMeta {
+    pub id: String,
+    pub title: String,
+    pub cwd: String,
+    pub seat_id: String,
+    pub created_at_ms: i64,
+    pub updated_at_ms: i64,
+    pub message_count: usize,
+    pub last_prompt_tokens: u64,
+    pub last_cached_tokens: u64,
+    pub slot_ctx: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "recordType", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum SessionRecord {
+    Header {
+        id: String,
+        title: String,
+        cwd: String,
+        seat_id: String,
+        created_at_ms: i64,
+    },
+    Message {
+        ts_ms: i64,
+        message: ChatMessage,
+    },
+    TurnMetrics {
+        ts_ms: i64,
+        turn_id: String,
+        metrics: TurnMetricsPayload,
+    },
+    TitleUpdate {
+        ts_ms: i64,
+        title: String,
+    },
+    CompactionCheckpoint {
+        ts_ms: i64,
+        tier: u8,
+        before_tokens: u64,
+        after_tokens: u64,
+        pruned_entries: usize,
+        messages_snapshot: Vec<ChatMessage>,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub struct SessionState {
+    pub meta: SessionMeta,
+    pub messages: Vec<ChatMessage>,
+    pub last_metrics: Option<TurnMetricsPayload>,
+}
+
+#[derive(Clone)]
+pub struct SessionStore {
+    root_dir: PathBuf,
+}
+
+impl SessionStore {
+    pub fn new(root_dir: impl Into<PathBuf>) -> Result<Self, String> {
+        let root_dir = root_dir.into();
+        std::fs::create_dir_all(&root_dir).map_err(|e| {
+            format!(
+                "Failed to create session store dir {}: {e}",
+                root_dir.display()
+            )
+        })?;
+        Ok(Self { root_dir })
+    }
+
+    pub fn root_dir(&self) -> &Path {
+        &self.root_dir
+    }
+
+    fn session_path(&self, id: &str) -> PathBuf {
+        let safe: String = id
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+            .collect();
+        self.root_dir.join(format!("{safe}.jsonl"))
+    }
+
+    pub fn create(
+        &self,
+        id: String,
+        title: String,
+        cwd: String,
+        seat_id: String,
+        system_prompt: String,
+        slot_ctx: u64,
+    ) -> Result<SessionState, String> {
+        let now = chrono::Utc::now().timestamp_millis();
+        let header = SessionRecord::Header {
+            id: id.clone(),
+            title: title.clone(),
+            cwd: cwd.clone(),
+            seat_id: seat_id.clone(),
+            created_at_ms: now,
+        };
+        let sys_msg = ChatMessage::System {
+            content: system_prompt,
+        };
+        self.append_record(&id, &header)?;
+        self.append_record(
+            &id,
+            &SessionRecord::Message {
+                ts_ms: now,
+                message: sys_msg.clone(),
+            },
+        )?;
+        Ok(SessionState {
+            meta: SessionMeta {
+                id,
+                title,
+                cwd,
+                seat_id,
+                created_at_ms: now,
+                updated_at_ms: now,
+                message_count: 1,
+                last_prompt_tokens: 0,
+                last_cached_tokens: 0,
+                slot_ctx,
+            },
+            messages: vec![sys_msg],
+            last_metrics: None,
+        })
+    }
+
+    pub fn append_record(&self, session_id: &str, record: &SessionRecord) -> Result<(), String> {
+        let path = self.session_path(session_id);
+        let line = serde_json::to_string(record)
+            .map_err(|e| format!("Failed to serialize session record: {e}"))?;
+        let mut file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+            .map_err(|e| format!("Failed to open session file {}: {e}", path.display()))?;
+        writeln!(file, "{line}")
+            .map_err(|e| format!("Failed to write session record {}: {e}", path.display()))?;
+        Ok(())
+    }
+
+    pub fn load(&self, session_id: &str) -> Result<SessionState, String> {
+        let path = self.session_path(session_id);
+        if !path.is_file() {
+            return Err(format!("Session not found: {session_id}"));
+        }
+        let file = std::fs::File::open(&path)
+            .map_err(|e| format!("Failed to open {}: {e}", path.display()))?;
+        let mut meta: Option<SessionMeta> = None;
+        let mut messages: Vec<ChatMessage> = Vec::new();
+        let mut last_metrics: Option<TurnMetricsPayload> = None;
+
+        for line in BufReader::new(file).lines().map_while(Result::ok) {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let Ok(rec) = serde_json::from_str::<SessionRecord>(trimmed) else {
+                continue;
+            };
+            match rec {
+                SessionRecord::Header {
+                    id,
+                    title,
+                    cwd,
+                    seat_id,
+                    created_at_ms,
+                } => {
+                    meta = Some(SessionMeta {
+                        id,
+                        title,
+                        cwd,
+                        seat_id,
+                        created_at_ms,
+                        updated_at_ms: created_at_ms,
+                        message_count: 0,
+                        last_prompt_tokens: 0,
+                        last_cached_tokens: 0,
+                        slot_ctx: 0,
+                    });
+                }
+                SessionRecord::Message { ts_ms, message } => {
+                    messages.push(message);
+                    if let Some(ref mut m) = meta {
+                        m.updated_at_ms = ts_ms;
+                        m.message_count = messages.len();
+                    }
+                }
+                SessionRecord::TurnMetrics { ts_ms, metrics, .. } => {
+                    if let Some(ref mut m) = meta {
+                        m.updated_at_ms = ts_ms;
+                        m.last_prompt_tokens = metrics.prompt_tokens;
+                        m.last_cached_tokens = metrics.cached_tokens;
+                        m.slot_ctx = metrics.slot_ctx;
+                    }
+                    last_metrics = Some(metrics);
+                }
+                SessionRecord::TitleUpdate { ts_ms, title } => {
+                    if let Some(ref mut m) = meta {
+                        m.updated_at_ms = ts_ms;
+                        m.title = title;
+                    }
+                }
+                SessionRecord::CompactionCheckpoint {
+                    ts_ms,
+                    messages_snapshot,
+                    ..
+                } => {
+                    messages = messages_snapshot;
+                    if let Some(ref mut m) = meta {
+                        m.updated_at_ms = ts_ms;
+                        m.message_count = messages.len();
+                    }
+                }
+            }
+        }
+
+        let meta = meta.ok_or_else(|| format!("Session file missing header: {session_id}"))?;
+        Ok(SessionState {
+            meta,
+            messages,
+            last_metrics,
+        })
+    }
+
+    pub fn list(&self) -> Vec<SessionMeta> {
+        let Ok(rd) = std::fs::read_dir(&self.root_dir) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for entry in rd.flatten() {
+            let p = entry.path();
+            if p.extension().and_then(|e| e.to_str()) != Some("jsonl") {
+                continue;
+            }
+            let Some(stem) = p.file_stem().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            if let Ok(state) = self.load(stem) {
+                out.push(state.meta);
+            }
+        }
+        out.sort_by(|a, b| b.updated_at_ms.cmp(&a.updated_at_ms));
+        out
+    }
+
+    pub fn delete(&self, session_id: &str) -> Result<(), String> {
+        let path = self.session_path(session_id);
+        if path.is_file() {
+            std::fs::remove_file(&path)
+                .map_err(|e| format!("Failed to delete session {session_id}: {e}"))?;
+        }
+        Ok(())
+    }
+}

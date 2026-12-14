@@ -1,0 +1,743 @@
+import { invoke } from "@tauri-apps/api/core";
+import type { HarnessThreadState, HarnessTimelineItem } from "./harnessClient";
+
+export type NativePolicyMode = "readonly" | "ask" | "block" | "allow";
+export type NativeSwarmMode = "worker_pool" | "tiered" | "brain_first";
+
+export type NativeToolPackPolicy = {
+  fs: boolean;
+  edit: boolean;
+  exec: boolean;
+  winDiag: boolean;
+  winAdmin: boolean;
+  web: boolean;
+  swarm: boolean;
+};
+
+export type NativeSeatTarget = {
+  seatId: string;
+  alias: string;
+  port: number;
+  modelName: string;
+  role: string;
+  slotIdx: number;
+  vision: boolean;
+  parallel: number;
+  slotCtx: number;
+  reasoningLevels: string[];
+};
+
+export type NativeHarnessStatus = {
+  policyMode: NativePolicyMode;
+  swarmMode: NativeSwarmMode;
+  packs: NativeToolPackPolicy;
+  braveKeyConfigured: boolean;
+  guardRulesPath: string;
+  auditLogPath: string;
+  sessionsDir: string;
+  activeTurns: number;
+};
+
+export type NativeSessionMeta = {
+  id: string;
+  title: string;
+  cwd: string;
+  seatId: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+  messageCount: number;
+  lastPromptTokens: number;
+  lastCachedTokens: number;
+  slotCtx: number;
+};
+
+export type NativeTurnMetrics = {
+  turnIndex: number;
+  promptTokens: number;
+  cachedTokens: number;
+  completionTokens: number;
+  reasoningTokens: number;
+  cacheHitPct: number;
+  promptTps?: number | null;
+  decodeTps?: number | null;
+  slotId?: number | null;
+  slotCtx: number;
+  recoveredRawToolCall: boolean;
+  elapsedMs: number;
+};
+
+export type NativeChatMessage =
+  | { role: "system"; content: string }
+  | { role: "user"; content: string }
+  | {
+      role: "assistant";
+      content?: string | null;
+      reasoning_content?: string | null;
+      tool_calls?: Array<{ id: string; name: string; arguments: string }>;
+    }
+  | { role: "tool"; tool_call_id: string; name: string; content: string };
+
+export type NativeSessionDetail = {
+  meta: NativeSessionMeta;
+  messages: NativeChatMessage[];
+  lastMetrics?: NativeTurnMetrics | null;
+};
+
+export type NativeAgentEvent =
+  | { type: "sessionCreated"; cwd: string; seatId: string; title: string }
+  | { type: "turnStarted"; turnId: string; userText: string; seatId: string; slotId?: number | null }
+  | { type: "textDelta"; turnId: string; delta: string }
+  | { type: "reasoningDelta"; turnId: string; delta: string }
+  | {
+      type: "toolCallsProposed";
+      turnId: string;
+      stepIndex: number;
+      calls: Array<{ id: string; name: string; arguments: unknown }>;
+    }
+  | { type: "toolExecutionStarted"; turnId: string; callId: string; toolName: string; summary: string }
+  | {
+      type: "toolExecutionFinished";
+      turnId: string;
+      callId: string;
+      toolName: string;
+      ok: boolean;
+      durationMs: number;
+      output: string;
+      diff?: string | null;
+      filePath?: string | null;
+      guardAction?: string | null;
+      guardReason?: string | null;
+    }
+  | {
+      type: "approvalRequested";
+      requestId: string;
+      turnId: string;
+      callId: string;
+      toolName: string;
+      reason: string;
+      summary: string;
+      args: unknown;
+    }
+  | { type: "approvalResolved"; requestId: string; approved: boolean; reason?: string | null }
+  | { type: "turnMetrics"; turnId: string; metrics: NativeTurnMetrics }
+  | {
+      type: "contextCompacted";
+      turnId: string;
+      tier: number;
+      beforeTokens: number;
+      afterTokens: number;
+      prunedEntries: number;
+    }
+  | {
+      type: "subagentSpawned";
+      turnId: string;
+      subagentId: string;
+      name: string;
+      role: string;
+      seatId: string;
+      seatAlias: string;
+      slotId?: number | null;
+      taskPreview: string;
+    }
+  | {
+      type: "subagentQueued";
+      turnId: string;
+      subagentId: string;
+      name: string;
+      role: string;
+      queuePosition: number;
+    }
+  | {
+      type: "subagentStatusChanged";
+      turnId: string;
+      subagentId: string;
+      status: string;
+      seatId?: string | null;
+      seatAlias?: string | null;
+      slotId?: number | null;
+    }
+  | {
+      type: "subagentCompleted";
+      turnId: string;
+      subagentId: string;
+      name: string;
+      role: string;
+      status: string;
+      summary: string;
+      filesModified: string[];
+      elapsedMs: number;
+      promptTokens: number;
+      cachedTokens: number;
+      completionTokens: number;
+    }
+  | { type: "turnCompleted"; turnId: string; finalText: string; steps: number }
+  | { type: "turnCancelled"; turnId: string; reason: string }
+  | { type: "error"; turnId?: string | null; message: string };
+
+export type NativeEventEnvelope = {
+  schemaVersion: number;
+  tsMs: number;
+  sessionId: string;
+  agentId: string;
+  event: NativeAgentEvent;
+};
+
+export type NativeTimelineEntry =
+  | { id: string; kind: "user"; text: string }
+  | { id: string; kind: "assistant"; text: string; reasoning: string; streaming?: boolean }
+  | {
+      id: string;
+      kind: "tool";
+      callId: string;
+      toolName: string;
+      summary: string;
+      status: "running" | "ok" | "error" | "blocked";
+      durationMs?: number;
+      output?: string;
+      diff?: string | null;
+      filePath?: string | null;
+      guardReason?: string | null;
+    }
+  | { id: string; kind: "notice"; text: string; tone: "info" | "warn" | "error" };
+
+export type NativeSubagentView = {
+  agentId: string;
+  name: string;
+  role: string;
+  seatId: string;
+  seatAlias: string;
+  slotId: number | null;
+  status: "queued" | "running" | "completed" | "failed" | "cancelled";
+  queuePosition?: number;
+  taskPreview: string;
+  entries: NativeTimelineEntry[];
+  summary?: string;
+  filesModified: string[];
+  elapsedMs?: number;
+  lastMetrics: NativeTurnMetrics | null;
+  updatedAtMs: number;
+};
+
+export type NativeApprovalPrompt = {
+  requestId: string;
+  sessionId: string;
+  turnId: string;
+  callId: string;
+  toolName: string;
+  reason: string;
+  summary: string;
+};
+
+export type NativeSessionView = {
+  id: string;
+  title: string;
+  cwd: string;
+  seatId: string;
+  status: "idle" | "active";
+  activeTurnId: string | null;
+  entries: NativeTimelineEntry[];
+  subagents: Record<string, NativeSubagentView>;
+  lastMetrics: NativeTurnMetrics | null;
+  slotCtx: number;
+  updatedAtMs: number;
+};
+
+export const nativeHarnessStatus = () =>
+  invoke<NativeHarnessStatus>("native_harness_status");
+
+export const nativeHarnessListSeats = () =>
+  invoke<NativeSeatTarget[]>("native_harness_list_seats");
+
+export const nativeHarnessSetPolicy = (args: {
+  mode?: NativePolicyMode;
+  packs?: NativeToolPackPolicy;
+}) => invoke<NativeHarnessStatus>("native_harness_set_policy", args);
+
+export const nativeHarnessSetSwarmMode = (mode: NativeSwarmMode) =>
+  invoke<NativeHarnessStatus>("native_harness_set_swarm_mode", { mode });
+
+export const nativeHarnessSessionList = () =>
+  invoke<NativeSessionMeta[]>("native_harness_session_list");
+
+export const nativeHarnessSessionCreate = (args: { cwd: string; seatId: string }) =>
+  invoke<NativeSessionDetail>("native_harness_session_create", args);
+
+export const nativeHarnessSessionLoad = (sessionId: string) =>
+  invoke<NativeSessionDetail>("native_harness_session_load", { sessionId });
+
+export const nativeHarnessSessionDelete = (sessionId: string) =>
+  invoke<void>("native_harness_session_delete", { sessionId });
+
+export const nativeHarnessTurnStart = (args: {
+  sessionId: string;
+  userText: string;
+  seatId?: string;
+  reasoningEffort?: string | null;
+  enableThinking?: boolean | null;
+}) => invoke<string>("native_harness_turn_start", args);
+
+export const nativeHarnessTurnCancel = (sessionId: string) =>
+  invoke<boolean>("native_harness_turn_cancel", { sessionId });
+
+export const nativeHarnessRespondApproval = (args: {
+  requestId: string;
+  approved: boolean;
+  reason?: string;
+}) => invoke<boolean>("native_harness_respond_approval", args);
+
+export const nativeHarnessExportMetrics = (args: {
+  sessionId: string;
+  verifyAudit?: boolean;
+}) => invoke<Record<string, unknown>>("native_harness_export_metrics", args);
+
+export function buildEntriesFromMessages(messages: NativeChatMessage[]): NativeTimelineEntry[] {
+  const entries: NativeTimelineEntry[] = [];
+  const toolIndexByCallId = new Map<string, number>();
+
+  messages.forEach((msg, idx) => {
+    if (msg.role === "system") return;
+    if (msg.role === "user") {
+      entries.push({ id: `hist-u-${idx}`, kind: "user", text: msg.content });
+      return;
+    }
+    if (msg.role === "assistant") {
+      const text = msg.content ?? "";
+      const reasoning = msg.reasoning_content ?? "";
+      if (text || reasoning) {
+        entries.push({
+          id: `hist-a-${idx}`,
+          kind: "assistant",
+          text,
+          reasoning,
+          streaming: false,
+        });
+      }
+      if (msg.tool_calls && msg.tool_calls.length > 0) {
+        for (const tc of msg.tool_calls) {
+          const entryIdx = entries.length;
+          toolIndexByCallId.set(tc.id, entryIdx);
+          entries.push({
+            id: `hist-t-${tc.id}`,
+            kind: "tool",
+            callId: tc.id,
+            toolName: tc.name,
+            summary: tc.arguments.slice(0, 120),
+            status: "ok",
+          });
+        }
+      }
+      return;
+    }
+    if (msg.role === "tool") {
+      const existingIdx = toolIndexByCallId.get(msg.tool_call_id);
+      const isBlocked = msg.content.startsWith("[blocked") || msg.content.startsWith("[declined");
+      if (existingIdx !== undefined) {
+        const prev = entries[existingIdx];
+        if (prev && prev.kind === "tool") {
+          entries[existingIdx] = {
+            ...prev,
+            output: msg.content,
+            status: isBlocked ? "blocked" : "ok",
+          };
+        }
+      } else {
+        entries.push({
+          id: `hist-tr-${idx}`,
+          kind: "tool",
+          callId: msg.tool_call_id,
+          toolName: msg.name,
+          summary: msg.name,
+          status: isBlocked ? "blocked" : "ok",
+          output: msg.content,
+        });
+      }
+    }
+  });
+
+  return entries;
+}
+
+function applyEventToEntries(
+  entries: NativeTimelineEntry[],
+  ev: NativeAgentEvent,
+  tsMs: number,
+): NativeTimelineEntry[] {
+  switch (ev.type) {
+    case "turnStarted":
+      return [...entries, { id: `u-${ev.turnId}`, kind: "user", text: ev.userText }];
+    case "textDelta": {
+      const next = [...entries];
+      const last = next[next.length - 1];
+      if (last && last.kind === "assistant" && last.streaming) {
+        next[next.length - 1] = { ...last, text: last.text + ev.delta };
+      } else {
+        next.push({
+          id: `a-${ev.turnId}-${next.length}`,
+          kind: "assistant",
+          text: ev.delta,
+          reasoning: "",
+          streaming: true,
+        });
+      }
+      return next;
+    }
+    case "reasoningDelta": {
+      const next = [...entries];
+      const last = next[next.length - 1];
+      if (last && last.kind === "assistant" && last.streaming) {
+        next[next.length - 1] = { ...last, reasoning: last.reasoning + ev.delta };
+      } else {
+        next.push({
+          id: `a-${ev.turnId}-${next.length}`,
+          kind: "assistant",
+          text: "",
+          reasoning: ev.delta,
+          streaming: true,
+        });
+      }
+      return next;
+    }
+    case "toolCallsProposed":
+      return entries.map((e) =>
+        e.kind === "assistant" && e.streaming ? { ...e, streaming: false } : e,
+      );
+    case "toolExecutionStarted": {
+      const next = entries.map((e) =>
+        e.kind === "assistant" && e.streaming ? { ...e, streaming: false } : e,
+      );
+      next.push({
+        id: `tool-${ev.callId}`,
+        kind: "tool",
+        callId: ev.callId,
+        toolName: ev.toolName,
+        summary: ev.summary,
+        status: "running",
+      });
+      return next;
+    }
+    case "toolExecutionFinished": {
+      const next = [...entries];
+      const idx = next.findIndex((e) => e.kind === "tool" && e.callId === ev.callId);
+      const status: "ok" | "error" | "blocked" =
+        ev.guardAction === "blocked" ? "blocked" : ev.ok ? "ok" : "error";
+      const nextCard: NativeTimelineEntry = {
+        id: `tool-${ev.callId}`,
+        kind: "tool",
+        callId: ev.callId,
+        toolName: ev.toolName,
+        summary:
+          idx >= 0 && next[idx].kind === "tool" ? next[idx].summary : ev.filePath || ev.toolName,
+        status,
+        durationMs: ev.durationMs,
+        output: ev.output,
+        diff: ev.diff,
+        filePath: ev.filePath,
+        guardReason: ev.guardReason,
+      };
+      if (idx >= 0) {
+        next[idx] = nextCard;
+      } else {
+        next.push(nextCard);
+      }
+      return next;
+    }
+    case "contextCompacted":
+      return [
+        ...entries,
+        {
+          id: `compact-${tsMs}`,
+          kind: "notice",
+          tone: "info",
+          text: `KV-aware Tier ${ev.tier} compaction: ${ev.prunedEntries} entries (${ev.beforeTokens.toLocaleString()} → ~${ev.afterTokens.toLocaleString()} tok).`,
+        },
+      ];
+    case "turnCompleted":
+      return entries.map((e) =>
+        e.kind === "assistant" && e.streaming ? { ...e, streaming: false } : e,
+      );
+    case "turnCancelled":
+      return [
+        ...entries.map((e) =>
+          e.kind === "assistant" && e.streaming ? { ...e, streaming: false } : e,
+        ),
+        {
+          id: `cancel-${ev.turnId}-${tsMs}`,
+          kind: "notice",
+          tone: "warn",
+          text: `Turn cancelled (${ev.reason}). Slot released.`,
+        },
+      ];
+    case "error":
+      return [
+        ...entries.map((e) =>
+          e.kind === "assistant" && e.streaming ? { ...e, streaming: false } : e,
+        ),
+        {
+          id: `err-${tsMs}`,
+          kind: "notice",
+          tone: "error",
+          text: ev.message,
+        },
+      ];
+    default:
+      return entries;
+  }
+}
+
+function ensureSubagent(
+  prev: NativeSessionView,
+  agentId: string,
+  tsMs: number,
+): NativeSubagentView {
+  return (
+    prev.subagents[agentId] ?? {
+      agentId,
+      name: agentId,
+      role: "worker",
+      seatId: "",
+      seatAlias: "",
+      slotId: null,
+      status: "queued",
+      taskPreview: "",
+      entries: [],
+      filesModified: [],
+      lastMetrics: null,
+      updatedAtMs: tsMs,
+    }
+  );
+}
+
+export function applyNativeAgentEvent(
+  prev: NativeSessionView,
+  env: NativeEventEnvelope,
+): NativeSessionView {
+  const ev = env.event;
+  const updatedAtMs = env.tsMs || Date.now();
+
+  // Handle subagent lifecycle events regardless of agentId.
+  if (ev.type === "subagentQueued") {
+    const cur = ensureSubagent(prev, ev.subagentId, updatedAtMs);
+    return {
+      ...prev,
+      subagents: {
+        ...prev.subagents,
+        [ev.subagentId]: {
+          ...cur,
+          name: ev.name,
+          role: ev.role,
+          status: "queued",
+          queuePosition: ev.queuePosition,
+          updatedAtMs,
+        },
+      },
+      updatedAtMs,
+    };
+  }
+  if (ev.type === "subagentSpawned") {
+    const cur = ensureSubagent(prev, ev.subagentId, updatedAtMs);
+    return {
+      ...prev,
+      subagents: {
+        ...prev.subagents,
+        [ev.subagentId]: {
+          ...cur,
+          name: ev.name,
+          role: ev.role,
+          seatId: ev.seatId,
+          seatAlias: ev.seatAlias,
+          slotId: ev.slotId ?? null,
+          status: "running",
+          queuePosition: undefined,
+          taskPreview: ev.taskPreview,
+          updatedAtMs,
+        },
+      },
+      updatedAtMs,
+    };
+  }
+  if (ev.type === "subagentStatusChanged") {
+    const cur = ensureSubagent(prev, ev.subagentId, updatedAtMs);
+    const st =
+      ev.status === "running" ||
+      ev.status === "completed" ||
+      ev.status === "failed" ||
+      ev.status === "cancelled"
+        ? ev.status
+        : "queued";
+    return {
+      ...prev,
+      subagents: {
+        ...prev.subagents,
+        [ev.subagentId]: {
+          ...cur,
+          status: st,
+          seatId: ev.seatId ?? cur.seatId,
+          seatAlias: ev.seatAlias ?? cur.seatAlias,
+          slotId: ev.slotId !== undefined ? ev.slotId : cur.slotId,
+          updatedAtMs,
+        },
+      },
+      updatedAtMs,
+    };
+  }
+  if (ev.type === "subagentCompleted") {
+    const cur = ensureSubagent(prev, ev.subagentId, updatedAtMs);
+    const st =
+      ev.status === "cancelled" ? "cancelled" : ev.status === "failed" ? "failed" : "completed";
+    return {
+      ...prev,
+      subagents: {
+        ...prev.subagents,
+        [ev.subagentId]: {
+          ...cur,
+          name: ev.name,
+          role: ev.role,
+          status: st,
+          summary: ev.summary,
+          filesModified: ev.filesModified,
+          elapsedMs: ev.elapsedMs,
+          updatedAtMs,
+        },
+      },
+      updatedAtMs,
+    };
+  }
+
+  // Route non-root stream/tool/metrics events into the corresponding subagent view.
+  if (env.agentId && env.agentId !== "root") {
+    const cur = ensureSubagent(prev, env.agentId, updatedAtMs);
+    const nextEntries = applyEventToEntries(cur.entries, ev, updatedAtMs);
+    const nextMetrics = ev.type === "turnMetrics" ? ev.metrics : cur.lastMetrics;
+    return {
+      ...prev,
+      subagents: {
+        ...prev.subagents,
+        [env.agentId]: {
+          ...cur,
+          entries: nextEntries,
+          lastMetrics: nextMetrics,
+          updatedAtMs,
+        },
+      },
+      updatedAtMs,
+    };
+  }
+
+  // Root agent events.
+  const nextEntries = applyEventToEntries(prev.entries, ev, updatedAtMs);
+  if (ev.type === "turnStarted") {
+    const title =
+      prev.title === "New Session" || !prev.title
+        ? ev.userText.split("\n")[0].trim().slice(0, 64) || prev.title
+        : prev.title;
+    return {
+      ...prev,
+      title,
+      seatId: ev.seatId || prev.seatId,
+      status: "active",
+      activeTurnId: ev.turnId,
+      entries: nextEntries,
+      updatedAtMs,
+    };
+  }
+  if (ev.type === "turnMetrics") {
+    return {
+      ...prev,
+      lastMetrics: ev.metrics,
+      slotCtx: ev.metrics.slotCtx || prev.slotCtx,
+      updatedAtMs,
+    };
+  }
+  if (ev.type === "turnCompleted" || ev.type === "turnCancelled" || ev.type === "error") {
+    return {
+      ...prev,
+      status: "idle",
+      activeTurnId: null,
+      entries: nextEntries,
+      updatedAtMs,
+    };
+  }
+
+  return { ...prev, entries: nextEntries, updatedAtMs };
+}
+
+function activeToolItem(entries: NativeTimelineEntry[]): HarnessTimelineItem[] {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const e = entries[i];
+    if (e.kind === "tool" && e.status === "running") {
+      return [
+        {
+          id: e.id,
+          type: "commandExecution",
+          text: e.summary,
+          command: e.toolName,
+          status: "inProgress",
+        },
+      ];
+    }
+  }
+  return [];
+}
+
+/**
+ * Adapts native sessions + active subagents into the `HarnessThreadState` map
+ * consumed by `HarnessFusionStrip` & `HarnessSwarmStrip`.
+ */
+export function toHarnessThreadStates(
+  sessions: Record<string, NativeSessionView>,
+): Record<string, HarnessThreadState> {
+  const out: Record<string, HarnessThreadState> = {};
+  for (const [id, s] of Object.entries(sessions)) {
+    out[id] = {
+      id,
+      title: s.title,
+      cwd: s.cwd,
+      seatId: s.seatId,
+      status: s.status,
+      activeTurnId: s.activeTurnId,
+      items: activeToolItem(s.entries),
+      totalTokens: s.lastMetrics?.promptTokens,
+      tokenUsage: s.lastMetrics
+        ? {
+            lastInput: s.lastMetrics.promptTokens,
+            lastCached: s.lastMetrics.cachedTokens,
+            lastOutput: s.lastMetrics.completionTokens,
+            lastReasoning: s.lastMetrics.reasoningTokens,
+            totalTokens: s.lastMetrics.promptTokens + s.lastMetrics.completionTokens,
+          }
+        : undefined,
+      parentThreadId: null,
+      agentRole: "root",
+      updatedAt: s.updatedAtMs,
+      loaded: true,
+    };
+
+    for (const sub of Object.values(s.subagents)) {
+      out[sub.agentId] = {
+        id: sub.agentId,
+        title: sub.name,
+        cwd: s.cwd,
+        seatId: sub.seatId || s.seatId,
+        status: sub.status === "running" ? "active" : "idle",
+        activeTurnId: sub.status === "running" ? sub.agentId : null,
+        items: activeToolItem(sub.entries),
+        totalTokens: sub.lastMetrics?.promptTokens,
+        tokenUsage: sub.lastMetrics
+          ? {
+              lastInput: sub.lastMetrics.promptTokens,
+              lastCached: sub.lastMetrics.cachedTokens,
+              lastOutput: sub.lastMetrics.completionTokens,
+              lastReasoning: sub.lastMetrics.reasoningTokens,
+              totalTokens: sub.lastMetrics.promptTokens + sub.lastMetrics.completionTokens,
+            }
+          : undefined,
+        parentThreadId: id,
+        agentNickname: sub.name,
+        agentRole: sub.role,
+        updatedAt: sub.updatedAtMs,
+        loaded: true,
+      };
+    }
+  }
+  return out;
+}
