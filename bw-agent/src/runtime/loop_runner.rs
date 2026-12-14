@@ -14,13 +14,14 @@ use crate::llm::normalize::{parse_tool_arguments, try_recover_raw_tool_calls, To
 use crate::llm::{ChatMessage, LlamaTimings, LlmEvent, LlmRequest, LlmUsage, ModelClient, ToolCallRecord};
 use crate::policy::audit::{AuditInput, AuditLog};
 use crate::policy::{ApprovalGate, ApprovalRequest, PolicyDecision, SecurityPolicy};
+use crate::runtime::checkpoint::CheckpointManager;
 use crate::runtime::context::{maybe_compact_tier2, maybe_prune_tier1};
 use crate::runtime::session::{SessionRecord, SessionState, SessionStore};
 use crate::tools::cache::{FileReadCache, ReadTracker};
 use crate::tools::{ToolContext, ToolOutput, ToolRegistry};
 use futures_util::StreamExt;
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
@@ -28,6 +29,11 @@ use tokio::sync::Mutex as AsyncMutex;
 use tokio_util::sync::CancellationToken;
 
 const DEFAULT_MAX_STEPS: u32 = 32;
+const DEFAULT_BUDGET_MSG: &str =
+    "\n[Thinking budget reached — stop deliberating and emit the tool call or final answer now.]";
+
+pub type FileLockMap = Arc<AsyncMutex<HashMap<PathBuf, Arc<AsyncMutex<()>>>>>;
+pub type SteerQueue = Arc<AsyncMutex<VecDeque<String>>>;
 
 #[derive(Debug, Clone)]
 pub struct RunTurnConfig {
@@ -35,7 +41,9 @@ pub struct RunTurnConfig {
     pub seat_id: String,
     pub id_slot: Option<i32>,
     pub reasoning_effort: Option<String>,
+    pub reasoning_budget_tokens: Option<i32>,
     pub enable_thinking: Option<bool>,
+    pub images: Vec<String>,
     pub temperature: Option<f32>,
     pub top_p: Option<f32>,
     pub max_tokens: Option<u32>,
@@ -49,7 +57,9 @@ impl Default for RunTurnConfig {
             seat_id: "seat:0".to_string(),
             id_slot: Some(0),
             reasoning_effort: None,
+            reasoning_budget_tokens: None,
             enable_thinking: None,
+            images: Vec::new(),
             temperature: None,
             top_p: None,
             max_tokens: None,
@@ -77,6 +87,9 @@ pub struct AgentRuntime {
     pub session_store: Option<SessionStore>,
     pub bundled_bin_dir: Option<PathBuf>,
     pub brave_api_key: Option<String>,
+    pub checkpoints: Option<Arc<CheckpointManager>>,
+    pub steer_queue: Option<SteerQueue>,
+    pub shared_file_locks: Option<FileLockMap>,
     pub event_sink: EventSink,
 }
 
@@ -129,6 +142,7 @@ impl AgentRuntime {
 
         let user_msg = ChatMessage::User {
             content: user_text.clone(),
+            images: cfg.images.clone(),
         };
         session.messages.push(user_msg.clone());
         self.persist_message(&session_id, &user_msg);
@@ -163,9 +177,11 @@ impl AgentRuntime {
         let mut final_text = String::new();
         let mut steps_completed = 0u32;
 
-        // Per-file write lock map for parallel tool execution within a turn.
-        let file_locks: Arc<AsyncMutex<HashMap<PathBuf, Arc<AsyncMutex<()>>>>> =
-            Arc::new(AsyncMutex::new(HashMap::new()));
+        // Shared across root + all subagents when provided so parallel workers never clobber the same file.
+        let file_locks: FileLockMap = self
+            .shared_file_locks
+            .clone()
+            .unwrap_or_else(|| Arc::new(AsyncMutex::new(HashMap::new())));
 
         for step_idx in 0..max_steps {
             if cancel.is_cancelled() {
@@ -268,6 +284,11 @@ impl AgentRuntime {
                 id_slot: cfg.id_slot,
                 cache_prompt: true,
                 reasoning_effort: cfg.reasoning_effort.clone(),
+                reasoning_budget_tokens: cfg.reasoning_budget_tokens,
+                reasoning_budget_message: cfg
+                    .reasoning_budget_tokens
+                    .filter(|&b| b > 0)
+                    .map(|_| DEFAULT_BUDGET_MSG.to_string()),
                 enable_thinking: cfg.enable_thinking,
                 temperature: cfg.temperature,
                 top_p: cfg.top_p,
@@ -522,6 +543,31 @@ impl AgentRuntime {
                 session.messages.push(tool_msg.clone());
                 self.persist_message(&session_id, &tool_msg);
             }
+
+            // Inject any user mid-turn steering messages at the tool boundary (100% KV-preserving!).
+            if let Some(ref sq) = self.steer_queue {
+                let mut q = sq.lock().await;
+                while let Some(steer_text) = q.pop_front() {
+                    let trimmed = steer_text.trim().to_string();
+                    if trimmed.is_empty() {
+                        continue;
+                    }
+                    let steer_msg = ChatMessage::User {
+                        content: format!("[USER STEER] {trimmed}"),
+                        images: Vec::new(),
+                    };
+                    session.messages.push(steer_msg.clone());
+                    self.persist_message(&session_id, &steer_msg);
+                    self.emit(
+                        &session_id,
+                        agent_id,
+                        AgentEvent::SteerInjected {
+                            turn_id: turn_id.clone(),
+                            text: trimmed,
+                        },
+                    );
+                }
+            }
         }
 
         let limit_msg = format!("Reached maximum tool steps ({max_steps}) without final answer.");
@@ -768,17 +814,26 @@ impl AgentRuntime {
                     },
                 );
 
-                // Serialize concurrent writes targeting the exact same file path.
+                // Serialize concurrent writes targeting the exact same file path and
+                // snapshot pre-turn file bytes into CheckpointManager before mutating.
+                let mut write_target_path: Option<PathBuf> = None;
                 let file_lock_guard = if tool.is_mutating() {
                     if let Some(raw_p) = args.get("path").and_then(Value::as_str) {
                         if let Ok(resolved) = self.policy.resolve_file_read(raw_p) {
                             let lock = {
                                 let mut map = file_locks.lock().await;
-                                map.entry(resolved)
+                                map.entry(resolved.clone())
                                     .or_insert_with(|| Arc::new(AsyncMutex::new(())))
                                     .clone()
                             };
-                            Some(lock.lock_owned().await)
+                            let guard = lock.lock_owned().await;
+                            if let Some(ref ckpt) = self.checkpoints {
+                                if tc.name == "edit_file" || tc.name == "write_file" {
+                                    ckpt.snapshot_before_write(&turn_id, &resolved);
+                                }
+                            }
+                            write_target_path = Some(resolved);
+                            Some(guard)
                         } else {
                             None
                         }
@@ -799,6 +854,30 @@ impl AgentRuntime {
                 };
 
                 let output: ToolOutput = tool.execute(args, &ctx, cancel).await;
+                if output.ok {
+                    if let (Some(ref ckpt), Some(ref target_p)) = (&self.checkpoints, &write_target_path) {
+                        if tc.name == "edit_file" || tc.name == "write_file" {
+                            ckpt.record_after_write(&turn_id, target_p, output.diff.as_deref());
+                            if let Some(summary) = ckpt.turn_summary(&turn_id) {
+                                let rel = summary
+                                    .files
+                                    .iter()
+                                    .find(|f| f.path == target_p.display().to_string())
+                                    .map(|f| f.rel_path.clone())
+                                    .unwrap_or_else(|| target_p.display().to_string());
+                                self.emit(
+                                    &session_id,
+                                    &agent_id,
+                                    AgentEvent::FileCheckpointUpdated {
+                                        turn_id: turn_id.clone(),
+                                        file_count: summary.files.len(),
+                                        rel_path: rel,
+                                    },
+                                );
+                            }
+                        }
+                    }
+                }
                 drop(file_lock_guard);
 
                 let duration_ms = t0.elapsed().as_millis() as u64;

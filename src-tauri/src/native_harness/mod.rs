@@ -1,12 +1,11 @@
 //! Thin Blackwell OPS host adapter for `bw-agent` (BW Native Harness).
 //!
-//! Zero business logic lives here — this module only:
-//! 1. Discovers live `llama-server` seats from `EngineStack` (`/props` + `/slots`)
-//! 2. Builds a live `SlotLeasePool` + `SwarmCoordinator` per turn
-//! 3. Bridges `bw_agent::events::EventEnvelope` -> Tauri event `native-harness-event`
-//! 4. Bridges `bw_agent::policy::ApprovalGate` -> UI approval prompt responses
-//! 5. Persists sessions, guard rules, and hash-chained `audit.jsonl` under
-//!    `{app_root}/config/native-harness/`
+//! Zero business logic lives here — this module bridges:
+//! 1. Live `llama-server` seats from `EngineStack` (`/props` + `/slots`)
+//! 2. `SlotLeasePool` + `SwarmCoordinator` + shared `CheckpointManager` & `FileLockMap`
+//! 3. `bw_agent::events::EventEnvelope` -> Tauri event `native-harness-event`
+//! 4. `bw_agent::policy::ApprovalGate` -> UI approval prompt responses
+//! 5. Persistence under `{app_root}/config/native-harness/`
 
 use crate::engine::AppContext;
 use bw_agent::events::{AgentEvent, EventEnvelope, TurnMetricsPayload};
@@ -17,9 +16,12 @@ use bw_agent::policy::{
     ApprovalGate, ApprovalOutcome, ApprovalRequest, PolicyMode, SecurityPolicy, ToolPackPolicy,
     WorkspacePolicy,
 };
+use bw_agent::runtime::context::compact_session_now;
 use bw_agent::runtime::prompt::{build_system_prompt, PromptContext};
+use bw_agent::runtime::session::SessionRecord;
 use bw_agent::runtime::{
-    AgentRuntime, BenchmarkCollector, BenchmarkSummary, RunTurnConfig, SessionMeta, SessionStore,
+    AgentRuntime, BenchmarkCollector, BenchmarkSummary, CheckpointManager, FileLockMap,
+    RevertReport, RunTurnConfig, SessionMeta, SessionStore, SteerQueue, TurnCheckpointSummary,
 };
 use bw_agent::swarm::coordinator::default_llama_client_factory;
 use bw_agent::swarm::{SeatSpec, SlotLeasePool, SwarmCoordinator, SwarmMode};
@@ -27,8 +29,8 @@ use bw_agent::tools::cache::{FileReadCache, ReadTracker};
 use bw_agent::tools::ToolRegistry;
 use parking_lot::Mutex as SyncMutex;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-use std::path::PathBuf;
+use std::collections::{HashMap, VecDeque};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -74,6 +76,7 @@ pub struct NativeHarnessStatus {
     pub policy_mode: String,
     pub swarm_mode: String,
     pub packs: ToolPackPolicy,
+    pub allow_external_reads: bool,
     pub brave_key_configured: bool,
     pub guard_rules_path: String,
     pub audit_log_path: String,
@@ -87,6 +90,15 @@ pub struct NativeSessionDetail {
     pub meta: SessionMeta,
     pub messages: Vec<ChatMessage>,
     pub last_metrics: Option<TurnMetricsPayload>,
+    pub checkpoints: Vec<TurnCheckpointSummary>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuditVerifyResult {
+    pub verified: bool,
+    pub record_count: usize,
+    pub error: Option<String>,
 }
 
 struct TauriApprovalGate {
@@ -110,6 +122,11 @@ impl ApprovalGate for TauriApprovalGate {
     }
 }
 
+struct ActiveTurnHandles {
+    cancel: CancellationToken,
+    steer_queue: SteerQueue,
+}
+
 pub struct NativeHarnessManager {
     policy: Arc<SecurityPolicy>,
     swarm_mode: SyncMutex<SwarmMode>,
@@ -121,7 +138,8 @@ pub struct NativeHarnessManager {
     registry: Arc<ToolRegistry>,
     read_cache: Arc<FileReadCache>,
     read_trackers: SyncMutex<HashMap<String, Arc<ReadTracker>>>,
-    active_cancels: SyncMutex<HashMap<String, CancellationToken>>,
+    checkpoints: SyncMutex<HashMap<String, Arc<CheckpointManager>>>,
+    active_turns: SyncMutex<HashMap<String, ActiveTurnHandles>>,
     benchmarks: SyncMutex<HashMap<String, Arc<BenchmarkCollector>>>,
     pending_approvals: Arc<SyncMutex<HashMap<String, oneshot::Sender<ApprovalOutcome>>>>,
 }
@@ -167,7 +185,8 @@ impl NativeHarnessManager {
             registry: Arc::new(ToolRegistry::with_standard_tools()),
             read_cache: Arc::new(FileReadCache::new()),
             read_trackers: SyncMutex::new(HashMap::new()),
-            active_cancels: SyncMutex::new(HashMap::new()),
+            checkpoints: SyncMutex::new(HashMap::new()),
+            active_turns: SyncMutex::new(HashMap::new()),
             benchmarks: SyncMutex::new(HashMap::new()),
             pending_approvals: Arc::new(SyncMutex::new(HashMap::new())),
         }
@@ -185,6 +204,16 @@ impl NativeHarnessManager {
         map.entry(session_id.to_string())
             .or_insert_with(|| Arc::new(ReadTracker::new()))
             .clone()
+    }
+
+    fn checkpoints_for(&self, session_id: &str, cwd: &str) -> Arc<CheckpointManager> {
+        let mut map = self.checkpoints.lock();
+        let ckpt = map
+            .entry(session_id.to_string())
+            .or_insert_with(|| Arc::new(CheckpointManager::new(cwd)))
+            .clone();
+        ckpt.set_workspace_root(cwd);
+        ckpt
     }
 
     fn bundled_bin_dir() -> Option<PathBuf> {
@@ -299,11 +328,12 @@ pub async fn native_harness_status(
         policy_mode: mgr.policy.mode().as_str().to_string(),
         swarm_mode: mgr.swarm_mode.lock().as_str().to_string(),
         packs: mgr.policy.packs(),
+        allow_external_reads: mgr.policy.allow_external_reads(),
         brave_key_configured: NativeHarnessManager::load_brave_api_key().is_some(),
         guard_rules_path: mgr.guard_rules_path.display().to_string(),
         audit_log_path: mgr.audit_log_path.display().to_string(),
         sessions_dir: mgr.sessions_dir.display().to_string(),
-        active_turns: mgr.active_cancels.lock().len(),
+        active_turns: mgr.active_turns.lock().len(),
     })
 }
 
@@ -319,12 +349,16 @@ pub async fn native_harness_set_policy(
     mgr: State<'_, NativeHarnessManager>,
     mode: Option<String>,
     packs: Option<ToolPackPolicy>,
+    allow_external_reads: Option<bool>,
 ) -> Result<NativeHarnessStatus, String> {
     if let Some(m) = mode {
         mgr.policy.set_mode(PolicyMode::parse(&m));
     }
     if let Some(p) = packs {
         mgr.policy.set_packs(p);
+    }
+    if let Some(ext) = allow_external_reads {
+        mgr.policy.set_allow_external_reads(ext);
     }
     native_harness_status(mgr).await
 }
@@ -343,7 +377,6 @@ pub async fn native_harness_session_list(
     mgr: State<'_, NativeHarnessManager>,
 ) -> Result<Vec<SessionMeta>, String> {
     let store = mgr.store()?;
-    // Hide internal subagent transcripts (`<parent>__sub-...`) from top-level sidebar list.
     Ok(store
         .list()
         .into_iter()
@@ -421,6 +454,7 @@ pub async fn native_harness_session_create(
         meta: session.meta,
         messages: session.messages,
         last_metrics: session.last_metrics,
+        checkpoints: Vec::new(),
     })
 }
 
@@ -431,10 +465,17 @@ pub async fn native_harness_session_load(
 ) -> Result<NativeSessionDetail, String> {
     let store = mgr.store()?;
     let state = store.load(&session_id)?;
+    let checkpoints = mgr
+        .checkpoints
+        .lock()
+        .get(&session_id)
+        .map(|c| c.list_turns())
+        .unwrap_or_default();
     Ok(NativeSessionDetail {
         meta: state.meta,
         messages: state.messages,
         last_metrics: state.last_metrics,
+        checkpoints,
     })
 }
 
@@ -443,14 +484,17 @@ pub async fn native_harness_session_delete(
     mgr: State<'_, NativeHarnessManager>,
     session_id: String,
 ) -> Result<(), String> {
-    if let Some(tok) = mgr.active_cancels.lock().remove(&session_id) {
-        tok.cancel();
+    if let Some(h) = mgr.active_turns.lock().remove(&session_id) {
+        h.cancel.cancel();
     }
+    mgr.checkpoints.lock().remove(&session_id);
+    mgr.benchmarks.lock().remove(&session_id);
     let store = mgr.store()?;
     store.delete(&session_id)
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn native_harness_turn_start(
     app: AppHandle,
     ctx: State<'_, AppContext>,
@@ -459,10 +503,13 @@ pub async fn native_harness_turn_start(
     user_text: String,
     seat_id: Option<String>,
     reasoning_effort: Option<String>,
+    reasoning_budget_tokens: Option<i32>,
     enable_thinking: Option<bool>,
+    images: Option<Vec<String>>,
 ) -> Result<String, String> {
     let trimmed_text = user_text.trim().to_string();
-    if trimmed_text.is_empty() {
+    let img_list = images.unwrap_or_default();
+    if trimmed_text.is_empty() && img_list.is_empty() {
         return Err("Prompt cannot be empty".to_string());
     }
 
@@ -487,12 +534,19 @@ pub async fn native_harness_turn_start(
     mgr.policy.set_workspace(ws);
 
     let cancel = CancellationToken::new();
+    let steer_queue: SteerQueue = Arc::new(tokio::sync::Mutex::new(VecDeque::new()));
     {
-        let mut active = mgr.active_cancels.lock();
+        let mut active = mgr.active_turns.lock();
         if active.contains_key(&session_id) {
             return Err("A turn is already running in this session".to_string());
         }
-        active.insert(session_id.clone(), cancel.clone());
+        active.insert(
+            session_id.clone(),
+            ActiveTurnHandles {
+                cancel: cancel.clone(),
+                steer_queue: steer_queue.clone(),
+            },
+        );
     }
 
     let turn_id = new_id("turn");
@@ -510,7 +564,9 @@ pub async fn native_harness_turn_start(
     let client = LlamaServerClient::from_port(seat.port, caps).map_err(|e| e.message)?;
 
     let collector = BenchmarkCollector::new(&session_id);
-    mgr.benchmarks.lock().insert(session_id.clone(), collector.clone());
+    mgr.benchmarks
+        .lock()
+        .insert(session_id.clone(), collector.clone());
 
     let raw_sink: bw_agent::events::EventSink = {
         let app_emit = app.clone();
@@ -524,8 +580,9 @@ pub async fn native_harness_turn_start(
     });
     let bundled_bin = NativeHarnessManager::bundled_bin_dir();
     let brave_key = NativeHarnessManager::load_brave_api_key();
+    let checkpoints = mgr.checkpoints_for(&session_id, &session.meta.cwd);
+    let shared_file_locks: FileLockMap = Arc::new(tokio::sync::Mutex::new(HashMap::new()));
 
-    // Wire native SwarmCoordinator backed by live physical EngineStack seats.
     let swarm_mode = *mgr.swarm_mode.lock();
     let seat_specs: Vec<SeatSpec> = seats.iter().map(SeatSpec::from).collect();
     let pool = Arc::new(SlotLeasePool::new(seat_specs, swarm_mode));
@@ -543,6 +600,8 @@ pub async fn native_harness_turn_start(
         bundled_bin.clone(),
         brave_key.clone(),
         reasoning_effort.clone(),
+        Some(checkpoints.clone()),
+        shared_file_locks.clone(),
         event_sink.clone(),
         cancel.clone(),
     ));
@@ -559,15 +618,20 @@ pub async fn native_harness_turn_start(
         session_store: Some(store),
         bundled_bin_dir: bundled_bin,
         brave_api_key: brave_key,
+        checkpoints: Some(checkpoints),
+        steer_queue: Some(steer_queue),
+        shared_file_locks: Some(shared_file_locks),
         event_sink,
     };
 
     let cfg = RunTurnConfig {
         model_name: seat.model_name.clone(),
         seat_id: seat.seat_id.clone(),
-        id_slot: Some(0), // Root always owns physical S0
+        id_slot: Some(0),
         reasoning_effort,
+        reasoning_budget_tokens,
         enable_thinking,
+        images: img_list,
         ..Default::default()
     };
 
@@ -590,7 +654,7 @@ pub async fn native_harness_turn_start(
             log::warn!("[native-harness] turn error in {sess_id_cleanup}: {err}");
         }
         if let Some(mgr_state) = app_cleanup.try_state::<NativeHarnessManager>() {
-            mgr_state.active_cancels.lock().remove(&sess_id_cleanup);
+            mgr_state.active_turns.lock().remove(&sess_id_cleanup);
         }
     });
 
@@ -598,13 +662,36 @@ pub async fn native_harness_turn_start(
 }
 
 #[tauri::command]
+pub async fn native_harness_turn_steer(
+    mgr: State<'_, NativeHarnessManager>,
+    session_id: String,
+    text: String,
+) -> Result<bool, String> {
+    let trimmed = text.trim().to_string();
+    if trimmed.is_empty() {
+        return Ok(false);
+    }
+    let queue = mgr
+        .active_turns
+        .lock()
+        .get(&session_id)
+        .map(|h| h.steer_queue.clone());
+    if let Some(sq) = queue {
+        sq.lock().await.push_back(trimmed);
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
+#[tauri::command]
 pub async fn native_harness_turn_cancel(
     mgr: State<'_, NativeHarnessManager>,
     session_id: String,
 ) -> Result<bool, String> {
-    let tok = mgr.active_cancels.lock().remove(&session_id);
-    if let Some(t) = tok {
-        t.cancel();
+    let handle = mgr.active_turns.lock().remove(&session_id);
+    if let Some(h) = handle {
+        h.cancel.cancel();
         let mut pending = mgr.pending_approvals.lock();
         let keys: Vec<String> = pending.keys().cloned().collect();
         for k in keys {
@@ -655,4 +742,205 @@ pub async fn native_harness_export_metrics(
         None
     };
     Ok(collector.snapshot(audit_check))
+}
+
+#[tauri::command]
+pub async fn native_harness_verify_audit(
+    mgr: State<'_, NativeHarnessManager>,
+) -> Result<AuditVerifyResult, String> {
+    match verify_audit_chain(&mgr.audit_log_path) {
+        Ok(count) => Ok(AuditVerifyResult {
+            verified: true,
+            record_count: count,
+            error: None,
+        }),
+        Err(err) => Ok(AuditVerifyResult {
+            verified: false,
+            record_count: 0,
+            error: Some(err),
+        }),
+    }
+}
+
+#[tauri::command]
+pub async fn native_harness_checkpoints_list(
+    mgr: State<'_, NativeHarnessManager>,
+    session_id: String,
+) -> Result<Vec<TurnCheckpointSummary>, String> {
+    Ok(mgr
+        .checkpoints
+        .lock()
+        .get(&session_id)
+        .map(|c| c.list_turns())
+        .unwrap_or_default())
+}
+
+#[tauri::command]
+pub async fn native_harness_checkpoint_revert_turn(
+    mgr: State<'_, NativeHarnessManager>,
+    session_id: String,
+    turn_id: String,
+) -> Result<RevertReport, String> {
+    let ckpt = mgr
+        .checkpoints
+        .lock()
+        .get(&session_id)
+        .cloned()
+        .ok_or_else(|| format!("No checkpoints recorded for session '{session_id}'"))?;
+    ckpt.revert_turn(&turn_id, &mgr.read_cache)
+}
+
+#[tauri::command]
+pub async fn native_harness_checkpoint_revert_file(
+    mgr: State<'_, NativeHarnessManager>,
+    session_id: String,
+    turn_id: String,
+    path: String,
+) -> Result<String, String> {
+    let ckpt = mgr
+        .checkpoints
+        .lock()
+        .get(&session_id)
+        .cloned()
+        .ok_or_else(|| format!("No checkpoints recorded for session '{session_id}'"))?;
+    ckpt.revert_file(&turn_id, &path, &mgr.read_cache)
+}
+
+#[tauri::command]
+pub async fn native_harness_session_compact(
+    app: AppHandle,
+    ctx: State<'_, AppContext>,
+    mgr: State<'_, NativeHarnessManager>,
+    session_id: String,
+    seat_id: Option<String>,
+) -> Result<bool, String> {
+    if mgr.active_turns.lock().contains_key(&session_id) {
+        return Err("Cannot compact while a turn is running".to_string());
+    }
+    let store = mgr.store()?;
+    let mut session = store.load(&session_id)?;
+    let seats = discover_live_seats(&ctx).await;
+    let target = seat_id.as_deref().unwrap_or(&session.meta.seat_id);
+    let seat = seats
+        .iter()
+        .find(|s| s.seat_id == target)
+        .or_else(|| seats.first())
+        .cloned()
+        .ok_or_else(|| "No RUNNING llama-server engine available for compaction".to_string())?;
+
+    let caps = ModelCaps {
+        max_ctx: seat.slot_ctx,
+        ..Default::default()
+    };
+    let client = LlamaServerClient::from_port(seat.port, caps).map_err(|e| e.message)?;
+    let outcome = compact_session_now(
+        &client,
+        &seat.model_name,
+        Some(0),
+        &mut session.messages,
+        session.meta.last_prompt_tokens,
+        seat.slot_ctx,
+        CancellationToken::new(),
+    )
+    .await;
+
+    let Some(comp) = outcome else {
+        return Ok(false);
+    };
+
+    let _ = store.append_record(
+        &session_id,
+        &SessionRecord::CompactionCheckpoint {
+            ts_ms: chrono::Utc::now().timestamp_millis(),
+            tier: 2,
+            before_tokens: comp.before_tokens,
+            after_tokens: comp.estimated_after_tokens,
+            pruned_entries: comp.pruned_entries,
+            messages_snapshot: session.messages,
+        },
+    );
+
+    let env = EventEnvelope::now(
+        &session_id,
+        "root",
+        AgentEvent::ContextCompacted {
+            turn_id: "manual".to_string(),
+            tier: 2,
+            before_tokens: comp.before_tokens,
+            after_tokens: comp.estimated_after_tokens,
+            pruned_entries: comp.pruned_entries,
+        },
+    );
+    let _ = app.emit(NATIVE_HARNESS_EVENT, env);
+    Ok(true)
+}
+
+#[tauri::command]
+pub async fn native_harness_list_files(
+    cwd: String,
+    query: Option<String>,
+    limit: Option<usize>,
+) -> Result<Vec<String>, String> {
+    let root = PathBuf::from(cwd.trim());
+    if !root.is_dir() {
+        return Ok(Vec::new());
+    }
+    let needle = query
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
+    let max_items = limit.unwrap_or(24).clamp(1, 100);
+
+    tokio::task::spawn_blocking(move || {
+        let mut results = Vec::new();
+        walk_workspace_files(&root, &root, &needle, max_items, 0, &mut results);
+        results
+    })
+    .await
+    .map_err(|e| format!("File walk failed: {e}"))
+}
+
+fn walk_workspace_files(
+    root: &Path,
+    dir: &Path,
+    needle: &str,
+    limit: usize,
+    depth: usize,
+    out: &mut Vec<String>,
+) {
+    if out.len() >= limit || depth > 6 {
+        return;
+    }
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut entries: Vec<PathBuf> = rd.filter_map(|e| e.ok().map(|x| x.path())).collect();
+    entries.sort();
+    for p in entries {
+        if out.len() >= limit {
+            break;
+        }
+        let name = p
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if matches!(
+            name.as_str(),
+            ".git" | "node_modules" | "target" | "dist" | ".cargo" | "tmp" | "work" | "foundry"
+        ) {
+            continue;
+        }
+        if p.is_dir() {
+            walk_workspace_files(root, &p, needle, limit, depth + 1, out);
+        } else if p.is_file() {
+            let rel = p
+                .strip_prefix(root)
+                .map(|r| r.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_else(|_| p.to_string_lossy().replace('\\', "/"));
+            if needle.is_empty() || rel.to_ascii_lowercase().contains(needle) {
+                out.push(rel);
+            }
+        }
+    }
 }

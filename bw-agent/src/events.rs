@@ -123,6 +123,15 @@ pub enum AgentEvent {
         after_tokens: u64,
         pruned_entries: usize,
     },
+    SteerInjected {
+        turn_id: String,
+        text: String,
+    },
+    FileCheckpointUpdated {
+        turn_id: String,
+        file_count: usize,
+        rel_path: String,
+    },
     SubagentSpawned {
         turn_id: String,
         subagent_id: String,

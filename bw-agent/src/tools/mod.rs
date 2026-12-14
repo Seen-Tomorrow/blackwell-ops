@@ -7,6 +7,7 @@ pub mod digest_full;
 pub mod edit;
 pub mod exec;
 pub mod fs;
+pub mod mcp_client;
 #[allow(dead_code)]
 mod net_core;
 pub mod swarm;

@@ -341,6 +341,17 @@ impl SlotLeasePool {
     }
 }
 
+/// Default native `llama-server` hard thinking token cap per role.
+/// Prevents local reasoning models from burning 3-4 minutes in 30k-token thinking loops.
+pub fn default_reasoning_budget_tokens(role: AgentRole) -> Option<i32> {
+    match role {
+        AgentRole::Explorer => Some(1536),
+        AgentRole::Worker => Some(2560),
+        AgentRole::Specialist => Some(6144),
+        AgentRole::Root => None,
+    }
+}
+
 /// Canonical reasoning-effort ladder from lowest to highest compute.
 const EFFORT_LADDER: &[&str] = &["none", "minimal", "low", "medium", "high", "xhigh", "max"];
 

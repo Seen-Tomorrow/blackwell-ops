@@ -188,4 +188,56 @@ describe("nativeHarnessClient reducer & adapters", () => {
     expect(entries[1].kind).toBe("tool");
     expect(entries[2].kind).toBe("assistant");
   });
+
+  it("handles mid-turn steer injection and multimodal user messages", () => {
+    let s = baseSession();
+    s = applyNativeAgentEvent(
+      s,
+      wrap({
+        type: "turnStarted",
+        turnId: "t2",
+        userText: "Refactor parser",
+        seatId: "seat:0",
+        slotId: 0,
+      }),
+    );
+    s = applyNativeAgentEvent(
+      s,
+      wrap({
+        type: "steerInjected",
+        turnId: "t2",
+        text: "Keep public function signatures unchanged",
+      }),
+    );
+    s = applyNativeAgentEvent(
+      s,
+      wrap({
+        type: "fileCheckpointUpdated",
+        turnId: "t2",
+        fileCount: 2,
+        relPath: "src/parser.rs",
+      }),
+    );
+
+    expect(s.entries).toHaveLength(2);
+    expect(s.entries[1].kind).toBe("user");
+    if (s.entries[1].kind === "user") {
+      expect(s.entries[1].isSteer).toBe(true);
+      expect(s.entries[1].text).toContain("Keep public function signatures");
+    }
+
+    const rebuilt = buildEntriesFromMessages([
+      { role: "user", content: "Inspect UI", images: ["data:image/jpeg;base64,AAA"] },
+      { role: "user", content: "[USER STEER] Use dark theme" },
+    ]);
+    expect(rebuilt).toHaveLength(2);
+    if (rebuilt[0].kind === "user") {
+      expect(rebuilt[0].images).toEqual(["data:image/jpeg;base64,AAA"]);
+      expect(rebuilt[0].isSteer).toBe(false);
+    }
+    if (rebuilt[1].kind === "user") {
+      expect(rebuilt[1].isSteer).toBe(true);
+      expect(rebuilt[1].text).toBe("Use dark theme");
+    }
+  });
 });

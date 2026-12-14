@@ -678,9 +678,16 @@ async fn main() {
             native_harness::native_harness_session_load,
             native_harness::native_harness_session_delete,
             native_harness::native_harness_turn_start,
+            native_harness::native_harness_turn_steer,
             native_harness::native_harness_turn_cancel,
             native_harness::native_harness_respond_approval,
             native_harness::native_harness_export_metrics,
+            native_harness::native_harness_verify_audit,
+            native_harness::native_harness_checkpoints_list,
+            native_harness::native_harness_checkpoint_revert_turn,
+            native_harness::native_harness_checkpoint_revert_file,
+            native_harness::native_harness_session_compact,
+            native_harness::native_harness_list_files,
 
         ])
         .run(tauri::generate_context!())

@@ -1,11 +1,25 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type KeyboardEvent,
+} from "react";
 import { useTauriListen } from "../../hooks/useTauriListen";
 import { openWorkspaceFolderDialog, type HarnessThreadState } from "../../lib/harnessClient";
 import {
   applyNativeAgentEvent,
   buildEntriesFromMessages,
+  nativeHarnessCheckpointRevertFile,
+  nativeHarnessCheckpointRevertTurn,
+  nativeHarnessCheckpointsList,
+  nativeHarnessExportMetrics,
+  nativeHarnessListFiles,
   nativeHarnessListSeats,
   nativeHarnessRespondApproval,
+  nativeHarnessSessionCompact,
   nativeHarnessSessionCreate,
   nativeHarnessSessionDelete,
   nativeHarnessSessionList,
@@ -15,6 +29,8 @@ import {
   nativeHarnessStatus,
   nativeHarnessTurnCancel,
   nativeHarnessTurnStart,
+  nativeHarnessTurnSteer,
+  nativeHarnessVerifyAudit,
   toHarnessThreadStates,
   type NativeApprovalPrompt,
   type NativeEventEnvelope,
@@ -25,11 +41,14 @@ import {
   type NativeSessionView,
   type NativeSwarmMode,
   type NativeToolPackPolicy,
+  type NativeTurnCheckpoint,
 } from "../../lib/nativeHarnessClient";
 import { KEYS, readStorage, writeStorage } from "../../lib/storage";
 import type { StackEntry } from "../../lib/types";
 import HarnessFusionStrip from "../HarnessFusionStrip";
 import HarnessMarkdown from "../harness/HarnessMarkdown";
+import NativeDiffDrawer from "./NativeDiffDrawer";
+import NativeSettingsPopover from "./NativeSettingsPopover";
 import "../../styles/harness-page.css";
 import styles from "./NativeHarnessWorkspace.module.css";
 
@@ -38,15 +57,22 @@ type Props = {
   visible?: boolean;
 };
 
-const PACK_CHIPS: Array<{ key: keyof NativeToolPackPolicy; label: string }> = [
-  { key: "fs", label: "FS" },
-  { key: "edit", label: "EDIT" },
-  { key: "exec", label: "EXEC" },
-  { key: "winDiag", label: "WIN-DIAG" },
-  { key: "winAdmin", label: "WIN-MAINT" },
-  { key: "web", label: "WEB" },
-  { key: "swarm", label: "SWARM" },
+type SlashCommand = {
+  cmd: string;
+  desc: string;
+};
+
+const SLASH_COMMANDS: SlashCommand[] = [
+  { cmd: "/diag", desc: "1-turn Win32 hardware, OS, GPU & process triage (win_diag_batch)" },
+  { cmd: "/compact", desc: "Run KV-aware context compaction on the active session" },
+  { cmd: "/diff", desc: "Toggle zero-git Checkpoints & Diffs drawer" },
+  { cmd: "/undo", desc: "Revert the latest file-editing turn checkpoint" },
+  { cmd: "/bench", desc: "Compute session benchmark & verify SHA-256 audit chain" },
+  { cmd: "/new", desc: "Start a fresh session in the current workspace" },
 ];
+
+const WIN_DIAG_PROMPT =
+  "Run a single win_diag_batch covering sys_info, processes (top 10 by memory), disk_space, and net_ports, then summarize Windows host health, GPU/memory pressure, and any anomalies concisely.";
 
 function shortPath(p: string): string {
   const clean = p.replace(/[\\/]+$/, "");
@@ -54,11 +80,77 @@ function shortPath(p: string): string {
   return parts[parts.length - 1] || clean || "Workspace";
 }
 
+function renderInlineDiff(diff: string) {
+  return diff.split("\n").map((line, i) => {
+    if (line.startsWith("+") && !line.startsWith("+++")) {
+      return (
+        <span key={i} className={styles.diffLineAdd}>
+          {line}
+        </span>
+      );
+    }
+    if (line.startsWith("-") && !line.startsWith("---")) {
+      return (
+        <span key={i} className={styles.diffLineDel}>
+          {line}
+        </span>
+      );
+    }
+    if (line.startsWith("@@") || line.startsWith("---") || line.startsWith("+++")) {
+      return (
+        <span key={i} className={styles.diffLineMeta}>
+          {line}
+        </span>
+      );
+    }
+    return (
+      <span key={i}>
+        {line}
+        {"\n"}
+      </span>
+    );
+  });
+}
+
+async function downscaleImageToDataUrl(file: Blob): Promise<string> {
+  const rawUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ""));
+    reader.onerror = () => reject(new Error("Failed to read image"));
+    reader.readAsDataURL(file);
+  });
+  return new Promise<string>((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const maxEdge = 2048;
+      let { width, height } = img;
+      if (width > maxEdge || height > maxEdge) {
+        const scale = maxEdge / Math.max(width, height);
+        width = Math.max(1, Math.round(width * scale));
+        height = Math.max(1, Math.round(height * scale));
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        resolve(rawUrl);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, width, height);
+      resolve(canvas.toDataURL("image/jpeg", 0.88));
+    };
+    img.onerror = () => resolve(rawUrl);
+    img.src = rawUrl;
+  });
+}
+
 export default function NativeHarnessWorkspace({ stack, visible = true }: Props) {
   const [status, setStatus] = useState<NativeHarnessStatus | null>(null);
   const [seats, setSeats] = useState<NativeSeatTarget[]>([]);
   const [selectedSeatId, setSelectedSeatId] = useState<string>("");
   const [reasoningEffort, setReasoningEffort] = useState<string>("");
+  const [thinkingBudget, setThinkingBudget] = useState<number | null>(null);
   const [workspaceCwd, setWorkspaceCwd] = useState<string>(
     () => readStorage(KEYS.nativeHarnessLastWorkspace) ?? "",
   );
@@ -67,9 +159,19 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [watchedAgentId, setWatchedAgentId] = useState<string>("root");
   const [pendingApprovals, setPendingApprovals] = useState<NativeApprovalPrompt[]>([]);
+  const [checkpoints, setCheckpoints] = useState<NativeTurnCheckpoint[]>([]);
+  const [diffOpen, setDiffOpen] = useState(false);
+
   const [draft, setDraft] = useState("");
+  const [attachedImages, setAttachedImages] = useState<string[]>([]);
+  const [atFiles, setAtFiles] = useState<string[]>([]);
+  const [popupIndex, setPopupIndex] = useState(0);
+
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [infoBanner, setInfoBanner] = useState<string | null>(null);
+
   const timelineEndRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const stackKey = useMemo(
     () => stack.map((e) => `${e.idx}:${e.status}:${e.port}:${e.parallel ?? 1}`).join("|"),
@@ -92,6 +194,19 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
       });
     } catch (err) {
       setErrorBanner(String(err));
+    }
+  }, []);
+
+  const refreshCheckpoints = useCallback(async (sessionId: string | null) => {
+    if (!sessionId) {
+      setCheckpoints([]);
+      return;
+    }
+    try {
+      const list = await nativeHarnessCheckpointsList(sessionId);
+      setCheckpoints(list);
+    } catch {
+      // ignore transient checkpoint load errors
     }
   }, []);
 
@@ -134,6 +249,10 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
     } else if (env.event.type === "approvalResolved") {
       const res = env.event;
       setPendingApprovals((prev) => prev.filter((p) => p.requestId !== res.requestId));
+    } else if (env.event.type === "fileCheckpointUpdated") {
+      if (env.sessionId === activeSessionId) {
+        void refreshCheckpoints(env.sessionId);
+      }
     }
 
     setSessions((prev) => {
@@ -152,6 +271,9 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
         env.event.type === "error")
     ) {
       void nativeHarnessSessionList().then(setSessionMetas).catch(() => {});
+      if (env.sessionId === activeSessionId) {
+        void refreshCheckpoints(env.sessionId);
+      }
     }
   });
 
@@ -175,6 +297,50 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
     timelineEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [visibleEntries.length]);
 
+  const effectiveCwd = activeSession?.cwd || workspaceCwd;
+
+  // Slash palette matching
+  const slashMatches = useMemo(() => {
+    if (!draft.startsWith("/") || /\s/.test(draft)) return [];
+    const q = draft.toLowerCase();
+    return SLASH_COMMANDS.filter((c) => c.cmd.startsWith(q));
+  }, [draft]);
+
+  // @file mention matching
+  const atToken = useMemo(() => {
+    const match = draft.match(/(?:^|\s)@([^\s@]*)$/);
+    return match ? match[1] : null;
+  }, [draft]);
+
+  useEffect(() => {
+    if (atToken === null || !effectiveCwd) {
+      setAtFiles([]);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void nativeHarnessListFiles({ cwd: effectiveCwd, query: atToken, limit: 10 })
+        .then((files) => {
+          setAtFiles(files);
+          setPopupIndex(0);
+        })
+        .catch(() => setAtFiles([]));
+    }, 100);
+    return () => window.clearTimeout(timer);
+  }, [atToken, effectiveCwd]);
+
+  useEffect(() => {
+    setPopupIndex(0);
+  }, [slashMatches.length]);
+
+  const activeCheckpointFileCount = useMemo(
+    () =>
+      checkpoints.reduce(
+        (acc, turn) => acc + turn.files.filter((f) => !f.reverted).length,
+        0,
+      ),
+    [checkpoints],
+  );
+
   const handlePickWorkspace = async () => {
     try {
       const picked = await openWorkspaceFolderDialog();
@@ -187,39 +353,46 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
     }
   };
 
-  const handleCreateSession = async () => {
-    setErrorBanner(null);
+  const createSessionInWorkspace = useCallback(async (): Promise<string | null> => {
     let cwd = workspaceCwd.trim();
     if (!cwd) {
       const picked = await openWorkspaceFolderDialog();
-      if (!picked) return;
+      if (!picked) return null;
       cwd = picked;
       setWorkspaceCwd(picked);
       writeStorage(KEYS.nativeHarnessLastWorkspace, picked);
     }
+    const detail = await nativeHarnessSessionCreate({
+      cwd,
+      seatId: activeSeat?.seatId ?? "seat:0",
+    });
+    const view: NativeSessionView = {
+      id: detail.meta.id,
+      title: detail.meta.title,
+      cwd: detail.meta.cwd,
+      seatId: detail.meta.seatId,
+      status: "idle",
+      activeTurnId: null,
+      entries: buildEntriesFromMessages(detail.messages),
+      subagents: {},
+      lastMetrics: detail.lastMetrics ?? null,
+      slotCtx: detail.meta.slotCtx,
+      updatedAtMs: detail.meta.updatedAtMs,
+    };
+    setSessions((prev) => ({ ...prev, [view.id]: view }));
+    setActiveSessionId(view.id);
+    setWatchedAgentId("root");
+    setCheckpoints(detail.checkpoints ?? []);
+    const metas = await nativeHarnessSessionList();
+    setSessionMetas(metas);
+    return view.id;
+  }, [activeSeat?.seatId, workspaceCwd]);
+
+  const handleCreateSession = async () => {
+    setErrorBanner(null);
+    setInfoBanner(null);
     try {
-      const detail = await nativeHarnessSessionCreate({
-        cwd,
-        seatId: activeSeat?.seatId ?? "seat:0",
-      });
-      const view: NativeSessionView = {
-        id: detail.meta.id,
-        title: detail.meta.title,
-        cwd: detail.meta.cwd,
-        seatId: detail.meta.seatId,
-        status: "idle",
-        activeTurnId: null,
-        entries: buildEntriesFromMessages(detail.messages),
-        subagents: {},
-        lastMetrics: detail.lastMetrics ?? null,
-        slotCtx: detail.meta.slotCtx,
-        updatedAtMs: detail.meta.updatedAtMs,
-      };
-      setSessions((prev) => ({ ...prev, [view.id]: view }));
-      setActiveSessionId(view.id);
-      setWatchedAgentId("root");
-      const metas = await nativeHarnessSessionList();
-      setSessionMetas(metas);
+      await createSessionInWorkspace();
     } catch (err) {
       setErrorBanner(String(err));
     }
@@ -227,8 +400,10 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
 
   const handleSelectSession = async (sessionId: string) => {
     setErrorBanner(null);
+    setInfoBanner(null);
     setActiveSessionId(sessionId);
     setWatchedAgentId("root");
+    void refreshCheckpoints(sessionId);
     if (sessions[sessionId]) return;
     try {
       const detail = await nativeHarnessSessionLoad(sessionId);
@@ -247,6 +422,7 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
       };
       setSessions((prev) => ({ ...prev, [view.id]: view }));
       setWorkspaceCwd(detail.meta.cwd);
+      setCheckpoints(detail.checkpoints ?? []);
     } catch (err) {
       setErrorBanner(String(err));
     }
@@ -264,6 +440,176 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
       if (activeSessionId === sessionId) {
         setActiveSessionId(null);
         setWatchedAgentId("root");
+        setCheckpoints([]);
+      }
+    } catch (err) {
+      setErrorBanner(String(err));
+    }
+  };
+
+  const handleCompactNow = async () => {
+    if (!activeSessionId) return;
+    setErrorBanner(null);
+    try {
+      const didCompact = await nativeHarnessSessionCompact({
+        sessionId: activeSessionId,
+        seatId: activeSeat?.seatId,
+      });
+      setInfoBanner(
+        didCompact
+          ? "Compacted session context cleanly."
+          : "Context already compact — nothing pruned.",
+      );
+    } catch (err) {
+      setErrorBanner(String(err));
+    }
+  };
+
+  const handleVerifyAudit = async () => {
+    setErrorBanner(null);
+    try {
+      const res = await nativeHarnessVerifyAudit();
+      if (res.verified) {
+        setInfoBanner(`Audit log SHA-256 chain VERIFIED (${res.recordCount} records).`);
+      } else {
+        setErrorBanner(
+          `Audit chain verification FAILED (${res.recordCount} records): ${res.error ?? "hash mismatch"}`,
+        );
+      }
+    } catch (err) {
+      setErrorBanner(String(err));
+    }
+  };
+
+  const handleShowBenchmark = async () => {
+    if (!activeSessionId) return;
+    setErrorBanner(null);
+    try {
+      const b = await nativeHarnessExportMetrics({
+        sessionId: activeSessionId,
+        verifyAudit: true,
+      });
+      setInfoBanner(
+        `BENCH · steps=${b.rootSteps} · KV=${b.avgCacheHitPct.toFixed(1)}% · tools=${b.toolCallsOk}/${b.toolCallsTotal} (${b.toolFirstTrySuccessPct.toFixed(0)}%) · subagents=${b.subagentCompleted}/${b.subagentCount} · files=${b.filesModified.length} · audit=${b.auditChainVerified ? "OK" : "ERR"}`,
+      );
+    } catch (err) {
+      setErrorBanner(String(err));
+    }
+  };
+
+  const handleRevertTurn = async (turnId: string) => {
+    if (!activeSessionId) return;
+    setErrorBanner(null);
+    try {
+      const rep = await nativeHarnessCheckpointRevertTurn({
+        sessionId: activeSessionId,
+        turnId,
+      });
+      await refreshCheckpoints(activeSessionId);
+      setInfoBanner(
+        `Reverted turn ${turnId.slice(0, 12)}: ${rep.restoredFiles.length} restored, ${rep.removedNewFiles.length} removed.`,
+      );
+    } catch (err) {
+      setErrorBanner(String(err));
+    }
+  };
+
+  const handleRevertFile = async (turnId: string, relPath: string) => {
+    if (!activeSessionId) return;
+    setErrorBanner(null);
+    try {
+      await nativeHarnessCheckpointRevertFile({
+        sessionId: activeSessionId,
+        turnId,
+        path: relPath,
+      });
+      await refreshCheckpoints(activeSessionId);
+      setInfoBanner(`Reverted ${relPath}.`);
+    } catch (err) {
+      setErrorBanner(String(err));
+    }
+  };
+
+  const startTurnWithText = async (prompt: string, images: string[]) => {
+    setErrorBanner(null);
+    setInfoBanner(null);
+    setWatchedAgentId("root");
+
+    let targetId = activeSessionId;
+    if (!targetId) {
+      try {
+        targetId = await createSessionInWorkspace();
+        if (!targetId) return;
+      } catch (err) {
+        setErrorBanner(String(err));
+        return;
+      }
+    }
+
+    try {
+      await nativeHarnessTurnStart({
+        sessionId: targetId,
+        userText: prompt,
+        seatId: activeSeat?.seatId,
+        reasoningEffort: reasoningEffort || null,
+        reasoningBudgetTokens: thinkingBudget,
+        enableThinking: thinkingBudget === 0 ? false : null,
+        images: images.length > 0 ? images : undefined,
+      });
+    } catch (err) {
+      setErrorBanner(String(err));
+    }
+  };
+
+  const executeSlashCommand = async (cmd: string): Promise<boolean> => {
+    const clean = cmd.trim().toLowerCase();
+    if (clean === "/diag") {
+      setDraft("");
+      await startTurnWithText(WIN_DIAG_PROMPT, []);
+      return true;
+    }
+    if (clean === "/compact") {
+      setDraft("");
+      await handleCompactNow();
+      return true;
+    }
+    if (clean === "/diff") {
+      setDraft("");
+      setDiffOpen((v) => !v);
+      return true;
+    }
+    if (clean === "/undo") {
+      setDraft("");
+      const latest = checkpoints.find((t) => t.files.some((f) => !f.reverted));
+      if (!latest) {
+        setInfoBanner("No active file checkpoints to undo.");
+      } else {
+        await handleRevertTurn(latest.turnId);
+      }
+      return true;
+    }
+    if (clean === "/bench") {
+      setDraft("");
+      await handleShowBenchmark();
+      return true;
+    }
+    if (clean === "/new") {
+      setDraft("");
+      await handleCreateSession();
+      return true;
+    }
+    return false;
+  };
+
+  const handleSteer = async () => {
+    const text = draft.trim();
+    if (!text || !activeSessionId) return;
+    setErrorBanner(null);
+    setDraft("");
+    try {
+      const injected = await nativeHarnessTurnSteer({ sessionId: activeSessionId, text });
+      if (!injected) {
+        setInfoBanner("Turn already completed; send normally instead.");
       }
     } catch (err) {
       setErrorBanner(String(err));
@@ -272,58 +618,22 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
 
   const handleSend = async () => {
     const prompt = draft.trim();
-    if (!prompt) return;
-    setErrorBanner(null);
-    setWatchedAgentId("root");
+    if (!prompt && attachedImages.length === 0) return;
 
-    let targetId = activeSessionId;
-    if (!targetId) {
-      let cwd = workspaceCwd.trim();
-      if (!cwd) {
-        const picked = await openWorkspaceFolderDialog();
-        if (!picked) return;
-        cwd = picked;
-        setWorkspaceCwd(picked);
-        writeStorage(KEYS.nativeHarnessLastWorkspace, picked);
-      }
-      try {
-        const detail = await nativeHarnessSessionCreate({
-          cwd,
-          seatId: activeSeat?.seatId ?? "seat:0",
-        });
-        const view: NativeSessionView = {
-          id: detail.meta.id,
-          title: detail.meta.title,
-          cwd: detail.meta.cwd,
-          seatId: detail.meta.seatId,
-          status: "idle",
-          activeTurnId: null,
-          entries: buildEntriesFromMessages(detail.messages),
-          subagents: {},
-          lastMetrics: detail.lastMetrics ?? null,
-          slotCtx: detail.meta.slotCtx,
-          updatedAtMs: detail.meta.updatedAtMs,
-        };
-        setSessions((prev) => ({ ...prev, [view.id]: view }));
-        setActiveSessionId(view.id);
-        targetId = view.id;
-      } catch (err) {
-        setErrorBanner(String(err));
-        return;
-      }
+    if (activeSession?.status === "active") {
+      await handleSteer();
+      return;
     }
 
+    if (prompt.startsWith("/") && attachedImages.length === 0) {
+      const handled = await executeSlashCommand(prompt);
+      if (handled) return;
+    }
+
+    const imagesToSend = [...attachedImages];
     setDraft("");
-    try {
-      await nativeHarnessTurnStart({
-        sessionId: targetId,
-        userText: prompt,
-        seatId: activeSeat?.seatId,
-        reasoningEffort: reasoningEffort || null,
-      });
-    } catch (err) {
-      setErrorBanner(String(err));
-    }
+    setAttachedImages([]);
+    await startTurnWithText(prompt || "Inspect the attached image(s).", imagesToSend);
   };
 
   const handleHardCancel = async () => {
@@ -367,6 +677,18 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
     }
   };
 
+  const handleToggleExternalReads = async () => {
+    if (!status) return;
+    try {
+      const updated = await nativeHarnessSetPolicy({
+        allowExternalReads: !status.allowExternalReads,
+      });
+      setStatus(updated);
+    } catch (err) {
+      setErrorBanner(String(err));
+    }
+  };
+
   const handleApproval = async (req: NativeApprovalPrompt, approved: boolean) => {
     try {
       await nativeHarnessRespondApproval({
@@ -377,6 +699,102 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
       setPendingApprovals((prev) => prev.filter((p) => p.requestId !== req.requestId));
     } catch (err) {
       setErrorBanner(String(err));
+    }
+  };
+
+  const handlePaste = async (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    if (!activeSeat?.vision) return;
+    const items = Array.from(e.clipboardData.items).filter((i) => i.type.startsWith("image/"));
+    if (items.length === 0) return;
+    e.preventDefault();
+    const urls: string[] = [];
+    for (const item of items) {
+      const blob = item.getAsFile();
+      if (blob) {
+        urls.push(await downscaleImageToDataUrl(blob));
+      }
+    }
+    if (urls.length > 0) {
+      setAttachedImages((prev) => [...prev, ...urls].slice(0, 4));
+    }
+  };
+
+  const handleAttachImageFiles = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const urls: string[] = [];
+    for (const file of Array.from(files)) {
+      if (file.type.startsWith("image/")) {
+        urls.push(await downscaleImageToDataUrl(file));
+      }
+    }
+    if (urls.length > 0) {
+      setAttachedImages((prev) => [...prev, ...urls].slice(0, 4));
+    }
+  };
+
+  const insertAtFile = (relPath: string) => {
+    setDraft((prev) => prev.replace(/(^|\s)@([^\s@]*)$/, `$1${relPath} `));
+    setAtFiles([]);
+  };
+
+  const handleComposerKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (slashMatches.length > 0) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setPopupIndex((i) => (i + 1) % slashMatches.length);
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setPopupIndex((i) => (i - 1 + slashMatches.length) % slashMatches.length);
+        return;
+      }
+      if (e.key === "Tab") {
+        e.preventDefault();
+        const picked = slashMatches[popupIndex] ?? slashMatches[0];
+        if (picked) setDraft(picked.cmd);
+        return;
+      }
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        const picked = slashMatches[popupIndex] ?? slashMatches[0];
+        if (picked) void executeSlashCommand(picked.cmd);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setDraft("");
+        return;
+      }
+    }
+
+    if (atFiles.length > 0) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setPopupIndex((i) => (i + 1) % atFiles.length);
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setPopupIndex((i) => (i - 1 + atFiles.length) % atFiles.length);
+        return;
+      }
+      if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+        e.preventDefault();
+        const picked = atFiles[popupIndex] ?? atFiles[0];
+        if (picked) insertAtFile(picked);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setAtFiles([]);
+        return;
+      }
+    }
+
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      void handleSend();
     }
   };
 
@@ -393,6 +811,25 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
   const fusionThreads = useMemo(() => toHarnessThreadStates(sessions), [sessions]);
   const activeMetrics = watchedSubagent?.lastMetrics ?? activeSession?.lastMetrics ?? null;
   const activeApproval = pendingApprovals.find((a) => a.sessionId === activeSessionId) ?? null;
+  const isRunning = activeSession?.status === "active";
+
+  const policyMode = status?.policyMode ?? "ask";
+  const policyBadgeClass =
+    policyMode === "readonly"
+      ? styles.policyRo
+      : policyMode === "block"
+        ? styles.policyBlock
+        : policyMode === "allow"
+          ? styles.policyAllow
+          : styles.policyAsk;
+  const policyShortLabel =
+    policyMode === "readonly"
+      ? "RO"
+      : policyMode === "block"
+        ? "BLOCK"
+        : policyMode === "allow"
+          ? "ALLOW"
+          : "ASK";
 
   return (
     <div
@@ -401,6 +838,7 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
       data-native-session-id={activeSessionId ?? ""}
       data-native-status={activeSession?.status ?? "idle"}
       data-native-subagent-count={subagentList.length}
+      data-native-checkpoint-files={activeCheckpointFileCount}
     >
       <HarnessFusionStrip
         stack={stack}
@@ -413,8 +851,13 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
 
       <div className={styles.headerBar}>
         <div className={styles.headerCluster}>
-          <span className={styles.brandBadge}>BW NATIVE · DEV</span>
-          <button type="button" className={styles.actionBtn} onClick={handlePickWorkspace}>
+          <span className={styles.brandBadge}>BW NATIVE</span>
+          <button
+            type="button"
+            className={styles.actionBtn}
+            onClick={handlePickWorkspace}
+            title={workspaceCwd || "Choose workspace root"}
+          >
             {workspaceCwd ? `DIR: ${shortPath(workspaceCwd)}` : "SELECT WORKSPACE"}
           </button>
 
@@ -436,18 +879,6 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
             )}
           </select>
 
-          <select
-            className={styles.controlSelect}
-            aria-label="Swarm Routing Mode"
-            data-native-swarm-mode=""
-            value={status?.swarmMode ?? "tiered"}
-            onChange={(e) => void handleSwarmModeChange(e.target.value as NativeSwarmMode)}
-          >
-            <option value="worker_pool">SWARM: WORKER POOL</option>
-            <option value="tiered">SWARM: TIERED</option>
-            <option value="brain_first">SWARM: BRAIN FIRST</option>
-          </select>
-
           {activeSeat && activeSeat.reasoningLevels.length > 0 && (
             <select
               className={styles.controlSelect}
@@ -463,40 +894,16 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
             </select>
           )}
 
-          <select
-            className={styles.controlSelect}
-            aria-label="Security Policy Mode"
-            data-native-policy=""
-            value={status?.policyMode ?? "ask"}
-            onChange={(e) => void handlePolicyChange(e.target.value as NativePolicyMode)}
+          <span
+            className={`${styles.policyBadge} ${policyBadgeClass}`}
+            data-native-policy-badge={policyMode}
+            title={`Security Policy: ${policyMode.toUpperCase()} (change in SETTINGS)`}
           >
-            <option value="readonly">POLICY: READ-ONLY</option>
-            <option value="ask">POLICY: ASK</option>
-            <option value="block">POLICY: BLOCK</option>
-            <option value="allow">POLICY: ALLOW</option>
-          </select>
+            {policyShortLabel}
+          </span>
         </div>
 
         <div className={styles.headerCluster}>
-          {status && (
-            <div className={styles.packBar}>
-              {PACK_CHIPS.map(({ key, label }) => {
-                const enabled = status.packs[key];
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    className={`${styles.packChip} ${enabled ? styles.packChipOn : ""}`}
-                    onClick={() => void handleTogglePack(key)}
-                    title={`Toggle ${label} tool pack`}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
           {activeMetrics && (
             <span className={styles.metricsPill} data-native-metrics="">
               KV {activeMetrics.cacheHitPct.toFixed(0)}% ·{" "}
@@ -508,28 +915,80 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
                 : ""}
             </span>
           )}
+
+          <button
+            type="button"
+            className={`${styles.actionBtn} ${
+              diffOpen || activeCheckpointFileCount > 0 ? styles.diffBtnActive : ""
+            }`}
+            data-native-diff-toggle=""
+            onClick={() => setDiffOpen((v) => !v)}
+            title="Toggle zero-git Checkpoints & Diffs drawer (/diff)"
+          >
+            Δ {activeCheckpointFileCount} {activeCheckpointFileCount === 1 ? "FILE" : "FILES"}
+          </button>
+
+          <NativeSettingsPopover
+            status={status}
+            thinkingBudget={thinkingBudget}
+            onThinkingBudgetChange={setThinkingBudget}
+            onPolicyChange={(m) => void handlePolicyChange(m)}
+            onSwarmModeChange={(m) => void handleSwarmModeChange(m)}
+            onTogglePack={(k) => void handleTogglePack(k)}
+            onToggleExternalReads={() => void handleToggleExternalReads()}
+            onCompactNow={() => void handleCompactNow()}
+            onVerifyAudit={() => void handleVerifyAudit()}
+            onShowBenchmark={() => void handleShowBenchmark()}
+            hasActiveSession={Boolean(activeSessionId)}
+            isRunning={isRunning}
+          />
+
           <button
             type="button"
             className={`${styles.actionBtn} ${styles.primaryBtn}`}
             data-native-new-session=""
             onClick={() => void handleCreateSession()}
           >
-            + NEW SESSION
+            + NEW
           </button>
         </div>
       </div>
 
       {errorBanner && (
-        <div className={`${styles.noticeCard} ${styles.noticeError}`}>{errorBanner}</div>
+        <div className={`${styles.noticeCard} ${styles.noticeError}`}>
+          <span>{errorBanner}</span>
+          <button
+            type="button"
+            className={styles.miniBtn}
+            onClick={() => setErrorBanner(null)}
+          >
+            ✕
+          </button>
+        </div>
       )}
 
-      <div className={styles.workspaceBody}>
+      {infoBanner && (
+        <div className={styles.noticeCard} data-native-info-banner="">
+          <span>{infoBanner}</span>
+          <button
+            type="button"
+            className={styles.miniBtn}
+            onClick={() => setInfoBanner(null)}
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      <div
+        className={`${styles.workspaceBody} ${diffOpen ? styles.workspaceBodyWithDiff : ""}`}
+      >
         <aside className={styles.sidebar}>
           <div className={styles.sidebarHeader}>
             <span className={styles.sidebarTitle}>SESSIONS ({sessionMetas.length})</span>
             <button
               type="button"
-              className={styles.actionBtn}
+              className={styles.miniBtn}
               onClick={() => void refreshMetadata()}
             >
               SYNC
@@ -557,7 +1016,7 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
                     <span>{shortPath(meta.cwd)}</span>
                     <button
                       type="button"
-                      className={styles.actionBtn}
+                      className={styles.miniBtn}
                       onClick={(e) => {
                         e.stopPropagation();
                         void handleDeleteSession(meta.id);
@@ -641,19 +1100,56 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
           <div className={styles.timeline}>
             {!activeSession || visibleEntries.length === 0 ? (
               <div className={styles.emptyState}>
-                <strong>BW Native Rust Runtime (Zero Emulation)</strong>
+                <strong>BW Native Rust Runtime · Windows-First</strong>
                 <span>
-                  Direct llama-server /v1/chat/completions with sticky S0/S1/W0..Wn physical slot
-                  pinning, in-process fs_batch / edit_file / exec_batch / win_diag_batch / web
-                  tools, and hash-chained audit.jsonl.
+                  Direct llama-server /v1/chat/completions with sticky S0/W0..Wn physical slot
+                  pinning, zero-git per-turn undo checkpoints, mid-turn steering, and native Win32
+                  tooling.
                 </span>
+                <div className={styles.quickRow}>
+                  <button
+                    type="button"
+                    className={styles.actionBtn}
+                    disabled={seats.length === 0}
+                    onClick={() => void executeSlashCommand("/diag")}
+                  >
+                    /diag · Win32 Triage
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.actionBtn}
+                    onClick={() => setDiffOpen(true)}
+                  >
+                    /diff · Checkpoints
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.actionBtn}
+                    onClick={() => void handleVerifyAudit()}
+                  >
+                    Verify Audit Chain
+                  </button>
+                </div>
               </div>
             ) : (
               visibleEntries.map((entry) => {
                 if (entry.kind === "user") {
                   return (
-                    <div key={entry.id} className={styles.userCard}>
-                      {entry.text}
+                    <div
+                      key={entry.id}
+                      className={`${styles.userCard} ${entry.isSteer ? styles.steerCard : ""}`}
+                    >
+                      {entry.isSteer && <span className={styles.steerTag}>MID-TURN STEER</span>}
+                      <span>{entry.text}</span>
+                      {entry.images && entry.images.length > 0 && (
+                        <div className={styles.imageStrip}>
+                          {entry.images.map((src, idx) => (
+                            <span key={idx} className={styles.thumbWrap}>
+                              <img src={src} alt={`attachment ${idx + 1}`} className={styles.thumbImg} />
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   );
                 }
@@ -690,8 +1186,10 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
                               }`}
                         </span>
                       </summary>
-                      {(entry.diff || entry.output) && (
-                        <pre className={styles.toolBody}>{entry.diff || entry.output}</pre>
+                      {entry.diff ? (
+                        <pre className={styles.toolBody}>{renderInlineDiff(entry.diff)}</pre>
+                      ) : (
+                        entry.output && <pre className={styles.toolBody}>{entry.output}</pre>
                       )}
                     </details>
                   );
@@ -704,7 +1202,7 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
                       : "";
                 return (
                   <div key={entry.id} className={`${styles.noticeCard} ${noticeTone}`}>
-                    {entry.text}
+                    <span>{entry.text}</span>
                   </div>
                 );
               })
@@ -739,49 +1237,164 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
             </div>
           )}
 
-          <div className={styles.composer}>
-            <textarea
-              className={styles.composerInput}
-              data-native-prompt=""
-              placeholder={
-                seats.length === 0
-                  ? "Launch a llama-server engine first…"
-                  : "Send a task to BW Native (Enter to send, Shift+Enter for newline)…"
-              }
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  void handleSend();
+          <div className={styles.composerWrap}>
+            {slashMatches.length > 0 && (
+              <div className={styles.popupMenu} data-native-slash-menu="">
+                {slashMatches.map((item, idx) => (
+                  <button
+                    key={item.cmd}
+                    type="button"
+                    className={`${styles.popupItem} ${
+                      idx === popupIndex ? styles.popupItemActive : ""
+                    }`}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      void executeSlashCommand(item.cmd);
+                    }}
+                  >
+                    <strong>{item.cmd}</strong>
+                    <span className={styles.popupDesc}>{item.desc}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {slashMatches.length === 0 && atFiles.length > 0 && (
+              <div className={styles.popupMenu} data-native-file-menu="">
+                {atFiles.map((relPath, idx) => (
+                  <button
+                    key={relPath}
+                    type="button"
+                    className={`${styles.popupItem} ${
+                      idx === popupIndex ? styles.popupItemActive : ""
+                    }`}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      insertAtFile(relPath);
+                    }}
+                  >
+                    <span>@{relPath}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {attachedImages.length > 0 && (
+              <div className={styles.imageStrip}>
+                {attachedImages.map((src, idx) => (
+                  <span key={idx} className={styles.thumbWrap}>
+                    <img src={src} alt={`attached ${idx + 1}`} className={styles.thumbImg} />
+                    <button
+                      type="button"
+                      className={styles.thumbRemove}
+                      onClick={() =>
+                        setAttachedImages((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                    >
+                      ✕
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <div className={styles.composer}>
+              <textarea
+                className={styles.composerInput}
+                data-native-prompt=""
+                placeholder={
+                  seats.length === 0
+                    ? "Launch a llama-server engine first…"
+                    : isRunning
+                      ? "Steer mid-turn (injected at next tool boundary)… Enter to steer"
+                      : "Send a task… (/diag /compact /diff /undo /bench, @file, paste image if vision)"
                 }
-              }}
-              disabled={activeSession?.status === "active"}
-            />
-            <div className={styles.composerActions}>
-              {activeSession?.status === "active" ? (
-                <button
-                  type="button"
-                  className={`${styles.actionBtn} ${styles.dangerBtn}`}
-                  data-native-cancel=""
-                  onClick={() => void handleHardCancel()}
-                >
-                  HARD CANCEL
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className={`${styles.actionBtn} ${styles.primaryBtn}`}
-                  data-native-send=""
-                  disabled={!draft.trim() || seats.length === 0}
-                  onClick={() => void handleSend()}
-                >
-                  SEND
-                </button>
-              )}
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={handleComposerKeyDown}
+                onPaste={(e) => void handlePaste(e)}
+              />
+
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                multiple
+                hidden
+                onChange={(e) => {
+                  void handleAttachImageFiles(e.target.files);
+                  e.target.value = "";
+                }}
+              />
+
+              <div className={styles.composerActions}>
+                {activeSeat?.vision && !isRunning && (
+                  <button
+                    type="button"
+                    className={styles.actionBtn}
+                    onClick={() => fileInputRef.current?.click()}
+                    title="Attach image for vision seat"
+                  >
+                    + IMG
+                  </button>
+                )}
+
+                {isRunning ? (
+                  <>
+                    <button
+                      type="button"
+                      className={`${styles.actionBtn} ${styles.steerBtn}`}
+                      data-native-steer=""
+                      disabled={!draft.trim()}
+                      onClick={() => void handleSteer()}
+                    >
+                      STEER
+                    </button>
+                    <button
+                      type="button"
+                      className={`${styles.actionBtn} ${styles.dangerBtn}`}
+                      data-native-cancel=""
+                      onClick={() => void handleHardCancel()}
+                    >
+                      CANCEL
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className={`${styles.actionBtn} ${styles.primaryBtn}`}
+                    data-native-send=""
+                    disabled={(!draft.trim() && attachedImages.length === 0) || seats.length === 0}
+                    onClick={() => void handleSend()}
+                  >
+                    SEND
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className={styles.composerHint}>
+              <span>/ commands · @ file mention · Shift+Enter newline</span>
+              <span>
+                {thinkingBudget !== null
+                  ? thinkingBudget === 0
+                    ? "THINKING: OFF"
+                    : `BUDGET: ${thinkingBudget} TOK`
+                  : "BUDGET: AUTO"}
+                {status ? ` · SWARM: ${status.swarmMode.toUpperCase()}` : ""}
+              </span>
             </div>
           </div>
         </section>
+
+        {diffOpen && (
+          <NativeDiffDrawer
+            checkpoints={checkpoints}
+            onRevertTurn={(turnId) => void handleRevertTurn(turnId)}
+            onRevertFile={(turnId, relPath) => void handleRevertFile(turnId, relPath)}
+            onClose={() => setDiffOpen(false)}
+          />
+        )}
       </div>
     </div>
   );

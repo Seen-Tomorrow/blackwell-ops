@@ -10,7 +10,7 @@ use bw_agent::llm::ChatMessage;
 use bw_agent::policy::{AutoDenyGate, SecurityPolicy, WorkspacePolicy};
 use bw_agent::runtime::context::maybe_compact_tier2;
 use bw_agent::runtime::prompt::{build_system_prompt, PromptContext};
-use bw_agent::runtime::{AgentRuntime, RunTurnConfig, SessionStore};
+use bw_agent::runtime::{AgentRuntime, FileLockMap, RunTurnConfig, SessionStore};
 use bw_agent::swarm::coordinator::default_llama_client_factory;
 use bw_agent::swarm::{SeatSpec, SlotLeasePool, SwarmCoordinator, SwarmMode};
 use bw_agent::tools::cache::{FileReadCache, ReadTracker};
@@ -213,6 +213,7 @@ async fn native_swarm_pins_root_s0_specialist_s1_and_workers_on_worker_engine() 
     let base_reg = Arc::new(ToolRegistry::with_standard_tools());
     let root_cancel = CancellationToken::new();
 
+    let shared_locks: FileLockMap = Arc::new(tokio::sync::Mutex::new(HashMap::new()));
     let coordinator = Arc::new(SwarmCoordinator::new(
         "sess-swarm".into(),
         ws.clone(),
@@ -227,6 +228,8 @@ async fn native_swarm_pins_root_s0_specialist_s1_and_workers_on_worker_engine() 
         None,
         None,
         None,
+        None,
+        shared_locks.clone(),
         event_sink.clone(),
         root_cancel.clone(),
     ));
@@ -242,6 +245,9 @@ async fn native_swarm_pins_root_s0_specialist_s1_and_workers_on_worker_engine() 
         session_store: Some(store.clone()),
         bundled_bin_dir: None,
         brave_api_key: None,
+        checkpoints: None,
+        steer_queue: None,
+        shared_file_locks: Some(shared_locks),
         event_sink,
     };
 
@@ -381,6 +387,7 @@ async fn tier2_llm_compaction_summarizes_middle_history_preserving_system_and_ta
     for i in 0..10 {
         msgs.push(ChatMessage::User {
             content: format!("step {i} user message"),
+            images: Vec::new(),
         });
         msgs.push(ChatMessage::Assistant {
             content: Some(format!("step {i} assistant answer")),
@@ -405,5 +412,5 @@ async fn tier2_llm_compaction_summarizes_middle_history_preserving_system_and_ta
     assert!(comp.pruned_entries > 0);
     assert!(msgs.len() < orig_len);
     assert!(matches!(&msgs[0], ChatMessage::System { content } if content == "immutable system prefix"));
-    assert!(matches!(&msgs[1], ChatMessage::User { content } if content.contains("SESSION COMPACTION SUMMARY") && content.contains("Fix parser")));
+    assert!(matches!(&msgs[1], ChatMessage::User { content, .. } if content.contains("SESSION COMPACTION SUMMARY") && content.contains("Fix parser")));
 }

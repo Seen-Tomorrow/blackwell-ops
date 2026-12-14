@@ -19,7 +19,9 @@ use bw_agent::policy::{
     WorkspacePolicy,
 };
 use bw_agent::runtime::prompt::{build_system_prompt, PromptContext};
-use bw_agent::runtime::{AgentRuntime, BenchmarkCollector, RunTurnConfig, SessionStore};
+use bw_agent::runtime::{
+    AgentRuntime, BenchmarkCollector, CheckpointManager, FileLockMap, RunTurnConfig, SessionStore,
+};
 use bw_agent::swarm::coordinator::default_llama_client_factory;
 use bw_agent::swarm::{SeatSpec, SlotLeasePool, SwarmCoordinator, SwarmMode};
 use bw_agent::tools::cache::{FileReadCache, ReadTracker};
@@ -363,6 +365,9 @@ async fn run_cli(cli: CliArgs) -> Result<(), String> {
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
 
+    let checkpoints = Arc::new(CheckpointManager::new(&cli.workspace));
+    let shared_file_locks: FileLockMap = Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new()));
+
     let coordinator = Arc::new(SwarmCoordinator::new(
         session_id.clone(),
         cli.workspace.clone(),
@@ -377,6 +382,8 @@ async fn run_cli(cli: CliArgs) -> Result<(), String> {
         None,
         brave_key.clone(),
         cli.reasoning_effort.clone(),
+        Some(checkpoints.clone()),
+        shared_file_locks.clone(),
         event_sink.clone(),
         cancel.clone(),
     ));
@@ -392,6 +399,9 @@ async fn run_cli(cli: CliArgs) -> Result<(), String> {
         session_store: Some(store.clone()),
         bundled_bin_dir: None,
         brave_api_key: brave_key,
+        checkpoints: Some(checkpoints),
+        steer_queue: None,
+        shared_file_locks: Some(shared_file_locks),
         event_sink,
     };
 

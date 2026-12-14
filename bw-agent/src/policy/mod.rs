@@ -520,10 +520,20 @@ impl SecurityPolicy {
 
     pub fn set_workspace(&self, workspace: WorkspacePolicy) {
         let mut ws = workspace;
+        let prev_ext = self.workspace.lock().allow_external_reads;
+        ws.allow_external_reads = ws.allow_external_reads || prev_ext;
         if let Some(ref p) = self.rules_path {
             ws = ws.with_protected_path(p.clone());
         }
         *self.workspace.lock() = ws;
+    }
+
+    pub fn allow_external_reads(&self) -> bool {
+        self.workspace.lock().allow_external_reads
+    }
+
+    pub fn set_allow_external_reads(&self, allow: bool) {
+        self.workspace.lock().allow_external_reads = allow;
     }
 
     pub fn rules_path(&self) -> Option<&Path> {

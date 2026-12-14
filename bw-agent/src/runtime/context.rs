@@ -31,7 +31,7 @@ fn estimate_messages_tokens(messages: &[ChatMessage]) -> u64 {
     let total_bytes: usize = messages
         .iter()
         .map(|m| match m {
-            ChatMessage::System { content } | ChatMessage::User { content } => content.len() + 16,
+            ChatMessage::System { content } | ChatMessage::User { content, .. } => content.len() + 16,
             ChatMessage::Assistant {
                 content,
                 reasoning_content,
@@ -161,7 +161,7 @@ pub async fn maybe_compact_tier2(
     for msg in middle {
         let line = match msg {
             ChatMessage::System { content } => format!("[SYSTEM] {content}\n"),
-            ChatMessage::User { content } => format!("[USER] {content}\n"),
+            ChatMessage::User { content, .. } => format!("[USER] {content}\n"),
             ChatMessage::Assistant {
                 content,
                 tool_calls,
@@ -198,12 +198,15 @@ pub async fn maybe_compact_tier2(
             },
             ChatMessage::User {
                 content: format!("Compact the following earlier session history:\n\n{digest_text}"),
+                images: Vec::new(),
             },
         ],
         tools: Vec::new(),
         id_slot,
         cache_prompt: false,
-        reasoning_effort: None,
+        reasoning_effort: Some("none".into()),
+        reasoning_budget_tokens: Some(0),
+        reasoning_budget_message: None,
         enable_thinking: Some(false),
         temperature: Some(0.1),
         top_p: None,
@@ -233,6 +236,7 @@ pub async fn maybe_compact_tier2(
     next_msgs.push(sys_msg);
     next_msgs.push(ChatMessage::User {
         content: format!("[SESSION COMPACTION SUMMARY — {compacted_count} earlier messages]\n{summary}"),
+        images: Vec::new(),
     });
     next_msgs.extend(tail);
 
@@ -243,6 +247,41 @@ pub async fn maybe_compact_tier2(
         pruned_entries: compacted_count,
         before_tokens: current_prompt_tokens,
         estimated_after_tokens: est_after,
+    })
+}
+
+/// On-demand manual compaction (for `/compact` slash command or UI button):
+/// first prunes stale large tool outputs/reasoning, then summarizes middle turns
+/// via the live model regardless of fill ratio.
+pub async fn compact_session_now(
+    client: &dyn ModelClient,
+    model_name: &str,
+    id_slot: Option<i32>,
+    messages: &mut Vec<ChatMessage>,
+    last_prompt_tokens: u64,
+    slot_ctx: u64,
+    cancel: CancellationToken,
+) -> Option<PruneOutcome> {
+    let effective_before = if last_prompt_tokens > 0 {
+        last_prompt_tokens
+    } else {
+        estimate_messages_tokens(messages)
+    };
+    let effective_ctx = slot_ctx.max(8_192);
+    // Force Tier-2 compaction by passing a synthetic trigger ratio.
+    maybe_compact_tier2(
+        client,
+        model_name,
+        id_slot,
+        messages,
+        effective_ctx,
+        effective_ctx,
+        cancel,
+    )
+    .await
+    .map(|mut r| {
+        r.before_tokens = effective_before;
+        r
     })
 }
 
@@ -294,6 +333,7 @@ mod tests {
         for i in 0..RECENT_MESSAGES_KEEP {
             msgs.push(ChatMessage::User {
                 content: format!("recent {i}"),
+                images: Vec::new(),
             });
         }
         let res = maybe_prune_tier1(&mut msgs, 8_500, 10_000).expect("should prune reasoning");

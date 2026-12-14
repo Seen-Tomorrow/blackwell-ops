@@ -232,13 +232,26 @@ pub fn build_chat_completions_body(req: &LlmRequest, caps: &ModelCaps) -> Value 
 
     if let Some(ref effort) = req.reasoning_effort {
         let trimmed = effort.trim();
-        if !trimmed.is_empty() && !caps.reasoning_levels.is_empty() {
-            if caps
-                .reasoning_levels
-                .iter()
-                .any(|lvl| lvl.eq_ignore_ascii_case(trimmed))
+        if !trimmed.is_empty() {
+            let is_off = trimmed.eq_ignore_ascii_case("none") || trimmed.eq_ignore_ascii_case("off");
+            if is_off
+                || caps
+                    .reasoning_levels
+                    .iter()
+                    .any(|lvl| lvl.eq_ignore_ascii_case(trimmed))
             {
                 body.insert("reasoning_effort".into(), json!(trimmed));
+            }
+        }
+    }
+
+    if let Some(budget) = req.reasoning_budget_tokens {
+        if budget >= 0 {
+            body.insert("reasoning_budget_tokens".into(), json!(budget));
+            if let Some(ref msg) = req.reasoning_budget_message {
+                if !msg.trim().is_empty() {
+                    body.insert("reasoning_budget_message".into(), json!(msg));
+                }
             }
         }
     }
@@ -280,10 +293,29 @@ fn encode_message(msg: &ChatMessage) -> Value {
             "role": "system",
             "content": content,
         }),
-        ChatMessage::User { content } => json!({
-            "role": "user",
-            "content": content,
-        }),
+        ChatMessage::User { content, images } => {
+            if images.is_empty() {
+                json!({
+                    "role": "user",
+                    "content": content,
+                })
+            } else {
+                let mut parts = Vec::with_capacity(images.len() + 1);
+                if !content.is_empty() {
+                    parts.push(json!({ "type": "text", "text": content }));
+                }
+                for url in images {
+                    parts.push(json!({
+                        "type": "image_url",
+                        "image_url": { "url": url },
+                    }));
+                }
+                json!({
+                    "role": "user",
+                    "content": parts,
+                })
+            }
+        }
         ChatMessage::Assistant {
             content,
             reasoning_content,

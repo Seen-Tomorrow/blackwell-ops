@@ -170,6 +170,9 @@ async fn end_to_end_turn_loop_reads_edits_audits_and_reports_kv_metrics() {
         session_store: Some(store.clone()),
         bundled_bin_dir: None,
         brave_api_key: None,
+        checkpoints: None,
+        steer_queue: None,
+        shared_file_locks: None,
         event_sink: Arc::new(move |env| ev_clone.lock().push(env)),
     };
 
@@ -265,6 +268,9 @@ async fn hard_cancel_aborts_stream_and_releases_llama_slot() {
         session_store: None,
         bundled_bin_dir: None,
         brave_api_key: None,
+        checkpoints: None,
+        steer_queue: None,
+        shared_file_locks: None,
         event_sink: Arc::new(move |env| ev_clone.lock().push(env)),
     };
 
@@ -348,6 +354,9 @@ async fn ask_policy_intercepts_destructive_exec_and_auto_deny_blocks_execution()
         session_store: None,
         bundled_bin_dir: None,
         brave_api_key: None,
+        checkpoints: None,
+        steer_queue: None,
+        shared_file_locks: None,
         event_sink: Arc::new(move |env| ev_clone.lock().push(env)),
     };
 

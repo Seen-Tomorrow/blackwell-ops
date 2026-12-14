@@ -11,9 +11,12 @@ use crate::llm::{LlmError, ModelCaps, ModelClient, ModelProviderKind};
 use crate::policy::audit::AuditLog;
 use crate::policy::{ApprovalGate, PolicyMode, SecurityPolicy};
 use crate::runtime::prompt::{build_system_prompt, PromptContext};
-use crate::runtime::{AgentRuntime, RunTurnConfig, SessionState, SessionStore};
+use crate::runtime::{
+    AgentRuntime, CheckpointManager, FileLockMap, RunTurnConfig, SessionState, SessionStore,
+};
 use crate::swarm::slots::{
-    resolve_reasoning_effort, AgentRole, SeatSpec, SlotCapacitySnapshot, SlotLeasePool,
+    default_reasoning_budget_tokens, resolve_reasoning_effort, AgentRole, SeatSpec,
+    SlotCapacitySnapshot, SlotLeasePool,
 };
 use crate::tools::cache::{FileReadCache, ReadTracker};
 use crate::tools::ToolRegistry;
@@ -111,6 +114,8 @@ pub struct SwarmCoordinator {
     bundled_bin_dir: Option<PathBuf>,
     brave_api_key: Option<String>,
     root_reasoning_effort: Option<String>,
+    checkpoints: Option<Arc<CheckpointManager>>,
+    shared_file_locks: FileLockMap,
     event_sink: EventSink,
     root_cancel: CancellationToken,
     next_seq: AtomicU64,
@@ -133,6 +138,8 @@ impl SwarmCoordinator {
         bundled_bin_dir: Option<PathBuf>,
         brave_api_key: Option<String>,
         root_reasoning_effort: Option<String>,
+        checkpoints: Option<Arc<CheckpointManager>>,
+        shared_file_locks: FileLockMap,
         event_sink: EventSink,
         root_cancel: CancellationToken,
     ) -> Self {
@@ -150,6 +157,8 @@ impl SwarmCoordinator {
             bundled_bin_dir,
             brave_api_key,
             root_reasoning_effort,
+            checkpoints,
+            shared_file_locks,
             event_sink,
             root_cancel,
             next_seq: AtomicU64::new(1),
@@ -422,6 +431,9 @@ impl SwarmCoordinator {
             session_store: self.session_store.clone(),
             bundled_bin_dir: self.bundled_bin_dir.clone(),
             brave_api_key: self.brave_api_key.clone(),
+            checkpoints: self.checkpoints.clone(),
+            steer_queue: None,
+            shared_file_locks: Some(self.shared_file_locks.clone()),
             event_sink: tapped_sink,
         };
 
@@ -490,6 +502,7 @@ impl SwarmCoordinator {
             seat_id: seat.seat_id.clone(),
             id_slot: Some(slot_id),
             reasoning_effort: effective_effort,
+            reasoning_budget_tokens: default_reasoning_budget_tokens(role),
             max_steps: 24,
             ..Default::default()
         };
@@ -499,7 +512,7 @@ impl SwarmCoordinator {
                 client.as_ref(),
                 &mut session,
                 &agent_id,
-                format!("{turn_id}-{agent_id}"),
+                turn_id.clone(),
                 prompt,
                 cfg,
                 cancel,

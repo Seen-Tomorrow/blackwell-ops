@@ -31,6 +31,7 @@ export type NativeHarnessStatus = {
   policyMode: NativePolicyMode;
   swarmMode: NativeSwarmMode;
   packs: NativeToolPackPolicy;
+  allowExternalReads: boolean;
   braveKeyConfigured: boolean;
   guardRulesPath: string;
   auditLogPath: string;
@@ -66,9 +67,72 @@ export type NativeTurnMetrics = {
   elapsedMs: number;
 };
 
+export type NativeCheckpointFileEntry = {
+  path: string;
+  relPath: string;
+  existedBefore: boolean;
+  reverted: boolean;
+  additions: number;
+  deletions: number;
+  diff: string;
+};
+
+export type NativeTurnCheckpoint = {
+  turnId: string;
+  tsMs: number;
+  files: NativeCheckpointFileEntry[];
+};
+
+export type NativeRevertReport = {
+  turnId: string;
+  restoredFiles: string[];
+  removedNewFiles: string[];
+  errors: string[];
+};
+
+export type NativeAuditVerifyResult = {
+  verified: boolean;
+  recordCount: number;
+  error?: string | null;
+};
+
+export type NativeBenchmarkSummary = {
+  sessionId: string;
+  wallClockMs: number;
+  rootSteps: number;
+  totalLlmCalls: number;
+  rootPromptTokens: number;
+  rootCachedTokens: number;
+  rootCompletionTokens: number;
+  avgCacheHitPct: number;
+  lastDecodeTps?: number | null;
+  lastPromptTps?: number | null;
+  subagentCount: number;
+  subagentCompleted: number;
+  subagentFailed: number;
+  subagentCancelled: number;
+  toolCallsTotal: number;
+  toolCallsOk: number;
+  toolCallsFailed: number;
+  toolCallsBlocked: number;
+  toolFirstTrySuccessPct: number;
+  toolCountsByName: Record<string, number>;
+  approvalsRequested: number;
+  approvalsApproved: number;
+  approvalsDenied: number;
+  compactionsTier1: number;
+  compactionsTier2: number;
+  recoveredRawToolCalls: number;
+  filesModified: string[];
+  cancelled: boolean;
+  errors: string[];
+  auditChainVerified?: boolean | null;
+  auditRecordCount?: number | null;
+};
+
 export type NativeChatMessage =
   | { role: "system"; content: string }
-  | { role: "user"; content: string }
+  | { role: "user"; content: string; images?: string[] }
   | {
       role: "assistant";
       content?: string | null;
@@ -81,6 +145,7 @@ export type NativeSessionDetail = {
   meta: NativeSessionMeta;
   messages: NativeChatMessage[];
   lastMetrics?: NativeTurnMetrics | null;
+  checkpoints?: NativeTurnCheckpoint[];
 };
 
 export type NativeAgentEvent =
@@ -128,6 +193,8 @@ export type NativeAgentEvent =
       afterTokens: number;
       prunedEntries: number;
     }
+  | { type: "steerInjected"; turnId: string; text: string }
+  | { type: "fileCheckpointUpdated"; turnId: string; fileCount: number; relPath: string }
   | {
       type: "subagentSpawned";
       turnId: string;
@@ -183,7 +250,7 @@ export type NativeEventEnvelope = {
 };
 
 export type NativeTimelineEntry =
-  | { id: string; kind: "user"; text: string }
+  | { id: string; kind: "user"; text: string; images?: string[]; isSteer?: boolean }
   | { id: string; kind: "assistant"; text: string; reasoning: string; streaming?: boolean }
   | {
       id: string;
@@ -251,6 +318,7 @@ export const nativeHarnessListSeats = () =>
 export const nativeHarnessSetPolicy = (args: {
   mode?: NativePolicyMode;
   packs?: NativeToolPackPolicy;
+  allowExternalReads?: boolean;
 }) => invoke<NativeHarnessStatus>("native_harness_set_policy", args);
 
 export const nativeHarnessSetSwarmMode = (mode: NativeSwarmMode) =>
@@ -273,8 +341,13 @@ export const nativeHarnessTurnStart = (args: {
   userText: string;
   seatId?: string;
   reasoningEffort?: string | null;
+  reasoningBudgetTokens?: number | null;
   enableThinking?: boolean | null;
+  images?: string[];
 }) => invoke<string>("native_harness_turn_start", args);
+
+export const nativeHarnessTurnSteer = (args: { sessionId: string; text: string }) =>
+  invoke<boolean>("native_harness_turn_steer", args);
 
 export const nativeHarnessTurnCancel = (sessionId: string) =>
   invoke<boolean>("native_harness_turn_cancel", { sessionId });
@@ -288,7 +361,35 @@ export const nativeHarnessRespondApproval = (args: {
 export const nativeHarnessExportMetrics = (args: {
   sessionId: string;
   verifyAudit?: boolean;
-}) => invoke<Record<string, unknown>>("native_harness_export_metrics", args);
+}) => invoke<NativeBenchmarkSummary>("native_harness_export_metrics", args);
+
+export const nativeHarnessVerifyAudit = () =>
+  invoke<NativeAuditVerifyResult>("native_harness_verify_audit");
+
+export const nativeHarnessCheckpointsList = (sessionId: string) =>
+  invoke<NativeTurnCheckpoint[]>("native_harness_checkpoints_list", { sessionId });
+
+export const nativeHarnessCheckpointRevertTurn = (args: {
+  sessionId: string;
+  turnId: string;
+}) => invoke<NativeRevertReport>("native_harness_checkpoint_revert_turn", args);
+
+export const nativeHarnessCheckpointRevertFile = (args: {
+  sessionId: string;
+  turnId: string;
+  path: string;
+}) => invoke<string>("native_harness_checkpoint_revert_file", args);
+
+export const nativeHarnessSessionCompact = (args: {
+  sessionId: string;
+  seatId?: string;
+}) => invoke<boolean>("native_harness_session_compact", args);
+
+export const nativeHarnessListFiles = (args: {
+  cwd: string;
+  query?: string;
+  limit?: number;
+}) => invoke<string[]>("native_harness_list_files", args);
 
 export function buildEntriesFromMessages(messages: NativeChatMessage[]): NativeTimelineEntry[] {
   const entries: NativeTimelineEntry[] = [];
@@ -297,7 +398,14 @@ export function buildEntriesFromMessages(messages: NativeChatMessage[]): NativeT
   messages.forEach((msg, idx) => {
     if (msg.role === "system") return;
     if (msg.role === "user") {
-      entries.push({ id: `hist-u-${idx}`, kind: "user", text: msg.content });
+      const isSteer = msg.content.startsWith("[USER STEER] ");
+      entries.push({
+        id: `hist-u-${idx}`,
+        kind: "user",
+        text: isSteer ? msg.content.slice("[USER STEER] ".length) : msg.content,
+        images: msg.images,
+        isSteer,
+      });
       return;
     }
     if (msg.role === "assistant") {
@@ -365,6 +473,11 @@ function applyEventToEntries(
   switch (ev.type) {
     case "turnStarted":
       return [...entries, { id: `u-${ev.turnId}`, kind: "user", text: ev.userText }];
+    case "steerInjected":
+      return [
+        ...entries,
+        { id: `steer-${ev.turnId}-${tsMs}`, kind: "user", text: ev.text, isSteer: true },
+      ];
     case "textDelta": {
       const next = [...entries];
       const last = next[next.length - 1];
@@ -514,7 +627,6 @@ export function applyNativeAgentEvent(
   const ev = env.event;
   const updatedAtMs = env.tsMs || Date.now();
 
-  // Handle subagent lifecycle events regardless of agentId.
   if (ev.type === "subagentQueued") {
     const cur = ensureSubagent(prev, ev.subagentId, updatedAtMs);
     return {
@@ -603,7 +715,6 @@ export function applyNativeAgentEvent(
     };
   }
 
-  // Route non-root stream/tool/metrics events into the corresponding subagent view.
   if (env.agentId && env.agentId !== "root") {
     const cur = ensureSubagent(prev, env.agentId, updatedAtMs);
     const nextEntries = applyEventToEntries(cur.entries, ev, updatedAtMs);
@@ -623,7 +734,6 @@ export function applyNativeAgentEvent(
     };
   }
 
-  // Root agent events.
   const nextEntries = applyEventToEntries(prev.entries, ev, updatedAtMs);
   if (ev.type === "turnStarted") {
     const title =
@@ -679,10 +789,6 @@ function activeToolItem(entries: NativeTimelineEntry[]): HarnessTimelineItem[] {
   return [];
 }
 
-/**
- * Adapts native sessions + active subagents into the `HarnessThreadState` map
- * consumed by `HarnessFusionStrip` & `HarnessSwarmStrip`.
- */
 export function toHarnessThreadStates(
   sessions: Record<string, NativeSessionView>,
 ): Record<string, HarnessThreadState> {

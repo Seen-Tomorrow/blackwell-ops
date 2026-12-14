@@ -66,6 +66,8 @@ pub enum ChatMessage {
     },
     User {
         content: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        images: Vec<String>,
     },
     Assistant {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -97,6 +99,10 @@ pub struct LlmRequest {
     pub id_slot: Option<i32>,
     pub cache_prompt: bool,
     pub reasoning_effort: Option<String>,
+    /// Native llama-server hard thinking token cap (`-1` = unlimited, `0` = immediate end, `N > 0` = cap).
+    pub reasoning_budget_tokens: Option<i32>,
+    /// Optional message injected by llama-server before closing the thinking tag when budget runs out.
+    pub reasoning_budget_message: Option<String>,
     pub enable_thinking: Option<bool>,
     pub temperature: Option<f32>,
     pub top_p: Option<f32>,
