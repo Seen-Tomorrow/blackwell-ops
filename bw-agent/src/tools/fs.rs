@@ -16,13 +16,13 @@ const MAX_READ_LINES: usize = 400;
 const MAX_READ_BYTES: usize = 32 * 1024;
 const MAX_GREP_DEFAULT: usize = 100;
 const MAX_GREP_CAP: usize = 200;
-const MAX_FIND_DEFAULT: usize = 200;
-const MAX_FIND_CAP: usize = 500;
+const MAX_FIND_DEFAULT: usize = 500;
+const MAX_FIND_CAP: usize = 1_500;
 const MAX_OUTLINE_DEFAULT: usize = 200;
 const MAX_OUTLINE_CAP: usize = 500;
 const MAX_FS_BATCH_OPS: usize = 16;
 const DEFAULT_FS_BATCH_BUDGET: usize = 32_000;
-const MAX_FS_BATCH_BUDGET: usize = 64_000;
+const MAX_FS_BATCH_BUDGET: usize = 96_000;
 
 #[cfg(windows)]
 fn apply_no_window(cmd: &mut Command) {
@@ -447,7 +447,7 @@ fn fallback_rust_grep(
     let rx = regex::Regex::new(&rx_str).map_err(|e| format!("Invalid regex: {e}"))?;
 
     let mut files = Vec::new();
-    collect_files_walk(target, 12_000, true, &mut files);
+    collect_files_walk(target, 12_000, true, None, &mut files);
     if let Some(g) = glob {
         files.retain(|f| matches_simple_glob(&display_rel(f, root), g));
     }
@@ -541,6 +541,11 @@ fn fallback_rust_grep(
 }
 
 fn run_find_op(args: &Value, target: &Path, root: &Path, rg_bin: &Path) -> Result<String, String> {
+    let counts_only = args.get("counts_only").and_then(Value::as_bool).unwrap_or(false);
+    let max_depth = args
+        .get("max_depth")
+        .and_then(Value::as_u64)
+        .map(|d| d.clamp(1, 32) as usize);
     let max_results = args
         .get("max_results")
         .and_then(Value::as_u64)
@@ -554,6 +559,9 @@ fn run_find_op(args: &Value, target: &Path, root: &Path, rg_bin: &Path) -> Resul
         .arg("--files")
         .arg("--no-config")
         .arg("--color=never");
+    if let Some(d) = max_depth {
+        cmd.arg("--max-depth").arg(d.to_string());
+    }
     if let Some(g) = glob {
         cmd.arg("--iglob").arg(g);
     }
@@ -562,45 +570,67 @@ fn run_find_op(args: &Value, target: &Path, root: &Path, rg_bin: &Path) -> Resul
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
-    match cmd.output() {
+    let all_rel: Vec<String> = match cmd.output() {
         Ok(o) if o.status.success() => {
             let stdout = String::from_utf8_lossy(&o.stdout);
-            let mut files: Vec<String> = Vec::new();
-            let mut truncated = false;
-            for line in stdout.lines() {
-                if files.len() >= max_results {
-                    truncated = true;
-                    break;
-                }
-                files.push(normalize_rel_prefix(line, root));
-            }
-            if files.is_empty() {
-                return Ok("[no files]".to_string());
-            }
-            if truncated {
-                files.push(format!("... [truncated at {max_results} files]"));
-            }
-            Ok(files.join("\n"))
+            stdout
+                .lines()
+                .map(|line| normalize_rel_prefix(line, root))
+                .collect()
         }
         _ => {
+            let walk_cap = if counts_only { 50_000 } else { max_results + 1 };
             let mut files = Vec::new();
-            collect_files_walk(target, max_results + 1, false, &mut files);
+            collect_files_walk(target, walk_cap, false, max_depth, &mut files);
             let mut out: Vec<String> = files
                 .into_iter()
-                .take(max_results)
                 .map(|p| display_rel(&p, root))
                 .collect();
             if let Some(g) = glob {
-                let needle = g.trim_matches('*').to_ascii_lowercase();
-                out.retain(|s| s.to_ascii_lowercase().contains(&needle));
+                out.retain(|s| matches_simple_glob(s, g));
             }
-            if out.is_empty() {
-                Ok("[no files]".to_string())
-            } else {
-                Ok(out.join("\n"))
-            }
+            out
         }
+    };
+
+    if all_rel.is_empty() {
+        return Ok("[no files]".to_string());
     }
+
+    if counts_only {
+        let base_rel = display_rel(target, root);
+        let base_prefix = if base_rel.is_empty() || base_rel == "." {
+            String::new()
+        } else {
+            format!("{}/", base_rel.trim_end_matches('/'))
+        };
+        let mut by_dir: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+        for rel in &all_rel {
+            let sub = rel.strip_prefix(&base_prefix).unwrap_or(rel.as_str());
+            let bucket = match sub.split_once('/') {
+                Some((dir, _)) => format!("{dir}/"),
+                None => "(root)".to_string(),
+            };
+            *by_dir.entry(bucket).or_insert(0) += 1;
+        }
+        let mut rows: Vec<(String, usize)> = by_dir.into_iter().collect();
+        rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        let mut lines = Vec::with_capacity(rows.len() + 1);
+        for (dir, count) in rows.into_iter().take(max_results) {
+            lines.push(format!("{dir}: {count} file(s)"));
+        }
+        lines.push(format!("total: {} file(s)", all_rel.len()));
+        return Ok(lines.join("\n"));
+    }
+
+    let total = all_rel.len();
+    let mut files: Vec<String> = all_rel.into_iter().take(max_results).collect();
+    if total > max_results {
+        files.push(format!(
+            "... [truncated at {max_results} of {total} files — pass counts_only=true, max_depth, or a subdir path]"
+        ));
+    }
+    Ok(files.join("\n"))
 }
 
 fn run_outline_op(args: &Value, target: &Path, ctx: &ToolContext) -> Result<String, String> {
@@ -619,7 +649,7 @@ fn run_outline_op(args: &Value, target: &Path, ctx: &ToolContext) -> Result<Stri
     if target.is_file() {
         targets.push(target.to_path_buf());
     } else if target.is_dir() {
-        collect_files_walk(target, 120, true, &mut targets);
+        collect_files_walk(target, 120, true, None, &mut targets);
     } else {
         return Err(format!("Path does not exist: {}", target.display()));
     }
@@ -684,7 +714,13 @@ fn is_outline_line(t: &str) -> bool {
         || t.starts_with("### ")
 }
 
-fn collect_files_walk(dir: &Path, limit: usize, skip_binaries: bool, out: &mut Vec<PathBuf>) {
+fn collect_files_walk(
+    dir: &Path,
+    limit: usize,
+    skip_binaries: bool,
+    max_depth: Option<usize>,
+    out: &mut Vec<PathBuf>,
+) {
     if out.len() >= limit {
         return;
     }
@@ -694,6 +730,10 @@ fn collect_files_walk(dir: &Path, limit: usize, skip_binaries: bool, out: &mut V
         }
         return;
     }
+    if matches!(max_depth, Some(0)) {
+        return;
+    }
+    let next_depth = max_depth.map(|d| d.saturating_sub(1));
     let Ok(rd) = std::fs::read_dir(dir) else {
         return;
     };
@@ -739,7 +779,7 @@ fn collect_files_walk(dir: &Path, limit: usize, skip_binaries: bool, out: &mut V
             break;
         }
         if is_dir {
-            collect_files_walk(&p, limit, skip_binaries, out);
+            collect_files_walk(&p, limit, skip_binaries, next_depth, out);
         } else {
             out.push(p);
         }
@@ -788,6 +828,7 @@ impl Tool for FsBatchTool {
                                 "case_insensitive": { "type": "boolean" },
                                 "fixed_strings": { "type": "boolean" },
                                 "counts_only": { "type": "boolean" },
+                                "max_depth": { "type": "integer", "minimum": 1, "maximum": 32 },
                                 "filter": { "type": "string" },
                                 "max_results": { "type": "integer", "minimum": 1 },
                                 "max_lines": { "type": "integer", "minimum": 1 }
@@ -795,7 +836,7 @@ impl Tool for FsBatchTool {
                             "required": ["op"]
                         }
                     },
-                    "max_output_bytes": { "type": "integer", "minimum": 2000, "maximum": 64000, "description": "Total shared output byte budget (default 32000, cap 64000)" }
+                    "max_output_bytes": { "type": "integer", "minimum": 2000, "maximum": 96000, "description": "Total shared output byte budget (auto-scales 32000..96000 by op count, cap 96000)" }
                 },
                 "required": ["ops"]
             }),
@@ -844,10 +885,12 @@ impl Tool for FsBatchTool {
                     "'ops' exceeds maximum of {MAX_FS_BATCH_OPS} operations per batch"
                 ));
             }
+            let auto_budget = (DEFAULT_FS_BATCH_BUDGET + ops.len().saturating_sub(4) * 6_000)
+                .min(MAX_FS_BATCH_BUDGET);
             let budget = args
                 .get("max_output_bytes")
                 .and_then(Value::as_u64)
-                .unwrap_or(DEFAULT_FS_BATCH_BUDGET as u64)
+                .unwrap_or(auto_budget as u64)
                 .clamp(2_000, MAX_FS_BATCH_BUDGET as u64) as usize;
 
             let mut handles = Vec::with_capacity(ops.len());
@@ -928,5 +971,34 @@ fn normalize_rel_prefix(line: &str, root: &Path) -> String {
         rest.to_string()
     } else {
         line_norm
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn find_counts_only_and_max_depth_summarize_directory_tree() {
+        let dir = std::env::temp_dir().join(format!("bw-agent-fs-find-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src/nested")).unwrap();
+        std::fs::create_dir_all(dir.join("docs")).unwrap();
+        std::fs::write(dir.join("README.md"), "root").unwrap();
+        std::fs::write(dir.join("src/lib.rs"), "lib").unwrap();
+        std::fs::write(dir.join("src/nested/deep.rs"), "deep").unwrap();
+        std::fs::write(dir.join("docs/guide.md"), "guide").unwrap();
+
+        let bogus_rg = PathBuf::from("rg-nonexistent-for-test");
+        let summary = run_find_op(&json!({ "counts_only": true }), &dir, &dir, &bogus_rg).unwrap();
+        assert!(summary.contains("src/: 2 file(s)"), "summary was:\n{summary}");
+        assert!(summary.contains("docs/: 1 file(s)"), "summary was:\n{summary}");
+        assert!(summary.contains("total: 4 file(s)"), "summary was:\n{summary}");
+
+        let shallow = run_find_op(&json!({ "max_depth": 1 }), &dir, &dir, &bogus_rg).unwrap();
+        assert!(shallow.contains("README.md"));
+        assert!(!shallow.contains("deep.rs"));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

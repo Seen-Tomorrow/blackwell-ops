@@ -94,7 +94,7 @@ impl AgentRole {
                 fs: base.fs,
                 edit: base.edit,
                 exec: base.exec,
-                win_diag: base.win_diag,
+                win_diag: false,
                 win_admin: false,
                 web: false,
                 swarm: false,

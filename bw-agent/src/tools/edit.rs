@@ -167,8 +167,16 @@ fn run_edit_file(args: &Value, ctx: &ToolContext) -> ToolOutput {
     if !force {
         if let Some(seen) = ctx.read_tracker.get(&resolved) {
             if seen != current_stamp {
+                // Include fresh numbered content (or relevant window) right in the conflict error
+                // and refresh read_tracker so the model can immediately retry edit_file without
+                // wasting an extra read_file turn.
+                let snapshot = format_stale_refresh_snippet(
+                    &resolved,
+                    parsed_edits.first().and_then(|e| e.start_line),
+                    ctx,
+                );
                 return ToolOutput::err(format!(
-                    "Stale-read conflict: {} changed on disk since last read. Re-read the file before editing (or pass force=true).",
+                    "Stale-read conflict: {} changed on disk since last read. Read tracker refreshed with current file state below — verify and re-issue edit_file directly:\n{snapshot}",
                     resolved.display()
                 ));
             }
@@ -590,6 +598,52 @@ fn render_compact_diff(path: &Path, root: &Path, before: &str, after: &str) -> S
     out
 }
 
+fn format_stale_refresh_snippet(
+    resolved: &Path,
+    hint_line: Option<usize>,
+    ctx: &ToolContext,
+) -> String {
+    const MAX_INLINE_BYTES: usize = 8 * 1024;
+    const MAX_INLINE_LINES: usize = 200;
+    let Ok((text_arc, stamp, _)) = ctx.read_cache.read_text(resolved) else {
+        return "[unable to read updated file]".to_string();
+    };
+    ctx.read_tracker.record(resolved.to_path_buf(), stamp);
+
+    let lines: Vec<&str> = text_arc.lines().collect();
+    if lines.is_empty() {
+        return "[file is now empty]".to_string();
+    }
+    let (start_idx, end_idx) = if text_arc.len() <= MAX_INLINE_BYTES && lines.len() <= MAX_INLINE_LINES {
+        (0usize, lines.len())
+    } else if let Some(hint) = hint_line {
+        let center = hint.saturating_sub(1).min(lines.len().saturating_sub(1));
+        let lo = center.saturating_sub(30);
+        let hi = (center + 31).min(lines.len());
+        (lo, hi)
+    } else {
+        (0usize, lines.len().min(80))
+    };
+
+    let mut out = format!(
+        "Current file ({} lines, showing {}-{}):\n",
+        lines.len(),
+        start_idx + 1,
+        end_idx
+    );
+    for (offset, line) in lines[start_idx..end_idx].iter().enumerate() {
+        let line_no = start_idx + offset + 1;
+        let clean = line.strip_suffix('\r').unwrap_or(line);
+        let formatted = format!("{line_no:>4}: {clean}\n");
+        if out.len() + formatted.len() > MAX_INLINE_BYTES {
+            out.push_str("... [truncated]\n");
+            break;
+        }
+        out.push_str(&formatted);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -650,7 +704,8 @@ mod tests {
         assert!(ok_res.file_sha256_before.is_some());
         assert!(ok_res.file_sha256_after.is_some());
 
-        // External write changes length -> stale-read conflict rejected.
+        // External write changes length -> stale-read conflict rejected WITH current content
+        // and refreshed read_tracker so immediate retry succeeds without a separate read_file.
         std::fs::write(&file, "fn external_change() {}\r\n").unwrap();
         let stale = run_edit_file(
             &json!({
@@ -661,6 +716,17 @@ mod tests {
         );
         assert!(!stale.ok);
         assert!(stale.content.contains("Stale-read conflict"));
+        assert!(stale.content.contains("fn external_change() {}"));
+
+        let retry = run_edit_file(
+            &json!({
+                "path": "sample.rs",
+                "edits": [{ "old_text": "external_change", "new_text": "updated_fn" }]
+            }),
+            &ctx,
+        );
+        assert!(retry.ok, "immediate retry after stale refresh should succeed: {}", retry.content);
+        assert!(std::fs::read_to_string(&file).unwrap().contains("updated_fn"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

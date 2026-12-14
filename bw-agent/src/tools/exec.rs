@@ -212,7 +212,7 @@ impl Tool for ExecBatchTool {
                 .into_iter()
                 .enumerate()
                 .map(|(idx, r)| {
-                    let mode_tag = if r.direct { "direct" } else { "shell" };
+                    let mode_tag = r.spawn_mode;
                     let status_str = match (r.timed_out, r.cancelled, r.exit_code) {
                         (true, _, _) => "TIMEOUT".to_string(),
                         (_, true, _) => "CANCELLED".to_string(),
@@ -247,7 +247,7 @@ struct CmdRunResult {
     exit_code: Option<i32>,
     timed_out: bool,
     cancelled: bool,
-    direct: bool,
+    spawn_mode: &'static str,
     duration_ms: u64,
     output: String,
 }
@@ -259,7 +259,7 @@ impl CmdRunResult {
             exit_code: None,
             timed_out: false,
             cancelled: false,
-            direct: false,
+            spawn_mode: "error",
             duration_ms: 0,
             output: msg,
         }
@@ -343,7 +343,7 @@ fn run_single_command(
 ) -> CmdRunResult {
     let t0 = Instant::now();
     let (effective_cmd, output_slice) = normalize_windows_cmd(raw_cmd);
-    let (mut cmd, direct) = build_command(effective_cmd, cwd, bundled_bin);
+    let (mut cmd, spawn_mode) = build_command(effective_cmd, cwd, bundled_bin);
     cmd.current_dir(cwd)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -364,7 +364,7 @@ fn run_single_command(
                 exit_code: None,
                 timed_out: false,
                 cancelled: false,
-                direct,
+                spawn_mode,
                 duration_ms: t0.elapsed().as_millis() as u64,
                 output: format!("Failed to spawn command: {e}"),
             };
@@ -451,7 +451,7 @@ fn run_single_command(
         exit_code,
         timed_out,
         cancelled,
-        direct,
+        spawn_mode,
         duration_ms: t0.elapsed().as_millis() as u64,
         output: final_output,
     }
@@ -651,11 +651,63 @@ fn quote_win_token(s: &str) -> String {
     out
 }
 
-fn build_command(raw_cmd: &str, cwd: &Path, bundled_bin: Option<&Path>) -> (Command, bool) {
+fn needs_powershell(cmd: &str) -> bool {
+    // Explicit PowerShell sigils/operators
+    if cmd.contains('$')
+        || cmd.contains('`')
+        || cmd.contains(';')
+        || cmd.contains("@(")
+        || cmd.contains("@{")
+        || cmd.contains('\n')
+        || cmd.contains('\r')
+    {
+        return true;
+    }
+    let low = cmd.to_ascii_lowercase();
+    // PowerShell comparison operators or common verb-noun cmdlets
+    const PS_MARKERS: &[&str] = &[
+        " -eq ",
+        " -ne ",
+        " -gt ",
+        " -lt ",
+        " -ge ",
+        " -le ",
+        " -match ",
+        " -replace ",
+        "get-",
+        "set-",
+        "new-",
+        "remove-",
+        "test-",
+        "invoke-",
+        "select-",
+        "where-",
+        "foreach-",
+        "measure-",
+        "sort-",
+        "format-",
+        "out-",
+        "write-",
+        "stop-",
+        "start-",
+        "import-",
+        "export-",
+        "convertfrom-",
+        "convertto-",
+        "resolve-",
+        "join-path",
+        "split-path",
+        "copy-item",
+        "move-item",
+    ];
+    PS_MARKERS.iter().any(|m| low.contains(m))
+}
+
+fn build_command(raw_cmd: &str, cwd: &Path, bundled_bin: Option<&Path>) -> (Command, &'static str) {
     let path_dirs = augmented_path_dirs(bundled_bin);
     let joined_path = std::env::join_paths(&path_dirs).ok();
 
-    let (mut cmd, direct) = if let Some(argv) = try_parse_simple_argv(raw_cmd) {
+    let (mut cmd, spawn_mode) = if let Some(argv) = try_parse_simple_argv(raw_cmd) {
         if let Some(resolved) = resolve_executable(&argv[0], cwd, &path_dirs) {
             let ext = resolved
                 .extension()
@@ -673,18 +725,18 @@ fn build_command(raw_cmd: &str, cwd: &Path, bundled_bin: Option<&Path>) -> (Comm
                         inner.push_str(&quote_win_token(a));
                     }
                     c.raw_arg(format!("/d /s /c \"{inner}\""));
-                    (c, true)
+                    (c, "cmd")
                 }
                 #[cfg(not(windows))]
                 {
                     let mut c = Command::new(&resolved);
                     c.args(&argv[1..]);
-                    (c, true)
+                    (c, "direct")
                 }
             } else {
                 let mut c = Command::new(&resolved);
                 c.args(&argv[1..]);
-                (c, true)
+                (c, "direct")
             }
         } else {
             build_shell_fallback(raw_cmd, cwd, &path_dirs)
@@ -696,25 +748,32 @@ fn build_command(raw_cmd: &str, cwd: &Path, bundled_bin: Option<&Path>) -> (Comm
     if let Some(p) = joined_path {
         cmd.env("PATH", p);
     }
-    (cmd, direct)
+    (cmd, spawn_mode)
 }
 
-fn build_shell_fallback(raw_cmd: &str, cwd: &Path, path_dirs: &[PathBuf]) -> (Command, bool) {
+fn build_shell_fallback(raw_cmd: &str, cwd: &Path, path_dirs: &[PathBuf]) -> (Command, &'static str) {
     #[cfg(windows)]
     {
+        if !needs_powershell(raw_cmd) {
+            // Fast path: cmd.exe starts in ~15-25ms vs ~280ms for pwsh.exe.
+            use std::os::windows::process::CommandExt;
+            let mut c = Command::new("cmd.exe");
+            c.raw_arg(format!("/d /s /c \"{raw_cmd}\""));
+            return (c, "cmd");
+        }
         let shell = resolve_executable("pwsh", cwd, path_dirs)
             .or_else(|| resolve_executable("powershell", cwd, path_dirs))
             .unwrap_or_else(|| PathBuf::from("powershell.exe"));
         let mut c = Command::new(shell);
         c.args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", raw_cmd]);
-        (c, false)
+        (c, "pwsh")
     }
     #[cfg(not(windows))]
     {
         let _ = (cwd, path_dirs);
         let mut c = Command::new("sh");
         c.args(["-c", raw_cmd]);
-        (c, false)
+        (c, "sh")
     }
 }
 
@@ -831,5 +890,9 @@ mod tests {
             apply_output_slice("a\nb\nc\nd".into(), OutputSlice::Head(2)),
             "a\nb"
         );
+        assert!(!needs_powershell("echo hello && dir /b"));
+        assert!(!needs_powershell("cargo test && cargo clippy"));
+        assert!(needs_powershell("Get-Process | Select-Object -First 5"));
+        assert!(needs_powershell("echo $env:PATH"));
     }
 }
