@@ -227,9 +227,9 @@ impl Tool for GrepSearchTool {
                     "pattern": { "type": "string", "description": "Regex or literal search pattern" },
                     "path": { "type": "string", "description": "Directory or file to search (default '.')" },
                     "glob": { "type": "string", "description": "Optional glob filter (e.g. '*.rs', 'src/**/*.tsx')" },
+                    "counts_only": { "type": "boolean", "description": "Return per-file match counts only (-c, default false)" },
                     "case_insensitive": { "type": "boolean", "description": "Case-insensitive search (default false)" },
                     "fixed_strings": { "type": "boolean", "description": "Treat pattern as literal text (-F, default false)" },
-                    "counts_only": { "type": "boolean", "description": "Return per-file match counts only (-c, default false)" },
                     "max_results": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Max result lines (default 100, cap 200)" }
                 },
                 "required": ["pattern"]
@@ -824,20 +824,20 @@ impl Tool for FsBatchTool {
                             "properties": {
                                 "op": { "type": "string", "enum": ["symbol", "read", "grep", "find", "outline"] },
                                 "path": { "type": "string", "description": "File or directory scope (default '.')" },
+                                "pattern": { "type": "string" },
                                 "query": { "type": "string", "description": "For op='symbol': find definitions matching symbol name in <1ms (Rust/Zig/TS/Py/C/CUDA)" },
                                 "callers": { "type": "string", "description": "For op='symbol': find call-sites/references to identifier across indexed source files" },
+                                "glob": { "type": "string" },
                                 "start_line": { "type": "integer", "minimum": 1 },
                                 "end_line": { "type": "integer", "minimum": 1 },
-                                "compact": { "type": "boolean" },
-                                "pattern": { "type": "string" },
-                                "glob": { "type": "string" },
+                                "counts_only": { "type": "boolean", "description": "For op='find' or 'grep': return compact per-directory/per-file counts instead of full listings" },
                                 "case_insensitive": { "type": "boolean" },
                                 "fixed_strings": { "type": "boolean" },
-                                "counts_only": { "type": "boolean", "description": "For op='find' or 'grep': return compact per-directory/per-file counts instead of full listings" },
                                 "max_depth": { "type": "integer", "minimum": 1, "maximum": 32 },
-                                "filter": { "type": "string" },
                                 "max_results": { "type": "integer", "minimum": 1 },
-                                "max_lines": { "type": "integer", "minimum": 1 }
+                                "max_lines": { "type": "integer", "minimum": 1 },
+                                "compact": { "type": "boolean" },
+                                "filter": { "type": "string" }
                             },
                             "required": ["op"]
                         }
@@ -910,6 +910,7 @@ impl Tool for FsBatchTool {
                 let rg_bin = rg.clone();
 
                 handles.push(tokio::task::spawn_blocking(move || {
+                    let op_t0 = std::time::Instant::now();
                     let sub_ctx = ToolContext {
                         workspace_root: workspace_root.clone(),
                         policy,
@@ -924,7 +925,6 @@ impl Tool for FsBatchTool {
                         .and_then(Value::as_str)
                         .unwrap_or("unknown");
                     let path_label = op_val.get("path").and_then(Value::as_str).unwrap_or(".");
-                    let header = format!("=== [{idx}] {kind} ({path_label}) ===");
                     let body = match kind {
                         "symbol" => run_symbol_op(&op_val, &sub_ctx)
                             .unwrap_or_else(|e| format!("[error: {e}]")),
@@ -948,6 +948,10 @@ impl Tool for FsBatchTool {
                         },
                         other => format!("[error: unsupported op '{other}']"),
                     };
+                    let header = format!(
+                        "=== [{idx}] {kind} ({path_label}, {}ms) ===",
+                        op_t0.elapsed().as_millis()
+                    );
                     BatchEntry { header, body }
                 }));
             }
@@ -1060,5 +1064,17 @@ mod tests {
         assert!(!shallow.contains("deep.rs"));
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fs_batch_schema_preserves_natural_gbnf_key_order() {
+        let s = serde_json::to_string(&FsBatchTool.schema().parameters).unwrap();
+        let pos = |k: &str| s.find(&format!("\"{k}\"")).unwrap_or_else(|| panic!("missing {k}"));
+        assert!(pos("op") < pos("path"));
+        assert!(pos("path") < pos("pattern"));
+        assert!(pos("pattern") < pos("glob"));
+        assert!(pos("start_line") < pos("end_line"));
+        assert!(pos("path") < pos("counts_only"));
+        assert!(pos("counts_only") < pos("max_results"));
     }
 }

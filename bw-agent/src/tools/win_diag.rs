@@ -69,18 +69,18 @@ impl Tool for WinDiagBatchTool {
                                 "hours": { "type": "integer", "minimum": 1, "maximum": 720 },
                                 "provider": { "type": "string", "description": "Event provider substring filter" },
                                 "event_id": { "type": "integer", "minimum": 1 },
+                                "host": { "type": "string", "description": "Hostname or IP for net_diag" },
+                                "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+                                "direction": { "type": "string", "enum": ["inbound", "outbound", "both"] },
+                                "running_only": { "type": "boolean" },
                                 "problems_only": { "type": "boolean" },
                                 "include_phantom": { "type": "boolean" },
-                                "running_only": { "type": "boolean" },
                                 "check_signature": { "type": "boolean" },
                                 "include_microsoft": { "type": "boolean" },
                                 "up_only": { "type": "boolean" },
-                                "host": { "type": "string", "description": "Hostname or IP for net_diag" },
-                                "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
-                                "timeout_ms": { "type": "integer", "minimum": 100, "maximum": 15000 },
-                                "direction": { "type": "string", "enum": ["inbound", "outbound", "both"] },
                                 "enabled_only": { "type": "boolean" },
-                                "limit": { "type": "integer", "minimum": 1, "maximum": 200 }
+                                "limit": { "type": "integer", "minimum": 1, "maximum": 200 },
+                                "timeout_ms": { "type": "integer", "minimum": 100, "maximum": 15000 }
                             },
                             "required": ["op"]
                         }
@@ -134,12 +134,12 @@ impl Tool for WinDiagBatchTool {
             for (idx, mut op_val) in ops.into_iter().enumerate() {
                 let ws_root = ctx.workspace_root.clone();
                 handles.push(tokio::task::spawn_blocking(move || {
+                    let op_t0 = std::time::Instant::now();
                     let kind = op_val
                         .get("op")
                         .and_then(Value::as_str)
                         .unwrap_or("unknown")
                         .to_string();
-                    let header = format!("=== [{idx}] win_diag:{kind} ===");
                     let body = match kind.as_str() {
                         "events" => win_core::run_win_events(&op_val),
                         "hw_tree" => win_core::run_win_hw_tree(&op_val),
@@ -166,6 +166,10 @@ impl Tool for WinDiagBatchTool {
                         other => Err(format!("Unsupported win_diag op '{other}'")),
                     }
                     .unwrap_or_else(|e| format!("[error: {e}]"));
+                    let header = format!(
+                        "=== [{idx}] win_diag:{kind} ({}ms) ===",
+                        op_t0.elapsed().as_millis()
+                    );
                     BatchEntry { header, body }
                 }));
             }
@@ -183,5 +187,20 @@ impl Tool for WinDiagBatchTool {
 
             ToolOutput::ok(digest::format_batch_waterfill(entries, budget))
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn win_diag_schema_preserves_limit_after_filters_for_gbnf() {
+        let s = serde_json::to_string(&WinDiagBatchTool.schema().parameters).unwrap();
+        let pos = |k: &str| s.find(&format!("\"{k}\"")).unwrap_or_else(|| panic!("missing {k}"));
+        assert!(pos("op") < pos("running_only"));
+        assert!(pos("running_only") < pos("limit"));
+        assert!(pos("filter") < pos("limit"));
+        assert!(pos("limit") < pos("timeout_ms"));
     }
 }
