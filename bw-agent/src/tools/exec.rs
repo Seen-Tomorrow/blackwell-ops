@@ -477,21 +477,47 @@ fn spawn_capped_reader<R: Read + Send + 'static>(mut reader: R, tx: mpsc::Sender
     });
 }
 
+/// Returns true only when shell metacharacters appear in UNQUOTED positions
+/// (or `$var` expansion inside double quotes / newlines anywhere).
+/// Keeps quoted inline scripts like `python -c "import time; print(time.time_ns())"`
+/// and `git log --format="%h %s"` on the zero-overhead direct `.exe` spawn path.
 fn contains_shell_syntax(cmd: &str) -> bool {
-    cmd.contains('\n')
-        || cmd.contains('\r')
-        || cmd.contains('|')
-        || cmd.contains('&')
-        || cmd.contains(';')
-        || cmd.contains('>')
-        || cmd.contains('<')
-        || cmd.contains('`')
-        || cmd.contains('$')
-        || cmd.contains('%')
-        || cmd.contains('(')
-        || cmd.contains(')')
-        || cmd.contains('*')
-        || cmd.contains('?')
+    let chars: Vec<char> = cmd.chars().collect();
+    let mut quote: Option<char> = None;
+    let mut i = 0usize;
+    while i < chars.len() {
+        let ch = chars[i];
+        if ch == '\n' || ch == '\r' {
+            return true;
+        }
+        match quote {
+            Some(q) => {
+                if ch == q {
+                    quote = None;
+                } else if q == '"' && ch == '\\' && i + 1 < chars.len() && chars[i + 1] == '"' {
+                    i += 1;
+                } else if q == '"' && ch == '$' {
+                    if let Some(&next) = chars.get(i + 1) {
+                        if next.is_ascii_alphabetic() || next == '_' || next == '{' {
+                            return true;
+                        }
+                    }
+                }
+            }
+            None => {
+                if ch == '"' || ch == '\'' {
+                    quote = Some(ch);
+                } else if matches!(
+                    ch,
+                    '|' | '&' | ';' | '>' | '<' | '`' | '$' | '%' | '(' | ')' | '*' | '?'
+                ) {
+                    return true;
+                }
+            }
+        }
+        i += 1;
+    }
+    quote.is_some()
 }
 
 fn try_parse_simple_argv(cmd: &str) -> Option<Vec<String>> {
@@ -652,19 +678,51 @@ fn quote_win_token(s: &str) -> String {
 }
 
 fn needs_powershell(cmd: &str) -> bool {
-    // Explicit PowerShell sigils/operators
-    if cmd.contains('$')
-        || cmd.contains('`')
-        || cmd.contains(';')
-        || cmd.contains("@(")
-        || cmd.contains("@{")
-        || cmd.contains('\n')
-        || cmd.contains('\r')
-    {
-        return true;
+    // Check quote-aware PowerShell sigils/operators (ignore `;` inside quoted inline scripts
+    // like `echo START && python -c "import time; print(1)"` so they take the fast cmd.exe path).
+    let chars: Vec<char> = cmd.chars().collect();
+    let mut quote: Option<char> = None;
+    let mut unquoted = String::with_capacity(cmd.len());
+    let mut i = 0usize;
+    while i < chars.len() {
+        let ch = chars[i];
+        if ch == '\n' || ch == '\r' {
+            return true;
+        }
+        match quote {
+            Some(q) => {
+                if ch == q {
+                    quote = None;
+                } else if q == '"' && ch == '\\' && i + 1 < chars.len() && chars[i + 1] == '"' {
+                    i += 1;
+                } else if q == '"' && ch == '$' {
+                    if let Some(&next) = chars.get(i + 1) {
+                        if next.is_ascii_alphabetic() || next == '_' || next == '{' {
+                            return true;
+                        }
+                    }
+                }
+            }
+            None => {
+                if ch == '"' || ch == '\'' {
+                    quote = Some(ch);
+                    unquoted.push(' ');
+                } else {
+                    if matches!(ch, '$' | '`' | ';') {
+                        return true;
+                    }
+                    if ch == '@' && matches!(chars.get(i + 1), Some('(' | '{')) {
+                        return true;
+                    }
+                    unquoted.push(ch);
+                }
+            }
+        }
+        i += 1;
     }
-    let low = cmd.to_ascii_lowercase();
-    // PowerShell comparison operators or common verb-noun cmdlets
+
+    let low = unquoted.to_ascii_lowercase();
+    // PowerShell comparison operators or common verb-noun cmdlets (in unquoted command positions)
     const PS_MARKERS: &[&str] = &[
         " -eq ",
         " -ne ",
@@ -892,7 +950,32 @@ mod tests {
         );
         assert!(!needs_powershell("echo hello && dir /b"));
         assert!(!needs_powershell("cargo test && cargo clippy"));
+        assert!(!needs_powershell(
+            r#"echo START && python -c "import time; print(int(time.time()*1000))""#
+        ));
         assert!(needs_powershell("Get-Process | Select-Object -First 5"));
         assert!(needs_powershell("echo $env:PATH"));
+        assert!(needs_powershell(r#"echo "hello $env:USERNAME""#));
+
+        // Quote-aware direct `.exe` argv parsing: inline python/node/git quoted scripts stay direct!
+        assert_eq!(
+            try_parse_simple_argv(r#"python -c "import time; print(time.time_ns())""#),
+            Some(vec![
+                "python".to_string(),
+                "-c".to_string(),
+                "import time; print(time.time_ns())".to_string()
+            ])
+        );
+        assert_eq!(
+            try_parse_simple_argv(r#"git log --format="%h %s" -n 5"#),
+            Some(vec![
+                "git".to_string(),
+                "log".to_string(),
+                "--format=%h %s".to_string(),
+                "-n".to_string(),
+                "5".to_string()
+            ])
+        );
+        assert!(try_parse_simple_argv(r#"echo "hello $env:USERNAME""#).is_none());
     }
 }

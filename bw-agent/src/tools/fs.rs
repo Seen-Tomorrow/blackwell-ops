@@ -808,7 +808,7 @@ impl Tool for FsBatchTool {
     fn schema(&self) -> ToolSchema {
         ToolSchema {
             name: self.name().into(),
-            description: "Execute 1 to 16 read-only filesystem operations ('read', 'grep', 'find', 'outline') in parallel in a single turn under a proportional water-filling byte budget. Strongly preferred over multiple sequential read/grep calls.".into(),
+            description: "Execute 1 to 16 read-only filesystem operations ('read', 'grep', 'find', 'outline') in parallel in a single turn under a proportional water-filling byte budget. Strongly preferred over multiple sequential read/grep calls. For op='find', set counts_only=true to count files per directory in 1 call without listing all paths; for broad op='grep' over large trees, set counts_only=true or narrow path/glob.".into(),
             parameters: json!({
                 "type": "object",
                 "properties": {
