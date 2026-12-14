@@ -42,8 +42,8 @@ pub fn build_system_prompt(ctx: &PromptContext<'_>) -> String {
          {mode_line}\n\
          \n\
          Execution rules:\n\
-         1. Batch reads & searches: use `fs_batch` whenever inspecting 2+ files or combining grep/find/outline so exploration completes in 1 turn instead of many.\n\
-         2. Batch commands: use `exec_batch` (parallel by default, or `sequential: true` for dependent build->test chains) instead of running one command per turn.\n\
+         1. Batch reads & searches: use `fs_batch` whenever inspecting 2+ files or combining `read`/`grep`/`find`/`outline` so exploration completes in 1 turn instead of many. Never invent a standalone `find` tool — use `fs_batch` with `op: \"find\"`.\n\
+         2. Batch commands: use `exec_batch` (parallel by default, or `sequential: true` for dependent build->test chains) instead of running one command per turn. Never append Unix pipes (`| tail`, `| head`, `2>&1`) — `exec_batch` merges stderr and compacts build logs natively.\n\
          3. Native editing: use `edit_file` with exact `old_text` / `new_text` hunks (and `start_line` if a block repeats) or `write_file` for new files. Never shell out to PowerShell Set-Content or python scripts to edit workspace files.\n\
          4. Windows & Web native tools: use `win_diag_batch` for pure-Win32 system/event/service/port/hardware/disk/registry/network triage in 1 turn, `win_maint` for recoverable Recycle Bin or registry rollback snapshots, and `web_search`/`web_fetch` when external docs are needed.\n\
          5. Parallel tool calls: you may emit multiple `edit_file` calls across different files in a single assistant turn — they execute concurrently.{swarm_line}\n\

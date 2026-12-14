@@ -323,8 +323,17 @@ fn run_grep_op(args: &Value, target: &Path, root: &Path, rg_bin: &Path) -> Resul
     let output = match cmd.output() {
         Ok(o) => o,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            // Pure-Rust fallback if rg.exe isn't on PATH or bundled.
-            return fallback_rust_grep(pattern, target, root, case_insensitive, fixed_strings, counts_only, max_results);
+            // Pure-Rust parallel fallback if rg.exe isn't on PATH or bundled.
+            return fallback_rust_grep(
+                pattern,
+                target,
+                root,
+                glob,
+                case_insensitive,
+                fixed_strings,
+                counts_only,
+                max_results,
+            );
         }
         Err(e) => return Err(format!("Failed to execute rg: {e}")),
     };
@@ -357,15 +366,74 @@ fn run_grep_op(args: &Value, target: &Path, root: &Path, rg_bin: &Path) -> Resul
     Ok(lines.join("\n"))
 }
 
+fn is_binary_ext(path: &Path) -> bool {
+    let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+        return false;
+    };
+    matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "fatbin"
+            | "cubin"
+            | "ptx"
+            | "o"
+            | "obj"
+            | "lib"
+            | "dll"
+            | "exe"
+            | "pdb"
+            | "gguf"
+            | "safetensors"
+            | "bin"
+            | "wasm"
+            | "png"
+            | "jpg"
+            | "jpeg"
+            | "gif"
+            | "webp"
+            | "ico"
+            | "pdf"
+            | "zip"
+            | "tar"
+            | "gz"
+            | "7z"
+            | "pyc"
+            | "pyd"
+            | "so"
+            | "dylib"
+            | "a"
+            | "ttf"
+            | "woff"
+            | "woff2"
+            | "mp4"
+            | "wav"
+            | "mp3"
+    )
+}
+
+fn matches_simple_glob(rel: &str, glob: &str) -> bool {
+    let g = glob.trim().to_ascii_lowercase();
+    if g.is_empty() || g == "*" || g == "**/*" {
+        return true;
+    }
+    let rel_low = rel.to_ascii_lowercase();
+    if let Some(ext) = g.strip_prefix("*.") {
+        return rel_low.ends_with(&format!(".{ext}"));
+    }
+    let needle = g.trim_matches('*');
+    rel_low.contains(needle)
+}
+
 fn fallback_rust_grep(
     pattern: &str,
     target: &Path,
     root: &Path,
+    glob: Option<&str>,
     case_insensitive: bool,
     fixed_strings: bool,
     counts_only: bool,
     max_results: usize,
 ) -> Result<String, String> {
+    const MAX_GREP_FILE_BYTES: u64 = 2 * 1024 * 1024;
     let rx_pat = if fixed_strings {
         regex::escape(pattern)
     } else {
@@ -379,39 +447,95 @@ fn fallback_rust_grep(
     let rx = regex::Regex::new(&rx_str).map_err(|e| format!("Invalid regex: {e}"))?;
 
     let mut files = Vec::new();
-    collect_files_walk(target, 4000, &mut files);
-    let mut out = Vec::new();
+    collect_files_walk(target, 12_000, true, &mut files);
+    if let Some(g) = glob {
+        files.retain(|f| matches_simple_glob(&display_rel(f, root), g));
+    }
 
-    for f in files {
-        if out.len() >= max_results {
-            out.push(format!("... [truncated at {max_results} matches]"));
-            break;
-        }
-        let Ok(raw) = std::fs::read(&f) else { continue };
-        let Ok((text, _)) = crate::tools::cache::decode_text_bytes(&raw) else {
-            continue;
-        };
-        let rel = display_rel(&f, root);
-        if counts_only {
-            let count = text.lines().filter(|l| rx.is_match(l)).count();
-            if count > 0 {
-                out.push(format!("{rel}:{count}"));
-            }
-        } else {
-            for (idx, line) in text.lines().enumerate() {
-                if rx.is_match(line) {
-                    out.push(format!("{rel}:{}:{}", idx + 1, line.trim_end_matches('\r')));
-                    if out.len() >= max_results {
+    let workers = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .clamp(1, 8)
+        .min(files.len().max(1));
+    let chunk_size = (files.len() + workers - 1) / workers;
+    let total_hits = std::sync::atomic::AtomicUsize::new(0);
+
+    let per_chunk: Vec<Vec<String>> = std::thread::scope(|s| {
+        let mut handles = Vec::with_capacity(workers);
+        for chunk in files.chunks(chunk_size.max(1)) {
+            let rx_ref = &rx;
+            let hits_ref = &total_hits;
+            handles.push(s.spawn(move || {
+                let mut local = Vec::new();
+                for f in chunk {
+                    if hits_ref.load(std::sync::atomic::Ordering::Relaxed) >= max_results {
                         break;
                     }
+                    let Ok(raw) = std::fs::read(f) else { continue };
+                    if raw.len() as u64 > MAX_GREP_FILE_BYTES {
+                        continue;
+                    }
+                    // Fast binary check on first 512 bytes (skip NUL-bearing files without UTF-8 decode).
+                    if raw.iter().take(512).any(|&b| b == 0) {
+                        continue;
+                    }
+                    let Ok((text, _)) = crate::tools::cache::decode_text_bytes(&raw) else {
+                        continue;
+                    };
+                    let rel = display_rel(f, root);
+                    if counts_only {
+                        let count = text.lines().filter(|l| rx_ref.is_match(l)).count();
+                        if count > 0 {
+                            local.push(format!("{rel}:{count}"));
+                            hits_ref.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        }
+                    } else {
+                        for (idx, line) in text.lines().enumerate() {
+                            if rx_ref.is_match(line) {
+                                local.push(format!(
+                                    "{rel}:{}:{}",
+                                    idx + 1,
+                                    line.trim_end_matches('\r')
+                                ));
+                                if hits_ref.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1
+                                    >= max_results
+                                {
+                                    break;
+                                }
+                            }
+                        }
+                    }
                 }
+                local
+            }));
+        }
+        handles
+            .into_iter()
+            .map(|h| h.join().unwrap_or_default())
+            .collect()
+    });
+
+    let mut out = Vec::new();
+    let mut truncated = false;
+    for chunk_res in per_chunk {
+        for line in chunk_res {
+            if out.len() >= max_results {
+                truncated = true;
+                break;
             }
+            out.push(line);
+        }
+        if truncated {
+            break;
         }
     }
 
     if out.is_empty() {
         Ok("[no matches]".to_string())
     } else {
+        if truncated {
+            out.push(format!("... [truncated at {max_results} matches]"));
+        }
         Ok(out.join("\n"))
     }
 }
@@ -460,7 +584,7 @@ fn run_find_op(args: &Value, target: &Path, root: &Path, rg_bin: &Path) -> Resul
         }
         _ => {
             let mut files = Vec::new();
-            collect_files_walk(target, max_results + 1, &mut files);
+            collect_files_walk(target, max_results + 1, false, &mut files);
             let mut out: Vec<String> = files
                 .into_iter()
                 .take(max_results)
@@ -495,7 +619,7 @@ fn run_outline_op(args: &Value, target: &Path, ctx: &ToolContext) -> Result<Stri
     if target.is_file() {
         targets.push(target.to_path_buf());
     } else if target.is_dir() {
-        collect_files_walk(target, 120, &mut targets);
+        collect_files_walk(target, 120, true, &mut targets);
     } else {
         return Err(format!("Path does not exist: {}", target.display()));
     }
@@ -560,37 +684,63 @@ fn is_outline_line(t: &str) -> bool {
         || t.starts_with("### ")
 }
 
-fn collect_files_walk(dir: &Path, limit: usize, out: &mut Vec<PathBuf>) {
+fn collect_files_walk(dir: &Path, limit: usize, skip_binaries: bool, out: &mut Vec<PathBuf>) {
     if out.len() >= limit {
         return;
     }
     if dir.is_file() {
-        out.push(dir.to_path_buf());
+        if !skip_binaries || !is_binary_ext(dir) {
+            out.push(dir.to_path_buf());
+        }
         return;
     }
     let Ok(rd) = std::fs::read_dir(dir) else {
         return;
     };
-    let mut entries: Vec<PathBuf> = rd.filter_map(|e| e.ok().map(|x| x.path())).collect();
-    entries.sort();
-    for p in entries {
+    // Use DirEntry::file_type() which reads WIN32_FIND_DATA directly with zero extra stat syscalls.
+    let mut entries: Vec<(PathBuf, bool)> = Vec::new();
+    for entry in rd.flatten() {
+        let Ok(ft) = entry.file_type() else { continue };
+        let path = entry.path();
+        if ft.is_dir() {
+            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            if matches!(
+                name.as_str(),
+                ".git"
+                    | "node_modules"
+                    | "target"
+                    | "dist"
+                    | ".cargo"
+                    | "tmp"
+                    | ".zig-cache"
+                    | "zig-out"
+                    | ".tmpnvcc"
+                    | "__pycache__"
+                    | ".venv"
+                    | "venv"
+                    | ".next"
+                    | ".cache"
+                    | ".idea"
+                    | ".vscode"
+            ) {
+                continue;
+            }
+            entries.push((path, true));
+        } else if ft.is_file() {
+            if skip_binaries && is_binary_ext(&path) {
+                continue;
+            }
+            entries.push((path, false));
+        }
+    }
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    for (p, is_dir) in entries {
         if out.len() >= limit {
             break;
         }
-        let name = p
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("")
-            .to_ascii_lowercase();
-        if matches!(
-            name.as_str(),
-            ".git" | "node_modules" | "target" | "dist" | ".cargo" | "tmp"
-        ) {
-            continue;
-        }
-        if p.is_dir() {
-            collect_files_walk(&p, limit, out);
-        } else if p.is_file() {
+        if is_dir {
+            collect_files_walk(&p, limit, skip_binaries, out);
+        } else {
             out.push(p);
         }
     }

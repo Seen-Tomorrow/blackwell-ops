@@ -266,6 +266,73 @@ impl CmdRunResult {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OutputSlice {
+    None,
+    Head(usize),
+    Tail(usize),
+}
+
+/// Strip harmless Linux-isms from the tail of a command so Windows direct `.exe`
+/// execution succeeds on the first try without spawning `cmd.exe` or failing on
+/// missing Unix `tail`/`head` utilities:
+/// - Trailing `2>&1` (stdout+stderr are always captured together natively)
+/// - Trailing `| tail -n N` / `| tail -N` / `| head -n N` / `| head -N`
+fn normalize_windows_cmd(raw: &str) -> (&str, OutputSlice) {
+    let mut s = raw.trim();
+    let mut slice = OutputSlice::None;
+
+    // Check trailing `| tail ...` or `| head ...` (only if the RHS is strictly a tail/head filter).
+    if let Some(pipe_idx) = s.rfind('|') {
+        let rhs = s[pipe_idx + 1..].trim();
+        let parts: Vec<&str> = rhs.split_whitespace().collect();
+        let parsed = match parts.as_slice() {
+            ["tail", "-n", n] => n.parse::<usize>().ok().map(OutputSlice::Tail),
+            ["tail", flag] if flag.starts_with('-') => {
+                flag[1..].parse::<usize>().ok().map(OutputSlice::Tail)
+            }
+            ["tail"] => Some(OutputSlice::Tail(10)),
+            ["head", "-n", n] => n.parse::<usize>().ok().map(OutputSlice::Head),
+            ["head", flag] if flag.starts_with('-') => {
+                flag[1..].parse::<usize>().ok().map(OutputSlice::Head)
+            }
+            ["head"] => Some(OutputSlice::Head(10)),
+            _ => None,
+        };
+        if let Some(sl) = parsed {
+            s = s[..pipe_idx].trim();
+            slice = sl;
+        }
+    }
+
+    // Strip redundant trailing `2>&1` (stdout and stderr are already merged).
+    if let Some(stripped) = s.strip_suffix("2>&1") {
+        s = stripped.trim_end();
+    }
+
+    (s, slice)
+}
+
+fn apply_output_slice(text: String, slice: OutputSlice) -> String {
+    match slice {
+        OutputSlice::None => text,
+        OutputSlice::Head(n) => {
+            if n == 0 {
+                return String::new();
+            }
+            text.lines().take(n).collect::<Vec<_>>().join("\n")
+        }
+        OutputSlice::Tail(n) => {
+            if n == 0 {
+                return String::new();
+            }
+            let lines: Vec<&str> = text.lines().collect();
+            let start = lines.len().saturating_sub(n);
+            lines[start..].join("\n")
+        }
+    }
+}
+
 fn run_single_command(
     raw_cmd: &str,
     cwd: &Path,
@@ -275,7 +342,8 @@ fn run_single_command(
     cancel: &CancellationToken,
 ) -> CmdRunResult {
     let t0 = Instant::now();
-    let (mut cmd, direct) = build_command(raw_cmd, cwd, bundled_bin);
+    let (effective_cmd, output_slice) = normalize_windows_cmd(raw_cmd);
+    let (mut cmd, direct) = build_command(effective_cmd, cwd, bundled_bin);
     cmd.current_dir(cwd)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -371,11 +439,12 @@ fn run_single_command(
         combined.push_str(&err_str);
     }
 
-    let final_output = if compact {
+    let compacted = if compact {
         digest::compact_build_log(&combined)
     } else {
         digest::strip_ansi_and_progress(&combined)
     };
+    let final_output = apply_output_slice(compacted, output_slice);
 
     CmdRunResult {
         cmd: raw_cmd.to_string(),
@@ -737,5 +806,30 @@ mod tests {
         assert!(out.content.contains("second-cmd"));
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn windows_cmd_normalizer_strips_redundant_stderr_and_tail_head_pipes() {
+        assert_eq!(
+            normalize_windows_cmd("cargo test --quiet stats 2>&1 | tail -30"),
+            ("cargo test --quiet stats", OutputSlice::Tail(30))
+        );
+        assert_eq!(
+            normalize_windows_cmd("git log --oneline | head -n 5"),
+            ("git log --oneline", OutputSlice::Head(5))
+        );
+        assert_eq!(
+            normalize_windows_cmd("cargo test 2>&1"),
+            ("cargo test", OutputSlice::None)
+        );
+        assert!(try_parse_simple_argv("cargo test --quiet stats").is_some());
+        assert_eq!(
+            apply_output_slice("a\nb\nc\nd".into(), OutputSlice::Tail(2)),
+            "c\nd"
+        );
+        assert_eq!(
+            apply_output_slice("a\nb\nc\nd".into(), OutputSlice::Head(2)),
+            "a\nb"
+        );
     }
 }

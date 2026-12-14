@@ -10,13 +10,15 @@
  *   - Opens OPERATIONS -> BW NATIVE
  *   - Runs isolated sandbox scenarios:
  *       list-sets : inspect saved endpoint sets and currently running seats
- *       coding    : fs_batch -> edit_file -> exec_batch in temp workspace
- *       approval  : POLICY:ASK -> win_maint recycle -> click ALLOW ONCE banner
- *       win-diag  : POLICY:READ-ONLY -> win_diag_batch pure-Win32 triage
- *       cancel    : long turn -> click HARD CANCEL -> verify slot idle
- *       swarm     : multi-file parallel spawn_agents -> wait_agents -> metrics
- *       all       : runs coding, approval, win-diag, cancel, swarm in sequence
- *       custom    : run any --prompt against --workspace
+ *       coding          : fs_batch -> edit_file -> exec_batch in temp workspace
+ *       checkpoint-undo : edit file -> open Diff Drawer -> click UNDO TURN -> verify restored
+ *       approval        : POLICY:ASK -> win_maint recycle -> click ALLOW ONCE banner
+ *       win-diag        : POLICY:READ-ONLY -> win_diag_batch pure-Win32 triage
+ *       cancel          : long turn -> click CANCEL -> verify slot idle
+ *       steer           : active turn -> send mid-turn STEER -> verify steer injected
+ *       swarm           : multi-file parallel spawn_agents -> wait_agents -> metrics
+ *       all             : runs coding, checkpoint-undo, approval, win-diag, cancel, swarm
+ *       custom          : run any --prompt against --workspace
  *
  * Examples:
  *   node scripts/native-harness-e2e.mjs list-sets
@@ -42,6 +44,8 @@ const { values, positionals } = parseArgs({
     "timeout-s": { type: "string", default: "180" },
     out: { type: "string" },
     shot: { type: "string" },
+    "shot-popover": { type: "string" },
+    "shot-diff": { type: "string" },
   },
 });
 
@@ -249,19 +253,13 @@ async function setUiControls(cdp, { policy, swarmMode }) {
   if (swarmMode) {
     await cdp.invokeTauri("native_harness_set_swarm_mode", { mode: swarmMode });
   }
-  // Sync UI state by clicking SYNC or triggering metadata refresh via seat select.
+  // Sync React UI status from backend.
   await cdp.evalJson(`(() => {
-    const sel = document.querySelector('[data-native-policy]');
-    if (sel && ${JSON.stringify(Boolean(policy))}) {
-      sel.value = ${JSON.stringify(policy ?? "")};
-      sel.dispatchEvent(new Event('change', { bubbles: true }));
-    }
-    const sw = document.querySelector('[data-native-swarm-mode]');
-    if (sw && ${JSON.stringify(Boolean(swarmMode))}) {
-      sw.value = ${JSON.stringify(swarmMode ?? "")};
-      sw.dispatchEvent(new Event('change', { bubbles: true }));
-    }
+    const syncBtn = Array.from(document.querySelectorAll('[data-native-workspace] button'))
+      .find((b) => b.textContent?.trim() === 'SYNC');
+    syncBtn?.click();
   })()`);
+  await sleep(200);
 }
 
 async function createAndSelectSession(cdp, cwd, seatId) {
@@ -388,6 +386,83 @@ async function runScenario(cdp, seats, name) {
       const content = fs.readFileSync(path.join(sandbox, "calc.py"), "utf8");
       if (!content.includes("a + b")) {
         throw new Error(`Expected calc.py to contain 'a + b', got:\n${content}`);
+      }
+    } else if (name === "checkpoint-undo") {
+      sandbox = makeSandbox("undo");
+      const target = path.join(sandbox, "config.txt");
+      const original = "MODE=original\nPORT=8080\n";
+      fs.writeFileSync(target, original, "utf8");
+      await setUiControls(cdp, { policy: "allow", swarmMode: values["swarm-mode"] });
+      sessionId = await createAndSelectSession(cdp, sandbox, brainSeat.seatId);
+      await sendPromptViaUi(
+        cdp,
+        "Read config.txt and edit it with edit_file to change MODE=original to MODE=patched.",
+      );
+      const { errorBanner } = await waitForTurnCompletion(cdp);
+      if (errorBanner) throw new Error(`UI error banner: ${errorBanner}`);
+      const patched = fs.readFileSync(target, "utf8");
+      if (!patched.includes("MODE=patched")) {
+        throw new Error(`Expected config.txt to be patched, got:\n${patched}`);
+      }
+      // Open Checkpoints & Diffs drawer and capture optional screenshot
+      const drawerOpen = await cdp.evalJson(`Boolean(document.querySelector('[data-native-diff-drawer]'))`);
+      if (!drawerOpen) {
+        await cdp.evalJson(`document.querySelector('[data-native-diff-toggle]')?.click()`);
+      }
+      await pollUntil(
+        () => cdp.evalJson(`Boolean(document.querySelector('[data-native-undo-turn]:not(:disabled)'))`),
+        8_000,
+        200,
+        "enabled UNDO TURN button in diff drawer",
+      );
+      if (values["shot-diff"]) {
+        await cdp.screenshot(values["shot-diff"]);
+        console.log(`[e2e] Saved diff drawer screenshot -> ${values["shot-diff"]}`);
+      }
+      await cdp.evalJson(`document.querySelector('[data-native-undo-turn]:not(:disabled)')?.click()`);
+      await pollUntil(
+        async () => fs.readFileSync(target, "utf8") === original,
+        8_000,
+        200,
+        "config.txt restoration after UNDO TURN",
+      );
+      // Close drawer cleanly after verifying
+      await cdp.evalJson(`document.querySelector('[data-native-diff-toggle]')?.click()`);
+    } else if (name === "steer") {
+      sandbox = makeSandbox("steer");
+      fs.writeFileSync(path.join(sandbox, "notes.txt"), "INITIAL\n", "utf8");
+      await setUiControls(cdp, { policy: "allow", swarmMode: values["swarm-mode"] });
+      sessionId = await createAndSelectSession(cdp, sandbox, brainSeat.seatId);
+      await sendPromptViaUi(
+        cdp,
+        "First run exec_batch with `ping -n 4 127.0.0.1`, then read notes.txt and reply with one sentence.",
+      );
+      await pollUntil(
+        () =>
+          cdp.evalJson(
+            `document.querySelector('[data-native-workspace]')?.getAttribute('data-native-status') === 'active'`,
+          ),
+        10_000,
+        150,
+        "turn to enter active state for steer",
+      );
+      await sleep(900);
+      await cdp.evalJson(`(() => {
+        const ta = document.querySelector('[data-native-prompt]');
+        if (!ta) throw new Error('Composer textarea not found during active turn');
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+        setter.call(ta, 'Include the exact codeword BLACKWELL_STEER_OK in your final reply.');
+        ta.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`);
+      await sleep(100);
+      await cdp.evalJson(`document.querySelector('[data-native-steer]')?.click()`);
+      const { errorBanner } = await waitForTurnCompletion(cdp);
+      if (errorBanner) throw new Error(`UI error banner: ${errorBanner}`);
+      const hasSteerTag = await cdp.evalJson(
+        `document.querySelector('[data-native-workspace]')?.textContent?.includes('MID-TURN STEER') ?? false`,
+      );
+      if (!hasSteerTag) {
+        throw new Error("Expected MID-TURN STEER entry in timeline after clicking STEER");
       }
     } else if (name === "approval") {
       sandbox = makeSandbox("approval");
@@ -545,7 +620,9 @@ async function main() {
     await openNativeTab(cdp);
 
     const plan =
-      suite === "all" ? ["coding", "approval", "win-diag", "cancel", "swarm"] : [suite];
+      suite === "all"
+        ? ["coding", "checkpoint-undo", "approval", "win-diag", "cancel", "steer", "swarm"]
+        : [suite];
     const results = [];
 
     for (const sc of plan) {
@@ -564,6 +641,15 @@ async function main() {
       } else {
         console.error(`[FAIL] ${sc} (${res.elapsedMs}ms): ${res.error}`);
       }
+    }
+
+    if (values["shot-popover"]) {
+      await cdp.evalJson(`document.querySelector('[data-native-settings-trigger]')?.click()`);
+      await sleep(250);
+      await cdp.screenshot(values["shot-popover"]);
+      console.log(`[e2e] Saved settings popover screenshot -> ${values["shot-popover"]}`);
+      await cdp.evalJson(`document.querySelector('[data-native-settings-trigger]')?.click()`);
+      await sleep(150);
     }
 
     if (values.shot) {

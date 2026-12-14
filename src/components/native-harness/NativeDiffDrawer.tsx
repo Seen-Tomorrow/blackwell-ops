@@ -62,8 +62,9 @@ export default function NativeDiffDrawer({
             zero-git per-turn undo checkpoint.
           </div>
         ) : (
-          checkpoints.map((turn) => {
+          checkpoints.map((turn, turnIdx) => {
             const anyActive = turn.files.some((f) => !f.reverted);
+            const autoOpenDiff = turnIdx === 0 && turn.files.length <= 3;
             return (
               <div key={turn.turnId} className={styles.turnCard}>
                 <div className={styles.turnHeader}>
@@ -83,7 +84,7 @@ export default function NativeDiffDrawer({
                 </div>
 
                 {turn.files.map((file) => (
-                  <details key={file.path} className={styles.fileCard}>
+                  <details key={file.path} className={styles.fileCard} open={autoOpenDiff}>
                     <summary className={styles.fileSummary}>
                       <span
                         className={`${styles.filePath} ${

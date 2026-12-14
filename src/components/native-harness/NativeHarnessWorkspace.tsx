@@ -293,9 +293,17 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
     ? watchedSubagent.entries
     : activeSession?.entries ?? [];
 
+  const lastEntryLen = useMemo(() => {
+    const last = visibleEntries[visibleEntries.length - 1];
+    if (!last) return 0;
+    if (last.kind === "assistant") return last.text.length + last.reasoning.length;
+    if (last.kind === "tool") return (last.output?.length ?? 0) + (last.diff?.length ?? 0);
+    return last.text.length;
+  }, [visibleEntries]);
+
   useEffect(() => {
-    timelineEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [visibleEntries.length]);
+    timelineEndRef.current?.scrollIntoView({ behavior: "auto" });
+  }, [visibleEntries.length, lastEntryLen]);
 
   const effectiveCwd = activeSession?.cwd || workspaceCwd;
 
