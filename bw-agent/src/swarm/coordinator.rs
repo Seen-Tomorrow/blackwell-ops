@@ -699,9 +699,23 @@ impl SwarmCoordinator {
 
     pub fn status_of(&self, agent_id: Option<&str>) -> serde_json::Value {
         let map = self.agents.lock();
-        let list: Vec<serde_json::Value> = map
+        let mut handles: Vec<&AgentHandle> = map
             .values()
             .filter(|h| agent_id.is_none_or(|id| id == h.agent_id))
+            .collect();
+        // Sort deterministically by numeric spawn sequence (`sub-<seq>-...`) so status
+        // matches spawn order instead of HashMap iteration order.
+        handles.sort_by_key(|h| {
+            let seq = h
+                .agent_id
+                .strip_prefix("sub-")
+                .and_then(|s| s.split('-').next())
+                .and_then(|n| n.parse::<u64>().ok())
+                .unwrap_or(u64::MAX);
+            (seq, h.agent_id.clone())
+        });
+        let list: Vec<serde_json::Value> = handles
+            .into_iter()
             .map(|h| {
                 serde_json::json!({
                     "agentId": h.agent_id,
@@ -727,11 +741,16 @@ impl SwarmCoordinator {
         Ok(format!("Cancelled subagent '{agent_id}'"))
     }
 
-    pub fn cancel_all(&self) {
+    pub fn cancel_all(&self) -> usize {
         let map = self.agents.lock();
+        let mut count = 0usize;
         for h in map.values() {
-            h.cancel.cancel();
+            if h.done_rx.borrow().is_none() && !h.cancel.is_cancelled() {
+                h.cancel.cancel();
+                count += 1;
+            }
         }
+        count
     }
 }
 

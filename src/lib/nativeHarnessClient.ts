@@ -362,6 +362,11 @@ export const nativeHarnessTurnSteer = (args: { sessionId: string; text: string }
 export const nativeHarnessTurnCancel = (sessionId: string) =>
   invoke<boolean>("native_harness_turn_cancel", { sessionId });
 
+export const nativeHarnessSubagentCancel = (args: {
+  sessionId: string;
+  agentId?: string | null;
+}) => invoke<number>("native_harness_subagent_cancel", args);
+
 export const nativeHarnessRespondApproval = (args: {
   requestId: string;
   approved: boolean;

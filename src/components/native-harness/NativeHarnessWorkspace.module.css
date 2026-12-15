@@ -636,6 +636,23 @@
   color: var(--theme-warn);
 }
 
+.stopAgentBtn {
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 3px;
+  border: 1px solid color-mix(in srgb, var(--theme-danger) 60%, transparent);
+  background: color-mix(in srgb, var(--theme-danger) 12%, transparent);
+  color: var(--theme-danger);
+  cursor: pointer;
+}
+
+.stopAgentBtn:hover {
+  border-color: var(--theme-danger);
+  background: color-mix(in srgb, var(--theme-danger) 24%, transparent);
+}
+
 .watchBanner {
   display: flex;
   align-items: center;

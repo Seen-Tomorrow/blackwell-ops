@@ -125,6 +125,7 @@ impl ApprovalGate for TauriApprovalGate {
 struct ActiveTurnHandles {
     cancel: CancellationToken,
     steer_queue: SteerQueue,
+    coordinator: Option<Arc<SwarmCoordinator>>,
 }
 
 pub struct NativeHarnessManager {
@@ -545,6 +546,7 @@ pub async fn native_harness_turn_start(
             ActiveTurnHandles {
                 cancel: cancel.clone(),
                 steer_queue: steer_queue.clone(),
+                coordinator: None,
             },
         );
     }
@@ -605,6 +607,9 @@ pub async fn native_harness_turn_start(
         event_sink.clone(),
         cancel.clone(),
     ));
+    if let Some(h) = mgr.active_turns.lock().get_mut(&session_id) {
+        h.coordinator = Some(coordinator.clone());
+    }
 
     let root_registry = Arc::new(
         mgr.registry
@@ -709,6 +714,29 @@ pub async fn native_harness_turn_cancel(
         Ok(true)
     } else {
         Ok(false)
+    }
+}
+
+#[tauri::command]
+pub async fn native_harness_subagent_cancel(
+    mgr: State<'_, NativeHarnessManager>,
+    session_id: String,
+    agent_id: Option<String>,
+) -> Result<usize, String> {
+    let coordinator = mgr
+        .active_turns
+        .lock()
+        .get(&session_id)
+        .and_then(|h| h.coordinator.clone());
+    let Some(coord) = coordinator else {
+        return Ok(0);
+    };
+    match agent_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(id) => {
+            coord.cancel_agent(id)?;
+            Ok(1)
+        }
+        None => Ok(coord.cancel_all()),
     }
 }
 

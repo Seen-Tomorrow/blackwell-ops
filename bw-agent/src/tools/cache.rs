@@ -175,7 +175,10 @@ pub fn decode_text_bytes(raw: &[u8]) -> Result<(String, Option<&'static str>), S
     let slice = raw.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(raw);
     let probe = &slice[..slice.len().min(8192)];
     if probe.contains(&0) {
-        return Err("Binary file detected (contains NUL bytes)".to_string());
+        return Err(
+            "Binary file detected (contains NUL bytes) — use win_diag_batch op='pe_inspect' for .exe/.dll binaries."
+                .to_string(),
+        );
     }
     match std::str::from_utf8(slice) {
         Ok(s) => Ok((s.to_string(), None)),

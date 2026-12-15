@@ -303,6 +303,12 @@ mod restart_manager {
                 return Ok(Vec::new());
             }
             if err != ERROR_MORE_DATA {
+                if err == 5 {
+                    return Err(
+                        "who_locks Access Denied (Win32 error 5): target file is locked by a system/elevated process or requires Administrator privileges."
+                            .to_string(),
+                    );
+                }
                 return Err(format!("RmGetList failed with Win32 error {err}"));
             }
 
@@ -335,6 +341,12 @@ mod restart_manager {
                 )
             };
             if err != 0 {
+                if err == 5 {
+                    return Err(
+                        "who_locks Access Denied (Win32 error 5): target file is locked by a system/elevated process or requires Administrator privileges."
+                            .to_string(),
+                    );
+                }
                 return Err(format!("RmGetList(2) failed with Win32 error {err}"));
             }
 

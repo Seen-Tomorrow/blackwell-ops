@@ -680,6 +680,7 @@ async fn main() {
             native_harness::native_harness_turn_start,
             native_harness::native_harness_turn_steer,
             native_harness::native_harness_turn_cancel,
+            native_harness::native_harness_subagent_cancel,
             native_harness::native_harness_respond_approval,
             native_harness::native_harness_export_metrics,
             native_harness::native_harness_verify_audit,

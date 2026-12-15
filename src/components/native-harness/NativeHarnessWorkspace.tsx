@@ -28,6 +28,7 @@ import {
   nativeHarnessSetPolicy,
   nativeHarnessSetSwarmMode,
   nativeHarnessStatus,
+  nativeHarnessSubagentCancel,
   nativeHarnessTurnCancel,
   nativeHarnessTurnStart,
   nativeHarnessTurnSteer,
@@ -659,6 +660,25 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
     }
   };
 
+  const handleStopSubagent = async (agentId?: string) => {
+    if (!activeSessionId) return;
+    try {
+      const n = await nativeHarnessSubagentCancel({
+        sessionId: activeSessionId,
+        agentId: agentId ?? null,
+      });
+      if (n > 0) {
+        setInfoBanner(
+          agentId
+            ? `Stopped subagent ${agentId} (slot released).`
+            : `Stopped ${n} active/queued subagent(s).`,
+        );
+      }
+    } catch (err) {
+      setErrorBanner(String(err));
+    }
+  };
+
   const handlePolicyChange = async (mode: NativePolicyMode) => {
     try {
       const updated = await nativeHarnessSetPolicy({ mode });
@@ -887,7 +907,7 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
             ) : (
               seats.map((s) => (
                 <option key={s.seatId} value={s.seatId}>
-                  {s.alias} ({s.role.toUpperCase()} · P={s.parallel} · {Math.round(s.slotCtx / 1024)}k)
+                  ROOT: {s.alias} ({s.role.toUpperCase()} · P={s.parallel} · {Math.round(s.slotCtx / 1024)}k)
                 </option>
               ))
             )}
@@ -1046,9 +1066,22 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
 
           {activeSession && subagentList.length > 0 && (
             <div className={styles.swarmSection}>
-              <span className={styles.sidebarTitle}>
-                SWARM AGENTS ({subagentList.length})
-              </span>
+              <div className={styles.sidebarHeader}>
+                <span className={styles.sidebarTitle}>
+                  SWARM AGENTS ({subagentList.length})
+                </span>
+                {subagentList.some((s) => s.status === "running" || s.status === "queued") && (
+                  <button
+                    type="button"
+                    className={styles.miniBtn}
+                    data-native-stop-all-subagents=""
+                    title="Stop all running and queued subagents (keeps root turn alive)"
+                    onClick={() => void handleStopSubagent()}
+                  >
+                    STOP ALL
+                  </button>
+                )}
+              </div>
               <button
                 type="button"
                 className={`${styles.agentRow} ${
@@ -1066,14 +1099,22 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
                     : sub.status === "queued"
                       ? styles.agentBadgeQueued
                       : "";
+                const canStop = sub.status === "running" || sub.status === "queued";
                 return (
-                  <button
+                  <div
                     key={sub.agentId}
-                    type="button"
                     className={`${styles.agentRow} ${
                       watchedAgentId === sub.agentId ? styles.agentRowActive : ""
                     }`}
+                    role="button"
+                    tabIndex={0}
                     onClick={() => setWatchedAgentId(sub.agentId)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setWatchedAgentId(sub.agentId);
+                      }
+                    }}
                   >
                     <span className={styles.agentName}>
                       {sub.name} ({sub.role})
@@ -1085,7 +1126,21 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
                           ? `Q#${sub.queuePosition}`
                           : sub.status.toUpperCase()}
                     </span>
-                  </button>
+                    {canStop && (
+                      <button
+                        type="button"
+                        className={styles.stopAgentBtn}
+                        data-native-stop-subagent={sub.agentId}
+                        title={`Stop ${sub.name} and release its slot`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleStopSubagent(sub.agentId);
+                        }}
+                      >
+                        ■
+                      </button>
+                    )}
+                  </div>
                 );
               })}
             </div>
@@ -1101,13 +1156,24 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
                 {watchedSubagent.slotId !== null ? ` S${watchedSubagent.slotId}` : ""} ·{" "}
                 {watchedSubagent.status.toUpperCase()})
               </span>
-              <button
-                type="button"
-                className={styles.actionBtn}
-                onClick={() => setWatchedAgentId("root")}
-              >
-                ← BACK TO ROOT
-              </button>
+              <div className={styles.headerCluster}>
+                {(watchedSubagent.status === "running" || watchedSubagent.status === "queued") && (
+                  <button
+                    type="button"
+                    className={`${styles.actionBtn} ${styles.dangerBtn}`}
+                    onClick={() => void handleStopSubagent(watchedSubagent.agentId)}
+                  >
+                    STOP AGENT
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={styles.actionBtn}
+                  onClick={() => setWatchedAgentId("root")}
+                >
+                  ← BACK TO ROOT
+                </button>
+              </div>
             </div>
           )}
 

@@ -250,11 +250,11 @@ impl Tool for ControlAgentTool {
     fn schema(&self) -> ToolSchema {
         ToolSchema {
             name: self.name().into(),
-            description: "Inspect live subagent & physical slot pool status ('status') or immediately cancel a running subagent ('cancel').".into(),
+            description: "Inspect live subagent & physical slot pool status ('status'), cancel one subagent ('cancel'), or cancel all running/queued subagents ('cancel_all').".into(),
             parameters: json!({
                 "type": "object",
                 "properties": {
-                    "action": { "type": "string", "enum": ["status", "cancel"] },
+                    "action": { "type": "string", "enum": ["status", "cancel", "cancel_all"] },
                     "agent_id": { "type": "string", "description": "Target subagent ID (required for 'cancel', optional for 'status')" }
                 },
                 "required": ["action"]
@@ -296,6 +296,10 @@ impl Tool for ControlAgentTool {
                         Ok(msg) => ToolOutput::ok(msg),
                         Err(e) => ToolOutput::err(e),
                     }
+                }
+                "cancel_all" => {
+                    let n = coord.cancel_all();
+                    ToolOutput::ok(format!("Cancelled {n} active/queued subagent(s)"))
                 }
                 other => ToolOutput::err(format!("Unsupported action '{other}'")),
             }
