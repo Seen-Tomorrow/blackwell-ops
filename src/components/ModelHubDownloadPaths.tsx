@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import type { DownloadStatus, DownloadTask, ModelPathEntry } from '@/lib/types';
+import type { DownloadTask, ModelPathEntry } from '@/lib/types';
+import { isQueueDownload } from '@/lib/downloadQueue';
 import { dispatchAppEvent, EVENTS } from '@/lib/events';
 import styles from './ModelHub.module.css';
-
-const ACTIVE_DOWNLOAD_STATUSES: DownloadStatus[] = ['downloading', 'queued', 'paused', 'scanning'];
 
 function normalizeModelPathKey(path: string): string {
   return displayModelPath(path).replace(/[/\\]+$/, '').toLowerCase();
@@ -16,7 +15,7 @@ function pathHasActiveDownloads(path: string, downloads: DownloadTask[]): boolea
   const rootPrefix = `${root}/`;
   const rootPrefixBackslash = `${root}\\`;
   return downloads.some((task) => {
-    if (!ACTIVE_DOWNLOAD_STATUSES.includes(task.status)) return false;
+    if (!isQueueDownload(task)) return false;
     const dest = normalizeModelPathKey(task.destPath);
     return dest === root || dest.startsWith(rootPrefix) || dest.startsWith(rootPrefixBackslash);
   });

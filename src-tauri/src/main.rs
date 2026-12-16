@@ -375,7 +375,9 @@ async fn main() {
             app.manage(config_arc);
 
             // ── Download Manager ──
-            let download_mgr = Arc::new(tokio::sync::RwLock::new(DownloadManager::new()));
+            let mut dm_init = DownloadManager::new();
+            dm_init.set_app_handle(app.handle().clone());
+            let download_mgr = Arc::new(tokio::sync::RwLock::new(dm_init));
 
             // Recover orphaned .part files from prior session — defer + blocking gather so
             // startup IPC (list_models) is not queued behind large .part metadata / AV scans.

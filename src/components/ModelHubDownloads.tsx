@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import type { DownloadTask, DownloadStatus, DownloadHistoryEntry } from '@/lib/types';
+import type { DownloadTask, DownloadHistoryEntry } from '@/lib/types';
+import { isHaltedDownload, isQueueDownload, queueStatusRank } from '@/lib/downloadQueue';
 import DownloadProgressRow from './DownloadProgressRow';
-
-const ACTIVE_STATUSES: DownloadStatus[] = ['downloading', 'queued', 'paused', 'scanning'];
 
 type SizeSort = 'default' | 'size-desc' | 'size-asc';
 
@@ -13,12 +12,17 @@ interface ModelHubDownloadsProps {
 
 export default function ModelHubDownloads({ downloads }: ModelHubDownloadsProps) {
   const activeDownloads = useMemo(
-    () => downloads.filter((d) => ACTIVE_STATUSES.includes(d.status)),
+    () => downloads.filter(isQueueDownload),
     [downloads],
+  );
+  const haltedDownloads = useMemo(
+    () => activeDownloads.filter(isHaltedDownload),
+    [activeDownloads],
   );
   const [actionError, setActionError] = useState<string | null>(null);
   const [sizeSort, setSizeSort] = useState<SizeSort>('default');
   const [recoveryBusy, setRecoveryBusy] = useState(false);
+  const [retryAllBusy, setRetryAllBusy] = useState(false);
   const [pane, setPane] = useState<'queue' | 'history'>('queue');
   const [history, setHistory] = useState<DownloadHistoryEntry[]>([]);
 
@@ -40,6 +44,24 @@ export default function ModelHubDownloads({ downloads }: ModelHubDownloadsProps)
     } finally {
       setRecoveryBusy(false);
     }
+  };
+
+  const handleRetryAll = async () => {
+    if (haltedDownloads.length === 0) return;
+    setRetryAllBusy(true);
+    setActionError(null);
+    const errors: string[] = [];
+    for (const task of haltedDownloads) {
+      try {
+        await invoke('resume_download', { taskId: task.id });
+      } catch (err) {
+        errors.push(typeof err === 'string' ? err : 'retry failed');
+      }
+    }
+    if (errors.length > 0) {
+      setActionError(`RETRY FAILED: ${errors[0]}`);
+    }
+    setRetryAllBusy(false);
   };
 
   // Execution order within a status group: priority ASC, then FIFO id ASC.
@@ -70,16 +92,14 @@ export default function ModelHubDownloads({ downloads }: ModelHubDownloadsProps)
 
   const sorted = useMemo(() => {
     if (sizeSort === 'default') {
-      // Match actual execution order: running (downloading/scanning) on top,
-      // queued immediately below in exact up-next order (priority ASC, FIFO id ASC),
-      // paused at the bottom.
-      const statusRank = (s: DownloadStatus): number =>
-        s === 'downloading' || s === 'scanning' ? 0 : s === 'queued' ? 1 : 2;
+      // Match execution/attention order: running on top, halted/errored immediately below
+      // so connectivity drops are never buried, then queued (priority ASC, FIFO id ASC),
+      // then paused at the bottom.
       return [...activeDownloads].sort((a, b) => {
-        const ra = statusRank(a.status);
-        const rb = statusRank(b.status);
+        const ra = queueStatusRank(a.status);
+        const rb = queueStatusRank(b.status);
         if (ra !== rb) return ra - rb;
-        if (ra === 0) return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+        if (ra <= 1) return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
         return queueOrderCompare(a, b);
       });
     }
@@ -111,7 +131,19 @@ export default function ModelHubDownloads({ downloads }: ModelHubDownloadsProps)
       <div className="dl-mgr-heading mb-2 flex items-center gap-2 font-mono tracking-wider uppercase">
         <span>Download manager</span>
         {activeDownloads.length > 0 && pane === 'queue' && (
-          <span className="dl-mgr-active">{activeDownloads.length} active</span>
+          <span
+            className={
+              haltedDownloads.length === activeDownloads.length
+                ? 'dl-row-status--danger'
+                : 'dl-mgr-active'
+            }
+          >
+            {haltedDownloads.length === activeDownloads.length
+              ? `${haltedDownloads.length} halted`
+              : haltedDownloads.length > 0
+                ? `${activeDownloads.length} active · ${haltedDownloads.length} err`
+                : `${activeDownloads.length} active`}
+          </span>
         )}
         <button
           type="button"
@@ -127,6 +159,17 @@ export default function ModelHubDownloads({ downloads }: ModelHubDownloadsProps)
         >
           HISTORY
         </button>
+        {pane === 'queue' && haltedDownloads.length >= 2 && (
+          <button
+            type="button"
+            onClick={() => { void handleRetryAll(); }}
+            disabled={retryAllBusy}
+            className="dl-mgr-tab value-chip px-1.5 py-0 font-mono rounded-sm transition-colors disabled:opacity-50"
+            title="Retry all halted downloads from their on-disk progress"
+          >
+            {retryAllBusy ? 'RETRYING…' : 'RETRY ALL'}
+          </button>
+        )}
         {pane === 'queue' && (
           <button
             type="button"

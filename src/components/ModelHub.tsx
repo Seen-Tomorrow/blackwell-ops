@@ -4,12 +4,10 @@ import ModelHubDownloadPaths from './ModelHubDownloadPaths';
 import ModelHubDownloads from './ModelHubDownloads';
 import { dispatchAppEvent, EVENTS } from '@/lib/events';
 import { useDownloadTasks } from '../hooks/useDownloadTasks';
-import type { DownloadStatus } from '@/lib/types';
+import { isQueueDownload } from '@/lib/downloadQueue';
 import TabPageHeader from './TabPageHeader';
 import styles from './ModelHub.module.css';
 import "../styles/modelhub-page.css";
-
-const ACTIVE_STATUSES: DownloadStatus[] = ['downloading', 'queued', 'paused', 'scanning'];
 
 export default function ModelHub() {
   // All task kinds (HF models, app update, provider packs, toolchain).
@@ -17,7 +15,7 @@ export default function ModelHub() {
   const completedRefs = useRef(new Set<string>());
 
   const activeCount = useMemo(
-    () => downloads.filter((d) => ACTIVE_STATUSES.includes(d.status)).length,
+    () => downloads.filter(isQueueDownload).length,
     [downloads],
   );
 

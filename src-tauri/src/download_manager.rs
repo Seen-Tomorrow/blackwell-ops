@@ -244,10 +244,94 @@ fn manifest_guard() -> std::sync::MutexGuard<'static, ()> {
     MANIFEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Canonical key for comparing download destinations (resolves relative paths,
+/// normalizes separators, and folds ASCII case on Windows so two spellings of
+/// the same file cannot produce duplicate queue or manifest entries).
+pub(crate) fn canonical_dest_key(dest_path: &str) -> String {
+    if dest_path.trim().is_empty() {
+        return String::new();
+    }
+    let resolved = crate::config::resolve_path(dest_path);
+    let normalized: PathBuf = resolved.components().collect();
+    let s = normalized.to_string_lossy();
+    #[cfg(windows)]
+    {
+        s.replace('/', "\\").to_ascii_lowercase()
+    }
+    #[cfg(not(windows))]
+    {
+        s.into_owned()
+    }
+}
+
+fn is_active_download_status(status: &DownloadStatus) -> bool {
+    matches!(
+        status,
+        DownloadStatus::Queued
+            | DownloadStatus::Downloading
+            | DownloadStatus::Paused
+            | DownloadStatus::Scanning
+    )
+}
+
+/// Deduplicate recovered tasks targeting the same destination path.
+///
+/// Keeps the strongest entry per canonical destination: prefers a batch-linked
+/// task over an unbatched one, then higher downloaded progress, then newer task ID.
+/// Returns `(kept_tasks, dropped_task_ids)`.
+fn dedupe_recovered_tasks(tasks: Vec<DownloadTask>) -> (Vec<DownloadTask>, Vec<String>) {
+    let mut kept_without_key: Vec<DownloadTask> = Vec::new();
+    let mut best_by_key: HashMap<String, DownloadTask> = HashMap::new();
+    let mut dropped_ids: Vec<String> = Vec::new();
+
+    for task in tasks {
+        let key = canonical_dest_key(&task.dest_path);
+        if key.is_empty() {
+            kept_without_key.push(task);
+            continue;
+        }
+        match best_by_key.get(&key) {
+            Some(existing) => {
+                let task_rank = (
+                    task.batch_id.is_some(),
+                    task.downloaded_bytes,
+                    task.id.as_str(),
+                );
+                let existing_rank = (
+                    existing.batch_id.is_some(),
+                    existing.downloaded_bytes,
+                    existing.id.as_str(),
+                );
+                if task_rank > existing_rank {
+                    let prev = best_by_key.insert(key, task).expect("existing entry");
+                    dropped_ids.push(prev.id);
+                } else {
+                    dropped_ids.push(task.id);
+                }
+            }
+            None => {
+                best_by_key.insert(key, task);
+            }
+        }
+    }
+
+    let mut kept: Vec<DownloadTask> = kept_without_key;
+    kept.extend(best_by_key.into_values());
+    (kept, dropped_ids)
+}
+
 /// Persist a task to the manifest for crash recovery.
+/// Enforces at most one manifest entry per canonical destination path so a
+/// newly queued/re-queued task replaces any stale/failed row for the same file.
 fn persist_task_to_manifest(task: &DownloadTask) {
     let _guard = manifest_guard();
     let mut manifest = load_manifest();
+    let dest_key = canonical_dest_key(&task.dest_path);
+    if !dest_key.is_empty() {
+        manifest.retain(|id, existing| {
+            id == &task.id || canonical_dest_key(&existing.dest_path) != dest_key
+        });
+    }
     manifest.insert(task.id.clone(), ManifestEntry {
         task_id: task.id.clone(),
         hf_model_id: task.hf_model_id.clone(),
@@ -355,11 +439,18 @@ static VENDOR_CANCEL_FLAGS: std::sync::LazyLock<
     std::sync::Mutex<HashMap<String, Arc<std::sync::atomic::AtomicBool>>>,
 > = std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
 
-/// Maximum automatic retries for transient network errors (timeouts, connection resets).
-const MAX_RETRIES: u32 = 3;
+/// Maximum automatic retries for transient network errors (timeouts, connection resets,
+/// mid-stream drops, early EOF, 429/5xx) before halting the task for manual retry.
+const MAX_RETRIES: u32 = 5;
 
-/// Base delay between retries in milliseconds (doubles each retry: 500ms, 1s, 2s).
-const RETRY_BASE_DELAY_MS: u64 = 500;
+/// Base delay between retries in milliseconds (exponential backoff capped at RETRY_MAX_DELAY_MS:
+/// 1s, 2s, 4s, 8s, 15s ≈ 30s window to ride out Wi-Fi / router blips automatically).
+const RETRY_BASE_DELAY_MS: u64 = 1000;
+const RETRY_MAX_DELAY_MS: u64 = 15_000;
+
+/// Minimum bytes received on a reconnected stream before resetting the retry counter,
+/// so a multi-GB transfer over flaky Wi-Fi gets a fresh budget after each real recovery.
+const RETRY_RESET_PROGRESS_BYTES: u64 = 64 * 1024;
 
 /// Interval between progress updates in the download loop (ms).
 const PROGRESS_INTERVAL_MS: u64 = 50;
@@ -586,7 +677,8 @@ impl DownloadManager {
         }
     }
 
-    /// Mark a Xet delta task Completed or Failed and drop it from the recovery manifest.
+    /// Mark a Xet delta task Completed or Failed.
+    /// Keeps non-cancelled failures in the recovery manifest so they stay resumable across restarts.
     pub fn finish_xet_task(
         &mut self,
         task_id: &str,
@@ -595,7 +687,11 @@ impl DownloadManager {
         status_message: Option<String>,
     ) {
         self.active_xet_workers.remove(task_id);
-        remove_task_from_manifest(task_id);
+        let keep_for_retry =
+            status == DownloadStatus::Failed && error.as_deref() != Some("Cancelled");
+        if !keep_for_retry {
+            remove_task_from_manifest(task_id);
+        }
         if let Some(t) = self.tasks.get_mut(task_id) {
             t.status = status;
             t.error = error;
@@ -604,6 +700,9 @@ impl DownloadManager {
             t.eta_seconds = 0;
             if t.status == DownloadStatus::Completed && t.total_bytes > 0 {
                 t.downloaded_bytes = t.total_bytes;
+            }
+            if keep_for_retry {
+                persist_task_to_manifest(t);
             }
         }
     }
@@ -641,6 +740,52 @@ impl DownloadManager {
             parts,
         });
         batch_id
+    }
+
+    /// Reuse an existing quant batch covering the same destination paths, or register a new one.
+    /// Prevents retrying a partially failed shard set from creating duplicate batch records.
+    pub fn find_or_begin_quant_batch(
+        &mut self,
+        hf_model_id: String,
+        hf_author: String,
+        quant_type: String,
+        parts: Vec<QuantBatchPart>,
+    ) -> String {
+        let mut target_keys: Vec<String> = parts
+            .iter()
+            .map(|p| canonical_dest_key(&p.dest_path))
+            .collect();
+        target_keys.sort();
+        target_keys.dedup();
+
+        if !target_keys.is_empty() {
+            if let Some(existing_id) = self.quant_batches.iter().find_map(|(id, batch)| {
+                let mut existing_keys: Vec<String> = batch
+                    .parts
+                    .iter()
+                    .map(|p| canonical_dest_key(&p.dest_path))
+                    .collect();
+                existing_keys.sort();
+                existing_keys.dedup();
+                (existing_keys == target_keys).then(|| id.clone())
+            }) {
+                return existing_id;
+            }
+        }
+
+        self.begin_quant_batch(hf_model_id, hf_author, quant_type, parts)
+    }
+
+    /// Remove stale in-memory Failed rows targeting the same destination path so a
+    /// replacement task never coexists with a superseded failure for the same file.
+    fn remove_failed_tasks_for_dest(&mut self, dest_path: &str) {
+        let key = canonical_dest_key(dest_path);
+        if key.is_empty() {
+            return;
+        }
+        self.tasks.retain(|_, t| {
+            !(t.status == DownloadStatus::Failed && canonical_dest_key(&t.dest_path) == key)
+        });
     }
 
     /// Paths + shard-group keys to hide from catalog while downloads are active.
@@ -697,11 +842,17 @@ impl DownloadManager {
         batch_id: Option<String>,
         self_arc: Arc<RwLock<Self>>,
     ) -> Result<String, String> {
+        if self.has_active_task_for_dest(&dest_path) {
+            return Err("A download for this file is already in progress".to_string());
+        }
+
         // Single-file downloads preflight here; a sharded batch preflights once
         // against its whole remaining size in the command that enqueues it.
         if batch_id.is_none() {
             ensure_space_for_download(&dest_path, total_bytes, &file_name)?;
         }
+
+        self.remove_failed_tasks_for_dest(&dest_path);
 
         let task_id = generate_task_id();
 
@@ -1457,6 +1608,15 @@ impl DownloadManager {
             });
         }
 
+        let (recovered, dropped_duplicates) = dedupe_recovered_tasks(recovered);
+        if !dropped_duplicates.is_empty() {
+            log::warn!(
+                "[download] Pruned {} duplicate manifest entr(y/ies) targeting the same destination",
+                dropped_duplicates.len()
+            );
+            remove_tasks_from_manifest(&dropped_duplicates);
+        }
+
         if !recovered.is_empty() {
             log::info!(
                 "[download] Gathered {} recoverable download(s) ({} stale manifest entries discarded)",
@@ -1472,11 +1632,24 @@ impl DownloadManager {
         if tasks.is_empty() {
             return;
         }
-        let count = tasks.len();
-        for task in tasks {
+        let (deduped, mut dropped_ids) = dedupe_recovered_tasks(tasks);
+        let mut inserted = 0usize;
+        for task in deduped {
+            if self.has_active_task_for_dest(&task.dest_path) {
+                if !self.tasks.contains_key(&task.id) {
+                    dropped_ids.push(task.id);
+                }
+                continue;
+            }
             self.tasks.insert(task.id.clone(), task);
+            inserted += 1;
         }
-        log::info!("[download] Recovered {} orphaned download(s) into queue", count);
+        if !dropped_ids.is_empty() {
+            remove_tasks_from_manifest(&dropped_ids);
+        }
+        if inserted > 0 {
+            log::info!("[download] Recovered {} orphaned download(s) into queue", inserted);
+        }
     }
 
     /// Recreate download tasks for sharded-batch parts left incomplete after a restart.
@@ -1501,20 +1674,20 @@ impl DownloadManager {
                 if part_bytes_ready(&part.dest_path, part.total_bytes, &part.lfs_oid) {
                     continue;
                 }
-                // Skip parts that already have a live task (queued/downloading/paused/completed).
-                if self.tasks.values().any(|t| {
-                    t.batch_id.as_deref() == Some(&batch_id)
-                        && t.dest_path == part.dest_path
-                        && matches!(
-                            t.status,
-                            DownloadStatus::Queued
-                                | DownloadStatus::Downloading
-                                | DownloadStatus::Paused
-                                | DownloadStatus::Completed
-                        )
-                }) {
+                // Skip if any active task already owns this destination (regardless of batch_id
+                // or path casing/separators) or if this batch already completed it.
+                let part_key = canonical_dest_key(&part.dest_path);
+                if self.has_active_task_for_dest(&part.dest_path)
+                    || (!part_key.is_empty()
+                        && self.tasks.values().any(|t| {
+                            t.batch_id.as_deref() == Some(&batch_id)
+                                && t.status == DownloadStatus::Completed
+                                && canonical_dest_key(&t.dest_path) == part_key
+                        }))
+                {
                     continue;
                 }
+                self.remove_failed_tasks_for_dest(&part.dest_path);
                 // Resume from whatever partial bytes already exist on disk.
                 let resume_from = resume_offset(partial_len(&part.dest_path), part.total_bytes);
                 let task_id = generate_task_id();
@@ -1728,9 +1901,37 @@ impl DownloadManager {
             }
         }
 
+        if let Some(target_dest) = self
+            .tasks
+            .get(&task_id)
+            .filter(|t| !is_toolchain_task(t))
+            .map(|t| t.dest_path.clone())
+        {
+            let target_key = canonical_dest_key(&target_dest);
+            if !target_key.is_empty()
+                && self.tasks.values().any(|other| {
+                    other.id != task_id
+                        && matches!(
+                            other.status,
+                            DownloadStatus::Queued
+                                | DownloadStatus::Downloading
+                                | DownloadStatus::Scanning
+                        )
+                        && canonical_dest_key(&other.dest_path) == target_key
+                })
+            {
+                return Err("Another download for this file is already running".to_string());
+            }
+        }
+
         match self.tasks.get_mut(&task_id) {
             Some(task) => match task.status {
-                DownloadStatus::Paused if task.task_kind == TASK_KIND_XET => {
+                DownloadStatus::Failed if task.error.as_deref() == Some("Cancelled") => Err(
+                    "Cancelled download cannot be resumed; start a new download.".to_string(),
+                ),
+                DownloadStatus::Paused | DownloadStatus::Failed
+                    if task.task_kind == TASK_KIND_XET =>
+                {
                     let has_live_worker = self.active_xet_workers.contains(&task_id);
                     task.status = DownloadStatus::Downloading;
                     task.error = None;
@@ -1763,33 +1964,10 @@ impl DownloadManager {
                     }
                     Ok(())
                 }
-                DownloadStatus::Paused => {
-                    // Re-derive from the file instead of trusting the row. The row only
-                    // knows what a previous session saw; the `.part` may have been moved,
-                    // truncated, or left further along than the row claims.
-                    let resume_from = resume_offset(partial_len(&task.dest_path), task.total_bytes);
-                    task.downloaded_bytes = resume_from;
-                    task.pause_offset = resume_from;
-                    task.status = DownloadStatus::Queued;
-                    task.error = None;
-                    task.status_message = None;
-                    task.speed_bps = 0;
-                    task.eta_seconds = 0;
-
-                    // Persist for recovery
-                    persist_task_to_manifest(task);
-
-                    let worker_arc = self_arc;
-                    tokio::spawn(async move {
-                        Self::download_worker(task_id, worker_arc).await;
-                    });
-
-                    Ok(())
-                }
-                DownloadStatus::Failed if is_post_download_task(task) => {
-                    // Derive offset from disk: if the task failed at 0 bytes (e.g. firewall
-                    // block before any body bytes arrived), restart cleanly from byte 0
-                    // instead of trapping the user in a non-resumable Failed state.
+                DownloadStatus::Paused | DownloadStatus::Failed => {
+                    // Re-derive from the file instead of trusting the row. Works for both
+                    // user-paused transfers and tasks halted by a network dropout / error,
+                    // resuming cleanly from on-disk bytes (or byte 0 if none arrived yet).
                     let resume_from = resume_offset(partial_len(&task.dest_path), task.total_bytes);
                     task.downloaded_bytes = resume_from;
                     task.pause_offset = resume_from;
@@ -1799,6 +1977,7 @@ impl DownloadManager {
                     task.status_message = None;
                     task.speed_bps = 0;
                     task.eta_seconds = 0;
+
                     persist_task_to_manifest(task);
 
                     let worker_arc = self_arc;
@@ -1811,7 +1990,7 @@ impl DownloadManager {
                 DownloadStatus::Queued | DownloadStatus::Downloading => {
                     Err(format!("Task {} is already active (status: {:?})", task_id, task.status))
                 }
-                _ => Err(format!("Task {} is not paused (status: {:?})", task_id, task.status)),
+                _ => Err(format!("Task {} is not paused or failed (status: {:?})", task_id, task.status)),
             },
             None => Err(format!("Task {} not found", task_id)),
         }
@@ -1958,22 +2137,15 @@ impl DownloadManager {
             .count()
     }
 
-    /// True when the same resolved destination already has a queued/active/paused task.
+    /// True when the same resolved destination already has a queued/active/paused/scanning task.
     pub fn has_active_task_for_dest(&self, dest_path: &str) -> bool {
-        let target = crate::config::resolve_path(dest_path)
-            .to_string_lossy()
-            .to_string();
+        let target = canonical_dest_key(dest_path);
         if target.is_empty() {
             return false;
         }
         self.tasks.values().any(|t| {
-            matches!(
-                t.status,
-                DownloadStatus::Queued | DownloadStatus::Downloading | DownloadStatus::Paused
-            ) && {
-                let existing = crate::config::resolve_path(&t.dest_path)
-                    .to_string_lossy()
-                    .to_string();
+            is_active_download_status(&t.status) && {
+                let existing = canonical_dest_key(&t.dest_path);
                 !existing.is_empty() && existing == target
             }
         })
@@ -2095,162 +2267,166 @@ impl DownloadManager {
             }
         };
 
-        if let Err(e) = file.set_len(start_offset).await {
-            mark_failed(&manager, &task_id, format!("Failed to size partial file: {}", e)).await;
-            return;
-        }
-        if let Err(e) = file.seek(std::io::SeekFrom::Start(start_offset)).await {
-            mark_failed(&manager, &task_id, format!("Failed to seek partial file: {}", e)).await;
-            return;
-        }
-
-        // Build HTTP request with optional Range header for resume.
-        // HF's /resolve/main/ returns 302 → signed CAS URL; follow redirects manually to preserve Range.
-        let mut download_url = url.clone();
+        let mut current_offset = start_offset;
         let mut retry_count: u32 = 0;
-        let mut redirects: usize = 0;
-        let resp: reqwest::Response = loop {
-            let mut req = base_client.get(&download_url);
-            if start_offset > 0 {
-                req = req.header(RANGE, format!("bytes={}-", start_offset));
+
+        'transfer: loop {
+            if let Err(e) = file.set_len(current_offset).await {
+                mark_failed(&manager, &task_id, format!("Failed to size partial file: {}", e)).await;
+                return;
             }
-            if use_github_auth {
-                let is_github_host = reqwest::Url::parse(&download_url)
-                    .ok()
-                    .and_then(|u| {
-                        u.host_str().map(|h| {
-                            h.eq_ignore_ascii_case("github.com")
-                                || h.eq_ignore_ascii_case("api.github.com")
+            if let Err(e) = file.seek(std::io::SeekFrom::Start(current_offset)).await {
+                mark_failed(&manager, &task_id, format!("Failed to seek partial file: {}", e)).await;
+                return;
+            }
+
+            // Build HTTP request with optional Range header for resume.
+            // HF's /resolve/main/ returns 302 → signed CAS URL; always restart redirects from
+            // the canonical `url` on reconnect because signed CDN URLs expire.
+            let mut download_url = url.clone();
+            let mut redirects: usize = 0;
+            let resp: reqwest::Response = loop {
+                if should_stop_worker(&manager, &task_id).await {
+                    let _ = file.flush().await;
+                    finalize_paused_worker(&manager, &task_id).await;
+                    return;
+                }
+
+                let mut req = base_client.get(&download_url);
+                if current_offset > 0 {
+                    req = req.header(RANGE, format!("bytes={}-", current_offset));
+                }
+                if use_github_auth {
+                    let is_github_host = reqwest::Url::parse(&download_url)
+                        .ok()
+                        .and_then(|u| {
+                            u.host_str().map(|h| {
+                                h.eq_ignore_ascii_case("github.com")
+                                    || h.eq_ignore_ascii_case("api.github.com")
+                            })
                         })
-                    })
-                    .unwrap_or(false);
-                if is_github_host {
-                    req = crate::github_releases::apply_github_auth(req);
+                        .unwrap_or(false);
+                    if is_github_host {
+                        req = crate::github_releases::apply_github_auth(req);
+                    }
                 }
-            }
-            // Gated HF models need Bearer on hub /resolve only — not on CDN after redirect.
-            req = apply_hf_auth_if_hub(req, &download_url);
+                // Gated HF models need Bearer on hub /resolve only — not on CDN after redirect.
+                req = apply_hf_auth_if_hub(req, &download_url);
 
-            let interim = match req.send().await {
-                Ok(r) => r,
-                Err(e) => {
-                    // Retry transient network errors (timeout, connection reset) with backoff.
-                    let is_transient = e.is_timeout() || e.is_connect()
-                        || e.to_string().contains("connection closed")
-                        || e.to_string().contains("connection reset");
-                    if is_transient && retry_count < MAX_RETRIES {
-                        retry_count += 1;
-                        let delay = RETRY_BASE_DELAY_MS * 2u64.pow(retry_count - 1);
-                        log::warn!(
-                            "[download] Transient error on task {}: {} (retry {}/{} in {}ms)",
-                            task_id, e, retry_count, MAX_RETRIES, delay
-                        );
-                        // Update retry count on the task for UI visibility.
-                        {
-                            let mut dm = manager.write().await;
-                            if let Some(task) = dm.tasks.get_mut(&task_id) {
-                                task.retry_count = retry_count;
-                                task.status_message = Some(format!("Retrying… ({retry_count}/{MAX_RETRIES})"));
+                let interim = match req.send().await {
+                    Ok(r) => r,
+                    Err(e) => {
+                        if is_transient_reqwest_error(&e) && retry_count < MAX_RETRIES {
+                            retry_count += 1;
+                            let delay = retry_backoff_ms(retry_count);
+                            log::warn!(
+                                "[download] Transient error on task {}: {} (retry {}/{} in {}ms)",
+                                task_id, e, retry_count, MAX_RETRIES, delay
+                            );
+                            set_retrying_status(&manager, &task_id, retry_count, "Connection issue").await;
+                            if sleep_with_stop_check(&manager, &task_id, delay).await {
+                                let _ = file.flush().await;
+                                finalize_paused_worker(&manager, &task_id).await;
+                                return;
                             }
+                            continue 'transfer;
                         }
-                        tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
-                        continue;
-                    }
-                    mark_failed(&manager, &task_id, format!("Request failed: {e}")).await;
-                    return;
-                }
-            };
-
-            let status = interim.status();
-            // HF uses 302 (and sometimes 307/308) hub → signed LFS/CAS URL.
-            if status.is_redirection() && redirects < 10 {
-                if let Some(loc) = interim.headers().get(reqwest::header::LOCATION) {
-                    if let Ok(loc_str) = loc.to_str() {
-                        download_url = reqwest::Url::parse(&download_url)
-                            .and_then(|base| base.join(loc_str))
-                            .map(|u| u.to_string())
-                            .unwrap_or_else(|_| loc_str.to_string());
-                        redirects += 1;
-                        continue;
-                    }
-                }
-            }
-
-            break interim;
-        };
-
-        // Check response status for resume handling
-        let status_code = resp.status();
-        if start_offset > 0 && status_code.is_success() && status_code != reqwest::StatusCode::PARTIAL_CONTENT {
-            // Server ignored the Range, so the body is the whole file and the bytes we
-            // already hold are worthless: truncate and count progress from 0.
-            drop(file);
-            {
-                let mut dm = manager.write().await;
-                if let Some(task) = dm.tasks.get_mut(&task_id) {
-                    task.downloaded_bytes = 0;
-                    task.pause_offset = 0;
-                }
-            }
-            file = match OpenOptions::new()
-                .create(true)
-                .write(true)
-                .truncate(true)
-                .open(&partial_path)
-                .await
-            {
-                Ok(f) => f,
-                Err(e) => {
-                    mark_failed(&manager, &task_id, format!("Failed to open file: {}", e)).await;
-                    return;
-                }
-            };
-        }
-
-        if status_code != reqwest::StatusCode::OK && status_code != reqwest::StatusCode::PARTIAL_CONTENT {
-            let code = status_code.as_u16();
-            let reason = status_code.canonical_reason().unwrap_or("Unknown");
-            let error_msg = match code {
-                401 | 403 if use_github_auth => format!(
-                    "GitHub denied access ({code} {reason}). Check rate limits or GitHub PAT in Config → SECRETS."
-                ),
-                401 | 403 => format!(
-                    "HF denied access ({code} {reason}). Gated model requires a Hugging Face token \
-                     in Config → SECRETS (hf_token) and accepted model access on the Hub page."
-                ),
-                _ => format!("Unexpected status: {code} {reason}"),
-            };
-            mark_failed(&manager, &task_id, error_msg).await;
-            return;
-        }
-
-        // Stream the response body — batch chunks for throughput, update progress periodically.
-        let mut stream = resp.bytes_stream();
-        let mut speed_samples: Vec<(u128, u64)> = Vec::new();
-        let mut last_speed: f64 = 0.0;
-        let mut batch_bytes: u64 = 0;
-        let mut progress_interval = tokio::time::interval(std::time::Duration::from_millis(PROGRESS_INTERVAL_MS));
-        loop {
-            tokio::select! {
-                _ = progress_interval.tick() => {
-                    flush_download_progress(
-                        &manager,
-                        &task_id,
-                        &mut batch_bytes,
-                        &mut speed_samples,
-                        &mut last_speed,
-                    )
-                    .await;
-
-                    if should_stop_worker(&manager, &task_id).await {
-                        let _ = file.flush().await;
-                        finalize_paused_worker(&manager, &task_id).await;
+                        mark_failed(&manager, &task_id, format_network_error(&e)).await;
                         return;
                     }
+                };
+
+                let status = interim.status();
+                // HF uses 302 (and sometimes 307/308) hub → signed LFS/CAS URL.
+                if status.is_redirection() && redirects < 10 {
+                    if let Some(loc) = interim.headers().get(reqwest::header::LOCATION) {
+                        if let Ok(loc_str) = loc.to_str() {
+                            download_url = reqwest::Url::parse(&download_url)
+                                .and_then(|base| base.join(loc_str))
+                                .map(|u| u.to_string())
+                                .unwrap_or_else(|_| loc_str.to_string());
+                            redirects += 1;
+                            continue;
+                        }
+                    }
                 }
 
-                chunk_result = stream.next() => {
-                    if should_stop_worker(&manager, &task_id).await {
+                break interim;
+            };
+
+            let status_code = resp.status();
+            if is_transient_http_status(status_code.as_u16()) && retry_count < MAX_RETRIES {
+                retry_count += 1;
+                let delay = retry_backoff_ms(retry_count);
+                let code = status_code.as_u16();
+                log::warn!(
+                    "[download] Transient HTTP {} on task {} (retry {}/{} in {}ms)",
+                    code, task_id, retry_count, MAX_RETRIES, delay
+                );
+                set_retrying_status(&manager, &task_id, retry_count, &format!("Server {code}")).await;
+                if sleep_with_stop_check(&manager, &task_id, delay).await {
+                    let _ = file.flush().await;
+                    finalize_paused_worker(&manager, &task_id).await;
+                    return;
+                }
+                continue 'transfer;
+            }
+
+            // Check response status for resume handling
+            if current_offset > 0 && status_code.is_success() && status_code != reqwest::StatusCode::PARTIAL_CONTENT {
+                // Server ignored the Range, so the body is the whole file and the bytes we
+                // already hold are worthless: truncate and count progress from 0.
+                drop(file);
+                {
+                    let mut dm = manager.write().await;
+                    if let Some(task) = dm.tasks.get_mut(&task_id) {
+                        task.downloaded_bytes = 0;
+                        task.pause_offset = 0;
+                    }
+                }
+                file = match OpenOptions::new()
+                    .create(true)
+                    .write(true)
+                    .truncate(true)
+                    .open(&partial_path)
+                    .await
+                {
+                    Ok(f) => f,
+                    Err(e) => {
+                        mark_failed(&manager, &task_id, format!("Failed to open file: {}", e)).await;
+                        return;
+                    }
+                };
+            }
+
+            if status_code != reqwest::StatusCode::OK && status_code != reqwest::StatusCode::PARTIAL_CONTENT {
+                let code = status_code.as_u16();
+                let reason = status_code.canonical_reason().unwrap_or("Unknown");
+                let error_msg = match code {
+                    401 | 403 if use_github_auth => format!(
+                        "GitHub denied access ({code} {reason}). Check rate limits or GitHub PAT in Config → SECRETS."
+                    ),
+                    401 | 403 => format!(
+                        "HF denied access ({code} {reason}). Gated model requires a Hugging Face token \
+                         in Config → SECRETS (hf_token) and accepted model access on the Hub page."
+                    ),
+                    _ => format!("Server error ({code} {reason}) — click RETRY to resume"),
+                };
+                mark_failed(&manager, &task_id, error_msg).await;
+                return;
+            }
+
+            // Stream the response body — batch chunks for throughput, update progress periodically.
+            let mut stream = resp.bytes_stream();
+            let mut speed_samples: Vec<(u128, u64)> = Vec::new();
+            let mut last_speed: f64 = 0.0;
+            let mut batch_bytes: u64 = 0;
+            let mut bytes_this_attempt: u64 = 0;
+            let mut stream_err: Option<reqwest::Error> = None;
+            let mut progress_interval = tokio::time::interval(std::time::Duration::from_millis(PROGRESS_INTERVAL_MS));
+            loop {
+                tokio::select! {
+                    _ = progress_interval.tick() => {
                         flush_download_progress(
                             &manager,
                             &task_id,
@@ -2259,47 +2435,213 @@ impl DownloadManager {
                             &mut last_speed,
                         )
                         .await;
-                        let _ = file.flush().await;
+
+                        if should_stop_worker(&manager, &task_id).await {
+                            let _ = file.flush().await;
+                            finalize_paused_worker(&manager, &task_id).await;
+                            return;
+                        }
+                    }
+
+                    chunk_result = stream.next() => {
+                        if should_stop_worker(&manager, &task_id).await {
+                            flush_download_progress(
+                                &manager,
+                                &task_id,
+                                &mut batch_bytes,
+                                &mut speed_samples,
+                                &mut last_speed,
+                            )
+                            .await;
+                            let _ = file.flush().await;
+                            finalize_paused_worker(&manager, &task_id).await;
+                            return;
+                        }
+
+                        let chunk = match chunk_result {
+                            Some(Ok(c)) => c,
+                            None => break,
+                            Some(Err(e)) => {
+                                stream_err = Some(e);
+                                break;
+                            }
+                        };
+
+                        if let Err(e) = file.write_all(&chunk).await {
+                            mark_failed(&manager, &task_id, format!("Write error: {}", e)).await;
+                            return;
+                        }
+                        let len = chunk.len() as u64;
+                        batch_bytes += len;
+                        bytes_this_attempt += len;
+                        if retry_count > 0 && bytes_this_attempt >= RETRY_RESET_PROGRESS_BYTES {
+                            retry_count = 0;
+                            let mut dm = manager.write().await;
+                            if let Some(task) = dm.tasks.get_mut(&task_id) {
+                                task.retry_count = 0;
+                                task.status_message = None;
+                            }
+                        }
+                    }
+                }
+            }
+
+            flush_download_progress(
+                &manager,
+                &task_id,
+                &mut batch_bytes,
+                &mut speed_samples,
+                &mut last_speed,
+            )
+            .await;
+            let _ = file.flush().await;
+
+            if should_stop_worker(&manager, &task_id).await {
+                finalize_paused_worker(&manager, &task_id).await;
+                return;
+            }
+
+            current_offset = resume_offset(partial_len(&dest_path), total_bytes);
+            {
+                let mut dm = manager.write().await;
+                if let Some(task) = dm.tasks.get_mut(&task_id) {
+                    task.downloaded_bytes = current_offset;
+                    task.pause_offset = current_offset;
+                }
+            }
+
+            if let Some(e) = stream_err {
+                if retry_count < MAX_RETRIES {
+                    retry_count += 1;
+                    let delay = retry_backoff_ms(retry_count);
+                    log::warn!(
+                        "[download] Stream error on task {} at {} bytes: {} (retry {}/{} in {}ms)",
+                        task_id, current_offset, e, retry_count, MAX_RETRIES, delay
+                    );
+                    set_retrying_status(&manager, &task_id, retry_count, "Connection lost").await;
+                    if sleep_with_stop_check(&manager, &task_id, delay).await {
                         finalize_paused_worker(&manager, &task_id).await;
                         return;
                     }
+                    continue 'transfer;
+                }
+                mark_failed(&manager, &task_id, format_network_error(&e)).await;
+                return;
+            }
 
-                    let chunk = match chunk_result {
-                        Some(Ok(c)) => c,
-                        None => break,
-                        Some(Err(e)) => {
-                            mark_failed(&manager, &task_id, format!("Stream error: {}", e)).await;
-                            return;
-                        }
-                    };
-
-                    if let Err(e) = file.write_all(&chunk).await {
-                        mark_failed(&manager, &task_id, format!("Write error: {}", e)).await;
+            if !download_bytes_complete(current_offset, total_bytes) {
+                if retry_count < MAX_RETRIES {
+                    retry_count += 1;
+                    let delay = retry_backoff_ms(retry_count);
+                    log::warn!(
+                        "[download] Early EOF on task {} ({}/{} bytes, retry {}/{} in {}ms)",
+                        task_id, current_offset, total_bytes, retry_count, MAX_RETRIES, delay
+                    );
+                    set_retrying_status(&manager, &task_id, retry_count, "Connection interrupted").await;
+                    if sleep_with_stop_check(&manager, &task_id, delay).await {
+                        finalize_paused_worker(&manager, &task_id).await;
                         return;
                     }
-                    batch_bytes += chunk.len() as u64;
+                    continue 'transfer;
                 }
+                mark_failed(
+                    &manager,
+                    &task_id,
+                    format!(
+                        "Connection closed early ({}/{}) — click RETRY to resume",
+                        crate::model_catalog::calc_size_str_from_bytes(current_offset),
+                        crate::model_catalog::calc_size_str_from_bytes(total_bytes),
+                    ),
+                )
+                .await;
+                return;
             }
+
+            break 'transfer;
         }
 
-        flush_download_progress(
-            &manager,
-            &task_id,
-            &mut batch_bytes,
-            &mut speed_samples,
-            &mut last_speed,
-        )
-        .await;
-
-        if should_stop_worker(&manager, &task_id).await {
-            let _ = file.flush().await;
-            finalize_paused_worker(&manager, &task_id).await;
-            return;
-        }
-
-        let _ = file.flush().await;
         mark_completed_worker(&manager, &task_id, &dest_path).await;
     }
+}
+
+/// Exponential retry backoff (1s, 2s, 4s, 8s, 15s capped).
+fn retry_backoff_ms(attempt: u32) -> u64 {
+    let shift = attempt.saturating_sub(1).min(10);
+    RETRY_BASE_DELAY_MS
+        .saturating_mul(1u64 << shift)
+        .min(RETRY_MAX_DELAY_MS)
+}
+
+fn is_transient_http_status(code: u16) -> bool {
+    matches!(code, 408 | 429 | 500 | 502 | 503 | 504)
+}
+
+fn is_transient_reqwest_error(err: &reqwest::Error) -> bool {
+    if err.is_timeout() || err.is_connect() || err.is_body() || err.is_request() {
+        return true;
+    }
+    let msg = err.to_string().to_ascii_lowercase();
+    msg.contains("connection closed")
+        || msg.contains("connection reset")
+        || msg.contains("broken pipe")
+        || msg.contains("unexpected eof")
+        || msg.contains("timed out")
+        || msg.contains("dns")
+        || msg.contains("network")
+        || msg.contains("unreachable")
+        || msg.contains("actively refused")
+        || msg.contains("forcibly closed")
+}
+
+fn format_network_error(err: &reqwest::Error) -> String {
+    if err.is_timeout() {
+        return "Connection timed out — check internet and click RETRY".to_string();
+    }
+    if err.is_connect() {
+        return "Connection lost — check internet and click RETRY".to_string();
+    }
+    if err.is_body() {
+        return "Connection interrupted — check internet and click RETRY".to_string();
+    }
+    let raw = err.to_string();
+    let short = raw.split(" for url (").next().unwrap_or(&raw).trim();
+    format!("Network error ({short}) — click RETRY to resume")
+}
+
+async fn set_retrying_status(
+    manager: &Arc<RwLock<DownloadManager>>,
+    task_id: &str,
+    retry_count: u32,
+    reason: &str,
+) {
+    let mut dm = manager.write().await;
+    if let Some(task) = dm.tasks.get_mut(task_id) {
+        task.retry_count = retry_count;
+        task.speed_bps = 0;
+        task.eta_seconds = 0;
+        task.status_message = Some(format!(
+            "{reason} — retrying ({retry_count}/{MAX_RETRIES})…"
+        ));
+    }
+}
+
+/// Sleep for `delay_ms` in short slices so PAUSE / CANCEL interrupts backoff promptly.
+/// Returns `true` if the worker should stop.
+async fn sleep_with_stop_check(
+    manager: &Arc<RwLock<DownloadManager>>,
+    task_id: &str,
+    delay_ms: u64,
+) -> bool {
+    let mut remaining = delay_ms;
+    while remaining > 0 {
+        let slice = remaining.min(250);
+        tokio::time::sleep(std::time::Duration::from_millis(slice)).await;
+        remaining = remaining.saturating_sub(slice);
+        if should_stop_worker(manager, task_id).await {
+            return true;
+        }
+    }
+    false
 }
 
 /// Flush batched bytes and update speed/ETA on the task.
@@ -2813,8 +3155,8 @@ async fn finalize_app_install_worker(
     installer_path: &str,
 ) {
     let app_handle = {
-        let mut dm = manager.write().await;
-        dm.app_update_handle.take()
+        let dm = manager.read().await;
+        dm.app_update_handle.clone()
     };
 
     let path = Path::new(installer_path);
@@ -3047,31 +3389,72 @@ fn verify_file_integrity(
 
 /// Mark a task as failed with an error message.
 async fn mark_failed(manager: &Arc<RwLock<DownloadManager>>, task_id: &str, error_msg: String) {
+    // Keep the manifest entry whenever resumable progress exists (any batched shard,
+    // any app/provider update, or any single-file download with partial bytes on disk)
+    // so a connectivity outage never drops the task on restart either.
     let keep_manifest = {
         let dm = manager.read().await;
         dm.tasks
             .get(task_id)
-            .map(|t| is_post_download_task(t) || t.batch_id.is_some())
+            .map(|t| {
+                !is_toolchain_task(t)
+                    && (is_post_download_task(t)
+                        || t.batch_id.is_some()
+                        || partial_len(&t.dest_path) > 0)
+            })
             .unwrap_or(false)
     };
 
-    // A failed shard of a registered batch keeps its row: dropping it releases the only
-    // pointer to a part the batch is still waiting for, and the batch then re-creates it
-    // from scratch at 0 % on the next start.
-
     // Phase 1: Update in-memory state under lock — minimal hold.
-    {
+    let (app_handle, boc_label) = {
         let mut dm = manager.write().await;
+        let dest_key = dm
+            .tasks
+            .get(task_id)
+            .map(|t| canonical_dest_key(&t.dest_path))
+            .unwrap_or_default();
+        let other_active_owns_dest = !dest_key.is_empty()
+            && dm.tasks.values().any(|other| {
+                other.id != task_id
+                    && is_active_download_status(&other.status)
+                    && canonical_dest_key(&other.dest_path) == dest_key
+            });
+        let label = dm.tasks.get(task_id).map(|t| {
+            if t.file_name.is_empty() {
+                t.hf_model_id.clone()
+            } else {
+                t.file_name.clone()
+            }
+        });
         if let Some(task) = dm.tasks.get_mut(task_id) {
             task.status = DownloadStatus::Failed;
-            task.error = Some(error_msg);
+            task.error = Some(error_msg.clone());
             task.speed_bps = 0;
             task.eta_seconds = 0;
             task.status_message = None;
-            if keep_manifest {
+            if keep_manifest && !other_active_owns_dest {
                 persist_task_to_manifest(task);
             }
         }
+        (dm.app_update_handle.clone(), label)
+    };
+
+    if let Some(label) = boc_label {
+        crate::output_console::emit_blackwell_output_console_utils_line(
+            format!("[download] halted {label}: {error_msg}"),
+            crate::output_console::BlackwellOutputConsoleLineStyle::Warning,
+        );
+    }
+
+    if let Some(handle) = app_handle {
+        crate::ipc_emit::emit_guarded(
+            &handle,
+            "download-event",
+            serde_json::json!({
+                "type": "failed",
+                "taskId": task_id,
+            }),
+        );
     }
 
     // Phase 2: Manifest cleanup — outside lock, on blocking pool to avoid stalling tokio workers.
@@ -3831,5 +4214,395 @@ mod tests {
         });
         let legacy: ManifestEntry = serde_json::from_value(json_default).unwrap();
         assert_eq!(legacy.priority, 100);
+    }
+
+    #[test]
+    fn has_active_task_for_dest_normalizes_separators_case_and_scanning() {
+        let mut dm = DownloadManager::new();
+        dm.tasks.insert(
+            "t-scan".to_string(),
+            dummy_task("t-scan", "models/Author/Repo/File.gguf", None, DownloadStatus::Scanning),
+        );
+
+        assert!(dm.has_active_task_for_dest("models\\Author\\Repo\\File.gguf"));
+        #[cfg(windows)]
+        assert!(dm.has_active_task_for_dest("models/author/repo/file.gguf"));
+        assert!(!dm.has_active_task_for_dest("models/Author/Repo/Other.gguf"));
+    }
+
+    #[test]
+    fn dedupe_recovered_tasks_keeps_single_strongest_row_per_dest() {
+        let mut unbatched_higher = dummy_task(
+            "t-900",
+            "models/a/b/shard-00001.gguf",
+            None,
+            DownloadStatus::Paused,
+        );
+        unbatched_higher.downloaded_bytes = 500;
+
+        let mut batched_older = dummy_task(
+            "t-100",
+            "models\\a\\b\\shard-00001.gguf",
+            Some("batch-1".into()),
+            DownloadStatus::Paused,
+        );
+        batched_older.downloaded_bytes = 200;
+
+        let mut batched_newer = dummy_task(
+            "t-200",
+            "models/a/b/shard-00001.gguf",
+            Some("batch-1".into()),
+            DownloadStatus::Paused,
+        );
+        batched_newer.downloaded_bytes = 400;
+
+        let other = dummy_task(
+            "t-300",
+            "models/a/b/shard-00002.gguf",
+            Some("batch-1".into()),
+            DownloadStatus::Paused,
+        );
+
+        let (kept, dropped) =
+            dedupe_recovered_tasks(vec![unbatched_higher, batched_older, batched_newer, other]);
+        assert_eq!(kept.len(), 2);
+        assert!(kept.iter().any(|t| t.id == "t-200"));
+        assert!(kept.iter().any(|t| t.id == "t-300"));
+        assert_eq!(dropped.len(), 2);
+        assert!(dropped.contains(&"t-900".to_string()));
+        assert!(dropped.contains(&"t-100".to_string()));
+    }
+
+    #[test]
+    fn insert_recovered_tasks_skips_dest_already_active_and_dedupes_input() {
+        let mut dm = DownloadManager::new();
+        dm.tasks.insert(
+            "live-1".to_string(),
+            dummy_task(
+                "live-1",
+                "models/org/repo/s1.gguf",
+                Some("b1".into()),
+                DownloadStatus::Downloading,
+            ),
+        );
+
+        let dup_of_live = dummy_task(
+            "stale-live-dup",
+            "models\\org\\repo\\s1.gguf",
+            Some("b1".into()),
+            DownloadStatus::Paused,
+        );
+        let mut rec_a = dummy_task(
+            "rec-100",
+            "models/org/repo/s2.gguf",
+            Some("b1".into()),
+            DownloadStatus::Paused,
+        );
+        rec_a.downloaded_bytes = 100;
+        let mut rec_b = dummy_task(
+            "rec-200",
+            "models\\org\\repo\\s2.gguf",
+            Some("b1".into()),
+            DownloadStatus::Paused,
+        );
+        rec_b.downloaded_bytes = 250;
+
+        dm.insert_recovered_tasks(vec![dup_of_live, rec_a, rec_b]);
+
+        let s1_tasks: Vec<&DownloadTask> = dm
+            .tasks
+            .values()
+            .filter(|t| canonical_dest_key(&t.dest_path) == canonical_dest_key("models/org/repo/s1.gguf"))
+            .collect();
+        assert_eq!(s1_tasks.len(), 1);
+        assert_eq!(s1_tasks[0].id, "live-1");
+
+        let s2_tasks: Vec<&DownloadTask> = dm
+            .tasks
+            .values()
+            .filter(|t| canonical_dest_key(&t.dest_path) == canonical_dest_key("models/org/repo/s2.gguf"))
+            .collect();
+        assert_eq!(s2_tasks.len(), 1);
+        assert_eq!(s2_tasks[0].id, "rec-200");
+    }
+
+    #[test]
+    fn requeue_orphaned_batch_parts_skips_active_task_of_any_batch_and_replaces_failed() {
+        let dir = std::env::temp_dir().join(format!("boc-requeue-dedup-{}", generate_task_id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let p1 = dir.join("m-00001-of-00002.gguf").to_string_lossy().to_string();
+        let p2 = dir.join("m-00002-of-00002.gguf").to_string_lossy().to_string();
+        let batch_id = format!("test-batch-{}", generate_task_id());
+
+        let mut dm = DownloadManager::new();
+        dm.quant_batches.insert(
+            batch_id.clone(),
+            QuantDownloadBatch {
+                id: batch_id.clone(),
+                hf_model_id: "org/repo".into(),
+                quant_type: "IQ3_S".into(),
+                hf_author: "org".into(),
+                parts: vec![
+                    QuantBatchPart {
+                        dest_path: p1.clone(),
+                        total_bytes: 1000,
+                        lfs_oid: String::new(),
+                        file_name: "m-00001-of-00002.gguf".into(),
+                        download_url: "https://x/1".into(),
+                    },
+                    QuantBatchPart {
+                        dest_path: p2.clone(),
+                        total_bytes: 1000,
+                        lfs_oid: String::new(),
+                        file_name: "m-00002-of-00002.gguf".into(),
+                        download_url: "https://x/2".into(),
+                    },
+                ],
+            },
+        );
+        // p1 is already actively downloading with batch_id = None (e.g. restaged).
+        dm.tasks.insert(
+            "active-unbatched".into(),
+            dummy_task("active-unbatched", &p1, None, DownloadStatus::Downloading),
+        );
+        // p2 previously failed in the same batch.
+        dm.tasks.insert(
+            "failed-p2".into(),
+            dummy_task("failed-p2", &p2, Some(batch_id.clone()), DownloadStatus::Failed),
+        );
+
+        let created = dm.requeue_orphaned_batch_parts();
+        assert_eq!(created, 1, "only p2 should be re-queued; p1 already has an active task");
+
+        let p1_count = dm
+            .tasks
+            .values()
+            .filter(|t| canonical_dest_key(&t.dest_path) == canonical_dest_key(&p1))
+            .count();
+        assert_eq!(p1_count, 1);
+
+        let p2_tasks: Vec<&DownloadTask> = dm
+            .tasks
+            .values()
+            .filter(|t| canonical_dest_key(&t.dest_path) == canonical_dest_key(&p2))
+            .collect();
+        assert_eq!(p2_tasks.len(), 1, "superseded failed task must be replaced, not duplicated");
+        assert_eq!(p2_tasks[0].status, DownloadStatus::Paused);
+        let new_p2_id = p2_tasks[0].id.clone();
+
+        remove_task_from_manifest(&new_p2_id);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn find_or_begin_quant_batch_reuses_existing_batch_for_same_parts() {
+        let mut dm = DownloadManager::new();
+        let existing_id = format!("test-existing-batch-{}", generate_task_id());
+        dm.quant_batches.insert(
+            existing_id.clone(),
+            QuantDownloadBatch {
+                id: existing_id.clone(),
+                hf_model_id: "org/repo".into(),
+                quant_type: "IQ3_S".into(),
+                hf_author: "org".into(),
+                parts: vec![
+                    QuantBatchPart {
+                        dest_path: "models/org/repo/a-00001-of-00002.gguf".into(),
+                        total_bytes: 100,
+                        lfs_oid: String::new(),
+                        file_name: "a-00001-of-00002.gguf".into(),
+                        download_url: "https://x/1".into(),
+                    },
+                    QuantBatchPart {
+                        dest_path: "models/org/repo/a-00002-of-00002.gguf".into(),
+                        total_bytes: 100,
+                        lfs_oid: String::new(),
+                        file_name: "a-00002-of-00002.gguf".into(),
+                        download_url: "https://x/2".into(),
+                    },
+                ],
+            },
+        );
+        let count_before = dm.quant_batches.len();
+
+        let reused = dm.find_or_begin_quant_batch(
+            "org/repo".into(),
+            "org".into(),
+            "IQ3_S".into(),
+            vec![
+                QuantBatchPart {
+                    dest_path: "models\\org\\repo\\a-00002-of-00002.gguf".into(),
+                    total_bytes: 100,
+                    lfs_oid: String::new(),
+                    file_name: "a-00002-of-00002.gguf".into(),
+                    download_url: "https://x/2".into(),
+                },
+                QuantBatchPart {
+                    dest_path: "models\\org\\repo\\a-00001-of-00002.gguf".into(),
+                    total_bytes: 100,
+                    lfs_oid: String::new(),
+                    file_name: "a-00001-of-00002.gguf".into(),
+                    download_url: "https://x/1".into(),
+                },
+            ],
+        );
+
+        assert_eq!(reused, existing_id);
+        assert_eq!(dm.quant_batches.len(), count_before);
+    }
+
+    #[tokio::test]
+    async fn start_download_and_resume_reject_duplicate_active_destination() {
+        let manager = Arc::new(RwLock::new(DownloadManager::new()));
+        {
+            let mut dm = manager.write().await;
+            dm.tasks.insert(
+                "live-1".into(),
+                dummy_task("live-1", "models/org/repo/m.gguf", None, DownloadStatus::Downloading),
+            );
+            dm.tasks.insert(
+                "paused-dup".into(),
+                dummy_task("paused-dup", "models\\org\\repo\\m.gguf", None, DownloadStatus::Paused),
+            );
+        }
+
+        let start_res = {
+            let mut dm = manager.write().await;
+            dm.start_download(
+                "org/repo".into(),
+                "m.gguf".into(),
+                "https://huggingface.co/x".into(),
+                1000,
+                "models\\org\\repo\\m.gguf".into(),
+                "org".into(),
+                "IQ3_S".into(),
+                String::new(),
+                None,
+                Arc::clone(&manager),
+            )
+            .await
+        };
+        assert!(start_res.is_err(), "start_download must reject an already-active destination");
+
+        let resume_res = {
+            let mut dm = manager.write().await;
+            dm.resume_download("paused-dup".into(), Arc::clone(&manager)).await
+        };
+        assert!(resume_res.is_err(), "resume_download must not run a second worker on the same file");
+    }
+
+    #[test]
+    fn retry_backoff_doubles_and_caps_and_classifies_transient_http() {
+        assert_eq!(retry_backoff_ms(1), 1_000);
+        assert_eq!(retry_backoff_ms(2), 2_000);
+        assert_eq!(retry_backoff_ms(3), 4_000);
+        assert_eq!(retry_backoff_ms(4), 8_000);
+        assert_eq!(retry_backoff_ms(5), 15_000);
+        assert_eq!(retry_backoff_ms(6), 15_000);
+
+        for code in [408, 429, 500, 502, 503, 504] {
+            assert!(is_transient_http_status(code), "HTTP {code} should be transient");
+        }
+        for code in [200, 206, 400, 401, 403, 404] {
+            assert!(!is_transient_http_status(code), "HTTP {code} should not be transient");
+        }
+    }
+
+    #[tokio::test]
+    async fn resume_failed_hf_model_resumes_from_partial_bytes_and_rejects_cancelled() {
+        let dir = std::env::temp_dir().join(format!("boc-retry-hf-{}", generate_task_id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let dest = dir.join("model-00001-of-00002.gguf").to_string_lossy().to_string();
+        std::fs::write(partial_download_path(&dest), vec![0u8; 512]).expect("seed partial");
+
+        let manager = Arc::new(RwLock::new(DownloadManager::new()));
+        let task_id = format!("hf-net-err-{}", generate_task_id());
+        let cancelled_id = format!("hf-cancelled-{}", generate_task_id());
+        {
+            let mut dm = manager.write().await;
+            let mut failed_hf = dummy_task(&task_id, &dest, Some("batch-net".into()), DownloadStatus::Failed);
+            failed_hf.total_bytes = 2048;
+            failed_hf.downloaded_bytes = 256;
+            failed_hf.retry_count = MAX_RETRIES;
+            failed_hf.error = Some("Connection lost — check internet and click RETRY".into());
+            dm.tasks.insert(task_id.clone(), failed_hf);
+
+            let mut cancelled_hf = dummy_task(
+                &cancelled_id,
+                &dir.join("other.gguf").to_string_lossy(),
+                None,
+                DownloadStatus::Failed,
+            );
+            cancelled_hf.error = Some("Cancelled".into());
+            dm.tasks.insert(cancelled_id.clone(), cancelled_hf);
+        }
+
+        let res = {
+            let mut dm = manager.write().await;
+            let r = dm.resume_download(task_id.clone(), Arc::clone(&manager)).await;
+            if r.is_ok() {
+                let t = dm.tasks.get(&task_id).expect("task present");
+                assert_eq!(t.status, DownloadStatus::Queued);
+                assert_eq!(t.downloaded_bytes, 512);
+                assert_eq!(t.pause_offset, 512);
+                assert_eq!(t.retry_count, 0);
+                assert!(t.error.is_none());
+            }
+            // Drop immediately so the spawned worker exits without hitting the network.
+            dm.tasks.remove(&task_id);
+            remove_task_from_manifest(&task_id);
+            r
+        };
+        assert!(res.is_ok(), "failed HF model shard must be resumable: {:?}", res);
+
+        let cancelled_res = {
+            let mut dm = manager.write().await;
+            let r = dm.resume_download(cancelled_id.clone(), Arc::clone(&manager)).await;
+            dm.tasks.remove(&cancelled_id);
+            r
+        };
+        assert!(cancelled_res.is_err(), "explicitly cancelled HF download must not resume");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn mark_failed_preserves_manifest_for_single_file_download_with_partial_bytes() {
+        let dir = std::env::temp_dir().join(format!("boc-single-fail-{}", generate_task_id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let dest = dir.join("single.gguf").to_string_lossy().to_string();
+        std::fs::write(partial_download_path(&dest), vec![0u8; 1024]).expect("seed partial");
+
+        let manager = Arc::new(RwLock::new(DownloadManager::new()));
+        let task_id = format!("single-net-drop-{}", generate_task_id());
+        {
+            let mut dm = manager.write().await;
+            let mut task = dummy_task(&task_id, &dest, None, DownloadStatus::Downloading);
+            task.total_bytes = 4096;
+            task.downloaded_bytes = 1024;
+            dm.tasks.insert(task_id.clone(), task);
+        }
+
+        mark_failed(
+            &manager,
+            &task_id,
+            "Connection lost — check internet and click RETRY".into(),
+        )
+        .await;
+
+        {
+            let dm = manager.read().await;
+            let task = dm.tasks.get(&task_id).expect("task present");
+            assert_eq!(task.status, DownloadStatus::Failed);
+            assert!(task.error.is_some());
+        }
+        let manifest = load_manifest();
+        assert!(
+            manifest.contains_key(&task_id),
+            "single-file download with partial bytes on disk must stay in manifest after network error"
+        );
+
+        remove_task_from_manifest(&task_id);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

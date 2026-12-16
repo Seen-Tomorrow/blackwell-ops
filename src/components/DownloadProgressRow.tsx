@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouse
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import type { DownloadStatus, DownloadTask } from "@/lib/types";
+import { isCancelledDownload, isHaltedDownload } from "@/lib/downloadQueue";
 
 type ConfirmPlacement = "above" | "below";
 interface ConfirmAnchor {
@@ -73,6 +74,9 @@ function statusLabel(task: DownloadTask): string {
   if (task.status === "scanning" && task.taskKind === "app") {
     return "installing";
   }
+  if (isHaltedDownload(task)) {
+    return "error";
+  }
   return task.status;
 }
 
@@ -97,12 +101,10 @@ export default function DownloadProgressRow({
   const etaStr = formatETA(task.etaSeconds);
   // Explicit user cancellation (backend sets error = "Cancelled") is NOT resumable — the
   // partial file is deleted and the task is meant to go away, not be picked back up.
-  const isCancelled = task.status === "failed" && task.error === "Cancelled";
-  const canResume =
-    task.status === "paused" ||
-    ((task.taskKind === "toolchain" || task.taskKind === "app" || task.taskKind === "provider") &&
-      task.status === "failed" &&
-      !isCancelled);
+  // Any other failure (e.g. internet dropout) stays in the queue with RETRY + CANCEL.
+  const isCancelled = isCancelledDownload(task);
+  const isHalted = isHaltedDownload(task);
+  const canResume = task.status === "paused" || isHalted;
 
   const reportActionError = useCallback(
     (action: string, e: unknown) => {
@@ -265,7 +267,8 @@ export default function DownloadProgressRow({
       )}
       {(task.status === "downloading" ||
         task.status === "paused" ||
-        task.status === "queued") && (
+        task.status === "queued" ||
+        isHalted) && (
         <button
           ref={cancelBtnRef}
           type="button"
@@ -400,7 +403,7 @@ export default function DownloadProgressRow({
       </div>
 
       {task.status === "failed" && task.error && (
-        <span className="dl-row-error truncate font-mono" title={task.error}>
+        <span className="dl-row-error font-mono break-words" title={task.error}>
           {task.error}
         </span>
       )}

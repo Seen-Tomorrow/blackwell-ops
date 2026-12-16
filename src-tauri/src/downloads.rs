@@ -197,7 +197,9 @@ pub async fn start_quant_download(
     let mut dm = manager.write().await;
 
     let mut batch_parts: Vec<crate::types::QuantBatchPart> = Vec::with_capacity(parts.len());
-    for part in &parts {
+    let mut to_enqueue: Vec<(crate::types::GgufShard, String)> = Vec::new();
+    let mut seen_dest_keys: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for part in parts {
         // A draft head is a SWAP file, not a model: it belongs in the extras store with
         // the rest of them, never beside the launchable quants.
         let dest_path = {
@@ -212,31 +214,48 @@ pub async fn start_quant_download(
             let cfg = app_config.lock().map_err(|e| e.to_string())?;
             crate::config::validate_download_dest(&dest_path, &cfg)?;
         }
+        let dest_key = crate::download_manager::canonical_dest_key(&dest_path);
+        if !dest_key.is_empty() && !seen_dest_keys.insert(dest_key) {
+            continue;
+        }
         batch_parts.push(crate::types::QuantBatchPart {
-            dest_path,
+            dest_path: dest_path.clone(),
             total_bytes: part.size_bytes,
             lfs_oid: part.lfs_oid.clone(),
             file_name: part.file_name.clone(),
             download_url: part.url.clone(),
         });
+        if crate::config::quant_part_already_downloaded(&dest_path, part.size_bytes, &part.lfs_oid) {
+            skipped_complete += 1;
+            continue;
+        }
+        if dm.has_active_task_for_dest(&dest_path) {
+            skipped_active += 1;
+            continue;
+        }
+        to_enqueue.push((part, dest_path));
+    }
+
+    if to_enqueue.is_empty() {
+        drop(dm);
+        if skipped_complete > 0 && skipped_active == 0 {
+            return Err("All parts already downloaded".to_string());
+        }
+        if skipped_active > 0 {
+            return Err("All parts already downloaded or in progress".to_string());
+        }
+        return Err("No files to download".to_string());
     }
 
     // Aggregate preflight: a shard set larger than the free space would fill the
     // volume and fail every worker mid-write. Fail once, before any bytes move.
     {
-        let needed: u64 = batch_parts
+        let needed: u64 = to_enqueue
             .iter()
-            .filter(|p| {
-                !crate::config::quant_part_already_downloaded(
-                    &p.dest_path,
-                    p.total_bytes,
-                    &p.lfs_oid,
-                ) && !dm.has_active_task_for_dest(&p.dest_path)
-            })
-            .map(|p| {
+            .map(|(part, dest_path)| {
                 let already =
-                    crate::download_manager::partial_len(&p.dest_path).min(p.total_bytes);
-                p.total_bytes.saturating_sub(already)
+                    crate::download_manager::partial_len(dest_path).min(part.size_bytes);
+                part.size_bytes.saturating_sub(already)
             })
             .sum();
         if needed > 0 {
@@ -252,8 +271,8 @@ pub async fn start_quant_download(
         }
     }
 
-    let batch_id = if parts.len() > 1 {
-        Some(dm.begin_quant_batch(
+    let batch_id = if batch_parts.len() > 1 {
+        Some(dm.find_or_begin_quant_batch(
             hf_model_id.clone(),
             hf_author.clone(),
             quant_type.clone(),
@@ -263,27 +282,7 @@ pub async fn start_quant_download(
         None
     };
 
-    for part in parts {
-        // A draft head is a SWAP file, not a model: it belongs in the extras store with
-        // the rest of them, never beside the launchable quants.
-        let dest_path = {
-            let cfg = app_config.lock().map_err(|e| e.to_string())?;
-            if gguf_file.role == crate::types::GgufRole::Draft {
-                crate::config::build_extras_dest_path(&cfg, "draft", &hf_model_id, &part.path_in_repo)?
-            } else {
-                crate::config::build_quant_dest_path(&default_path, &hf_model_id, &part.path_in_repo)?
-            }
-        };
-
-        if crate::config::quant_part_already_downloaded(&dest_path, part.size_bytes, &part.lfs_oid) {
-            skipped_complete += 1;
-            continue;
-        }
-        if dm.has_active_task_for_dest(&dest_path) {
-            skipped_active += 1;
-            continue;
-        }
-
+    for (part, dest_path) in to_enqueue {
         let task_id = dm
             .start_download(
                 hf_model_id.clone(),
@@ -301,16 +300,6 @@ pub async fn start_quant_download(
         task_ids.push(task_id);
     }
     drop(dm);
-
-    if task_ids.is_empty() {
-        if skipped_complete > 0 && skipped_active == 0 {
-            return Err("All parts already downloaded".to_string());
-        }
-        if skipped_active > 0 {
-            return Err("All parts already downloaded or in progress".to_string());
-        }
-        return Err("No files to download".to_string());
-    }
 
     for task_id in &task_ids {
         crate::ipc_emit::emit_guarded(&app, "download-event", serde_json::json!({
@@ -804,11 +793,15 @@ pub async fn xet_update_model_file(
                         crate::xet_client::estimate_xet_deltas_batch(&repo_id, &batch_items).await;
 
                     let mut queued_shards: Vec<(usize, &crate::types::GgufShard, std::path::PathBuf, String, String)> = Vec::new();
+                    let had_stale_candidates = !stale_candidates.is_empty();
                     {
                         let mut dm = dm_arc.write().await;
                         for ((idx, part, sibling, sibling_str), est) in
                             stale_candidates.into_iter().zip(estimates.into_iter())
                         {
+                            if dm.has_active_task_for_dest(&sibling_str) {
+                                continue;
+                            }
                             let shard_prefix = (parts.len() > 1)
                                 .then(|| format!("Shard {}/{}", idx + 1, parts.len()));
                             let status_msg = match &est {
@@ -852,6 +845,9 @@ pub async fn xet_update_model_file(
                             }
                             queued_shards.push((idx, part, sibling, sibling_str, task_id));
                         }
+                    }
+                    if had_stale_candidates && queued_shards.is_empty() {
+                        return Err("A download or update for this file is already in progress".to_string());
                     }
                     for (_, _, _, _, tid) in &queued_shards {
                         crate::ipc_emit::emit_guarded(
@@ -1066,6 +1062,9 @@ pub async fn xet_update_model_file(
     let total_guess = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
     let task_id = {
         let mut dm = dm_arc.write().await;
+        if dm.has_active_task_for_dest(&local_path) {
+            return Err("A download or update for this file is already in progress".to_string());
+        }
         dm.register_xet_task(
             cached_meta
                 .as_ref()

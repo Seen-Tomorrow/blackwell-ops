@@ -1,23 +1,19 @@
 import { useEffect, useRef } from "react";
 import type { DownloadTask } from "@/lib/types";
+import { isHaltedDownload, isQueueDownload } from "@/lib/downloadQueue";
 import { useDownloadTasks } from "@/hooks/useDownloadTasks";
 import { dispatchAppEvent, EVENTS } from "@/lib/events";
 
-function isActiveTask(t: DownloadTask): boolean {
-  return (
-    t.status === "queued" ||
-    t.status === "downloading" ||
-    t.status === "paused" ||
-    t.status === "scanning"
-  );
-}
-
-/** Prefer an actively downloading task, else the most recently initiated active task. */
+/** Prefer an actively downloading task, then a halted/errored task, else most recent queued/paused. */
 function pickPrimary(tasks: DownloadTask[]): DownloadTask | undefined {
-  const active = tasks.filter(isActiveTask);
+  const active = tasks.filter(isQueueDownload);
   if (active.length === 0) return undefined;
   const downloading = active.filter((t) => t.status === "downloading" || t.status === "scanning");
-  const pool = downloading.length > 0 ? downloading : active;
+  if (downloading.length > 0) {
+    return downloading.reduce((best, t) => (t.id > best.id ? t : best));
+  }
+  const halted = active.filter(isHaltedDownload);
+  const pool = halted.length > 0 ? halted : active;
   return pool.reduce((best, t) => (t.id > best.id ? t : best));
 }
 
@@ -54,7 +50,8 @@ export default function DownloadNavBadge() {
     }
   }, [downloads]);
 
-  const active = downloads.filter(isActiveTask);
+  const active = downloads.filter(isQueueDownload);
+  const haltedCount = active.filter(isHaltedDownload).length;
   const primary = pickPrimary(downloads);
 
   if (!primary) {
@@ -69,17 +66,20 @@ export default function DownloadNavBadge() {
     primary.totalBytes > 0
       ? Math.max(0, Math.min(100, (primary.downloadedBytes / primary.totalBytes) * 100))
       : 0;
+  const isHalted = isHaltedDownload(primary);
   const isPaused = primary.status === "paused";
   const isQueued = primary.status === "queued";
-  const tone = isPaused || isQueued ? "paused" : "active";
-  const speed = !isPaused && !isQueued ? fmtSpeed(primary.speedBps) : "";
-  const stateLabel = isPaused
-    ? "PAUSED"
-    : isQueued
-      ? "QUEUED"
-      : primary.status === "scanning"
-        ? "VERIFY"
-        : speed || "DL";
+  const tone = isHalted ? "error" : isPaused || isQueued ? "paused" : "active";
+  const speed = !isHalted && !isPaused && !isQueued ? fmtSpeed(primary.speedBps) : "";
+  const stateLabel = isHalted
+    ? "ERR"
+    : isPaused
+      ? "PAUSED"
+      : isQueued
+        ? "QUEUED"
+        : primary.status === "scanning"
+          ? "VERIFY"
+          : speed || "DL";
   const extraCount = active.length > 1 ? `+${active.length - 1}` : null;
   const label = shortTaskLabel(primary);
 
@@ -88,9 +88,10 @@ export default function DownloadNavBadge() {
       className={`fnd-nav-badge fnd-nav-badge--${tone}`}
       title={[
         primary.hfModelId || primary.fileName,
-        primary.statusMessage || primary.status.toUpperCase(),
+        isHalted ? (primary.error || "ERROR") : (primary.statusMessage || primary.status.toUpperCase()),
         `${Math.round(percent)}%`,
         speed || null,
+        haltedCount > 0 && !isHalted ? `${haltedCount} halted` : null,
         extraCount ? `${extraCount} more in queue` : null,
       ]
         .filter(Boolean)
