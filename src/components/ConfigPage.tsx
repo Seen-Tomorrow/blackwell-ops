@@ -354,12 +354,6 @@ function ModelPathsPanel() {
       setPairBusy(false);
     }
   }, []);
-  const fmtBytes = (bytes: number): string => {
-    if (bytes >= 1e12) return `${(bytes / 1e12).toFixed(1)} TB`;
-    if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`;
-    if (bytes >= 1e6) return `${Math.round(bytes / 1e6)} MB`;
-    return `${Math.round(bytes / 1e3)} KB`;
-  };
 
   const getUsage = useCallback((path: string): PathDiskUsage | undefined => {
     return diskUsage.find(d => d.path === path);
@@ -539,7 +533,7 @@ function ModelPathsPanel() {
                   </div>
                   <div className="type-label font-mono cfg-mut mt-1">
                     {store && store.exists
-                      ? `${store.files} FILES · ${fmtBytes(store.bytes)}`
+                      ? `${store.files} FILES · ${formatBytes(store.bytes)}`
                       : "EMPTY"}
                     <span className="opacity-70 ml-2">
                       · picking a model library or drive root lands in its model_EXTRAS

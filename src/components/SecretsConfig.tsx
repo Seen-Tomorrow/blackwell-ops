@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { SecretStatus } from "../lib/types";
 import ConfigTabShell, { configShellStyles } from "./ConfigTabShell";
@@ -11,6 +11,7 @@ export default function SecretsConfig() {
   const [draft, setDraft] = useState("");
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
+  const flashTimerRef = useRef<number | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -27,11 +28,18 @@ export default function SecretsConfig() {
 
   useEffect(() => {
     void load();
+    return () => {
+      if (flashTimerRef.current !== null) window.clearTimeout(flashTimerRef.current);
+    };
   }, [load]);
 
   const showFlash = (msg: string) => {
+    if (flashTimerRef.current !== null) window.clearTimeout(flashTimerRef.current);
     setFlash(msg);
-    window.setTimeout(() => setFlash(null), 1400);
+    flashTimerRef.current = window.setTimeout(() => {
+      flashTimerRef.current = null;
+      setFlash(null);
+    }, 1400);
   };
 
   const startEdit = (key: string) => {
@@ -171,7 +179,7 @@ export default function SecretsConfig() {
                       type="button"
                       onClick={cancelEdit}
                       disabled={busy}
-                      className="type-tiny font-mono px-2 py-0.5 rounded-sm border cfg-bord--a50 cfg-mut hover:text-white disabled:opacity-40"
+                      className={configShellStyles.btn}
                     >
                       CANCEL
                     </button>
@@ -201,7 +209,7 @@ export default function SecretsConfig() {
                     type="button"
                     onClick={() => startEdit(slot.key)}
                     disabled={busy}
-                    className="type-tiny font-mono px-2 py-0.5 rounded-sm border cfg-bord--a50 cfg-mut hover:text-white hover:cfg-bord--acc--a40 disabled:opacity-40"
+                    className={configShellStyles.btn}
                   >
                     {slot.configured ? "CHANGE" : "ADD TOKEN"}
                   </button>

@@ -28,7 +28,7 @@ function RecoveryModal({
 }: RecoveryModalProps) {
   return (
     <div
-      className="fixed inset-0 bg-black/70 z-[200] flex items-center justify-center p-4"
+      className={`fixed inset-0 ${styles.backdrop} z-[200] flex items-center justify-center p-4`}
       onClick={onCancel}
     >
       <div
@@ -141,7 +141,7 @@ export default function RecoveryConfig() {
               paths (cleared so onboarding lets you link or create a folder), GGUF metadata cache,
               VRAM fit scan cache, learned VRAM, download queue state, and per-provider parameter
               overrides. Replays the setup checklist on reload. Does not clear localStorage (use CLEAR
-              LOCAL STORAGE above). Optional plugins only reappear if their engines are still on disk.
+              LOCAL STORAGE above).
             </p>
             <ul className="type-tiny font-mono config-muted leading-relaxed mb-3 list-disc pl-4 space-y-1">
               <li>Does <span className="cfg-acc">not</span> delete GGUF model files on disk</li>

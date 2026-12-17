@@ -93,7 +93,7 @@ export default function RuntimeConfig() {
     const ms = pollMs[source];
     const title =
       source === "fusion"
-        ? `FUSION tick — ${ms} ms (a poll-path engine gets ~${Math.round(1000 / ms)} /slots requests/s)`
+        ? `FUSION tick — ${ms} ms (shared stderr flush and SSE fusion meter cadence)`
         : source === "disk"
           ? `DISK I/O PDH sampler — ${ms} ms, active only while a model is booting`
           : `${label} polling — ${ms} ms`;
@@ -272,7 +272,7 @@ export default function RuntimeConfig() {
               </p>
               <p className="type-tiny font-mono cfg-mut mt-0.5 leading-relaxed">
                 Refresh cadence for the hardware monitor (GPU / CPU / RAM) and the app-wide engine
-                ticks (FUSION drives /slots polling and the fusion meters, DISK I/O is the PDH
+                ticks (FUSION drives stderr log batching and SSE fusion meters, DISK I/O is the PDH
                 sampler). Lower is fresher and costs more CPU/GPU — 250 ms is 4 Hz, 100 ms is
                 10 Hz.
               </p>
@@ -301,8 +301,8 @@ export default function RuntimeConfig() {
           </div>
           <p className="type-tiny font-mono cfg-mut--a70">
             GPU background {gpuTiers.normal} ms · idle {gpuTiers.idle} ms. FUSION is the shared
-            engine tick (/slots poll + fusion meters). DISK I/O only samples while a model boots —
-            the sampler stops itself when idle. All changes apply immediately.
+            engine tick (stderr batching + SSE fusion meters). DISK I/O only samples while a model
+            boots — the sampler stops itself when idle. All changes apply immediately.
           </p>
         </div>
       </div>

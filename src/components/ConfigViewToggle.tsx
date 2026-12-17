@@ -8,7 +8,6 @@ interface ConfigViewToggleProps {
 
 /** PARAM toolbar — Essentials vs Full config surface. */
 export default function ConfigViewToggle({ view, onChange }: ConfigViewToggleProps) {
-  const essentials = view === "essentials";
   return (
     <SegmentSwitch
       ariaLabel="Config detail level"
