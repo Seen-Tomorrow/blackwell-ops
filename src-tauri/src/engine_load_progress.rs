@@ -187,7 +187,7 @@ pub fn spawn_models_sse_progress(
             let status = resp.status();
             if status.as_u16() == 404 {
                 // Upstream single-model without foundry patch — quiet exit.
-                log::info!(
+                log::debug!(
                     "[load-sse] /models/sse 404 on :{port} (single-model without progress route) — stderr fallback"
                 );
                 return;
@@ -197,7 +197,7 @@ pub fn spawn_models_sse_progress(
                 // Retry — post-patch /models/sse is whitelisted during load.
                 if !warned_503 {
                     warned_503 = true;
-                    log::info!(
+                    log::debug!(
                         "[load-sse] /models/sse 503 on :{port} while loading — retrying (middleware may block until patched)"
                     );
                 }
@@ -217,6 +217,9 @@ pub fn spawn_models_sse_progress(
 
             let mut stream = resp.bytes_stream();
             let mut buf = String::new();
+            let mut last_emit_at: Option<std::time::Instant> = None;
+            let mut last_status = String::new();
+            let mut last_stage = String::new();
 
             loop {
                 if cancel.load(Ordering::Relaxed) || !still_loading(&slot_arc) {
@@ -236,8 +239,10 @@ pub fn spawn_models_sse_progress(
 
                 buf.push_str(&String::from_utf8_lossy(&chunk));
                 while let Some(pos) = buf.find('\n') {
-                    let mut line = buf[..pos].to_string();
-                    buf = buf[pos + 1..].to_string();
+                    let mut line: String = buf.drain(..=pos).collect();
+                    if line.ends_with('\n') {
+                        line.pop();
+                    }
                     if line.ends_with('\r') {
                         line.pop();
                     }
@@ -246,7 +251,18 @@ pub fn spawn_models_sse_progress(
                             let terminal = ev.status == "loaded"
                                 || ev.status == "failed"
                                 || ev.status == "unloaded";
-                            emit_progress(&log_hub, slot_idx, port, ev);
+                            let transition =
+                                ev.status != last_status || ev.stage != last_stage;
+                            let now = std::time::Instant::now();
+                            let due = last_emit_at
+                                .map(|prev| now.saturating_duration_since(prev) >= Duration::from_millis(50))
+                                .unwrap_or(true);
+                            if terminal || transition || due {
+                                last_status = ev.status.clone();
+                                last_stage = ev.stage.clone();
+                                last_emit_at = Some(now);
+                                emit_progress(&log_hub, slot_idx, port, ev);
+                            }
                             if terminal {
                                 return;
                             }

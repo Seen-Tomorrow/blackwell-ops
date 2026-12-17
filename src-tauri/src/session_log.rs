@@ -2,7 +2,8 @@
 //!
 //! **On by default in DEV and REL.** `BLACKWELL_SESSION_LOG=0` forces off;
 //! `=1` forces on (wins over the runtime toggle). IPC `set_session_log_enabled`
-//! remains for tools. Last 25 sessions; each stream caps at 50 MiB.
+//! remains for tools. Last 25 sessions; each engine stream caps at 50 MiB and
+//! `session.log` caps at 10 MiB.
 //!
 //! Path: `{exe_dir}/config/logs/sessions/session-YYYY-MM-DD_HHMMSS/`
 //! (DEV → `src-tauri/target/debug/config/logs/sessions/`).
@@ -20,6 +21,7 @@ const SESSION_LOG_ENV: &str = "BLACKWELL_SESSION_LOG";
 /// Keep enough history through crash/restart loops (was 5 — useful engine sessions vanished).
 const MAX_SESSIONS: usize = 25;
 const MAX_STREAM_BYTES: u64 = 50 * 1024 * 1024;
+const MAX_SESSION_LOG_BYTES: u64 = 10 * 1024 * 1024;
 
 static RUNTIME_ENABLED: AtomicBool = AtomicBool::new(true);
 static STATE: OnceLock<Mutex<SessionState>> = OnceLock::new();
@@ -84,39 +86,37 @@ pub fn dev_build() -> bool {
     cfg!(debug_assertions)
 }
 
+fn env_override() -> Option<bool> {
+    static CACHED: OnceLock<Option<bool>> = OnceLock::new();
+    *CACHED.get_or_init(|| {
+        let v = std::env::var(SESSION_LOG_ENV).ok()?;
+        if matches!(v.as_str(), "0" | "false" | "FALSE" | "no" | "NO") {
+            Some(false)
+        } else if matches!(v.as_str(), "1" | "true" | "TRUE" | "yes" | "YES") {
+            Some(true)
+        } else {
+            None
+        }
+    })
+}
+
 fn env_enabled() -> bool {
-    std::env::var(SESSION_LOG_ENV)
-        .map(|v| matches!(v.as_str(), "1" | "true" | "TRUE" | "yes" | "YES"))
-        .unwrap_or(false)
+    env_override() == Some(true)
 }
 
 /// `Some(false)` env forces off, `Some(true)` forces on, else unset.
 pub fn env_lock() -> Option<bool> {
-    if env_disabled() {
-        Some(false)
-    } else if env_enabled() {
-        Some(true)
-    } else {
-        None
-    }
+    env_override()
 }
 
 fn env_disabled() -> bool {
-    std::env::var(SESSION_LOG_ENV)
-        .map(|v| matches!(v.as_str(), "0" | "false" | "FALSE" | "no" | "NO"))
-        .unwrap_or(false)
+    env_override() == Some(false)
 }
 
 /// True when file capture should run.
 /// Default ON (DEV and REL). `BLACKWELL_SESSION_LOG=0` forces off; `=1` forces on.
 pub fn is_active() -> bool {
-    if env_disabled() {
-        return false;
-    }
-    if env_enabled() {
-        return true;
-    }
-    RUNTIME_ENABLED.load(Ordering::Relaxed)
+    env_override().unwrap_or_else(|| RUNTIME_ENABLED.load(Ordering::Relaxed))
 }
 
 pub fn set_runtime_enabled(enabled: bool) {
@@ -397,20 +397,53 @@ fn write_stream(
 /// An extra `[` on one line and a missing one on the other. Harmless in itself, but it
 /// is the fingerprint of unsynchronized concurrent writes — and the crash log is the
 /// one artifact you consult *after* something already went wrong.
-static SESSION_LOG_APPEND: Mutex<()> = Mutex::new(());
+struct SessionLogFileState {
+    session_dir: Option<PathBuf>,
+    bytes: u64,
+    capped: bool,
+}
+
+static SESSION_LOG_APPEND: Mutex<SessionLogFileState> = Mutex::new(SessionLogFileState {
+    session_dir: None,
+    bytes: 0,
+    capped: false,
+});
 
 fn write_session_log_file(session_dir: &std::path::Path, line: &str) -> bool {
     let path = session_dir.join("session.log");
     // Poison-tolerant: a panic in one writer must not silence the log for the rest of
     // the session, which is exactly when it is needed.
-    let _append_guard = SESSION_LOG_APPEND
+    let mut state = SESSION_LOG_APPEND
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if state.session_dir.as_deref() != Some(session_dir) {
+        let existing_bytes = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+        state.session_dir = Some(session_dir.to_path_buf());
+        state.bytes = existing_bytes;
+        state.capped = existing_bytes >= MAX_SESSION_LOG_BYTES;
+    }
+    if state.capped {
+        return false;
+    }
+    let ts = chrono::Local::now().format("%H:%M:%S%.3f");
+    let payload = format!("[{ts}] {line}\n");
+    let payload_len = payload.len() as u64;
+    if state.bytes.saturating_add(payload_len) > MAX_SESSION_LOG_BYTES {
+        state.capped = true;
+        if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(&path) {
+            let _ = writeln!(
+                f,
+                "[{ts}] [session_log] session.log capped at {MAX_SESSION_LOG_BYTES} bytes"
+            );
+            let _ = f.flush();
+        }
+        return false;
+    }
     match OpenOptions::new().create(true).append(true).open(&path) {
         Ok(mut f) => {
-            let ts = chrono::Local::now().format("%H:%M:%S%.3f");
-            let _ = writeln!(f, "[{ts}] {line}");
+            let _ = f.write_all(payload.as_bytes());
             let _ = f.flush();
+            state.bytes = state.bytes.saturating_add(payload_len);
             true
         }
         Err(e) => {
@@ -431,12 +464,14 @@ pub fn append_session_line(line: &str) -> bool {
 }
 
 pub fn append_crash_line(line: &str) {
-    if !append_session_line(line) {
+    if !is_active() {
         return;
     }
     let Some(session_dir) = ensure_session() else {
         return;
     };
+    // Best-effort mirror to session.log; always write app-crash.log even if session.log hit its cap.
+    let _ = write_session_log_file(&session_dir, line);
     let path = session_dir.join("app-crash.log");
     let _append_guard = SESSION_LOG_APPEND
         .lock()
@@ -561,7 +596,11 @@ pub fn get_session_log_status() -> SessionLogStatus {
 }
 
 #[tauri::command]
-pub fn set_session_log_enabled(enabled: bool) -> SessionLogStatus {
-    set_runtime_enabled(enabled);
-    status()
+pub async fn set_session_log_enabled(enabled: bool) -> Result<SessionLogStatus, String> {
+    tokio::task::spawn_blocking(move || {
+        set_runtime_enabled(enabled);
+        status()
+    })
+    .await
+    .map_err(|e| format!("set_session_log_enabled task panicked: {e}"))
 }

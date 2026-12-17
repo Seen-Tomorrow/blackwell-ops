@@ -85,14 +85,14 @@ pub struct SseBrain {
     last_active_at: Option<Instant>,
     /// Port request counter at the last request boundary (see `engine_events::request_epoch`).
     request_epoch: u64,
-    /// Throttle the DEV `[fusion-sse]` meter dump.
-    last_stats_log_at: Option<Instant>,
-    /// Set by `close_request` so the next tick can dump the FINAL line once.
-    just_closed: bool,
     /// Last steady PP rate from a meaningful (>= MIN_MEANINGFUL_PP_TOKENS) prefill.
     last_meaningful_pp_tps: f64,
     /// Per-lane last_request signature already folded into `last_meaningful_pp_tps`.
     last_folded_req: HashMap<i32, (u64, u64)>,
+    /// Last `engine_events::port_version(self.port)` processed by `tick`.
+    last_port_version: u64,
+    /// Last `EngineState` actually emitted to frontend listeners.
+    last_emitted_state: Option<EngineState>,
 }
 
 impl SseBrain {
@@ -126,10 +126,10 @@ impl SseBrain {
             session_tokens: 0,
             last_active_at: None,
             request_epoch: 0,
-            last_stats_log_at: None,
-            just_closed: false,
             last_meaningful_pp_tps: 0.0,
             last_folded_req: HashMap::new(),
+            last_port_version: u64::MAX,
+            last_emitted_state: None,
         }
     }
 
@@ -182,7 +182,6 @@ impl SseBrain {
         // the display stuck in PP/TG until the next request starts.
         self.req.phase = InferencePhase::Idle;
         self.engine_state = EngineState::Ready;
-        self.just_closed = true;
     }
 
     /// Tokens ÷ wall since the wave clock started. Zero until the whole wave has decoded and the
@@ -618,6 +617,7 @@ impl SseBrain {
             return;
         }
         self.last_emit_fp = Some(fp);
+        self.last_emitted_state = Some(update.engine_state.clone());
         cache_fusion_snapshot(&update);
         log_hub.emit("fusion-update", &update);
     }
@@ -648,49 +648,27 @@ impl SseBrain {
         (snapshot, lanes)
     }
 
-    /// DEV meter dump → session.log (the SSE brain's `[fusion-stats]`).
-    fn log_stats(&mut self, kind: &str, u: &FusionUpdate, raw_phase: Option<&str>) {
-        if !crate::session_log::is_active() {
-            return;
-        }
-        let now = Instant::now();
-        if kind == "LIVE" {
-            if let Some(prev) = self.last_stats_log_at {
-                if now.duration_since(prev).as_millis() < 1000 {
-                    return;
-                }
-            }
-            self.last_stats_log_at = Some(now);
-        }
-        crate::session_log::append_session_line(&format!(
-            "[fusion-sse] {kind} port={} raw={} phase={:?} engine={:?} proc={} total={} prog={:.3} ppTps={:.1} genAvg={:.1} genInst={:.1} tokens={} ctx={:.0}%",
-            self.port,
-            raw_phase.unwrap_or("-"),
-            u.phase,
-            u.engine_state,
-            u.prefill_tokens,
-            u.prefill_tokens_total,
-            u.prefill_progress,
-            u.prefill_tps_session,
-            u.gen_tps,
-            u.gen_tps_instant,
-            u.gen_tokens_per_request_slots,
-            u.ctx_fill_pct,
-        ));
+    fn should_skip_idle_tick(&self, port_ver: u64) -> bool {
+        let req_open = self.req.request_start.is_some() && !self.req.request_closed;
+        self.engine_state == EngineState::Ready
+            && self.last_emitted_state == Some(EngineState::Ready)
+            && !req_open
+            && self.req.phase == InferencePhase::Idle
+            && self.last_emit_fp.is_some()
+            && port_ver == self.last_port_version
     }
 
     fn tick(&mut self, log_hub: &LogHub) {
         let now = Instant::now();
         self.sync_ready();
+        let port_ver = crate::engine_events::port_version(self.port);
+        if self.should_skip_idle_tick(port_ver) {
+            return;
+        }
+        self.last_port_version = port_ver;
         let (snapshot, lanes) = self.stream_view();
         self.observe(snapshot.as_ref(), &lanes, now);
         let update = self.build_update(snapshot.as_ref(), &lanes, now);
-        let raw_phase = snapshot.as_ref().map(|t| t.phase.as_str());
-        if self.just_closed {
-            self.just_closed = false;
-            self.log_stats("FINAL", &update, raw_phase);
-        }
-        self.log_stats("LIVE", &update, raw_phase);
         self.emit(log_hub, update);
     }
 
@@ -1007,5 +985,41 @@ mod tests {
         brain.observe(snap.as_ref(), &lanes, now);
         let u = brain.build_update(snap.as_ref(), &lanes, now);
         assert!(u.prefill_tps_session > 0.0, "cold engine should still show raw rate");
+    }
+
+    #[test]
+    fn loading_to_ready_promotion_is_never_suppressed_by_idle_fast_path() {
+        let port = 9992;
+        let mut brain = SseBrain::new(&FusionConfig {
+            port,
+            parallel: 1,
+            ..config(1)
+        });
+        brain.engine_state = EngineState::Loading;
+
+        // Simulate initial emit + a Loading tick syncing last_port_version.
+        let now = Instant::now();
+        let (snap, lanes) = brain.stream_view();
+        let init = brain.build_update(snap.as_ref(), &lanes, now);
+        brain.last_emit_fp = Some(FusionEmitFingerprint::from_update(&init));
+        brain.last_emitted_state = Some(EngineState::Loading);
+        let port_ver = crate::engine_events::port_version(port);
+        brain.last_port_version = port_ver;
+
+        // Loading → Ready promotion happens with no new SSE frame (same port_ver).
+        brain.engine_state = EngineState::Ready;
+        assert!(
+            !brain.should_skip_idle_tick(port_ver),
+            "Ready transition must emit before idle fast-path engages"
+        );
+
+        // Once Ready has been emitted and no new SSE event arrived, idle ticks are skipped.
+        let ready = brain.build_update(snap.as_ref(), &lanes, now);
+        brain.last_emit_fp = Some(FusionEmitFingerprint::from_update(&ready));
+        brain.last_emitted_state = Some(EngineState::Ready);
+        assert!(brain.should_skip_idle_tick(port_ver));
+
+        // Any subsequent port_version bump immediately wakes the brain.
+        assert!(!brain.should_skip_idle_tick(port_ver.wrapping_add(1)));
     }
 }

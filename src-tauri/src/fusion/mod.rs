@@ -39,6 +39,7 @@ pub struct FusionConfig {
 }
 
 struct BrainHandle {
+    port: u16,
     cancel: CancellationToken,
     join: JoinHandle<()>,
 }
@@ -67,22 +68,25 @@ pub async fn start_brain(log_hub: LogHub, config: FusionConfig) {
         stop_brain_handle(handle).await;
     }
 
-    crate::engine_events::restart(config.port);
-    log::info!(
+    let port = config.port;
+    crate::engine_events::restart(port);
+    log::debug!(
         "[fusion] slot={} port={} brain=Sse",
         config.slot_idx,
-        config.port
+        port
     );
     let idx = config.slot_idx;
     let (join, cancel) = sse::SseBrain::spawn(log_hub, config);
-    BRAIN_REGISTRY.lock().insert(idx, BrainHandle { cancel, join });
+    BRAIN_REGISTRY.lock().insert(idx, BrainHandle { port, cancel, join });
 }
 
 /// Stop the fusion brain for a specific slot.
 pub async fn stop_brain(slot_idx: usize) {
     let entry = BRAIN_REGISTRY.lock().remove(&slot_idx);
     if let Some(handle) = entry {
+        let port = handle.port;
         stop_brain_handle(handle).await;
+        crate::engine_events::stop(port);
     }
     emit::remove_fusion_snapshot(slot_idx);
 }
@@ -100,7 +104,8 @@ pub async fn stop_all_brains() {
     for j in joins {
         let _ = j.await;
     }
+    crate::engine_events::stop_all();
     emit::clear_snapshots();
-    log::info!("[fusion] stop_all_brains complete (shutting_down=true, brains joined/aborted)");
+    log::debug!("[fusion] stop_all_brains complete (shutting_down=true, brains joined/aborted)");
     crate::session_log::append_session_line("[fusion] stop_all_brains complete");
 }

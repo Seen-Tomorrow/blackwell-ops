@@ -210,6 +210,32 @@ pub fn enabled() -> bool {
     )
 }
 
+fn sse_http_client() -> &'static reqwest::Client {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    CLIENT.get_or_init(reqwest::Client::new)
+}
+
+fn port_versions() -> &'static Mutex<HashMap<u16, u64>> {
+    static VERSIONS: OnceLock<Mutex<HashMap<u16, u64>>> = OnceLock::new();
+    VERSIONS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Monotonic per-port mutation counter, bumped whenever SSE frames or connection state change.
+pub fn port_version(port: u16) -> u64 {
+    port_versions()
+        .lock()
+        .ok()
+        .and_then(|m| m.get(&port).copied())
+        .unwrap_or(0)
+}
+
+fn bump_port_version(port: u16) {
+    if let Ok(mut m) = port_versions().lock() {
+        let v = m.entry(port).or_insert(0);
+        *v = v.wrapping_add(1);
+    }
+}
+
 fn live_ports() -> &'static Mutex<HashSet<u16>> {
     static LIVE: OnceLock<Mutex<HashSet<u16>>> = OnceLock::new();
     LIVE.get_or_init(|| Mutex::new(HashSet::new()))
@@ -425,6 +451,43 @@ pub fn restart(port: u16) {
     ensure(port);
 }
 
+/// Stop and abort the SSE reader for a stopped engine port and release its per-port state.
+pub fn stop(port: u16) {
+    if let Ok(mut map) = started().lock() {
+        if let Some(old) = map.remove(&port) {
+            old.abort();
+        }
+    }
+    forget_port(port);
+    if let Ok(mut m) = request_epochs().lock() {
+        m.remove(&port);
+    }
+    if let Ok(mut m) = port_versions().lock() {
+        m.remove(&port);
+    }
+}
+
+/// Abort all running SSE readers and clear all per-port telemetry state (app shutdown).
+pub fn stop_all() {
+    if let Ok(mut map) = started().lock() {
+        for (_, handle) in map.drain() {
+            handle.abort();
+        }
+    }
+    if let Ok(mut map) = snapshots().lock() {
+        map.clear();
+    }
+    if let Ok(mut live) = live_ports().lock() {
+        live.clear();
+    }
+    if let Ok(mut m) = request_epochs().lock() {
+        m.clear();
+    }
+    if let Ok(mut m) = port_versions().lock() {
+        m.clear();
+    }
+}
+
 enum StreamOutcome {
     Closed,
     NotFound,
@@ -444,12 +507,12 @@ async fn run(port: u16) {
                 failures = 0;
                 // clean close = engine gone; its numbers must not outlive it
                 forget_port(port);
-                log::info!("[engine-events] stream closed port={port}");
+                log::debug!("[engine-events] stream closed port={port}");
                 tokio::time::sleep(std::time::Duration::from_secs(1)).await;
             }
             StreamOutcome::NotFound => {
                 forget_port(port);
-                log::info!(
+                log::debug!(
                     "[engine-events] port={port} returned 404 — /events/sse unsupported; stopping reader"
                 );
                 if let Ok(mut map) = started().lock() {
@@ -480,10 +543,13 @@ fn forget_port(port: u16) {
     if let Ok(mut live) = live_ports().lock() {
         live.remove(&port);
     }
+    bump_port_version(port);
 }
 
+const MAX_SSE_BUF_BYTES: usize = 256 * 1024;
+
 async fn stream_once(port: u16, url: &str, connected_once: &mut bool) -> StreamOutcome {
-    let resp = match reqwest::Client::new().get(url).send().await {
+    let resp = match sse_http_client().get(url).send().await {
         Ok(r) => r,
         Err(e) => return StreamOutcome::Retryable(e.to_string()),
     };
@@ -494,7 +560,7 @@ async fn stream_once(port: u16, url: &str, connected_once: &mut bool) -> StreamO
         return StreamOutcome::Retryable(format!("HTTP {}", resp.status()));
     }
     *connected_once = true;
-    log::info!("[engine-events] attached port={port}");
+    log::debug!("[engine-events] attached port={port}");
     if let Ok(mut live) = live_ports().lock() {
         live.insert(port);
     }
@@ -503,6 +569,7 @@ async fn stream_once(port: u16, url: &str, connected_once: &mut bool) -> StreamO
     if let Ok(mut map) = snapshots().lock() {
         map.retain(|(p, _), _| *p != port);
     }
+    bump_port_version(port);
 
     let mut buf = String::new();
     let mut stream = resp.bytes_stream();
@@ -512,6 +579,14 @@ async fn stream_once(port: u16, url: &str, connected_once: &mut bool) -> StreamO
                 buf.push_str(&String::from_utf8_lossy(&chunk));
                 for evt in take_frames(&mut buf) {
                     apply(port, &evt);
+                }
+                if buf.len() > MAX_SSE_BUF_BYTES {
+                    log::warn!(
+                        "[engine-events] port={port} SSE buffer exceeded {} bytes without delimiter; resetting buffer",
+                        MAX_SSE_BUF_BYTES
+                    );
+                    buf.clear();
+                    buf.shrink_to(4096);
                 }
             }
             Err(e) => {
@@ -636,13 +711,16 @@ fn apply(port: u16, evt: &EngineEvent) {    let slot = match evt {
             entry.seq = *seq;
             entry.gen_samples.push((now, *decoded));
             const KEEP: std::time::Duration = std::time::Duration::from_secs(4);
-            while entry
+            const MAX_GEN_SAMPLES: usize = 512;
+            let expired = entry
                 .gen_samples
-                .first()
-                .map(|(t, _)| now.saturating_duration_since(*t) > KEEP)
-                .unwrap_or(false)
-            {
-                entry.gen_samples.remove(0);
+                .iter()
+                .take_while(|(t, _)| now.saturating_duration_since(*t) > KEEP)
+                .count();
+            let cap_excess = entry.gen_samples.len().saturating_sub(MAX_GEN_SAMPLES);
+            let drop_n = expired.max(cap_excess);
+            if drop_n > 0 {
+                entry.gen_samples.drain(..drop_n);
             }
         }
         EngineEvent::RequestEnd {
@@ -687,6 +765,8 @@ fn apply(port: u16, evt: &EngineEvent) {    let slot = match evt {
             bump_request_epoch(port);
         }
     }
+    drop(map);
+    bump_port_version(port);
 }
 
 /// Feed raw SSE text into the per-port snapshot. Test-only; the real path is `stream_once`.
