@@ -35,8 +35,12 @@ export interface SoftwareUpdatesState {
   hasAppUpdate: boolean;
   /** Published modes (`edge`/`stable`) that have a newer engine pack available. */
   pendingEngineUpdates: EngineModeOverview[];
-  /** Number of pending engine updates (including plugin updates reported at startup). */
+  /** Number of pending engine updates. */
   engineUpdateCount: number;
+  /** True once the `engines` release channel has been fetched successfully. */
+  enginesChecked: boolean;
+  /** Last error from the `engines` release channel check, if any. */
+  enginesError: string | null;
   /** True when any App or Engine update is available (drives header indicator + status bar). */
   hasAnyUpdate: boolean;
   refreshing: boolean;
@@ -60,6 +64,8 @@ const DEFAULT_STATE: SoftwareUpdatesState = {
   hasAppUpdate: false,
   pendingEngineUpdates: [],
   engineUpdateCount: 0,
+  enginesChecked: false,
+  enginesError: null,
   hasAnyUpdate: false,
   refreshing: false,
   error: null,
@@ -89,7 +95,8 @@ export function SoftwareUpdatesProvider({
 }: SoftwareUpdatesProviderProps) {
   const [offerings, setOfferings] = useState<UpdateOfferings | null>(null);
   const [binaryUpdates, setBinaryUpdates] = useState<BinaryUpdateInfo[]>([]);
-  const [extraPluginUpdates, setExtraPluginUpdates] = useState(false);
+  const [enginesChecked, setEnginesChecked] = useState(false);
+  const [enginesError, setEnginesError] = useState<string | null>(null);
   const [toolchain, setToolchain] = useState<ToolchainInstallInfo | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -125,10 +132,14 @@ export function SoftwareUpdatesProvider({
       }
 
       const work = (async () => {
-        if (manual) setRefreshing(true);
-        if (manual) setError(null);
+        if (manual) {
+          setRefreshing(true);
+          setError(null);
+          setEnginesError(null);
+        }
         try {
           let offeringsErr: string | null = null;
+          let enginesErr: string | null = null;
           const [offs, provs, ups, tc] = await Promise.all([
             invoke<UpdateOfferings>("get_update_offerings", { force }).catch((e) => {
               offeringsErr = typeof e === "string" ? e : "Could not check app updates";
@@ -138,7 +149,10 @@ export function SoftwareUpdatesProvider({
             invoke<BinaryUpdateInfo[]>("check_binary_updates", {
               providerId: DEFAULT_PROVIDER_ID,
               force,
-            }).catch(() => [] as BinaryUpdateInfo[]),
+            }).catch((e) => {
+              enginesErr = typeof e === "string" ? e : "Could not check engine updates";
+              return null as BinaryUpdateInfo[] | null;
+            }),
             invoke<ToolchainInstallInfo>("foundry_get_toolchain_install_info").catch(
               () => null as ToolchainInstallInfo | null,
             ),
@@ -164,8 +178,13 @@ export function SoftwareUpdatesProvider({
             setError(offeringsErr);
           }
           if (nextProviders.length > 0) onProvidersChange(nextProviders);
-          setBinaryUpdates(ups);
-          setExtraPluginUpdates(false);
+          if (ups) {
+            setBinaryUpdates(ups);
+            setEnginesChecked(true);
+            setEnginesError(null);
+          } else if (enginesErr) {
+            setEnginesError(enginesErr);
+          }
           if (tc) setToolchain(tc);
         } catch (e) {
           setError(typeof e === "string" ? e : "Could not read software update state");
@@ -199,15 +218,10 @@ export function SoftwareUpdatesProvider({
         const core = (data.binaryUpdates ?? []).find(
           (bu) => bu.providerId === DEFAULT_PROVIDER_ID,
         );
-        if (core) {
-          setBinaryUpdates(core.updates ?? []);
+        if (core && core.updates.length > 0) {
+          setBinaryUpdates(core.updates);
+          setEnginesChecked(true);
         }
-        const otherPending = (data.binaryUpdates ?? []).some(
-          (bu) =>
-            bu.providerId !== DEFAULT_PROVIDER_ID &&
-            (bu.updates ?? []).some((u) => u.available),
-        );
-        setExtraPluginUpdates(otherPending);
       })
       .catch(() => {});
     return () => {
@@ -226,10 +240,19 @@ export function SoftwareUpdatesProvider({
     return () => window.clearInterval(id);
   }, [refreshOfferings]);
 
-  // Keep every consumer synced when downloads or Foundry builds finish, or DEV FAKE toggles.
+  // Keep every consumer synced when engine packs, SDK toolchains, or Foundry builds finish.
   useTauriListen("binary-update:download-complete", () => {
     probedRef.current = false;
     void refresh({ force: false });
+  });
+
+  useTauriListen<{ type?: string; taskKind?: string }>("download-event", (payload) => {
+    if (
+      payload?.taskKind === "toolchain" &&
+      (payload.type === "completed" || payload.type === "failed" || payload.type === "cancelled")
+    ) {
+      void refreshToolchainOnly();
+    }
   });
 
   useTauriListen<{ phase: string }>("foundry-progress", (payload) => {
@@ -260,7 +283,7 @@ export function SoftwareUpdatesProvider({
 
   const hasAppUpdate = Boolean(offerings?.appOnly?.available);
   const engineUpdateCount = pendingEngineUpdates.length;
-  const hasAnyUpdate = hasAppUpdate || engineUpdateCount > 0 || extraPluginUpdates;
+  const hasAnyUpdate = hasAppUpdate || engineUpdateCount > 0;
 
   const value = useMemo<SoftwareUpdatesState>(
     () => ({
@@ -272,6 +295,8 @@ export function SoftwareUpdatesProvider({
       hasAppUpdate,
       pendingEngineUpdates,
       engineUpdateCount,
+      enginesChecked,
+      enginesError,
       hasAnyUpdate,
       refreshing,
       error,
@@ -287,6 +312,8 @@ export function SoftwareUpdatesProvider({
       hasAppUpdate,
       pendingEngineUpdates,
       engineUpdateCount,
+      enginesChecked,
+      enginesError,
       hasAnyUpdate,
       refreshing,
       error,

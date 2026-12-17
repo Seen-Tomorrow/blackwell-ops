@@ -24,6 +24,7 @@ export default function EngineConfig() {
     toolchain,
     refreshing,
     error: contextError,
+    enginesError,
     refresh,
   } = useSoftwareUpdates();
 
@@ -36,7 +37,7 @@ export default function EngineConfig() {
   }, [refresh]);
 
   const modes = overview?.modes ?? [];
-  const error = actionError ?? contextError;
+  const error = actionError ?? contextError ?? enginesError;
 
   const setSource = useCallback(
     async (profile: string, source: "bundled" | "catalog" | "foundry") => {

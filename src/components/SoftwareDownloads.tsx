@@ -42,6 +42,8 @@ export default function SoftwareDownloads() {
     overview,
     hasAppUpdate,
     engineUpdateCount,
+    enginesChecked,
+    enginesError,
     refreshing,
     error: contextError,
     refresh,
@@ -63,7 +65,11 @@ export default function SoftwareDownloads() {
       !toolchain.pack_outdated,
   );
 
-  const inFlight = [...appTasks, ...providerTasks, ...toolchainTasks].filter(isActive);
+  const allSoftwareTasks = [...appTasks, ...providerTasks, ...toolchainTasks];
+  const inFlight = allSoftwareTasks.filter(isActive);
+  const failedTasks = allSoftwareTasks.filter(
+    (t) => t.status === "failed" && t.error !== "Cancelled",
+  );
   const activeAppTask = appTasks.find(isActive);
 
   const publishedModes = useMemo(
@@ -74,7 +80,7 @@ export default function SoftwareDownloads() {
   const appOffering = offerings?.appOnly ?? null;
   const appChecked = Boolean(offerings && appOffering && appOffering.version);
   const appSizeText = appOffering?.sizeBytes ? formatSize(appOffering.sizeBytes) : "";
-  const error = actionError ?? contextError;
+  const error = actionError ?? contextError ?? enginesError;
 
   const run = useCallback(
     async (key: string, fn: () => Promise<unknown>) => {
@@ -113,17 +119,37 @@ export default function SoftwareDownloads() {
               {offerings && (
                 <span
                   className={`${styles.summaryPill} ${
-                    hasAppUpdate ? styles.summaryPillWarn : appChecked ? styles.summaryPillOk : ""
+                    hasAppUpdate
+                      ? styles.summaryPillWarn
+                      : appChecked
+                        ? styles.summaryPillOk
+                        : contextError
+                          ? styles.summaryPillDanger
+                          : ""
                   }`}
                 >
                   APP {offerings.currentVersion}
                   {hasAppUpdate && appOffering?.version ? ` → ${appOffering.version}` : ""}
                 </span>
               )}
-              <span className={`${styles.summaryPill} ${engineUpdateCount > 0 ? styles.summaryPillWarn : styles.summaryPillOk}`}>
+              <span
+                className={`${styles.summaryPill} ${
+                  engineUpdateCount > 0
+                    ? styles.summaryPillWarn
+                    : enginesChecked
+                      ? styles.summaryPillOk
+                      : enginesError
+                        ? styles.summaryPillDanger
+                        : ""
+                }`}
+              >
                 {engineUpdateCount > 0
                   ? `${engineUpdateCount} ENGINE UPDATE${engineUpdateCount > 1 ? "S" : ""}`
-                  : "ENGINES CURRENT"}
+                  : enginesChecked
+                    ? "ENGINES CURRENT"
+                    : enginesError
+                      ? "ENGINES CHECK FAILED"
+                      : "ENGINES UNCHECKED"}
               </span>
               <span className={`${styles.summaryPill} ${foundryReady ? styles.summaryPillOk : ""}`}>
                 FOUNDRY {foundryReady ? "READY" : "NOT INSTALLED"}
@@ -131,6 +157,11 @@ export default function SoftwareDownloads() {
               {inFlight.length > 0 && (
                 <span className={`${styles.summaryPill} ${styles.summaryPillWarn}`}>
                   {inFlight.length} ACTIVE
+                </span>
+              )}
+              {failedTasks.length > 0 && (
+                <span className={`${styles.summaryPill} ${styles.summaryPillDanger}`}>
+                  {failedTasks.length} FAILED
                 </span>
               )}
             </div>
@@ -171,7 +202,7 @@ export default function SoftwareDownloads() {
                     <span
                       className={`${styles.statusBadge} ${
                         !appChecked
-                          ? error
+                          ? contextError
                             ? styles.statusDanger
                             : styles.statusMuted
                           : hasAppUpdate
@@ -180,7 +211,7 @@ export default function SoftwareDownloads() {
                       }`}
                     >
                       {!appChecked
-                        ? error
+                        ? contextError
                           ? "CHECK FAILED"
                           : "UNCHECKED"
                         : hasAppUpdate && appOffering
@@ -190,7 +221,7 @@ export default function SoftwareDownloads() {
                   </div>
                   <div className={styles.subLine}>
                     {!appChecked
-                      ? error
+                      ? contextError
                         ? "Could not reach release channel — click CHECK UPDATES to retry"
                         : "Click CHECK UPDATES to query release channels"
                       : hasAppUpdate && appOffering
@@ -321,6 +352,8 @@ export default function SoftwareDownloads() {
                                   </>
                                 )}
                               </>
+                            ) : !enginesChecked && enginesError ? (
+                              <span>Could not reach engines channel — click CHECK UPDATES to retry</span>
                             ) : (
                               <span>No published pack yet</span>
                             )}
@@ -398,15 +431,22 @@ export default function SoftwareDownloads() {
           {/* Unified CUDA Runtimes + Foundry Build Tools (sole home) */}
           <SdkComponentsPanel toolchain={toolchain} onRefresh={() => void refresh({ force: false })} />
 
-          {/* In progress transfers */}
-          {inFlight.length > 0 && (
+          {/* Active & failed transfers */}
+          {(inFlight.length > 0 || failedTasks.length > 0) && (
             <section className={`industrial-panel-face ${styles.section}`}>
               <div className={styles.sectionHead}>
                 <span className={styles.sectionTitle}>
                   <span className={styles.sectionIcon}><IconDownload /></span>
-                  In progress
+                  {inFlight.length > 0 && failedTasks.length === 0 ? "In progress" : "Transfers"}
                 </span>
-                <span className={styles.sectionMeta}>{inFlight.length} ACTIVE</span>
+                <span className={styles.sectionMeta}>
+                  {[
+                    inFlight.length > 0 ? `${inFlight.length} ACTIVE` : "",
+                    failedTasks.length > 0 ? `${failedTasks.length} FAILED` : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
               </div>
               <div className={styles.rowList}>
                 {inFlight.map((task) => {
@@ -460,6 +500,49 @@ export default function SoftwareDownloads() {
                     </div>
                   );
                 })}
+                {failedTasks.map((task) => (
+                  <div key={task.id} className={`${styles.row} ${styles.rowFailed}`}>
+                    <div className={styles.rowMain}>
+                      <div className={styles.rowTitleLine}>
+                        <span className={styles.itemName}>
+                          {task.fileName || task.hfModelId || task.id}
+                        </span>
+                        <span className={`${styles.statusBadge} ${styles.statusDanger}`}>
+                          FAILED
+                        </span>
+                      </div>
+                      <div className={styles.subLineDanger}>
+                        {task.error || "Download failed — check network or logs and retry"}
+                      </div>
+                    </div>
+                    <div className={styles.rowActions}>
+                      <button
+                        type="button"
+                        disabled={startingKeys.has(`retry:${task.id}`)}
+                        className={`${styles.actionBtn} ${styles.actionWarn}`}
+                        onClick={() =>
+                          void run(`retry:${task.id}`, () =>
+                            invoke("resume_download", { taskId: task.id }),
+                          )
+                        }
+                      >
+                        RETRY
+                      </button>
+                      <button
+                        type="button"
+                        disabled={startingKeys.has(`dismiss:${task.id}`)}
+                        className={`${styles.actionBtn} ${styles.actionMuted}`}
+                        onClick={() =>
+                          void run(`dismiss:${task.id}`, () =>
+                            invoke("cancel_download", { taskId: task.id }),
+                          )
+                        }
+                      >
+                        DISMISS
+                      </button>
+                    </div>
+                  </div>
+                ))}
               </div>
             </section>
           )}

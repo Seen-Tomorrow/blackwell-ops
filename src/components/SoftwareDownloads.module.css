@@ -80,6 +80,12 @@
   background: color-mix(in srgb, var(--theme-warn) 10%, transparent);
 }
 
+.summaryPillDanger {
+  color: var(--theme-danger);
+  border-color: color-mix(in srgb, var(--theme-danger) 45%, transparent);
+  background: color-mix(in srgb, var(--theme-danger) 10%, transparent);
+}
+
 .refreshBtn {
   display: inline-flex;
   align-items: center;
@@ -195,6 +201,15 @@
 
 .rowUpdate:hover {
   background: color-mix(in srgb, var(--theme-warn) 8%, transparent);
+}
+
+.rowFailed {
+  border-left-color: var(--theme-danger);
+  background: color-mix(in srgb, var(--theme-danger) 5%, transparent);
+}
+
+.rowFailed:hover {
+  background: color-mix(in srgb, var(--theme-danger) 8%, transparent);
 }
 
 .rowMain {
@@ -344,6 +359,12 @@
   font-family: var(--font-sans);
   font-size: var(--type-tiny);
   color: var(--theme-text-muted);
+}
+
+.subLineDanger {
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  color: var(--theme-danger);
 }
 
 /* ── Action buttons (primary accent vs subtle secondary) ───────────── */
