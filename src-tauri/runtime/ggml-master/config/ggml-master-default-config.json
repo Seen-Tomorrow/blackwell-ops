@@ -517,6 +517,28 @@
       ]
     },
     {
+      "default": "off",
+      "dock": "",
+      "flag": "--cache-disk",
+      "flag_pair": [],
+      "hidden_default": false,
+      "key": "cache_disk",
+      "label": "Disk Cache",
+      "note": "Persist evicted RAM prompt cache entries to disk across restarts (MiB ceiling; -1 = no limit; requires Cache Ram > 0).",
+      "pattern": "",
+      "ptype": "logic_only",
+      "step": null,
+      "sub_params": null,
+      "ui_group": "DEV-WORKFLOW",
+      "values": [
+        "off",
+        16384,
+        32768,
+        65536,
+        -1
+      ]
+    },
+    {
       "default": "on",
       "dock": "",
       "flag": "--reasoning-preserve",
@@ -555,6 +577,25 @@
       ]
     },
     {
+      "default": "on",
+      "dock": "",
+      "flag": "--no-chat-input-special",
+      "flag_pair": [],
+      "hidden_default": false,
+      "key": "chat_input_special",
+      "label": "Chat Special",
+      "note": "Parse special tokens in user chat messages (off emits --no-chat-input-special; raw /completions unaffected).",
+      "pattern": "",
+      "ptype": "switch_inverted",
+      "step": null,
+      "sub_params": null,
+      "ui_group": "DEV-WORKFLOW",
+      "values": [
+        "on",
+        "off"
+      ]
+    },
+    {
       "default": "auto",
       "dock": "",
       "flag": "--mmproj",
@@ -574,22 +615,24 @@
       ]
     },
     {
-      "default": "none",
+      "default": "auto",
       "dock": "",
       "flag": "--load-mode",
       "flag_pair": [],
       "hidden_default": false,
       "key": "load_mode",
       "label": "Load Mode",
-      "note": "E                 model loading mode (default: mmap)",
+      "note": "Model loading mode (auto = mmap + auto-pin MoE cache experts; mmap, mlock, mmap+mlock, none, dio = Direct I/O).",
       "pattern": "",
       "ptype": "arg_select",
       "step": null,
       "sub_params": null,
       "ui_group": "FEATURE-FLAGS",
       "values": [
+        "auto",
         "mmap",
         "mlock",
+        "mmap+mlock",
         "none",
         "dio"
       ]
@@ -1016,6 +1059,6 @@
       "4"
     ]
   },
-  "templateVersion": 74,
+  "templateVersion": 75,
   "template_type": "ggml-llama"
 }

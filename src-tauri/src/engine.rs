@@ -607,7 +607,7 @@ pub async fn launch_engine(
     // model family, and everything else keeps working. Any denial that fires is
     // announced in BOC, so a rule that outlived its engine is visible rather than a knob
     // that mysteriously refuses to apply.
-    let mut arch: Option<String> = None;
+    let mut model_shape: Option<(String, bool)> = None;
     for knob in ["split", "kv_quant"] {
         let Some(value) = config.get_param_str(knob) else {
             continue;
@@ -615,14 +615,14 @@ pub async fn launch_engine(
         if !crate::engine_denials::knob_has_rules(knob) {
             continue;
         }
-        let arch = arch.get_or_insert_with(|| {
+        let (arch, has_hadamard) = model_shape.get_or_insert_with(|| {
             crate::model_cache::get_cached_with_shape(&config.model_path)
                 .1
                 .or_else(|| crate::gguf_shape::read_shape_for_path(&config.model_path).ok())
-                .map(|shape| shape.architecture)
+                .map(|shape| (shape.architecture, shape.has_hadamard))
                 .unwrap_or_default()
         });
-        if let Some(denial) = crate::engine_denials::evaluate(knob, &value, arch) {
+        if let Some(denial) = crate::engine_denials::evaluate_with_flags(knob, &value, arch, *has_hadamard) {
             let message = denial.message();
             app.log_hub.emit_console_line(
                 BlackwellOutputConsoleCategory::Engines,

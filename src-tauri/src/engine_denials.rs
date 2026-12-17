@@ -31,6 +31,9 @@ pub struct DenialRule {
     /// Architectures the rule applies to. Empty/missing applies to every model.
     #[serde(default)]
     pub architectures: Vec<String>,
+    /// When true, applies only to GGUFs carrying `prism.hadamard` metadata.
+    #[serde(default, rename = "requireHadamard")]
+    pub require_hadamard: bool,
     pub reason: String,
 }
 
@@ -95,6 +98,16 @@ pub fn knob_has_rules(knob: &str) -> bool {
 /// `architecture` may be empty (unknown model): only rules without an architecture
 /// constraint apply then, so an unknown model keeps the provider defaults.
 pub fn evaluate(knob: &str, value: &str, architecture: &str) -> Option<Denial> {
+    evaluate_with_flags(knob, value, architecture, false)
+}
+
+/// Same as `evaluate`, plus header capability flags (e.g. `prism.hadamard`).
+pub fn evaluate_with_flags(
+    knob: &str,
+    value: &str,
+    architecture: &str,
+    has_hadamard: bool,
+) -> Option<Denial> {
     let knob = normalise(knob);
     let value = normalise(value);
     let arch = normalise(architecture);
@@ -107,6 +120,7 @@ pub fn evaluate(knob: &str, value: &str, architecture: &str) -> Option<Denial> {
                 && (rule.values.is_empty() || rule.values.iter().any(|v| normalise(v) == value))
                 && (rule.architectures.is_empty()
                     || rule.architectures.iter().any(|a| normalise(a) == arch))
+                && (!rule.require_hadamard || has_hadamard)
         })
         .map(|rule| Denial {
             rule: rule.id.clone(),
@@ -132,6 +146,7 @@ pub struct DenialRuleView {
     pub knob: String,
     pub values: Vec<String>,
     pub architectures: Vec<String>,
+    pub require_hadamard: bool,
     pub reason: String,
 }
 
@@ -147,6 +162,7 @@ pub fn get_engine_denials() -> DenialsView {
                 knob: rule.knob.clone(),
                 values: rule.values.clone(),
                 architectures: rule.architectures.clone(),
+                require_hadamard: rule.require_hadamard,
                 reason: rule.reason.clone(),
             })
             .collect(),
@@ -180,6 +196,12 @@ mod tests {
         );
         assert!(evaluate("split", "layer", "laguna").is_none());
         assert!(evaluate("split", "tensor", "qwen35").is_none());
+        assert_eq!(
+            super::evaluate_with_flags("split", "tensor", "qwen4exp", true).map(|d| d.rule),
+            Some("tensor-split-hadamard".into())
+        );
+        assert!(super::evaluate_with_flags("split", "layer", "qwen4exp", true).is_none());
+        assert!(super::evaluate_with_flags("split", "tensor", "qwen4exp", false).is_none());
     }
 
     #[test]

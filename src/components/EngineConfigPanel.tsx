@@ -669,9 +669,10 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
   // Custom / empty profile: always allow tensor/row if present in template values.
   const denials = useEngineDenials();
   const modelArch = (model?.metadata?.architecture ?? "").trim().toLowerCase();
+  const modelHasHadamard = Boolean(model?.ggufShape?.hasHadamard);
   const tensorSplitSupported =
     (isCustomProvider || spawnProfile?.tensor_split !== false)
-    && !deniedKnobRule(denials, "split", "tensor", modelArch);
+    && !deniedKnobRule(denials, "split", "tensor", modelArch, modelHasHadamard);
 
   const isProfileBuilding = useCallback((profile: EnvProfile): boolean => {
     if (!buildProgress) return false;

@@ -48,6 +48,9 @@ pub struct GgufShape {
     /// `vocab_size == 0` heuristic the old stderr scrape produced.
     #[serde(default, rename = "hasVocab")]
     pub has_vocab: bool,
+    /// `prism.hadamard.version` present in GGUF header (refuses `-sm tensor` in llama.cpp 1.2.0+).
+    #[serde(default, rename = "hasHadamard")]
+    pub has_hadamard: bool,
     /// 1 for a single file; >1 for a shard set.
     #[serde(default)]
     pub shard_count: u32,
@@ -289,6 +292,9 @@ fn shape_from_facts(facts: &gguf_patch::HeaderFacts, shard_count: u32) -> GgufSh
         })
         .filter(|&v| v > 0);
 
+    let has_hadamard = facts.kv_ints.contains_key("prism.hadamard.version")
+        || facts.kv_all.contains_key("prism.hadamard.version");
+
     GgufShape {
         architecture,
         block_count,
@@ -299,6 +305,7 @@ fn shape_from_facts(facts: &gguf_patch::HeaderFacts, shard_count: u32) -> GgufSh
         hyper_connection_count,
         has_trunk,
         has_vocab,
+        has_hadamard,
         shard_count,
         tensor_count: facts.tensor_count,
         alignment: facts.alignment,
@@ -361,6 +368,7 @@ fn merge_into(base: &mut GgufShape, split: GgufShape) {
     base.hyper_connection_count = base.hyper_connection_count.or(split.hyper_connection_count);
     base.has_trunk |= split.has_trunk;
     base.has_vocab |= split.has_vocab;
+    base.has_hadamard |= split.has_hadamard;
     base.arch_mismatch |= split.arch_mismatch;
     base.tensor_count = base.tensor_count.saturating_add(split.tensor_count);
     base.lookup_table_bytes = base
@@ -614,6 +622,60 @@ pub(crate) mod tests {
         );
         assert_eq!(shape.architecture, "dflash");
         assert_eq!(shape.block_count, 1);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn spark2_5_dspark_draft_with_fc_norm_and_attn_gate_still_detects_as_dspark() {
+        let dir = scratch_dir("spark25-dspark");
+        let bytes = build_gguf(
+            "dflash",
+            1,
+            &[
+                "token_embd.weight",
+                "fc.weight",
+                "fc_norm.weight",
+                "markov_w1.weight",
+                "blk.0.attn_gate.weight",
+                "dflash.0.attn_q.weight",
+            ],
+        );
+        let path = write_gguf(&dir, "spark2.5-dspark.gguf", &bytes);
+
+        let shape = read_shape(&path).expect("shape");
+        assert_eq!(shape.dflash_variant.as_deref(), Some("dspark"));
+        assert!(!shape.has_hadamard);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn hadamard_kv_sets_has_hadamard_flag() {
+        let dir = scratch_dir("hadamard");
+        let mut buf = Vec::new();
+        buf.extend_from_slice(b"GGUF");
+        push_u32(&mut buf, 3);
+        push_u64(&mut buf, 1); // 1 tensor
+        push_u64(&mut buf, 3); // 3 KVs
+        push_str(&mut buf, "general.architecture");
+        push_u32(&mut buf, 8); // string
+        push_str(&mut buf, "qwen4exp");
+        push_str(&mut buf, "qwen4exp.block_count");
+        push_u32(&mut buf, 4); // uint32
+        push_u32(&mut buf, 32);
+        push_str(&mut buf, "prism.hadamard.version");
+        push_u32(&mut buf, 4); // uint32
+        push_u32(&mut buf, 1);
+        push_str(&mut buf, "blk.0.attn_q.weight");
+        push_u32(&mut buf, 1);
+        push_u64(&mut buf, 16);
+        push_u32(&mut buf, 0);
+        push_u64(&mut buf, 0);
+        let path = write_gguf(&dir, "qwen4exp-hadamard.gguf", &buf);
+
+        let shape = read_shape(&path).expect("shape");
+        assert!(shape.has_hadamard);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

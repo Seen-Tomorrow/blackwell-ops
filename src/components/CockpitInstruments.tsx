@@ -80,6 +80,14 @@ function formatCacheRam(value: ParamValue): string {
   return n >= 1024 ? `${Math.round(n / 1024)}G` : `${n}M`;
 }
 
+/** Disk prompt cache size (off / -1 = MAX / MiB → 16G / 32G / 64G). */
+function formatCacheDisk(value: ParamValue): string {
+  const s = String(value).trim().toLowerCase();
+  if (s === "off" || s === "0") return "OFF";
+  if (s === "-1") return "MAX";
+  return formatCacheRam(value);
+}
+
 function SamplerTask({
   defs,
   config,
@@ -274,7 +282,12 @@ function PromptCache({
     cacheDef && !cacheDef.hidden && !cacheDef.userHidden
       ? visibleParamValuesOf(cacheDef)
       : [];
-  if (cacheValues.length === 0) return null;
+  const diskDef = defs.find((def) => def.key === "cache_disk");
+  const diskValues =
+    diskDef && !diskDef.hidden && !diskDef.userHidden
+      ? visibleParamValuesOf(diskDef)
+      : [];
+  if (cacheValues.length === 0 && diskValues.length === 0) return null;
 
   const cacheCurrent =
     String(config.cache_ram ?? "").trim() !== ""
@@ -285,23 +298,66 @@ function PromptCache({
     cacheOptions.push(cacheCurrent);
   }
 
+  const diskCurrent =
+    String(config.cache_disk ?? "").trim() !== ""
+      ? String(config.cache_disk)
+      : String(diskDef?.defaultValue ?? diskValues[0] ?? "off");
+  const diskOptions = diskValues.map(String);
+  if (diskCurrent && !diskOptions.includes(diskCurrent)) {
+    diskOptions.push(diskCurrent);
+  }
+  const ramDisabled = Number(cacheCurrent) === 0;
+
   return (
     <div className="cockpit-instrument cockpit-instrument--cache">
-      <span className="cockpit-instrument__label">PROMPT CACHE</span>
-      <CockpitNavSegment
-        ariaLabel="Prompt cache"
-        options={cacheOptions.map((value) => ({
-          id: value,
-          label: formatCacheRam(value),
-        }))}
-        selectedId={cacheCurrent}
-        onSelect={(id) => {
-          const picked = cacheValues.find((value) => String(value) === id);
-          onChange("cache_ram", picked ?? id);
-        }}
-        size="sub"
-        className="cockpit-cache-segment"
-      />
+      {cacheValues.length > 0 ? (
+        <>
+          <span className="cockpit-instrument__label">PROMPT CACHE</span>
+          <CockpitNavSegment
+            ariaLabel="Prompt cache"
+            options={cacheOptions.map((value) => ({
+              id: value,
+              label: formatCacheRam(value),
+            }))}
+            selectedId={cacheCurrent}
+            onSelect={(id) => {
+              const picked = cacheValues.find((value) => String(value) === id);
+              onChange("cache_ram", picked ?? id);
+            }}
+            size="sub"
+            className="cockpit-cache-segment"
+          />
+        </>
+      ) : null}
+      {diskValues.length > 0 ? (
+        <>
+          <span
+            className="cockpit-instrument__label"
+            title={
+              ramDisabled
+                ? "Disk prompt cache requires RAM prompt cache > 0"
+                : "Persist evicted RAM prompt cache entries to disk across restarts (--cache-disk)"
+            }
+          >
+            DISK
+          </span>
+          <CockpitNavSegment
+            ariaLabel="Disk prompt cache"
+            options={diskOptions.map((value) => ({
+              id: value,
+              label: formatCacheDisk(value),
+            }))}
+            selectedId={ramDisabled ? "off" : diskCurrent}
+            onSelect={(id) => {
+              if (ramDisabled) return;
+              const picked = diskValues.find((value) => String(value) === id);
+              onChange("cache_disk", picked ?? id);
+            }}
+            size="sub"
+            className="cockpit-cache-segment"
+          />
+        </>
+      ) : null}
     </div>
   );
 }

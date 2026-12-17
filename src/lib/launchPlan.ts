@@ -74,6 +74,7 @@ const CAPTURE_KEYS = [
   "batch",
   "ubatch",
   "cache_ram",
+  "cache_disk",
   ...COMPAT_KEYS,
   ...SAMPLER_KEYS,
   "cpu_moe",

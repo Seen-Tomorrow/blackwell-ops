@@ -72,8 +72,8 @@ export type LaunchPolicy = Readonly<{
  * Full Auto non-cockpit / flag defaults (Joe).
  * Cockpit live UI still owns parallel / kv_quant / reasoning / ctx when set.
  *
- * Decisions (2026-08-05):
- * - load_mode: mmap (mlock is power-user)
+ * Decisions (2026-08-05, updated for llama.cpp 1.2.0):
+ * - load_mode: auto (mmap + auto-pin MoE cache experts; mlock is power-user)
  * - vision: off (multi-GB mmproj needs header consent)
  * - flash_attn: on (usually beneficial)
  * - reasoning_preserve: off (FEATURE-FLAGS free chip; keep quiet for Joe)
@@ -81,7 +81,7 @@ export type LaunchPolicy = Readonly<{
  * - Full Auto non-cockpit: factory + these fallbacks; not Assisted residue
  */
 export const JOE_FULL_AUTO_DEFAULTS: Readonly<Record<string, string | number>> = Object.freeze({
-  load_mode: "mmap",
+  load_mode: "auto",
   vision: "off",
   flash_attn: "on",
   reasoning_preserve: "off",

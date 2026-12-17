@@ -80,6 +80,7 @@ export const DEDICATED_BAY_SURFACE_KEYS: ReadonlySet<string> = new Set([
   "ubatch",
   "unified_kv",
   "cache_ram",
+  "cache_disk",
   // MoE experts / Overdrive
   "cpu_moe",
   "n_cpu_moe",
@@ -87,6 +88,7 @@ export const DEDICATED_BAY_SURFACE_KEYS: ReadonlySet<string> = new Set([
   "moe_cache_cpu_share",
   // Launch-or-not compatibility flags
   "jinja",
+  "chat_input_special",
   "swa_full",
   "spm_infill",
   "reasoning_preserve",

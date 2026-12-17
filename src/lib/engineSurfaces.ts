@@ -62,6 +62,7 @@ export const THROUGHPUT_STOPS: ThroughputDef[] = [
 /** Launch-or-not flags. They belong next to the launch button, not in the wall. */
 export const COMPAT_KEYS = [
   "jinja",
+  "chat_input_special",
   "swa_full",
   "spm_infill",
   "reasoning_preserve",
@@ -82,6 +83,7 @@ export const ALWAYS_LAUNCH_KEYS: ReadonlySet<string> = new Set<string>([
   "unified_kv",
   /** TASK-row control, outside the essentials key set — value must still emit. */
   "cache_ram",
+  "cache_disk",
   ...COMPAT_KEYS,
 ]);
 

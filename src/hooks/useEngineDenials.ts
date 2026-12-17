@@ -39,6 +39,7 @@ export function deniedKnobRule(
   knob: string,
   value: string,
   architecture: string,
+  hasHadamard = false,
 ): DenialRuleView | null {
   const wantKnob = knob.trim().toLowerCase();
   const wantValue = value.trim().toLowerCase();
@@ -50,7 +51,8 @@ export function deniedKnobRule(
       (candidate.values.length === 0 ||
         candidate.values.some((v) => v.trim().toLowerCase() === wantValue)) &&
       (candidate.architectures.length === 0 ||
-        candidate.architectures.some((a) => a.trim().toLowerCase() === arch)),
+        candidate.architectures.some((a) => a.trim().toLowerCase() === arch)) &&
+      (!candidate.requireHadamard || hasHadamard),
   );
   return rule ?? null;
 }

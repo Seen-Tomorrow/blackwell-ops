@@ -302,7 +302,7 @@ export function useCockpit({
       },
       load_mode: {
         label: "LOAD MODE",
-        title: "Model load mode (--load-mode): mmap / mlock / dio",
+        title: "Model load mode (--load-mode): auto / mmap / mlock / mmap+mlock / none / dio",
       },
     };
     const out: CockpitFlagToggle[] = [];

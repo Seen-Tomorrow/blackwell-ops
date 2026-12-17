@@ -23,6 +23,28 @@ fn resolve_auto_value(key: &str, model_path: &str) -> Option<String> {
     }
 }
 
+/// Parse `cache_disk` value into a valid `--cache-disk-max-size` integer (`-1` = unlimited, `> 0` = MiB).
+/// `"off"` / `"0"` / empty return `None` (disk prompt cache disabled).
+fn parse_cache_disk_max_mib(raw: &str) -> Option<i64> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("off") {
+        return None;
+    }
+    let n: i64 = trimmed.parse().ok()?;
+    if n == -1 || n > 0 {
+        Some(n)
+    } else {
+        None
+    }
+}
+
+fn cache_ram_is_disabled(config: &EngineConfig) -> bool {
+    config
+        .get_param_str("cache_ram")
+        .map(|v| v.trim() == "0")
+        .unwrap_or(false)
+}
+
 // ── Template Types ──────────────────────────────────────────────────
 
 /// Per-provider launch contract — flags injected before user params.
@@ -705,9 +727,12 @@ impl ProviderTemplate {
                 param.key.as_str(),
                 "spec_draft_model" | "dflash_draft_model" | "mtp_draft_model"
             );
+            // `--load-mode auto` is a literal upstream enum value (not a GGUF-derived number).
+            let is_literal_auto_key = param.key == "load_mode";
             let final_value_str = if value_str == "auto"
                 && param.ptype != "path_scanner"
                 && !is_draft_path_key
+                && !is_literal_auto_key
             {
                 match resolve_auto_value(&param.key, &config.model_path) {
                     Some(resolved) => {
@@ -763,6 +788,8 @@ impl ProviderTemplate {
                                 &final_value_str,
                             );
                         }
+                    } else if param.key.eq_ignore_ascii_case("cache_disk") {
+                        Self::inject_cache_disk_user(&mut args, config, &final_value_str);
                     }
                 },
                 _ => { log::debug!("[build_cmd] unknown ptype '{}' for '{}', skipping", param.ptype, param.key); }
@@ -1069,6 +1096,32 @@ impl ProviderTemplate {
         if value.to_lowercase() == "off" {
             if let Some(flag) = &param.flag { args.push(flag.clone()); }
         }
+    }
+
+    /// Managed disk prompt cache directory (`{app_root}/config/cache/prompt-disk`).
+    /// Requires `--cache-ram` != 0 (upstream ignores `--cache-disk` when RAM cache is disabled).
+    fn inject_cache_disk_user(args: &mut Vec<String>, config: &EngineConfig, value: &str) {
+        let Some(max_mib) = parse_cache_disk_max_mib(value) else {
+            return;
+        };
+        if cache_ram_is_disabled(config) {
+            log::debug!("[build_cmd] cache_disk skipped because cache_ram=0");
+            return;
+        }
+        let dir = crate::config::cache_dir().join("prompt-disk");
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            log::warn!(
+                "[build_cmd] could not create prompt disk cache dir {}: {e}",
+                dir.display()
+            );
+            return;
+        }
+        args.extend([
+            "--cache-disk".to_string(),
+            dir.to_string_lossy().to_string(),
+            "--cache-disk-max-size".to_string(),
+            max_mib.to_string(),
+        ]);
     }
 
     fn inject_spec_draft_model_user(
@@ -1880,6 +1933,71 @@ mod build_cmd_tests {
         };
         let args_off = tmpl.build_command(&cfg_off, "", &[]);
         assert!(!args_off.iter().any(|a| a == "--no-host"));
+    }
+
+    #[test]
+    fn load_mode_auto_cache_disk_and_chat_input_special_emit_expected_flags() {
+        let mut load_mode = arg_param("load_mode", "--load-mode", "auto");
+        load_mode.values = vec![
+            serde_json::json!("auto"),
+            serde_json::json!("mmap"),
+            serde_json::json!("mlock"),
+            serde_json::json!("mmap+mlock"),
+            serde_json::json!("none"),
+            serde_json::json!("dio"),
+        ];
+        let mut cache_disk = arg_param("cache_disk", "--cache-disk", "off");
+        cache_disk.ptype = "logic_only".to_string();
+        cache_disk.values = vec![
+            serde_json::json!("off"),
+            serde_json::json!(16384),
+            serde_json::json!(32768),
+            serde_json::json!(-1),
+        ];
+        let mut chat_special = arg_param("chat_input_special", "--no-chat-input-special", "on");
+        chat_special.ptype = "switch_inverted".to_string();
+        chat_special.values = vec![serde_json::json!("on"), serde_json::json!("off")];
+        let params = vec![load_mode, cache_disk, chat_special];
+
+        let cfg_default = EngineConfig {
+            alias: String::new(),
+            model_path: "model.gguf".to_string(),
+            port: 8080,
+            backend_type: String::new(),
+            binary_profile: String::new(),
+            extra_params: HashMap::new(),
+        };
+        let args_default = sample_template().build_command(&cfg_default, "", &params);
+        assert!(
+            args_default.windows(2).any(|w| w[0] == "--load-mode" && w[1] == "auto"),
+            "load_mode=auto must emit verbatim: {args_default:?}"
+        );
+        assert!(!args_default.iter().any(|a| a == "--cache-disk"));
+        assert!(!args_default.iter().any(|a| a == "--no-chat-input-special"));
+
+        let mut extra = HashMap::new();
+        extra.insert("cache_disk".to_string(), serde_json::json!(32768));
+        extra.insert("chat_input_special".to_string(), serde_json::json!("off"));
+        let cfg_enabled = EngineConfig {
+            extra_params: extra,
+            ..cfg_default.clone()
+        };
+        let args_enabled = sample_template().build_command(&cfg_enabled, "", &params);
+        assert!(args_enabled.iter().any(|a| a == "--cache-disk"));
+        assert!(args_enabled
+            .windows(2)
+            .any(|w| w[0] == "--cache-disk-max-size" && w[1] == "32768"));
+        assert!(args_enabled.iter().any(|a| a == "--no-chat-input-special"));
+
+        let mut extra_no_ram = HashMap::new();
+        extra_no_ram.insert("cache_ram".to_string(), serde_json::json!(0));
+        extra_no_ram.insert("cache_disk".to_string(), serde_json::json!(32768));
+        let cfg_no_ram = EngineConfig {
+            extra_params: extra_no_ram,
+            ..cfg_default
+        };
+        let args_no_ram = sample_template().build_command(&cfg_no_ram, "", &params);
+        assert!(!args_no_ram.iter().any(|a| a == "--cache-disk"));
     }
 }
 

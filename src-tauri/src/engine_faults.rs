@@ -247,6 +247,18 @@ pub fn classify_fault(reason: &str, stderr_tail: Option<&str>) -> EngineFault {
         };
     }
 
+    // 5b. Hadamard-folded model refused -sm tensor (llama.cpp 1.2.0 #33080)
+    if lower.contains("hadamard-folded")
+        || (lower.contains("llama_split_mode_tensor") && lower.contains("prism.hadamard"))
+    {
+        return EngineFault {
+            code: EngineFaultCode::InvalidArg,
+            headline: "TENSOR split is not supported for Hadamard-folded models".to_string(),
+            detail: compact_snippet(stderr_tail.unwrap_or(reason), 200),
+            hint: Some("Switch Split Mode to LAYER (-sm layer) in MULTI-GPU settings".to_string()),
+        };
+    }
+
     // 6. Unsupported architecture / corrupt or unknown GGUF
     if contains_any(
         &lower,
@@ -365,5 +377,13 @@ mod tests {
     fn classifies_invalid_cli_arg() {
         let fault = classify_fault("error: invalid argument: --bogus-flag", None);
         assert_eq!(fault.code, EngineFaultCode::InvalidArg);
+    }
+
+    #[test]
+    fn classifies_hadamard_tensor_split_refusal() {
+        let line = "error loading model: LLAMA_SPLIT_MODE_TENSOR is not supported for models with Hadamard-folded weights (prism.hadamard), use -sm layer";
+        let fault = classify_fault("Engine exited", Some(line));
+        assert_eq!(fault.code, EngineFaultCode::InvalidArg);
+        assert!(fault.hint.as_deref().unwrap_or("").contains("LAYER"));
     }
 }

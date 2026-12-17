@@ -130,6 +130,7 @@ pub(crate) fn ggml_type_info(t: u32) -> Option<GgmlTypeInfo> {
         41 => ("q1_0", "Q1_0", 128, 18),
         42 => ("q2_0", "Q2_0", 64, 18),
         43 => ("f8_e4m3", "F8_E4M3", 1, 1),
+        143 => ("ptq1_0", "PTQ1_0", 128, 28),
         _ => return None,
     };
     Some(GgmlTypeInfo {
@@ -187,6 +188,7 @@ fn file_type_name(t: i64) -> String {
         40 => "mostly Q1_0",
         41 => "mostly Q2_0",
         42 => "mostly F8_E4M3",
+        143 => "mostly PTQ1_0",
         _ => "",
     };
     s.trim_start_matches("mostly ").to_string()
@@ -224,6 +226,7 @@ fn type_matches_bpw(label: &str, bpw: f32) -> bool {
     else if n.contains("iq2") { (2.0, 3.2) }
     else if n.contains("iq3") { (2.5, 3.8) }
     else if n.contains("iq4") { (3.5, 4.8) }
+    else if n.contains("ptq1_0") { (1.4, 2.3) }
     else if n.contains("q1_0") { (1.0, 2.2) }
     else if n.contains("q2") { (2.0, 3.5) }
     else if n.contains("q3") { (3.0, 4.5) }
@@ -493,6 +496,11 @@ mod tests {
         let f8 = ggml_type_info(43).expect("F8_E4M3");
         assert_eq!((f8.name, f8.label, f8.block_size, f8.type_size), ("f8_e4m3", "F8_E4M3", 1, 1));
         assert!(type_matches_bpw("F8_E4M3", 8.0));
+        assert_eq!(file_type_name(143), "PTQ1_0");
+        assert_eq!(file_type_name(143 | 1024), "PTQ1_0");
+        let ptq = ggml_type_info(143).expect("PTQ1_0");
+        assert_eq!((ptq.name, ptq.label, ptq.block_size, ptq.type_size), ("ptq1_0", "PTQ1_0", 128, 28));
+        assert!(type_matches_bpw("PTQ1_0", 1.75));
         assert!(type_matches_bpw("MXFP8", 8.25));
     }
 

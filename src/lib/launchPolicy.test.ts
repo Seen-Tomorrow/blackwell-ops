@@ -46,7 +46,7 @@ const template: UserEditedTemplateParam[] = [
   param("reasoning", ["off", "on", 2000, 4000], { ui_group: "SYSTEM" }),
   param("vision", ["off", "auto", "on"], { ui_group: "FEATURE-FLAGS" }),
   param("flash_attn", ["off", "on"], { ui_group: "FEATURE-FLAGS" }),
-  param("load_mode", ["mmap", "mlock"], { ui_group: "FEATURE-FLAGS" }),
+  param("load_mode", ["auto", "mmap", "mlock"], { ui_group: "FEATURE-FLAGS" }),
   param("temp", [0.6, 0.8, 1.0], { ui_group: "SAMPLING", essential: false }),
   param("batch", [512, 2048, 8192, 16384], { essential: true }),
   param("ubatch", [256, 512, 2048], { essential: true }),
@@ -83,14 +83,14 @@ describe("§8 leakage cases", () => {
       kv_quant: "q8_0",
     };
     const fullAuto = seedFullAutoProfile({ legacyValues: legacy, factoryDefaults });
-    expect(fullAuto.load_mode).toBe("mmap");
+    expect(fullAuto.load_mode).toBe("auto");
     expect(fullAuto.vision).toBe("off"); // Joe default — not "auto" from Assisted
     expect(fullAuto.parallel).toBe(8); // cockpit kept
     expect(fullAuto.temp).toBe(factoryDefaults.temp); // not 1.0 from Assisted
     expect(fullAuto.batch).not.toBe(16384); // not power batch residue
   });
 
-  it("1b: Full Auto launch emits mmap not mlock from Assisted profile bag", () => {
+  it("1b: Full Auto launch emits auto not mlock from Assisted profile bag", () => {
     const assisted = { load_mode: "mlock", parallel: 1, kv_quant: "q8_0", ctx: 8192 };
     // Wrong bag (would be the old shared map) — Full Auto must still force Joe via merge
     const policy = getLaunchPolicy("full_auto");
@@ -105,7 +105,7 @@ describe("§8 leakage cases", () => {
       profileValues: profile,
       cockpitLive: { parallel: 1 },
     });
-    expect(merged.load_mode).toBe("mmap");
+    expect(merged.load_mode).toBe("auto");
 
     const keys = resolveLaunchKeySet({
       policy,
@@ -114,7 +114,7 @@ describe("§8 leakage cases", () => {
       allParams: template,
     });
     const filtered = filterValuesToKeySet(merged, keys);
-    expect(filtered.load_mode).toBe("mmap");
+    expect(filtered.load_mode).toBe("auto");
     expect(String(filtered.load_mode)).not.toBe("mlock");
   });
 
@@ -356,7 +356,7 @@ describe("buildLaunchConfig policy metadata", () => {
     });
     expect(cfg.extra_params?.__launch_policy).toBe("full_auto");
     expect(cfg.extra_params?.__memory_mode).toBe("full_auto");
-    expect(cfg.extra_params?.load_mode).toBe("mmap");
+    expect(cfg.extra_params?.load_mode).toBe("auto");
     expect(cfg.extra_params?.temp).toBeUndefined();
   });
 

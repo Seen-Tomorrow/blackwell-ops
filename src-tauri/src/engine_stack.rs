@@ -130,6 +130,8 @@ pub struct EngineSlot {
     pub supports_fusion: bool,
     /// True when launch injected mmproj (vision on + projector loaded).
     pub vision: bool,
+    /// True when launch enabled `--cache-disk` (triggers graceful `/shutdown` flush on stop).
+    pub cache_disk: bool,
     /// Set when stop/clear runs — background reaper exits without duplicate cleanup.
     pub reaper_cancel: Arc<AtomicBool>,
     /// Monotonic reservation token for this launch attempt; 0 = no active launch.
@@ -168,6 +170,7 @@ impl EngineStack {
                 binary_path: None,
                 supports_fusion: true,
                 vision: false,
+                cache_disk: false,
                 reaper_cancel: Arc::new(AtomicBool::new(false)),
                 reservation: 0,
                 load_fail_claimed: Arc::new(AtomicBool::new(false)),
@@ -667,6 +670,11 @@ impl EngineStack {
                     || cmd_args
                         .iter()
                         .any(|a| a.to_ascii_lowercase().starts_with("--mmproj="));
+                slot.cache_disk = cmd_args.iter().any(|a| {
+                    a.eq_ignore_ascii_case("--cache-disk")
+                        || a.eq_ignore_ascii_case("-cdisk")
+                        || a.to_ascii_lowercase().starts_with("--cache-disk=")
+                });
                 // Health/stderr readiness can fire while we still hold child/pid setup below.
                 // Never downgrade Running → Loading or on_ready is one-shot and the stack sticks LOADING
                 // while fusion /slots already reports READY (bench + phase bar gated on stack status).
@@ -915,9 +923,12 @@ impl EngineStack {
         slot_idx: usize,
         alias: String,
         emit_console: bool,
+        graceful_shutdown_port: Option<u16>,
     ) {
         let pid_label = pid.map(|p| p.to_string()).unwrap_or_else(|| "?".into());
-        let reaped = crate::engine_utils::stop_child_fast(proc, pid).await;
+        let reaped =
+            crate::engine_utils::stop_child_graceful_or_fast(proc, pid, graceful_shutdown_port)
+                .await;
 
         // Child handle reaped = OS reported exit to us. Double-check PID only if reap failed.
         let still_alive = if reaped {
@@ -1119,6 +1130,7 @@ impl EngineStack {
                 slot_idx,
                 alias,
                 false,
+                None,
             ));
         }
     }
@@ -1243,6 +1255,7 @@ impl EngineStack {
                 slot_idx,
                 alias,
                 false,
+                None,
             ));
         } else if let Some(p) = pid {
             // No child handle survived, so this taskkill-by-PID is the last thing
@@ -1292,6 +1305,7 @@ impl EngineStack {
             slot.binary_profile.clear();
             slot.binary_path = None;
             slot.supports_fusion = false;
+            slot.cache_disk = false;
             slot.reaper_cancel = Arc::new(AtomicBool::new(false));
             slot.load_fail_claimed = Arc::new(AtomicBool::new(false));
             drop(slot);
@@ -1348,7 +1362,7 @@ impl EngineStack {
         crate::fusion::stop_brain(slot_idx).await;
 
         // Extract process handle under per-slot lock only
-        let (alias, pid, proc_to_stop, hub_opt) = {
+        let (alias, pid, proc_to_stop, hub_opt, graceful_port) = {
             let stack = stack_ref.lock().await;
             let mut slot = stack
                 .slots
@@ -1358,9 +1372,12 @@ impl EngineStack {
                 .lock();
             let alias = slot.alias.clone();
             let pid = slot.pid;
+            let graceful_port =
+                (slot.cache_disk && matches!(slot.status, SlotStatus::Running) && slot.port > 0)
+                    .then_some(slot.port);
             let proc_to_stop = slot.child_proc.take();
             let hub_opt = stack.log_hub.clone();
-            (alias, pid, proc_to_stop, hub_opt)
+            (alias, pid, proc_to_stop, hub_opt, graceful_port)
         };
 
         // Immediate UI feedback — don't block on process teardown or port scan
@@ -1381,6 +1398,7 @@ impl EngineStack {
                 slot_idx,
                 alias,
                 true,
+                graceful_port,
             )
             .await;
         } else if let Some(p) = pid {
@@ -1406,11 +1424,16 @@ impl EngineStack {
                 if let Some(slot_arc) = slot_opt {
                     let mut slot = slot_arc.lock();
                     if filter(&mut slot) {
+                        let graceful_port = (slot.cache_disk
+                            && matches!(slot.status, SlotStatus::Running)
+                            && slot.port > 0)
+                            .then_some(slot.port);
                         targets.push((
                             i,
                             slot.pid,
                             slot.alias.clone(),
                             slot.child_proc.take(),
+                            graceful_port,
                         ));
                     }
                 }
@@ -1418,16 +1441,16 @@ impl EngineStack {
             stack.log_hub.clone()
         };
 
-        let stopped: Vec<usize> = targets.iter().map(|(i, _, _, _)| *i).collect();
+        let stopped: Vec<usize> = targets.iter().map(|(i, _, _, _, _)| *i).collect();
 
-        for (i, _, _, _) in &targets {
+        for (i, _, _, _, _) in &targets {
             crate::fusion::stop_brain(*i).await;
         }
 
         // Immediate UI — clear slots and emit before slow process/port cleanup
         {
             let stack = stack_ref.lock().await;
-            for (i, _, _, _) in &targets {
+            for (i, _, _, _, _) in &targets {
                 stack.clear_slot(*i);
                 if emit_events {
                     if let Some(hub) = log_hub_ref.as_ref() {
@@ -1439,7 +1462,7 @@ impl EngineStack {
         EngineStack::emit_stack_changed_unlocked(stack_ref).await;
 
         let mut kill_handles = Vec::new();
-        for (i, pid, alias, proc_to_stop) in targets {
+        for (i, pid, alias, proc_to_stop, graceful_port) in targets {
             if let Some(proc) = proc_to_stop {
                 let hub_clone = log_hub_ref.clone();
                 let handle = tokio::spawn(Self::finish_process_stop(
@@ -1449,6 +1472,7 @@ impl EngineStack {
                     i,
                     alias,
                     emit_events,
+                    graceful_port,
                 ));
                 if await_process_kill {
                     kill_handles.push(handle);

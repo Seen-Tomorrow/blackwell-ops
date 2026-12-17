@@ -303,6 +303,52 @@ pub async fn stop_child_fast(
         .unwrap_or(false)
 }
 
+/// Request graceful shutdown via loopback `POST /shutdown` (patched llama-server) so
+/// `--cache-disk` flushes in-RAM prompt cache to disk before exit, falling back to
+/// `stop_child_fast` after 3 seconds or on any HTTP error.
+pub async fn stop_child_graceful_or_fast(
+    mut child: std::process::Child,
+    pid: Option<u32>,
+    graceful_shutdown_port: Option<u16>,
+) -> bool {
+    if let Some(port) = graceful_shutdown_port.filter(|&p| p > 0) {
+        let already_exited = matches!(child.try_wait(), Ok(Some(_)));
+        if !already_exited {
+            let url = format!("http://127.0.0.1:{port}/shutdown");
+            let requested = match reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(1))
+                .build()
+            {
+                Ok(client) => client
+                    .post(&url)
+                    .send()
+                    .await
+                    .map(|r| r.status().is_success())
+                    .unwrap_or(false),
+                Err(_) => false,
+            };
+            if requested {
+                let exited_cleanly = tokio::task::spawn_blocking(move || {
+                    for _ in 0..60 {
+                        if let Ok(Some(_)) = child.try_wait() {
+                            return Ok(());
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                    }
+                    Err(child)
+                })
+                .await;
+                match exited_cleanly {
+                    Ok(Ok(())) => return true,
+                    Ok(Err(remaining_child)) => child = remaining_child,
+                    Err(_) => return false,
+                }
+            }
+        }
+    }
+    stop_child_fast(child, pid).await
+}
+
 /// Short-lived hidden subprocess — use instead of `tokio::process::Command::output()` +
 /// CREATE_NO_WINDOW on Windows release builds (ERROR_INVALID_HANDLE / os error 6).
 #[cfg(windows)]

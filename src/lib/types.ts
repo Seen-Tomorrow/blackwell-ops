@@ -242,6 +242,8 @@ export interface GgufShape {
   hasTrunk?: boolean;
   /** Embedding/output tensor present. */
   hasVocab?: boolean;
+  /** `prism.hadamard.version` present in GGUF header (refuses `-sm tensor` in llama.cpp 1.2.0+). */
+  hasHadamard?: boolean;
   shard_count?: number;
   tensor_count?: number;
   alignment?: number;
@@ -324,6 +326,7 @@ export interface DenialRuleView {
   values: string[];
   /** Empty = applies to every architecture. */
   architectures: string[];
+  requireHadamard?: boolean;
   reason: string;
 }
 

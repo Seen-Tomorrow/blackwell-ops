@@ -147,6 +147,10 @@ pub fn snapshot_from_memory_payload(body: &serde_json::Value) -> Option<LaunchMe
         match kind {
             "model" => target.model_mib += mib,
             "kv" | "rs" | "dsv4_state" => target.ctx_mib += mib,
+            // MoE cache VRAM (`--moe-cache-mib`) is accounted in `/memory` (`self_mib` /
+            // `unaccounted_mib`) and Memory Log, but excluded from `LaunchMemorySnapshot` so
+            // `vram_learn` keeps the additive base VRAM matching `launch_memory_parse`.
+            "moe_cache" => {}
             // layer input and h_nextn are graph buffers the sched_reserve line does not fold in.
             _ => target.compute_mib += mib,
         }
@@ -424,5 +428,27 @@ mod tests {
     fn an_empty_ledger_is_not_a_snapshot() {
         let body = serde_json::json!({ "devices": [], "ledger": [] });
         assert!(snapshot_from_memory_payload(&body).is_none());
+    }
+
+    #[test]
+    fn moe_cache_ledger_entry_does_not_inflate_base_vram_snapshot() {
+        let body = serde_json::json!({
+            "devices": [
+                { "index": 0, "name": "CUDA0", "type": "GPU", "total_mib": 97859, "free_mib": 70000 },
+            ],
+            "params": { "n_ctx": 65536 },
+            "ledger": [
+                { "device": "CUDA0", "tag": "target:load_tensors", "kind": "model", "mib": 8000.0 },
+                { "device": "CUDA0", "tag": "target:llama_kv_cache", "kind": "kv", "mib": 2000.0 },
+                { "device": "CUDA0", "tag": "target:sched_reserve", "kind": "compute", "mib": 1000.0 },
+                { "device": "CUDA0", "tag": "target:llama_moe_cache", "kind": "moe_cache", "mib": 16384.0 },
+            ],
+        });
+        let snapshot = snapshot_from_memory_payload(&body).expect("ledger present");
+        let gpu = &snapshot.gpu_components_mib.as_ref().unwrap()[0];
+        assert!((gpu.model_mib - 8000.0).abs() < 0.01);
+        assert!((gpu.ctx_mib - 2000.0).abs() < 0.01);
+        assert!((gpu.compute_mib - 1000.0).abs() < 0.01);
+        assert!((snapshot.vram_mib - 11000.0).abs() < 0.01);
     }
 }

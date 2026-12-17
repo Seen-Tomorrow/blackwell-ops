@@ -703,13 +703,13 @@ pub async fn scan_single_anchor(
             })
             .collect();
         if !requested.is_empty() {
-            let arch = crate::model_cache::get_cached_with_shape(model_path)
+            let (arch, has_hadamard) = crate::model_cache::get_cached_with_shape(model_path)
                 .1
                 .or_else(|| crate::gguf_shape::read_shape_for_path(model_path).ok())
-                .map(|shape| shape.architecture)
+                .map(|shape| (shape.architecture, shape.has_hadamard))
                 .unwrap_or_default();
             for (knob, value) in requested {
-                if let Some(denial) = crate::engine_denials::evaluate(knob, &value, &arch) {
+                if let Some(denial) = crate::engine_denials::evaluate_with_flags(knob, &value, &arch, has_hadamard) {
                     log::warn!("[denial] {}", denial.message());
                     return Err(denial.message());
                 }
