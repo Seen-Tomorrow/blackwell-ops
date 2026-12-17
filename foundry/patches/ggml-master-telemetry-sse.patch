@@ -1,9 +1,9 @@
 diff --git a/tools/server/server-common.h b/tools/server/server-common.h
-index c1a0f4dca..c0cf9d88d 100644
+index 146beba21..4b134c7a3 100644
 --- a/tools/server/server-common.h
 +++ b/tools/server/server-common.h
-@@ -523,6 +523,35 @@ struct server_slot_stats {
-     json to_json() const;
+@@ -547,6 +547,35 @@ struct server_prompt_cache_disk_stats {
+     uint64_t size    = 0; // in bytes
  };
  
 +//
@@ -39,10 +39,10 @@ index c1a0f4dca..c0cf9d88d 100644
  // unlike server_slot_stats, server_metrics is server-global and cumulative, not tied to a slot
  struct server_metrics {
 diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
-index 0cf15be80..f2ccae09c 100644
+index 93712195e..0d82f4aea 100644
 --- a/tools/server/server-context.cpp
 +++ b/tools/server/server-context.cpp
-@@ -30,6 +30,7 @@
+@@ -31,6 +31,7 @@
  #include <cinttypes>
  #include <deque>
  #include <exception>
@@ -50,7 +50,7 @@ index 0cf15be80..f2ccae09c 100644
  #include <memory>
  #include <filesystem>
  #include <random>
-@@ -1568,6 +1569,7 @@ private:
+@@ -1717,6 +1718,7 @@ private:
  
              slot.callback_on_release = [this](int id_slot) {
                  queue_tasks.pop_deferred_task(id_slot);
@@ -58,7 +58,7 @@ index 0cf15be80..f2ccae09c 100644
              };
  
              slot.callback_on_reset = [this](const server_slot & slot) {
-@@ -2373,6 +2375,18 @@ private:
+@@ -2590,6 +2592,18 @@ private:
          res->prompt          = slot.task->tokens.detokenize(ctx_tgt, true);
          res->response_fields = std::move(slot.task->params.response_fields);
  
@@ -77,7 +77,7 @@ index 0cf15be80..f2ccae09c 100644
          res->truncated             = slot.truncated;
          res->n_decoded             = slot.stats.n_gen;
          res->n_prompt_tokens       = slot.task->n_tokens();
-@@ -3977,8 +3991,13 @@ private:
+@@ -4196,8 +4210,13 @@ private:
                      if (slot.state == SLOT_STATE_STARTED) {
                          slot.stats.update_prompt_start();
  
@@ -91,7 +91,7 @@ index 0cf15be80..f2ccae09c 100644
                          SLT_TRC(slot, "new prompt, n_ctx_slot = %d, n_keep = %d, task.n_tokens = %d\n",
                                  slot.n_ctx, slot.task->params.n_keep, slot.task->n_tokens());
  
-@@ -4771,6 +4790,8 @@ private:
+@@ -5024,6 +5043,8 @@ private:
                  if (slot.task->params.stream && slot.task->params.return_progress) {
                      send_partial_response(slot, {}, true);
                  }
@@ -100,7 +100,7 @@ index 0cf15be80..f2ccae09c 100644
              }
  
              if (!is_inside_view(slot.i_batch)) {
-@@ -4806,6 +4827,8 @@ private:
+@@ -5059,6 +5080,8 @@ private:
                  // prompt evaluated for next-token prediction
                  slot.state = SLOT_STATE_GENERATING;
  
@@ -109,7 +109,7 @@ index 0cf15be80..f2ccae09c 100644
                  if (slot.can_speculate()) {
                      common_speculative_begin(spec.get(), slot.id, slot.prompt.tokens.get_text_tokens());
                  }
-@@ -4843,6 +4866,8 @@ private:
+@@ -5104,6 +5127,8 @@ private:
  
              slot.stats.update_gen_last();
  
@@ -118,7 +118,7 @@ index 0cf15be80..f2ccae09c 100644
              completion_token_output result;
              result.tok          = id;
              result.text_to_send = common_token_to_piece(slot.ctx_tgt, result.tok, accept_special_token(slot, result.tok));
-@@ -4962,6 +4987,8 @@ private:
+@@ -5223,6 +5248,8 @@ private:
  
              slot.stats.update_gen_last();
  
@@ -127,7 +127,7 @@ index 0cf15be80..f2ccae09c 100644
              // update how many tokens out of those tested were accepted
              slot.stats.n_draft_accepted += n_accepted;
              slot.stats.n_draft_verif_steps += 1;
-@@ -5137,6 +5164,77 @@ private:
+@@ -5398,6 +5425,77 @@ private:
              dst[i] += src[i];
          }
      }
@@ -206,7 +206,7 @@ index 0cf15be80..f2ccae09c 100644
  
  //
 diff --git a/tools/server/server-http.cpp b/tools/server/server-http.cpp
-index d1f31e3ae..3ca69eb3e 100644
+index 41bf26a4b..0eeb96537 100644
 --- a/tools/server/server-http.cpp
 +++ b/tools/server/server-http.cpp
 @@ -399,6 +399,11 @@ bool server_http_context::init_listener(const common_params & params) {
@@ -222,10 +222,10 @@ index d1f31e3ae..3ca69eb3e 100644
              // this is to prevent any data races or inconsistent states
              res.status = 503;
 diff --git a/tools/server/server.cpp b/tools/server/server.cpp
-index 7b90c9fca..3463a20d9 100644
+index 430576654..858bfc03c 100644
 --- a/tools/server/server.cpp
 +++ b/tools/server/server.cpp
-@@ -16,8 +16,12 @@
+@@ -17,8 +17,12 @@
  
  #include <algorithm>
  #include <atomic>
@@ -238,7 +238,7 @@ index 7b90c9fca..3463a20d9 100644
  #include <mutex>
  #include <signal.h>
  #include <thread> // for std::thread::hardware_concurrency
-@@ -47,6 +51,205 @@ struct server_run_opts {
+@@ -59,6 +63,223 @@ struct server_run_opts {
      bool resolve_model           = true; // download / resolve -hf and docker models; off when the caller did it already
  };
  
@@ -377,6 +377,24 @@ index 7b90c9fca..3463a20d9 100644
 +    return res;
 +}
 +
++// Graceful shutdown trigger for headless Windows spawns (no shared console for
++// CTRL_BREAK_EVENT), so --cache-disk flushes RAM prompt cache to disk on stop.
++static server_http_res_ptr handle_shutdown(const server_http_req &) {
++    auto res = std::make_unique<server_http_res>();
++    res->status       = 200;
++    res->content_type = "application/json; charset=utf-8";
++    res->data         = R"({"ok":true})";
++
++    std::thread([]() {
++        std::this_thread::sleep_for(std::chrono::milliseconds(20));
++        if (!is_terminating.test_and_set() && shutdown_handler) {
++            shutdown_handler(SIGINT);
++        }
++    }).detach();
++
++    return res;
++}
++
 +namespace server_events {
 +
 +bool enabled() {
@@ -444,13 +462,14 @@ index 7b90c9fca..3463a20d9 100644
  // satisfies -Wmissing-declarations (used by llama command)
  int llama_server(int argc, char ** argv);
  
-@@ -221,6 +424,10 @@ static void server_register_routes(server_http_context & ctx_http, server_routes
+@@ -246,6 +467,11 @@ static void server_register_routes(server_http_context & ctx_http, server_routes
      ctx_http.get ("/slots",                    ex_wrapper(routes.get_slots));
      ctx_http.post("/slots/:id_slot",           ex_wrapper(routes.post_slots));
  
 +    // engine telemetry fan-out: prompt_progress / request_end / state, so an
 +    // observer that does not own the request can meter PP and TG directly
 +    ctx_http.get("/events/sse", ex_wrapper(handle_engine_events_sse));
++    ctx_http.post("/shutdown",  ex_wrapper(handle_shutdown));
 +
      // Google Cloud Platform (Vertex AI) compat
      ctx_http.register_gcp_compat();

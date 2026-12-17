@@ -1,8 +1,8 @@
 diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
-index 2189aa644..57bcd402c 100644
+index b183e84ab..0bfabab21 100644
 --- a/tools/server/server-context.cpp
 +++ b/tools/server/server-context.cpp
-@@ -5996,6 +5996,45 @@ void server_routes::init_routes() {
+@@ -5973,6 +5973,45 @@ void server_routes::init_routes() {
          return res;
      };
  
@@ -49,10 +49,10 @@ index 2189aa644..57bcd402c 100644
          auto res = create_response(true);
          // note: do NOT use ctx_server here, this endpoint must be accessible during sleep
 diff --git a/tools/server/server-context.h b/tools/server/server-context.h
-index 05c538ea1..9d0a0c6b1 100644
+index 4bd8cf30a..cc941905d 100644
 --- a/tools/server/server-context.h
 +++ b/tools/server/server-context.h
-@@ -110,6 +110,7 @@ struct server_routes {
+@@ -116,6 +116,7 @@ struct server_routes {
      // they won't be called until ctx_http.is_ready is set to true
      server_http_context::handler_t get_health;
      server_http_context::handler_t get_metrics;
@@ -61,10 +61,10 @@ index 05c538ea1..9d0a0c6b1 100644
      server_http_context::handler_t post_slots;
      server_http_context::handler_t get_props;
 diff --git a/tools/server/server.cpp b/tools/server/server.cpp
-index 312cb8f55..6226429cc 100644
+index 018346583..05eec483c 100644
 --- a/tools/server/server.cpp
 +++ b/tools/server/server.cpp
-@@ -437,6 +437,7 @@ static void server_register_routes(server_http_context & ctx_http, server_routes
+@@ -200,6 +200,7 @@ static void server_register_routes(server_http_context & ctx_http, server_routes
      ctx_http.get ("/health",                   ex_wrapper(routes.get_health)); // public endpoint (no API key check)
      ctx_http.get ("/v1/health",                ex_wrapper(routes.get_health)); // public endpoint (no API key check)
      ctx_http.get ("/metrics",                  ex_wrapper(routes.get_metrics));

@@ -1,7 +1,8 @@
 diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
+index 1f7bdfecc..93712195e 100644
 --- a/tools/server/server-context.cpp
 +++ b/tools/server/server-context.cpp
-@@ -45,6 +45,111 @@
+@@ -46,6 +46,111 @@
  #include <windows.h>
  #endif
  
@@ -113,11 +114,10 @@ diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
  constexpr int HTTP_POLLING_SECONDS = 1;
  
  static common_speculative_output_limits server_output_limits(const common_params & params) {
-@@ -4782,6 +4887,42 @@
-             return params_base.special ||
+@@ -4877,6 +4982,42 @@ private:
                  slot.task->params.sampling.preserved_tokens.find(token) != slot.task->params.sampling.preserved_tokens.end();
          };
-+
+ 
 +        // Pre-sample all active non-speculative slots in parallel when >= 2 slots
 +        // need sampling in this sub-batch. Each slot owns an independent sampler and
 +        // reads a disjoint logits row after a single upfront llama_synchronize().
@@ -153,17 +153,16 @@ diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
 +        } else {
 +            par_jobs.clear();
 +        }
- 
++
          iterate(slots, [&](server_slot & slot) {
              // optionally send prompt processing progress
-@@ -4840,10 +4981,18 @@
+             if (slot.state == SLOT_STATE_PROCESSING_PROMPT || slot.state == SLOT_STATE_DONE_PROMPT) {
+@@ -4932,8 +5073,16 @@ private:
              // shifted according to the current sub-batch
              const int tok_idx = slot.i_batch - off;
  
 -            llama_token id;
 -            {
--                scoped_timer timer(t_sampl, n_sampl);
--                id = common_sampler_sample(slot.smpl.get(), slot.ctx_tgt, tok_idx);
 +            llama_token id = LLAMA_TOKEN_NULL;
 +            if (!par_jobs.empty()) {
 +                for (const auto & j : par_jobs) {
@@ -174,8 +173,6 @@ diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
 +                }
 +            }
 +            if (id == LLAMA_TOKEN_NULL) {
-+                scoped_timer timer(t_sampl, n_sampl);
-+                id = common_sampler_sample(slot.smpl.get(), slot.ctx_tgt, tok_idx);
+                 scoped_timer timer(t_sampl, n_sampl);
+                 id = common_sampler_sample(slot.smpl.get(), slot.ctx_tgt, tok_idx);
              }
- 
-             slot.i_batch = -1;
