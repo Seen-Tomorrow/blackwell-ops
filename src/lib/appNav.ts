@@ -39,12 +39,21 @@ export const PRIMARY_NAV: { id: PrimaryNavId; label: string }[] = [
 ];
 
 /** OPERATIONS children — catalog cockpit + engines + logs. */
-export const OPS_SUB_NAV: { id: Tab; label: string }[] = [
+const OPS_SUB_NAV_ALL: { id: Tab; label: string; devOnly?: boolean }[] = [
   { id: "catalog", label: "OPS" },
   { id: "stack", label: "RUNNING" },
   { id: "harness", label: "HARNESS" },
+  { id: "native-harness", label: "BW NATIVE" },
   { id: "logs", label: "LOGS" },
 ];
+
+export const OPS_SUB_NAV: { id: Tab; label: string }[] = OPS_SUB_NAV_ALL.filter(
+  (o) => !o.devOnly,
+);
+
+export function opsSubNavOptions(includeDev = isDevBuild()) {
+  return OPS_SUB_NAV_ALL.filter((o) => includeDev || !o.devOnly);
+}
 
 const CONFIG_SUB_NAV_ALL: {
   id: ConfigSubTab;
@@ -66,7 +75,13 @@ export function configSubNavOptions(includeDev = isDevBuild()) {
 }
 
 export function isOpsTab(tab: Tab): boolean {
-  return tab === "catalog" || tab === "stack" || tab === "harness" || tab === "logs";
+  return (
+    tab === "catalog" ||
+    tab === "stack" ||
+    tab === "harness" ||
+    tab === "native-harness" ||
+    tab === "logs"
+  );
 }
 
 export function primaryNavFromTab(tab: Tab): PrimaryNavId {

@@ -84,6 +84,7 @@ mod reactor_foundry;
 mod output_console;
 mod external_agents;
 mod harness;
+mod native_harness;
 mod gpu_control;
 mod nvml_oc;
 mod sidecar_elevate;
@@ -423,6 +424,7 @@ async fn main() {
 
             app.manage(download_mgr);
             app.manage(harness::HarnessManager::new());
+            app.manage(native_harness::NativeHarnessManager::new());
 
             log::info!(
                 "[startup] setup total: {:.0}ms",
@@ -668,6 +670,27 @@ async fn main() {
             harness::harness_turn_steer,
             harness::harness_turn_interrupt,
             harness::harness_respond_approval,
+            // BW Native Harness (DEV-only standalone bw-agent runtime)
+            native_harness::native_harness_status,
+            native_harness::native_harness_list_seats,
+            native_harness::native_harness_set_policy,
+            native_harness::native_harness_set_swarm_mode,
+            native_harness::native_harness_session_list,
+            native_harness::native_harness_session_create,
+            native_harness::native_harness_session_load,
+            native_harness::native_harness_session_delete,
+            native_harness::native_harness_turn_start,
+            native_harness::native_harness_turn_steer,
+            native_harness::native_harness_turn_cancel,
+            native_harness::native_harness_subagent_cancel,
+            native_harness::native_harness_respond_approval,
+            native_harness::native_harness_export_metrics,
+            native_harness::native_harness_verify_audit,
+            native_harness::native_harness_checkpoints_list,
+            native_harness::native_harness_checkpoint_revert_turn,
+            native_harness::native_harness_checkpoint_revert_file,
+            native_harness::native_harness_session_compact,
+            native_harness::native_harness_list_files,
 
         ])
         .run(tauri::generate_context!())

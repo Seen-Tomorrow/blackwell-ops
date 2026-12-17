@@ -90,6 +90,8 @@ export const KEYS = {
   forecastTwoPoint: `${STORAGE_PREFIX}forecast-two-point`,
   /** Embedded harness: last selected workspace directory. */
   harnessLastWorkspace: `${STORAGE_PREFIX}harness-last-workspace`,
+  /** BW Native harness (DEV): last selected workspace directory. */
+  nativeHarnessLastWorkspace: `${STORAGE_PREFIX}native-harness-last-workspace`,
   /** Embedded harness: collapsible fusion telemetry strip state ("1" = collapsed). */
   harnessFusionCollapsed: `${STORAGE_PREFIX}harness-fusion-collapsed`,
   /** Embedded harness: fusion telemetry layout ("side" | "stack" | "single"). */

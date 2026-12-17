@@ -1,0 +1,1157 @@
+//! Native filesystem & search tools (`read_file`, `grep_search`, `fs_batch`).
+//!
+//! Uses `std::process::Command` + `CREATE_NO_WINDOW` for bundled `rg.exe`
+//! (release-safe on Windows) and shares the mtime-verified `FileReadCache`.
+
+use crate::llm::{BoxFuture, ToolSchema};
+use crate::policy::{PolicyDecision, SecurityPolicy, ToolPack};
+use crate::tools::digest::{self, BatchEntry};
+use crate::tools::{Tool, ToolContext, ToolOutput};
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use tokio_util::sync::CancellationToken;
+
+const MAX_READ_LINES: usize = 400;
+const MAX_READ_BYTES: usize = 32 * 1024;
+const MAX_GREP_DEFAULT: usize = 100;
+const MAX_GREP_COUNTS_DEFAULT: usize = 25;
+const MAX_GREP_CAP: usize = 200;
+const MAX_FIND_DEFAULT: usize = 500;
+const MAX_FIND_CAP: usize = 1_500;
+const MAX_OUTLINE_DEFAULT: usize = 200;
+const MAX_OUTLINE_CAP: usize = 500;
+const MAX_FS_BATCH_OPS: usize = 16;
+const DEFAULT_FS_BATCH_BUDGET: usize = 32_000;
+const MAX_FS_BATCH_BUDGET: usize = 96_000;
+
+#[cfg(windows)]
+fn apply_no_window(cmd: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    cmd.creation_flags(CREATE_NO_WINDOW);
+}
+
+#[cfg(not(windows))]
+fn apply_no_window(_cmd: &mut Command) {}
+
+fn find_rg_binary(ctx: &ToolContext) -> PathBuf {
+    if let Some(ref bin_dir) = ctx.bundled_bin_dir {
+        let bundled = bin_dir.join("rg.exe");
+        if bundled.is_file() {
+            return bundled;
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let bundled = dir.join("bin").join("rg.exe");
+            if bundled.is_file() {
+                return bundled;
+            }
+        }
+    }
+    PathBuf::from("rg")
+}
+
+// ============================================================================
+// 1. read_file
+// ============================================================================
+
+pub struct ReadFileTool;
+
+impl Tool for ReadFileTool {
+    fn name(&self) -> &'static str {
+        "read_file"
+    }
+
+    fn pack(&self) -> ToolPack {
+        ToolPack::Fs
+    }
+
+    fn is_mutating(&self) -> bool {
+        false
+    }
+
+    fn schema(&self) -> ToolSchema {
+        ToolSchema {
+            name: self.name().into(),
+            description: "Read a text file with 1-based line numbers (mtime-verified RAM cache). Supports UTF-8/UTF-16 and LF/CRLF. Prefer fs_batch when reading multiple files.".into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "Workspace-relative or absolute file path" },
+                    "start_line": { "type": "integer", "minimum": 1, "description": "1-based inclusive start line (default 1)" },
+                    "end_line": { "type": "integer", "minimum": 1, "description": "1-based inclusive end line (capped at 400 lines per call)" },
+                    "compact": { "type": "boolean", "description": "Strip ANSI escapes and fold repetitive log lines (default false)" }
+                },
+                "required": ["path"]
+            }),
+        }
+    }
+
+    fn summarize_call(&self, args: &Value) -> String {
+        let path = args.get("path").and_then(Value::as_str).unwrap_or("?");
+        match (
+            args.get("start_line").and_then(Value::as_u64),
+            args.get("end_line").and_then(Value::as_u64),
+        ) {
+            (Some(s), Some(e)) => format!("{path}:{s}-{e}"),
+            (Some(s), None) => format!("{path}:{s}-"),
+            _ => path.to_string(),
+        }
+    }
+
+    fn execute<'a>(
+        &'a self,
+        args: Value,
+        ctx: &'a ToolContext,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, ToolOutput> {
+        Box::pin(async move {
+            match run_read_op(&args, ctx) {
+                Ok((text, resolved)) => ToolOutput {
+                    ok: true,
+                    content: text,
+                    file_path: Some(resolved.display().to_string()),
+                    ..Default::default()
+                },
+                Err(e) => ToolOutput::err(e),
+            }
+        })
+    }
+}
+
+pub(crate) fn run_read_op(args: &Value, ctx: &ToolContext) -> Result<(String, PathBuf), String> {
+    let raw_path = args
+        .get("path")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "Missing required string parameter 'path'".to_string())?;
+    let resolved = ctx.policy.resolve_file_read(raw_path)?;
+    let (text_arc, stamp, enc_note) = ctx.read_cache.read_text(&resolved)?;
+    ctx.read_tracker.record(resolved.clone(), stamp);
+
+    let compact = args.get("compact").and_then(Value::as_bool).unwrap_or(false);
+    let owned_compact;
+    let body: &str = if compact {
+        owned_compact = digest::compact_build_log(&text_arc);
+        &owned_compact
+    } else {
+        &text_arc
+    };
+
+    let lines: Vec<&str> = body.lines().collect();
+    let total_lines = lines.len();
+    let start_line = args
+        .get("start_line")
+        .and_then(Value::as_u64)
+        .unwrap_or(1)
+        .max(1) as usize;
+    let req_end = args
+        .get("end_line")
+        .and_then(Value::as_u64)
+        .map(|v| v as usize)
+        .unwrap_or_else(|| start_line.saturating_add(MAX_READ_LINES - 1));
+    if req_end < start_line {
+        return Err(format!("end_line ({req_end}) must be >= start_line ({start_line})"));
+    }
+    let end_line = req_end
+        .min(start_line.saturating_add(MAX_READ_LINES - 1))
+        .min(total_lines.max(1));
+
+    let rel_display = display_rel(&resolved, &ctx.workspace_root);
+    let enc_suffix = enc_note.map(|e| format!(" [{e}]")).unwrap_or_default();
+
+    if total_lines == 0 {
+        return Ok((format!("[{rel_display}: empty file (0 lines){enc_suffix}]"), resolved));
+    }
+    if start_line > total_lines {
+        return Ok((
+            format!("[{rel_display}: start_line {start_line} exceeds file length ({total_lines} lines)]"),
+            resolved,
+        ));
+    }
+
+    let mut out = String::new();
+    let mut rendered_end = start_line - 1;
+    let mut byte_truncated = false;
+    for line_no in start_line..=end_line {
+        let line_str = lines[line_no - 1].strip_suffix('\r').unwrap_or(lines[line_no - 1]);
+        let formatted = format!("{line_no:>4}: {line_str}\n");
+        if out.len() + formatted.len() > MAX_READ_BYTES && rendered_end >= start_line {
+            byte_truncated = true;
+            break;
+        }
+        out.push_str(&formatted);
+        rendered_end = line_no;
+    }
+
+    let mut header = format!(
+        "File: {rel_display} (lines {start_line}-{rendered_end} of {total_lines}{enc_suffix})"
+    );
+    if byte_truncated || rendered_end < total_lines {
+        header.push_str(&format!(
+            " — call with start_line={} for more",
+            rendered_end + 1
+        ));
+    }
+    Ok((format!("{header}\n{out}"), resolved))
+}
+
+// ============================================================================
+// 2. grep_search
+// ============================================================================
+
+pub struct GrepSearchTool;
+
+impl Tool for GrepSearchTool {
+    fn name(&self) -> &'static str {
+        "grep_search"
+    }
+
+    fn pack(&self) -> ToolPack {
+        ToolPack::Fs
+    }
+
+    fn is_mutating(&self) -> bool {
+        false
+    }
+
+    fn schema(&self) -> ToolSchema {
+        ToolSchema {
+            name: self.name().into(),
+            description: "Fast regex/literal code search via ripgrep (respects .gitignore). Set counts_only=true for compact per-file hit counts. Prefer fs_batch for multiple searches.".into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "pattern": { "type": "string", "description": "Regex or literal search pattern" },
+                    "path": { "type": "string", "description": "Directory or file to search (default '.')" },
+                    "glob": { "type": "string", "description": "Optional glob filter (e.g. '*.rs', 'src/**/*.tsx')" },
+                    "counts_only": { "type": "boolean", "description": "Return per-file match counts only (-c, default false)" },
+                    "case_insensitive": { "type": "boolean", "description": "Case-insensitive search (default false)" },
+                    "fixed_strings": { "type": "boolean", "description": "Treat pattern as literal text (-F, default false)" },
+                    "max_results": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Max result lines (default 100, cap 200)" }
+                },
+                "required": ["pattern"]
+            }),
+        }
+    }
+
+    fn summarize_call(&self, args: &Value) -> String {
+        let pat = args.get("pattern").and_then(Value::as_str).unwrap_or("?");
+        let path = args.get("path").and_then(Value::as_str).unwrap_or(".");
+        format!("/{pat}/ in {path}")
+    }
+
+    fn execute<'a>(
+        &'a self,
+        args: Value,
+        ctx: &'a ToolContext,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, ToolOutput> {
+        let rg = find_rg_binary(ctx);
+        Box::pin(async move {
+            let root = ctx.workspace_root.clone();
+            let resolved = match ctx
+                .policy
+                .resolve_file_read(args.get("path").and_then(Value::as_str).unwrap_or("."))
+            {
+                Ok(p) => p,
+                Err(e) => return ToolOutput::err(e),
+            };
+            let res = tokio::task::spawn_blocking(move || run_grep_op(&args, &resolved, &root, &rg))
+                .await
+                .unwrap_or_else(|e| Err(format!("grep task panicked: {e}")));
+            match res {
+                Ok(text) => ToolOutput::ok(text),
+                Err(e) => ToolOutput::err(e),
+            }
+        })
+    }
+}
+
+fn run_grep_op(args: &Value, target: &Path, root: &Path, rg_bin: &Path) -> Result<String, String> {
+    let pattern = args
+        .get("pattern")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "Missing required non-empty 'pattern'".to_string())?;
+    let counts_only = args.get("counts_only").and_then(Value::as_bool).unwrap_or(false);
+    let default_max = if counts_only {
+        MAX_GREP_COUNTS_DEFAULT
+    } else {
+        MAX_GREP_DEFAULT
+    };
+    let max_results = args
+        .get("max_results")
+        .and_then(Value::as_u64)
+        .unwrap_or(default_max as u64)
+        .clamp(1, MAX_GREP_CAP as u64) as usize;
+    let case_insensitive = args
+        .get("case_insensitive")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let fixed_strings = args
+        .get("fixed_strings")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let glob = args.get("glob").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+
+    let mut cmd = Command::new(rg_bin);
+    apply_no_window(&mut cmd);
+    cmd.current_dir(root)
+        .arg("--no-config")
+        .arg("--crlf")
+        .arg("--color=never")
+        .arg("--max-columns")
+        .arg("1000")
+        .arg("--max-columns-preview");
+    if counts_only {
+        cmd.arg("--count");
+    } else {
+        cmd.arg("--line-number").arg("--with-filename");
+    }
+    if case_insensitive {
+        cmd.arg("--ignore-case");
+    }
+    if fixed_strings {
+        cmd.arg("--fixed-strings");
+    }
+    if let Some(g) = glob {
+        cmd.arg("--iglob").arg(g);
+    }
+    cmd.arg("--").arg(pattern).arg(target);
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    let output = match cmd.output() {
+        Ok(o) => o,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            // Pure-Rust parallel fallback if rg.exe isn't on PATH or bundled.
+            return fallback_rust_grep(
+                pattern,
+                target,
+                root,
+                glob,
+                case_insensitive,
+                fixed_strings,
+                counts_only,
+                max_results,
+            );
+        }
+        Err(e) => return Err(format!("Failed to execute rg: {e}")),
+    };
+
+    let code = output.status.code().unwrap_or(-1);
+    if code == 1 {
+        return Ok("[no matches]".to_string());
+    }
+    if code != 0 && code != 1 {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("rg error (exit {code}): {}", stderr.trim()));
+    }
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    if counts_only {
+        return Ok(format_grep_counts_summary(
+            stdout.lines().map(|l| normalize_rel_prefix(l, root)),
+            max_results,
+        ));
+    }
+    let mut lines: Vec<String> = Vec::new();
+    let mut truncated = false;
+    for line in stdout.lines() {
+        if lines.len() >= max_results {
+            truncated = true;
+            break;
+        }
+        lines.push(normalize_rel_prefix(line, root));
+    }
+    if lines.is_empty() {
+        return Ok("[no matches]".to_string());
+    }
+    if truncated {
+        lines.push(format!(
+            "... [truncated at {max_results} matches — tip: pass counts_only=true, narrow path/glob, or use fs_batch op='symbol' for <1ms definitions]"
+        ));
+    }
+    Ok(lines.join("\n"))
+}
+
+fn format_grep_counts_summary<I: Iterator<Item = String>>(lines: I, max_results: usize) -> String {
+    let mut rows: Vec<(String, usize)> = Vec::new();
+    let mut total_matches: usize = 0;
+    for line in lines {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Some((file, cnt_str)) = trimmed.rsplit_once(':') {
+            if let Ok(cnt) = cnt_str.trim().parse::<usize>() {
+                total_matches += cnt;
+                rows.push((file.to_string(), cnt));
+                continue;
+            }
+        }
+        if let Ok(cnt) = trimmed.parse::<usize>() {
+            total_matches += cnt;
+            rows.push(("(target)".to_string(), cnt));
+        }
+    }
+    if rows.is_empty() {
+        return "[no matches]".to_string();
+    }
+    rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let total_files = rows.len();
+    let mut out = Vec::with_capacity(max_results.min(total_files) + 2);
+    out.push(format!(
+        "total: {total_matches} match(es) across {total_files} file(s)"
+    ));
+    for (file, cnt) in rows.into_iter().take(max_results) {
+        out.push(format!("{file}:{cnt}"));
+    }
+    if total_files > max_results {
+        out.push(format!(
+            "... [showing top {max_results} of {total_files} matching files — pass max_results to see more]"
+        ));
+    }
+    out.join("\n")
+}
+
+fn is_binary_ext(path: &Path) -> bool {
+    let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+        return false;
+    };
+    matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "fatbin"
+            | "cubin"
+            | "ptx"
+            | "o"
+            | "obj"
+            | "lib"
+            | "dll"
+            | "exe"
+            | "pdb"
+            | "gguf"
+            | "safetensors"
+            | "bin"
+            | "wasm"
+            | "png"
+            | "jpg"
+            | "jpeg"
+            | "gif"
+            | "webp"
+            | "ico"
+            | "pdf"
+            | "zip"
+            | "tar"
+            | "gz"
+            | "7z"
+            | "pyc"
+            | "pyd"
+            | "so"
+            | "dylib"
+            | "a"
+            | "ttf"
+            | "woff"
+            | "woff2"
+            | "mp4"
+            | "wav"
+            | "mp3"
+    )
+}
+
+fn matches_simple_glob(rel: &str, glob: &str) -> bool {
+    let g = glob.trim().to_ascii_lowercase();
+    if g.is_empty() || g == "*" || g == "**/*" {
+        return true;
+    }
+    let rel_low = rel.to_ascii_lowercase();
+    if let Some(ext) = g.strip_prefix("*.") {
+        return rel_low.ends_with(&format!(".{ext}"));
+    }
+    let needle = g.trim_matches('*');
+    rel_low.contains(needle)
+}
+
+fn fallback_rust_grep(
+    pattern: &str,
+    target: &Path,
+    root: &Path,
+    glob: Option<&str>,
+    case_insensitive: bool,
+    fixed_strings: bool,
+    counts_only: bool,
+    max_results: usize,
+) -> Result<String, String> {
+    const MAX_GREP_FILE_BYTES: u64 = 2 * 1024 * 1024;
+    let rx_pat = if fixed_strings {
+        regex::escape(pattern)
+    } else {
+        pattern.to_string()
+    };
+    let rx_str = if case_insensitive {
+        format!("(?i){rx_pat}")
+    } else {
+        rx_pat
+    };
+    let rx = regex::Regex::new(&rx_str).map_err(|e| format!("Invalid regex: {e}"))?;
+
+    let mut files = Vec::new();
+    collect_files_walk(target, 12_000, true, None, &mut files);
+    if let Some(g) = glob {
+        files.retain(|f| matches_simple_glob(&display_rel(f, root), g));
+    }
+
+    let workers = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .clamp(1, 8)
+        .min(files.len().max(1));
+    let chunk_size = (files.len() + workers - 1) / workers;
+    let total_hits = std::sync::atomic::AtomicUsize::new(0);
+
+    let per_chunk: Vec<Vec<String>> = std::thread::scope(|s| {
+        let mut handles = Vec::with_capacity(workers);
+        for chunk in files.chunks(chunk_size.max(1)) {
+            let rx_ref = &rx;
+            let hits_ref = &total_hits;
+            handles.push(s.spawn(move || {
+                let mut local = Vec::new();
+                for f in chunk {
+                    if hits_ref.load(std::sync::atomic::Ordering::Relaxed) >= max_results {
+                        break;
+                    }
+                    let Ok(raw) = std::fs::read(f) else { continue };
+                    if raw.len() as u64 > MAX_GREP_FILE_BYTES {
+                        continue;
+                    }
+                    // Fast binary check on first 512 bytes (skip NUL-bearing files without UTF-8 decode).
+                    if raw.iter().take(512).any(|&b| b == 0) {
+                        continue;
+                    }
+                    let Ok((text, _)) = crate::tools::cache::decode_text_bytes(&raw) else {
+                        continue;
+                    };
+                    let rel = display_rel(f, root);
+                    if counts_only {
+                        let count = text.lines().filter(|l| rx_ref.is_match(l)).count();
+                        if count > 0 {
+                            local.push(format!("{rel}:{count}"));
+                            hits_ref.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        }
+                    } else {
+                        for (idx, line) in text.lines().enumerate() {
+                            if rx_ref.is_match(line) {
+                                local.push(format!(
+                                    "{rel}:{}:{}",
+                                    idx + 1,
+                                    line.trim_end_matches('\r')
+                                ));
+                                if hits_ref.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1
+                                    >= max_results
+                                {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                local
+            }));
+        }
+        handles
+            .into_iter()
+            .map(|h| h.join().unwrap_or_default())
+            .collect()
+    });
+
+    let mut out = Vec::new();
+    let mut truncated = false;
+    if counts_only {
+        return Ok(format_grep_counts_summary(
+            per_chunk.into_iter().flatten(),
+            max_results,
+        ));
+    }
+    for chunk_res in per_chunk {
+        for line in chunk_res {
+            if out.len() >= max_results {
+                truncated = true;
+                break;
+            }
+            out.push(line);
+        }
+        if truncated {
+            break;
+        }
+    }
+
+    if out.is_empty() {
+        Ok("[no matches]".to_string())
+    } else {
+        if truncated {
+            out.push(format!(
+                "... [truncated at {max_results} matches — tip: pass counts_only=true, narrow path/glob, or use fs_batch op='symbol' for <1ms definitions]"
+            ));
+        }
+        Ok(out.join("\n"))
+    }
+}
+
+fn run_find_op(args: &Value, target: &Path, root: &Path, rg_bin: &Path) -> Result<String, String> {
+    let counts_only = args.get("counts_only").and_then(Value::as_bool).unwrap_or(false);
+    let max_depth = args
+        .get("max_depth")
+        .and_then(Value::as_u64)
+        .map(|d| d.clamp(1, 32) as usize);
+    let max_results = args
+        .get("max_results")
+        .and_then(Value::as_u64)
+        .unwrap_or(MAX_FIND_DEFAULT as u64)
+        .clamp(1, MAX_FIND_CAP as u64) as usize;
+    let glob = args.get("glob").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+
+    let mut cmd = Command::new(rg_bin);
+    apply_no_window(&mut cmd);
+    cmd.current_dir(root)
+        .arg("--files")
+        .arg("--no-config")
+        .arg("--color=never");
+    if let Some(d) = max_depth {
+        cmd.arg("--max-depth").arg(d.to_string());
+    }
+    if let Some(g) = glob {
+        cmd.arg("--iglob").arg(g);
+    }
+    cmd.arg(target)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    let all_rel: Vec<String> = match cmd.output() {
+        Ok(o) if o.status.success() => {
+            let stdout = String::from_utf8_lossy(&o.stdout);
+            stdout
+                .lines()
+                .map(|line| normalize_rel_prefix(line, root))
+                .collect()
+        }
+        _ => {
+            let walk_cap = if counts_only { 50_000 } else { max_results + 1 };
+            let mut files = Vec::new();
+            collect_files_walk(target, walk_cap, false, max_depth, &mut files);
+            let mut out: Vec<String> = files
+                .into_iter()
+                .map(|p| display_rel(&p, root))
+                .collect();
+            if let Some(g) = glob {
+                out.retain(|s| matches_simple_glob(s, g));
+            }
+            out
+        }
+    };
+
+    if all_rel.is_empty() {
+        return Ok("[no files]".to_string());
+    }
+
+    if counts_only {
+        let base_rel = display_rel(target, root);
+        let base_prefix = if base_rel.is_empty() || base_rel == "." {
+            String::new()
+        } else {
+            format!("{}/", base_rel.trim_end_matches('/'))
+        };
+        let mut by_dir: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+        for rel in &all_rel {
+            let sub = rel.strip_prefix(&base_prefix).unwrap_or(rel.as_str());
+            let bucket = match sub.split_once('/') {
+                Some((dir, _)) => format!("{dir}/"),
+                None => "(root)".to_string(),
+            };
+            *by_dir.entry(bucket).or_insert(0) += 1;
+        }
+        let mut rows: Vec<(String, usize)> = by_dir.into_iter().collect();
+        rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        let mut lines = Vec::with_capacity(rows.len() + 1);
+        for (dir, count) in rows.into_iter().take(max_results) {
+            lines.push(format!("{dir}: {count} file(s)"));
+        }
+        lines.push(format!("total: {} file(s)", all_rel.len()));
+        return Ok(lines.join("\n"));
+    }
+
+    let total = all_rel.len();
+    let mut files: Vec<String> = all_rel.into_iter().take(max_results).collect();
+    if total > max_results {
+        files.push(format!(
+            "... [truncated at {max_results} of {total} files — pass counts_only=true, max_depth, or a subdir path]"
+        ));
+    }
+    Ok(files.join("\n"))
+}
+
+fn run_outline_op(args: &Value, target: &Path, ctx: &ToolContext) -> Result<String, String> {
+    let max_lines = args
+        .get("max_lines")
+        .and_then(Value::as_u64)
+        .unwrap_or(MAX_OUTLINE_DEFAULT as u64)
+        .clamp(1, MAX_OUTLINE_CAP as u64) as usize;
+    let filter = args
+        .get("filter")
+        .and_then(Value::as_str)
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty());
+
+    // Delegate indexed source files (Rust/Zig/TS/JS/Py/C/C++/CUDA/Go) directly to the
+    // multi-language SymbolIndex (0 ms from RAM) when no markdown-only outline is requested.
+    if target.is_file()
+        && filter.is_none()
+        && crate::tools::symbols::is_indexable_source(target)
+    {
+        return Ok(ctx
+            .symbol_index
+            .list_file_symbols(&ctx.workspace_root, target, max_lines));
+    }
+
+    let mut targets = Vec::new();
+    if target.is_file() {
+        targets.push(target.to_path_buf());
+    } else if target.is_dir() {
+        collect_files_walk(target, 120, true, None, &mut targets);
+    } else {
+        return Err(format!("Path does not exist: {}", target.display()));
+    }
+
+    let mut entries = Vec::new();
+    for file in targets {
+        if entries.len() >= max_lines {
+            break;
+        }
+        let Ok((text, _, _)) = ctx.read_cache.read_text(&file) else {
+            continue;
+        };
+        let rel = display_rel(&file, &ctx.workspace_root);
+        for (idx, line) in text.lines().enumerate() {
+            let trimmed = line.trim();
+            if is_outline_line(trimmed) {
+                if let Some(ref f) = filter {
+                    if !trimmed.to_ascii_lowercase().contains(f) {
+                        continue;
+                    }
+                }
+                entries.push(format!("{rel}:{}: {trimmed}", idx + 1));
+                if entries.len() >= max_lines {
+                    break;
+                }
+            }
+        }
+    }
+
+    if entries.is_empty() {
+        Ok("[no outline symbols found]".to_string())
+    } else {
+        Ok(entries.join("\n"))
+    }
+}
+
+fn is_outline_line(t: &str) -> bool {
+    t.starts_with("pub fn ")
+        || t.starts_with("pub async fn ")
+        || t.starts_with("fn ")
+        || t.starts_with("async fn ")
+        || t.starts_with("pub struct ")
+        || t.starts_with("struct ")
+        || t.starts_with("pub enum ")
+        || t.starts_with("enum ")
+        || t.starts_with("pub trait ")
+        || t.starts_with("trait ")
+        || t.starts_with("impl ")
+        || t.starts_with("impl<")
+        || t.starts_with("export function ")
+        || t.starts_with("export async function ")
+        || t.starts_with("export default function ")
+        || t.starts_with("export class ")
+        || t.starts_with("export interface ")
+        || t.starts_with("export type ")
+        || t.starts_with("function ")
+        || t.starts_with("class ")
+        || t.starts_with("def ")
+        || t.starts_with("async def ")
+        || t.starts_with("# ")
+        || t.starts_with("## ")
+        || t.starts_with("### ")
+}
+
+fn collect_files_walk(
+    dir: &Path,
+    limit: usize,
+    skip_binaries: bool,
+    max_depth: Option<usize>,
+    out: &mut Vec<PathBuf>,
+) {
+    if out.len() >= limit {
+        return;
+    }
+    if dir.is_file() {
+        if !skip_binaries || !is_binary_ext(dir) {
+            out.push(dir.to_path_buf());
+        }
+        return;
+    }
+    if matches!(max_depth, Some(0)) {
+        return;
+    }
+    let next_depth = max_depth.map(|d| d.saturating_sub(1));
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
+    // Use DirEntry::file_type() which reads WIN32_FIND_DATA directly with zero extra stat syscalls.
+    let mut entries: Vec<(PathBuf, bool)> = Vec::new();
+    for entry in rd.flatten() {
+        let Ok(ft) = entry.file_type() else { continue };
+        let path = entry.path();
+        if ft.is_dir() {
+            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            if matches!(
+                name.as_str(),
+                ".git"
+                    | "node_modules"
+                    | "target"
+                    | "dist"
+                    | ".cargo"
+                    | "tmp"
+                    | ".zig-cache"
+                    | "zig-out"
+                    | ".tmpnvcc"
+                    | "__pycache__"
+                    | ".venv"
+                    | "venv"
+                    | ".next"
+                    | ".cache"
+                    | ".idea"
+                    | ".vscode"
+            ) {
+                continue;
+            }
+            entries.push((path, true));
+        } else if ft.is_file() {
+            if skip_binaries && is_binary_ext(&path) {
+                continue;
+            }
+            entries.push((path, false));
+        }
+    }
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    for (p, is_dir) in entries {
+        if out.len() >= limit {
+            break;
+        }
+        if is_dir {
+            collect_files_walk(&p, limit, skip_binaries, next_depth, out);
+        } else {
+            out.push(p);
+        }
+    }
+}
+
+// ============================================================================
+// 3. fs_batch
+// ============================================================================
+
+pub struct FsBatchTool;
+
+impl Tool for FsBatchTool {
+    fn name(&self) -> &'static str {
+        "fs_batch"
+    }
+
+    fn pack(&self) -> ToolPack {
+        ToolPack::Fs
+    }
+
+    fn is_mutating(&self) -> bool {
+        false
+    }
+
+    fn schema(&self) -> ToolSchema {
+        ToolSchema {
+            name: self.name().into(),
+            description: "Execute 1 to 16 read-only filesystem & code-intel operations ('symbol', 'read', 'grep', 'find', 'outline') in parallel in a single turn under an auto-scaled water-filling byte budget. ALWAYS prefer fs_batch over multiple sequential read/grep calls. Example: {\"ops\":[{\"op\":\"symbol\",\"query\":\"Engine\"},{\"op\":\"symbol\",\"callers\":\"open_slot\"},{\"op\":\"find\",\"path\":\"zig\",\"counts_only\":true},{\"op\":\"read\",\"path\":\"src/lib.rs\",\"start_line\":1,\"end_line\":120}]}.".into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "ops": {
+                        "type": "array",
+                        "description": "1 to 16 read-only operations to execute concurrently",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "op": { "type": "string", "enum": ["symbol", "read", "grep", "find", "outline"] },
+                                "path": { "type": "string", "description": "File or directory scope (default '.')" },
+                                "pattern": { "type": "string" },
+                                "query": { "type": "string", "description": "For op='symbol': find definitions matching symbol name in <1ms (Rust/Zig/TS/Py/C/CUDA)" },
+                                "callers": { "type": "string", "description": "For op='symbol': find call-sites/references to identifier across indexed source files" },
+                                "glob": { "type": "string" },
+                                "start_line": { "type": "integer", "minimum": 1 },
+                                "end_line": { "type": "integer", "minimum": 1 },
+                                "counts_only": { "type": "boolean", "description": "For op='find' or 'grep': return compact per-directory/per-file counts instead of full listings" },
+                                "case_insensitive": { "type": "boolean" },
+                                "fixed_strings": { "type": "boolean" },
+                                "max_depth": { "type": "integer", "minimum": 1, "maximum": 32 },
+                                "max_results": { "type": "integer", "minimum": 1 },
+                                "max_lines": { "type": "integer", "minimum": 1 },
+                                "compact": { "type": "boolean" },
+                                "filter": { "type": "string" }
+                            },
+                            "required": ["op"]
+                        }
+                    },
+                    "max_output_bytes": { "type": "integer", "minimum": 2000, "maximum": 96000, "description": "Total shared output byte budget (auto-scales 32000..96000 by op count, cap 96000)" }
+                },
+                "required": ["ops"]
+            }),
+        }
+    }
+
+    fn summarize_call(&self, args: &Value) -> String {
+        let count = args
+            .get("ops")
+            .and_then(Value::as_array)
+            .map(Vec::len)
+            .unwrap_or(0);
+        format!("{count} parallel fs ops")
+    }
+
+    fn check_policy(&self, args: &Value, policy: &SecurityPolicy) -> PolicyDecision {
+        if !policy.is_tool_visible(self.pack(), false) {
+            return PolicyDecision::Deny {
+                reason: "Tool 'fs_batch' is disabled by security policy".into(),
+            };
+        }
+        if let Some(ops) = args.get("ops").and_then(Value::as_array) {
+            if ops.is_empty() || ops.len() > MAX_FS_BATCH_OPS {
+                return PolicyDecision::Allow; // Let execute return clear validation error.
+            }
+        }
+        PolicyDecision::Allow
+    }
+
+    fn execute<'a>(
+        &'a self,
+        args: Value,
+        ctx: &'a ToolContext,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, ToolOutput> {
+        let rg = find_rg_binary(ctx);
+        Box::pin(async move {
+            let Some(ops) = args.get("ops").and_then(Value::as_array).cloned() else {
+                return ToolOutput::err("Missing required array parameter 'ops'");
+            };
+            if ops.is_empty() {
+                return ToolOutput::err("'ops' must contain at least 1 operation");
+            }
+            if ops.len() > MAX_FS_BATCH_OPS {
+                return ToolOutput::err(format!(
+                    "'ops' exceeds maximum of {MAX_FS_BATCH_OPS} operations per batch"
+                ));
+            }
+            let auto_budget = (DEFAULT_FS_BATCH_BUDGET + ops.len().saturating_sub(4) * 6_000)
+                .min(MAX_FS_BATCH_BUDGET);
+            let budget = args
+                .get("max_output_bytes")
+                .and_then(Value::as_u64)
+                .unwrap_or(auto_budget as u64)
+                .clamp(2_000, MAX_FS_BATCH_BUDGET as u64) as usize;
+
+            let mut handles = Vec::with_capacity(ops.len());
+            for (idx, op_val) in ops.into_iter().enumerate() {
+                let policy = ctx.policy.clone();
+                let read_cache = ctx.read_cache.clone();
+                let read_tracker = ctx.read_tracker.clone();
+                let symbol_index = ctx.symbol_index.clone();
+                let workspace_root = ctx.workspace_root.clone();
+                let bundled_bin_dir = ctx.bundled_bin_dir.clone();
+                let rg_bin = rg.clone();
+
+                handles.push(tokio::task::spawn_blocking(move || {
+                    let op_t0 = std::time::Instant::now();
+                    let sub_ctx = ToolContext {
+                        workspace_root: workspace_root.clone(),
+                        policy,
+                        read_cache,
+                        read_tracker,
+                        symbol_index,
+                        bundled_bin_dir,
+                        brave_api_key: None,
+                    };
+                    let kind = op_val
+                        .get("op")
+                        .and_then(Value::as_str)
+                        .unwrap_or("unknown");
+                    let path_label = op_val.get("path").and_then(Value::as_str).unwrap_or(".");
+                    let body = match kind {
+                        "symbol" => run_symbol_op(&op_val, &sub_ctx)
+                            .unwrap_or_else(|e| format!("[error: {e}]")),
+                        "read" => run_read_op(&op_val, &sub_ctx)
+                            .map(|(t, _)| t)
+                            .unwrap_or_else(|e| format!("[error: {e}]")),
+                        "grep" => match sub_ctx.policy.resolve_file_read(path_label) {
+                            Ok(target) => run_grep_op(&op_val, &target, &workspace_root, &rg_bin)
+                                .unwrap_or_else(|e| format!("[error: {e}]")),
+                            Err(e) => format!("[error: {e}]"),
+                        },
+                        "find" => match sub_ctx.policy.resolve_file_read(path_label) {
+                            Ok(target) => run_find_op(&op_val, &target, &workspace_root, &rg_bin)
+                                .unwrap_or_else(|e| format!("[error: {e}]")),
+                            Err(e) => format!("[error: {e}]"),
+                        },
+                        "outline" => match sub_ctx.policy.resolve_file_read(path_label) {
+                            Ok(target) => run_outline_op(&op_val, &target, &sub_ctx)
+                                .unwrap_or_else(|e| format!("[error: {e}]")),
+                            Err(e) => format!("[error: {e}]"),
+                        },
+                        other => format!("[error: unsupported op '{other}']"),
+                    };
+                    let header = format!(
+                        "=== [{idx}] {kind} ({path_label}, {}ms) ===",
+                        op_t0.elapsed().as_millis()
+                    );
+                    BatchEntry { header, body }
+                }));
+            }
+
+            let mut entries = Vec::with_capacity(handles.len());
+            for h in handles {
+                match h.await {
+                    Ok(entry) => entries.push(entry),
+                    Err(e) => entries.push(BatchEntry {
+                        header: "=== [panic] ===".into(),
+                        body: format!("[error: {e}]"),
+                    }),
+                }
+            }
+
+            ToolOutput::ok(digest::format_batch_waterfill(entries, budget))
+        })
+    }
+}
+
+fn run_symbol_op(args: &Value, ctx: &ToolContext) -> Result<String, String> {
+    let max_results = args
+        .get("max_results")
+        .and_then(Value::as_u64)
+        .map(|v| v as usize)
+        .unwrap_or_else(crate::tools::symbols::default_symbol_max_results);
+    let raw_path = args.get("path").and_then(Value::as_str).map(str::trim);
+    let scope_rel: Option<String> = match raw_path {
+        Some(p) if !p.is_empty() && p != "." => {
+            let resolved = ctx.policy.resolve_file_read(p)?;
+            Some(display_rel(&resolved, &ctx.workspace_root))
+        }
+        _ => None,
+    };
+
+    if let Some(callers) = args
+        .get("callers")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        return Ok(ctx.symbol_index.find_callers(
+            &ctx.workspace_root,
+            callers,
+            scope_rel.as_deref(),
+            max_results,
+        ));
+    }
+
+    if let Some(query) = args
+        .get("query")
+        .or_else(|| args.get("pattern"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        return Ok(ctx.symbol_index.query_definitions(
+            &ctx.workspace_root,
+            query,
+            scope_rel.as_deref(),
+            max_results,
+        ));
+    }
+
+    let target = ctx.policy.resolve_file_read(raw_path.unwrap_or("."))?;
+    Ok(ctx
+        .symbol_index
+        .list_file_symbols(&ctx.workspace_root, &target, max_results))
+}
+
+fn display_rel(path: &Path, root: &Path) -> String {
+    path.strip_prefix(root)
+        .map(|p| p.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_else(|_| path.to_string_lossy().replace('\\', "/"))
+}
+
+fn normalize_rel_prefix(line: &str, root: &Path) -> String {
+    let root_norm = root.to_string_lossy().replace('\\', "/");
+    let line_norm = line.replace('\\', "/");
+    if let Some(rest) = line_norm.strip_prefix(&format!("{root_norm}/")) {
+        rest.to_string()
+    } else {
+        line_norm
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn find_counts_only_and_max_depth_summarize_directory_tree() {
+        let dir = std::env::temp_dir().join(format!("bw-agent-fs-find-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src/nested")).unwrap();
+        std::fs::create_dir_all(dir.join("docs")).unwrap();
+        std::fs::write(dir.join("README.md"), "root").unwrap();
+        std::fs::write(dir.join("src/lib.rs"), "lib").unwrap();
+        std::fs::write(dir.join("src/nested/deep.rs"), "deep").unwrap();
+        std::fs::write(dir.join("docs/guide.md"), "guide").unwrap();
+
+        let bogus_rg = PathBuf::from("rg-nonexistent-for-test");
+        let summary = run_find_op(&json!({ "counts_only": true }), &dir, &dir, &bogus_rg).unwrap();
+        assert!(summary.contains("src/: 2 file(s)"), "summary was:\n{summary}");
+        assert!(summary.contains("docs/: 1 file(s)"), "summary was:\n{summary}");
+        assert!(summary.contains("total: 4 file(s)"), "summary was:\n{summary}");
+
+        let shallow = run_find_op(&json!({ "max_depth": 1 }), &dir, &dir, &bogus_rg).unwrap();
+        assert!(shallow.contains("README.md"));
+        assert!(!shallow.contains("deep.rs"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fs_batch_schema_preserves_natural_gbnf_key_order() {
+        let s = serde_json::to_string(&FsBatchTool.schema().parameters).unwrap();
+        let pos = |k: &str| s.find(&format!("\"{k}\"")).unwrap_or_else(|| panic!("missing {k}"));
+        assert!(pos("op") < pos("path"));
+        assert!(pos("path") < pos("pattern"));
+        assert!(pos("pattern") < pos("glob"));
+        assert!(pos("start_line") < pos("end_line"));
+        assert!(pos("path") < pos("counts_only"));
+        assert!(pos("counts_only") < pos("max_results"));
+
+        let summary = format_grep_counts_summary(
+            vec!["a.rs:3".into(), "b.rs:15".into(), "c.rs:7".into()].into_iter(),
+            2,
+        );
+        assert!(summary.starts_with("total: 25 match(es) across 3 file(s)"), "{summary}");
+        assert!(summary.contains("b.rs:15\nc.rs:7"), "{summary}");
+        assert!(summary.contains("showing top 2 of 3"), "{summary}");
+    }
+}

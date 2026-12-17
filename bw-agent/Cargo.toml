@@ -1,0 +1,31 @@
+[package]
+name = "bw-agent"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+description = "Windows-native local LLM agent runtime (zero Tauri coupling)"
+
+[lib]
+name = "bw_agent"
+path = "src/lib.rs"
+
+[[bin]]
+name = "bw-cli"
+path = "src/bin/bw_cli.rs"
+
+[dependencies]
+tokio = { version = "1", features = ["full"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["preserve_order"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "native-tls", "charset", "http2"] }
+futures-util = "0.3"
+parking_lot = "0.12"
+regex = "1.10"
+sha2 = "0.11"
+hex = "0.4"
+chrono = "0.4"
+log = "0.4"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Globalization", "Win32_System_JobObjects", "Win32_System_Threading"] }
