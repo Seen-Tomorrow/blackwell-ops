@@ -1,5 +1,5 @@
-//! Release updates — App `.7z` / Full NSIS, and per-provider runtime packs via download_manager.
-//! Provider packs land in portable `runtime/{id}/{profile}/` (same tree as Full Bundle).
+//! Release updates — App `.7z` updates and per-provider runtime packs via download_manager.
+//! Provider packs land in portable `runtime/{id}/{profile}/` (or `runtime-catalog/` for core).
 
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -146,10 +146,6 @@ pub fn get_build_provenance(app_handle: tauri::AppHandle) -> BuildProvenance {
         app_version: app_handle.package_info().version.to_string(),
     }
 }
-
-/// Feature flag: set to true to enable binary update checks via GitHub API.
-/// Keep in sync with `BINARY_UPDATES_ENABLED` in `src/lib/foundry_constants.ts`.
-pub const BINARY_UPDATES_ENABLED: bool = true;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -301,14 +297,6 @@ pub async fn check_binary_updates(
     provider_id: String,
     force: Option<bool>,
 ) -> Result<Vec<BinaryUpdateInfo>, String> {
-    if !BINARY_UPDATES_ENABLED {
-        log::debug!(
-            "[binary-update] Update checks disabled (feature flag off). Skipping for '{}'.",
-            provider_id
-        );
-        return Ok(Vec::new());
-    }
-
     if !is_pack_update_eligible(&provider_id) {
         if cfg!(debug_assertions) {
             log::info!(
@@ -458,10 +446,6 @@ pub async fn download_binary_update(
     profile: String,
     runtime_only: Option<bool>,
 ) -> Result<String, String> {
-    if !BINARY_UPDATES_ENABLED {
-        return Err("Binary updates are disabled".to_string());
-    }
-
     // Refuse if this provider already has a running engine (file locks on Windows).
     {
         let ctx = app_handle.state::<crate::engine::AppContext>();
@@ -492,12 +476,24 @@ pub async fn download_binary_update(
         },
     );
 
+    {
+        let dm = manager.read().await;
+        if dm.has_active_provider_download(&provider_id, &profile) {
+            return Err(format!(
+                "A download for {provider_id}/{profile} is already in progress."
+            ));
+        }
+    }
+    let asset =
+        crate::github_releases::resolve_provider_pack_asset(&provider_id, &profile).await?;
+
     let mut dm = manager.write().await;
     let task_id = dm
         .start_provider_pack_download(
             app_handle.clone(),
             provider_id,
             profile,
+            asset,
             std::sync::Arc::clone(&*manager),
         )
         .await?;
@@ -645,31 +641,9 @@ pub struct BinaryUpdateEvent {
 
 fn empty_update_offerings(current_version: String) -> crate::github_releases::UpdateOfferings {
     crate::github_releases::UpdateOfferings {
-        current_version: current_version.clone(),
+        current_version,
         engines_available: crate::profile_binaries::launch_engines_available(),
-        app_only: crate::github_releases::UpdateChannelOffering {
-            channel: crate::github_releases::CHANNEL_APP_ONLY.to_string(),
-            available: false,
-            version: String::new(),
-            tag: String::new(),
-            size_bytes: 0,
-            label: "App update".to_string(),
-            summary: "Portable UI + templates (~few MB) - keeps your engines".to_string(),
-            release_notes: None,
-        },
-        full_bundle: crate::github_releases::UpdateChannelOffering {
-            channel: crate::github_releases::CHANNEL_FULL_BUNDLE.to_string(),
-            available: false,
-            version: String::new(),
-            tag: String::new(),
-            size_bytes: 0,
-            label: "Full install".to_string(),
-            summary: "Setup: app + pre-built CUDA engines — first install or engine refresh"
-                .to_string(),
-            release_notes: None,
-        },
-        recommended: "none".to_string(),
-        any_available: false,
+        app_only: crate::github_releases::empty_app_offering(),
     }
 }
 
@@ -678,10 +652,7 @@ async fn resolve_update_offerings(
     force: bool,
 ) -> Result<crate::github_releases::UpdateOfferings, String> {
     let current_version = effective_update_version(app_handle);
-    if !BINARY_UPDATES_ENABLED {
-        return Ok(empty_update_offerings(current_version));
-    }
-    crate::github_releases::fetch_update_offerings_ex(&current_version, force)
+    crate::github_releases::fetch_update_offerings(&current_version, force)
         .await
         .map_err(|e| {
             log::warn!("[app-update] {e}");
@@ -689,7 +660,7 @@ async fn resolve_update_offerings(
         })
 }
 
-/// Dual-channel update offerings (App-Only + Full Bundle).
+/// App channel update offering.
 #[tauri::command]
 pub async fn get_update_offerings(
     app_handle: tauri::AppHandle,
@@ -698,30 +669,25 @@ pub async fn get_update_offerings(
     resolve_update_offerings(&app_handle, force.unwrap_or(false)).await
 }
 
-/// Enqueue App `.7z` or Full Bundle NSIS download (`channel`: `app_only` | `full_bundle`).
+/// Enqueue App `.7z` portable update download from the `app` channel.
 #[tauri::command]
 pub async fn install_app_update(
     app_handle: tauri::AppHandle,
     manager: tauri::State<'_, std::sync::Arc<tokio::sync::RwLock<crate::download_manager::DownloadManager>>>,
-    channel: Option<String>,
 ) -> Result<String, String> {
-    if !BINARY_UPDATES_ENABLED {
-        return Err("App updates are disabled".to_string());
+    {
+        let dm = manager.read().await;
+        if dm.has_active_app_update_download() {
+            return Err("An app update download is already in progress.".into());
+        }
     }
-
-    let current_version = effective_update_version(&app_handle);
-    let offerings = crate::github_releases::fetch_update_offerings(&current_version).await?;
-    let channel_key = channel.unwrap_or_else(|| offerings.recommended.clone());
-    if channel_key == "none" {
-        return Err("No update available for this channel".to_string());
-    }
+    let asset = crate::github_releases::resolve_app_update_asset().await?;
 
     let mut dm = manager.write().await;
     let task_id = dm
         .start_app_update_download(
             app_handle.clone(),
-            channel_key,
-            current_version,
+            asset,
             std::sync::Arc::clone(&*manager),
         )
         .await?;
@@ -740,6 +706,7 @@ pub async fn install_app_update(
     Ok(task_id)
 }
 
+#[cfg(debug_assertions)]
 fn empty_startup_status(current_version: String) -> StartupUpdateStatus {
     StartupUpdateStatus {
         update_offerings: empty_update_offerings(current_version),
@@ -748,26 +715,21 @@ fn empty_startup_status(current_version: String) -> StartupUpdateStatus {
 }
 
 // Dev builds: the #[cfg(debug_assertions)] gate below returns unconditionally,
-// so the check body is intentionally unreachable there — DEV restarts must not
-// auto-hit the GitHub API (60 req/h unauthenticated per IP).
+// so the check body is intentionally unreachable there — DEV restarts skip auto
+// startup network checks; explicit checks stay available in the UI.
 #[allow(unreachable_code)]
 #[tauri::command]
 pub async fn get_startup_updates(app_handle: tauri::AppHandle) -> Result<StartupUpdateStatus, String> {
-    let current_version = app_handle.package_info().version.to_string();
-    if !BINARY_UPDATES_ENABLED {
-        log::debug!("[binary-update] All update checks disabled (feature flag off). Returning empty results.");
-        return Ok(empty_startup_status(current_version));
-    }
-    // DEV builds restart/rebuild many times per day — the auto startup check would
-    // burn GitHub API budget (60 req/h unauthenticated per IP). Explicit checks stay
-    // available: Updates page, header refresh, dev version-override tools.
+    // DEV builds restart/rebuild many times per day — skip auto startup network checks.
+    // Explicit checks stay available: Software Downloads, header UPDATE button, dev version fake.
     #[cfg(debug_assertions)]
     {
+        let current_version = app_handle.package_info().version.to_string();
         log::info!("[startup-updates] DEV build — skipping auto startup update check");
         return Ok(empty_startup_status(current_version));
     }
 
-    let offerings_future = resolve_update_offerings(&app_handle, false);
+    let offerings_future = resolve_update_offerings(&app_handle, true);
     let catalog_future = async {
         let providers = {
             let ctx = app_handle.state::<crate::engine::AppContext>();

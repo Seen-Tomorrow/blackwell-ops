@@ -50,9 +50,6 @@ export const ENV_META: Record<Env, EnvMeta> = {
   exp:    { label: "EXP",    cuda: "latest", vs: "VS Build Tools 2026 (v18)", color: "exp",    description: "Experimental latest CUDA (>= EDGE) + latest VS 2026" },
 };
 
-/** Mirror of `BINARY_UPDATES_ENABLED` in `src-tauri/src/binary_update.rs`. */
-export const BINARY_UPDATES_ENABLED = true;
-
 /** NVIDIA driver download landing page. */
 export const NVIDIA_DRIVERS_URL = "https://www.nvidia.com/en-us/drivers/";
 

@@ -3,7 +3,6 @@ import { invoke } from "@tauri-apps/api/core";
 import type { DownloadTask } from "@/lib/types";
 import { useDownloadTasks } from "@/hooks/useDownloadTasks";
 import { useSoftwareUpdates } from "@/context/SoftwareUpdatesContext";
-import { BINARY_UPDATES_ENABLED } from "@/lib/foundry_constants";
 import { dispatchNavigateConfig } from "@/lib/events";
 import { ReleaseNotesBody } from "@/lib/releaseNotes";
 
@@ -31,8 +30,10 @@ export default function AppUpdateMenu() {
     hasAppUpdate,
     pendingEngineUpdates,
     hasAnyUpdate,
+    error: contextError,
     refreshOfferings,
   } = useSoftwareUpdates();
+  const displayError = error ?? contextError;
 
   const appDownloads = useDownloadTasks("app");
   const providerDownloads = useDownloadTasks("provider");
@@ -49,7 +50,7 @@ export default function AppUpdateMenu() {
   const handleInstall = useCallback(async () => {
     setError(null);
     try {
-      await invoke("install_app_update", { channel: "app_only" });
+      await invoke("install_app_update");
       setOpen(false);
     } catch (err) {
       const msg = typeof err === "string" ? err : "Update failed";
@@ -69,10 +70,6 @@ export default function AppUpdateMenu() {
     return () => document.removeEventListener("mousedown", onDoc);
   }, [open]);
 
-  if (!BINARY_UPDATES_ENABLED) {
-    return null;
-  }
-
   return (
     <div ref={rootRef} className="relative flex-shrink-0">
       <button
@@ -80,7 +77,7 @@ export default function AppUpdateMenu() {
         onClick={() => {
           const next = !open;
           setOpen(next);
-          if (next) void refreshOfferings(false);
+          if (next) void refreshOfferings(true);
         }}
         className={`app-header-update-btn app-chrome-control-btn px-1.5 type-tiny font-mono tracking-wider uppercase transition-colors leading-none relative ${
           highlight ? "upd-menu-btn--active" : "upd-menu-btn--idle"
@@ -197,7 +194,7 @@ export default function AppUpdateMenu() {
             Open Software Updates →
           </button>
 
-          {error && <p className="type-label font-mono upd-error--popover">{error}</p>}
+          {displayError && <p className="type-label font-mono upd-error--popover">{displayError}</p>}
         </div>
       )}
     </div>

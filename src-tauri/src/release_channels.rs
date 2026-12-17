@@ -216,8 +216,6 @@ pub struct ProductChannelManifest {
 #[serde(rename_all = "camelCase")]
 pub struct ChannelRelease {
     pub version: String,
-    #[serde(default)]
-    pub build: Option<u64>,
     pub asset: String,
     pub size_bytes: u64,
     pub sha256: String,

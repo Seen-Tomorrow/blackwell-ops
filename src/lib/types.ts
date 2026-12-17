@@ -617,10 +617,8 @@ export interface BinaryUpdateInfo {
   cuda?: string | null;
 }
 
-type UpdateChannel = 'app_only' | 'full_bundle';
-
 export interface UpdateChannelOffering {
-  channel: UpdateChannel | string;
+  channel: string;
   available: boolean;
   version: string;
   tag: string;
@@ -634,9 +632,6 @@ export interface UpdateOfferings {
   currentVersion: string;
   enginesAvailable: boolean;
   appOnly: UpdateChannelOffering;
-  fullBundle: UpdateChannelOffering;
-  recommended: UpdateChannel | 'none' | string;
-  anyAvailable: boolean;
 }
 
 /** Provider binary updates grouped by provider. */

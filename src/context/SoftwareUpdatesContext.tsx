@@ -9,7 +9,6 @@ import {
   type ReactNode,
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { BINARY_UPDATES_ENABLED } from "../lib/foundry_constants";
 import { EVENTS } from "../lib/events";
 import {
   buildEngineOverview,
@@ -108,12 +107,12 @@ export function SoftwareUpdatesProvider({
   }, []);
 
   const refreshOfferings = useCallback(async (force = false) => {
-    if (!BINARY_UPDATES_ENABLED) return;
     try {
       const data = await invoke<UpdateOfferings>("get_update_offerings", { force });
       setOfferings(data);
-    } catch {
-      /* offline / rate limit */
+      setError(null);
+    } catch (e) {
+      setError(typeof e === "string" ? e : "Could not check app updates");
     }
   }, []);
 
@@ -129,19 +128,17 @@ export function SoftwareUpdatesProvider({
         if (manual) setRefreshing(true);
         if (manual) setError(null);
         try {
+          let offeringsErr: string | null = null;
           const [offs, provs, ups, tc] = await Promise.all([
-            BINARY_UPDATES_ENABLED
-              ? invoke<UpdateOfferings>("get_update_offerings", { force }).catch(
-                  () => null as UpdateOfferings | null,
-                )
-              : Promise.resolve(null as UpdateOfferings | null),
+            invoke<UpdateOfferings>("get_update_offerings", { force }).catch((e) => {
+              offeringsErr = typeof e === "string" ? e : "Could not check app updates";
+              return null as UpdateOfferings | null;
+            }),
             invoke<ProviderConfig[]>("list_providers").catch(() => [] as ProviderConfig[]),
-            BINARY_UPDATES_ENABLED
-              ? invoke<BinaryUpdateInfo[]>("check_binary_updates", {
-                  providerId: DEFAULT_PROVIDER_ID,
-                  force,
-                }).catch(() => [] as BinaryUpdateInfo[])
-              : Promise.resolve([] as BinaryUpdateInfo[]),
+            invoke<BinaryUpdateInfo[]>("check_binary_updates", {
+              providerId: DEFAULT_PROVIDER_ID,
+              force,
+            }).catch(() => [] as BinaryUpdateInfo[]),
             invoke<ToolchainInstallInfo>("foundry_get_toolchain_install_info").catch(
               () => null as ToolchainInstallInfo | null,
             ),
@@ -160,7 +157,12 @@ export function SoftwareUpdatesProvider({
             }).catch(() => provs);
           }
 
-          if (offs) setOfferings(offs);
+          if (offs) {
+            setOfferings(offs);
+            setError(null);
+          } else if (offeringsErr) {
+            setError(offeringsErr);
+          }
           if (nextProviders.length > 0) onProvidersChange(nextProviders);
           setBinaryUpdates(ups);
           setExtraPluginUpdates(false);
@@ -187,7 +189,6 @@ export function SoftwareUpdatesProvider({
   // Startup bootstrap: local SDK toolchain (no network) + startup GitHub check (REL only).
   useEffect(() => {
     void refreshToolchainOnly();
-    if (!BINARY_UPDATES_ENABLED) return;
     let cancelled = false;
     invoke<StartupUpdateStatus>("get_startup_updates")
       .then((data) => {
@@ -214,6 +215,17 @@ export function SoftwareUpdatesProvider({
     };
   }, [refreshToolchainOnly]);
 
+  // Periodic background check in REL (every 30 min while visible) so a long-running
+  // instance picks up newly shipped releases on the header UPDATE badge without restart.
+  useEffect(() => {
+    if (__BUILD_MODE__ === "dev") return;
+    const id = window.setInterval(() => {
+      if (document.hidden) return;
+      void refreshOfferings(true);
+    }, 30 * 60 * 1000);
+    return () => window.clearInterval(id);
+  }, [refreshOfferings]);
+
   // Keep every consumer synced when downloads or Foundry builds finish, or DEV FAKE toggles.
   useTauriListen("binary-update:download-complete", () => {
     probedRef.current = false;
@@ -227,19 +239,14 @@ export function SoftwareUpdatesProvider({
   });
 
   useEffect(() => {
-    const onOfferingsRefresh = () => {
-      void refreshOfferings(false);
-    };
     const onReloadProviders = () => {
       void refreshToolchainOnly();
     };
-    window.addEventListener(EVENTS.updateOfferingsRefresh, onOfferingsRefresh);
     window.addEventListener(EVENTS.reloadProviders, onReloadProviders);
     return () => {
-      window.removeEventListener(EVENTS.updateOfferingsRefresh, onOfferingsRefresh);
       window.removeEventListener(EVENTS.reloadProviders, onReloadProviders);
     };
-  }, [refreshOfferings, refreshToolchainOnly]);
+  }, [refreshToolchainOnly]);
 
   const overview = useMemo(
     () => buildEngineOverview(providers, binaryUpdates, toolchain),

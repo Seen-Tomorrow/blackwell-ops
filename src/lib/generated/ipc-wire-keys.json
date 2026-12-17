@@ -70,6 +70,6 @@
   "SystemEvent": ["slot", "alias", "text", "timestamp"],
   "SystemInfo": ["total_memory_mib", "available_memory_mib", "total_memory_manufactured_mib"],
   "UpdateChannelOffering": ["channel", "available", "version", "tag", "sizeBytes", "label", "summary", "releaseNotes"],
-  "UpdateOfferings": ["currentVersion", "enginesAvailable", "appOnly", "fullBundle", "recommended", "anyAvailable"],
+  "UpdateOfferings": ["currentVersion", "enginesAvailable", "appOnly"],
   "UserEditedTemplateParam": ["key", "label", "values", "order", "hidden", "userHidden", "hiddenValues", "essentialsHiddenValues", "flag", "flag_pair", "ptype", "step", "ui_group", "note", "pattern", "defaultValue", "userAddedValues", "factoryDefault", "sub_params", "dock", "essential"]
 }

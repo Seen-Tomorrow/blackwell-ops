@@ -48,9 +48,6 @@ export const EVENTS = {
   /** CTX slider pointer drag — SOURCE live meter gates on this. */
   ctxSliderDragging: `${STORAGE_PREFIX}ctx-slider-dragging`,
 
-  /** Dev: fake update version toggled — refresh GitHub offerings. */
-  updateOfferingsRefresh: `${STORAGE_PREFIX}update-offerings-refresh`,
-
   /** Catalog ENDPOINTS → launch every endpoint in the active set. */
   catalogLaunchEndpoints: `${STORAGE_PREFIX}catalog-launch-endpoints`,
   /** Endpoint set changed — catalog strip and harness binding should reload. */

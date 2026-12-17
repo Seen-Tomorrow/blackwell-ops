@@ -1,4 +1,4 @@
-//! Shared GitHub Releases API — channel manifests, App `.7z`, Full NSIS, and engine packs.
+//! Shared GitHub Releases API — channel manifests, App `.7z`, and engine packs.
 //!
 //! Layout is frozen in `docs/RELEASE-CHANNELS.md`: rolling channel tags (`app`, `full`,
 //! `engines`) whose `channel.json` manifest is the only client interface. Asset
@@ -16,13 +16,12 @@ use tokio::sync::Mutex;
 
 use crate::release_channels::{
     EngineChannelManifest, ProductChannelManifest, MANIFEST_ASSET, MANIFEST_SIG_ASSET, TAG_APP,
-    TAG_ENGINES, TAG_FULL,
+    TAG_ENGINES,
 };
 
 pub const GITHUB_REPO: &str = "Seen-Tomorrow/blackwell-ops";
 
 pub const CHANNEL_APP_ONLY: &str = "app_only";
-pub const CHANNEL_FULL_BUNDLE: &str = "full_bundle";
 
 /// NSIS core engine provider(s) — the seeded engine, overlaid by catalog packs.
 pub fn is_core_engine_provider(provider_id: &str) -> bool {
@@ -68,11 +67,6 @@ pub struct UpdateOfferings {
     pub current_version: String,
     pub engines_available: bool,
     pub app_only: UpdateChannelOffering,
-    pub full_bundle: UpdateChannelOffering,
-    /// `app_only` | `full_bundle` | `none`
-    pub recommended: String,
-    /// True when either channel has something to offer.
-    pub any_available: bool,
 }
 
 pub fn apply_github_auth(req: RequestBuilder) -> RequestBuilder {
@@ -93,24 +87,18 @@ fn github_pat_present() -> bool {
         .unwrap_or(false)
 }
 
-// ── Single GitHub REST gateway ─────────────────────────────────────────────
-// Every api.github.com call goes through `github_get_json_cached`: persistent
-// disk cache (survives rebuilds/restarts) + ETag/304 + per-URL single-flight +
-// a short force-dedup window + an hourly budget. This is what keeps call volume
-// sane — the old in-memory-only cache was wiped on every restart, so 100 rebuilds
-// per day re-hit the API 100 times.
+// ── Single GitHub REST gateway (api.github.com — Foundry changelogs only) ─
+// Persistent disk cache + ETag/304 + per-URL single-flight + hourly budget + failure
+// cooldown so upstream repo changelog lookups stay well inside GitHub's 60 req/h cap.
 
-/// `channel.json` content cache. Fetched directly from `releases/download/<tag>/channel.json`
-/// (unauthenticated, zero `api.github.com` rate-limit usage).
-const CHANNEL_MANIFEST_TTL: Duration = Duration::from_secs(5 * 60);
+/// Short in-memory cache for `<tag>/channel.json` (fetched from `releases/download`,
+/// zero `api.github.com` rate-limit usage). Never cached to disk so every restart sees
+/// the latest release, and `force = true` always fetches live from GitHub.
+const CHANNEL_MANIFEST_TTL: Duration = Duration::from_secs(60);
 const LATEST_TAG_CACHE_TTL: Duration = Duration::from_secs(6 * 60 * 60);
 /// Concrete commit SHAs and `base...head` ranges are immutable; cache for 7 days on disk.
 const COMMIT_LOG_CACHE_TTL: Duration = Duration::from_secs(7 * 24 * 60 * 60);
-/// `force` re-fetches issued within this window share one round-trip (the Updates tab
-/// fires 3 parallel force calls; without this they'd be 3 separate fetches).
-const FORCE_DEDUP_WINDOW: Duration = Duration::from_secs(10);
-/// Hard hourly cap on real API calls. Background (non-force) fetches serve stale cache
-/// once we're within 2 of the cap; user-initiated force fetches always proceed.
+/// Hard hourly cap on real `api.github.com` calls; serve stale cache when within 2 of cap.
 const BUDGET_MAX_PER_HOUR: usize = 45;
 /// A failed fetch is not cached by GitHub, so without this every poll (5-15 s) retried it.
 /// Ordinary failures back off 10 minutes; 403/429 rate limits back off 15 minutes.
@@ -145,11 +133,6 @@ struct GitHubCacheEntry {
     fetched_at: u64,
     etag: Option<String>,
     body: serde_json::Value,
-    /// Exact UTF-8 raw bytes and detached `channel.json.sig` when manifest signing is active.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    raw_body: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    raw_sig: Option<String>,
 }
 
 fn read_github_cache(url: &str) -> Option<GitHubCacheEntry> {
@@ -165,10 +148,9 @@ fn cache_age(e: &GitHubCacheEntry) -> Duration {
     Duration::from_secs(now_unix_secs().saturating_sub(e.fetched_at))
 }
 
-/// In-memory single-flight locks (per URL) + recent-fetch dedup window + hourly budget.
+/// In-memory single-flight locks (per URL) + hourly budget + failure cooldown.
 struct GatewayMem {
     locks: HashMap<String, Arc<Mutex<()>>>,
-    recent: HashMap<String, (Instant, serde_json::Value)>,
     budget: Vec<Instant>,
     /// url -> (failed_at, cooldown, message): suppress retries of a known-bad endpoint.
     failures: HashMap<String, (Instant, Duration, String)>,
@@ -177,7 +159,6 @@ struct GatewayMem {
 static GATEWAY_MEM: LazyLock<PlMutex<GatewayMem>> = LazyLock::new(|| {
     PlMutex::new(GatewayMem {
         locks: HashMap::new(),
-        recent: HashMap::new(),
         budget: Vec::new(),
         failures: HashMap::new(),
     })
@@ -218,67 +199,36 @@ fn dev_github_log(msg: &str) {
     }
 }
 
-/// The single chokepoint for api.github.com. `force` = revalidate (bypass TTL) but still
-/// dedups within `FORCE_DEDUP_WINDOW` and yields to stale cache when the hourly budget
-/// is nearly exhausted (background calls only).
-async fn github_get_json_cached(
-    url: &str,
-    ttl: Duration,
-    force: bool,
-) -> Result<serde_json::Value, String> {
+/// The single chokepoint for `api.github.com` (Foundry upstream release notes & commit logs).
+async fn github_get_json_cached(url: &str, ttl: Duration) -> Result<serde_json::Value, String> {
     let url = url.to_string();
 
-    // 1. Fresh disk cache (non-force) → 0 API calls. Survives rebuilds/restarts.
-    if !force {
-        if let Some(e) = read_github_cache(&url) {
-            if cache_age(&e) < ttl {
-                dev_github_log(&format!(
-                    "[github] DISK CACHE HIT (age {}s < ttl {}s)",
-                    cache_age(&e).as_secs(),
-                    ttl.as_secs()
-                ));
-                return Ok(e.body);
-            }
+    // 1. Fresh disk cache → 0 API calls.
+    if let Some(e) = read_github_cache(&url) {
+        if cache_age(&e) < ttl {
+            dev_github_log(&format!(
+                "[github] DISK CACHE HIT (age {}s < ttl {}s)",
+                cache_age(&e).as_secs(),
+                ttl.as_secs()
+            ));
+            return Ok(e.body);
         }
     }
 
-    // 2. Force-dedup window: a fetch for this URL finished recently → share it.
-    {
-        let g = GATEWAY_MEM.lock();
-        if let Some((at, body)) = g.recent.get(&url) {
-            if at.elapsed() < FORCE_DEDUP_WINDOW {
-                dev_github_log(&format!(
-                    "[github] DEDUP HIT (age {}s < {}s)",
-                    at.elapsed().as_secs(),
-                    FORCE_DEDUP_WINDOW.as_secs()
-                ));
-                return Ok(body.clone());
-            }
-        }
-    }
-
-    // 3. Single-flight per URL: waiters re-check after the winner finishes.
+    // 2. Single-flight per URL: waiters re-check disk cache after the winner finishes.
     let lock = {
         let mut g = GATEWAY_MEM.lock();
         g.locks.entry(url.clone()).or_insert_with(|| Arc::new(Mutex::new(()))).clone()
     };
     let _guard = lock.lock().await;
 
-    // Re-check disk cache + dedup after waiting (another caller may have fetched).
-    if !force {
-        if let Some(e) = read_github_cache(&url) {
-            if cache_age(&e) < ttl {
-                return Ok(e.body);
-            }
-        }
-    }
-    if let Some((at, body)) = GATEWAY_MEM.lock().recent.get(&url) {
-        if at.elapsed() < FORCE_DEDUP_WINDOW {
-            return Ok(body.clone());
+    if let Some(e) = read_github_cache(&url) {
+        if cache_age(&e) < ttl {
+            return Ok(e.body);
         }
     }
 
-    // 3b. Failure cooldown: a URL that just failed (offline, 403, 429) must not be retried
+    // 3. Failure cooldown: a URL that just failed (offline, 403, 429) must not be retried
     // at poll rate. Serve stale cache when we have one; otherwise fail fast.
     {
         let g = GATEWAY_MEM.lock();
@@ -293,8 +243,8 @@ async fn github_get_json_cached(
         }
     }
 
-    // 4. Budget: background (non-force) calls yield to stale cache when near the cap.
-    if !force && budget_remaining() <= 2 {
+    // 4. Budget: yield to stale cache when near the hourly cap.
+    if budget_remaining() <= 2 {
         if let Some(e) = read_github_cache(&url) {
             dev_github_log("[github] BUDGET LOW — serving stale cache");
             return Ok(e.body);
@@ -335,15 +285,9 @@ async fn github_get_json_cached(
         fetched_at: now_unix_secs(),
         etag: new_etag.or_else(|| prior.and_then(|e| e.etag)),
         body: body.clone(),
-        raw_body: None,
-        raw_sig: None,
     };
     write_github_cache(&url, &entry);
-    {
-        let mut g = GATEWAY_MEM.lock();
-        g.failures.remove(&url);
-        g.recent.insert(url.clone(), (Instant::now(), body.clone()));
-    }
+    GATEWAY_MEM.lock().failures.remove(&url);
 
     Ok(body)
 }
@@ -459,140 +403,44 @@ pub async fn fetch_engine_manifest(force: bool) -> Result<EngineChannelManifest,
     Ok(manifest)
 }
 
-fn cached_entry_if_verified(entry: &GitHubCacheEntry, require_sig: bool) -> Option<serde_json::Value> {
-    if !require_sig {
-        return Some(entry.body.clone());
-    }
-    let raw = entry.raw_body.as_deref()?;
-    let sig = entry.raw_sig.as_deref()?;
-    crate::release_channels::verify_manifest_signature(raw.as_bytes(), sig.as_bytes()).ok()?;
-    serde_json::from_str(raw).ok()
+/// Verified in-memory channel manifests (short TTL, zero disk persistence) + single-flight locks.
+struct ChannelMem {
+    locks: HashMap<String, Arc<Mutex<()>>>,
+    cache: HashMap<String, (Instant, serde_json::Value)>,
 }
 
-/// Fetch a release-asset JSON. Deliberately unauthenticated: release downloads redirect to a
-/// signed object URL, and an Authorization header there is rejected. Disk-cached + single-flight
-/// + failure cooldown; `force` bypasses the TTL (with a short dedup window).
-async fn fetch_asset_json(
+static CHANNEL_MEM: LazyLock<PlMutex<ChannelMem>> = LazyLock::new(|| {
+    PlMutex::new(ChannelMem {
+        locks: HashMap::new(),
+        cache: HashMap::new(),
+    })
+});
+
+async fn download_and_verify_manifest(
     url: &str,
     sig_url: Option<&str>,
-    force: bool,
 ) -> Result<serde_json::Value, String> {
-    let require_sig = sig_url.is_some();
-    if !force {
-        if let Some(entry) = read_github_cache(url) {
-            if cache_age(&entry) < CHANNEL_MANIFEST_TTL {
-                if let Some(body) = cached_entry_if_verified(&entry, require_sig) {
-                    return Ok(body);
-                }
-            }
-        }
-    }
-    {
-        let g = GATEWAY_MEM.lock();
-        if let Some((at, body)) = g.recent.get(url) {
-            if at.elapsed() < FORCE_DEDUP_WINDOW {
-                return Ok(body.clone());
-            }
-        }
-    }
-    let lock = {
-        let mut g = GATEWAY_MEM.lock();
-        g.locks
-            .entry(url.to_string())
-            .or_insert_with(|| Arc::new(Mutex::new(())))
-            .clone()
-    };
-    let _guard = lock.lock().await;
-
-    if !force {
-        if let Some(entry) = read_github_cache(url) {
-            if cache_age(&entry) < CHANNEL_MANIFEST_TTL {
-                if let Some(body) = cached_entry_if_verified(&entry, require_sig) {
-                    return Ok(body);
-                }
-            }
-        }
-    }
-    if let Some((at, body)) = GATEWAY_MEM.lock().recent.get(url) {
-        if at.elapsed() < FORCE_DEDUP_WINDOW {
-            return Ok(body.clone());
-        }
-    }
-    {
-        let g = GATEWAY_MEM.lock();
-        if let Some((at, cooldown, msg)) = g.failures.get(url) {
-            if at.elapsed() < *cooldown {
-                if let Some(e) = read_github_cache(url) {
-                    if let Some(body) = cached_entry_if_verified(&e, require_sig) {
-                        return Ok(body);
-                    }
-                }
-                return Err(format!("{msg} (retry later)"));
-            }
-        }
-    }
-
-    let prior = read_github_cache(url);
-    let prior_verified = prior
-        .as_ref()
-        .and_then(|e| cached_entry_if_verified(e, require_sig));
-    let mut req = GITHUB_CLIENT.get(url).header("User-Agent", "Blackwell-Ops");
-    if prior_verified.is_some() {
-        if let Some(tag) = prior.as_ref().and_then(|e| e.etag.as_deref()) {
-            req = req.header("If-None-Match", tag);
-        }
-    }
-
-    let resp = match req.send().await {
-        Ok(r) => r,
-        Err(e) => {
-            let msg = format!("Failed to download {url}: {e}");
-            GATEWAY_MEM
-                .lock()
-                .failures
-                .insert(url.to_string(), (Instant::now(), FAILURE_BACKOFF, msg.clone()));
-            if let Some(body) = prior_verified {
-                return Ok(body);
-            }
-            return Err(msg);
-        }
-    };
+    let resp = GITHUB_CLIENT
+        .get(url)
+        .header("User-Agent", "Blackwell-Ops")
+        .header("Cache-Control", "no-cache")
+        .send()
+        .await
+        .map_err(|e| format!("Failed to download {url}: {e}"))?;
     let status = resp.status();
-    if status.as_u16() == 304 {
-        if let (Some(mut entry), Some(body)) = (prior.clone(), prior_verified.clone()) {
-            entry.fetched_at = now_unix_secs();
-            write_github_cache(url, &entry);
-            let mut g = GATEWAY_MEM.lock();
-            g.failures.remove(url);
-            g.recent.insert(url.to_string(), (Instant::now(), body.clone()));
-            return Ok(body);
-        }
-    }
     if !status.is_success() {
-        let msg = format!("Download returned {status} for {url}");
-        GATEWAY_MEM
-            .lock()
-            .failures
-            .insert(url.to_string(), (Instant::now(), FAILURE_BACKOFF, msg.clone()));
-        if let Some(body) = prior_verified {
-            return Ok(body);
-        }
-        return Err(msg);
+        return Err(format!("Download returned {status} for {url}"));
     }
-    let new_etag = resp
-        .headers()
-        .get("ETag")
-        .and_then(|v| v.to_str().ok())
-        .map(String::from);
     let raw_bytes = resp
         .bytes()
         .await
         .map_err(|e| format!("Failed to read {url}: {e}"))?;
 
-    let raw_sig_text = if let Some(s_url) = sig_url {
+    if let Some(s_url) = sig_url {
         let sig_resp = GITHUB_CLIENT
             .get(s_url)
             .header("User-Agent", "Blackwell-Ops")
+            .header("Cache-Control", "no-cache")
             .send()
             .await
             .map_err(|e| format!("Failed to download {s_url}: {e}"))?;
@@ -607,41 +455,72 @@ async fn fetch_asset_json(
             .await
             .map_err(|e| format!("Failed to read {s_url}: {e}"))?;
         crate::release_channels::verify_manifest_signature(&raw_bytes, &sig_bytes)?;
-        Some(
-            String::from_utf8(sig_bytes.to_vec())
-                .map_err(|e| format!("Invalid UTF-8 in {s_url}: {e}"))?,
-        )
-    } else {
-        None
-    };
-
-    let raw_body_text = if require_sig {
-        Some(
-            String::from_utf8(raw_bytes.to_vec())
-                .map_err(|e| format!("Invalid UTF-8 in {url}: {e}"))?,
-        )
-    } else {
-        None
-    };
-
-    let body: serde_json::Value = serde_json::from_slice(&raw_bytes)
-        .map_err(|e| format!("Failed to parse {url}: {e}"))?;
-    write_github_cache(
-        url,
-        &GitHubCacheEntry {
-            fetched_at: now_unix_secs(),
-            etag: new_etag,
-            body: body.clone(),
-            raw_body: raw_body_text,
-            raw_sig: raw_sig_text,
-        },
-    );
-    {
-        let mut g = GATEWAY_MEM.lock();
-        g.failures.remove(url);
-        g.recent.insert(url.to_string(), (Instant::now(), body.clone()));
     }
-    Ok(body)
+
+    serde_json::from_slice(&raw_bytes).map_err(|e| format!("Failed to parse {url}: {e}"))
+}
+
+/// Fetch a release-asset `channel.json` (and verify its detached `.sig` when keys are pinned).
+///
+/// Deliberately simple: no on-disk cache, no cross-redirect `If-None-Match`, no 10-minute
+/// failure lockout, and no silent fallback to stale versions. `releases/download` has no
+/// `api.github.com` rate limit, so a 60 s in-memory cache + per-URL single-flight is enough;
+/// `force = true` always fetches live from GitHub.
+async fn fetch_asset_json(
+    url: &str,
+    sig_url: Option<&str>,
+    force: bool,
+) -> Result<serde_json::Value, String> {
+    if !force {
+        let g = CHANNEL_MEM.lock();
+        if let Some((at, body)) = g.cache.get(url) {
+            if at.elapsed() < CHANNEL_MANIFEST_TTL {
+                return Ok(body.clone());
+            }
+        }
+    }
+
+    let lock = {
+        let mut g = CHANNEL_MEM.lock();
+        g.locks
+            .entry(url.to_string())
+            .or_insert_with(|| Arc::new(Mutex::new(())))
+            .clone()
+    };
+    let _guard = lock.lock().await;
+
+    if !force {
+        let g = CHANNEL_MEM.lock();
+        if let Some((at, body)) = g.cache.get(url) {
+            if at.elapsed() < CHANNEL_MANIFEST_TTL {
+                return Ok(body.clone());
+            }
+        }
+    }
+
+    let result = match download_and_verify_manifest(url, sig_url).await {
+        Ok(body) => Ok(body),
+        // Retry once if verification raced with the ~2 s upload gap between .sig and .json.
+        Err(first_err) if sig_url.is_some() && first_err.contains("signature") => {
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            download_and_verify_manifest(url, sig_url).await
+        }
+        Err(err) => Err(err),
+    };
+
+    match result {
+        Ok(body) => {
+            CHANNEL_MEM
+                .lock()
+                .cache
+                .insert(url.to_string(), (Instant::now(), body.clone()));
+            Ok(body)
+        }
+        Err(err) => {
+            log::warn!("[channel] {err}");
+            Err(err)
+        }
+    }
 }
 
 /// Latest published release notes for a provider's upstream repo (FOUNDRY changelog).
@@ -660,7 +539,7 @@ pub struct RepoReleaseNotes {
 /// Shares the cached api.github.com gateway; no token is required for public repos.
 pub async fn fetch_repo_latest_release(repo: &str) -> Result<RepoReleaseNotes, String> {
     let url = format!("https://api.github.com/repos/{repo}/releases/latest");
-    let body = github_get_json_cached(&url, LATEST_TAG_CACHE_TTL, false).await?;
+    let body = github_get_json_cached(&url, LATEST_TAG_CACHE_TTL).await?;
     let tag = body
         .get("tag_name")
         .and_then(|v| v.as_str())
@@ -869,7 +748,7 @@ pub async fn fetch_repo_commit_changelog(
 
     if let Some(b) = base.filter(|_| !same_commit) {
         let url = format!("https://api.github.com/repos/{repo}/compare/{b}...{head}");
-        if let Ok(val) = github_get_json_cached(&url, COMMIT_LOG_CACHE_TTL, false).await {
+        if let Ok(val) = github_get_json_cached(&url, COMMIT_LOG_CACHE_TTL).await {
             if let Some(arr) = val.get("commits").and_then(|v| v.as_array()) {
                 if !arr.is_empty() {
                     let total_commits = val
@@ -902,7 +781,7 @@ pub async fn fetch_repo_commit_changelog(
     }
 
     let url = format!("https://api.github.com/repos/{repo}/commits/{head}");
-    let val = github_get_json_cached(&url, COMMIT_LOG_CACHE_TTL, false).await?;
+    let val = github_get_json_cached(&url, COMMIT_LOG_CACHE_TTL).await?;
     let entry = parse_commit_entry(repo, &val);
     let compare_url = entry.html_url.clone();
     let resolved_head = if entry.sha.is_empty() {
@@ -938,29 +817,18 @@ pub fn version_gt(a: &str, b: &str) -> bool {
     false
 }
 
-fn offering_text(channel: &str) -> (&'static str, &'static str) {
-    match channel {
-        CHANNEL_APP_ONLY => (
-            "App update",
-            "Portable UI + templates (~few MB) - keeps your engines",
-        ),
-        _ => (
-            "Full install",
-            "Setup: app + pre-built CUDA engines — first install or engine refresh",
-        ),
-    }
-}
+const APP_OFFERING_LABEL: &str = "App update";
+const APP_OFFERING_SUMMARY: &str = "Portable UI + templates (~few MB) - keeps your engines";
 
-fn empty_offering(channel: &str) -> UpdateChannelOffering {
-    let (label, summary) = offering_text(channel);
+pub fn empty_app_offering() -> UpdateChannelOffering {
     UpdateChannelOffering {
-        channel: channel.to_string(),
+        channel: CHANNEL_APP_ONLY.to_string(),
         available: false,
         version: String::new(),
         tag: String::new(),
         size_bytes: 0,
-        label: label.to_string(),
-        summary: summary.to_string(),
+        label: APP_OFFERING_LABEL.to_string(),
+        summary: APP_OFFERING_SUMMARY.to_string(),
         release_notes: None,
     }
 }
@@ -1019,100 +887,47 @@ fn collect_changelog_notes(
     }
 }
 
-/// Build an offering from a channel manifest. Only a strictly newer version is marked
-/// `available: true`; up-to-date manifests still carry `version` and `release_notes` so the
-/// UI can show "What's new" for the current release.
+/// Build the in-app update offering from the `app` channel manifest. Only a strictly newer
+/// version is marked `available: true`; up-to-date manifests still carry `version` and
+/// `release_notes` so the UI can show "What's new" for the current release.
 fn offering_from_manifest(
-    channel: &str,
-    tag: &str,
     manifest: &ProductChannelManifest,
     current_version: &str,
 ) -> UpdateChannelOffering {
     let latest = &manifest.latest;
-    let available = version_gt(&latest.version, current_version);
-    let (label, summary) = offering_text(channel);
     UpdateChannelOffering {
-        channel: channel.to_string(),
-        available,
+        channel: CHANNEL_APP_ONLY.to_string(),
+        available: version_gt(&latest.version, current_version),
         version: latest.version.clone(),
-        tag: tag.to_string(),
+        tag: TAG_APP.to_string(),
         size_bytes: latest.size_bytes,
-        label: label.to_string(),
-        summary: summary.to_string(),
+        label: APP_OFFERING_LABEL.to_string(),
+        summary: APP_OFFERING_SUMMARY.to_string(),
         release_notes: collect_changelog_notes(manifest, current_version),
     }
 }
 
-/// Read the `app` and `full` manifests and build the two update offerings.
-pub async fn fetch_update_offerings(current_version: &str) -> Result<UpdateOfferings, String> {
-    fetch_update_offerings_ex(current_version, false).await
-}
-
-pub async fn fetch_update_offerings_ex(
+/// Read the `app` channel manifest and build the in-app update offering.
+pub async fn fetch_update_offerings(
     current_version: &str,
     force: bool,
 ) -> Result<UpdateOfferings, String> {
-    let app_manifest = fetch_product_manifest(TAG_APP, force).await;
-    let full_manifest = fetch_product_manifest(TAG_FULL, force).await;
-    if let (Err(app_err), Err(_)) = (&app_manifest, &full_manifest) {
-        return Err(app_err.clone());
-    }
-
-    let app_only = match &app_manifest {
-        Ok(m) => offering_from_manifest(CHANNEL_APP_ONLY, TAG_APP, m, current_version),
-        Err(e) => {
-            log::warn!("[app-update] app channel unavailable: {e}");
-            empty_offering(CHANNEL_APP_ONLY)
-        }
-    };
-    let full_bundle = match &full_manifest {
-        Ok(m) => offering_from_manifest(CHANNEL_FULL_BUNDLE, TAG_FULL, m, current_version),
-        Err(e) => {
-            log::warn!("[app-update] full channel unavailable: {e}");
-            empty_offering(CHANNEL_FULL_BUNDLE)
-        }
-    };
-
-    let recommended = if app_only.available {
-        CHANNEL_APP_ONLY.to_string()
-    } else if full_bundle.available {
-        CHANNEL_FULL_BUNDLE.to_string()
-    } else {
-        "none".to_string()
-    };
-
-    let any_available = app_only.available || full_bundle.available;
+    let app_manifest = fetch_product_manifest(TAG_APP, force).await?;
     Ok(UpdateOfferings {
         current_version: current_version.to_string(),
         engines_available: crate::profile_binaries::launch_engines_available(),
-        app_only,
-        full_bundle,
-        recommended,
-        any_available,
+        app_only: offering_from_manifest(&app_manifest, current_version),
     })
 }
 
-fn channel_tag_for(channel: &str) -> Result<&'static str, String> {
-    match channel {
-        CHANNEL_APP_ONLY => Ok(TAG_APP),
-        CHANNEL_FULL_BUNDLE => Ok(TAG_FULL),
-        other => Err(format!("Unknown update channel: {other}")),
-    }
-}
-
-/// Resolve the installer named by a channel manifest to a download URL + pinned digest.
-pub async fn resolve_installer_asset_for_version(
-    channel: &str,
-    _current_version: &str,
-) -> Result<ResolvedAsset, String> {
-    let tag = channel_tag_for(channel)?;
-    let manifest = fetch_product_manifest(tag, false).await?;
+/// Resolve the latest App `.7z` archive from the `app` channel manifest (download URL + SHA-256).
+pub async fn resolve_app_update_asset() -> Result<ResolvedAsset, String> {
+    let manifest = fetch_product_manifest(TAG_APP, false).await?;
     let latest = &manifest.latest;
-
     Ok(ResolvedAsset {
-        download_url: channel_asset_url(tag, &latest.asset),
+        download_url: channel_asset_url(TAG_APP, &latest.asset),
         name: latest.asset.clone(),
-        release_tag: tag.to_string(),
+        release_tag: TAG_APP.to_string(),
         size: latest.size_bytes,
         digest: Some(latest.sha256.clone()),
         version: Some(latest.version.clone()),
@@ -1186,85 +1001,6 @@ pub fn app_update_cache_dir() -> PathBuf {
 
 pub fn provider_pack_cache_dir() -> PathBuf {
     crate::config::cache_dir().join("provider-packs")
-}
-
-/// Launch a downloaded Full Bundle NSIS installer for silent in-place upgrade.
-///
-/// Must NOT spawn the Setup while this process still holds `blackwell-ops.exe` open.
-/// Tauri's CheckIfAppIsRunning kills/aborts under `/S` when the app is live, which is
-/// exactly the race `schedule_app_exit(3)` used to create: download finishes, installer
-/// starts, app still running → silent Abort → user sees "downloaded, never installed".
-///
-/// Pattern matches App `.7z` apply: write a helper that waits for our PID, then runs
-/// Setup with `/S /UPDATE /R` and **`/D=<app_root>` last** (NSIS requires `/D=` last and
-/// unquoted so paths with spaces like `Blackwell OPS portable` still work). Without `/D=`,
-/// a pure portable tree with no registry entry installs to the default folder and the
-/// folder the user is actually running never changes.
-pub fn launch_nsis_installer(installer_path: &Path, app_handle: &tauri::AppHandle) -> Result<(), String> {
-    if !installer_path.is_file() {
-        return Err(format!(
-            "NSIS installer not found: {}",
-            installer_path.display()
-        ));
-    }
-
-    let app_root = crate::config::app_root_dir();
-    let pid = std::process::id();
-    let cache = app_update_cache_dir();
-    std::fs::create_dir_all(&cache)
-        .map_err(|e| format!("Failed to create app update cache: {e}"))?;
-    let helper = cache.join("apply-full-update.cmd");
-    let log_path = cache.join("apply-full-update.log");
-
-    // NSIS: /D= must be the last argument and must NOT be quoted.
-    // Quote SETUP/LOG/paths that are not /D=.
-    let helper_body = format!(
-        "@echo off\r\n\
-setlocal EnableExtensions\r\n\
-set \"PID={pid}\"\r\n\
-set \"SETUP={setup}\"\r\n\
-set \"LOG={log}\"\r\n\
-set \"DEST={dest}\"\r\n\
->>\"%LOG%\" echo [%DATE% %TIME%] Full NSIS helper start\r\n\
->>\"%LOG%\" echo [%DATE% %TIME%] waiting for app PID %PID%\r\n\
-:waitloop\r\n\
-tasklist /FI \"PID eq %PID%\" 2>NUL | find \"%PID%\" >NUL\r\n\
-if not errorlevel 1 (\r\n\
-  timeout /t 1 /nobreak >NUL\r\n\
-  goto waitloop\r\n\
-)\r\n\
-timeout /t 1 /nobreak >NUL\r\n\
-if not exist \"%SETUP%\" (\r\n\
-  >>\"%LOG%\" echo [%DATE% %TIME%] ERROR setup missing: %SETUP%\r\n\
-  exit /b 2\r\n\
-)\r\n\
->>\"%LOG%\" echo [%DATE% %TIME%] launching NSIS /S /UPDATE /R /D=%DEST%\r\n\
-rem /D= MUST be last and unquoted (NSIS parser). Spaces in DEST are intentional.\r\n\
-rem Do not use `start` — it re-parses args and breaks /D= paths with spaces.\r\n\
-\"%SETUP%\" /S /UPDATE /R /D=%DEST%\r\n\
-set \"EC=%ERRORLEVEL%\"\r\n\
->>\"%LOG%\" echo [%DATE% %TIME%] NSIS exit code %EC%\r\n\
-if not \"%EC%\"==\"0\" exit /b %EC%\r\n\
->>\"%LOG%\" echo [%DATE% %TIME%] done\r\n\
-endlocal\r\n\
-exit /b 0\r\n",
-        pid = pid,
-        setup = installer_path.display(),
-        log = log_path.display(),
-        dest = app_root.display(),
-    );
-    std::fs::write(&helper, helper_body)
-        .map_err(|e| format!("Failed to write Full install helper: {e}"))?;
-
-    log::info!(
-        "[app-update] Scheduling Full NSIS after exit via {} → {} (log: {})",
-        helper.display(),
-        installer_path.display(),
-        log_path.display()
-    );
-    spawn_silent_cmd_script(&helper)?;
-    schedule_app_exit(app_handle, 1);
-    Ok(())
 }
 
 /// Exit after delay — always tears down engines first (`AppHandle::exit` skips CloseRequested).
@@ -1711,19 +1447,18 @@ mod tests {
         }))
         .unwrap();
 
-        let newer = offering_from_manifest(CHANNEL_APP_ONLY, TAG_APP, &manifest, "1.1.12");
+        let newer = offering_from_manifest(&manifest, "1.1.12");
         assert!(newer.available);
         assert_eq!(newer.version, "1.1.13");
         assert_eq!(newer.tag, TAG_APP);
         assert_eq!(newer.release_notes.as_deref(), Some("notes"));
 
-        // Same version and a downgrade are both "no update" — the old need-engines path that
-        // offered an older Full setup is gone. Up-to-date still carries latest notes for "What's new".
-        let same = offering_from_manifest(CHANNEL_APP_ONLY, TAG_APP, &manifest, "1.1.13");
+        // Same version and a downgrade are both "no update". Up-to-date still carries latest notes for "What's new".
+        let same = offering_from_manifest(&manifest, "1.1.13");
         assert!(!same.available);
         assert_eq!(same.version, "1.1.13");
         assert_eq!(same.release_notes.as_deref(), Some("notes"));
-        assert!(!offering_from_manifest(CHANNEL_APP_ONLY, TAG_APP, &manifest, "1.2.0").available);
+        assert!(!offering_from_manifest(&manifest, "1.2.0").available);
     }
 
     #[test]
@@ -1747,7 +1482,7 @@ mod tests {
         }))
         .unwrap();
 
-        let jump = offering_from_manifest(CHANNEL_APP_ONLY, TAG_APP, &manifest, "1.1.46");
+        let jump = offering_from_manifest(&manifest, "1.1.46");
         assert!(jump.available);
         let notes = jump.release_notes.expect("aggregated notes");
         assert!(notes.contains("### v1.1.48"));
@@ -1807,8 +1542,6 @@ mod tests {
             fetched_at: now_unix_secs(),
             etag: Some("\"abc123\"".into()),
             body: serde_json::json!({ "tag_name": "v9.9.9" }),
-            raw_body: None,
-            raw_sig: None,
         };
         write_github_cache(url, &entry);
         let read = read_github_cache(url).expect("cache entry should persist to disk");

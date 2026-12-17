@@ -72,6 +72,7 @@ export default function SoftwareDownloads() {
   );
 
   const appOffering = offerings?.appOnly ?? null;
+  const appChecked = Boolean(offerings && appOffering && appOffering.version);
   const appSizeText = appOffering?.sizeBytes ? formatSize(appOffering.sizeBytes) : "";
   const error = actionError ?? contextError;
 
@@ -110,7 +111,11 @@ export default function SoftwareDownloads() {
             <span className={styles.summaryLabel}>STATUS</span>
             <div className={styles.summaryPills}>
               {offerings && (
-                <span className={`${styles.summaryPill} ${hasAppUpdate ? styles.summaryPillWarn : styles.summaryPillOk}`}>
+                <span
+                  className={`${styles.summaryPill} ${
+                    hasAppUpdate ? styles.summaryPillWarn : appChecked ? styles.summaryPillOk : ""
+                  }`}
+                >
                   APP {offerings.currentVersion}
                   {hasAppUpdate && appOffering?.version ? ` → ${appOffering.version}` : ""}
                 </span>
@@ -165,23 +170,29 @@ export default function SoftwareDownloads() {
                     )}
                     <span
                       className={`${styles.statusBadge} ${
-                        !offerings
-                          ? styles.statusMuted
+                        !appChecked
+                          ? error
+                            ? styles.statusDanger
+                            : styles.statusMuted
                           : hasAppUpdate
                             ? styles.statusWarn
                             : styles.statusOk
                       }`}
                     >
-                      {!offerings
-                        ? "UNCHECKED"
+                      {!appChecked
+                        ? error
+                          ? "CHECK FAILED"
+                          : "UNCHECKED"
                         : hasAppUpdate && appOffering
                           ? `v${appOffering.version} AVAILABLE`
                           : "UP TO DATE"}
                     </span>
                   </div>
                   <div className={styles.subLine}>
-                    {!offerings
-                      ? "Click CHECK UPDATES to query release channels"
+                    {!appChecked
+                      ? error
+                        ? "Could not reach release channel — click CHECK UPDATES to retry"
+                        : "Click CHECK UPDATES to query release channels"
                       : hasAppUpdate && appOffering
                         ? `Version ${appOffering.version} is ready to install — keeps your engines and configs intact`
                         : "Running the latest release"}
@@ -204,7 +215,7 @@ export default function SoftwareDownloads() {
                       disabled={Boolean(activeAppTask) || startingKeys.has("app")}
                       className={`${styles.actionBtn} ${styles.actionWarn}`}
                       onClick={() =>
-                        void run("app", () => invoke("install_app_update", { channel: "app_only" }))
+                        void run("app", () => invoke("install_app_update"))
                       }
                     >
                       <IconDownload />

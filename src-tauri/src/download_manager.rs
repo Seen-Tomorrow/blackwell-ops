@@ -453,7 +453,7 @@ const RETRY_MAX_DELAY_MS: u64 = 15_000;
 const RETRY_RESET_PROGRESS_BYTES: u64 = 64 * 1024;
 
 /// Interval between progress updates in the download loop (ms).
-const PROGRESS_INTERVAL_MS: u64 = 50;
+const PROGRESS_INTERVAL_MS: u64 = 150;
 
 /// Speed smoothing factor (exponential moving average weight).
 const SPEED_SMOOTHING: f64 = 0.3;
@@ -1270,21 +1270,19 @@ impl DownloadManager {
         })
     }
 
-    /// Enqueue download of an App `.7z` or Full Bundle NSIS (`app_only` | `full_bundle`).
+    /// Enqueue download of the portable App `.7z` update from the `app` channel.
+    /// The caller resolves `asset` before taking the `DownloadManager` write lock so network
+    /// latency never stalls concurrent downloads or `get_download_tasks` polls.
     pub async fn start_app_update_download(
         &mut self,
         app_handle: tauri::AppHandle,
-        channel: String,
-        current_version: String,
+        asset: crate::github_releases::ResolvedAsset,
         self_arc: Arc<RwLock<Self>>,
     ) -> Result<String, String> {
         if self.has_active_app_update_download() {
             return Err("An app update download is already in progress.".into());
         }
 
-        let asset =
-            crate::github_releases::resolve_installer_asset_for_version(&channel, &current_version)
-                .await?;
         let expected_sha256 = asset.digest.as_deref().and_then(expected_hex);
         if expected_sha256.is_none() {
             return Err(format!(
@@ -1324,14 +1322,9 @@ impl DownloadManager {
             .unwrap_or(0);
 
         let task_id = generate_task_id();
-        let channel_label = if channel == crate::github_releases::CHANNEL_FULL_BUNDLE {
-            "Full install"
-        } else {
-            "App update"
-        };
         let task = DownloadTask {
             id: task_id.clone(),
-            hf_model_id: format!("Blackwell Ops {channel_label} {}", asset.name),
+            hf_model_id: format!("Blackwell Ops App update {}", asset.name),
             file_name: asset.name,
             download_url: asset.download_url,
             total_bytes: asset.size,
@@ -1345,7 +1338,7 @@ impl DownloadManager {
             retry_count: 0,
             eta_seconds: 0,
             hf_author: String::new(),
-            quant_type: channel,
+            quant_type: crate::github_releases::CHANNEL_APP_ONLY.to_string(),
             expected_sha256,
             source_tag: asset.release_tag,
             lfs_oid: String::new(),
@@ -1384,11 +1377,13 @@ impl DownloadManager {
     }
 
     /// Enqueue provider runtime pack (`{provider}-{profile}.7z`) from the latest release that has it.
+    /// The caller resolves `asset` before taking the `DownloadManager` write lock.
     pub async fn start_provider_pack_download(
         &mut self,
         app_handle: tauri::AppHandle,
         provider_id: String,
         profile: String,
+        asset: crate::github_releases::ResolvedAsset,
         self_arc: Arc<RwLock<Self>>,
     ) -> Result<String, String> {
         if self.has_active_provider_download(&provider_id, &profile) {
@@ -1397,8 +1392,6 @@ impl DownloadManager {
             ));
         }
 
-        let asset =
-            crate::github_releases::resolve_provider_pack_asset(&provider_id, &profile).await?;
         // The resolver pins the digest from the engines channel manifest (or the build-time
         // record on its offline fallback). A pack without a digest is not installable.
         let expected_sha256 = asset.digest.as_deref().and_then(expected_hex);
@@ -2444,20 +2437,6 @@ impl DownloadManager {
                     }
 
                     chunk_result = stream.next() => {
-                        if should_stop_worker(&manager, &task_id).await {
-                            flush_download_progress(
-                                &manager,
-                                &task_id,
-                                &mut batch_bytes,
-                                &mut speed_samples,
-                                &mut last_speed,
-                            )
-                            .await;
-                            let _ = file.flush().await;
-                            finalize_paused_worker(&manager, &task_id).await;
-                            return;
-                        }
-
                         let chunk = match chunk_result {
                             Some(Ok(c)) => c,
                             None => break,
@@ -3073,25 +3052,20 @@ async fn mark_completed_worker(
     }
 
     if is_app {
-        let is_7z = dest_to_rename.to_ascii_lowercase().ends_with(".7z");
         {
             let mut dm = manager.write().await;
             if let Some(task) = dm.tasks.get_mut(&task_id_for_finalization) {
                 task.status = DownloadStatus::Scanning;
                 task.speed_bps = 0;
                 task.eta_seconds = 0;
-                task.status_message = Some(if is_7z {
-                    "Applying portable app update…".to_string()
-                } else {
-                    "Launching NSIS installer…".to_string()
-                });
+                task.status_message = Some("Applying portable app update…".to_string());
             }
         }
         remove_task_from_manifest(&task_id_for_finalization);
         let manager_arc = Arc::clone(manager);
-        let installer = dest_to_rename.clone();
+        let archive = dest_to_rename.clone();
         tokio::spawn(async move {
-            finalize_app_install_worker(&manager_arc, &task_id_for_finalization, &installer).await;
+            finalize_app_install_worker(&manager_arc, &task_id_for_finalization, &archive).await;
         });
         return;
     }
@@ -3152,21 +3126,15 @@ async fn mark_completed_worker(
 async fn finalize_app_install_worker(
     manager: &Arc<RwLock<DownloadManager>>,
     task_id: &str,
-    installer_path: &str,
+    archive_path: &str,
 ) {
     let app_handle = {
         let dm = manager.read().await;
         dm.app_update_handle.clone()
     };
 
-    let path = Path::new(installer_path);
-    let is_7z = installer_path.to_ascii_lowercase().ends_with(".7z");
-
     let result = match app_handle {
-        Some(handle) if is_7z => {
-            crate::github_releases::apply_app_update_archive(path, &handle)
-        }
-        Some(handle) => crate::github_releases::launch_nsis_installer(path, &handle),
+        Some(handle) => crate::github_releases::apply_app_update_archive(Path::new(archive_path), &handle),
         None => Err("App update session lost — restart download.".to_string()),
     };
 
@@ -3178,12 +3146,8 @@ async fn finalize_app_install_worker(
     match result {
         Ok(()) => {
             task.status = DownloadStatus::Completed;
-            task.error = Some(if is_7z {
-                "App update applied — restarting…".to_string()
-            } else {
-                "Installer launched — app will restart.".to_string()
-            });
-            log::info!("[download] App update applied: {task_id} (7z={is_7z})");
+            task.error = Some("App update applied — restarting…".to_string());
+            log::info!("[download] App update applied: {task_id}");
         }
         Err(e) => {
             task.status = DownloadStatus::Failed;

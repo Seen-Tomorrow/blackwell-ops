@@ -43,6 +43,7 @@ import {
 } from "../lib/storage";
 import { APP_SHELL_MIN_PX, resolveAppShellWidthPx, resolveChromeScale } from "../lib/uiShell";
 import { isMobileDevice } from "../lib/utils";
+import { frontendPollEnabled } from "../lib/debugFlags";
 import AppUpdateMenu from "./AppUpdateMenu";
 import DevViewportTool from "./DevViewportTool";
 import DevFakeGpuTopoTool from "./DevFakeGpuTopoTool";
@@ -411,13 +412,13 @@ export default function Layout({
         setUpdFakeOn(status.enabled);
         setUpdFakeVersion(status.overrideVersion);
         if (status.enabled) {
-          dispatchAppEvent(EVENTS.updateOfferingsRefresh);
+          void refreshOfferings(false);
         }
       } catch {
         // non-Tauri
       }
     })();
-  }, []);
+  }, [refreshOfferings]);
 
   const toggleUpdFake = useCallback(async () => {
     try {
@@ -430,7 +431,6 @@ export default function Layout({
       setUpdFakeOn(status.enabled);
       setUpdFakeVersion(status.overrideVersion);
       saveDevUpdateVersionFake(status.overrideVersion);
-      dispatchAppEvent(EVENTS.updateOfferingsRefresh);
       void refreshOfferings(false);
     } catch (err) {
       console.error("toggle_dev_update_version_fake failed:", err);
@@ -455,14 +455,20 @@ export default function Layout({
   }, []);
 
   // Docked one-line preview — newest line from any category (expanded console keeps tab filter).
+  // Paused when the full console is already open or the window is hidden.
   useEffect(() => {
+    if (isOutputConsoleExpanded) return;
+    let cancelled = false;
+    let inFlight = false;
     const fetchLastLine = async () => {
+      if (inFlight || document.hidden) return;
+      inFlight = true;
       try {
         const latest = await invoke<{
           content: string;
           category: string;
         } | null>("get_blackwell_output_console_latest_line");
-        if (latest?.content) {
+        if (!cancelled && latest?.content) {
           setLastConsoleLine((prev) => (prev === latest.content ? prev : latest.content));
           const cat = latest.category ? parseOutputConsoleCategory(latest.category) : null;
           if (cat) {
@@ -471,13 +477,25 @@ export default function Layout({
         }
       } catch {
         // silent
+      } finally {
+        inFlight = false;
       }
     };
 
     void fetchLastLine();
-    const interval = setInterval(() => { void fetchLastLine(); }, 1000);
-    return () => clearInterval(interval);
-  }, []);
+    if (!frontendPollEnabled()) {
+      return () => {
+        cancelled = true;
+      };
+    }
+    const interval = setInterval(() => {
+      void fetchLastLine();
+    }, 1000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [isOutputConsoleExpanded]);
 
   const qsRef = useRef<HTMLDivElement | null>(null);
   const [qsHeightPx, setQsHeightPx] = useState(0);

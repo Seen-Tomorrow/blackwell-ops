@@ -596,7 +596,6 @@ Native crashes also append `%TEMP%\blackwell-crash.log` (heap `0xC0000374`, ille
   GPU_MAX (not memory) and returns INVALID_ARGUMENT; `nvmlDeviceGetTemperatureThreshold(MEM_MAX)`
   is NOT_SUPPORTED. HWiNFO reads it through its own driver, not NVML. Do not re-add the old
   sensor-ID guesses (1-7) - `nvml_probe.rs` was removed for that reason.
-- `BINARY_UPDATES_ENABLED = true` — App `.7z` + Full NSIS + provider packs via GitHub releases (Majestic ships assets).
 - **Telemetry tick:** one knob — `log_hub::telemetry_tick_ms()` — drives the stderr batch flush
   and the SSE brain's render tick (`fusion/sse.rs` does zero HTTP polling). Default **25 ms**,
   overridable live from CONFIG → RUNTIME (10–250 ms, `set_telemetry_timings`) or at startup via
