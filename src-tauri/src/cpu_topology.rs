@@ -98,19 +98,9 @@ pub struct CpuTopology {
     pub compute_idx: Option<usize>,
     /// Index of larger L3 when exactly two unequal L3 domains exist.
     pub vcache_idx: Option<usize>,
-    /// Number of Windows processor groups observed (1 on <=64 LP hosts, >=2 on >64 LP hosts).
-    pub group_count: u16,
 }
 
 impl CpuTopology {
-    pub fn is_asymmetric_x3d(&self) -> bool {
-        self.compute_idx.is_some() && self.vcache_idx.is_some()
-    }
-
-    pub fn is_hybrid(&self) -> bool {
-        self.ccds.iter().any(|c| c.has_hybrid_cores)
-    }
-
     pub fn ccd(&self, idx: usize) -> Option<&CcdInfo> {
         self.ccds.get(idx)
     }
@@ -119,10 +109,6 @@ impl CpuTopology {
 #[derive(Debug, Clone)]
 pub struct AffinityPlan {
     pub label: String,
-    /// Windows processor group index for this pin (0 on <=64 LP hosts).
-    pub group: u16,
-    /// 64-bit logical-processor mask within `group`.
-    pub group_mask: u64,
     /// All global logical processors in the mask (`group * 64 + local_bit`, includes SMT siblings).
     pub lps: Vec<u32>,
     pub cpu_mask_hex: String,
@@ -294,8 +280,6 @@ pub fn plan_affinity_with(
 
     Some(AffinityPlan {
         label: label.into(),
-        group: ccd.group,
-        group_mask: mask,
         lps,
         cpu_mask_hex: format_group_mask_hex(ccd.group, mask),
         threads,
@@ -326,11 +310,7 @@ fn smt_sibling(primary: u32, ccd_mask: u64) -> Option<u32> {
 }
 
 /// Inject `--cpu-mask` / `--cpu-strict` / capped `--threads` when safe.
-/// Returns the plan so the spawn path can also apply OS process affinity.
-pub fn apply_to_launch_args(
-    args: &mut Vec<String>,
-    config: &EngineConfig,
-) -> Option<AffinityPlan> {
+pub fn apply_to_launch_args(args: &mut Vec<String>, config: &EngineConfig) {
     if crate::runtime_settings::affinity_bypassed() {
         // Live spawn calls build_command directly — it never sees the
         // assemble_launch_command extra_params insert. Strip here so OFF wins
@@ -358,11 +338,11 @@ pub fn apply_to_launch_args(
         crate::session_log::append_session_line(
             "[cpu-affinity] bypass — runtime setting off, pin flags stripped",
         );
-        return None;
+        return;
     }
     if user_owns_cpu_affinity(args) {
         log::debug!("[cpu-affinity] skip inject — user already set cpu-mask/range/strict");
-        return plan_from_existing_args(args);
+        return;
     }
 
     let mode = affinity_mode_from_config(config);
@@ -370,7 +350,7 @@ pub fn apply_to_launch_args(
         let msg = "[cpu-affinity] skip pin — __cpu_affinity=off (host offload or override)";
         log::info!("{msg}");
         crate::session_log::append_session_line(msg);
-        return None;
+        return;
     }
 
     // Host weight/KV offload needs all cores. V-Cache pin starves CPU layers.
@@ -378,13 +358,15 @@ pub fn apply_to_launch_args(
         let msg = "[cpu-affinity] skip V-Cache pin — host offload / partial ngl";
         log::info!("{msg}");
         crate::session_log::append_session_line(msg);
-        return None;
+        return;
     }
 
     let existing_threads = read_thread_count(args, &["-t", "--threads"]);
     let existing_batch = read_thread_count(args, &["-tb", "--threads-batch"]);
 
-    let plan = plan_affinity(mode, existing_threads)?;
+    let Some(plan) = plan_affinity(mode, existing_threads) else {
+        return;
+    };
 
     remove_flag_pairs(args, &["-t", "--threads"]);
     args.push("--threads".into());
@@ -420,16 +402,6 @@ pub fn apply_to_launch_args(
     );
     log::info!("{msg}");
     crate::session_log::append_session_line(&msg);
-    Some(plan)
-}
-
-/// Parse `--cpu-mask` hex from launch args (supports `--cpu-mask ff00`, `-C ff00`,
-/// `--cpu-mask=ff00`, `-C=ff00`). Returns `Some(mask)` only when the mask lives in group 0.
-pub fn cpu_mask_from_args(args: &[String]) -> Option<u64> {
-    match cpu_group_mask_from_args(args) {
-        Some((0, mask)) => Some(mask),
-        _ => None,
-    }
 }
 
 /// Parse `--cpu-mask` hex from launch args into `(processor_group, 64_bit_group_mask)`.
@@ -448,30 +420,6 @@ pub fn cpu_group_mask_from_args(args: &[String]) -> Option<(u16, u64)> {
         i += 1;
     }
     None
-}
-
-fn plan_from_existing_args(args: &[String]) -> Option<AffinityPlan> {
-    let (group, mask) = cpu_group_mask_from_args(args)?;
-    let mut lps = Vec::new();
-    let base = u32::from(group) * 64;
-    for b in 0..64u32 {
-        if mask & (1u64 << b) != 0 {
-            lps.push(base + b);
-        }
-    }
-    if lps.is_empty() {
-        return None;
-    }
-    let threads = read_thread_count(args, &["-t", "--threads"]).unwrap_or(lps.len());
-    Some(AffinityPlan {
-        label: "user-mask".into(),
-        group,
-        group_mask: mask,
-        lps,
-        cpu_mask_hex: format_group_mask_hex(group, mask),
-        threads: threads.max(1),
-        l3_mib: 0,
-    })
 }
 
 fn parse_group_hex_mask(raw: &str) -> Option<(u16, u64)> {
@@ -763,7 +711,6 @@ fn detect_topology() -> CpuTopology {
                     ccds: Vec::new(),
                     compute_idx: None,
                     vcache_idx: None,
-                    group_count: 0,
                 }
             }
         }
@@ -774,7 +721,6 @@ fn detect_topology() -> CpuTopology {
             ccds: Vec::new(),
             compute_idx: None,
             vcache_idx: None,
-            group_count: 0,
         }
     }
 }
@@ -811,39 +757,8 @@ fn log_topology(t: &CpuTopology) {
     }
 }
 
-/// Build single-group uniform topology from L3 masks + physical-core LP masks (testable).
-pub fn topology_from_l3_and_cores(l3: &[(u64, u64)], core_masks: &[u64]) -> CpuTopology {
-    let domains: Vec<L3DomainRaw> = l3
-        .iter()
-        .copied()
-        .map(|(mask, l3_bytes)| L3DomainRaw {
-            group: 0,
-            mask,
-            l3_bytes,
-        })
-        .collect();
-    let cores: Vec<CoreInfo> = core_masks
-        .iter()
-        .copied()
-        .map(|mask| CoreInfo {
-            group: 0,
-            mask,
-            efficiency_class: 0,
-        })
-        .collect();
-    topology_from_domains(&domains, &cores)
-}
-
 /// Build multi-group, hybrid-aware topology from Windows GLPIE L3 domains and cores (testable).
 pub fn topology_from_domains(l3: &[L3DomainRaw], cores: &[CoreInfo]) -> CpuTopology {
-    let mut max_group: Option<u16> = None;
-    for d in l3.iter().filter(|d| d.mask != 0 && d.l3_bytes > 0) {
-        max_group = Some(max_group.map_or(d.group, |m| m.max(d.group)));
-    }
-    for c in cores.iter().filter(|c| c.mask != 0) {
-        max_group = Some(max_group.map_or(c.group, |m| m.max(c.group)));
-    }
-
     let mut ccds: Vec<CcdInfo> = l3
         .iter()
         .copied()
@@ -857,7 +772,6 @@ pub fn topology_from_domains(l3: &[L3DomainRaw], cores: &[CoreInfo]) -> CpuTopol
         ccds,
         compute_idx,
         vcache_idx,
-        group_count: max_group.map_or(0, |g| g.saturating_add(1)),
     }
 }
 
@@ -1091,6 +1005,33 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
 
+    fn is_asymmetric_x3d(t: &CpuTopology) -> bool {
+        t.compute_idx.is_some() && t.vcache_idx.is_some()
+    }
+
+    /// Build single-group uniform topology from L3 masks + physical-core LP masks.
+    fn topology_from_l3_and_cores(l3: &[(u64, u64)], core_masks: &[u64]) -> CpuTopology {
+        let domains: Vec<L3DomainRaw> = l3
+            .iter()
+            .copied()
+            .map(|(mask, l3_bytes)| L3DomainRaw {
+                group: 0,
+                mask,
+                l3_bytes,
+            })
+            .collect();
+        let cores: Vec<CoreInfo> = core_masks
+            .iter()
+            .copied()
+            .map(|mask| CoreInfo {
+                group: 0,
+                mask,
+                efficiency_class: 0,
+            })
+            .collect();
+        topology_from_domains(&domains, &cores)
+    }
+
     fn x3d_topo() -> CpuTopology {
         // 9950X3D-shaped: LP0-15 vcache 96MiB, LP16-31 compute 32MiB, SMT pairs.
         let mut cores = Vec::new();
@@ -1109,7 +1050,7 @@ mod tests {
     #[test]
     fn classifies_compute_and_vcache() {
         let t = x3d_topo();
-        assert!(t.is_asymmetric_x3d());
+        assert!(is_asymmetric_x3d(&t));
         let c = t.ccd(t.compute_idx.unwrap()).unwrap();
         let v = t.ccd(t.vcache_idx.unwrap()).unwrap();
         assert_eq!(c.l3_mib(), 32);
@@ -1159,7 +1100,7 @@ mod tests {
         // 7800X3D-shaped: single 96MiB L3 domain, 8C/16T (LP0-15).
         let cores = (0..8u32).map(|i| 0b11u64 << (i * 2)).collect::<Vec<_>>();
         let t = topology_from_l3_and_cores(&[(0xffff, 96 * 1024 * 1024)], &cores);
-        assert!(!t.is_asymmetric_x3d());
+        assert!(!is_asymmetric_x3d(&t));
         let p8 = plan_affinity_with(&t, AffinityMode::Auto, None).expect("8T plan on single CCD");
         assert_eq!(p8.threads, 8);
         assert_eq!(p8.cpu_mask_hex, "ff00"); // high half LP 8-15
@@ -1180,7 +1121,7 @@ mod tests {
             ],
             &cores,
         );
-        assert!(!t.is_asymmetric_x3d());
+        assert!(!is_asymmetric_x3d(&t));
         assert!(plan_affinity_with(&t, AffinityMode::Auto, None).is_none());
     }
 
@@ -1199,9 +1140,9 @@ mod tests {
     fn user_mask_skips_inject_but_parses() {
         let args = vec!["--cpu-mask".into(), "ff00".into(), "--threads".into(), "8".into()];
         assert!(user_owns_cpu_affinity(&args));
-        assert_eq!(cpu_mask_from_args(&args), Some(0xff00));
+        assert_eq!(cpu_group_mask_from_args(&args), Some((0, 0xff00)));
         let eq_args = vec!["--cpu-mask=0xffff".into()];
-        assert_eq!(cpu_mask_from_args(&eq_args), Some(0xffff));
+        assert_eq!(cpu_group_mask_from_args(&eq_args), Some((0, 0xffff)));
     }
 
     #[test]
@@ -1238,7 +1179,7 @@ mod tests {
             return;
         }
         assert!(
-            t.is_asymmetric_x3d(),
+            is_asymmetric_x3d(t),
             "two L3 domains should classify compute/vcache: {:?}",
             t.ccds.iter().map(|c| c.l3_mib()).collect::<Vec<_>>()
         );
@@ -1306,11 +1247,10 @@ mod tests {
             }],
             &cores,
         );
-        assert!(topo.is_hybrid());
+        assert!(topo.ccds[0].has_hybrid_cores);
         assert_eq!(topo.ccds[0].p_core_physical_lps, vec![0, 2, 4, 6, 8, 10, 12, 14]);
 
         let p8 = plan_affinity_with(&topo, AffinityMode::Auto, None).expect("8T P-core plan");
-        assert_eq!(p8.group, 0);
         assert_eq!(p8.threads, 8);
         assert_eq!(p8.cpu_mask_hex, "ff00"); // high-half P-cores LP 8-15, never E-cores 16-31
         assert_eq!(p8.lps, vec![8, 9, 10, 11, 12, 13, 14, 15]);
@@ -1376,7 +1316,7 @@ mod tests {
             }
         }
         let topo = topology_from_domains(&l3, &cores);
-        assert_eq!(topo.group_count, 2);
+        assert_eq!(topo.ccds.iter().map(|c| c.group).max(), Some(1));
         assert_eq!(topo.ccds.len(), 8);
         assert_eq!(topo.ccds[0].group, 0);
         assert_eq!(topo.ccds[4].group, 1);
@@ -1413,14 +1353,10 @@ mod tests {
             &g1_cores,
         );
         let plan = plan_affinity_with(&asym_g1, AffinityMode::Auto, None).expect("group-1 plan");
-        assert_eq!(plan.group, 1);
-        assert_eq!(plan.group_mask, 0xff00);
         assert_eq!(plan.lps, vec![72, 73, 74, 75, 76, 77, 78, 79]);
         assert_eq!(plan.cpu_mask_hex, "ff000000000000000000");
 
         let args = vec!["--cpu-mask".into(), plan.cpu_mask_hex.clone()];
         assert_eq!(cpu_group_mask_from_args(&args), Some((1, 0xff00)));
-        // Group-0-only helper must NOT treat a group-1 mask as group 0.
-        assert_eq!(cpu_mask_from_args(&args), None);
     }
 }

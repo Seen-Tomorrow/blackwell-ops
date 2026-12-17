@@ -93,16 +93,12 @@ pub fn knob_has_rules(knob: &str) -> bool {
     DENIALS.denials.iter().any(|rule| normalise(&rule.knob) == knob)
 }
 
-/// Denial for `knob=value` on a model of `architecture`, or `None` when allowed.
+/// Denial for `knob=value` on a model of `architecture` (with header capability flags
+/// such as `prism.hadamard`), or `None` when allowed.
 ///
 /// `architecture` may be empty (unknown model): only rules without an architecture
 /// constraint apply then, so an unknown model keeps the provider defaults.
-pub fn evaluate(knob: &str, value: &str, architecture: &str) -> Option<Denial> {
-    evaluate_with_flags(knob, value, architecture, false)
-}
-
-/// Same as `evaluate`, plus header capability flags (e.g. `prism.hadamard`).
-pub fn evaluate_with_flags(
+pub fn evaluate(
     knob: &str,
     value: &str,
     architecture: &str,
@@ -176,38 +172,38 @@ mod tests {
     #[test]
     fn fp8_kv_is_denied_only_on_the_architectures_llama_excludes() {
         for arch in ["deepseek4", "deepseek41", "qwen4exp", "glm-dsa", "minimax-m3"] {
-            let denial = evaluate("kv_quant", "f8_e4m3", arch)
+            let denial = evaluate("kv_quant", "f8_e4m3", arch, false)
                 .unwrap_or_else(|| panic!("{arch} must refuse an FP8 KV cache"));
             assert_eq!(denial.rule, "fp8-kv-arch");
             assert!(denial.message().contains("f8_e4m3"), "{}", denial.message());
         }
         // Other architectures keep the option, and the other KV values are never touched.
-        assert!(evaluate("kv_quant", "f8_e4m3", "laguna").is_none());
-        assert!(evaluate("kv_quant", "f8_e4m3", "ornith").is_none());
-        assert!(evaluate("kv_quant", "q8_0", "qwen4exp").is_none());
-        assert!(evaluate("kv_quant", "q4_0", "deepseek4").is_none());
+        assert!(evaluate("kv_quant", "f8_e4m3", "laguna", false).is_none());
+        assert!(evaluate("kv_quant", "f8_e4m3", "ornith", false).is_none());
+        assert!(evaluate("kv_quant", "q8_0", "qwen4exp", false).is_none());
+        assert!(evaluate("kv_quant", "q4_0", "deepseek4", false).is_none());
     }
 
     #[test]
     fn tensor_split_denial_survives_the_move_into_the_shared_table() {
         assert_eq!(
-            evaluate("split", "tensor", "laguna").map(|d| d.rule),
+            evaluate("split", "tensor", "laguna", false).map(|d| d.rule),
             Some("tensor-split-laguna".into())
         );
-        assert!(evaluate("split", "layer", "laguna").is_none());
-        assert!(evaluate("split", "tensor", "qwen35").is_none());
+        assert!(evaluate("split", "layer", "laguna", false).is_none());
+        assert!(evaluate("split", "tensor", "qwen35", false).is_none());
         assert_eq!(
-            super::evaluate_with_flags("split", "tensor", "qwen4exp", true).map(|d| d.rule),
+            evaluate("split", "tensor", "qwen4exp", true).map(|d| d.rule),
             Some("tensor-split-hadamard".into())
         );
-        assert!(super::evaluate_with_flags("split", "layer", "qwen4exp", true).is_none());
-        assert!(super::evaluate_with_flags("split", "tensor", "qwen4exp", false).is_none());
+        assert!(evaluate("split", "layer", "qwen4exp", true).is_none());
+        assert!(evaluate("split", "tensor", "qwen4exp", false).is_none());
     }
 
     #[test]
     fn matching_is_case_and_whitespace_insensitive_and_unknown_models_pass() {
-        assert!(evaluate(" KV_QUANT ", "F8_E4M3", " Qwen4Exp ").is_some());
+        assert!(evaluate(" KV_QUANT ", "F8_E4M3", " Qwen4Exp ", false).is_some());
         // Empty architecture = unknown model: an arch-scoped rule must not fire.
-        assert!(evaluate("kv_quant", "f8_e4m3", "").is_none());
+        assert!(evaluate("kv_quant", "f8_e4m3", "", false).is_none());
     }
 }

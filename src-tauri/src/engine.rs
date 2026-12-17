@@ -622,7 +622,7 @@ pub async fn launch_engine(
                 .map(|shape| (shape.architecture, shape.has_hadamard))
                 .unwrap_or_default()
         });
-        if let Some(denial) = crate::engine_denials::evaluate_with_flags(knob, &value, arch, *has_hadamard) {
+        if let Some(denial) = crate::engine_denials::evaluate(knob, &value, arch, *has_hadamard) {
             let message = denial.message();
             app.log_hub.emit_console_line(
                 BlackwellOutputConsoleCategory::Engines,
@@ -1349,23 +1349,37 @@ pub async fn clean_exit(app: tauri::State<'_, AppContext>) -> Result<(), String>
 // ── Helpers ─────────────────────────────────────────────────────────
 
 #[tauri::command]
-pub fn get_template(provider_id: Option<String>) -> Result<crate::templates::ProviderTemplate, String> {
+pub async fn get_template(
+    provider_id: Option<String>,
+) -> Result<crate::templates::ProviderTemplate, String> {
     let id = provider_id.unwrap_or_else(|| crate::config::DEFAULT_PROVIDER_ID.to_string());
-
-    crate::templates::ProviderTemplate::load_for_provider(&id)
+    tokio::task::spawn_blocking(move || crate::templates::ProviderTemplate::load_for_provider(&id))
+        .await
+        .map_err(|e| format!("get_template task panicked: {e}"))?
 }
 
 #[tauri::command]
-pub fn get_template_for_provider(provider_id: String) -> Result<crate::templates::ProviderTemplate, String> {
-    let metas = crate::config::load_user_providers_meta();
-    let meta = metas.iter().find(|m| m.id == provider_id);
-    let template_type = crate::config::resolve_template_type(&provider_id, meta.map(|m| &m.template_type));
+pub async fn get_template_for_provider(
+    provider_id: String,
+) -> Result<crate::templates::ProviderTemplate, String> {
+    tokio::task::spawn_blocking(move || {
+        let metas = crate::config::load_user_providers_meta();
+        let meta = metas.iter().find(|m| m.id == provider_id);
+        let template_type =
+            crate::config::resolve_template_type(&provider_id, meta.map(|m| &m.template_type));
 
-    let Some(template_key) = crate::config::template_key_for_type(&template_type) else {
-        return Err(format!("No provider default config for type '{}' — cannot reset", template_type));
-    };
+        let Some(template_key) = crate::config::template_key_for_type(&template_type) else {
+            return Err(format!(
+                "No provider default config for type '{}' — cannot reset",
+                template_type
+            ));
+        };
 
-    Ok(crate::templates::load_provider_defaults(&template_key).ok_or("Unknown provider")?)
+        crate::templates::load_provider_defaults(&template_key)
+            .ok_or_else(|| "Unknown provider".to_string())
+    })
+    .await
+    .map_err(|e| format!("get_template_for_provider task panicked: {e}"))?
 }
 
 pub(crate) struct AssembledLaunch {

@@ -8,7 +8,7 @@
 //! Tensor data then starts at `align(end_of_tensor_infos, general.alignment)` (default 32).
 
 use std::collections::HashMap;
-use std::io::{Cursor, Read};
+use std::io::Read;
 use std::path::Path;
 
 pub(crate) const GGUF_DEFAULT_ALIGNMENT: u64 = 32;
@@ -204,8 +204,8 @@ pub(crate) struct TensorInfo {
     pub(crate) data_offset: u64,
 }
 
-/// What a GGUF header walk yields. `gguf_shape` consumes this; the patcher only
-/// needs `header_end`, so it reads nothing beyond the KVs it must honour.
+/// What a GGUF header walk yields for `gguf_meta`, `gguf_shape`, `layer_plan`,
+/// `companions`, and `vram_profile`.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct HeaderFacts {
     pub(crate) tensor_count: u64,
@@ -223,14 +223,8 @@ pub(crate) struct HeaderFacts {
     pub(crate) sampling_top_p: Option<f64>,
     pub(crate) sampling_top_k: Option<f64>,
     pub(crate) sampling_min_p: Option<f64>,
-    /// String KVs for the two keys above only — everything else is skipped, not
-    /// materialised.
-    pub(crate) kv_strings: HashMap<String, String>,
-    /// Integer KVs for the two keys above only.
+    /// Architecture integer KVs (`block_count` and attention geometry).
     pub(crate) kv_ints: HashMap<String, i64>,
-    /// `<arch>.ple.layers` array KVs (int elements) — the PLE layer list. Captured
-    /// because `gguf_shape` needs the element count; every other array KV is skipped.
-    pub(crate) kv_int_arrays: HashMap<String, Vec<i64>>,
     /// `general.architecture` plus every `<arch>.block_count` key seen. `gguf_shape`
     /// uses it to detect a non-registry architecture (e.g. a private `qwen4exp-mtp`,
     /// which shares the `qwen4exp` KV prefix but is not the `qwen4exp` arch).
@@ -288,7 +282,6 @@ pub(crate) fn parse_header<R: Read>(reader: R) -> Result<HeaderFacts, String> {
             ("general.alignment", KvValue::Int(n)) => facts.alignment = *n as u64,
             ("general.architecture", KvValue::Str(s)) => {
                 facts.architecture = Some(s.clone());
-                facts.kv_strings.insert(key.clone(), s.clone());
                 facts.arch_keys.push(s.clone());
             }
             (k, KvValue::Int(n)) if k.ends_with(".block_count") => {
@@ -306,9 +299,6 @@ pub(crate) fn parse_header<R: Read>(reader: R) -> Result<HeaderFacts, String> {
                     || k.ends_with(".embedding_length") =>
             {
                 facts.kv_ints.insert(key.clone(), *n);
-            }
-            (k, KvValue::IntArray(a)) if k.ends_with(".ple.layers") => {
-                facts.kv_int_arrays.insert(key.clone(), a.clone());
             }
             (k, _) if k.starts_with("general.sampling.") => {
                 // f32 (temp/top_p) and int (top_k) both appear in the wild.
@@ -380,20 +370,6 @@ pub(crate) fn parse_header<R: Read>(reader: R) -> Result<HeaderFacts, String> {
     Ok(facts)
 }
 
-/// Parse a GGUF header from any reader and return the file offset where tensor
-/// data starts (after alignment padding).
-fn parse_header_end<R: Read>(reader: R) -> Result<u64, String> {
-    parse_header(reader).map(|facts| facts.header_end)
-}
-
-fn find_header_end_from_file(model_path: &str) -> Result<u64, String> {
-    if !Path::new(model_path).exists() {
-        return Err(format!("Model file not found: {}", model_path));
-    }
-    let f = std::fs::File::open(model_path).map_err(|e| format!("Failed to open file: {}", e))?;
-    parse_header_end(f)
-}
-
 /// Open a file and walk its header, returning the facts `gguf_shape` needs.
 pub(crate) fn parse_header_from_file(path: &Path) -> Result<HeaderFacts, String> {
     if !path.exists() {
@@ -403,10 +379,6 @@ pub(crate) fn parse_header_from_file(path: &Path) -> Result<HeaderFacts, String>
     // Buffered: the walk does hundreds of thousands of small reads (every KV element,
     // every tensor name/dim). Unbuffered, each one was a syscall and a model took ~1.5 s.
     parse_header(std::io::BufReader::with_capacity(1 << 20, f))
-}
-
-pub(crate) fn find_header_end_from_bytes(bytes: &[u8]) -> Result<u64, String> {
-    parse_header_end(Cursor::new(bytes))
 }
 
 
@@ -473,6 +445,11 @@ fn fixed_width(value_type: u32) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Cursor;
+
+    fn header_end_from_bytes(bytes: &[u8]) -> Result<u64, String> {
+        parse_header(Cursor::new(bytes)).map(|facts| facts.header_end)
+    }
 
     fn push_u32(buf: &mut Vec<u8>, v: u32) {
         buf.extend_from_slice(&v.to_le_bytes());
@@ -532,7 +509,7 @@ mod tests {
     #[test]
     fn parses_two_tensors_without_fake_size_field() {
         let bytes = build_minimal_gguf();
-        let header_end = find_header_end_from_bytes(&bytes).expect("parse");
+        let header_end = header_end_from_bytes(&bytes).expect("parse");
         assert_eq!(header_end % GGUF_DEFAULT_ALIGNMENT, 0);
         assert!(header_end > 0);
         assert!(header_end < bytes.len() as u64);
@@ -543,19 +520,19 @@ mod tests {
         let bytes = build_minimal_gguf();
         // The old bug: after tensor 0, read u64 offset + u64 size (no type).
         // That consumes tensor 1's name length as "size", then Tensor[1] explodes.
-        let header_end = find_header_end_from_bytes(&bytes).unwrap();
+        let header_end = header_end_from_bytes(&bytes).unwrap();
         // Re-parse via file path too.
         let dir = std::env::temp_dir();
         let path = dir.join("gguf_patch_minimal_test.gguf");
         std::fs::write(&path, &bytes).unwrap();
-        let from_file = find_header_end_from_file(path.to_str().unwrap()).unwrap();
+        let from_file = parse_header_from_file(&path).unwrap().header_end;
         let _ = std::fs::remove_file(&path);
         assert_eq!(from_file, header_end);
     }
 
     #[test]
     fn rejects_unknown_magic() {
-        let err = find_header_end_from_bytes(b"XXXX").unwrap_err();
+        let err = header_end_from_bytes(b"XXXX").unwrap_err();
         assert!(err.contains("Not a GGUF"));
     }
 
@@ -564,8 +541,9 @@ mod tests {
         let Ok(path) = std::env::var("GGUF_PATCH_PROBE_PATH") else {
             return;
         };
-        let header_end = find_header_end_from_file(&path)
-            .unwrap_or_else(|e| panic!("failed to parse {path}: {e}"));
+        let header_end = parse_header_from_file(Path::new(&path))
+            .unwrap_or_else(|e| panic!("failed to parse {path}: {e}"))
+            .header_end;
         eprintln!("[gguf-patch] {path} header_end={header_end}");
         assert!(header_end > 24);
         let size = std::fs::metadata(&path).unwrap().len();
@@ -583,7 +561,7 @@ mod tests {
         push_u32(&mut buf, 4); // UINT32
         push_u32(&mut buf, 64);
         let expected = align_offset(buf.len() as u64, 64);
-        assert_eq!(find_header_end_from_bytes(&buf).unwrap(), expected);
+        assert_eq!(header_end_from_bytes(&buf).unwrap(), expected);
         assert_eq!(expected % 64, 0);
     }
 }

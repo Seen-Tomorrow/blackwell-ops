@@ -709,7 +709,7 @@ pub async fn scan_single_anchor(
                 .map(|shape| (shape.architecture, shape.has_hadamard))
                 .unwrap_or_default();
             for (knob, value) in requested {
-                if let Some(denial) = crate::engine_denials::evaluate_with_flags(knob, &value, &arch, has_hadamard) {
+                if let Some(denial) = crate::engine_denials::evaluate(knob, &value, &arch, has_hadamard) {
                     log::warn!("[denial] {}", denial.message());
                     return Err(denial.message());
                 }

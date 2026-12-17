@@ -112,6 +112,9 @@ export default defineConfig(async ({ command, mode }) => {
   build: {
     target: "esnext",
     minify: true,
+    // Local Tauri desktop bundle (secondary tabs are already React.lazy-split);
+    // avoid Vite's 500 kB web-CDN chunk warning on the eager Operations shell.
+    chunkSizeWarningLimit: 1200,
   },
 };
 });

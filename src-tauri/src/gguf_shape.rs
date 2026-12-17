@@ -151,11 +151,7 @@ pub fn read_shape_sharded(paths: &[PathBuf]) -> Result<GgufShape, String> {
 }
 
 fn shape_from_facts(facts: &gguf_patch::HeaderFacts, shard_count: u32) -> GgufShape {
-    let architecture = facts
-        .architecture
-        .clone()
-        .or_else(|| facts.kv_strings.get("general.architecture").cloned())
-        .unwrap_or_default();
+    let architecture = facts.architecture.clone().unwrap_or_default();
 
     let block_count = facts
         .block_count
@@ -817,7 +813,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn header_end_matches_the_patcher_and_is_alignment_padded() {
+    fn header_end_matches_the_header_parser_and_is_alignment_padded() {
         let bytes = build_gguf(
             "qwen35",
             48,
@@ -835,8 +831,10 @@ pub(crate) mod tests {
         assert_eq!(shape.header_end % shape.alignment, 0, "header_end not padded");
         assert_eq!(
             shape.header_end,
-            gguf_patch::find_header_end_from_bytes(&bytes).expect("patcher parse"),
-            "the shape reader and the patcher must agree on header_end"
+            gguf_patch::parse_header(std::io::Cursor::new(&bytes))
+                .expect("header parse")
+                .header_end,
+            "the shape reader and the header parser must agree on header_end"
         );
         assert!(shape.header_end < bytes.len() as u64);
 
