@@ -1109,21 +1109,6 @@ pub fn apply_app_update_archive(
         );
     }
 
-    // Plugin metadata ships at app/runtime-catalog/ (same tree as engine overlays).
-    let catalog_src = payload.join("runtime-catalog");
-    if catalog_src.join("plugins.json").is_file() {
-        let catalog_dst = app_root.join("runtime-catalog");
-        crate::archive_util::copy_dir_merge(&catalog_src, &catalog_dst)?;
-        log::info!(
-            "[app-update] Merged plugin catalog -> {}",
-            catalog_dst.display()
-        );
-    } else {
-        log::warn!(
-            "[app-update] App archive has no runtime-catalog/plugins.json — engine catalog may be stale"
-        );
-    }
-
     let staged_runtime = payload.join("runtime");
     if staged_runtime.is_dir() {
         // Merge core factory templates only — never touch engine profile dirs or optional plugin configs
@@ -1421,14 +1406,13 @@ mod tests {
     }
 
     #[test]
-    fn core_engine_pack_eligible_custom_not_without_catalog() {
+    fn core_engine_pack_eligible_custom_not() {
         assert!(is_core_engine_provider("ggml-master"));
         assert!(!is_core_engine_provider("ds4"));
         assert!(!is_core_engine_provider("my-custom-fork"));
-        // Core always eligible for pack checks regardless of plugins.json.
         assert!(crate::binary_update::is_pack_update_eligible("ggml-master"));
-        // Non-catalog custom must not be treated as core.
-        // (Full catalog membership needs plugins.json on disk — covered by runtime path.)
+        assert!(!crate::binary_update::is_pack_update_eligible("ds4"));
+        assert!(!crate::binary_update::is_pack_update_eligible("my-custom-fork"));
     }
 
     #[test]

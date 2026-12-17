@@ -53,9 +53,8 @@ jobs:
       - name: Fabricate gitignored bundle resources
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force src-tauri/runtime-bundle/runtime-catalog | Out-Null
+          New-Item -ItemType Directory -Force src-tauri/runtime-bundle | Out-Null
           Set-Content src-tauri/runtime-bundle/.ci-placeholder "placeholder"
-          Set-Content src-tauri/runtime-bundle/runtime-catalog/.ci-placeholder "placeholder"
 
       # Pinned, and pinned to the same version as rust-toolchain.toml. The compiler
       # is what runs the 65 build scripts + 19 proc macros in the Windows graph, so

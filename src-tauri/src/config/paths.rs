@@ -228,86 +228,6 @@ fn sync_dev_runtime_factory_configs(app_root: &std::path::Path) {
     }
 }
 
-fn sync_plugin_catalog_tree(source: &std::path::Path, app_root: &std::path::Path, label: &str) -> bool {
-    // Accept source layouts:
-    //   {source}/catalog/plugins.json  (legacy pack layout under runtime/)
-    //   {source}/plugins.json          (flat)
-    //   {source}/runtime-catalog/plugins.json
-    let candidates = [
-        source.join("catalog"),
-        source.join("runtime-catalog"),
-        source.to_path_buf(),
-    ];
-    let src_catalog = candidates.into_iter().find(|p| {
-        p.join("plugins.json").is_file() || p.is_dir() && p.join("plugins.json").exists()
-    });
-    let Some(src_catalog) = src_catalog else {
-        // Also accept file directly
-        let direct = source.join("plugins.json");
-        if !direct.is_file() {
-            log::debug!(
-                "[setup] Plugin catalog sync skipped ({label}) — no plugins.json under {}",
-                source.display()
-            );
-            return false;
-        }
-        let dst = app_root.join("runtime-catalog");
-        if let Err(e) = std::fs::create_dir_all(&dst) {
-            log::warn!("[setup] Plugin catalog dir create failed ({label}): {e}");
-            return false;
-        }
-        return match std::fs::copy(&direct, dst.join("plugins.json")) {
-            Ok(_) => {
-                log::info!(
-                    "[setup] Synced plugin catalog ({label}) -> {}",
-                    dst.join("plugins.json").display()
-                );
-                true
-            }
-            Err(e) => {
-                log::warn!("[setup] Plugin catalog sync failed ({label}): {e}");
-                false
-            }
-        };
-    };
-
-    let plugins_src = if src_catalog.join("plugins.json").is_file() {
-        src_catalog.join("plugins.json")
-    } else {
-        log::debug!(
-            "[setup] Plugin catalog sync skipped ({label}) — no plugins.json in {}",
-            src_catalog.display()
-        );
-        return false;
-    };
-
-    let dst_dir = app_root.join("runtime-catalog");
-    if let Err(e) = std::fs::create_dir_all(&dst_dir) {
-        log::warn!("[setup] Plugin catalog dir create failed ({label}): {e}");
-        return false;
-    }
-    let dst = dst_dir.join("plugins.json");
-    match std::fs::copy(&plugins_src, &dst) {
-        Ok(_) => {
-            log::info!("[setup] Synced plugin catalog ({label}) -> {}", dst.display());
-            true
-        }
-        Err(e) => {
-            log::warn!("[setup] Plugin catalog sync failed ({label}): {e}");
-            false
-        }
-    }
-}
-
-#[cfg(debug_assertions)]
-fn sync_dev_plugin_catalog(app_root: &std::path::Path) {
-    // Repo runtime-catalog/ is the only catalog location in DEV.
-    let repo_catalog = app_root.join("../../runtime-catalog");
-    if repo_catalog.join("plugins.json").is_file() {
-        let _ = sync_plugin_catalog_tree(&repo_catalog, app_root, "dev-runtime-catalog");
-    }
-}
-
 /// REL: refresh factory config JSON from bundled resources on every launch so templateVersion
 /// bumps ship to existing installs (runtime/ binaries are not re-copied once present).
 #[cfg(not(debug_assertions))]
@@ -338,7 +258,6 @@ fn sync_runtime_factory_configs_from_resources(
             copied
         );
     }
-    sync_plugin_catalog_tree(&resource_path, app_root, "bundled runtime");
 }
 
 /// Ensure the portable directory structure exists. Copy bundled binaries from resources on first run (REL only).
@@ -347,10 +266,7 @@ pub fn ensure_portable_structure(app_handle: &tauri::AppHandle) {
     let data = config_dir();
 
     #[cfg(debug_assertions)]
-    {
-        sync_dev_runtime_factory_configs(&root);
-        sync_dev_plugin_catalog(&root);
-    }
+    sync_dev_runtime_factory_configs(&root);
     #[cfg(not(debug_assertions))]
     sync_runtime_factory_configs_from_resources(app_handle, &root);
 

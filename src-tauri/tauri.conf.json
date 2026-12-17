@@ -31,7 +31,6 @@
     "targets": ["nsis"],
     "resources": {
       "runtime-bundle/": "runtime/",
-      "runtime-bundle/runtime-catalog/": "runtime-catalog/",
       "bin/": "bin/",
       "../foundry/patches/": "foundry/patches/"
     },

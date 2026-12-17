@@ -31,20 +31,12 @@ $runtime_root = Join-Path $root 'src-tauri\runtime'
 $artifacts_root = Join-Path $root 'src-tauri\target\debug\foundry\artifacts'
 $dest_root = Join-Path $root 'src-tauri\target\debug\runtime'
 # Bump when sync rules change (which profiles/providers) so caches invalidate.
-$sync_schema = '4'
+$sync_schema = '5'
 $fingerprint_path = Join-Path $dest_root '.blackwell-dev-runtime-sync'
 
 if (-not (Test-Path -LiteralPath $runtime_root)) {
     Write-Host '[sync-dev-runtime] No src-tauri/runtime/ - nothing to sync.' -ForegroundColor Yellow
     exit 0
-}
-
-function Get-CatalogSourceRoot {
-    $catalog = Join-Path (Split-Path -Parent $runtime_root) 'runtime-catalog'
-    if (Test-Path -LiteralPath (Join-Path $catalog 'plugins.json')) {
-        return $catalog
-    }
-    return $null
 }
 
 # Collect absolute directories that participate in the mirror (same set as copy loops).
@@ -68,10 +60,6 @@ function Get-SyncSourceRoots {
                 $dirs.Add($profile_src)
             }
         }
-    }
-    $catalog = Get-CatalogSourceRoot
-    if ($catalog) {
-        $dirs.Add($catalog)
     }
     return $dirs
 }
@@ -241,15 +229,6 @@ foreach ($dest_provider in Get-ChildItem -LiteralPath $dest_root -Directory -Err
 }
 if ($removed_providers -gt 0) {
     Write-Host ("[sync-dev-runtime] Removed {0} provider dir(s) outside bundle policy." -f $removed_providers) -ForegroundColor DarkGray
-}
-
-# Plugin metadata lives under runtime-catalog/ (not runtime/catalog/)
-$catalog_src = Get-CatalogSourceRoot
-if ($catalog_src) {
-    $catalog_dst = Join-Path (Split-Path -Parent $dest_root) 'runtime-catalog'
-    New-Item -ItemType Directory -Path $catalog_dst -Force | Out-Null
-    Copy-Item -Path (Join-Path $catalog_src '*') -Destination $catalog_dst -Recurse -Force
-    Write-Host '[sync-dev-runtime] plugins.json -> target/debug/runtime-catalog/' -ForegroundColor Green
 }
 
 # Only stamp fingerprint after a successful (or overlay) mirror so a failed half-copy re-runs next time.

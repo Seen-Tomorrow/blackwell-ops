@@ -275,16 +275,10 @@ fn is_placeholder_install_version(v: &str) -> bool {
     crate::engine_build_info::is_placeholder_build_version(v)
 }
 
-/// True when this provider can ship a GitHub CORE_/PLUGIN_ pack.
-/// Core engines always; optional plugins only when listed in plugins.json.
-/// Custom Foundry providers (e.g. DS4) with git_url but no catalog row → no GitHub calls.
+/// True when this provider ships published GitHub engine packs (core `ggml-master` only).
+/// Custom Foundry providers with git_url never hit GitHub engine channels.
 pub fn is_pack_update_eligible(provider_id: &str) -> bool {
-    if crate::github_releases::is_core_engine_provider(provider_id) {
-        return true;
-    }
-    crate::plugin_catalog::load_catalog_file()
-        .map(|c| c.plugins.iter().any(|p| p.id == provider_id))
-        .unwrap_or(false)
+    crate::github_releases::is_core_engine_provider(provider_id)
 }
 
 /// Read the `engines` channel manifest for pack availability.
@@ -730,16 +724,13 @@ pub async fn get_startup_updates(app_handle: tauri::AppHandle) -> Result<Startup
     }
 
     let offerings_future = resolve_update_offerings(&app_handle, true);
-    let catalog_future = async {
-        let providers = {
-            let ctx = app_handle.state::<crate::engine::AppContext>();
-            let cfg = ctx.config.lock().map_err(|e| e.to_string())?;
-            cfg.providers.clone()
-        };
-        crate::plugin_catalog::build_plugin_catalog(&providers, false).await
-    };
+    let engines_future = check_binary_updates(
+        app_handle.clone(),
+        crate::config::DEFAULT_PROVIDER_ID.to_string(),
+        Some(true),
+    );
 
-    let (offerings_result, catalog_result) = tokio::join!(offerings_future, catalog_future);
+    let (offerings_result, engines_result) = tokio::join!(offerings_future, engines_future);
 
     let update_offerings = match offerings_result {
         Ok(o) => o,
@@ -750,14 +741,7 @@ pub async fn get_startup_updates(app_handle: tauri::AppHandle) -> Result<Startup
     };
 
     let mut binary_updates = Vec::new();
-
-    match check_binary_updates(
-        app_handle.clone(),
-        crate::config::DEFAULT_PROVIDER_ID.to_string(),
-        Some(false),
-    )
-    .await
-    {
+    match engines_result {
         Ok(updates) if !updates.is_empty() => {
             binary_updates.push(ProviderBinaryUpdates {
                 provider_id: crate::config::DEFAULT_PROVIDER_ID.to_string(),
@@ -766,33 +750,6 @@ pub async fn get_startup_updates(app_handle: tauri::AppHandle) -> Result<Startup
         }
         Ok(_) => {}
         Err(e) => log::warn!("[startup-updates] Binary check failed for ggml-master: {e}"),
-    }
-
-    // Only installed plugins with a newer pack — do not badge "not installed yet" catalog rows.
-    if let Ok(catalog) = catalog_result {
-        for plugin in &catalog.plugins {
-            let pending: Vec<BinaryUpdateInfo> = plugin
-                .profiles
-                .iter()
-                .filter(|r| r.update_available)
-                .map(|r| BinaryUpdateInfo {
-                    profile: r.profile.clone(),
-                    profile_label: r.profile_label.clone(),
-                    installed_version: r.installed_version.clone(),
-                    latest_version: r.pack_version.trim_start_matches('v').to_string(),
-                    available: true,
-                    pack_available: r.pack_available,
-                    pack_size_bytes: 0,
-                    cuda: crate::foundry_toolchain::cuda_version_for_binary_profile(&r.profile),
-                })
-                .collect();
-            if !pending.is_empty() {
-                binary_updates.push(ProviderBinaryUpdates {
-                    provider_id: plugin.id.clone(),
-                    updates: pending,
-                });
-            }
-        }
     }
 
     Ok(StartupUpdateStatus {

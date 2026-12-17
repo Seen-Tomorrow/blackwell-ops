@@ -1256,7 +1256,7 @@ impl DownloadManager {
         Ok(task_id)
     }
 
-    /// True when an app NSIS installer download or install is in progress.
+    /// True when an app update download or apply is in progress.
     pub fn has_active_app_update_download(&self) -> bool {
         self.tasks.values().any(|t| {
             is_app_task(t)

@@ -70,7 +70,6 @@ mod provider_mgmt;
 mod llama_catalog;
 mod archive_util;
 mod binary_update;
-mod plugin_catalog;
 mod distribution;
 mod github_releases;
 mod release_channels;

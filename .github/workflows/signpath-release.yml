@@ -45,9 +45,8 @@ jobs:
       - name: Fabricate gitignored bundle placeholders for cargo/tauri-build
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force src-tauri/runtime-bundle/runtime-catalog | Out-Null
+          New-Item -ItemType Directory -Force src-tauri/runtime-bundle | Out-Null
           Set-Content src-tauri/runtime-bundle/.ci-placeholder "placeholder"
-          Set-Content src-tauri/runtime-bundle/runtime-catalog/.ci-placeholder "placeholder"
 
       - name: Setup Rust (pinned)
         uses: dtolnay/rust-toolchain@1.95.0

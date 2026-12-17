@@ -1,10 +1,7 @@
 ﻿# Build src-tauri/runtime-bundle/ for App-Only update.
 # Usage: .\scripts\prepare-release-app-only.ps1
 #
-# Ships:
-#   - Core provider templates only (ggml-master) — always in PROVIDERS
-#   - runtime-catalog/plugins.json — optional plugin metadata (NOT full templates)
-# Optional engines install via provider packs from UPDATES catalog.
+# Ships core provider templates only (ggml-master) — no engine binaries.
 
 $ErrorActionPreference = 'Stop'
 
@@ -60,17 +57,9 @@ if ($copied_configs -eq 0) {
     exit 1
 }
 
-# Bundle as runtime-catalog/ so App .7z extracts to app/runtime-catalog/plugins.json
-$catalog_dst = Join-Path $bundle_root 'runtime-catalog'
-# PowerShell .ps1 success does not clear $LASTEXITCODE from earlier native tools.
-& (Join-Path $script_dir 'generate-plugin-catalog.ps1') -OutDir $catalog_dst
-if (-not $?) {
-    throw 'generate-plugin-catalog.ps1 failed'
-}
-
 $bundle_bytes = (Get-ChildItem -LiteralPath $bundle_root -Recurse -File | Measure-Object -Property Length -Sum).Sum
 $bundle_mb = [math]::Round($bundle_bytes / 1MB, 2)
 
-Write-Host ('[prepare-release-app-only] Ready: {0} core template(s) + plugin catalog, {1} MB (no engine binaries).' -f $copied_configs, $bundle_mb) -ForegroundColor Cyan
+Write-Host ('[prepare-release-app-only] Ready: {0} core template(s), {1} MB (no engine binaries).' -f $copied_configs, $bundle_mb) -ForegroundColor Cyan
 
 exit 0

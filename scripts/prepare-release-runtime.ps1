@@ -126,14 +126,6 @@ if ($copied_profiles -eq 0) {
     exit 1
 }
 
-$catalog_dst = Join-Path $bundle_root 'runtime-catalog'
-# PowerShell .ps1 success does not clear $LASTEXITCODE from earlier native tools.
-# Prefer $? / exception (ErrorAction Stop) over exit-code after &.
-& (Join-Path $script_dir 'generate-plugin-catalog.ps1') -OutDir $catalog_dst
-if (-not $?) {
-    throw 'generate-plugin-catalog.ps1 failed'
-}
-
 # Stage the x64 MSVC C runtime beside every llama-server.exe in the bundle. Must run
 # after the profile copy so the engine dirs exist, and before the size report.
 $crt_toolchain = Join-Path $root 'src-tauri\target\debug\sdk'
@@ -142,7 +134,7 @@ Install-MsvcCrtIntoDirs -Root $bundle_root -ToolchainRoot $crt_toolchain
 $bundle_bytes = (Get-ChildItem -LiteralPath $bundle_root -Recurse -File | Measure-Object -Property Length -Sum).Sum
 $bundle_mb = [math]::Round($bundle_bytes / 1MB, 1)
 
-Write-Host ('[prepare-release-runtime] Ready: {0} profile(s), {1} config tree(s), {2} file(s), plugin catalog ({3} MB).' -f $copied_profiles, $copied_configs, $copied_files, $bundle_mb) -ForegroundColor Cyan
+Write-Host ('[prepare-release-runtime] Ready: {0} profile(s), {1} config tree(s), {2} file(s) ({3} MB).' -f $copied_profiles, $copied_configs, $copied_files, $bundle_mb) -ForegroundColor Cyan
 if ($skipped_files -gt 0) {
     Write-Host ('[prepare-release-runtime] Omitted {0} non-distribution binary file(s) from DEV runtime.' -f $skipped_files) -ForegroundColor DarkGray
 }
