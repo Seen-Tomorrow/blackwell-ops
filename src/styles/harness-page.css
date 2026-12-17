@@ -564,12 +564,16 @@
   word-break: break-word;
   font-size: var(--harness-chat-size, 14px);
   line-height: 1.5;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 56px;
 }
 
 .harness-msg-assistant {
   align-self: stretch;
   padding: 2px 4px;
   font-size: var(--harness-chat-size, 14px);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 84px;
 }
 
 .harness-card {
@@ -621,6 +625,8 @@
   border-radius: 8px;
   background: color-mix(in srgb, var(--theme-panel) 50%, var(--theme-bg));
   overflow: hidden;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 44px;
 }
 
 .harness-tool-card--failed {

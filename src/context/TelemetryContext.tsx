@@ -37,17 +37,26 @@ export function useTelemetry() {
 interface GpuFitState {
   gpus: GpuInfo[];
   systemInfo: SystemInfo | null;
+  rescanGpus: () => Promise<void>;
+  /** Hardware-constant CPU topology — never changes at 4 Hz like live CPU usage. */
+  cpuTopology: { cores: number; threads: number } | null;
 }
 
 /**
- * Coarse telemetry for background consumers (catalog, forecast).
+ * Coarse telemetry for background consumers (catalog, forecast, Foundry form).
  *
  * `useTelemetry` fires on every fast-tier sample (4-10 Hz). The catalog stays mounted while
  * an engine runs (`keepOpsAlive`) and renders hundreds of ModelCards, so subscribing it to
  * the live context cost ~125 ms/s of main-thread JS for data it only uses to bucket VRAM.
- * This slice changes only when fit-relevant numbers move (64 MiB buckets).
+ * This slice changes only when fit-relevant numbers move (64 MiB buckets) or static CPU
+ * topology arrives once at boot.
  */
-const GpuFitContext = createContext<GpuFitState>({ gpus: [], systemInfo: null });
+const GpuFitContext = createContext<GpuFitState>({
+  gpus: [],
+  systemInfo: null,
+  rescanGpus: async () => {},
+  cpuTopology: null,
+});
 
 export function useGpuFitTelemetry() {
   return useContext(GpuFitContext);
@@ -390,10 +399,17 @@ export function TelemetryProvider({
     return `${gpuKey}#${ramKey}`;
   }, [gpus, systemInfo]);
 
+  const cpuCores = cpu?.cores ?? 0;
+  const cpuThreads = cpu?.threads ?? 0;
+  const cpuTopology = useMemo(
+    () => (cpuCores > 0 || cpuThreads > 0 ? { cores: cpuCores, threads: cpuThreads } : null),
+    [cpuCores, cpuThreads],
+  );
+
   const fitValue = useMemo<GpuFitState>(
-    () => ({ gpus, systemInfo }),
+    () => ({ gpus, systemInfo, rescanGpus, cpuTopology }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [fitKey],
+    [fitKey, rescanGpus, cpuTopology],
   );
 
   return (

@@ -1,4 +1,4 @@
-import { useFoundry } from "../hooks/useFoundry";
+import { useFoundry, useFoundryBuildLog } from "../hooks/useFoundry";
 import { useCompileElapsed } from "../hooks/useCompileElapsed";
 import { useCompileEta } from "../hooks/useCompileEta";
 import { isCompileStep, phaseKey, phaseLabel } from "../lib/foundryPhases";
@@ -24,6 +24,21 @@ interface FoundryBuildViewProps {
   onOpenLog?: () => void;
 }
 
+function FoundryLogCountLink({ onOpenLog }: { onOpenLog: () => void }) {
+  const { entries } = useFoundryBuildLog();
+  return (
+    <button type="button" className="fnd-build-view__log-link" onClick={onOpenLog}>
+      LOG · {entries.length}
+    </button>
+  );
+}
+
+function FoundryBuildLastError() {
+  const { entries } = useFoundryBuildLog();
+  if (entries.length === 0) return null;
+  return <p className="fnd-build-last-error">Last error: {entries[entries.length - 1].text}</p>;
+}
+
 /**
  * Live build/result view on the FOUNDRY page.
  *
@@ -33,7 +48,6 @@ interface FoundryBuildViewProps {
 export default function FoundryBuildView({ onOpenLog }: FoundryBuildViewProps) {
   const {
     buildProgress,
-    buildLog,
     compileStartedAt,
     confirmConfigure,
     cancelBuild,
@@ -82,11 +96,7 @@ export default function FoundryBuildView({ onOpenLog }: FoundryBuildViewProps) {
         <span className="fnd-build-view__env">{envLabel}</span>
         <span className="fnd-build-view__provider">{buildProgress?.providerId}</span>
         {queueLabel && <span className="fnd-build-view__next">NEXT {queueLabel}</span>}
-        {onOpenLog && (
-          <button type="button" className="fnd-build-view__log-link" onClick={onOpenLog}>
-            LOG · {buildLog.length}
-          </button>
-        )}
+        {onOpenLog && <FoundryLogCountLink onOpenLog={onOpenLog} />}
       </div>
 
       {complete ? (
@@ -174,9 +184,7 @@ export default function FoundryBuildView({ onOpenLog }: FoundryBuildViewProps) {
         </div>
       )}
 
-      {failed && buildLog.length > 0 && (
-        <p className="fnd-build-last-error">Last error: {buildLog[buildLog.length - 1].text}</p>
-      )}
+      {failed && <FoundryBuildLastError />}
 
       <div className="fnd-build-view__actions">
         <span className="fnd-build-view__hint">

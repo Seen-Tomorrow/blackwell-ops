@@ -583,7 +583,6 @@
   height: 2px;
   border-radius: 1px;
   background: color-mix(in srgb, var(--theme-accent) 28%, transparent);
-  animation: vram-forecast-ladder-tick 1.2s ease-in-out infinite;
 }
 
 .vram-forecast-measuring__flank--left .vram-forecast-measuring__ladder i:nth-child(1) { animation-delay: 0s; width: 14px; }
@@ -625,7 +624,6 @@
     color-mix(in srgb, var(--theme-accent-bright) 70%, transparent),
     color-mix(in srgb, var(--theme-accent) 35%, transparent)
   );
-  animation: vram-forecast-flank-level 1.5s ease-in-out infinite;
   box-shadow: 0 0 6px color-mix(in srgb, var(--theme-accent) 40%, transparent);
 }
 
@@ -3395,16 +3393,15 @@
 }
 
 .segment-switch.segment-switch--gpu-bezel .segment-switch__thumb {
-  top: var(--seg-thumb-top, 2px);
-  left: var(--seg-thumb-left, 2px);
+  top: 0;
+  left: 0;
   width: var(--seg-thumb-width, 0px);
   height: var(--seg-thumb-height, 0px);
   bottom: auto;
-  transform: none;
+  transform: translate3d(var(--seg-thumb-left, 2px), var(--seg-thumb-top, 2px), 0);
   transition:
-    left 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
     width 0.2s cubic-bezier(0.22, 1, 0.36, 1),
-    top 0.2s cubic-bezier(0.22, 1, 0.36, 1),
     height 0.2s cubic-bezier(0.22, 1, 0.36, 1);
   border-radius: 3px;
 }
@@ -4143,36 +4140,16 @@ html[data-side-bezel="brush"] {
 [data-display-face="dotted"] .hw-mon .phosphor-display-surface {
   position: relative;
   background-color: var(--display-face-dotted-bg, var(--display-face-bg-dark));
-  /* Dots only — scan bands stay gated off via --display-face-grain-band-opacity (0). */
+  /* Dots only — single gradient layer avoids painting an invisible scan-band layer. */
   background-image:
     radial-gradient(
       circle,
       var(--display-face-grain-dot)
         calc(var(--display-face-grain-cell, 2.5px) * 0.28),
       transparent calc(var(--display-face-grain-cell, 2.5px) * 0.34)
-    ),
-    repeating-linear-gradient(
-      to bottom,
-      transparent 0px,
-      transparent calc(var(--display-face-grain-scan, 5px) / 2),
-      color-mix(
-        in srgb,
-        var(--display-face-grain-band)
-          calc(var(--display-face-grain-band-opacity, 0) * 100%),
-        transparent
-      )
-        calc(var(--display-face-grain-scan, 5px) / 2),
-      color-mix(
-        in srgb,
-        var(--display-face-grain-band)
-          calc(var(--display-face-grain-band-opacity, 0) * 100%),
-        transparent
-      )
-        var(--display-face-grain-scan, 5px)
     );
   background-size:
-    var(--display-face-grain-cell, 2.5px) var(--display-face-grain-cell, 2.5px),
-    100% var(--display-face-grain-scan, 5px);
+    var(--display-face-grain-cell, 2.5px) var(--display-face-grain-cell, 2.5px);
   background-blend-mode: var(--display-face-grain-blend, normal);
 }
 
@@ -5301,9 +5278,11 @@ html[data-side-bezel="brush"] {
   left: 0;
   top: 0;
   bottom: 0;
+  width: 100%;
   border-radius: inherit;
   background: color-mix(in srgb, var(--display-face-text) 55%, var(--fixed-slate-400));
-  transition: width 120ms linear;
+  transform-origin: left center;
+  transition: transform 120ms linear;
 }
 
 .fusion-pp-progress__fill.is-active {
@@ -5527,8 +5506,10 @@ html[data-side-bezel="brush"] {
   top: 0;
   bottom: 0;
   left: 0;
+  width: 100%;
   z-index: 1;
-  transition: width 0.25s ease;
+  transform-origin: left center;
+  transition: transform 0.25s ease;
 }
 
 .ctx-solo-gauge__fill.ctx-bar-fill--processing {
@@ -6599,10 +6580,12 @@ html[data-side-bezel="brush"] {
 }
 
 .fusion-boot-disk__meter-fill {
+  width: 100%;
   height: 100%;
   border-radius: 2px;
   background: linear-gradient(90deg, color-mix(in srgb, var(--theme-info) 70%, transparent), var(--theme-info));
-  transition: width 160ms linear;
+  transform-origin: left center;
+  transition: transform 160ms linear;
 }
 
 .fusion-boot-disk.is-ready .fusion-boot-disk__meter-fill {
@@ -6694,6 +6677,7 @@ html[data-side-bezel="brush"] {
 }
 
 .fusion-boot-phase__progress-fill {
+  width: 100%;
   height: 100%;
   border-radius: 2px;
   background: linear-gradient(
@@ -6702,7 +6686,8 @@ html[data-side-bezel="brush"] {
     var(--theme-accent-bright)
   );
   box-shadow: 0 0 10px color-mix(in srgb, var(--theme-info) 32%, transparent);
-  transition: width 180ms linear;
+  transform-origin: left center;
+  transition: transform 180ms linear;
 }
 
 .fusion-boot-phase__progress-val {

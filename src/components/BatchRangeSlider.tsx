@@ -43,6 +43,7 @@ export default function BatchRangeSlider({
 }: BatchRangeSliderProps) {
   const trackRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<ThumbId | null>(null);
+  const dragRectRef = useRef<{ left: number; width: number } | null>(null);
   const [dragging, setDragging] = useState<ThumbId | null>(null);
 
   const throughput = throughputDefs(defs);
@@ -112,6 +113,10 @@ export default function BatchRangeSlider({
   const active = detectThroughput(throughput, config);
 
   const ratioFromClientX = useCallback((clientX: number) => {
+    const cached = dragRectRef.current;
+    if (cached && cached.width > 0) {
+      return Math.min(1, Math.max(0, (clientX - cached.left) / cached.width));
+    }
     const el = trackRef.current;
     if (!el) return 0;
     const rect = el.getBoundingClientRect();
@@ -122,9 +127,14 @@ export default function BatchRangeSlider({
   const startDrag = useCallback((kind: ThumbId, e: React.PointerEvent<HTMLButtonElement>) => {
     e.preventDefault();
     e.stopPropagation();
+    const el = trackRef.current;
+    if (el) {
+      const rect = el.getBoundingClientRect();
+      dragRectRef.current = rect.width > 0 ? { left: rect.left, width: rect.width } : null;
+      el.setPointerCapture(e.pointerId);
+    }
     dragRef.current = kind;
     setDragging(kind);
-    trackRef.current?.setPointerCapture(e.pointerId);
   }, []);
 
   const moveDrag = useCallback(
@@ -137,14 +147,16 @@ export default function BatchRangeSlider({
         const floor = batchValues.find((value) => value >= ubatch)
           ?? batchValues[batchValues.length - 1]
           ?? next;
-        onChange("batch", Math.max(next, floor));
+        const clamped = Math.max(next, floor);
+        if (clamped !== batch) onChange("batch", clamped);
       } else {
         const next = nearest(ratio, ubatchValues);
         let ceiling = ubatchValues[0] ?? next;
         for (const value of ubatchValues) {
           if (value <= batch) ceiling = value;
         }
-        onChange("ubatch", Math.min(next, ceiling));
+        const clamped = Math.min(next, ceiling);
+        if (clamped !== ubatch) onChange("ubatch", clamped);
       }
     },
     [ratioFromClientX, nearest, batchValues, ubatchValues, batch, ubatch, onChange],
@@ -153,6 +165,7 @@ export default function BatchRangeSlider({
   const endDrag = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragRef.current) return;
     dragRef.current = null;
+    dragRectRef.current = null;
     setDragging(null);
     const el = trackRef.current;
     if (el?.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
@@ -161,6 +174,7 @@ export default function BatchRangeSlider({
   useEffect(() => {
     const stop = () => {
       dragRef.current = null;
+      dragRectRef.current = null;
       setDragging(null);
     };
     window.addEventListener("pointerup", stop);

@@ -153,11 +153,13 @@ export default function SdkComponentsPanel({
   useTauriListen<{ taskKind?: string }>(
     "download-event",
     (payload) => {
+      // When the parent supplies `toolchain`, the parent already handles refreshes.
+      if (toolchain !== undefined) return;
       if (!payload?.taskKind || payload.taskKind === "toolchain") {
         void refresh();
       }
     },
-    [refresh],
+    [refresh, toolchain],
   );
 
   const expMajorMinor = expCudaVersion ? expCudaVersion.split(".").slice(0, 2).join(".") : "";

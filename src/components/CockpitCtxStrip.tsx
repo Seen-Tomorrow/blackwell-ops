@@ -120,16 +120,26 @@ export default function CockpitCtxStrip({
   const [legendPos, setLegendPos] = useState<{ right: number; bottom: number } | null>(null);
   const legendBtnRef = useRef<HTMLButtonElement>(null);
   const legendPopRef = useRef<HTMLDivElement>(null);
+  const hoverRectRef = useRef<{ left: number; width: number } | null>(null);
 
   useEffect(() => {
     if (!legendOpen) return;
+    let rafId = 0;
     const syncPos = () => {
       const btn = legendBtnRef.current;
       if (!btn) return;
       const r = btn.getBoundingClientRect();
-      setLegendPos({
-        right: Math.max(8, window.innerWidth - r.right),
-        bottom: Math.max(8, window.innerHeight - r.top + 6),
+      const right = Math.max(8, window.innerWidth - r.right);
+      const bottom = Math.max(8, window.innerHeight - r.top + 6);
+      setLegendPos((prev) =>
+        prev && prev.right === right && prev.bottom === bottom ? prev : { right, bottom },
+      );
+    };
+    const scheduleSync = () => {
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        syncPos();
       });
     };
     syncPos();
@@ -141,13 +151,14 @@ export default function CockpitCtxStrip({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") setLegendOpen(false);
     };
-    window.addEventListener("resize", syncPos);
-    window.addEventListener("scroll", syncPos, true);
+    window.addEventListener("resize", scheduleSync);
+    window.addEventListener("scroll", scheduleSync, true);
     document.addEventListener("mousedown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
     return () => {
-      window.removeEventListener("resize", syncPos);
-      window.removeEventListener("scroll", syncPos, true);
+      if (rafId) cancelAnimationFrame(rafId);
+      window.removeEventListener("resize", scheduleSync);
+      window.removeEventListener("scroll", scheduleSync, true);
       document.removeEventListener("mousedown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
@@ -224,18 +235,26 @@ export default function CockpitCtxStrip({
         <div className="full-auto-cockpit__ctx-slider min-w-0">
           <div
             className="full-auto-cockpit__ctx-slider-host"
-            onPointerMove={(e) => {
+            onPointerEnter={(e) => {
               if (!showRibbon || !forecastCurve || forecastFreeGb == null) return;
               const rect = e.currentTarget.getBoundingClientRect();
+              hoverRectRef.current = rect.width > 0 ? { left: rect.left, width: rect.width } : null;
+            }}
+            onPointerMove={(e) => {
+              if (!showRibbon || !forecastCurve || forecastFreeGb == null) return;
+              const rect = hoverRectRef.current ?? e.currentTarget.getBoundingClientRect();
               if (!(rect.width > 0)) return;
               const pct = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
               const ctx = sliderRange.min + pct * (sliderRange.max - sliderRange.min);
               const gb = interpolateGbAtCtx(forecastCurve, ctx);
-              setRibbonHover(
-                gb == null ? null : ribbonTooltip(ctx, gb, forecastFreeGb, learnedMarks ?? []),
-              );
+              const next =
+                gb == null ? null : ribbonTooltip(ctx, gb, forecastFreeGb, learnedMarks ?? []);
+              setRibbonHover((prev) => (prev === next ? prev : next));
             }}
-            onPointerLeave={() => setRibbonHover(null)}
+            onPointerLeave={() => {
+              hoverRectRef.current = null;
+              setRibbonHover((prev) => (prev === null ? prev : null));
+            }}
           >
             <CustomSliderParam
               paramKey="ctx"

@@ -26,12 +26,31 @@ export default function ModelHubDownloads({ downloads }: ModelHubDownloadsProps)
   const [pane, setPane] = useState<'queue' | 'history'>('queue');
   const [history, setHistory] = useState<DownloadHistoryEntry[]>([]);
 
+  // Only re-fetch history when opening the HISTORY pane or when the task set/terminal statuses change,
+  // not on every 500 ms byte-progress tick of an active download.
+  const finishedSig = useMemo(
+    () =>
+      `${downloads.length}|${downloads
+        .filter((d) => d.status === 'completed' || d.status === 'failed')
+        .map((d) => `${d.id}:${d.status}`)
+        .join('|')}`,
+    [downloads],
+  );
+
   useEffect(() => {
     if (pane !== 'history') return;
+    let cancelled = false;
     void invoke<DownloadHistoryEntry[]>('get_download_history')
-      .then((rows) => setHistory(rows.slice().reverse()))
-      .catch(() => setHistory([]));
-  }, [pane, downloads]);
+      .then((rows) => {
+        if (!cancelled) setHistory(rows.slice().reverse());
+      })
+      .catch(() => {
+        if (!cancelled) setHistory([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pane, finishedSig]);
 
   const handleRecover = async () => {
     setRecoveryBusy(true);
@@ -50,11 +69,13 @@ export default function ModelHubDownloads({ downloads }: ModelHubDownloadsProps)
     if (haltedDownloads.length === 0) return;
     setRetryAllBusy(true);
     setActionError(null);
+    const results = await Promise.allSettled(
+      haltedDownloads.map((task) => invoke('resume_download', { taskId: task.id })),
+    );
     const errors: string[] = [];
-    for (const task of haltedDownloads) {
-      try {
-        await invoke('resume_download', { taskId: task.id });
-      } catch (err) {
+    for (const res of results) {
+      if (res.status === 'rejected') {
+        const err = res.reason;
         errors.push(typeof err === 'string' ? err : 'retry failed');
       }
     }

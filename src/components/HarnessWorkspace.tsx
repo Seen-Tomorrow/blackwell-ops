@@ -434,27 +434,45 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
   const resizingRef = useRef<{ startX: number; startW: number } | null>(null);
 
   useEffect(() => {
+    let rafId = 0;
+    let pendingWidth: number | null = null;
     const onMove = (e: MouseEvent) => {
       if (!resizingRef.current) return;
-      const next = Math.max(
+      pendingWidth = Math.max(
         200,
         Math.min(440, resizingRef.current.startW + (e.clientX - resizingRef.current.startX)),
       );
-      setSidebarWidth(next);
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        if (pendingWidth !== null) {
+          const next = pendingWidth;
+          pendingWidth = null;
+          setSidebarWidth((prev) => (prev === next ? prev : next));
+        }
+      });
     };
     const onUp = () => {
       if (!resizingRef.current) return;
       resizingRef.current = null;
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      const committed = pendingWidth;
+      pendingWidth = null;
       document.body.style.userSelect = "";
       document.body.style.cursor = "";
       setSidebarWidth((w) => {
-        writeStorage(KEYS.harnessSidebarWidth, String(w));
-        return w;
+        const finalW = committed ?? w;
+        writeStorage(KEYS.harnessSidebarWidth, String(finalW));
+        return finalW;
       });
     };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
     return () => {
+      if (rafId) cancelAnimationFrame(rafId);
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
     };
@@ -778,10 +796,11 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
     setError(null);
     try {
       setStatus(await harnessStopServer());
+      setApprovals([]);
       setThreads((prev) => {
         const next: Record<string, HarnessThreadState> = {};
         for (const [id, t] of Object.entries(prev)) {
-          next[id] = { ...t, loaded: false };
+          next[id] = { ...t, loaded: false, items: [] };
         }
         return next;
       });

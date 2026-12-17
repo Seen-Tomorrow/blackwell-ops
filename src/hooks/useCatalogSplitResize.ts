@@ -52,18 +52,18 @@ function clampWidth(
 function usePanelSplitResize(config: PanelSplitResizeConfig) {
   const { loadWidth, saveWidth, defaultWidth, minWidth, maxWidth } = config;
   const containerRef = useRef<HTMLDivElement>(null);
-  const widthRef = useRef(loadWidth());
-  const [panelWidth, setPanelWidth] = useState(widthRef.current);
+  const [panelWidth, setPanelWidth] = useState(loadWidth);
+  const widthRef = useRef(panelWidth);
   const [isDragging, setIsDragging] = useState(false);
 
-  const applyWidth = useCallback((raw: number) => {
-    const containerW = containerRef.current?.offsetWidth ?? 0;
+  const applyWidth = useCallback((raw: number, containerWidthOverride?: number) => {
+    const containerW = containerWidthOverride ?? containerRef.current?.offsetWidth ?? 0;
     const next =
       containerW > 0
         ? clampWidth(raw, containerW, minWidth, maxWidth)
         : raw;
     widthRef.current = next;
-    setPanelWidth(next);
+    setPanelWidth((prev) => (prev === next ? prev : next));
     return next;
   }, [minWidth, maxWidth]);
 
@@ -81,14 +81,41 @@ function usePanelSplitResize(config: PanelSplitResizeConfig) {
   useEffect(() => {
     if (!isDragging) return;
 
+    let cachedRect = containerRef.current?.getBoundingClientRect() ?? null;
+    let rafId = 0;
+    let pendingClientX: number | null = null;
+
+    const flush = (clientX: number) => {
+      if (!cachedRect || cachedRect.width <= 0) {
+        cachedRect = containerRef.current?.getBoundingClientRect() ?? null;
+      }
+      if (!cachedRect) return;
+      applyWidth(clientX - cachedRect.left, cachedRect.width);
+    };
+
     const onMove = (e: MouseEvent) => {
-      const container = containerRef.current;
-      if (!container) return;
-      const rect = container.getBoundingClientRect();
-      applyWidth(e.clientX - rect.left);
+      pendingClientX = e.clientX;
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        if (pendingClientX !== null) {
+          const x = pendingClientX;
+          pendingClientX = null;
+          flush(x);
+        }
+      });
     };
 
     const onUp = () => {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      if (pendingClientX !== null) {
+        const x = pendingClientX;
+        pendingClientX = null;
+        flush(x);
+      }
       setIsDragging(false);
       document.body.style.cursor = "";
       document.body.style.userSelect = "";
@@ -98,6 +125,7 @@ function usePanelSplitResize(config: PanelSplitResizeConfig) {
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
     return () => {
+      if (rafId) cancelAnimationFrame(rafId);
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
     };
@@ -183,8 +211,8 @@ export function useDistributionSplitResize() {
 /** Right launch rail — drag handle sits on the rail's left edge. */
 export function useLaunchDockRailResize(enabled: boolean) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const widthRef = useRef(loadLaunchDockRailWidth());
-  const [railWidth, setRailWidth] = useState(widthRef.current);
+  const [railWidth, setRailWidth] = useState(loadLaunchDockRailWidth);
+  const widthRef = useRef(railWidth);
   const [isDragging, setIsDragging] = useState(false);
 
   const applyWidth = useCallback((raw: number) => {
@@ -193,7 +221,7 @@ export function useLaunchDockRailResize(enabled: boolean) {
       Math.max(LAUNCH_DOCK_RAIL_WIDTH_MIN, Math.round(raw)),
     );
     widthRef.current = next;
-    setRailWidth(next);
+    setRailWidth((prev) => (prev === next ? prev : next));
     return next;
   }, []);
 
@@ -212,14 +240,41 @@ export function useLaunchDockRailResize(enabled: boolean) {
   useEffect(() => {
     if (!enabled || !isDragging) return;
 
+    let cachedRect = containerRef.current?.getBoundingClientRect() ?? null;
+    let rafId = 0;
+    let pendingClientX: number | null = null;
+
+    const flush = (clientX: number) => {
+      if (!cachedRect || cachedRect.width <= 0) {
+        cachedRect = containerRef.current?.getBoundingClientRect() ?? null;
+      }
+      if (!cachedRect) return;
+      applyWidth(cachedRect.right - clientX);
+    };
+
     const onMove = (e: MouseEvent) => {
-      const container = containerRef.current;
-      if (!container) return;
-      const rect = container.getBoundingClientRect();
-      applyWidth(rect.right - e.clientX);
+      pendingClientX = e.clientX;
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        if (pendingClientX !== null) {
+          const x = pendingClientX;
+          pendingClientX = null;
+          flush(x);
+        }
+      });
     };
 
     const onUp = () => {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      if (pendingClientX !== null) {
+        const x = pendingClientX;
+        pendingClientX = null;
+        flush(x);
+      }
       setIsDragging(false);
       document.body.style.cursor = "";
       document.body.style.userSelect = "";
@@ -229,6 +284,7 @@ export function useLaunchDockRailResize(enabled: boolean) {
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
     return () => {
+      if (rafId) cancelAnimationFrame(rafId);
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
     };
@@ -258,7 +314,10 @@ function clampModelHubRatio(ratio: number): number {
 /** Model Hub split — ratio-based (default 60% results / 40% quants). */
 export function useModelHubSplitResize() {
   const containerRef = useRef<HTMLDivElement>(null);
-  const ratioRef = useRef(loadModelHubSplitRatio());
+  const ratioRef = useRef<number | null>(null);
+  if (ratioRef.current === null) {
+    ratioRef.current = loadModelHubSplitRatio();
+  }
   const [panelWidth, setPanelWidth] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
 
@@ -268,7 +327,7 @@ export function useModelHubSplitResize() {
     ratioRef.current = ratio;
     if (width > 0) {
       const px = Math.round(width * ratio);
-      setPanelWidth(px);
+      setPanelWidth((prev) => (prev === px ? prev : px));
       return px;
     }
     return 0;
@@ -288,24 +347,51 @@ export function useModelHubSplitResize() {
   useEffect(() => {
     if (!isDragging) return;
 
+    let cachedRect = containerRef.current?.getBoundingClientRect() ?? null;
+    let rafId = 0;
+    let pendingClientX: number | null = null;
+
+    const flush = (clientX: number) => {
+      if (!cachedRect || cachedRect.width <= 0) {
+        cachedRect = containerRef.current?.getBoundingClientRect() ?? null;
+      }
+      if (!cachedRect || cachedRect.width <= 0) return;
+      applyRatio((clientX - cachedRect.left) / cachedRect.width, cachedRect.width);
+    };
+
     const onMove = (e: MouseEvent) => {
-      const container = containerRef.current;
-      if (!container) return;
-      const rect = container.getBoundingClientRect();
-      if (rect.width <= 0) return;
-      applyRatio((e.clientX - rect.left) / rect.width);
+      pendingClientX = e.clientX;
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        if (pendingClientX !== null) {
+          const x = pendingClientX;
+          pendingClientX = null;
+          flush(x);
+        }
+      });
     };
 
     const onUp = () => {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      if (pendingClientX !== null) {
+        const x = pendingClientX;
+        pendingClientX = null;
+        flush(x);
+      }
       setIsDragging(false);
       document.body.style.cursor = "";
       document.body.style.userSelect = "";
-      saveModelHubSplitRatio(ratioRef.current);
+      saveModelHubSplitRatio(ratioRef.current ?? MODEL_HUB_SPLIT_RATIO_DEFAULT);
     };
 
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
     return () => {
+      if (rafId) cancelAnimationFrame(rafId);
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
     };
@@ -315,7 +401,8 @@ export function useModelHubSplitResize() {
     const container = containerRef.current;
     if (!container || typeof ResizeObserver === "undefined") return;
 
-    const sync = () => applyRatio(ratioRef.current, container.offsetWidth);
+    const sync = () =>
+      applyRatio(ratioRef.current ?? MODEL_HUB_SPLIT_RATIO_DEFAULT, container.offsetWidth);
     sync();
     const observer = new ResizeObserver(sync);
     observer.observe(container);

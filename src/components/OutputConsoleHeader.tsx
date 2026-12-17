@@ -63,7 +63,7 @@ export default function OutputConsoleHeader({
               key={cat}
               type="button"
               onClick={() => onCategoryChange(cat)}
-              className={`boc-tab boc-tab--toolbar rounded-sm border transition-all shrink-0 ${
+              className={`boc-tab boc-tab--toolbar rounded-sm border transition-colors shrink-0 ${
                 activeCategory === cat ? "boc-tab--active" : "boc-tab--idle"
               }`}
               title={`${OUTPUT_CONSOLE_CATEGORY_LABELS[cat]} log`}

@@ -195,18 +195,42 @@ export function useGpuControl({ pollDevices = true }: { pollDevices?: boolean } 
       .catch(() => setElevated(null));
   }, [loadInitial]);
 
+  const clockInFlightRef = useRef(false);
+  const burstTimersRef = useRef<number[]>([]);
+
+  const scheduleBurstPoll = useCallback((delays: number[]) => {
+    void pollClocks();
+    for (const ms of delays) {
+      const id = window.setTimeout(() => {
+        burstTimersRef.current = burstTimersRef.current.filter((t) => t !== id);
+        if (!document.hidden) void pollClocks();
+      }, ms);
+      burstTimersRef.current.push(id);
+    }
+  }, [pollClocks]);
+
+  useEffect(() => () => {
+    for (const id of burstTimersRef.current) window.clearTimeout(id);
+    burstTimersRef.current = [];
+  }, []);
+
   useEffect(() => {
     if (!pollDevices) {
       if (pollRef.current) clearInterval(pollRef.current);
       pollRef.current = null;
       return;
     }
+    const runPoll = () => {
+      if (clockInFlightRef.current || document.hidden) return;
+      clockInFlightRef.current = true;
+      void pollClocks().finally(() => {
+        clockInFlightRef.current = false;
+      });
+    };
     // Fresh readings the moment the panel opens, then the steady refresh.
-    void pollClocks();
+    runPoll();
     if (pollRef.current) clearInterval(pollRef.current);
-    pollRef.current = setInterval(() => {
-      void pollClocks();
-    }, CLOCK_POLL_MS);
+    pollRef.current = setInterval(runPoll, CLOCK_POLL_MS);
     return () => {
       if (pollRef.current) clearInterval(pollRef.current);
       pollRef.current = null;
@@ -214,10 +238,8 @@ export function useGpuControl({ pollDevices = true }: { pollDevices?: boolean } 
   }, [pollDevices, pollClocks]);
 
   const burstPollClocks = useCallback(() => {
-    void pollClocks();
-    window.setTimeout((): void => void pollClocks(), 600);
-    window.setTimeout((): void => void pollClocks(), 1500);
-  }, [pollClocks]);
+    scheduleBurstPoll([600, 1500]);
+  }, [scheduleBurstPoll]);
 
   const deviceByIndex = useMemo(() => {
     const map = new Map<number, GpuControlDeviceInfo>();
@@ -467,8 +489,7 @@ export function useGpuControl({ pollDevices = true }: { pollDevices?: boolean } 
           window.__blackopsToasts?.addToast(msg, "error");
         }
         burstPollClocks();
-        window.setTimeout((): void => void pollClocks(), 400);
-        window.setTimeout((): void => void pollClocks(), 1200);
+        scheduleBurstPoll([400, 1200]);
       } catch (e) {
         const msg = formatGpuControlError(e);
         setError(msg);
@@ -483,7 +504,7 @@ export function useGpuControl({ pollDevices = true }: { pollDevices?: boolean } 
       syncGroup,
       selectedGpuIndex,
       burstPollClocks,
-      pollClocks,
+      scheduleBurstPoll,
     ],
   );
 

@@ -4,13 +4,16 @@
  * Each pane owns its own bench tray (per-port BenchWidget).
  */
 
-import type { GpuInfo } from "../lib/types";
+import { useRef } from "react";
+import type { FusionUpdate, GpuInfo } from "../lib/types";
 import type { FusionShareLaunchConfig } from "../lib/fusionShareCapture";
 import { useFusionSlot } from "../lib/fusionSlotStore";
 import FusionOverlay from "./FusionOverlay";
 
 export interface FusionPaneProps {
   active: boolean;
+  /** When false (e.g. tab hidden under keepOpsAlive), stays mounted without 40 Hz re-renders. */
+  live?: boolean;
   slotIdx: number | null | undefined;
   alias?: string;
   enginePort?: number;
@@ -39,6 +42,7 @@ export interface FusionPaneProps {
 
 export default function FusionPane({
   active,
+  live = true,
   slotIdx,
   alias,
   enginePort,
@@ -62,7 +66,15 @@ export default function FusionPane({
   hideBenchTray = false,
   className = "",
 }: FusionPaneProps) {
-  const fusion = useFusionSlot(active ? slotIdx : null);
+  const subscribedSlot = active && live ? slotIdx : null;
+  const liveFusion = useFusionSlot(subscribedSlot);
+  const lastFusionRef = useRef<FusionUpdate | null>(null);
+  if (liveFusion !== null) {
+    lastFusionRef.current = liveFusion;
+  } else if (!active) {
+    lastFusionRef.current = null;
+  }
+  const fusion = live ? liveFusion : (liveFusion ?? lastFusionRef.current);
   if (!active) return null;
 
   return (

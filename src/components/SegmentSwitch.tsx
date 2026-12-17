@@ -68,7 +68,14 @@ export default function SegmentSwitch({
   // Label text is ReactNode — key off ids/disabled only; ResizeObserver covers size.
   const optionKey = options.map((o) => `${o.id}:${o.disabled ? 1 : 0}`).join("|");
 
+  // 2-option switches use the CSS-only data-active thumb (base .segment-switch
+  // grid + translateX(100%)), except --gpu-bezel which always uses --seg-thumb-*.
+  const isTwo = n === 2;
+  const usesMeasuredThumb =
+    !isTwo || Boolean(className?.includes("segment-switch--gpu-bezel"));
+
   useLayoutEffect(() => {
+    if (!usesMeasuredThumb) return;
     const root = rootRef.current;
     if (!root) return;
 
@@ -78,30 +85,31 @@ export default function SegmentSwitch({
       );
       if (!btn) return;
       // Full option box — thumb hugs label pad equally on all sides (track pad = gap).
-      setThumb({
-        left: btn.offsetLeft,
-        width: btn.offsetWidth,
-        top: btn.offsetTop,
-        height: btn.offsetHeight,
-      });
+      const left = btn.offsetLeft;
+      const width = btn.offsetWidth;
+      const top = btn.offsetTop;
+      const height = btn.offsetHeight;
+      setThumb((prev) =>
+        prev.left === left && prev.width === width && prev.top === top && prev.height === height
+          ? prev
+          : { left, width, top, height },
+      );
     };
 
     measure();
-    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
-    ro?.observe(root);
-    for (const el of root.querySelectorAll(".segment-switch__option")) {
-      ro?.observe(el);
+    if (typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver(measure);
+      ro.observe(root);
+      for (const el of root.querySelectorAll(".segment-switch__option")) {
+        ro.observe(el);
+      }
+      return () => ro.disconnect();
     }
     window.addEventListener("resize", measure);
     return () => {
-      ro?.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [safeIdx, options.length, optionKey]);
-
-  // 2-option switches use the CSS-only data-active thumb (base .segment-switch
-  // grid + translateX(100%)). 3+ options use the JS-measured --multi thumb.
-  const isTwo = n === 2;
+  }, [usesMeasuredThumb, safeIdx, options.length, optionKey]);
   const sizeClass =
     size === "fit" ? "segment-switch--size-fit" : "segment-switch--size-compact";
   const toneClass =

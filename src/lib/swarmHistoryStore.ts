@@ -42,6 +42,18 @@ function createEmptyState(): SwarmHistoryState {
 }
 
 let state: SwarmHistoryState = createEmptyState();
+const swarmHistoryListeners = new Set<() => void>();
+
+export function subscribeSwarmHistory(cb: () => void): () => void {
+  swarmHistoryListeners.add(cb);
+  return () => {
+    swarmHistoryListeners.delete(cb);
+  };
+}
+
+function notifySwarmHistory(): void {
+  for (const cb of swarmHistoryListeners) cb();
+}
 
 export function getSwarmHistory(): Readonly<SwarmHistoryState> {
   return state;
@@ -49,6 +61,7 @@ export function getSwarmHistory(): Readonly<SwarmHistoryState> {
 
 export function resetSwarmHistory(): void {
   state = createEmptyState();
+  notifySwarmHistory();
 }
 
 export function touchSwarmHeldHero(totalTgTps: number, nowMs: number): void {
@@ -116,6 +129,7 @@ export function sampleSwarmHistory(summary: SwarmSummary, nowMs: number): void {
 
   state.pulses = state.pulses.filter((p) => nowMs - p.startedAt < SWARM_PULSE_DURATION_MS);
   state.lastSampleAt = nowMs;
+  notifySwarmHistory();
 }
 
 export function recordSwarmThreadTransitions(
@@ -145,4 +159,5 @@ export function recordSwarmThreadTransitions(
     }
   }
   state.prevThreadActive = next;
+  if (state.pulses.length > 0) notifySwarmHistory();
 }

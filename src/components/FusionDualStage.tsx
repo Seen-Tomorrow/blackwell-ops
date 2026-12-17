@@ -15,12 +15,14 @@ export interface FusionDualStageProps {
   orient: FusionDualOrient;
   primary: FusionPaneIdentity;
   secondary: FusionPaneIdentity;
+  live?: boolean;
 }
 
 export default function FusionDualStage({
   orient,
   primary,
   secondary,
+  live = true,
 }: FusionDualStageProps) {
   const primaryFirst = dualPrimaryPaintsFirst(primary.slotIdx, secondary.slotIdx);
   const first = primaryFirst ? primary : secondary;
@@ -34,14 +36,14 @@ export default function FusionDualStage({
       data-fusion-dual-order={primaryFirst ? "primary-first" : "secondary-first"}
     >
       <div className="fusion-dual-stage__pane fusion-dual-stage__pane--first min-h-0 min-w-0 flex flex-col overflow-hidden">
-        <FusionPane {...first} active secondary={!primaryFirst} holdBoot={anyLoading} />
+        <FusionPane {...first} active live={live} secondary={!primaryFirst} holdBoot={anyLoading} />
       </div>
       <div
         className="fusion-dual-stage__divider"
         aria-hidden
       />
       <div className="fusion-dual-stage__pane fusion-dual-stage__pane--second min-h-0 min-w-0 flex flex-col overflow-hidden">
-        <FusionPane {...second} active secondary={primaryFirst} holdBoot={anyLoading} />
+        <FusionPane {...second} active live={live} secondary={primaryFirst} holdBoot={anyLoading} />
       </div>
     </div>
   );

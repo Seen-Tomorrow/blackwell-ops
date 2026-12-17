@@ -111,6 +111,8 @@ interface VramBadgeProps {
   dualActive?: boolean;
   dualOrient?: FusionDualOrient;
   secondaryPane?: FusionPaneIdentity | null;
+  /** False when hidden under keepOpsAlive — keeps FusionOverlay mounted without 40 Hz renders. */
+  visible?: boolean;
 }
 
 /** Pre-manifest EVALUATING radar — no uiTemplate exists yet. */
@@ -196,6 +198,7 @@ export default function VramBadge({
   dualActive = false,
   dualOrient = "side",
   secondaryPane = null,
+  visible = true,
   expertNudge = false,
   fullAutoMode = false,
   onEnableOverdrive,
@@ -327,9 +330,10 @@ export default function VramBadge({
             orient={dualOrient}
             primary={primaryPane}
             secondary={secondaryPane}
+            live={visible}
           />
         ) : (
-          <FusionPane {...primaryPane} active />
+          <FusionPane {...primaryPane} active live={visible} />
         )}
         {/* The fusion screen is its own tree (engine LOADING/RUNNING): the log has to be mounted
             here too, or the bezel button does nothing exactly when the metrics are on screen. */}

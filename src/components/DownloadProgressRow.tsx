@@ -173,14 +173,22 @@ export default function DownloadProgressRow({
       below + CONFIRM_CARD_HEIGHT > window.innerHeight - margin && above >= margin
         ? "above"
         : "below";
-    setConfirmAnchor({
+    const nextAnchor = {
       top:
         placement === "below"
           ? Math.min(below, window.innerHeight - margin - CONFIRM_CARD_HEIGHT)
           : above,
       right: Math.max(margin, window.innerWidth - rect.right),
       placement,
-    });
+    };
+    setConfirmAnchor((prev) =>
+      prev
+      && prev.top === nextAnchor.top
+      && prev.right === nextAnchor.right
+      && prev.placement === nextAnchor.placement
+        ? prev
+        : nextAnchor,
+    );
   }, []);
 
   const handleCancelClick = useCallback((e?: ReactMouseEvent) => {
@@ -193,10 +201,18 @@ export default function DownloadProgressRow({
   // The anchor lives in the header (or in a scrolling card): keep the dialog on it.
   useEffect(() => {
     if (!confirmCancel) return;
-    const reposition = () => placeConfirm();
+    let rafId = 0;
+    const reposition = () => {
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        placeConfirm();
+      });
+    };
     window.addEventListener("resize", reposition);
     window.addEventListener("scroll", reposition, true);
     return () => {
+      if (rafId) cancelAnimationFrame(rafId);
       window.removeEventListener("resize", reposition);
       window.removeEventListener("scroll", reposition, true);
     };
@@ -230,7 +246,7 @@ export default function DownloadProgressRow({
           type="button"
           onClick={(e) => { void handlePriorityUp(e); }}
           disabled={!canMoveUp}
-          className="dl-row-btn dl-row-btn--idle rounded-sm border px-1 py-0.5 font-mono transition-all whitespace-nowrap disabled:opacity-25 disabled:cursor-not-allowed"
+          className="dl-row-btn dl-row-btn--idle rounded-sm border px-1 py-0.5 font-mono transition-colors whitespace-nowrap disabled:opacity-25 disabled:cursor-not-allowed"
           title={`Move up in queue (higher priority) — current priority ${priority}`}
         >
           ▲
@@ -241,7 +257,7 @@ export default function DownloadProgressRow({
           type="button"
           onClick={(e) => { void handlePriorityDown(e); }}
           disabled={!canMoveDown}
-          className="dl-row-btn dl-row-btn--idle rounded-sm border px-1 py-0.5 font-mono transition-all whitespace-nowrap disabled:opacity-25 disabled:cursor-not-allowed"
+          className="dl-row-btn dl-row-btn--idle rounded-sm border px-1 py-0.5 font-mono transition-colors whitespace-nowrap disabled:opacity-25 disabled:cursor-not-allowed"
           title={`Move down in queue (lower priority) — current priority ${priority}`}
         >
           ▼
@@ -251,7 +267,7 @@ export default function DownloadProgressRow({
         <button
           type="button"
           onClick={(e) => { void handlePause(e); }}
-          className="dl-row-btn dl-row-btn--warn rounded-sm border transition-all whitespace-nowrap"
+          className="dl-row-btn dl-row-btn--warn rounded-sm border transition-colors whitespace-nowrap"
         >
           PAUSE
         </button>
@@ -260,7 +276,7 @@ export default function DownloadProgressRow({
         <button
           type="button"
           onClick={(e) => { void handleResume(e); }}
-          className="dl-row-btn dl-row-btn--active rounded-sm border transition-all whitespace-nowrap"
+          className="dl-row-btn dl-row-btn--active rounded-sm border transition-colors whitespace-nowrap"
         >
           {task.status === "failed" ? "RETRY" : "RESUME"}
         </button>
@@ -273,7 +289,7 @@ export default function DownloadProgressRow({
           ref={cancelBtnRef}
           type="button"
           onClick={(e) => { handleCancelClick(e); }}
-          className="dl-row-btn dl-row-btn--danger rounded-sm border transition-all whitespace-nowrap"
+          className="dl-row-btn dl-row-btn--danger rounded-sm border transition-colors whitespace-nowrap"
         >
           CANCEL
         </button>
@@ -346,9 +362,9 @@ export default function DownloadProgressRow({
       {showProgress && (
         <div className="dl-row-bar overflow-hidden rounded-full h-1.5">
           <div
-            className={`h-full transition-all duration-300 ${progressColor(task.status)}`}
+            className={`h-full w-full origin-left transition-transform duration-300 ${progressColor(task.status)}`}
             style={{
-              width: `${task.status === "scanning" ? 100 : pct}%`,
+              transform: `scaleX(${(task.status === "scanning" ? 100 : pct) / 100})`,
             }}
           />
         </div>

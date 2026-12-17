@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import Filter from "ansi-to-html";
 
 const ansiFilter = new Filter({
@@ -49,7 +49,7 @@ interface AnsiTextProps {
   text: string;
 }
 
-export default function AnsiText({ text }: AnsiTextProps) {
+export default memo(function AnsiText({ text }: AnsiTextProps) {
   const html = useMemo(() => {
     const cleaned = stripNonSgr(text);
     return ansiFilter.toHtml(cleaned);
@@ -62,4 +62,4 @@ export default function AnsiText({ text }: AnsiTextProps) {
       dangerouslySetInnerHTML={{ __html: html }}
     />
   );
-}
+});

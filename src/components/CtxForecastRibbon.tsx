@@ -3,7 +3,7 @@
  * Does not edit CustomSliderParam. Mount only from CockpitCtxStrip when DEV.
  */
 
-import { useMemo, useState, type PointerEvent } from "react";
+import { useMemo, useRef, useState, type PointerEvent } from "react";
 import {
   ribbonCssGradient,
   ribbonTooltip,
@@ -35,6 +35,8 @@ export default function CtxForecastRibbon({
   onHover,
 }: CtxForecastRibbonProps) {
   const [hover, setHover] = useState<{ pct: number; text: string } | null>(null);
+  const rectRef = useRef<{ left: number; width: number } | null>(null);
+  const lastHoverTextRef = useRef<string | null>(null);
 
   const stops = useMemo(
     () => sampleRibbonStops(min, max, forecastFreeGb, forecastCurve),
@@ -45,8 +47,13 @@ export default function CtxForecastRibbon({
 
   if (stops.length < 2 || !(max > min)) return null;
 
-  const onMove = (e: PointerEvent<HTMLDivElement>) => {
+  const onEnter = (e: PointerEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
+    rectRef.current = rect.width > 0 ? { left: rect.left, width: rect.width } : null;
+  };
+
+  const onMove = (e: PointerEvent<HTMLDivElement>) => {
+    const rect = rectRef.current ?? e.currentTarget.getBoundingClientRect();
     if (!(rect.width > 0)) return;
     const pct = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
     const ctx = min + pct * (max - min);
@@ -54,17 +61,32 @@ export default function CtxForecastRibbon({
       Math.abs(s.ctx - ctx) < Math.abs(best.ctx - ctx) ? s : best,
     );
     const text = ribbonTooltip(nearest.ctx, nearest.gb, forecastFreeGb, learnedMarks);
-    setHover({ pct: pct * 100, text });
-    onHover?.(text);
+    if (place !== "track") {
+      const pctRounded = Math.round(pct * 200) / 2;
+      setHover((prev) =>
+        prev && prev.pct === pctRounded && prev.text === text
+          ? prev
+          : { pct: pctRounded, text },
+      );
+    }
+    if (lastHoverTextRef.current !== text) {
+      lastHoverTextRef.current = text;
+      onHover?.(text);
+    }
   };
 
   return (
     <div
       className={`ctx-forecast-ribbon ctx-forecast-ribbon--${place}`}
+      onPointerEnter={onEnter}
       onPointerMove={onMove}
       onPointerLeave={() => {
-        setHover(null);
-        onHover?.(null);
+        rectRef.current = null;
+        if (place !== "track") setHover(null);
+        if (lastHoverTextRef.current !== null) {
+          lastHoverTextRef.current = null;
+          onHover?.(null);
+        }
       }}
     >
       <div className="ctx-forecast-ribbon__rail" style={{ background: gradient }} />

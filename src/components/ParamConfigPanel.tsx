@@ -1173,7 +1173,7 @@ export default function ParamConfigPanel({
                 key={p.id}
                 type="button"
                 onClick={() => setSelectedProviderId(p.id)}
-                className={`px-2 py-0.5 type-label font-mono rounded-sm transition-all ${selectedProviderId === p.id ? "provider-pill-active border" : "provider-pill border"}`}
+                className={`px-2 py-0.5 type-label font-mono rounded-sm transition-colors ${selectedProviderId === p.id ? "provider-pill-active border" : "provider-pill border"}`}
               >
                 {p.display_name}
               </button>
@@ -1471,7 +1471,7 @@ export default function ParamConfigPanel({
                                   <div
                                     data-row-idx={catalogIdx}
                                     title={structureLocked ? FACTORY_PARAM_LOCKED_TOOLTIP : def.key}
-                                    className={`config-param-row flex items-center gap-2 p-2 rounded transition-all duration-150 ${
+                                    className={`config-param-row flex items-center gap-2 p-2 rounded transition-colors duration-150 ${
                                       (dragging && def.key === dragKeyRef.current)
                                         ? "cfg-bord--warn--a60 cfg-fill--warn--a10 opacity-70"
                                         : isRowDimmed

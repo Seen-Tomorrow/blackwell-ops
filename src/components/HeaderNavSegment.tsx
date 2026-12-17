@@ -59,6 +59,7 @@ export default function HeaderNavSegment({
   const [thumb, setThumb] = useState({ left: 2, top: 2, width: 0, height: 0 });
 
   useLayoutEffect(() => {
+    if (n <= 2) return;
     const root = rootRef.current;
     if (!root) return;
     const measure = () => {
@@ -66,23 +67,25 @@ export default function HeaderNavSegment({
         `[data-seg-i="${activeIndex}"]`,
       );
       if (!btn) return;
-      setThumb({
-        left: btn.offsetLeft,
-        top: btn.offsetTop,
-        width: btn.offsetWidth,
-        height: btn.offsetHeight,
-      });
+      const left = btn.offsetLeft;
+      const top = btn.offsetTop;
+      const width = btn.offsetWidth;
+      const height = btn.offsetHeight;
+      setThumb((prev) =>
+        prev.left === left && prev.top === top && prev.width === width && prev.height === height
+          ? prev
+          : { left, top, width, height },
+      );
     };
     measure();
-    let ro: ResizeObserver | null = null;
     if (typeof ResizeObserver !== "undefined") {
-      ro = new ResizeObserver(measure);
+      const ro = new ResizeObserver(measure);
       ro.observe(root);
-      root.querySelectorAll("[data-seg-i]").forEach((el) => ro!.observe(el));
+      root.querySelectorAll("[data-seg-i]").forEach((el) => ro.observe(el));
+      return () => ro.disconnect();
     }
     window.addEventListener("resize", measure);
     return () => {
-      ro?.disconnect();
       window.removeEventListener("resize", measure);
     };
   }, [activeIndex, n]);

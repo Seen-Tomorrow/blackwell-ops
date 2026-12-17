@@ -1,9 +1,15 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import type { ModelEntry, ModelMetadata, CatalogUpdateEntry, DownloadTask } from "../lib/types";
 import { BAKED_MTP_BADGE, draftRoleBadge, draftRoleFromModel, hasBakedMtp, isAttachmentModel, isExternalDraftOnly } from "../lib/specDraft";
 import { revealPathInExplorer } from "../lib/utils";
 import { dispatchNavigateModelHub } from "../lib/events";
 import { ENDPOINT_ROLE_LABEL, type EndpointRole } from "../lib/catalogQuickAccess";
+
+const CARD_DATE_FMT = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  year: "2-digit",
+});
 
 /**
  * Compact param-count formatting with T/B/M suffix.
@@ -93,27 +99,27 @@ interface ModelCardProps {
   onSelect: (model: ModelEntry) => void;
   hfUpdateKind?: "header" | "full" | "current" | null;
   hfUpdateBusy?: boolean;
-  onApplyHfUpdate?: () => void;
+  onApplyHfUpdate?: (modelPath: string) => void;
   pinned?: boolean;
   onTogglePin?: (model: ModelEntry) => void;
   endpointRole?: EndpointRole | null;
   /** Transient result of the most recent update check — renders a fading bubble. */
   checkVerdict?: CatalogUpdateEntry | null;
   /** Click-to-dismiss the verdict-only bubble (UP TO DATE / NOT PAIRED). */
-  onBubbleDismiss?: () => void;
+  onBubbleDismiss?: (modelPath: string) => void;
   /** Per-card Hub check — replaces the old catalog-wide CHECK UPDATE chip. */
-  onCheckUpdate?: () => void;
+  onCheckUpdate?: (modelPath: string) => void;
   /** This card's check is running (spinner). */
   checkBusy?: boolean;
   /** Another card's check is running — keep the action disabled, no spinner. */
   checkDisabled?: boolean;
   /** Manually pair an unpaired model with an HF owner/repo ID. */
-  onPairHfRepo?: (repoId: string) => Promise<void>;
+  onPairHfRepo?: (modelPath: string, repoId: string) => Promise<void>;
   /** Live active download/Xet update for this model (renders mini progress widget). */
   activeDownload?: DownloadTask | null;
 }
 
-export default function ModelCard({
+const ModelCard = memo(function ModelCard({
   model,
   isSelected,
   onSelect,
@@ -191,11 +197,7 @@ export default function ModelCard({
     : 'model-card-quant-badge model-card-quant-badge--cyan mcard-quant--cyan border';
 
   const dateLabel = model.metadata?.file_created
-    ? new Date(model.metadata.file_created * 1000).toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "2-digit",
-      })
+    ? CARD_DATE_FMT.format(model.metadata.file_created * 1000)
     : "--";
 
   // Update-check verdict for this card: UP TO DATE / NOT PAIRED / HEADER / FULL.
@@ -218,7 +220,7 @@ export default function ModelCard({
     setPairBusy(true);
     setPairError(null);
     try {
-      await onPairHfRepo(trimmed);
+      await onPairHfRepo(model.path, trimmed);
     } catch (err) {
       setPairError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -349,7 +351,7 @@ export default function ModelCard({
                   void submitPair();
                 } else if (e.key === "Escape") {
                   e.preventDefault();
-                  onBubbleDismiss?.();
+                  onBubbleDismiss?.(model.path);
                 }
               }}
             />
@@ -364,7 +366,7 @@ export default function ModelCard({
             <button
               type="button"
               className="model-card-check-bubble__dismiss"
-              onClick={() => onBubbleDismiss?.()}
+              onClick={() => onBubbleDismiss?.(model.path)}
               aria-label="Dismiss"
               title="Dismiss"
             >
@@ -407,7 +409,7 @@ export default function ModelCard({
                   className="model-card-check-bubble__btn"
                   onClick={(e) => {
                     e.stopPropagation();
-                    onApplyHfUpdate();
+                    onApplyHfUpdate(model.path);
                   }}
                   disabled={hfUpdateBusy}
                 >
@@ -417,7 +419,7 @@ export default function ModelCard({
               <button
                 type="button"
                 className="model-card-check-bubble__dismiss"
-                onClick={() => onBubbleDismiss?.()}
+                onClick={() => onBubbleDismiss?.(model.path)}
                 aria-label="Dismiss"
                 title="Dismiss"
               >
@@ -434,7 +436,7 @@ export default function ModelCard({
           title={checkVerdict?.reason || undefined}
           onClick={(e) => {
             e.stopPropagation();
-            onBubbleDismiss?.();
+            onBubbleDismiss?.(model.path);
           }}
         >
           <span className="model-card-check-bubble__icon" aria-hidden>{checkBubble.icon}</span>
@@ -526,7 +528,7 @@ export default function ModelCard({
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                onCheckUpdate();
+                onCheckUpdate(model.path);
               }}
               disabled={checkBusy || checkDisabled}
               className={`mcard-check${checkBusy ? " mcard-check--busy" : ""}`}
@@ -541,7 +543,7 @@ export default function ModelCard({
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                onApplyHfUpdate?.();
+                onApplyHfUpdate?.(model.path);
               }}
               disabled={hfUpdateBusy}
               className="mcard-hf type-micro font-mono px-1 py-0.5 rounded-sm border mcard-hf--header disabled:opacity-40"
@@ -555,7 +557,7 @@ export default function ModelCard({
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                onApplyHfUpdate?.();
+                onApplyHfUpdate?.(model.path);
               }}
               disabled={hfUpdateBusy}
               className="mcard-hf type-micro font-mono px-1 py-0.5 rounded-sm border mcard-hf--full disabled:opacity-40"
@@ -578,4 +580,6 @@ export default function ModelCard({
       </div>
     </div>
   );
-}
+});
+
+export default ModelCard;

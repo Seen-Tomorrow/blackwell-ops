@@ -301,6 +301,8 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 56px;
 }
 
 .steerCard {
@@ -359,6 +361,8 @@
   border-radius: 6px;
   border: 1px solid color-mix(in srgb, var(--theme-border) 75%, transparent);
   background: color-mix(in srgb, var(--theme-panel) 55%, transparent);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 84px;
 }
 
 .reasoningBox {
@@ -376,6 +380,8 @@
   background: color-mix(in srgb, var(--theme-panel) 78%, transparent);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 36px;
 }
 
 .toolCardError {

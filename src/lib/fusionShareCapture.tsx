@@ -1517,17 +1517,29 @@ async function renderFusionSharePngOnce(
   pinFusionCaptureFonts(frame);
   forceFusionCapturePaint(frame);
 
+  const releaseCanvas = (canvas: HTMLCanvasElement | null) => {
+    if (!canvas) return;
+    canvas.width = 0;
+    canvas.height = 0;
+  };
+  let headerCanvas: HTMLCanvasElement | null = null;
+  let frameCanvas: HTMLCanvasElement | null = null;
+  let merged: HTMLCanvasElement | null = null;
+
   try {
-    let headerCanvas = await captureMountedShell(headerShell, {
+    headerCanvas = await captureMountedShell(headerShell, {
       backgroundColor: colors.panelAccent,
       canvasWidth: targetHeaderW,
       canvasHeight: targetHeaderH,
     });
 
     if (!canvasHasVisiblePixels(headerCanvas)) {
+      releaseCanvas(headerCanvas);
       headerCanvas = drawHeaderFallbackCanvas(targetHeaderW, pixelRatio);
     } else if (headerCanvas.width !== targetHeaderW || headerCanvas.height !== targetHeaderH) {
-      headerCanvas = cropCanvas(headerCanvas, targetHeaderW, targetHeaderH, colors.panelAccent);
+      const cropped = cropCanvas(headerCanvas, targetHeaderW, targetHeaderH, colors.panelAccent);
+      releaseCanvas(headerCanvas);
+      headerCanvas = cropped;
     }
 
     mountCaptureShell(stage);
@@ -1535,7 +1547,7 @@ async function renderFusionSharePngOnce(
     applyGlassFit(glassFit, frame, layout);
     await waitForPaint(4);
 
-    let frameCanvas = await captureNode(stage, {
+    frameCanvas = await captureNode(stage, {
       backgroundColor: colors.panelAccent,
       canvasWidth: targetFrameW,
       canvasHeight: targetFrameH,
@@ -1547,6 +1559,8 @@ async function renderFusionSharePngOnce(
      * so renderFusionSharePng's second pass runs.
      */
     if (!canvasHasBezelContent(frameCanvas, pixelRatio, colors.industrialBg)) {
+      releaseCanvas(frameCanvas);
+      frameCanvas = null;
       unmountCaptureShell(stage);
       await ensureWindowFocused();
       mountCaptureShell(stage);
@@ -1564,12 +1578,21 @@ async function renderFusionSharePngOnce(
     unmountCaptureShell(stage);
 
     if (frameCanvas.width !== targetFrameW || frameCanvas.height !== targetFrameH) {
-      frameCanvas = cropCanvas(frameCanvas, targetFrameW, targetFrameH, colors.panelAccent);
+      const cropped = cropCanvas(frameCanvas, targetFrameW, targetFrameH, colors.panelAccent);
+      releaseCanvas(frameCanvas);
+      frameCanvas = cropped;
     }
 
-    const merged = mergeCanvases(headerCanvas, frameCanvas, colors.cardFill);
+    merged = mergeCanvases(headerCanvas, frameCanvas, colors.cardFill);
+    releaseCanvas(headerCanvas);
+    headerCanvas = null;
+    releaseCanvas(frameCanvas);
+    frameCanvas = null;
     return await canvasToBlob(merged);
   } finally {
+    releaseCanvas(headerCanvas);
+    releaseCanvas(frameCanvas);
+    releaseCanvas(merged);
     themeLock.restore();
     restoreCaptureRemoved(removedChrome);
     restoreForecastPadding(paddingRestore);

@@ -312,6 +312,7 @@ interface EngineConfigPanelProps {
   onSelectEngine?: (slotIdx: number) => void; // Callback to select a running engine
   setupGuide: SetupGuideState;
   workspaceLayout: WorkspaceLayoutState;
+  visible?: boolean;
 }
 
 export default function EngineConfigPanel(props: EngineConfigPanelProps) {
@@ -332,6 +333,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     onSelectEngine,
     setupGuide,
     workspaceLayout,
+    visible = true,
   } = props;
   const { buildProgress } = useFoundry();
   // Catalog keeps a copy of providers from App — refresh directly so profile chips match Config after Foundry builds.
@@ -1084,7 +1086,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     planGpus,
     gpuCalibration,
     planKnobs,
-    committedSlotsFromStack(stack),
+    runningSlotsForPlan,
   );
   // Layer geometry is what the layer split really gets. Without it the forecast falls back
   // to a proportional split, which is the drift the plan exists to remove.
@@ -1571,25 +1573,47 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
       const spanLeft = (leftRect?.left ?? rect.left) + inset;
       const spanRight = (railRect?.left ?? rect.left) - inset;
 
-      setCustomFlagsPopoverPos({
+      const nextPos = {
         top: rect.top,
         left: spanLeft,
         right: Math.max(inset, window.innerWidth - spanRight),
         width: Math.max(280, spanRight - spanLeft),
-        placement: "rail-left",
+        placement: "rail-left" as const,
         maxHeight: 88,
-      });
+      };
+      setCustomFlagsPopoverPos((prev) =>
+        prev
+        && prev.top === nextPos.top
+        && prev.left === nextPos.left
+        && prev.right === nextPos.right
+        && prev.width === nextPos.width
+        && prev.placement === nextPos.placement
+        && prev.maxHeight === nextPos.maxHeight
+          ? prev
+          : nextPos,
+      );
       return;
     }
 
-    setCustomFlagsPopoverPos({
+    const nextPos = {
       top: rect.top,
       left: rect.left,
       right: 0,
       width: rect.width,
-      placement: "above",
+      placement: "above" as const,
       maxHeight: 140,
-    });
+    };
+    setCustomFlagsPopoverPos((prev) =>
+      prev
+      && prev.top === nextPos.top
+      && prev.left === nextPos.left
+      && prev.right === nextPos.right
+      && prev.width === nextPos.width
+      && prev.placement === nextPos.placement
+      && prev.maxHeight === nextPos.maxHeight
+        ? prev
+        : nextPos,
+    );
   }, []);
 
   useLayoutEffect(() => {
@@ -1601,10 +1625,18 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
 
   useEffect(() => {
     if (!customFlagsEditorOpen) return;
-    const onResize = () => updateCustomFlagsPopoverPos();
+    let rafId = 0;
+    const onResize = () => {
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        updateCustomFlagsPopoverPos();
+      });
+    };
     window.addEventListener("resize", onResize);
     window.addEventListener("scroll", onResize, true);
     return () => {
+      if (rafId) cancelAnimationFrame(rafId);
       window.removeEventListener("resize", onResize);
       window.removeEventListener("scroll", onResize, true);
     };
@@ -1708,7 +1740,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
                   <button
                     type="button"
                     onClick={() => setTestFlagsMode((m) => (m === "add" ? "replace" : "add"))}
-                    className={`px-1.5 py-0 type-micro font-mono border rounded-sm transition-all duration-150 cursor-pointer ${
+                    className={`px-1.5 py-0 type-micro font-mono border rounded-sm transition-colors duration-150 cursor-pointer ${
                       testFlagsMode === "add" ? "mode-btn-add" : "mode-btn-replace"
                     }`}
                   >
@@ -1721,7 +1753,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
                     setCustomFlagsEditorOpen(false);
                     setTestFlagsEnabled((v) => !v);
                   }}
-                  className={`px-1.5 py-0 type-micro font-mono border rounded-sm transition-all duration-150 cursor-pointer ${
+                  className={`px-1.5 py-0 type-micro font-mono border rounded-sm transition-colors duration-150 cursor-pointer ${
                     testFlagsEnabled ? "mode-btn-add" : "mode-btn-off"
                   }`}
                 >
@@ -3203,6 +3235,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
         }
       >
       <EngineGpuForecast
+        visible={visible}
         displayMeasureRef={hwMonitorOpen || showLaunchRail ? launchRailDisplayMeasureRef : undefined}
         onboardingArea={onboardingDisplay.area}
         onboardingFrame={onboardingDisplay.frame}

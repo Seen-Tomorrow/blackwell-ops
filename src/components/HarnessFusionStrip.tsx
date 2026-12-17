@@ -104,10 +104,12 @@ export default function HarnessFusionStrip({
   const activeThreadIdRef = useRef(activeThreadId ?? null);
   activeThreadIdRef.current = activeThreadId ?? null;
 
-  // Keep the 30s SWARM ring buffers warm across layout switches (SIDE / STACK / SINGLE / collapsed).
+  // Keep the 30s SWARM ring buffers warm across layout switches (SIDE / STACK / SINGLE / collapsed),
+  // but run ONLY on the visible Harness tab (prevents duplicate 10 Hz samplers when both Codex
+  // and Native Harness workspaces stay mounted) and pause when the window is hidden.
   useEffect(() => {
     syncSwarmEngines(liveEntries.length === 0 ? "" : entryKey);
-    if (liveEntries.length === 0 || anyLoading) {
+    if (!visible || liveEntries.length === 0 || anyLoading) {
       return;
     }
 
@@ -123,6 +125,7 @@ export default function HarnessFusionStrip({
     );
 
     const pushSample = () => {
+      if (document.hidden) return;
       const summary = buildSwarmSummary(
         entriesRef.current,
         snapshotsRef.current,
@@ -132,7 +135,7 @@ export default function HarnessFusionStrip({
       sampleSwarmHistory(summary, performance.now());
     };
 
-    if (performance.now() - getSwarmHistory().lastSampleAt >= SWARM_SAMPLE_INTERVAL_MS) {
+    if (!document.hidden && performance.now() - getSwarmHistory().lastSampleAt >= SWARM_SAMPLE_INTERVAL_MS) {
       pushSample();
     }
     const timer = setInterval(pushSample, SWARM_SAMPLE_INTERVAL_MS);
@@ -141,7 +144,7 @@ export default function HarnessFusionStrip({
       clearInterval(timer);
       for (const u of unsubs) u();
     };
-  }, [entryKey, anyLoading, liveEntries.length]);
+  }, [visible, entryKey, anyLoading, liveEntries.length]);
 
   useEffect(() => {
     if (entriesRef.current.length === 0 || anyLoading) return;

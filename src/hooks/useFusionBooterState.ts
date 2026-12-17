@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { frontendPollEnabled } from "../lib/debugFlags";
 import type { GpuInfo } from "../lib/types";
@@ -73,11 +73,13 @@ export function useFusionBooterState({
     initBooterSession(slotIdx, port, modelLayerTotal);
   }, [slotIdx, port, modelLayerTotal]);
 
-  const revision = useSyncExternalStore(
-    (cb) => subscribeBooterSession(slotIdx, cb),
-    () => getBooterRevision(slotIdx),
-    () => getBooterRevision(slotIdx),
+  const subscribe = useCallback(
+    (cb: () => void) => subscribeBooterSession(slotIdx, cb),
+    [slotIdx],
   );
+  const getSnapshot = useCallback(() => getBooterRevision(slotIdx), [slotIdx]);
+
+  const revision = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 
   const session = getBooterSession(slotIdx);
 
@@ -106,10 +108,12 @@ export function useFusionBooterState({
   useEffect(() => {
     if (!active || !session) return;
     const id = window.setInterval(() => {
-      setElapsedSec(elapsedSecForSession(session));
+      if (document.hidden) return;
+      const next = elapsedSecForSession(session);
+      setElapsedSec((prev) => (prev === next ? prev : next));
     }, 250);
     return () => window.clearInterval(id);
-  }, [active, session, revision]);
+  }, [active, session]);
 
   useEffect(() => {
     setLiveGpus(gpus);
@@ -120,16 +124,25 @@ export function useFusionBooterState({
   useEffect(() => {
     if (!pollingActive || !frontendPollEnabled()) return;
     let cancelled = false;
+    let inFlight = false;
 
     const pollGpu = async () => {
+      if (inFlight || document.hidden) return;
+      inFlight = true;
       try {
         const data = await invoke<GpuInfo[]>("scan_gpus");
         if (!cancelled) setLiveGpus(applyDevGpuTopo(data));
-      } catch {}
+      } catch {
+        /* keep last */
+      } finally {
+        inFlight = false;
+      }
     };
 
-    pollGpu();
-    const gpuId = window.setInterval(pollGpu, 500);
+    void pollGpu();
+    const gpuId = window.setInterval((): void => {
+      void pollGpu();
+    }, 500);
     return () => {
       cancelled = true;
       window.clearInterval(gpuId);
@@ -139,8 +152,11 @@ export function useFusionBooterState({
   useEffect(() => {
     if (!pollingActive || !frontendPollEnabled()) return;
     let cancelled = false;
+    let inFlight = false;
 
     const pollDisk = async () => {
+      if (inFlight || document.hidden) return;
+      inFlight = true;
       try {
         const data = await invoke<{ read_mib_per_s: number }>("scan_disk_io", { slotIdx });
         const mib = clampDiskReadMibPerS(data.read_mib_per_s ?? 0);
@@ -149,11 +165,15 @@ export function useFusionBooterState({
         }
       } catch {
         if (!cancelled) patchBooterSession(slotIdx, { diskReadMibPerS: 0 });
+      } finally {
+        inFlight = false;
       }
     };
 
-    pollDisk();
-    const id = window.setInterval(pollDisk, 350);
+    void pollDisk();
+    const id = window.setInterval((): void => {
+      void pollDisk();
+    }, 350);
     return () => {
       cancelled = true;
       window.clearInterval(id);

@@ -219,6 +219,12 @@
   color: var(--boc-text-muted);
 }
 
+.boc-line {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 18px;
+  contain: layout style;
+}
+
 .boc-line__ts {
   color: var(--boc-text-muted);
 }

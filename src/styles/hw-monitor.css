@@ -335,6 +335,7 @@
   gap: 6px;
   min-width: 0;
   min-height: 0;
+  contain: layout style;
 }
 
 .hw-totals__pair {
@@ -501,6 +502,7 @@
   border-radius: 4px;
   border: 1px solid color-mix(in srgb, var(--theme-border) 42%, transparent);
   overflow: hidden;
+  contain: layout style;
 }
 
 .hw-cpu[data-cores="open"] {
@@ -758,6 +760,7 @@
   background: transparent;
   cursor: pointer;
   overflow: hidden;
+  contain: layout style;
   transition: border-color 0.12s ease;
 }
 

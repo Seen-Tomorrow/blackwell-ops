@@ -228,26 +228,32 @@ function HeaderNav({
       const natural = sub.scrollWidth;
       const maxLeft = Math.max(0, cluster.clientWidth - natural);
       const left = Math.max(0, Math.min(mid, maxLeft));
-      setSubAnchor({
-        left,
-        width: active.offsetWidth,
-        // Slide left so the rail stays under its parent when the anchor was clamped.
-        shift: mid > maxLeft ? mid - maxLeft : 0,
-      });
+      const width = active.offsetWidth;
+      // Slide left so the rail stays under its parent when the anchor was clamped.
+      const shift = mid > maxLeft ? mid - maxLeft : 0;
+      setSubAnchor((prev) =>
+        prev.left === left && prev.width === width && prev.shift === shift
+          ? prev
+          : { left, width, shift },
+      );
     };
 
     measure();
     const raf = requestAnimationFrame(measure);
-    const ro =
-      typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
-    ro?.observe(cluster);
-    ro?.observe(subRef.current ?? cluster);
-    const primary = cluster.querySelector(".app-header__primary-switch");
-    if (primary) ro?.observe(primary);
+    if (typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver(measure);
+      ro.observe(cluster);
+      if (subRef.current && subRef.current !== cluster) ro.observe(subRef.current);
+      const primary = cluster.querySelector(".app-header__primary-switch");
+      if (primary) ro.observe(primary);
+      return () => {
+        cancelAnimationFrame(raf);
+        ro.disconnect();
+      };
+    }
     window.addEventListener("resize", measure);
     return () => {
       cancelAnimationFrame(raf);
-      ro?.disconnect();
       window.removeEventListener("resize", measure);
     };
   }, [showSubRail, primaryId, chromeScale, zoom, shellWidthPx, primaryOptions, qsHeightPx]);

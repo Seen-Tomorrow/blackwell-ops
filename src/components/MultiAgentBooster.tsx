@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { dispatchAppEvent, EVENTS } from "../lib/events";
 import { dflashVariantBadge, type DraftPickListItem, type SpecCapability } from "../lib/specDraft";
@@ -252,20 +252,30 @@ export default function MultiAgentBooster({
   const [companionBusy, setCompanionBusy] = useState(false);
   const [pickSlot, setPickSlot] = useState<{ role: CompanionRole | null } | null>(null);
 
+  const companionReqSeqRef = useRef(0);
   const reloadCompanions = useCallback(async () => {
+    const reqSeq = ++companionReqSeqRef.current;
     if (!modelPath) {
       setCompanionReport(null);
       return;
     }
     try {
-      setCompanionReport(await invoke<CompanionReport>("resolve_companions", { modelPath }));
+      const report = await invoke<CompanionReport>("resolve_companions", { modelPath });
+      if (reqSeq === companionReqSeqRef.current) {
+        setCompanionReport(report);
+      }
     } catch {
-      setCompanionReport(null);
+      if (reqSeq === companionReqSeqRef.current) {
+        setCompanionReport(null);
+      }
     }
   }, [modelPath]);
 
   useEffect(() => {
     void reloadCompanions();
+    return () => {
+      companionReqSeqRef.current += 1;
+    };
   }, [reloadCompanions]);
 
   const setCompanion = useCallback(

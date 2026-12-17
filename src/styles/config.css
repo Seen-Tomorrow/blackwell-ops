@@ -616,7 +616,10 @@
 .running-engine-card {
   background: #222522;
   border-color: rgba(120, 120, 120, 0.25);
-  transition: all 0.15s ease;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
 .running-engine-card:hover {
@@ -1003,10 +1006,11 @@
 [data-config-panel] .config-value-segment.config-value-segment--rail .config-value-segment__thumb {
   position: absolute;
   /* Follow the selected chip box — never stretch full rail height when options wrap */
-  top: var(--seg-thumb-top, 2px);
-  left: var(--seg-thumb-left, 2px);
+  top: 0;
+  left: 0;
   width: var(--seg-thumb-width, 0px);
   height: var(--seg-thumb-height, 0px);
+  transform: translate3d(var(--seg-thumb-left, 2px), var(--seg-thumb-top, 2px), 0);
   border-radius: 3px;
   background: linear-gradient(
     180deg,
@@ -1018,8 +1022,7 @@
     0 0 8px color-mix(in srgb, var(--theme-accent-glow) 55%, transparent),
     inset 0 1px 0 var(--fixed-white-a12);
   transition:
-    left 0.22s cubic-bezier(0.22, 1, 0.36, 1),
-    top 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
     width 0.22s cubic-bezier(0.22, 1, 0.36, 1),
     height 0.22s cubic-bezier(0.22, 1, 0.36, 1);
   pointer-events: none;

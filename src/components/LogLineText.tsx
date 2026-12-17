@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from "react";
+import { memo, useMemo, type ReactNode } from "react";
 import AnsiText from "./AnsiText";
 import { parseLogSearchTerms } from "../lib/logSearch";
 
@@ -79,7 +79,7 @@ interface LogLineTextProps {
 }
 
 /** Log line with optional multi-term highlight; ANSI rendering is toggleable. */
-export default function LogLineText({
+export default memo(function LogLineText({
   text,
   highlightQuery,
   ansiEnabled = true,
@@ -112,4 +112,4 @@ export default function LogLineText({
       {plainText}
     </span>
   );
-}
+});

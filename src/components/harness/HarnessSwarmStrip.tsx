@@ -7,6 +7,7 @@ import {
   SWARM_PULSE_DURATION_MS,
   SWARM_SPARK_HISTORY,
   getSwarmHistory,
+  subscribeSwarmHistory,
   touchSwarmHeldHero,
 } from "../../lib/swarmHistoryStore";
 import type { FusionUpdate, StackEntry } from "../../lib/types";
@@ -138,22 +139,37 @@ export default function HarnessSwarmStrip({
     };
   }, [entryKey]);
 
-  // Canvas animation + ring-buffer sampler (30-45s waterfall + sparkline).
+  // Event-driven canvas drawing (10 Hz on store samples + ResizeObserver) instead of
+  // an unconditional 60-240 Hz rAF + getBoundingClientRect() loop while idle.
+  // Only spins rAF during the 700 ms spawn/done pulse animation window.
   useEffect(() => {
     let raf = 0;
-    const syncCanvasSize = (canvas: HTMLCanvasElement) => {
+    let disposed = false;
+    const sizeCache = new WeakMap<HTMLCanvasElement, { w: number; h: number }>();
+
+    const measureCanvas = (canvas: HTMLCanvasElement) => {
       const rect = canvas.getBoundingClientRect();
+      const size = { w: rect.width, h: rect.height };
+      sizeCache.set(canvas, size);
+      return size;
+    };
+
+    const syncCanvasSize = (canvas: HTMLCanvasElement) => {
+      const cached = sizeCache.get(canvas) ?? measureCanvas(canvas);
       const dpr = window.devicePixelRatio || 1;
-      const w = Math.max(1, Math.round(rect.width * dpr));
-      const h = Math.max(1, Math.round(rect.height * dpr));
+      const w = Math.max(1, Math.round(cached.w * dpr));
+      const h = Math.max(1, Math.round(cached.h * dpr));
       if (canvas.width !== w || canvas.height !== h) {
         canvas.width = w;
         canvas.height = h;
       }
-      return { w: rect.width, h: rect.height, dpr };
+      return { w: cached.w, h: cached.h, dpr };
     };
 
     const drawFrame = (now: number) => {
+      raf = 0;
+      if (disposed || document.hidden) return;
+
       const sum = buildSwarmSummary(
         entriesRef.current,
         snapshotsRef.current,
@@ -272,10 +288,11 @@ export default function HarnessSwarmStrip({
           ctx.save();
           ctx.scale(dpr, dpr);
           ctx.clearRect(0, 0, w, h);
-          const peak = Math.max(
-            120,
-            ...pts.map((p) => p.brain + p.worker),
-          );
+          let peak = 120;
+          for (let i = 0; i < pts.length; i += 1) {
+            const sumPt = pts[i].brain + pts[i].worker;
+            if (sumPt > peak) peak = sumPt;
+          }
           const colW = w / SWARM_SPARK_HISTORY;
           const offset = SWARM_SPARK_HISTORY - pts.length;
           for (let i = 0; i < pts.length; i++) {
@@ -301,11 +318,52 @@ export default function HarnessSwarmStrip({
         }
       }
 
+      // Only keep vsync rAF alive while a 700 ms spawn/done pulse is actively animating.
+      const hasLivePulse = hist.pulses.some(
+        (p) => now - p.startedAt >= 0 && now - p.startedAt < SWARM_PULSE_DURATION_MS,
+      );
+      if (hasLivePulse && !disposed) {
+        raf = requestAnimationFrame(drawFrame);
+      }
+    };
+
+    const scheduleDraw = () => {
+      if (disposed || document.hidden || raf !== 0) return;
       raf = requestAnimationFrame(drawFrame);
     };
 
-    raf = requestAnimationFrame(drawFrame);
-    return () => cancelAnimationFrame(raf);
+    const ro =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver((entries) => {
+            for (const entry of entries) {
+              const target = entry.target as HTMLCanvasElement;
+              sizeCache.set(target, {
+                w: entry.contentRect.width,
+                h: entry.contentRect.height,
+              });
+            }
+            scheduleDraw();
+          })
+        : null;
+    if (ro) {
+      if (analyzerCanvasRef.current) ro.observe(analyzerCanvasRef.current);
+      if (sparkCanvasRef.current) ro.observe(sparkCanvasRef.current);
+    }
+
+    const unsubHistory = subscribeSwarmHistory(scheduleDraw);
+    const onVis = () => {
+      if (!document.hidden) scheduleDraw();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    scheduleDraw();
+
+    return () => {
+      disposed = true;
+      if (raf) cancelAnimationFrame(raf);
+      ro?.disconnect();
+      unsubHistory();
+      document.removeEventListener("visibilitychange", onVis);
+    };
   }, []);
 
   const nowMs = performance.now();
@@ -426,7 +484,7 @@ export default function HarnessSwarmStrip({
                       className={`${styles.laneCtxFill} ${
                         lane.phase === "PP" ? styles.laneCtxFillPp : ""
                       }`}
-                      style={{ width: `${Math.round(lane.ctxPct)}%` }}
+                      style={{ transform: `scaleX(${Math.round(lane.ctxPct) / 100})` }}
                     />
                   </span>
                 </>

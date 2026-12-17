@@ -130,6 +130,7 @@ export default function CockpitSlider({
   const { trackRef, trackWidthPx } = useTrackWidth();
   const [dragging, setDragging] = useState(false);
   const dragRef = useRef(false);
+  const dragRectRef = useRef<{ left: number; width: number } | null>(null);
 
   const hasAbove = options.some((o) => Boolean(o.aboveLabel));
   // The corner label shares the top strip with the above-mark values, so that strip
@@ -149,14 +150,14 @@ export default function CockpitSlider({
     (idx: number) => {
       const safe = Math.max(0, Math.min(options.length - 1, idx));
       const opt = options[safe];
-      if (opt && !opt.disabled) onChange(opt.id);
+      if (opt && !opt.disabled && opt.id !== value) onChange(opt.id);
     },
-    [options, onChange],
+    [options, onChange, value],
   );
 
   const updateFromClientX = useCallback(
     (clientX: number, trackEl: HTMLDivElement) => {
-      const rect = trackEl.getBoundingClientRect();
+      const rect = dragRectRef.current ?? trackEl.getBoundingClientRect();
       commitIndex(indexFromClientX(clientX, rect.left, rect.width, options.length));
     },
     [commitIndex, options.length],
@@ -165,6 +166,8 @@ export default function CockpitSlider({
   const handleTrackPointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       if ((e.target as HTMLElement).closest("[data-cockpit-mark]")) return;
+      const rect = e.currentTarget.getBoundingClientRect();
+      dragRectRef.current = rect.width > 0 ? { left: rect.left, width: rect.width } : null;
       dragRef.current = true;
       setDragging(true);
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -184,6 +187,7 @@ export default function CockpitSlider({
   const endDrag = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragRef.current) return;
     dragRef.current = false;
+    dragRectRef.current = null;
     setDragging(false);
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
@@ -193,6 +197,7 @@ export default function CockpitSlider({
   useEffect(() => {
     const stop = () => {
       dragRef.current = false;
+      dragRectRef.current = null;
       setDragging(false);
     };
     window.addEventListener("pointerup", stop);

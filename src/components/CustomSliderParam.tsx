@@ -112,9 +112,14 @@ export default function CustomSliderParam({
   const [hoveredLearned, setHoveredLearned] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
   const dragRef = useRef(false);
+  const dragRectRef = useRef<{ left: number; width: number } | null>(null);
   const commitValue = useCallback(
-    (val: number) => onChange(clampSteppedValue(val, min, max, step)),
-    [onChange, min, max, step],
+    (val: number) => {
+      const clamped = clampSteppedValue(val, min, max, step);
+      if (clamped === numericValue) return;
+      onChange(clamped);
+    },
+    [onChange, min, max, step, numericValue],
   );
 
   const handleKeyDown = useCallback(
@@ -165,7 +170,7 @@ export default function CustomSliderParam({
 
   const updateFromClientX = useCallback(
     (clientX: number, trackEl: HTMLDivElement, freeDrag: boolean) => {
-      const rect = trackEl.getBoundingClientRect();
+      const rect = dragRectRef.current ?? trackEl.getBoundingClientRect();
       const raw = valueFromPointerX(
         clientX,
         rect.left,
@@ -197,6 +202,8 @@ export default function CustomSliderParam({
   const handleTrackPointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       if ((e.target as HTMLElement).closest("[data-preset-tick]")) return;
+      const rect = e.currentTarget.getBoundingClientRect();
+      dragRectRef.current = rect.width > 0 ? { left: rect.left, width: rect.width } : null;
       dragRef.current = true;
       setDragging(true);
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -216,6 +223,7 @@ export default function CustomSliderParam({
   const endDrag = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragRef.current) return;
     dragRef.current = false;
+    dragRectRef.current = null;
     setDragging(false);
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
@@ -225,6 +233,7 @@ export default function CustomSliderParam({
   useEffect(() => {
     const stop = () => {
       dragRef.current = false;
+      dragRectRef.current = null;
       setDragging(false);
     };
     window.addEventListener("pointerup", stop);

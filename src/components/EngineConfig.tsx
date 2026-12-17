@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
-import { useFoundry } from "../hooks/useFoundry";
+import { useFoundryActions } from "../hooks/useFoundry";
 import { useSoftwareUpdates } from "../context/SoftwareUpdatesContext";
 import { modeSourceLabel } from "../lib/engineOverview";
 import { dispatchNavigateConfig } from "../lib/events";
@@ -29,7 +29,7 @@ export default function EngineConfig() {
 
   const [actionError, setActionError] = useState<string | null>(null);
   const [manage, setManage] = useState<string | null>(null);
-  const { openFoundryBuild } = useFoundry();
+  const { openFoundryBuild } = useFoundryActions();
 
   useEffect(() => {
     void refresh({ force: false });

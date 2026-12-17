@@ -2,11 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { ExpVersionCatalog, FoundryChangelog, FoundryCommitChangelog, FoundryFlagDefaults, FoundrySourcePreview, ProviderConfig } from "../lib/types";
 import { profileEnvLookup } from "../lib/types";
-import { useTelemetry } from "../context/TelemetryContext";
+import { useGpuFitTelemetry } from "../context/TelemetryContext";
 import { ENV_META, type Env } from "../lib/foundry_constants";
 import { dispatchAppEvent, EVENTS } from "../lib/events";
 import { engineVersionParts } from "../lib/engineOverview";
-import { useFoundry } from "../hooks/useFoundry";
+import { useFoundryActions } from "../hooks/useFoundry";
 import { useDownloadTasks } from "../hooks/useDownloadTasks";
 import { useTauriListen } from "../hooks/useTauriListen";
 import SdkComponentsPanel, { type ToolchainInstallInfo } from "./SdkComponentsPanel";
@@ -135,10 +135,10 @@ export default function FoundryBuildForm({
   onModeChange,
   onManageCache,
 }: FoundryBuildFormProps) {
-  const { cpu } = useTelemetry();
-  const { startBuild } = useFoundry();
-  const cpuThreads = cpu?.threads ?? 0;
-  const cpuPhysical = cpu?.cores ?? 0;
+  const { cpuTopology } = useGpuFitTelemetry();
+  const { startBuild } = useFoundryActions();
+  const cpuThreads = cpuTopology?.threads ?? 0;
+  const cpuPhysical = cpuTopology?.cores ?? 0;
 
   /** Primary profile; BOTH always starts EDGE and queues STABLE. */
   const environment: Env = mode === "both" ? "edge" : mode;

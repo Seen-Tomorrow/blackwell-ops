@@ -185,8 +185,8 @@ function StackLogTail({ idx, status }: { idx: number; status: string }) {
               {evt.text}
             </p>
           ))}
-          {visible.map((log, i) => (
-            <p key={`log-${i}`} className="stack-detail__line">
+          {visible.map((log) => (
+            <p key={log.seq} className="stack-detail__line">
               <AnsiText text={log.text} />
             </p>
           ))}

@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -42,6 +43,7 @@ import {
   type NativeSessionMeta,
   type NativeSessionView,
   type NativeSwarmMode,
+  type NativeTimelineEntry,
   type NativeToolPackPolicy,
   type NativeTurnCheckpoint,
 } from "../../lib/nativeHarnessClient";
@@ -140,12 +142,55 @@ async function downscaleImageToDataUrl(file: Blob): Promise<string> {
         return;
       }
       ctx.drawImage(img, 0, 0, width, height);
-      resolve(canvas.toDataURL("image/jpeg", 0.88));
+      const out = canvas.toDataURL("image/jpeg", 0.88);
+      canvas.width = 0;
+      canvas.height = 0;
+      resolve(out);
     };
     img.onerror = () => resolve(rawUrl);
     img.src = rawUrl;
   });
 }
+
+type NativeToolEntry = Extract<NativeTimelineEntry, { kind: "tool" }>;
+
+const NativeToolCard = memo(function NativeToolCard({ entry }: { entry: NativeToolEntry }) {
+  const [open, setOpen] = useState(false);
+  const toneClass =
+    entry.status === "error"
+      ? styles.toolCardError
+      : entry.status === "blocked"
+        ? styles.toolCardBlocked
+        : "";
+  const renderedDiff = useMemo(
+    () => (open && entry.diff ? renderInlineDiff(entry.diff) : null),
+    [open, entry.diff],
+  );
+  return (
+    <details
+      className={`${styles.toolCard} ${toneClass}`}
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+    >
+      <summary className={styles.toolSummary}>
+        <span className={styles.toolName}>{entry.toolName}</span>
+        <span className={styles.toolArgs}>{entry.summary}</span>
+        <span>
+          {entry.status === "running"
+            ? "RUNNING…"
+            : `${entry.status.toUpperCase()}${
+                entry.durationMs !== undefined ? ` · ${entry.durationMs}ms` : ""
+              }`}
+        </span>
+      </summary>
+      {open &&
+        (renderedDiff ? (
+          <pre className={styles.toolBody}>{renderedDiff}</pre>
+        ) : (
+          entry.output && <pre className={styles.toolBody}>{entry.output}</pre>
+        ))}
+    </details>
+  );
+});
 
 export default function NativeHarnessWorkspace({ stack, visible = true }: Props) {
   const [status, setStatus] = useState<NativeHarnessStatus | null>(null);
@@ -172,7 +217,9 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [infoBanner, setInfoBanner] = useState<string | null>(null);
 
+  const timelineScrollRef = useRef<HTMLDivElement | null>(null);
   const timelineEndRef = useRef<HTMLDivElement | null>(null);
+  const stickToBottomRef = useRef<boolean>(true);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const stackKey = useMemo(
@@ -272,6 +319,11 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
         env.event.type === "turnCancelled" ||
         env.event.type === "error")
     ) {
+      setPendingApprovals((prev) =>
+        prev.some((p) => p.sessionId === env.sessionId)
+          ? prev.filter((p) => p.sessionId !== env.sessionId)
+          : prev,
+      );
       void nativeHarnessSessionList().then(setSessionMetas).catch(() => {});
       if (env.sessionId === activeSessionId) {
         void refreshCheckpoints(env.sessionId);
@@ -304,8 +356,24 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
   }, [visibleEntries]);
 
   useEffect(() => {
-    timelineEndRef.current?.scrollIntoView({ behavior: "auto" });
-  }, [visibleEntries.length, lastEntryLen]);
+    stickToBottomRef.current = true;
+  }, [activeSessionId, watchedAgentId]);
+
+  useEffect(() => {
+    if (!visible || !stickToBottomRef.current) return;
+    let rafId = requestAnimationFrame(() => {
+      rafId = 0;
+      const el = timelineScrollRef.current;
+      if (el) {
+        el.scrollTop = el.scrollHeight;
+      } else {
+        timelineEndRef.current?.scrollIntoView({ behavior: "auto" });
+      }
+    });
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+    };
+  }, [visible, activeSessionId, watchedAgentId, visibleEntries.length, lastEntryLen]);
 
   const effectiveCwd = activeSession?.cwd || workspaceCwd;
 
@@ -452,6 +520,11 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
         return next;
       });
       setSessionMetas((prev) => prev.filter((m) => m.id !== sessionId));
+      setPendingApprovals((prev) =>
+        prev.some((p) => p.sessionId === sessionId)
+          ? prev.filter((p) => p.sessionId !== sessionId)
+          : prev,
+      );
       if (activeSessionId === sessionId) {
         setActiveSessionId(null);
         setWatchedAgentId("root");
@@ -1218,7 +1291,14 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
             </details>
           )}
 
-          <div className={styles.timeline}>
+          <div
+            ref={timelineScrollRef}
+            className={styles.timeline}
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              stickToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 64;
+            }}
+          >
             {!activeSession || visibleEntries.length === 0 ? (
               <div className={styles.emptyState}>
                 <strong>BW Native Rust Runtime · Windows-First</strong>
@@ -1288,32 +1368,7 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
                   );
                 }
                 if (entry.kind === "tool") {
-                  const toneClass =
-                    entry.status === "error"
-                      ? styles.toolCardError
-                      : entry.status === "blocked"
-                        ? styles.toolCardBlocked
-                        : "";
-                  return (
-                    <details key={entry.id} className={`${styles.toolCard} ${toneClass}`}>
-                      <summary className={styles.toolSummary}>
-                        <span className={styles.toolName}>{entry.toolName}</span>
-                        <span className={styles.toolArgs}>{entry.summary}</span>
-                        <span>
-                          {entry.status === "running"
-                            ? "RUNNING…"
-                            : `${entry.status.toUpperCase()}${
-                                entry.durationMs !== undefined ? ` · ${entry.durationMs}ms` : ""
-                              }`}
-                        </span>
-                      </summary>
-                      {entry.diff ? (
-                        <pre className={styles.toolBody}>{renderInlineDiff(entry.diff)}</pre>
-                      ) : (
-                        entry.output && <pre className={styles.toolBody}>{entry.output}</pre>
-                      )}
-                    </details>
-                  );
+                  return <NativeToolCard key={entry.id} entry={entry} />;
                 }
                 const noticeTone =
                   entry.tone === "error"

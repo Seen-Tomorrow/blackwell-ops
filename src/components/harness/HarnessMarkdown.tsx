@@ -1,4 +1,4 @@
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 export type MarkdownBlock =
   | { type: "heading"; level: 1 | 2 | 3; text: string }
@@ -151,11 +151,20 @@ function renderInline(text: string): ReactNode[] {
 
 function CodeBlock({ lang, code }: { lang: string; code: string }) {
   const [copied, setCopied] = useState(false);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => () => {
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+  }, []);
 
   const handleCopy = () => {
     void navigator.clipboard?.writeText(code).then(() => {
       setCopied(true);
-      setTimeout(() => setCopied(false), 1400);
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+      timerRef.current = window.setTimeout(() => {
+        setCopied(false);
+        timerRef.current = null;
+      }, 1400);
     });
   };
 
@@ -174,8 +183,8 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
   );
 }
 
-export default function HarnessMarkdown({ content }: { content: string }) {
-  const blocks = parseMarkdownBlocks(content);
+const HarnessMarkdown = memo(function HarnessMarkdown({ content }: { content: string }) {
+  const blocks = useMemo(() => parseMarkdownBlocks(content), [content]);
   return (
     <div className="harness-md">
       {blocks.map((block, idx) => {
@@ -245,4 +254,6 @@ export default function HarnessMarkdown({ content }: { content: string }) {
       })}
     </div>
   );
-}
+});
+
+export default HarnessMarkdown;

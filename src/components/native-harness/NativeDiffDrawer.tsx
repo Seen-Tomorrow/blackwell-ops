@@ -1,3 +1,4 @@
+import { memo, useMemo, useState } from "react";
 import type { NativeTurnCheckpoint } from "../../lib/nativeHarnessClient";
 import styles from "./NativeDiffDrawer.module.css";
 
@@ -40,7 +41,57 @@ function renderColorDiff(diff: string) {
   });
 }
 
-export default function NativeDiffDrawer({
+const DiffFileCard = memo(function DiffFileCard({
+  file,
+  turnId,
+  autoOpen,
+  onRevertFile,
+}: {
+  file: NativeTurnCheckpoint["files"][number];
+  turnId: string;
+  autoOpen: boolean;
+  onRevertFile: (turnId: string, relPath: string) => void;
+}) {
+  const [open, setOpen] = useState(autoOpen);
+  const diffNodes = useMemo(
+    () => (open && file.diff ? renderColorDiff(file.diff) : null),
+    [open, file.diff],
+  );
+  return (
+    <details
+      className={styles.fileCard}
+      open={open}
+      onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}
+    >
+      <summary className={styles.fileSummary}>
+        <span
+          className={`${styles.filePath} ${file.reverted ? styles.fileReverted : ""}`}
+          title={file.relPath}
+        >
+          {file.existedBefore ? "" : "[NEW] "}
+          {file.relPath}
+        </span>
+        <span className={styles.statAdd}>+{file.additions}</span>
+        <span className={styles.statDel}>-{file.deletions}</span>
+        <button
+          type="button"
+          className={styles.btn}
+          disabled={file.reverted}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onRevertFile(turnId, file.relPath);
+          }}
+        >
+          {file.reverted ? "✓" : "UNDO"}
+        </button>
+      </summary>
+      {diffNodes && <pre className={styles.diffPre}>{diffNodes}</pre>}
+    </details>
+  );
+});
+
+export default memo(function NativeDiffDrawer({
   checkpoints,
   onRevertTurn,
   onRevertFile,
@@ -84,34 +135,13 @@ export default function NativeDiffDrawer({
                 </div>
 
                 {turn.files.map((file) => (
-                  <details key={file.path} className={styles.fileCard} open={autoOpenDiff}>
-                    <summary className={styles.fileSummary}>
-                      <span
-                        className={`${styles.filePath} ${
-                          file.reverted ? styles.fileReverted : ""
-                        }`}
-                        title={file.relPath}
-                      >
-                        {file.existedBefore ? "" : "[NEW] "}
-                        {file.relPath}
-                      </span>
-                      <span className={styles.statAdd}>+{file.additions}</span>
-                      <span className={styles.statDel}>-{file.deletions}</span>
-                      <button
-                        type="button"
-                        className={styles.btn}
-                        disabled={file.reverted}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          onRevertFile(turn.turnId, file.relPath);
-                        }}
-                      >
-                        {file.reverted ? "✓" : "UNDO"}
-                      </button>
-                    </summary>
-                    {file.diff && <pre className={styles.diffPre}>{renderColorDiff(file.diff)}</pre>}
-                  </details>
+                  <DiffFileCard
+                    key={file.path}
+                    file={file}
+                    turnId={turn.turnId}
+                    autoOpen={autoOpenDiff}
+                    onRevertFile={onRevertFile}
+                  />
                 ))}
               </div>
             );
@@ -120,4 +150,4 @@ export default function NativeDiffDrawer({
       </div>
     </aside>
   );
-}
+});

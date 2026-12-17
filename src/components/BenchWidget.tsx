@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { bench_TGBenchResult, bench_PPBurstResult, GpuInfo } from "../lib/types";
 import {
@@ -239,7 +239,7 @@ function BenchConcurrencyBadge({
   );
 }
 
-export default function BenchWidget({
+const BenchWidget = memo(function BenchWidget({
   port,
   compact = false,
   stackMode = false,
@@ -1137,4 +1137,6 @@ export default function BenchWidget({
         )}
       </div>
     );
-}
+});
+
+export default BenchWidget;

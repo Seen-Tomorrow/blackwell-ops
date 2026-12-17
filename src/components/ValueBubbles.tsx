@@ -202,7 +202,7 @@ export default function ValueBubbles({
             onOverrideChange(val);
           }
         }}
-        className={`inline-flex items-center gap-1 px-2 py-0.5 type-sm font-mono rounded-sm transition-all cursor-pointer select-none ${chipClass}${
+        className={`inline-flex items-center gap-1 px-2 py-0.5 type-sm font-mono rounded-sm transition-colors cursor-pointer select-none ${chipClass}${
           selected ? " value-chip-active" : ""
         }${essHidden ? " opacity-55" : ""}`}
         data-selected={selected ? "1" : undefined}

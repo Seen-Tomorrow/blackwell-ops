@@ -127,23 +127,30 @@ export default function FusionShareMenu({
     if (!anchor) return;
     const rect = anchor.getBoundingClientRect();
     const gap = 4;
-    if (menuPlacement === "above") {
-      setMenuStyle({
-        position: "fixed",
-        left: rect.right,
-        top: rect.top - gap,
-        transform: "translate(-100%, -100%)",
-        zIndex: 10000,
-      });
-    } else {
-      setMenuStyle({
-        position: "fixed",
-        left: rect.right,
-        top: rect.bottom + gap,
-        transform: "translateX(-100%)",
-        zIndex: 10000,
-      });
-    }
+    const nextStyle =
+      menuPlacement === "above"
+        ? {
+            position: "fixed" as const,
+            left: rect.right,
+            top: rect.top - gap,
+            transform: "translate(-100%, -100%)",
+            zIndex: 10000,
+          }
+        : {
+            position: "fixed" as const,
+            left: rect.right,
+            top: rect.bottom + gap,
+            transform: "translateX(-100%)",
+            zIndex: 10000,
+          };
+    setMenuStyle((prev) =>
+      prev
+      && prev.left === nextStyle.left
+      && prev.top === nextStyle.top
+      && prev.transform === nextStyle.transform
+        ? prev
+        : nextStyle,
+    );
   }, [menuPlacement, openVariant]);
 
   useLayoutEffect(() => {
@@ -158,11 +165,19 @@ export default function FusionShareMenu({
       if (menuPortalRef.current?.contains(target)) return;
       setOpenVariant(null);
     };
-    const onReposition = () => positionMenu();
+    let rafId = 0;
+    const onReposition = () => {
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        positionMenu();
+      });
+    };
     document.addEventListener("mousedown", onPointerDown);
     window.addEventListener("resize", onReposition);
     window.addEventListener("scroll", onReposition, true);
     return () => {
+      if (rafId) cancelAnimationFrame(rafId);
       document.removeEventListener("mousedown", onPointerDown);
       window.removeEventListener("resize", onReposition);
       window.removeEventListener("scroll", onReposition, true);

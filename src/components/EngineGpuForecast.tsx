@@ -32,8 +32,7 @@ const SNAP_LOG_GLASS_EXTRA_PX = 300;
 import { useFusionBenchTray } from "../hooks/useFusionBenchTray";
 import { stopAllEngines } from "../lib/engineStack";
 import GpuAssignPanel from "./GpuAssignPanel";
-import { useTheme } from "../context/ThemeContext";
-import { useTelemetry } from "../context/TelemetryContext";
+import { useGpuFitTelemetry } from "../context/TelemetryContext";
 import DisplayBezelGridControls from "./DisplayBezelGridControls";
 import VramBadge from "./VramBadge";
 import FitLaunchToggle from "./FitLaunchToggle";
@@ -151,9 +150,9 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
     modelIsMoe = false,
     onSetMoeCacheAuto,
     onSetMoeCacheMib,
+    visible = true,
   } = props;
-  const { theme } = useTheme();
-  const { rescanGpus } = useTelemetry();
+  const { rescanGpus } = useGpuFitTelemetry();
   const [rescanningGpus, setRescanningGpus] = useState(false);
   const handleRescanGpus = useCallback(() => {
     setRescanningGpus(true);
@@ -499,6 +498,7 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
               dualActive={dualActive}
               dualOrient={dualOrient}
               secondaryPane={secondaryPane}
+              visible={visible}
               expertNudge={expertNudge}
               fullAutoMode={fullAutoMode}
               onEnableOverdrive={onEnableOverdrive}
@@ -675,4 +675,5 @@ export interface EngineGpuForecastProps {
   modelIsMoe?: boolean;
   onSetMoeCacheAuto?: (auto: boolean) => void;
   onSetMoeCacheMib?: (mib: number) => void;
+  visible?: boolean;
 }

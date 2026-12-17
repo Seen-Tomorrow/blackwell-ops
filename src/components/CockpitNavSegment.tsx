@@ -53,28 +53,31 @@ export default function CockpitNavSegment({
   const [thumb, setThumb] = useState({ left: 2, top: 2, width: 0, height: 0 });
 
   useLayoutEffect(() => {
+    if (n <= 2) return;
     const root = rootRef.current;
     if (!root) return;
     const measure = () => {
       const button = root.querySelector<HTMLElement>(`[data-seg-i="${activeIndex}"]`);
       if (!button) return;
-      setThumb({
-        left: button.offsetLeft,
-        top: button.offsetTop,
-        width: button.offsetWidth,
-        height: button.offsetHeight,
-      });
+      const left = button.offsetLeft;
+      const top = button.offsetTop;
+      const width = button.offsetWidth;
+      const height = button.offsetHeight;
+      setThumb((prev) =>
+        prev.left === left && prev.top === top && prev.width === width && prev.height === height
+          ? prev
+          : { left, top, width, height },
+      );
     };
     measure();
-    let observer: ResizeObserver | null = null;
     if (typeof ResizeObserver !== "undefined") {
-      observer = new ResizeObserver(measure);
+      const observer = new ResizeObserver(measure);
       observer.observe(root);
-      root.querySelectorAll("[data-seg-i]").forEach((element) => observer!.observe(element));
+      root.querySelectorAll("[data-seg-i]").forEach((element) => observer.observe(element));
+      return () => observer.disconnect();
     }
     window.addEventListener("resize", measure);
     return () => {
-      observer?.disconnect();
       window.removeEventListener("resize", measure);
     };
   }, [activeIndex, n]);

@@ -172,7 +172,7 @@ export default function MemoryCalibrationOverlay({
                   <div className="fusion-boot-phase__progress-track">
                     <div
                       className="fusion-boot-phase__progress-fill"
-                      style={{ width: `${Math.max(2, fillPct)}%` }}
+                      style={{ transform: `scaleX(${Math.max(2, fillPct) / 100})` }}
                     />
                   </div>
                   <span className="fusion-boot-phase__progress-val">{fillPct}%</span>

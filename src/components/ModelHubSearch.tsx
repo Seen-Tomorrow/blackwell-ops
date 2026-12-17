@@ -134,28 +134,45 @@ function applyQuantDates(info: HfModelInfo, dates: Record<string, string>): HfMo
   };
 }
 
-async function buildDownloadDestPath(modelId: string, pathInRepo: string): Promise<string> {
-  const defaultPath = await invoke<string>('get_default_download_path');
+async function buildDownloadDestPathWithRoot(
+  defaultPath: string,
+  modelId: string,
+  pathInRepo: string,
+): Promise<string> {
   if (!defaultPath || !defaultPath.trim()) return '';
   const { hfAuthor, repoName } = parseHfRepoParts(modelId);
   const segments = pathInRepo.split('/').filter(Boolean);
   return join(defaultPath, hfAuthor, repoName, ...segments);
 }
 
+async function buildDownloadDestPath(modelId: string, pathInRepo: string): Promise<string> {
+  const defaultPath = await invoke<string>('get_default_download_path');
+  return buildDownloadDestPathWithRoot(defaultPath, modelId, pathInRepo);
+}
+
 async function checkQuantPartsOnDisk(
   modelId: string,
   file: GgufFile,
+  defaultPath: string,
 ): Promise<{ allComplete: boolean; anyExists: boolean }> {
+  if (!defaultPath || !defaultPath.trim()) {
+    return { allComplete: false, anyExists: false };
+  }
   const parts = getDownloadParts(file);
+  const checks = await Promise.all(
+    parts.map(async (part) => {
+      const destPath = await buildDownloadDestPathWithRoot(defaultPath, modelId, part.pathInRepo);
+      if (!destPath) return null;
+      return invoke<DownloadTargetCheck>('check_download_target', {
+        destPath,
+        lfsOid: part.lfsOid || '',
+      });
+    }),
+  );
   let allComplete = true;
   let anyExists = false;
-  for (const part of parts) {
-    const destPath = await buildDownloadDestPath(modelId, part.pathInRepo);
-    if (!destPath) return { allComplete: false, anyExists: false };
-    const check = await invoke<DownloadTargetCheck>('check_download_target', {
-      destPath,
-      lfsOid: part.lfsOid || '',
-    });
+  for (const check of checks) {
+    if (!check) return { allComplete: false, anyExists: false };
     if (check.exists) anyExists = true;
     if (!check.exists || !check.lfsMatch) allComplete = false;
   }
@@ -242,7 +259,7 @@ function HubFileRow({
 
   return (
     <div
-      className={`hub-file theme-surface-row flex items-center justify-between py-2 px-2.5 mb-1 rounded-sm transition-all hub-file-enter${
+      className={`hub-file theme-surface-row flex items-center justify-between py-2 px-2.5 mb-1 rounded-sm transition-colors hub-file-enter${
         selected ? ' hub-file--selected' : ''
       }`}
     >
@@ -290,7 +307,7 @@ function HubFileRow({
           <span className="hub-file-disk px-2 py-1 font-mono tracking-wider border rounded-sm">✓ ON DISK</span>
           <button
             onClick={onPatch}
-            className="hub-file-patch px-2 py-1 font-mono tracking-wider border rounded-sm transition-all"
+            className="hub-file-patch px-2 py-1 font-mono tracking-wider border rounded-sm transition-colors"
             title="Verify against HF Xet and delta-update any changed chunks"
           >
             UPDATE
@@ -299,7 +316,7 @@ function HubFileRow({
       ) : quant && matchType === 'mismatch' ? (
         <button
           onClick={onPatch}
-          className="hub-file-update shrink-0 px-3 py-1 font-mono tracking-wider border rounded-sm transition-all"
+          className="hub-file-update shrink-0 px-3 py-1 font-mono tracking-wider border rounded-sm transition-colors"
           title="Delta-update via HF Xet (falls back to full download if needed)"
         >
           UPDATE
@@ -307,7 +324,7 @@ function HubFileRow({
       ) : (
         <button
           onClick={onDownload}
-          className={`${quant ? 'hub-file-download' : 'hub-file-extra'} shrink-0 px-3 py-1 font-mono tracking-wider border rounded-sm transition-all`}
+          className={`${quant ? 'hub-file-download' : 'hub-file-extra'} shrink-0 px-3 py-1 font-mono tracking-wider border rounded-sm transition-colors`}
         >
           DOWNLOAD
         </button>
@@ -583,10 +600,14 @@ export default function ModelHubSearch() {
     const extras = (detailInfo?.gguf_files || []).filter((f) => !isQuantRole(f));
     const extraChecked = new Set(files.filter((f) => !isQuantRole(f)).map(fileKey));
 
-    const disk = new Map<string, { allComplete: boolean; anyExists: boolean }>();
-    for (const file of primary) {
-      disk.set(fileKey(file), await checkQuantPartsOnDisk(modelId, file));
-    }
+    const defaultPath = await invoke<string>('get_default_download_path').catch(() => '');
+    const entries = await Promise.all(
+      primary.map(async (file) => [
+        fileKey(file),
+        await checkQuantPartsOnDisk(modelId, file, defaultPath),
+      ] as const),
+    );
+    const disk = new Map<string, { allComplete: boolean; anyExists: boolean }>(entries);
     setConfirmPlan({ primary, extras, extraChecked, disk });
   }, [detailInfo]);
 
@@ -752,7 +773,7 @@ export default function ModelHubSearch() {
               <button
                 type="button"
                 onClick={() => setConfirmPlan(null)}
-                className="hub-confirm-cancel px-3 py-1.5 font-mono tracking-wider border rounded-sm transition-all"
+                className="hub-confirm-cancel px-3 py-1.5 font-mono tracking-wider border rounded-sm transition-colors"
               >
                 CANCEL
               </button>
@@ -760,7 +781,7 @@ export default function ModelHubSearch() {
                 type="button"
                 onClick={runDownload}
                 disabled={confirmBusy}
-                className="hub-confirm-go px-3 py-1.5 font-mono tracking-wider border rounded-sm transition-all disabled:opacity-40"
+                className="hub-confirm-go px-3 py-1.5 font-mono tracking-wider border rounded-sm transition-colors disabled:opacity-40"
               >
                 {confirmBusy ? 'QUEUEING...' : 'DOWNLOAD'}
               </button>
@@ -784,7 +805,7 @@ export default function ModelHubSearch() {
           type="button"
           onClick={() => void doSearch()}
           disabled={loading || !query.trim()}
-          className="hub-searchbar-btn px-3.5 py-1.5 tracking-wider border rounded-sm transition-all disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap type-tiny font-semibold"
+          className="hub-searchbar-btn px-3.5 py-1.5 tracking-wider border rounded-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap type-tiny font-semibold"
         >
           {loading && resultsMode === 'search' ? 'SEARCHING…' : 'SEARCH'}
         </button>
@@ -798,7 +819,7 @@ export default function ModelHubSearch() {
                 setSortBy(opt.key);
                 if (query.trim()) void doSearch(opt.key);
               }}
-              className={`${hubStyles.sortBtn} transition-all ${
+              className={`${hubStyles.sortBtn} transition-colors ${
                 sortBy === opt.key ? 'value-chip-active' : 'value-chip'
               }`}
               title={`Sort by ${opt.label}`}
@@ -988,7 +1009,7 @@ export default function ModelHubSearch() {
                     <button
                       type="button"
                       onClick={() => setShowExtras((prev) => !prev)}
-                      className={`hub-extras-toggle font-mono ml-auto rounded-sm border transition-all ${
+                      className={`hub-extras-toggle font-mono ml-auto rounded-sm border transition-colors ${
                         showExtras ? 'hub-extras-toggle--on' : ''
                       }`}
                       title="Draft heads, swap pieces and sidecars this repo also ships"
@@ -1069,14 +1090,14 @@ export default function ModelHubSearch() {
               <button
                 type="button"
                 onClick={() => setSelectedFiles(new Set())}
-                className="hub-selection-clear px-2 py-1 font-mono tracking-wider border rounded-sm transition-all"
+                className="hub-selection-clear px-2 py-1 font-mono tracking-wider border rounded-sm transition-colors"
               >
                 CLEAR
               </button>
               <button
                 type="button"
                 onClick={() => { if (detailInfo) void openConfirm(selectedList, detailInfo.id); }}
-                className="hub-selection-download px-3 py-1 font-mono tracking-wider border rounded-sm transition-all"
+                className="hub-selection-download px-3 py-1 font-mono tracking-wider border rounded-sm transition-colors"
               >
                 ⬇ DOWNLOAD SELECTED
               </button>

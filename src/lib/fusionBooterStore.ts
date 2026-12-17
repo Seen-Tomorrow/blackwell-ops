@@ -1,4 +1,4 @@
-import { listen } from "@tauri-apps/api/event";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { frontendPollEnabled } from "./debugFlags";
 import type { LogBatch, SystemEvent } from "./types";
 import {
@@ -84,7 +84,7 @@ function markLoadFailed(session: BooterSession, reason: string) {
   bump(session);
 }
 
-function processLogText(session: BooterSession, text: string) {
+function processLogText(session: BooterSession, text: string, notifyNow = true): boolean {
   const parsed = parseLoadLogLine(text);
   let changed = false;
 
@@ -104,7 +104,7 @@ function processLogText(session: BooterSession, text: string) {
   }
   if (parsed.loadFailed) {
     markLoadFailed(session, parsed.loadErrorReason ?? text);
-    return;
+    return false;
   }
   if (parsed.layerCurrent != null) {
     const next = Math.max(session.layerCurrent, parsed.layerCurrent);
@@ -126,7 +126,8 @@ function processLogText(session: BooterSession, text: string) {
     changed = true;
   }
 
-  if (changed) bump(session);
+  if (changed && notifyNow) bump(session);
+  return changed;
 }
 
 /** Map llama-server SSE load progress → boot phases (prefer over pure stderr). */
@@ -215,10 +216,55 @@ function applySseProgress(
   if (changed) bump(session);
 }
 
+function hasActiveBootingSession(): boolean {
+  for (const session of sessions.values()) {
+    if (!session.loadFailed && session.phase !== "ready") return true;
+  }
+  return false;
+}
+
+let ladderTimer: ReturnType<typeof setInterval> | null = null;
+let pingTimer: ReturnType<typeof setInterval> | null = null;
+const unlisteners: UnlistenFn[] = [];
+
+function stopBootTimers() {
+  if (ladderTimer !== null) {
+    clearInterval(ladderTimer);
+    ladderTimer = null;
+  }
+  if (pingTimer !== null) {
+    clearInterval(pingTimer);
+    pingTimer = null;
+  }
+}
+
+function syncBootTimers() {
+  if (!frontendPollEnabled() || !hasActiveBootingSession()) {
+    stopBootTimers();
+    return;
+  }
+  if (ladderTimer === null) {
+    ladderTimer = setInterval(tickPhaseLadder, 40);
+  }
+  if (pingTimer === null) {
+    pingTimer = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      for (const session of sessions.values()) {
+        if (session.loadFailed || session.phase === "ready") continue;
+        session.pingAttempts += 1;
+        bump(session);
+      }
+      if (!hasActiveBootingSession()) stopBootTimers();
+    }, 500);
+  }
+}
+
 function tickPhaseLadder() {
   const now = Date.now();
+  let anyActive = false;
   for (const session of sessions.values()) {
-    if (session.loadFailed) continue;
+    if (session.loadFailed || session.phase === "ready") continue;
+    anyActive = true;
 
     const logIdx = LOAD_PHASE_ORDER.indexOf(session.logPhase);
     const dispIdx = LOAD_PHASE_ORDER.indexOf(session.phase);
@@ -232,42 +278,63 @@ function tickPhaseLadder() {
     session.phaseSince = now;
     bump(session);
   }
+  if (!anyActive || !hasActiveBootingSession()) {
+    stopBootTimers();
+  }
 }
 
 let listenersReady = false;
+
+function registerListener<T>(event: string, handler: (e: { payload: T }) => void) {
+  void listen<T>(event, handler)
+    .then((fn) => {
+      if (!listenersReady) {
+        fn();
+      } else {
+        unlisteners.push(fn);
+      }
+    })
+    .catch(() => {});
+}
 
 function ensureGlobalListeners() {
   if (listenersReady) return;
   listenersReady = true;
 
-  void listen<LogBatch>("engine-log-batch", (e) => {
+  registerListener<LogBatch>("engine-log-batch", (e) => {
     const batch = e.payload;
     const session = sessions.get(batch.slot);
-    if (!session || session.loadFailed) return;
+    // Once boot reaches "ready", runtime inference logs have no boot phase to parse.
+    if (!session || session.loadFailed || session.phase === "ready") return;
+    let changed = false;
     for (const entry of batch.entries) {
-      processLogText(session, entry.text);
+      if (session.loadFailed) break;
+      if (processLogText(session, entry.text, false)) changed = true;
     }
+    if (changed && !session.loadFailed) bump(session);
   });
 
-  void listen<SystemEvent>("engine-system", (e) => {
+  registerListener<SystemEvent>("engine-system", (e) => {
     const ev = e.payload;
     const session = sessions.get(ev.slot);
-    if (!session || session.loadFailed) return;
-    processLogText(session, ev.text);
+    if (!session || session.loadFailed || session.phase === "ready") return;
+    let changed = processLogText(session, ev.text, false);
     if (ev.text.includes("readiness=")) {
       const prev = session.logPhase;
       applyLogPhase(session, "ready");
-      if (session.logPhase !== prev) bump(session);
+      if (session.logPhase !== prev) changed = true;
     }
+    if (changed && !session.loadFailed) bump(session);
   });
 
-  void listen<{ slot: number; reason?: string }>("engine-load-failed", (e) => {
+  registerListener<{ slot: number; reason?: string }>("engine-load-failed", (e) => {
     const session = sessions.get(e.payload.slot);
     if (!session) return;
     markLoadFailed(session, e.payload.reason ?? "Model load failed");
+    syncBootTimers();
   });
 
-  void listen<{
+  registerListener<{
     slot: number;
     port?: number;
     status?: string;
@@ -278,32 +345,28 @@ function ensureGlobalListeners() {
   }>("engine-load-progress", (e) => {
     const p = e.payload;
     const session = sessions.get(p.slot);
-    if (!session || session.loadFailed) return;
+    if (!session || session.loadFailed || session.phase === "ready") return;
     if (p.port != null && session.port !== p.port) return;
     applySseProgress(session, p);
   });
 
-  void listen<{ slot: number }>("slot-cleared", (e) => {
+  registerListener<{ slot: number }>("slot-cleared", (e) => {
     clearBooterSession(e.payload.slot);
   });
 
-  void listen("engines-all-stopped", () => {
+  registerListener("engines-all-stopped", () => {
     clearAllBooterSessions();
   });
+}
 
-  if (frontendPollEnabled()) {
-    setInterval(tickPhaseLadder, 40);
-  }
-
-  if (frontendPollEnabled()) {
-    setInterval(() => {
-    for (const session of sessions.values()) {
-      if (session.loadFailed || session.phase === "ready") continue;
-      session.pingAttempts += 1;
-      bump(session);
+if (import.meta.hot) {
+  import.meta.hot.dispose(() => {
+    listenersReady = false;
+    stopBootTimers();
+    while (unlisteners.length > 0) {
+      unlisteners.pop()?.();
     }
-    }, 500);
-  }
+  });
 }
 
 export function subscribeBooterSession(slotIdx: number, cb: () => void): () => void {
@@ -346,12 +409,21 @@ export function initBooterSession(
   const session = createSession(slotIdx, port, modelLayerTotal);
   sessions.set(slotIdx, session);
   bump(session);
+  syncBootTimers();
   return session;
 }
 
 export function patchBooterSession(slotIdx: number, patch: Partial<BooterSession>) {
   const session = sessions.get(slotIdx);
   if (!session) return;
+  let changed = false;
+  for (const [k, v] of Object.entries(patch) as Array<[keyof BooterSession, unknown]>) {
+    if (session[k] !== v) {
+      changed = true;
+      break;
+    }
+  }
+  if (!changed) return;
   Object.assign(session, patch);
   bump(session);
 }
@@ -359,6 +431,7 @@ export function patchBooterSession(slotIdx: number, patch: Partial<BooterSession
 function clearBooterSession(slotIdx: number) {
   if (sessions.delete(slotIdx)) {
     notify(slotIdx);
+    syncBootTimers();
   }
 }
 
@@ -366,6 +439,7 @@ function clearAllBooterSessions() {
   if (sessions.size === 0) return;
   const slots = [...sessions.keys()];
   sessions.clear();
+  stopBootTimers();
   slots.forEach(notify);
 }
 

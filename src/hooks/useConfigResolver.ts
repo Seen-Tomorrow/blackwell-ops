@@ -202,7 +202,9 @@ export function useConfigResolver({
   const updateParam = useCallback(
     (key: string, value: unknown) => {
       const normalizedValue = normalizeValue(value);
-      setConfig((prev) => ({ ...prev, [key]: normalizedValue }));
+      setConfig((prev) =>
+        Object.is(prev[key], normalizedValue) ? prev : { ...prev, [key]: normalizedValue },
+      );
 
       // Manual draft heads persist only after a successful load (see specDraft staging).
       if (modelPath && DRAFT_HEAD_KEY_SET.has(key)) {
@@ -212,6 +214,7 @@ export function useConfigResolver({
 
       if (modelPath && SPEC_KEY_SET.has(key)) {
         const prev = readJsonStorage<ModelSpecOverride>(modelSpecOverrideKey(modelPath)) ?? {};
+        if (Object.is(prev[key], normalizedValue)) return;
         writeJsonStorage(modelSpecOverrideKey(modelPath), { ...prev, [key]: normalizedValue });
         return;
       }
@@ -232,7 +235,12 @@ export function useConfigResolver({
       for (const [k, v] of Object.entries(patch)) {
         normalized[k] = normalizeValue(v);
       }
-      setConfig((prev) => ({ ...prev, ...normalized }));
+      setConfig((prev) => {
+        for (const [k, v] of Object.entries(normalized)) {
+          if (!Object.is(prev[k], v)) return { ...prev, ...normalized };
+        }
+        return prev;
+      });
 
       const modelPatch: Record<string, unknown> = {};
       const catalogPatch: Record<string, unknown> = {};

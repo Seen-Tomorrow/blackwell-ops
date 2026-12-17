@@ -1841,8 +1841,10 @@ button.app-status-state:hover .app-status-state__dot {
   position: absolute;
   bottom: 0;
   left: 0;
+  width: 100%;
   height: 2px;
   border-radius: 0 0 4px 4px;
+  transform-origin: left center;
   animation: toastProgress linear forwards;
 }
 
@@ -1854,8 +1856,8 @@ button.app-status-state:hover .app-status-state__dot {
 }
 
 @keyframes toastProgress {
-  from { width: 100%; }
-  to { width: 0%; }
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
 }
 
 /* ── Status bar flash animation ────────────────────────────────── */
@@ -1928,6 +1930,9 @@ button.app-status-state:hover .app-status-state__dot {
 
 .shell-log-line {
   color: var(--theme-text-muted);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 18px;
+  contain: layout style;
 }
 
 .shell-log-alias {

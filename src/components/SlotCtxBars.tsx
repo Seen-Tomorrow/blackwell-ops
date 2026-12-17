@@ -250,17 +250,18 @@ function BarTrack({
                 : "ctx-bar-fill--idle"
           }${speculative && !isPp ? " ctx-bar-fill--spec" : ""}`}
           style={{
-            height: `${pct}%`,
-            transition: "height 0.3s ease",
+            height: "100%",
+            transformOrigin: "bottom",
+            transform: `scaleY(${pct / 100})`,
+            transition: "transform 0.3s ease",
           }}
-        >
-          {cachedSlicePct > 0 && (
-            <div
-              className="ctx-bar-fill--cached absolute bottom-0 left-0 right-0"
-              style={{ height: `${cachedSlicePct}%` }}
-            />
-          )}
-        </div>
+        />
+      )}
+      {pct > 0 && cachedSlicePct > 0 && (
+        <div
+          className="ctx-bar-fill--cached absolute bottom-0 left-0 right-0 z-[2] pointer-events-none"
+          style={{ height: `${(pct * cachedSlicePct) / 100}%` }}
+        />
       )}
       {phase === "TG" && !dense && genTps != null && genTps > 0 && (
         <span className="ctx-bar-slot-tps font-mono" aria-hidden>
@@ -361,7 +362,7 @@ function SlotCtxBars({ slotCtx, ctxTotal, ctxPerSlot, parallel, rootSlotIndex }:
                 slot.isProcessing ? "ctx-bar-fill--processing" : "ctx-bar-fill--idle"
               }${slot.speculative ? " ctx-bar-fill--spec" : ""}`}
               style={{
-                width: `${Math.max(2, slot.pct)}%`,
+                transform: `scaleX(${Math.max(2, slot.pct) / 100})`,
               }}
             />
           )}

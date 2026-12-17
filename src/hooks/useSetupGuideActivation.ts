@@ -39,7 +39,10 @@ export function useSetupGuideActivation({
   setWelcomeDone,
   setModelsDeferred,
 }: UseSetupGuideActivationOptions) {
-  const hadDismissedOnMount = useRef(isSetupGuideDismissed());
+  const hadDismissedOnMount = useRef<boolean | null>(null);
+  if (hadDismissedOnMount.current === null) {
+    hadDismissedOnMount.current = isSetupGuideDismissed();
+  }
   const staleWipeHandled = useRef(false);
   const [catalogBaselineReady, setCatalogBaselineReady] = useState(false);
   const [catalogHadMetadataAtBaseline, setCatalogHadMetadataAtBaseline] = useState(false);

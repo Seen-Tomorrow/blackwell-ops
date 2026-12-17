@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { FusionUpdate } from "../lib/types";
 import { FUSION_HERO_ROW_PX } from "../lib/benchPanelLayout";import {
@@ -337,6 +337,53 @@ export default function FusionOverlay({
     if (payload.port !== displayPort) return;
     setIsBenchWarmup(payload.phase === "warmup");
   }, [displayPort]);
+
+  const benchHw = useMemo(
+    () => ({
+      gpus,
+      gpuMask,
+      splitMode: launchConfig?.splitMode,
+    }),
+    [gpus, gpuMask, launchConfig?.splitMode],
+  );
+
+  // Frozen TG speed for share card — only changes when bench hero updates or engine settles idle,
+  // preventing 40 Hz re-renders of the memoized 1,140-LOC BenchWidget during active generation.
+  const shareTgTps =
+    benchHero.tg ??
+    (fusion && fusion.phase === "IDLE" && (fusion.genTps ?? 0) > 0 ? fusion.genTps : null);
+
+  const shareMeta = useMemo(
+    () => ({
+      alias: displayAlias,
+      providerName,
+      providerBuildVersion,
+      modelName,
+      modelQuant,
+      profileLabel,
+      cudaVersion,
+      launchConfig,
+      hwTopo,
+      shareGpus: gpus,
+      shareGpuMask: gpuMask,
+      shareSplitMode: launchConfig?.splitMode,
+      tgTps: shareTgTps,
+    }),
+    [
+      displayAlias,
+      providerName,
+      providerBuildVersion,
+      modelName,
+      modelQuant,
+      profileLabel,
+      cudaVersion,
+      launchConfig,
+      hwTopo,
+      gpus,
+      gpuMask,
+      shareTgTps,
+    ],
+  );
 
   // ── Engine `-lv` lives in CONFIG → RUNTIME now (CLI; restart to apply) ──
 
@@ -834,7 +881,7 @@ export default function FusionOverlay({
                     <div className="fusion-pp-progress__track">
                       <div
                         className={`fusion-pp-progress__fill${isPrefillPhase ? " is-active" : ""}`}
-                        style={{ width: `${(primaryPrefillProgress ?? 0) * 100}%` }}
+                        style={{ transform: `scaleX(${primaryPrefillProgress ?? 0})` }}
                       />
                     </div>
                   </div>
@@ -877,26 +924,8 @@ export default function FusionOverlay({
                   onHeroPatch={handleBenchHeroPatch}
                   onBenchSessionChange={setBenchSessionMode}
                   onCloseResults={handleCloseBenchResults}
-                  shareMeta={{
-                    alias: displayAlias,
-                    providerName,
-                    providerBuildVersion,
-                    modelName,
-                    modelQuant,
-                    profileLabel,
-                    cudaVersion,
-                    launchConfig,
-                    hwTopo,
-                    shareGpus: gpus,
-                    shareGpuMask: gpuMask,
-                    shareSplitMode: launchConfig?.splitMode,
-                    tgTps: benchHero.tg ?? (tgTpsPick > 0 ? tgTpsPick : null),
-                  }}
-                  benchHw={{
-                    gpus,
-                    gpuMask,
-                    splitMode: launchConfig?.splitMode,
-                  }}
+                  shareMeta={shareMeta}
+                  benchHw={benchHw}
                 />
               )}
             </div>

@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useCallback, useEffect, useMemo, useRef, useReducer } from "react";
+import { createContext, useContext, useState, useCallback, useEffect, useMemo, useRef, useReducer, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { type BuildPhase } from "../lib/foundry_constants";
 import type { EdgeProgress } from "../lib/foundryProgress";
@@ -11,10 +11,112 @@ import { useTauriListen } from "./useTauriListen";
 const MAX_BUILD_LOG_LINES = 20000;
 const BUILD_LOG_HEAD_LINES = 2000;
 
+export type BuildLogSeverity = "error" | "warn" | "milestone" | "normal";
+
 export interface BuildLogEntry {
+  seq: number;
   step: string;
   text: string;
   timestamp: string;
+  severity: BuildLogSeverity;
+  isConfigure: boolean;
+  isBuild: boolean;
+}
+
+const LOG_ERROR_RE =
+  /\b(fatal error|cmake error|error\s+[a-z]+\d+|error:|failed:|unresolved external|ninja: build stopped|traceback|panic)\b/i;
+const LOG_WARN_RE = /\b(warning\s+[a-z]*\d*:|cmake warning|warning:|deprecated)\b/i;
+const LOG_MILESTONE_RE = /^(\[\d+\/\d+\]|--\s|==|\+\s|✓|✔|Configuring|Generating|Build files|Built target)/;
+
+function classifyBuildLogEntry(seq: number, step: string, text: string, timestamp: string): BuildLogEntry {
+  const s = step.toLowerCase();
+  let severity: BuildLogSeverity = "normal";
+  if (s.includes("error") || s.includes("fail") || LOG_ERROR_RE.test(text)) {
+    severity = "error";
+  } else if (LOG_WARN_RE.test(text)) {
+    severity = "warn";
+  } else if (LOG_MILESTONE_RE.test(text.trim())) {
+    severity = "milestone";
+  }
+  const isConfigure =
+    s.includes("config") || s.includes("git") || s.includes("patch") || s.includes("init") || s.includes("cmake");
+  const isBuild =
+    s.includes("build") || s.includes("compil") || s.includes("valid") || s.includes("publish");
+  return { seq, step, text, timestamp, severity, isConfigure, isBuild };
+}
+
+// External build-log store: keeps up to 20k lines out of root FoundryContext state so
+// compile batches never re-render EngineConfigPanel, FoundryBuildForm, or EngineConfig.
+const buildLogStore = {
+  entries: [] as BuildLogEntry[],
+  errorCount: 0,
+  warnCount: 0,
+  nextSeq: 1,
+  snapshot: { entries: [] as BuildLogEntry[], errorCount: 0, warnCount: 0 },
+  listeners: new Set<() => void>(),
+};
+
+function notifyBuildLog() {
+  buildLogStore.snapshot = {
+    entries: buildLogStore.entries,
+    errorCount: buildLogStore.errorCount,
+    warnCount: buildLogStore.warnCount,
+  };
+  for (const cb of buildLogStore.listeners) cb();
+}
+
+function clearBuildLogStore() {
+  if (buildLogStore.entries.length === 0) return;
+  buildLogStore.entries = [];
+  buildLogStore.errorCount = 0;
+  buildLogStore.warnCount = 0;
+  notifyBuildLog();
+}
+
+function appendBuildLogStore(incoming: Array<{ step: string; text: string; timestamp: string }>) {
+  if (incoming.length === 0) return;
+  const arr = buildLogStore.entries;
+  let added = false;
+  for (const raw of incoming) {
+    let duplicate = false;
+    for (let i = arr.length - 1; i >= Math.max(0, arr.length - 8); i -= 1) {
+      if (arr[i].step === raw.step && arr[i].text === raw.text) {
+        duplicate = true;
+        break;
+      }
+    }
+    if (duplicate) continue;
+    const entry = classifyBuildLogEntry(buildLogStore.nextSeq++, raw.step, raw.text, raw.timestamp);
+    arr.push(entry);
+    if (entry.severity === "error") buildLogStore.errorCount += 1;
+    else if (entry.severity === "warn") buildLogStore.warnCount += 1;
+    added = true;
+  }
+  if (!added) return;
+  if (arr.length > MAX_BUILD_LOG_LINES) {
+    const excess = arr.length - MAX_BUILD_LOG_LINES;
+    const removed = arr.splice(BUILD_LOG_HEAD_LINES, excess);
+    for (const r of removed) {
+      if (r.severity === "error") buildLogStore.errorCount -= 1;
+      else if (r.severity === "warn") buildLogStore.warnCount -= 1;
+    }
+  }
+  notifyBuildLog();
+}
+
+function subscribeBuildLog(cb: () => void): () => void {
+  buildLogStore.listeners.add(cb);
+  return () => {
+    buildLogStore.listeners.delete(cb);
+  };
+}
+
+function getBuildLogSnapshot() {
+  return buildLogStore.snapshot;
+}
+
+export function useFoundryBuildLog() {
+  return useSyncExternalStore(subscribeBuildLog, getBuildLogSnapshot, getBuildLogSnapshot);
 }
 
 export interface FoundryTarget {
@@ -84,31 +186,36 @@ interface BuildSession {
   queuedEnvironments: string[];
 }
 
-export interface FoundryCtx {
-  buildProgress: BuildProgressState | null;
-  /** Full build log, provider-owned so leaving the FOUNDRY tab never loses it. */
-  buildLog: BuildLogEntry[];
-  /** Target selected by an ENGINE shortcut; the FOUNDRY page consumes it. */
-  foundryTarget: FoundryTarget | null;
+export interface FoundryActionsCtx {
   openFoundryBuild: (providerId: string, environment: Env) => void;
   startBuild: (request: FoundryBuildRequest) => Promise<void>;
   confirmConfigure: () => Promise<void>;
   cancelBuild: () => Promise<void>;
   dismissBuild: () => Promise<void>;
+}
 
+export interface FoundryCtx extends FoundryActionsCtx {
+  buildProgress: BuildProgressState | null;
+  /** Target selected by an ENGINE shortcut; the FOUNDRY page consumes it. */
+  foundryTarget: FoundryTarget | null;
   /** Wall-clock ms when compile started (first Building phase after user confirms). */
   compileStartedAt: number | null;
 }
 
-const FoundryContext = createContext<FoundryCtx>({
-  buildProgress: null,
-  buildLog: [],
-  foundryTarget: null,
+const DEFAULT_ACTIONS: FoundryActionsCtx = {
   openFoundryBuild: () => {},
   startBuild: async () => {},
   confirmConfigure: async () => {},
   cancelBuild: async () => {},
   dismissBuild: async () => {},
+};
+
+const FoundryActionsContext = createContext<FoundryActionsCtx>(DEFAULT_ACTIONS);
+
+const FoundryContext = createContext<FoundryCtx>({
+  buildProgress: null,
+  foundryTarget: null,
+  ...DEFAULT_ACTIONS,
   compileStartedAt: null,
 });
 
@@ -211,7 +318,6 @@ const initialInternalState: FoundryInternalState = {
 export const FoundryProvider: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
   const [internal, dispatch] = useReducer(foundryReducer, initialInternalState);
   const [compileStartedAt, setCompileStartedAt] = useState<number | null>(null);
-  const [buildLog, setBuildLog] = useState<BuildLogEntry[]>([]);
   const [foundryTarget, setFoundryTarget] = useState<FoundryTarget | null>(null);
   /** Last profile seen in the log — used for the build-both divider. */
   const lastLogEnvRef = useRef<string | null>(null);
@@ -227,17 +333,21 @@ export const FoundryProvider: React.FC<{ children?: React.ReactNode }> = ({ chil
   // ── Derived values (the clean public surface) ───────────────────────
   const session = internal.session;
 
-  const buildProgress: BuildProgressState | null = session
-    ? {
-        providerId: session.providerId,
-        environment: session.environment,
-        step: mapPhase(session.phase),
-        logLine: session.logLine,
-        buildId: session.id > 0 ? session.id : undefined,
-        progress: session.progress ?? null,
-        queuedEnvironments: session.queuedEnvironments,
-      }
-    : null;
+  const buildProgress: BuildProgressState | null = useMemo(
+    () =>
+      session
+        ? {
+            providerId: session.providerId,
+            environment: session.environment,
+            step: mapPhase(session.phase),
+            logLine: session.logLine,
+            buildId: session.id > 0 ? session.id : undefined,
+            progress: session.progress ?? null,
+            queuedEnvironments: session.queuedEnvironments,
+          }
+        : null,
+    [session, mapPhase],
+  );
 
   // Compile timer — starts when user proceeds past cmake confirm into Building.
   useEffect(() => {
@@ -309,7 +419,7 @@ export const FoundryProvider: React.FC<{ children?: React.ReactNode }> = ({ chil
     }
 
     setFoundryTarget({ providerId: request.providerId, environment: request.environment });
-    setBuildLog([]);
+    clearBuildLogStore();
     lastLogEnvRef.current = null;
     lastBuildIdRef.current = null;
     setCompileStartedAt(null);
@@ -343,7 +453,7 @@ export const FoundryProvider: React.FC<{ children?: React.ReactNode }> = ({ chil
   /** Clear the page session + log, and retire late backend events. */
   const closeBuildSession = useCallback(async () => {
     dispatch({ type: 'CLOSE' });
-    setBuildLog([]);
+    clearBuildLogStore();
     lastLogEnvRef.current = null;
     lastBuildIdRef.current = Number.MAX_SAFE_INTEGER;
     setCompileStartedAt(null);
@@ -385,7 +495,7 @@ export const FoundryProvider: React.FC<{ children?: React.ReactNode }> = ({ chil
       payload.build_id > previousBuildId;
     const stepLabel = payload.phase || "";
     const ts = new Date().toLocaleTimeString();
-    const incoming: BuildLogEntry[] = [];
+    const incoming: Array<{ step: string; text: string; timestamp: string }> = [];
     if (queuedAdvance) {
       incoming.push({
         step: "QUEUE",
@@ -401,29 +511,7 @@ export const FoundryProvider: React.FC<{ children?: React.ReactNode }> = ({ chil
       incoming.push({ step: stepLabel, text: payload.log_line, timestamp: ts });
     }
     if (incoming.length > 0) {
-      setBuildLog(prev => {
-        const next = [...prev];
-        for (const entry of incoming) {
-          // Some cmake/ninja lines are mirrored to stdout AND stderr, and a phase
-          // event can race the batch that carries the same sentence. Drop exact
-          // repeats within a short window — not only the immediately previous line.
-          let duplicate = false;
-          for (let i = next.length - 1; i >= Math.max(0, next.length - 8); i--) {
-            if (next[i].step === entry.step && next[i].text === entry.text) {
-              duplicate = true;
-              break;
-            }
-          }
-          if (duplicate) continue;
-          next.push(entry);
-        }
-        return next.length > MAX_BUILD_LOG_LINES
-          ? [
-              ...next.slice(0, BUILD_LOG_HEAD_LINES),
-              ...next.slice(BUILD_LOG_HEAD_LINES + (next.length - MAX_BUILD_LOG_LINES)),
-            ]
-          : next;
-      });
+      appendBuildLogStore(incoming);
     }
     lastLogEnvRef.current = payload.environment ?? lastLogEnvRef.current;
 
@@ -452,10 +540,23 @@ export const FoundryProvider: React.FC<{ children?: React.ReactNode }> = ({ chil
     return () => document.removeEventListener("visibilitychange", onVisibility);
   }, [reconcileWithBackend]);
 
-  // ── Public context value ───────────────────────────────────────────
+  // ── Public context values ──────────────────────────────────────────
+  const actionsValue = useMemo<FoundryActionsCtx>(() => ({
+    openFoundryBuild,
+    startBuild,
+    confirmConfigure,
+    cancelBuild,
+    dismissBuild,
+  }), [
+    openFoundryBuild,
+    startBuild,
+    confirmConfigure,
+    cancelBuild,
+    dismissBuild,
+  ]);
+
   const ctxValue = useMemo<FoundryCtx>(() => ({
     buildProgress,
-    buildLog,
     foundryTarget,
     openFoundryBuild,
     startBuild,
@@ -465,7 +566,6 @@ export const FoundryProvider: React.FC<{ children?: React.ReactNode }> = ({ chil
     compileStartedAt,
   }), [
     buildProgress,
-    buildLog,
     foundryTarget,
     openFoundryBuild,
     startBuild,
@@ -476,12 +576,19 @@ export const FoundryProvider: React.FC<{ children?: React.ReactNode }> = ({ chil
   ]);
 
   return (
-    <FoundryContext.Provider value={ctxValue}>
-      {children}
-    </FoundryContext.Provider>
+    <FoundryActionsContext.Provider value={actionsValue}>
+      <FoundryContext.Provider value={ctxValue}>
+        {children}
+      </FoundryContext.Provider>
+    </FoundryActionsContext.Provider>
   );
 };
 
 export function useFoundry(): FoundryCtx {
   return useContext(FoundryContext);
+}
+
+/** Stable Foundry actions only — never re-renders on build progress or log output. */
+export function useFoundryActions(): FoundryActionsCtx {
+  return useContext(FoundryActionsContext);
 }

@@ -606,11 +606,15 @@ function App() {
   );
 
 
+  // HwMonitor only mounts inside Operations (catalog tab), so fast-tier GPU + CPU polling
+  // must pause whenever the user switches to another tab.
+  const hwMonitorVisible = hwMonitorOpen && activeTab === "catalog";
+
   const gpuPollTier = useMemo((): GpuPollTier => {
-    if (hwMonitorOpen) return "fast";
+    if (hwMonitorVisible) return "fast";
     if (activeTab === "catalog" || hasLiveEngines) return "normal";
     return "idle";
-  }, [activeTab, hasLiveEngines, hwMonitorOpen]);
+  }, [activeTab, hasLiveEngines, hwMonitorVisible]);
 
   // Stable context value: a fresh object literal here re-rendered every useTelemetry()
   // / status-bar consumer on each App render, twice a second from the CPU poll alone.
@@ -649,7 +653,7 @@ function App() {
         <DisplayFaceSync>
         <IndustrialBezelTextureProvider>
         <FoundryProvider>
-          <TelemetryProvider pollingActive={hwMonitorOpen || activeTab === "catalog" || hasLiveEngines} cpuPollingActive={hwMonitorOpen} gpuPollTier={gpuPollTier}>
+          <TelemetryProvider pollingActive={hwMonitorVisible || activeTab === "catalog" || hasLiveEngines} cpuPollingActive={hwMonitorVisible} gpuPollTier={gpuPollTier}>
             <SoftwareUpdatesProvider providers={providers} onProvidersChange={setProviders}>
             <StatusProvider value={statusValue}>
             <Layout
@@ -672,7 +676,7 @@ function App() {
             aria-hidden={activeTab !== "catalog"}
             inert={activeTab !== "catalog" ? true : undefined}
           >
-            <ModelCatalog models={models} extras={extras} onLaunch={handleLaunchEngine} error={catalogError} onReload={reloadModels} providers={providers} committedVramMib={committedVramMib} scanningPath={scanningPath} setScanningPath={setScanningPath} batchScanState={batchScanState} setBatchScanState={setBatchScanState} stack={stack} setupGuide={setupGuide} onModelScanned={patchScannedModel} pathScans={pathScans} catalogHfUpdates={catalogHfUpdates} catalogUpdatesBusy={catalogUpdatesBusy} onCheckModelUpdate={checkModelHfUpdate} catalogCheckVerdicts={catalogCheckVerdicts} onDismissCheckVerdict={dismissCatalogCheckVerdict} onPairModelHfRepo={pairModelHfRepo} />
+            <ModelCatalog visible={activeTab === "catalog"} models={models} extras={extras} onLaunch={handleLaunchEngine} error={catalogError} onReload={reloadModels} providers={providers} committedVramMib={committedVramMib} scanningPath={scanningPath} setScanningPath={setScanningPath} batchScanState={batchScanState} setBatchScanState={setBatchScanState} stack={stack} setupGuide={setupGuide} onModelScanned={patchScannedModel} pathScans={pathScans} catalogHfUpdates={catalogHfUpdates} catalogUpdatesBusy={catalogUpdatesBusy} onCheckModelUpdate={checkModelHfUpdate} catalogCheckVerdicts={catalogCheckVerdicts} onDismissCheckVerdict={dismissCatalogCheckVerdict} onPairModelHfRepo={pairModelHfRepo} />
           </div>
         )}
 

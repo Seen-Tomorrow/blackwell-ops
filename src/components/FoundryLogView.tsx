@@ -1,35 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useFoundry } from "../hooks/useFoundry";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useFoundry, useFoundryBuildLog } from "../hooks/useFoundry";
 import { ENV_META, normalizeBinaryProfile } from "../lib/foundry_constants";
 import { phaseKey, phaseLabel } from "../lib/foundryPhases";
 import { IconCopy, IconFollow, IconSearch, IconTerminal, IconWrap } from "./UiIcons";
 import styles from "./FoundryLogView.module.css";
 
 type LogFilter = "all" | "errors" | "warnings" | "configure" | "build";
-type LineSeverity = "error" | "warn" | "milestone" | "normal";
-
-const ERROR_RE =
-  /\b(fatal error|cmake error|error\s+[a-z]+\d+|error:|failed:|unresolved external|ninja: build stopped|traceback|panic)\b/i;
-const WARN_RE = /\b(warning\s+[a-z]*\d*:|cmake warning|warning:|deprecated)\b/i;
-const MILESTONE_RE = /^(\[\d+\/\d+\]|--\s|==|\+\s|✓|✔|Configuring|Generating|Build files|Built target)/;
-
-function classifyLine(step: string, text: string): LineSeverity {
-  const s = step.toLowerCase();
-  if (s.includes("error") || s.includes("fail") || ERROR_RE.test(text)) return "error";
-  if (WARN_RE.test(text)) return "warn";
-  if (MILESTONE_RE.test(text.trim())) return "milestone";
-  return "normal";
-}
-
-function isConfigureStep(step: string): boolean {
-  const s = step.toLowerCase();
-  return s.includes("config") || s.includes("git") || s.includes("patch") || s.includes("init") || s.includes("cmake");
-}
-
-function isBuildStep(step: string): boolean {
-  const s = step.toLowerCase();
-  return s.includes("build") || s.includes("compil") || s.includes("valid") || s.includes("publish");
-}
 
 /**
  * FOUNDRY → LOG — enriched, theme-native capture of configure + compile output.
@@ -38,47 +14,42 @@ function isBuildStep(step: string): boolean {
  * beginning never gets pulled away while a build is still writing.
  */
 export default function FoundryLogView() {
-  const { buildLog, buildProgress } = useFoundry();
+  const { buildProgress } = useFoundry();
+  const { entries: buildLog, errorCount, warnCount } = useFoundryBuildLog();
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   const [filter, setFilter] = useState<LogFilter>("all");
   const [follow, setFollow] = useState(false);
   const [wrap, setWrap] = useState(true);
   const [copied, setCopied] = useState(false);
+  const copiedTimerRef = useRef<number | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
 
-  const annotated = useMemo(
-    () =>
-      buildLog.map((entry, idx) => ({
-        idx: idx + 1,
-        entry,
-        severity: classifyLine(entry.step, entry.text),
-      })),
-    [buildLog],
+  useEffect(() => () => {
+    if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+  }, []);
+
+  const counts = useMemo(
+    () => ({ errors: errorCount, warnings: warnCount }),
+    [errorCount, warnCount],
   );
 
-  const counts = useMemo(() => {
-    let errors = 0;
-    let warnings = 0;
-    for (const row of annotated) {
-      if (row.severity === "error") errors += 1;
-      else if (row.severity === "warn") warnings += 1;
-    }
-    return { errors, warnings };
-  }, [annotated]);
-
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return annotated.filter(({ entry, severity }) => {
-      if (filter === "errors" && severity !== "error") return false;
-      if (filter === "warnings" && severity !== "warn") return false;
-      if (filter === "configure" && !isConfigureStep(entry.step)) return false;
-      if (filter === "build" && !isBuildStep(entry.step)) return false;
+    const q = deferredQuery.trim().toLowerCase();
+    if (filter === "all" && !q) {
+      return buildLog;
+    }
+    return buildLog.filter((entry) => {
+      if (filter === "errors" && entry.severity !== "error") return false;
+      if (filter === "warnings" && entry.severity !== "warn") return false;
+      if (filter === "configure" && !entry.isConfigure) return false;
+      if (filter === "build" && !entry.isBuild) return false;
       if (q && !entry.text.toLowerCase().includes(q) && !entry.step.toLowerCase().includes(q)) {
         return false;
       }
       return true;
     });
-  }, [annotated, filter, query]);
+  }, [buildLog, filter, deferredQuery]);
 
   useEffect(() => {
     if (!follow || !viewportRef.current) return;
@@ -87,13 +58,17 @@ export default function FoundryLogView() {
 
   const handleCopy = useCallback(async () => {
     const text = filtered
-      .map(({ entry }) => `[${entry.timestamp}] ${entry.step.padEnd(10)} ${entry.text}`)
+      .map((entry) => `[${entry.timestamp}] ${entry.step.padEnd(10)} ${entry.text}`)
       .join("\n");
     if (!text) return;
     try {
       await navigator.clipboard.writeText(text);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1400);
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = window.setTimeout(() => {
+        setCopied(false);
+        copiedTimerRef.current = null;
+      }, 1400);
     } catch {
       // Clipboard may be unavailable in restricted contexts; ignore silently.
     }
@@ -288,24 +263,24 @@ export default function FoundryLogView() {
           role="log"
           aria-live={follow ? "polite" : "off"}
         >
-          {filtered.map(({ idx, entry, severity }) => {
+          {filtered.map((entry, idx) => {
             const rowClass =
-              severity === "error"
+              entry.severity === "error"
                 ? styles.lineError
-                : severity === "warn"
+                : entry.severity === "warn"
                   ? styles.lineWarn
-                  : severity === "milestone"
+                  : entry.severity === "milestone"
                     ? styles.lineMilestone
                     : "";
             const stepClass =
-              severity === "error"
+              entry.severity === "error"
                 ? styles.lineStepError
-                : isBuildStep(entry.step)
+                : entry.isBuild
                   ? styles.lineStepBuild
                   : "";
             return (
-              <div key={idx} className={`${styles.line} ${rowClass}`}>
-                <span className={styles.lineNum}>{idx}</span>
+              <div key={entry.seq} className={`${styles.line} ${rowClass}`}>
+                <span className={styles.lineNum}>{idx + 1}</span>
                 <span className={styles.lineTime}>[{entry.timestamp}]</span>
                 <span className={`${styles.lineStep} ${stepClass}`}>{entry.step}</span>
                 <span className={`${styles.lineText} ${wrap ? styles.wrapOn : styles.wrapOff}`}>

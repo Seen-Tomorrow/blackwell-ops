@@ -1,8 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { HarnessTimelineItem } from "../../lib/harnessClient";
 import HarnessMarkdown from "./HarnessMarkdown";
 
-function ReasoningAccordion({ text, isRunning }: { text: string; isRunning: boolean }) {
+const ReasoningAccordion = memo(function ReasoningAccordion({
+  text,
+  isRunning,
+}: {
+  text: string;
+  isRunning: boolean;
+}) {
   const [open, setOpen] = useState(false);
   if (!text.trim()) return null;
 
@@ -19,7 +25,7 @@ function ReasoningAccordion({ text, isRunning }: { text: string; isRunning: bool
       {open && <pre className="harness-thinking__body type-tiny">{text}</pre>}
     </div>
   );
-}
+});
 
 type HwDeviceRow = {
   cls: string;
@@ -62,7 +68,7 @@ function parseHwTree(output: string): { header: string; devices: HwDeviceRow[] }
   return devices.length > 0 ? { header, devices } : null;
 }
 
-function WinInstrumentWidget({
+const WinInstrumentWidget = memo(function WinInstrumentWidget({
   kind,
   output,
 }: {
@@ -70,10 +76,18 @@ function WinInstrumentWidget({
   output: string;
 }) {
   const [showRaw, setShowRaw] = useState(false);
-  const lines = output
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0 && !l.startsWith("---"));
+  const lines = useMemo(
+    () =>
+      output
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l.length > 0 && !l.startsWith("---")),
+    [output],
+  );
+  const parsedHw = useMemo(
+    () => (kind === "hw" ? parseHwTree(output) : null),
+    [kind, output],
+  );
 
   if (showRaw) {
     return (
@@ -92,8 +106,6 @@ function WinInstrumentWidget({
       </div>
     );
   }
-
-  const parsedHw = kind === "hw" ? parseHwTree(output) : null;
 
   return (
     <div className="harness-win-widget">
@@ -184,7 +196,7 @@ function WinInstrumentWidget({
       )}
     </div>
   );
-}
+});
 
 function detectWinInstrument(
   item: HarnessTimelineItem,
@@ -212,7 +224,7 @@ function detectWinInstrument(
   return null;
 }
 
-function ToolCard({ item }: { item: HarnessTimelineItem }) {
+const ToolCard = memo(function ToolCard({ item }: { item: HarnessTimelineItem }) {
   const isDone = item.status === "completed" || item.status === "failed";
   const isInProgress = !isDone;
   const winKind = detectWinInstrument(item);
@@ -311,9 +323,9 @@ function ToolCard({ item }: { item: HarnessTimelineItem }) {
       )}
     </div>
   );
-}
+});
 
-export default function HarnessTimeline({
+const HarnessTimeline = memo(function HarnessTimeline({
   items,
   isRunning,
   showThinking = true,
@@ -398,4 +410,6 @@ export default function HarnessTimeline({
       </div>
     </div>
   );
-}
+});
+
+export default HarnessTimeline;

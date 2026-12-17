@@ -33,8 +33,8 @@ import {
 
 import TabPageHeader from "./TabPageHeader";
 import type { LogSlotMeta } from "./EngineLogsSwitcher";
+import LogLineText from "./LogLineText";
 
-const LogLineText = lazy(() => import("./LogLineText"));
 const EngineLogsSwitcher = lazy(() => import("./EngineLogsSwitcher"));
 
 function TabFallback() {
@@ -79,25 +79,36 @@ export default function LogsPanel({ stack }: { stack: StackEntry[] }) {
     lastActiveLogSlot = activeLogSlot;
   }, [activeLogSlot]);
 
+  const searchSaveTimerRef = useRef<number | null>(null);
+
+  useEffect(() => () => {
+    if (searchSaveTimerRef.current !== null) window.clearTimeout(searchSaveTimerRef.current);
+  }, []);
+
   const clearSlotLogSearch = useCallback((slot: number) => {
     logSearchHitIndexRef.current = 0;
-    const persisted = loadLogSearchBySlot();
-    if (!(slot in persisted)) return;
-    delete persisted[slot];
-    saveLogSearchBySlot(persisted);
-    setLogSearchBySlot({ ...persisted });
+    setLogSearchBySlot((prev) => {
+      if (!(slot in prev)) return prev;
+      const next = { ...prev };
+      delete next[slot];
+      saveLogSearchBySlot(next);
+      return next;
+    });
   }, []);
 
   const setSlotLogSearch = useCallback((slot: number, query: string) => {
     logSearchHitIndexRef.current = 0;
-    const persisted = loadLogSearchBySlot();
-    if (!query.trim()) {
-      delete persisted[slot];
-    } else {
-      persisted[slot] = query;
-    }
-    saveLogSearchBySlot(persisted);
-    setLogSearchBySlot({ ...persisted });
+    setLogSearchBySlot((prev) => {
+      const next = { ...prev };
+      if (!query.trim()) delete next[slot];
+      else next[slot] = query;
+      if (searchSaveTimerRef.current !== null) window.clearTimeout(searchSaveTimerRef.current);
+      searchSaveTimerRef.current = window.setTimeout(() => {
+        saveLogSearchBySlot(next);
+        searchSaveTimerRef.current = null;
+      }, 250);
+      return next;
+    });
   }, []);
 
   const scrollToLogSearchHit = useCallback((hitIndex: number, behavior: ScrollBehavior = "smooth") => {
@@ -385,13 +396,11 @@ export default function LogsPanel({ stack }: { stack: StackEntry[] }) {
                         className="shell-log-line type-body font-mono leading-relaxed break-all"
                       >
                         {activeLogSlot === "all" && <span className="shell-log-alias">[{entry.alias}] </span>}
-                        <Suspense fallback={<span>{entry.text}</span>}>
-                          <LogLineText
-                            text={entry.text}
-                            highlightQuery={lineQuery}
-                            ansiEnabled={logsAnsiEnabled}
-                          />
-                        </Suspense>
+                        <LogLineText
+                          text={entry.text}
+                          highlightQuery={lineQuery}
+                          ansiEnabled={logsAnsiEnabled}
+                        />
                       </p>
                     ))}
                   </div>

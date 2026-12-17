@@ -59,23 +59,25 @@ export function ConfigChipSegment({
       if (!slot) return;
       // offset* is relative to the rail — works when chips wrap to a 2nd row
       // (a full-height thumb would paint both rows and look like dual selection).
-      setThumb({
-        left: slot.offsetLeft,
-        top: slot.offsetTop,
-        width: slot.offsetWidth,
-        height: slot.offsetHeight,
-      });
+      const left = slot.offsetLeft;
+      const top = slot.offsetTop;
+      const width = slot.offsetWidth;
+      const height = slot.offsetHeight;
+      setThumb((prev) =>
+        prev.left === left && prev.top === top && prev.width === width && prev.height === height
+          ? prev
+          : { left, top, width, height },
+      );
     };
     measure();
-    let ro: ResizeObserver | null = null;
     if (typeof ResizeObserver !== "undefined") {
-      ro = new ResizeObserver(measure);
+      const ro = new ResizeObserver(measure);
       ro.observe(root);
-      root.querySelectorAll("[data-seg-i]").forEach((el) => ro!.observe(el));
+      root.querySelectorAll("[data-seg-i]").forEach((el) => ro.observe(el));
+      return () => ro.disconnect();
     }
     window.addEventListener("resize", measure);
     return () => {
-      ro?.disconnect();
       window.removeEventListener("resize", measure);
     };
   }, [activeIndex, children.length]);

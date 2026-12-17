@@ -1,7 +1,7 @@
 import { useRef, useEffect, useMemo, useState, useCallback } from "react";
 import { createPortal } from "react-dom";
 import type { CatalogDraftFilter } from "../lib/specDraft";
-import type { CatalogUpdateEntry, EngineConfig, ExtraFileEntry, HfModelInfo, ModelEntry, ModelPathScan, ProviderConfig, StackEntry } from "../lib/types";
+import type { CatalogUpdateEntry, DownloadTask, EngineConfig, ExtraFileEntry, HfModelInfo, ModelEntry, ModelPathScan, ProviderConfig, StackEntry } from "../lib/types";
 import { invoke } from "@tauri-apps/api/core";
 import EngineConfigPanel from "./EngineConfigPanel";
 import ModelCard from "./ModelCard";
@@ -47,6 +47,8 @@ interface ModelCatalogProps {
   catalogCheckVerdicts?: Record<string, CatalogUpdateEntry>;
   onDismissCheckVerdict?: (path: string) => void;
   onPairModelHfRepo?: (path: string, repoId: string) => Promise<void>;
+  /** False when hidden under keepOpsAlive — pauses 40 Hz fusion updates while kept mounted. */
+  visible?: boolean;
 }
 
 /** Sort chips — no NAME (search covers free-text); keep one row when rail is narrow. */
@@ -74,7 +76,7 @@ const draftFilterLabels: Record<CatalogDraftFilter, string> = {
 };
 
 export default function ModelCatalog(props: ModelCatalogProps) {
-  const { models, extras = [], onLaunch, error, onReload, providers: externalProviders, committedVramMib, scanningPath, setScanningPath, batchScanState, setBatchScanState, stack, setupGuide, onModelScanned, catalogHfUpdates, catalogUpdatesBusy, onCheckModelUpdate, catalogCheckVerdicts, onDismissCheckVerdict, onPairModelHfRepo, pathScans } = props;
+  const { models, extras = [], onLaunch, error, onReload, providers: externalProviders, committedVramMib, scanningPath, setScanningPath, batchScanState, setBatchScanState, stack, setupGuide, onModelScanned, catalogHfUpdates, catalogUpdatesBusy, onCheckModelUpdate, catalogCheckVerdicts, onDismissCheckVerdict, onPairModelHfRepo, pathScans, visible = true } = props;
   const [updatesOnly, setUpdatesOnly] = useState(false);
   const [fullConfirm, setFullConfirm] = useState<CatalogUpdateEntry | null>(null);
   const [updateBusyPath, setUpdateBusyPath] = useState<string | null>(null);
@@ -84,36 +86,64 @@ export default function ModelCatalog(props: ModelCatalogProps) {
   const activeDownloadForModel = useMemo(() => {
     const norm = (p: string) => p.replace(/\\/g, "/").toLowerCase();
     const shardKey = (p: string): string | null => {
-      const n = norm(p);
-      const m = n.match(/^(.*)-\d{4,5}-of-\d{4,5}\.gguf$/);
+      const m = p.match(/^(.*)-\d{4,5}-of-\d{4,5}\.gguf$/);
       return m ? m[1] : null;
     };
     const rank = (s: string) =>
       s === "downloading" ? 0 : s === "scanning" ? 1 : s === "paused" ? 2 : s === "queued" ? 3 : 9;
-    const active = liveDownloads.filter(
-      (d) =>
-        d.status === "downloading" ||
-        d.status === "scanning" ||
-        d.status === "paused" ||
-        d.status === "queued",
-    );
-    return (modelPath: string) => {
-      if (active.length === 0) return null;
+    const better = (a: DownloadTask | undefined, b: DownloadTask) => {
+      if (!a) return b;
+      const diff = rank(b.status) - rank(a.status);
+      if (diff !== 0) return diff < 0 ? b : a;
+      return b.id > a.id ? b : a;
+    };
+    const byExact = new Map<string, DownloadTask>();
+    const byShard = new Map<string, DownloadTask>();
+    for (const d of liveDownloads) {
+      if (
+        d.status !== "downloading"
+        && d.status !== "scanning"
+        && d.status !== "paused"
+        && d.status !== "queued"
+      ) {
+        continue;
+      }
+      if (!d.destPath) continue;
+      const dest = norm(d.destPath);
+      byExact.set(dest, better(byExact.get(dest), d));
+      const sk = shardKey(dest);
+      if (sk) {
+        byShard.set(sk, better(byShard.get(sk), d));
+      }
+    }
+    if (byExact.size === 0) return (_modelPath: string): DownloadTask | null => null;
+    return (modelPath: string): DownloadTask | null => {
       const target = norm(modelPath);
-      const targetShardKey = shardKey(modelPath);
-      const matches = active.filter((d) => {
-        if (!d.destPath) return false;
-        const dest = norm(d.destPath);
-        if (dest === target) return true;
-        // Sharded models only: match sibling shards sharing the exact same shard-set prefix.
-        if (!targetShardKey) return false;
-        return shardKey(dest) === targetShardKey;
-      });
-      if (matches.length === 0) return null;
-      matches.sort((a, b) => rank(a.status) - rank(b.status) || (b.id > a.id ? 1 : -1));
-      return matches[0];
+      const exact = byExact.get(target);
+      const sk = shardKey(target);
+      const shard = sk ? byShard.get(sk) : undefined;
+      if (exact && shard) return better(exact, shard);
+      return exact ?? shard ?? null;
     };
   }, [liveDownloads]);
+
+  const handleCardBubbleDismiss = useCallback(
+    (modelPath: string) => {
+      onDismissCheckVerdict?.(modelPath);
+    },
+    [onDismissCheckVerdict],
+  );
+
+  const handleCardCheckUpdate = useCallback(
+    (modelPath: string) => {
+      if (!onCheckModelUpdate) return;
+      setCheckingPath(modelPath);
+      void Promise.resolve(onCheckModelUpdate(modelPath)).finally(() => {
+        setCheckingPath((cur) => (cur === modelPath ? null : cur));
+      });
+    },
+    [onCheckModelUpdate],
+  );
 
   const updateByPath = useMemo(() => {
     const map = new Map<string, CatalogUpdateEntry>();
@@ -223,6 +253,16 @@ export default function ModelCatalog(props: ModelCatalogProps) {
       setUpdateBusyPath(null);
     }
   }, [applyFullUpdate, onCheckModelUpdate, onDismissCheckVerdict]);
+
+  const handleCardApplyHfUpdate = useCallback(
+    (modelPath: string) => {
+      const row = catalogCheckVerdicts?.[modelPath] ?? updateByPath.get(modelPath);
+      if (!row) return;
+      if (row.kind === "full") setFullConfirm(row);
+      else void applyXetUpdate(row);
+    },
+    [catalogCheckVerdicts, updateByPath, applyXetUpdate],
+  );
 
   const { search, setSearch, draftFilter, setCatalogDraftFilter, catalogSelectedModel, panelActiveModel, handleSelect, handleSelectBySlot, selectedSlotIdx, sortField, sortDirection, handleSort,
     catalogModels: catalogModelsRaw, runningModelPaths,
@@ -938,30 +978,11 @@ export default function ModelCatalog(props: ModelCatalogProps) {
                         onSelect={handleSelect}
                         hfUpdateBusy={updateBusyPath === model.path}
                         checkVerdict={catalogCheckVerdicts?.[model.path] ?? null}
-                        onApplyHfUpdate={() => {
-                          // Prefer the in-hand check verdict (may be fresher than updateByPath).
-                          const row = catalogCheckVerdicts?.[model.path] ?? updateByPath.get(model.path);
-                          if (!row) return;
-                          if (row.kind === "full") setFullConfirm(row);
-                          else void applyXetUpdate(row);
-                        }}
-                        onBubbleDismiss={() => onDismissCheckVerdict?.(model.path)}
-                        onPairHfRepo={
-                          onPairModelHfRepo
-                            ? (repoId) => onPairModelHfRepo(model.path, repoId)
-                            : undefined
-                        }
+                        onApplyHfUpdate={handleCardApplyHfUpdate}
+                        onBubbleDismiss={handleCardBubbleDismiss}
+                        onPairHfRepo={onPairModelHfRepo}
                         activeDownload={activeDownloadForModel(model.path)}
-                        onCheckUpdate={
-                          onCheckModelUpdate
-                            ? () => {
-                                setCheckingPath(model.path);
-                                void Promise.resolve(onCheckModelUpdate(model.path)).finally(() => {
-                                  setCheckingPath((cur) => (cur === model.path ? null : cur));
-                                });
-                              }
-                            : undefined
-                        }
+                        onCheckUpdate={onCheckModelUpdate ? handleCardCheckUpdate : undefined}
                         checkBusy={
                           checkingPath === model.path
                           || (catalogUpdatesBusy
@@ -1037,6 +1058,7 @@ export default function ModelCatalog(props: ModelCatalogProps) {
             onSelectEngine={handleSelectBySlot}
             setupGuide={setupGuide}
             workspaceLayout={workspaceLayout}
+            visible={visible}
           />
         </div>
       </div>

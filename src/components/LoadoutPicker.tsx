@@ -110,11 +110,14 @@ export default function LoadoutPicker({
   const [cooldownMs, setCooldownMs] = useState(() => hfCooldownMs());
 
   useEffect(() => {
-    const tick = () => setCooldownMs(hfCooldownMs());
-    tick();
-    const id = window.setInterval(tick, 1000);
+    if (cooldownMs <= 0) return;
+    const id = window.setInterval(() => {
+      const next = hfCooldownMs();
+      setCooldownMs(next);
+      if (next <= 0) window.clearInterval(id);
+    }, 1000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [cooldownMs > 0]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

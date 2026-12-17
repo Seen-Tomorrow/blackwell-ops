@@ -69,6 +69,10 @@ export default function BlackwellOutputConsole({
   const resizeRef = useRef({ startX: 0, startY: 0, startW: 0, startH: 0 });
 
   const pollInterval = useRef<number | null>(null);
+  const fetchInFlight = useRef(false);
+  const fetchSeq = useRef(0);
+  const activeCategoryRef = useRef<Category>(activeCategory);
+  activeCategoryRef.current = activeCategory;
 
   const handleClose = useCallback(() => {
     onDetachedChange(false);
@@ -76,17 +80,41 @@ export default function BlackwellOutputConsole({
   }, [onClose, onDetachedChange]);
 
   const fetchBuffer = useCallback(async (category: Category, keepPrevious = false) => {
+    if (keepPrevious && (fetchInFlight.current || document.hidden)) return;
+    const seq = ++fetchSeq.current;
+    fetchInFlight.current = true;
     if (!keepPrevious) setIsLoading(true);
     try {
       const data = await invoke<OutputLine[]>("get_blackwell_output_console_buffer_for_category", {
         category,
         limit: 900,
       });
-      setLines(data || []);
+      // Ignore stale responses if the user switched category or closed the console mid-flight.
+      if (seq !== fetchSeq.current || activeCategoryRef.current !== category) return;
+      const next = data || [];
+      setLines((prev) => {
+        if (prev.length === next.length) {
+          if (prev.length === 0) return prev;
+          const pFirst = prev[0];
+          const nFirst = next[0];
+          const pLast = prev[prev.length - 1];
+          const nLast = next[next.length - 1];
+          if (
+            pFirst.timestamp === nFirst.timestamp
+            && pFirst.content === nFirst.content
+            && pLast.timestamp === nLast.timestamp
+            && pLast.content === nLast.content
+          ) {
+            return prev;
+          }
+        }
+        return next;
+      });
     } catch (err) {
       console.error("[Blackwell] Fetch error:", err);
     } finally {
-      setIsLoading(false);
+      fetchInFlight.current = false;
+      if (seq === fetchSeq.current) setIsLoading(false);
     }
   }, []);
 
@@ -105,18 +133,25 @@ export default function BlackwellOutputConsole({
 
   useEffect(() => {
     if (isOpen) {
-      fetchBuffer(activeCategory);
+      void fetchBuffer(activeCategory);
       if (frontendPollEnabled()) {
         pollInterval.current = window.setInterval(() => {
-          fetchBuffer(activeCategory, true);
+          void fetchBuffer(activeCategory, true);
         }, 250);
       }
-    } else if (pollInterval.current) {
-      clearInterval(pollInterval.current);
-      pollInterval.current = null;
+    } else {
+      if (pollInterval.current) {
+        clearInterval(pollInterval.current);
+        pollInterval.current = null;
+      }
+      // Release retained console lines while closed.
+      setLines((prev) => (prev.length === 0 ? prev : []));
     }
     return () => {
-      if (pollInterval.current) clearInterval(pollInterval.current);
+      if (pollInterval.current) {
+        clearInterval(pollInterval.current);
+        pollInterval.current = null;
+      }
     };
   }, [isOpen, activeCategory, fetchBuffer]);
 
@@ -196,22 +231,47 @@ export default function BlackwellOutputConsole({
     };
   };
 
+  const dragRafRef = useRef<number | null>(null);
+  const pendingDragRef = useRef<{ x: number; y: number } | null>(null);
+  const resizeRafRef = useRef<number | null>(null);
+  const pendingResizeRef = useRef<{ width: number; height: number } | null>(null);
+
   const doDrag = useCallback((e: MouseEvent) => {
     const dx = e.clientX - dragRef.current.startX;
     const dy = e.clientY - dragRef.current.startY;
-    setPosition((prev) => ({
+    pendingDragRef.current = {
       x: Math.max(20, Math.min(window.innerWidth - detachedSize.width - 20, dragRef.current.initialX + dx)),
       y: Math.max(20, Math.min(window.innerHeight - detachedSize.height - 20, dragRef.current.initialY + dy)),
-    }));
+    };
+    if (dragRafRef.current === null) {
+      dragRafRef.current = window.requestAnimationFrame(() => {
+        dragRafRef.current = null;
+        const next = pendingDragRef.current;
+        if (next) {
+          setPosition((prev) => (prev.x === next.x && prev.y === next.y ? prev : next));
+        }
+      });
+    }
   }, [detachedSize.width, detachedSize.height]);
 
   const doResize = useCallback((e: MouseEvent) => {
     const dw = e.clientX - resizeRef.current.startX;
     const dh = e.clientY - resizeRef.current.startY;
-    setDetachedSize(clampDetachedSize(
+    pendingResizeRef.current = clampDetachedSize(
       resizeRef.current.startW + dw,
       resizeRef.current.startH + dh,
-    ));
+    );
+    if (resizeRafRef.current === null) {
+      resizeRafRef.current = window.requestAnimationFrame(() => {
+        resizeRafRef.current = null;
+        const next = pendingResizeRef.current;
+        if (next) {
+          setDetachedSize((prev) =>
+            prev.width === next.width && prev.height === next.height ? prev : next,
+          );
+        }
+      });
+    }
   }, [clampDetachedSize]);
 
   const stopDrag = () => setIsDragging(false);
@@ -224,6 +284,10 @@ export default function BlackwellOutputConsole({
     return () => {
       window.removeEventListener("mousemove", doDrag);
       window.removeEventListener("mouseup", stopDrag);
+      if (dragRafRef.current !== null) {
+        window.cancelAnimationFrame(dragRafRef.current);
+        dragRafRef.current = null;
+      }
     };
   }, [isDragging, doDrag]);
 
@@ -234,6 +298,10 @@ export default function BlackwellOutputConsole({
     return () => {
       window.removeEventListener("mousemove", doResize);
       window.removeEventListener("mouseup", stopResize);
+      if (resizeRafRef.current !== null) {
+        window.cancelAnimationFrame(resizeRafRef.current);
+        resizeRafRef.current = null;
+      }
     };
   }, [isResizing, doResize]);
 
@@ -265,8 +333,9 @@ export default function BlackwellOutputConsole({
       style={{
         ...(isDetached
           ? {
-              left: `${position.x}px`,
-              top: `${position.y}px`,
+              left: 0,
+              top: 0,
+              transform: `translate3d(${position.x}px, ${position.y}px, 0)`,
               width: `${detachedSize.width}px`,
               height: `${detachedSize.height}px`,
               userSelect: isDragging || isResizing ? "none" : undefined,

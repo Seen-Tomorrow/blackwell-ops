@@ -126,7 +126,16 @@ export function useSetupGuide({ models, catalogLoaded = false }: UseSetupGuideOp
     };
   }, [refreshPathsAndRuntime]);
 
-  useTauriListen("download-event", refreshRuntime, [refreshRuntime]);
+  useTauriListen<{ taskKind?: string }>(
+    "download-event",
+    (payload) => {
+      // HF model downloads cannot affect portable CUDA runtime readiness.
+      if (!payload?.taskKind || payload.taskKind === "toolchain") {
+        void refreshRuntime();
+      }
+    },
+    [refreshRuntime],
+  );
 
   const prevRuntimeTaskStatusRef = useRef<Record<string, DownloadStatus>>({});
   useEffect(() => {
@@ -228,24 +237,46 @@ export function useSetupGuide({ models, catalogLoaded = false }: UseSetupGuideOp
     };
   }, [active, phase]);
 
-  return {
-    active,
-    resolved,
-    phase,
-    pathsDone,
-    runtimeReady,
-    runtimeChecked,
-    runtimeBusy,
-    modelsDeferred,
-    libraryLinked: pathsConfigured,
-    dismissError,
-    showWelcome,
-    welcomeDone,
-    completeWelcome,
-    deferModels,
-    dismiss,
-    modelsCount,
-    scannedCount,
-    catalogLoaded,
-  };
+  return useMemo(
+    () => ({
+      active,
+      resolved,
+      phase,
+      pathsDone,
+      runtimeReady,
+      runtimeChecked,
+      runtimeBusy,
+      modelsDeferred,
+      libraryLinked: pathsConfigured,
+      dismissError,
+      showWelcome,
+      welcomeDone,
+      completeWelcome,
+      deferModels,
+      dismiss,
+      modelsCount,
+      scannedCount,
+      catalogLoaded,
+    }),
+    [
+      active,
+      resolved,
+      phase,
+      pathsDone,
+      runtimeReady,
+      runtimeChecked,
+      runtimeBusy,
+      modelsDeferred,
+      pathsConfigured,
+      dismissError,
+      showWelcome,
+      welcomeDone,
+      completeWelcome,
+      deferModels,
+      dismiss,
+      modelsCount,
+      scannedCount,
+      catalogLoaded,
+    ],
+  );
 }

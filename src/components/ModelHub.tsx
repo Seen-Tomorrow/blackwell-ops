@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import ModelHubSearch from './ModelHubSearch';
 import ModelHubDownloadPaths from './ModelHubDownloadPaths';
 import ModelHubDownloads from './ModelHubDownloads';
-import { dispatchAppEvent, EVENTS } from '@/lib/events';
 import { useDownloadTasks } from '../hooks/useDownloadTasks';
 import { isQueueDownload } from '@/lib/downloadQueue';
 import TabPageHeader from './TabPageHeader';
@@ -12,7 +11,6 @@ import "../styles/modelhub-page.css";
 export default function ModelHub() {
   // All task kinds (HF models, app update, provider packs, toolchain).
   const downloads = useDownloadTasks();
-  const completedRefs = useRef(new Set<string>());
 
   const activeCount = useMemo(
     () => downloads.filter(isQueueDownload).length,
@@ -28,18 +26,6 @@ export default function ModelHub() {
     }
     prevActiveRef.current = activeCount;
   }, [activeCount]);
-
-  useEffect(() => {
-    for (const t of downloads) {
-      if (t.status === 'completed' && !completedRefs.current.has(t.id)) {
-        completedRefs.current.add(t.id);
-        // Catalog only cares about model files landing on disk.
-        if (!t.taskKind || t.taskKind === 'hf') {
-          dispatchAppEvent(EVENTS.downloadCompleted);
-        }
-      }
-    }
-  }, [downloads]);
 
   return (
     <div className="flex flex-col h-full min-h-0 overflow-hidden" data-model-hub>

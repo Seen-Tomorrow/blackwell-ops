@@ -1,3 +1,4 @@
+import { useId } from "react";
 import type { GpuInfo } from "../lib/types";
 import { useFusionBooterState, phaseIndex } from "../hooks/useFusionBooterState";
 import {
@@ -34,6 +35,9 @@ function formatTimer(elapsedSec: number): string {
 }
 
 function BootDataStream({ active, hot }: { active: boolean; hot: boolean }) {
+  const uid = useId();
+  const fadeId = `fusion-boot-fade-${uid}`;
+  const maskId = `fusion-boot-edge-mask-${uid}`;
   return (
     <svg
       className={`fusion-boot-stream${active ? " is-flowing" : ""}${hot ? " is-hot" : ""}`}
@@ -42,17 +46,17 @@ function BootDataStream({ active, hot }: { active: boolean; hot: boolean }) {
       aria-hidden
     >
       <defs>
-        <linearGradient id="fusion-boot-fade" x1="0" y1="0" x2="1" y2="0">
+        <linearGradient id={fadeId} x1="0" y1="0" x2="1" y2="0">
           <stop offset="0%" stopColor="currentColor" stopOpacity="0" />
           <stop offset="14%" stopColor="currentColor" stopOpacity="1" />
           <stop offset="86%" stopColor="currentColor" stopOpacity="1" />
           <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
         </linearGradient>
-        <mask id="fusion-boot-edge-mask">
-          <rect x="0" y="0" width="800" height="90" fill="url(#fusion-boot-fade)" />
+        <mask id={maskId}>
+          <rect x="0" y="0" width="800" height="90" fill={`url(#${fadeId})`} />
         </mask>
       </defs>
-      <g mask="url(#fusion-boot-edge-mask)">
+      <g mask={`url(#${maskId})`}>
         <line x1="0" y1="15" x2="800" y2="15" className="fusion-boot-stream__rail" />
         <line x1="0" y1="30" x2="800" y2="30" className="fusion-boot-stream__rail" />
         <line x1="0" y1="45" x2="800" y2="45" className="fusion-boot-stream__rail fusion-boot-stream__rail--core" />
@@ -114,7 +118,9 @@ function DiskIoHero({
       <div className="fusion-boot-disk__meter" aria-hidden>
         <div
           className="fusion-boot-disk__meter-fill"
-          style={{ width: `${Math.max(readyWaiting ? 100 : warm || hot ? 4 : 0, meterPct)}%` }}
+          style={{
+            transform: `scaleX(${Math.max(readyWaiting ? 100 : warm || hot ? 4 : 0, meterPct) / 100})`,
+          }}
         />
       </div>
     </div>
@@ -153,7 +159,7 @@ function PhaseLadder({
         <div className="fusion-boot-phase__progress-track">
           <div
             className="fusion-boot-phase__progress-fill"
-            style={{ width: fillPct != null ? `${Math.max(2, fillPct)}%` : "0%" }}
+            style={{ transform: `scaleX(${fillPct != null ? Math.max(2, fillPct) / 100 : 0})` }}
           />
         </div>
         <span className="fusion-boot-phase__progress-val">

@@ -196,9 +196,9 @@ export default function NvramSnapshotOverlay({
   useTauriListen<{ phase?: string }>(
     "nvram-snapshot-changed",
     () => {
-      void refresh();
+      if (open) void refresh();
     },
-    [refresh],
+    [open, refresh],
   );
 
   useEffect(() => {
