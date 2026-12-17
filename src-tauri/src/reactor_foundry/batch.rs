@@ -82,11 +82,14 @@ fn push_tail(tail: &mut VecDeque<String>, line: &str) {
     }
 }
 
+/// Cap captured stderr lines kept in memory for failure/flake diagnostics.
+const STDERR_CAPTURE_MAX_LINES: usize = 4000;
+
 /// Per-pipe captures; all optional so the configure and compile stages share one path.
 #[derive(Default)]
 pub(crate) struct DrainCapture {
-    /// stderr: every line, for flake detection and the error message.
-    pub stderr_lines: Option<Arc<Mutex<Vec<String>>>>,
+    /// stderr: capped tail of lines, for flake detection and the error message.
+    pub stderr_lines: Option<Arc<Mutex<VecDeque<String>>>>,
     /// stdout: ninja `FAILED:` block, for the error message.
     pub failure: Option<Arc<Mutex<FailureBlock>>>,
     /// stdout: tail fallback when no `FAILED:` block was printed.
@@ -234,8 +237,11 @@ pub(crate) fn drain_pipe_lines_blocking(
         }
         if as_err {
             if let Some(ref cap) = capture.stderr_lines {
-                if let Some(mut err_buf) = try_lock_log_buf(cap) {
-                    err_buf.push(line);
+                if let Ok(mut err_buf) = cap.lock() {
+                    if err_buf.len() >= STDERR_CAPTURE_MAX_LINES {
+                        err_buf.pop_front();
+                    }
+                    err_buf.push_back(line);
                 }
             }
         }
@@ -303,7 +309,7 @@ pub(crate) async fn run_foundry_batch_streaming(
 
     let log_buffer: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let log_buffer_flush = log_buffer.clone();
-    let stderr_capture: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let stderr_capture: Arc<Mutex<VecDeque<String>>> = Arc::new(Mutex::new(VecDeque::new()));
     let stderr_for_stream = stderr_capture.clone();
     let failure_block: Arc<Mutex<FailureBlock>> = Arc::new(Mutex::new(FailureBlock::default()));
     let failure_for_stream = failure_block.clone();
@@ -344,24 +350,24 @@ pub(crate) async fn run_foundry_batch_streaming(
     let flush_done_inner = flush_done.clone();
     let app_handle_flush = app_handle.clone();
     let state_flush = state.clone();
-    let _flush_handle = tauri::async_runtime::spawn(async move {
+    let flush_handle = tauri::async_runtime::spawn(async move {
         let mut interval = tokio::time::interval(tokio::time::Duration::from_millis(250));
         loop {
             if flush_done_inner.load(Ordering::SeqCst) {
                 break;
             }
             interval.tick().await;
-            if let Some(mut buf) = try_lock_log_buf(&log_buffer_flush) {
-                let batch = buf.drain(..).collect::<Vec<String>>();
-                if !batch.is_empty() {
-                    emit_build_batch(&app_handle_flush, &state_flush, batch);
-                }
+            let batch = try_lock_log_buf(&log_buffer_flush)
+                .map(|mut buf| buf.drain(..).collect::<Vec<String>>())
+                .unwrap_or_default();
+            if !batch.is_empty() {
+                emit_build_batch(&app_handle_flush, &state_flush, batch);
             }
         }
     });
 
     let deadline = timeout.map(|t| std::time::Instant::now() + t);
-    let status = tokio::task::spawn_blocking(move || {
+    let wait_res = tokio::task::spawn_blocking(move || {
         loop {
             if BUILD_CANCELLED.load(Ordering::SeqCst) {
                 let _ = child.kill();
@@ -389,22 +395,30 @@ pub(crate) async fn run_foundry_batch_streaming(
             }
         }
     })
-    .await
-    .map_err(|e| format!("foundry batch wait task failed: {e}"))??;
+    .await;
 
+    // Always stop the flush task and join pipe reader threads even on timeout or wait error.
     flush_done.store(true, Ordering::SeqCst);
-    let _ = out_thread.join();
-    let _ = err_thread.join();
+    flush_handle.abort();
+    let _ = tokio::task::spawn_blocking(move || {
+        let _ = out_thread.join();
+        let _ = err_thread.join();
+    })
+    .await;
+
+    let status = wait_res
+        .map_err(|e| format!("foundry batch wait task failed: {e}"))??;
 
     // Final flush of any remaining lines
-    if let Some(mut buf) = try_lock_log_buf(&log_buffer) {
-        let batch = buf.drain(..).collect::<Vec<String>>();
-        if !batch.is_empty() {
-            emit_build_batch(app_handle, state, batch);
-        }
+    let final_batch = try_lock_log_buf(&log_buffer)
+        .map(|mut buf| buf.drain(..).collect::<Vec<String>>())
+        .unwrap_or_default();
+    if !final_batch.is_empty() {
+        emit_build_batch(app_handle, state, final_batch);
     }
 
-    let stderr_lines = try_lock_log_buf(&stderr_capture)
+    let stderr_lines = stderr_capture
+        .lock()
         .map(|mut buf| buf.drain(..).collect::<Vec<String>>())
         .unwrap_or_default();
 

@@ -18,9 +18,8 @@ pub struct SwapStoreInfo {
     pub bytes: u64,
 }
 
-fn store_path() -> Option<PathBuf> {
-    let cfg = crate::config::load_config();
-    crate::config::get_extras_paths(&cfg)
+fn store_path_from_cfg(cfg: &crate::config::AppConfig) -> Option<PathBuf> {
+    crate::config::get_extras_paths(cfg)
         .into_iter()
         .map(|e| PathBuf::from(e.path))
         .find(|p| !p.as_os_str().is_empty())
@@ -101,8 +100,14 @@ fn model_roots(cfg: &crate::config::AppConfig) -> Vec<String> {
 }
 
 #[tauri::command]
-pub fn swap_store_info() -> SwapStoreInfo {
-    match store_path() {
+pub async fn swap_store_info(
+    app_config: tauri::State<'_, std::sync::Arc<std::sync::Mutex<crate::config::AppConfig>>>,
+) -> Result<SwapStoreInfo, String> {
+    let path = {
+        let cfg = app_config.lock().map_err(|e| e.to_string())?;
+        store_path_from_cfg(&cfg)
+    };
+    tokio::task::spawn_blocking(move || match path {
         Some(path) => info_for(&path),
         None => SwapStoreInfo {
             path: String::new(),
@@ -110,13 +115,15 @@ pub fn swap_store_info() -> SwapStoreInfo {
             files: 0,
             bytes: 0,
         },
-    }
+    })
+    .await
+    .map_err(|e| format!("swap_store_info task panicked: {e}"))
 }
 
-/// Point the store at `path`, creating it. Existing files are NOT moved here — that is
-/// `move_swap_store`, which is explicit about cost and failure.
-#[tauri::command]
-pub fn set_swap_store(path: String) -> Result<SwapStoreInfo, String> {
+fn set_swap_store_sync(
+    app_config: &std::sync::Arc<std::sync::Mutex<crate::config::AppConfig>>,
+    path: &str,
+) -> Result<SwapStoreInfo, String> {
     let trimmed = path.trim();
     if trimmed.is_empty() {
         return Err("Pick a folder for the SWAP store".to_string());
@@ -126,7 +133,7 @@ pub fn set_swap_store(path: String) -> Result<SwapStoreInfo, String> {
         return Err("That path is a file, not a folder".to_string());
     }
     let roots = {
-        let cfg = crate::config::load_config();
+        let cfg = app_config.lock().map_err(|e| e.to_string())?;
         model_roots(&cfg)
     };
     let dir = resolve_store_target(&chosen, &roots)
@@ -134,27 +141,52 @@ pub fn set_swap_store(path: String) -> Result<SwapStoreInfo, String> {
     std::fs::create_dir_all(&dir)
         .map_err(|e| format!("Failed to create {}: {e}", dir.display()))?;
 
-    let mut cfg = crate::config::load_config();
-    cfg.extras_paths = vec![crate::types::ModelPathEntry {
-        path: dir.to_string_lossy().to_string(),
-        label: crate::config::EXTRAS_DIR_NAME.to_string(),
-        is_default: false,
-    }];
-    crate::config::save_config(&mut cfg)?;
+    let mut to_persist = {
+        let mut cfg = app_config.lock().map_err(|e| e.to_string())?;
+        cfg.extras_paths = vec![crate::types::ModelPathEntry {
+            path: dir.to_string_lossy().to_string(),
+            label: crate::config::EXTRAS_DIR_NAME.to_string(),
+            is_default: false,
+        }];
+        cfg.clone()
+    };
+    crate::config::save_config(&mut to_persist)?;
     // The catalog caches attachment paths; a new store invalidates that view.
     invalidate_catalog_cache();
     Ok(info_for(&dir))
 }
 
+/// Point the store at `path`, creating it. Existing files are NOT moved here — that is
+/// `move_swap_store`, which is explicit about cost and failure.
+#[tauri::command]
+pub async fn set_swap_store(
+    app_config: tauri::State<'_, std::sync::Arc<std::sync::Mutex<crate::config::AppConfig>>>,
+    path: String,
+) -> Result<SwapStoreInfo, String> {
+    let cfg = std::sync::Arc::clone(&app_config);
+    tokio::task::spawn_blocking(move || set_swap_store_sync(&cfg, &path))
+        .await
+        .map_err(|e| format!("set_swap_store task panicked: {e}"))?
+}
+
 /// Move the store's contents to `target`, then re-point the setting and every absolute
 /// path that remembered the old one.
 #[tauri::command]
-pub fn move_swap_store(target: String) -> Result<SwapStoreInfo, String> {
-    let from = store_path().ok_or_else(|| "No SWAP store configured".to_string())?;
-    let to = PathBuf::from(target.trim());
-    let to = {
-        let cfg = crate::config::load_config();
-        let roots = model_roots(&cfg);
+pub async fn move_swap_store(
+    app_config: tauri::State<'_, std::sync::Arc<std::sync::Mutex<crate::config::AppConfig>>>,
+    target: String,
+) -> Result<SwapStoreInfo, String> {
+    let cfg = std::sync::Arc::clone(&app_config);
+    tokio::task::spawn_blocking(move || {
+        let (from, roots) = {
+            let guard = cfg.lock().map_err(|e| e.to_string())?;
+            (
+                store_path_from_cfg(&guard)
+                    .ok_or_else(|| "No SWAP store configured".to_string())?,
+                model_roots(&guard),
+            )
+        };
+        let to = PathBuf::from(target.trim());
         // A store that is currently a model library must not be "moved": that would
         // relocate the whole library. CHANGE points the setting instead.
         if overlaps_library(&from, &roots) {
@@ -164,47 +196,50 @@ pub fn move_swap_store(target: String) -> Result<SwapStoreInfo, String> {
                 from.display()
             ));
         }
-        resolve_store_target(&to, &roots)
-            .ok_or_else(|| format!("Cannot use {} as the SWAP store", to.display()))?
-    };
-    if to.as_os_str().is_empty() {
-        return Err("Pick a destination folder".to_string());
-    }
-    if same_path(&from, &to) {
-        return Ok(info_for(&from));
-    }
-    std::fs::create_dir_all(&to).map_err(|e| format!("Failed to create {}: {e}", to.display()))?;
-    if !from.is_dir() {
-        // Nothing to move — just re-point.
-        return set_swap_store(to.to_string_lossy().to_string());
-    }
+        let to = resolve_store_target(&to, &roots)
+            .ok_or_else(|| format!("Cannot use {} as the SWAP store", to.display()))?;
+        if to.as_os_str().is_empty() {
+            return Err("Pick a destination folder".to_string());
+        }
+        if same_path(&from, &to) {
+            return Ok(info_for(&from));
+        }
+        std::fs::create_dir_all(&to)
+            .map_err(|e| format!("Failed to create {}: {e}", to.display()))?;
+        if !from.is_dir() {
+            // Nothing to move — just re-point.
+            return set_swap_store_sync(&cfg, &to.to_string_lossy());
+        }
 
-    let mut failures: Vec<String> = Vec::new();
-    let Ok(entries) = std::fs::read_dir(&from) else {
-        return Err(format!("Cannot read {}", from.display()));
-    };
-    for entry in entries.flatten() {
-        let src = entry.path();
-        let Some(name) = src.file_name() else { continue };
-        let dest = to.join(name);
-        if dest.exists() {
-            failures.push(format!("{} already exists at the destination", src.display()));
-            continue;
+        let mut failures: Vec<String> = Vec::new();
+        let Ok(entries) = std::fs::read_dir(&from) else {
+            return Err(format!("Cannot read {}", from.display()));
+        };
+        for entry in entries.flatten() {
+            let src = entry.path();
+            let Some(name) = src.file_name() else { continue };
+            let dest = to.join(name);
+            if dest.exists() {
+                failures.push(format!("{} already exists at the destination", src.display()));
+                continue;
+            }
+            if let Err(e) = move_path(&src, &dest) {
+                failures.push(format!("{}: {e}", src.display()));
+            }
         }
-        if let Err(e) = move_path(&src, &dest) {
-            failures.push(format!("{}: {e}", src.display()));
+        if !failures.is_empty() {
+            return Err(format!(
+                "Move incomplete, nothing was re-pointed: {}",
+                failures.join("; ")
+            ));
         }
-    }
-    if !failures.is_empty() {
-        return Err(format!(
-            "Move incomplete, nothing was re-pointed: {}",
-            failures.join("; ")
-        ));
-    }
-    let info = set_swap_store(to.to_string_lossy().to_string())?;
-    repoint_pins(&from, &to);
-    invalidate_catalog_cache();
-    Ok(info)
+        let info = set_swap_store_sync(&cfg, &to.to_string_lossy())?;
+        repoint_pins(&from, &to);
+        invalidate_catalog_cache();
+        Ok(info)
+    })
+    .await
+    .map_err(|e| format!("move_swap_store task panicked: {e}"))?
 }
 
 fn same_path(a: &Path, b: &Path) -> bool {

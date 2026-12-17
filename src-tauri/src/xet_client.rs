@@ -487,11 +487,15 @@ fn write_cached_recipe(path: &Path, xet_hash: &str, terms: &[ReconstructionTerm]
         }
         guard.values().cloned().collect()
     };
-    // Persist off the async executor so large JSON writes never stall UI IPC.
+    // Serialize atomic disk writes behind one lock so concurrent calls never race on the file.
+    static RECIPE_WRITE_LOCK: Mutex<()> = Mutex::new(());
     std::thread::spawn(move || {
+        let _guard = RECIPE_WRITE_LOCK.lock();
         let _ = crate::fs_util::write_json_atomic(&recipe_cache_path(), &snapshot);
     });
 }
+
+const MAX_ESTIMATE_CACHE_ENTRIES: usize = 256;
 
 /// In-memory cache of dry-run estimates keyed by `(norm_path, size, mtime, new_xet_hash)`.
 /// Prevents repeated commit-history probes when the user clicks Refresh twice.
@@ -500,6 +504,17 @@ static ESTIMATE_CACHE: OnceLock<Mutex<HashMap<(String, u64, u64, String), XetDel
 
 fn estimate_cache() -> &'static Mutex<HashMap<(String, u64, u64, String), XetDeltaEstimate>> {
     ESTIMATE_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn insert_estimate_cache(key: (String, u64, u64, String), est: XetDeltaEstimate) {
+    if let Ok(mut guard) = estimate_cache().lock() {
+        if guard.len() >= MAX_ESTIMATE_CACHE_ENTRIES && !guard.contains_key(&key) {
+            if let Some(evict) = guard.keys().next().cloned() {
+                guard.remove(&evict);
+            }
+        }
+        guard.insert(key, est);
+    }
 }
 
 /// Clear in-memory Xet recipe and dry-run estimate caches (used by DEV first-run reset).
@@ -954,9 +969,7 @@ async fn estimate_xet_delta_with_context(
                 fetch_bytes: 0,
                 is_xet: true,
             };
-            if let Ok(mut guard) = estimate_cache().lock() {
-                guard.insert(cache_key, est.clone());
-            }
+            insert_estimate_cache(cache_key, est.clone());
             return Some(est);
         }
     }
@@ -981,9 +994,7 @@ async fn estimate_xet_delta_with_context(
         fetch_bytes,
         is_xet: true,
     };
-    if let Ok(mut guard) = estimate_cache().lock() {
-        guard.insert(cache_key, est.clone());
-    }
+    insert_estimate_cache(cache_key, est.clone());
     Some(est)
 }
 

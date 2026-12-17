@@ -126,22 +126,30 @@ pub fn list_secret_status() -> Result<Vec<SecretStatus>, String> {
 // ── Tauri commands ────────────────────────────────────────────────────
 
 #[tauri::command]
-pub fn list_app_secrets() -> Result<Vec<SecretStatus>, String> {
-    list_secret_status()
+pub async fn list_app_secrets() -> Result<Vec<SecretStatus>, String> {
+    tokio::task::spawn_blocking(list_secret_status)
+        .await
+        .map_err(|e| format!("list_app_secrets task panicked: {e}"))?
 }
 
 #[tauri::command]
-pub fn set_app_secret(key: String, value: String) -> Result<SecretStatus, String> {
-    set_secret(&key, &value)?;
-    list_secret_status()?
-        .into_iter()
-        .find(|s| s.key == key)
-        .ok_or_else(|| format!("Secret slot missing after save: {key}"))
+pub async fn set_app_secret(key: String, value: String) -> Result<SecretStatus, String> {
+    tokio::task::spawn_blocking(move || {
+        set_secret(&key, &value)?;
+        list_secret_status()?
+            .into_iter()
+            .find(|s| s.key == key)
+            .ok_or_else(|| format!("Secret slot missing after save: {key}"))
+    })
+    .await
+    .map_err(|e| format!("set_app_secret task panicked: {e}"))?
 }
 
 #[tauri::command]
-pub fn delete_app_secret(key: String) -> Result<(), String> {
-    delete_secret(&key)
+pub async fn delete_app_secret(key: String) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || delete_secret(&key))
+        .await
+        .map_err(|e| format!("delete_app_secret task panicked: {e}"))?
 }
 
 #[cfg(test)]

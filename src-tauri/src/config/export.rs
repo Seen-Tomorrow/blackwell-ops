@@ -423,45 +423,55 @@ pub fn export_provider_factory_template(
 }
 
 #[tauri::command]
-pub fn reset_provider_user_config(
+pub async fn reset_provider_user_config(
     provider_id: String,
     app: tauri::State<'_, crate::engine::AppContext>,
 ) -> Result<(), String> {
-    let updated = {
-        let mut cfg = app.config.lock().map_err(|e| e.to_string())?;
-        if let Some(p) = cfg.providers.iter_mut().find(|p| p.id == provider_id) {
-            let factory_key = resolve_merge_template_key(
-                &p.id,
-                &p.template_type,
-                p.factory_provided,
-            )
-            .unwrap_or_else(|| p.id.clone());
-            p.user_edited_template_params = params_for_provider(&factory_key);
-            p.excluded_param_keys.clear();
-            p.group_order.clear();
-            p.protected_groups.clear();
-            apply_factory_meta_defaults(p, &factory_key);
-            p.template_version = factory_template_version_for_provider(
-                &p.id,
-                &p.template_type,
-                p.factory_provided,
+    let config_arc = std::sync::Arc::clone(&app.config);
+    tokio::task::spawn_blocking(move || -> Result<(), String> {
+        let updated = {
+            let mut cfg = config_arc.lock().map_err(|e| e.to_string())?;
+            if let Some(p) = cfg.providers.iter_mut().find(|p| p.id == provider_id) {
+                let factory_key = resolve_merge_template_key(
+                    &p.id,
+                    &p.template_type,
+                    p.factory_provided,
+                )
+                .unwrap_or_else(|| p.id.clone());
+                p.user_edited_template_params = params_for_provider(&factory_key);
+                p.excluded_param_keys.clear();
+                p.group_order.clear();
+                p.protected_groups.clear();
+                apply_factory_meta_defaults(p, &factory_key);
+                p.template_version = factory_template_version_for_provider(
+                    &p.id,
+                    &p.template_type,
+                    p.factory_provided,
+                );
+                p.user_customized_template = false;
+                p.needs_template_attention = false;
+                Some(p.clone())
+            } else {
+                None
+            }
+        };
+        if let Some(p) = updated {
+            save_provider_user_config(&p)?;
+            log::info!(
+                "[config] Reset '{}' to factory v{} (preserved binary/Foundry state)",
+                provider_id,
+                p.template_version
             );
-            p.user_customized_template = false;
-            p.needs_template_attention = false;
-            Some(p.clone())
         } else {
-            None
+            let path = provider_user_config_path(&provider_id);
+            if path.exists() {
+                std::fs::remove_file(&path)
+                    .map_err(|e| format!("Failed to delete {}: {}", path.display(), e))?;
+            }
         }
-    };
-    if let Some(p) = updated {
-        save_provider_user_config(&p)?;
-        log::info!("[config] Reset '{}' to factory v{} (preserved binary/Foundry state)", provider_id, p.template_version);
-    } else {
-        let path = provider_user_config_path(&provider_id);
-        if path.exists() {
-            std::fs::remove_file(&path).map_err(|e| format!("Failed to delete {}: {}", path.display(), e))?;
-        }
-    }
-    Ok(())
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("reset_provider_user_config task panicked: {e}"))?
 }
 

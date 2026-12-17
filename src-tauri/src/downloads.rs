@@ -410,7 +410,9 @@ pub async fn get_download_tasks(
 
 #[tauri::command]
 pub async fn get_download_history() -> Result<Vec<crate::download_manager::DownloadHistoryEntry>, String> {
-    Ok(crate::download_manager::load_download_history())
+    tokio::task::spawn_blocking(crate::download_manager::load_download_history)
+        .await
+        .map_err(|e| format!("get_download_history task panicked: {e}"))
 }
 
 #[tauri::command]
@@ -1233,47 +1235,58 @@ pub async fn move_download_down(
 
 /// Check whether the target file already exists on disk and compare its LFS OID.
 #[tauri::command]
-pub fn check_download_target(
+pub async fn check_download_target(
     app_config: tauri::State<'_, Arc<std::sync::Mutex<crate::config::AppConfig>>>,
     dest_path: String,
     lfs_oid: String,
 ) -> Result<crate::types::DownloadTargetCheck, String> {
-    {
+    let cfg_snapshot = {
         let cfg = app_config.lock().map_err(|e| e.to_string())?;
-        crate::config::validate_download_dest(&dest_path, &cfg)?;
-    }
-
-    let exists = std::path::Path::new(&dest_path).exists();
-    if !exists {
-        return Ok(crate::types::DownloadTargetCheck {
-            exists: false,
-            same_model: false,
-            lfs_match: false,
-            cached_lfs_oid: None,
-        });
-    }
-
-    // Look up cached HF metadata for this file
-    let cached_hf = crate::model_cache::get_hf_metadata(&dest_path);
-    let cached_lfs = cached_hf.as_ref().and_then(|m| if m.lfs_oid.is_empty() { None } else { Some(m.lfs_oid.clone()) });
-
-    let cached_oid_str = cached_lfs.clone();
-    // Both empty = can't differentiate, assume identical (pre-fix downloads or non-LFS files).
-    let lfs_match = if lfs_oid.is_empty() {
-        cached_lfs.is_none()
-    } else {
-        cached_lfs.as_deref() == Some(lfs_oid.as_str())
+        cfg.clone()
     };
+    tokio::task::spawn_blocking(move || {
+        crate::config::validate_download_dest(&dest_path, &cfg_snapshot)?;
 
-    // Determine sameModel: same cached HF model ID or same filename
-    let same_model = cached_hf.is_some();
+        let exists = std::path::Path::new(&dest_path).exists();
+        if !exists {
+            return Ok(crate::types::DownloadTargetCheck {
+                exists: false,
+                same_model: false,
+                lfs_match: false,
+                cached_lfs_oid: None,
+            });
+        }
 
-    Ok(crate::types::DownloadTargetCheck {
-        exists: true,
-        same_model,
-        lfs_match,
-        cached_lfs_oid: cached_oid_str,
+        // Look up cached HF metadata for this file
+        let cached_hf = crate::model_cache::get_hf_metadata(&dest_path);
+        let cached_lfs = cached_hf.as_ref().and_then(|m| {
+            if m.lfs_oid.is_empty() {
+                None
+            } else {
+                Some(m.lfs_oid.clone())
+            }
+        });
+
+        let cached_oid_str = cached_lfs.clone();
+        // Both empty = can't differentiate, assume identical (pre-fix downloads or non-LFS files).
+        let lfs_match = if lfs_oid.is_empty() {
+            cached_lfs.is_none()
+        } else {
+            cached_lfs.as_deref() == Some(lfs_oid.as_str())
+        };
+
+        // Determine sameModel: same cached HF model ID or same filename
+        let same_model = cached_hf.is_some();
+
+        Ok(crate::types::DownloadTargetCheck {
+            exists: true,
+            same_model,
+            lfs_match,
+            cached_lfs_oid: cached_oid_str,
+        })
     })
+    .await
+    .map_err(|e| format!("check_download_target task panicked: {e}"))?
 }
 
 /// Check HF GGUF files against local disk catalog. Returns per-file match results.
@@ -1293,10 +1306,21 @@ pub async fn check_hf_files_against_disk(
         }
     }
 
-    let cfg = app_config.lock().map_err(|e| e.to_string())?;
-    let paths = crate::config::get_model_paths(&cfg);
+    let paths = {
+        let cfg = app_config.lock().map_err(|e| e.to_string())?;
+        crate::config::get_model_paths(&cfg)
+    };
     let log_hub = app.state::<AppContext>().log_hub.clone();
-    Ok(crate::model_catalog::check_hf_files_against_disk(&paths, &gguf_files, Some(&log_hub), hf_model_id.as_deref()))
+    tokio::task::spawn_blocking(move || {
+        crate::model_catalog::check_hf_files_against_disk(
+            &paths,
+            &gguf_files,
+            Some(&log_hub),
+            hf_model_id.as_deref(),
+        )
+    })
+    .await
+    .map_err(|e| format!("check_hf_files_against_disk task panicked: {e}"))
 }
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]

@@ -1447,15 +1447,17 @@ impl EngineStack {
             crate::fusion::stop_brain(*i).await;
         }
 
-        // Immediate UI — clear slots and emit before slow process/port cleanup
+        // Immediate UI — clear slots under the lock, then emit after releasing it.
         {
             let stack = stack_ref.lock().await;
             for (i, _, _, _, _) in &targets {
                 stack.clear_slot(*i);
-                if emit_events {
-                    if let Some(hub) = log_hub_ref.as_ref() {
-                        hub.emit("slot-cleared", &serde_json::json!({ "slot": i }));
-                    }
+            }
+        }
+        if emit_events {
+            if let Some(hub) = log_hub_ref.as_ref() {
+                for (i, _, _, _, _) in &targets {
+                    hub.emit("slot-cleared", &serde_json::json!({ "slot": i }));
                 }
             }
         }

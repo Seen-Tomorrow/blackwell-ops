@@ -63,7 +63,7 @@ pub fn telemetry_tick_ms() -> u64 {
 pub fn set_telemetry_tick_ms(ms: u64) {
     TELEMETRY_TICK_OVERRIDE_MS.store(ms.clamp(10, 250), Ordering::Relaxed);
 }
-const MAX_BATCH_SIZE: usize = 10;
+const MAX_BATCH_SIZE: usize = 128;
 /// Bounded stderr line queue — drops on flood instead of unbounded RAM growth.
 const STDERR_LINE_CHANNEL_CAP: usize = 4096;
 /// Cap a single log line kept for UI/fusion/session. Still drains the full line from the pipe
@@ -114,6 +114,10 @@ fn drain_engine_pipe_lines(
                     line.push_str(" …[truncated]");
                 }
                 on_line(line);
+                if buf.capacity() > 64 * 1024 {
+                    buf.clear();
+                    buf.shrink_to(4096);
+                }
             }
             Err(e) => {
                 // Transient IO — keep draining. Permanent failures usually surface as Ok(0).
@@ -365,6 +369,7 @@ impl LogHub {
         let mut tables_persisted: usize = 0;
         let mut launch_snapshot_persisted = false;
         let mut vram_learn_buf: Vec<String> = Vec::with_capacity(256);
+        let mut vram_learn_cap_warned = false;
         let fit_adapter =
             crate::fit_scanner::resolve_fit_adapter(&learn_snapshot.provider_id);
 
@@ -621,14 +626,20 @@ impl LogHub {
                         && (fit_adapter.is_vram_learn_line(&cleaned, stdout_only)
                             || crate::launch_memory_parse::is_launch_memory_line(&cleaned))
                     {
-                        vram_learn_buf.push(cleaned.clone());
-                        if vram_learn_buf.len() > VRAM_LEARN_BUF_CAP {
-                            log::warn!(
-                                "[vram_learn] slot={} stderr learn buffer exceeded {} lines — MoE FIT history may truncate",
-                                slot_idx,
-                                VRAM_LEARN_BUF_CAP
-                            );
+                        if vram_learn_buf.len() >= VRAM_LEARN_BUF_CAP {
+                            // Keep the newest lines (exit FIT tables) while capping RAM strictly.
+                            let drop_n = (vram_learn_buf.len() - VRAM_LEARN_BUF_CAP) + 1;
+                            vram_learn_buf.drain(..drop_n);
+                            if !vram_learn_cap_warned {
+                                vram_learn_cap_warned = true;
+                                log::warn!(
+                                    "[vram_learn] slot={} stderr learn buffer exceeded {} lines — trimming oldest entries",
+                                    slot_idx,
+                                    VRAM_LEARN_BUF_CAP
+                                );
+                            }
                         }
+                        vram_learn_buf.push(cleaned.clone());
                     }
                     if fit_adapter.is_vram_learn_complete_line(&cleaned) {
                         let ready = model_ready.load(Ordering::Acquire);
@@ -705,7 +716,10 @@ impl LogHub {
         }
 
         // Flush remaining batch on channel close
-        if !batch_buffer.is_empty() && !crate::debug_flags::flags().disable_ipc_emit {
+        if !batch_buffer.is_empty()
+            && !crate::app_lifecycle::should_suppress_ipc()
+            && !crate::debug_flags::flags().disable_ipc_emit
+        {
             let _ = app_handle.emit("engine-log-batch", &LogBatch {
                 slot: slot_idx,
                 alias: alias.clone(),
@@ -754,12 +768,20 @@ impl LogHub {
         let gpu_breakdown = Some(table.gpu_self_mib.clone());
         let host_mib = table.host_mib;
         let total = tables.len();
-        match crate::vram_learn::append_fit_breakdown_tables(
-            learn_snapshot,
-            &tables,
-            already_persisted,
-            phase,
-        ) {
+        let learn_snap_owned = learn_snapshot.clone();
+        let phase_owned = phase.to_string();
+        let append_res = tokio::task::spawn_blocking(move || {
+            crate::vram_learn::append_fit_breakdown_tables(
+                &learn_snap_owned,
+                &tables,
+                already_persisted,
+                &phase_owned,
+            )
+        })
+        .await
+        .map_err(|e| format!("vram_learn persist task panicked: {e}"))
+        .and_then(|r| r);
+        match append_res {
             Ok(Some(_)) => {
                 log::info!(
                     "[vram_learn] persisted {} table(s) for {} → {:.1} MiB GPU host={:?} (phase={})",
@@ -817,12 +839,20 @@ impl LogHub {
         crate::engine_stack::EngineStack::emit_stack_changed_unlocked(&ctx.stack).await;
 
         if persist && tables.len() > already_persisted {
-            match crate::vram_learn::append_fit_breakdown_tables(
-                learn_snapshot,
-                &tables,
-                already_persisted,
-                phase,
-            ) {
+            let learn_snap_owned = learn_snapshot.clone();
+            let phase_owned = phase.to_string();
+            let append_res = tokio::task::spawn_blocking(move || {
+                crate::vram_learn::append_fit_breakdown_tables(
+                    &learn_snap_owned,
+                    &tables,
+                    already_persisted,
+                    &phase_owned,
+                )
+            })
+            .await
+            .map_err(|e| format!("vram_learn persist task panicked: {e}"))
+            .and_then(|r| r);
+            match append_res {
                 Ok(Some(_)) => {
                     log::info!(
                         "[vram_learn] slot={} provider={} model={} → {:.1} MiB GPU host={:?} ({} tables, phase={})",
@@ -877,9 +907,16 @@ impl LogHub {
     ) -> Option<(f64, Option<Vec<f64>>, Option<String>, f64)> {
         // Prefer the complete stderr file: the rolling buffer is a window and the per-device
         // fit placements can already have scrolled out of it by the time we build the snapshot.
-        let combined = crate::session_log::slot_stderr_text(slot_idx, alias)
-            .unwrap_or_else(|| line_buf.join("\n"));
-        let parsed = crate::launch_memory_parse::parse_launch_memory_snapshot(&combined);
+        let alias_owned = alias.to_string();
+        let fallback_lines = line_buf.to_vec();
+        let parsed = tokio::task::spawn_blocking(move || {
+            let combined = crate::session_log::slot_stderr_text(slot_idx, &alias_owned)
+                .unwrap_or_else(|| fallback_lines.join("\n"));
+            crate::launch_memory_parse::parse_launch_memory_snapshot(&combined)
+        })
+        .await
+        .ok()
+        .flatten();
 
         // A patched engine reported its own allocation through /memory: prefer that, but keep the
         // stderr parse as the fallback and log where the two disagree (see engine_memory_view).
@@ -953,7 +990,13 @@ impl LogHub {
         let cache_launch = learn_snapshot.is_cpu_experts();
         // Sample the per-device runtime cost while the allocation is fresh (see gpu_calibration).
         if !cache_launch {
-            if let Err(e) = crate::gpu_calibration::capture(&learn_snapshot.model_path, slot_idx, &snapshot) {
+            let model_path = learn_snapshot.model_path.clone();
+            let snap_clone = snapshot.clone();
+            let cap_res = tokio::task::spawn_blocking(move || {
+                crate::gpu_calibration::capture(&model_path, slot_idx, &snap_clone)
+            })
+            .await;
+            if let Ok(Err(e)) = cap_res {
                 log::debug!("[gpu_calibration] capture skipped: {}", e);
             }
         }
@@ -965,7 +1008,11 @@ impl LogHub {
             let settled = snapshot.clone();
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(std::time::Duration::from_secs(8)).await;
-                if let Err(e) = crate::gpu_calibration::capture(&model_path, slot_idx, &settled) {
+                let cap_res = tokio::task::spawn_blocking(move || {
+                    crate::gpu_calibration::capture(&model_path, slot_idx, &settled)
+                })
+                .await;
+                if let Ok(Err(e)) = cap_res {
                     log::debug!("[gpu_calibration] settled capture skipped: {}", e);
                 }
             });
@@ -979,10 +1026,14 @@ impl LogHub {
             crate::engine_stack::EngineStack::emit_stack_changed_unlocked(&ctx.stack).await;
         }
 
-        match crate::vram_learn::record_launch_memory_snapshot(
-            &learn_snapshot,
-            snapshot,
-        ) {
+        let learn_snap_owned = learn_snapshot.clone();
+        let record_res = tokio::task::spawn_blocking(move || {
+            crate::vram_learn::record_launch_memory_snapshot(&learn_snap_owned, snapshot)
+        })
+        .await
+        .map_err(|e| format!("record task panicked: {e}"))
+        .and_then(|r| r);
+        match record_res {
             Ok(()) => {
                 // The engine is up and its own buffer inventory is parsed: this is the `ready`
                 // snapshot. Paired with `pre_launch` it answers what the launch actually cost,
@@ -1399,7 +1450,10 @@ impl LogHub {
     ) -> bool {
         if batch_buffer.len() >= MAX_BATCH_SIZE || last_emit.elapsed() >= *batch_interval {
             let entries = std::mem::take(batch_buffer);
-            if !entries.is_empty() && !crate::debug_flags::flags().disable_ipc_emit {
+            if !entries.is_empty()
+                && !crate::app_lifecycle::should_suppress_ipc()
+                && !crate::debug_flags::flags().disable_ipc_emit
+            {
                 let batch = LogBatch { slot: slot_idx, alias: alias.to_string(), entries };
                 if let Err(_e) = app_handle.emit_to("main", "engine-log-batch", &batch) {
                     // Log hub emit_to failed now routed to Blackwell Output Console

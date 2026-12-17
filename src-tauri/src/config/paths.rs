@@ -43,9 +43,13 @@ pub const FIT_SCAN_BINARY_PROFILE: &str = "edge";
 /// DEV: target/debug/ or target/release/ during development.
 /// REL: wherever the user installed/unzipped the app.
 pub fn app_root_dir() -> std::path::PathBuf {
-    std::env::current_exe()
-        .map(|p| p.parent().unwrap().to_path_buf())
-        .unwrap_or_else(|_| std::env::current_dir().unwrap())
+    static ROOT: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    ROOT.get_or_init(|| {
+        std::env::current_exe()
+            .map(|p| p.parent().unwrap().to_path_buf())
+            .unwrap_or_else(|_| std::env::current_dir().unwrap())
+    })
+    .clone()
 }
 
 /// User data directory: config/ — same in DEV and REL.

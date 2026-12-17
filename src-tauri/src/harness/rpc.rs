@@ -554,7 +554,8 @@ impl CodexRpcClient {
                             server_reqs_out
                                 .lock()
                                 .insert(key.clone(), (id_val.clone(), tool_scope));
-                            let _ = app_out.emit(
+                            crate::ipc_emit::emit_guarded(
+                                &app_out,
                                 "harness-rpc-event",
                                 &json!({
                                     "kind": "request",
@@ -588,12 +589,14 @@ impl CodexRpcClient {
                         ) {
                             if let Some(tid) = turn_id {
                                 active_turns_out.lock().remove(tid);
-                                if method == "turn/completed" {
-                                    turn_override_out.lock().remove(tid);
-                                }
+                                let prefix = format!("{tid}:");
+                                turn_override_out
+                                    .lock()
+                                    .retain(|k, _| k != tid && !k.starts_with(&prefix));
                             }
                         }
-                        let _ = app_out.emit(
+                        crate::ipc_emit::emit_guarded(
+                            &app_out,
                             "harness-rpc-event",
                             &json!({
                                 "kind": "notification",
@@ -604,8 +607,15 @@ impl CodexRpcClient {
                     }
                 }
                 let _ = child.wait();
+                server_reqs_out.lock().clear();
+                active_turns_out.lock().clear();
+                turn_override_out.lock().clear();
                 if !stopping_out.load(Ordering::SeqCst) {
-                    let _ = app_out.emit("harness-running", &json!({ "running": false }));
+                    crate::ipc_emit::emit_guarded(
+                        &app_out,
+                        "harness-running",
+                        &json!({ "running": false }),
+                    );
                 }
             })
             .map_err(|e| format!("spawn stdout thread: {e}"))?;
@@ -677,10 +687,17 @@ impl CodexRpcClient {
             return Err(e);
         }
 
-        let resp = tokio::time::timeout(std::time::Duration::from_secs(30), rx)
-            .await
-            .map_err(|_| format!("RPC timeout waiting for {method}"))?
-            .map_err(|_| format!("RPC channel dropped for {method}"))?;
+        let resp = match tokio::time::timeout(std::time::Duration::from_secs(30), rx).await {
+            Ok(Ok(val)) => val,
+            Ok(Err(_)) => {
+                self.pending.lock().remove(&id);
+                return Err(format!("RPC channel dropped for {method}"));
+            }
+            Err(_) => {
+                self.pending.lock().remove(&id);
+                return Err(format!("RPC timeout waiting for {method}"));
+            }
+        };
 
         if let Some(err) = resp.get("error") {
             return Err(format!("RPC {method} error: {err}"));

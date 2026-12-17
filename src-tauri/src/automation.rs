@@ -252,6 +252,7 @@ async fn run_job(app: &AppHandle, job: &Job) -> Result<Value, String> {
                 .ok_or_else(|| "param needs params".to_string())?;
             let get = |name: &str| params.get(name).and_then(|v| v.as_str()).unwrap_or("").to_string();
             crate::config::commands::set_provider_param_value(get("provider_id"), get("key"), get("value"))
+                .await
                 .map(|_| json!({ "message": "stored" }))
                 .map_err(|e| e.to_string())
         }

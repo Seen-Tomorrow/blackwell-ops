@@ -1597,7 +1597,9 @@ pub async fn foundry_get_toolchain_install_info(
 ) -> Result<ToolchainInstallInfo, String> {
     // Fresh probe every time: the onboarding nudge re-checks in place after a driver update.
     let driver_major = detect_driver_major().await;
-    install_info(driver_major)
+    tokio::task::spawn_blocking(move || install_info(driver_major))
+        .await
+        .map_err(|e| format!("foundry_get_toolchain_install_info task panicked: {e}"))?
 }
 #[cfg(test)]
 mod crt_tests {

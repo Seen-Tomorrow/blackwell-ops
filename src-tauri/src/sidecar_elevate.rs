@@ -278,18 +278,58 @@ pub fn apply_portable_git_env(cmd: &mut std::process::Command, git_exe: &Path) {
     cmd.env("PATH", joined);
 }
 
-/// `net session` succeeds only for elevated administrators on Windows.
+/// Check whether this process token is elevated on Windows (in-process, cached).
+/// Elevation is immutable for the lifetime of a process; reading the token directly
+/// avoids spawning `net session` on the UI thread.
 #[cfg(windows)]
 pub fn is_process_elevated() -> bool {
-    crate::engine_utils::run_hidden_output(|| {
-        let mut cmd = std::process::Command::new("net");
-        cmd.arg("session")
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        cmd
+    static ELEVATED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ELEVATED.get_or_init(|| {
+        use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+        use windows_sys::Win32::System::Threading::GetCurrentProcess;
+
+        const TOKEN_QUERY: u32 = 0x0008;
+        const TOKEN_ELEVATION_CLASS: u32 = 20;
+
+        #[repr(C)]
+        struct TokenElevation {
+            token_is_elevated: u32,
+        }
+
+        #[link(name = "advapi32")]
+        extern "system" {
+            fn OpenProcessToken(
+                process_handle: HANDLE,
+                desired_access: u32,
+                token_handle: *mut HANDLE,
+            ) -> i32;
+            fn GetTokenInformation(
+                token_handle: HANDLE,
+                token_information_class: u32,
+                token_information: *mut std::ffi::c_void,
+                token_information_length: u32,
+                return_length: *mut u32,
+            ) -> i32;
+        }
+
+        unsafe {
+            let mut token: HANDLE = std::ptr::null_mut();
+            if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
+                return false;
+            }
+            let mut elev = TokenElevation { token_is_elevated: 0 };
+            let mut ret_len: u32 = 0;
+            let ok = GetTokenInformation(
+                token,
+                TOKEN_ELEVATION_CLASS,
+                &mut elev as *mut _ as *mut std::ffi::c_void,
+                std::mem::size_of::<TokenElevation>() as u32,
+                &mut ret_len,
+            );
+            CloseHandle(token);
+            ok != 0 && elev.token_is_elevated != 0
+        }
     })
-    .map(|o| o.status.success())
-    .unwrap_or(false)
 }
 
 #[cfg(not(windows))]
@@ -359,31 +399,14 @@ pub fn wt_exe() -> Option<PathBuf> {
     None
 }
 
-/// Batch that an elevated `cmd` runs to open Windows Terminal with argv intact.
-///
-/// `start "" "wt.exe" cmd /c call "session.bat"` — empty title is required so
-/// `start` does not treat the wt path as a window title.
-pub fn wt_start_bridge_bat_body(wt: &Path, session_bat: &Path) -> String {
-    let wt_s = path_for_cmd(wt).to_string_lossy().replace('"', "");
-    let session_s = path_for_cmd(session_bat).to_string_lossy().replace('"', "");
-    format!(
-        "@echo off\r\n\
-         chcp 65001 >nul\r\n\
-         REM Blackwell managed — gsudo elevates this helper; start opens WT\r\n\
-         start \"\" \"{wt_s}\" cmd /c call \"{session_s}\"\r\n"
-    )
-}
-
 /// Path argument for `wt.exe` **argv** — must carry NO literal quote characters.
 ///
 /// WT parses its own command line, then re-serializes argv for the spawned cmd,
 /// DOUBLING any embedded quote: a value `"C:\path with space\x.cmd"` arrives at
 /// cmd as `""C:\path with space\x.cmd""`, and cmd reports
-/// `'""C:\path' is not recognized as an internal or external command` — the
-/// spaced-install-dir pi/NoBSproof launch failure. Rust's own argv quoting is
-/// the single layer WT's parser strips; anything baked in on top is the bug.
-/// (This is the argv path only — inside a batch file body, ordinary single
-/// quotes are correct, see [`wt_start_bridge_bat_body`].)
+/// `'""C:\path' is not recognized as an internal or external command`. Rust's own
+/// argv quoting is the single layer WT's parser strips; anything baked in on top
+/// is the bug.
 pub fn wt_path_arg(path: impl AsRef<Path>) -> String {
     path.as_ref().to_string_lossy().replace('"', "")
 }
@@ -434,8 +457,7 @@ pub fn apply_cmd_script_raw_arg(cmd: &mut std::process::Command, batch_path: &Pa
 ///
 /// Foundry configure/build **must** stay non-elevated: wrapping cmake in gsudo breaks
 /// CMake 4.3 CUDA link-line probing (nvcc ABI check) and forces a UAC prompt for every build.
-/// gsudo is for GPU control (nvidia-smi / Inspector) and optional elevated pi console
-/// (`pi_code_launch` with `elevated: true`) — not Foundry.
+/// gsudo is for GPU control (NVML OC) and optional elevated Codex harness sessions — not Foundry.
 ///
 /// Prefer [`apply_cmd_script_raw_arg`] when building a `Command` directly so spaced
 /// install paths (e.g. `Blackwell OPS portable`) work. This tuple form returns the
@@ -577,23 +599,12 @@ mod tests {
         assert!(tail.ends_with('"'));
     }
 
-    #[test]
-    fn wt_start_bridge_bat_starts_quoted_wt_and_session() {
-        let body = wt_start_bridge_bat_body(
-            Path::new(r"C:\Users\GHOST-TOWER\AppData\Local\Microsoft\WindowsApps\wt.exe"),
-            Path::new(r"C:\AI-MASTER\Blackwell OPS portable\config\external-tools\pi-home\launch-session.cmd"),
-        );
-        assert!(body.contains(
-            r#"start "" "C:\Users\GHOST-TOWER\AppData\Local\Microsoft\WindowsApps\wt.exe" cmd /c call "C:\AI-MASTER\Blackwell OPS portable\config\external-tools\pi-home\launch-session.cmd""#
-        ));
-    }
-
     /// wt.exe argv values must carry no literal quotes — WT doubles them when
     /// re-serializing for the spawned cmd (`'""C:\…' is not recognized`).
     #[test]
     fn wt_path_arg_never_contains_literal_quotes() {
         let clean = wt_path_arg(Path::new(
-            r"C:\AI-MASTER\Blackwell OPS portable\config\external-tools\pi-home\launch-session.cmd",
+            r"C:\AI-MASTER\Blackwell OPS portable\tmp\launch-session.cmd",
         ));
         assert!(!clean.contains('"'));
         assert!(clean.contains("Blackwell OPS portable"));

@@ -751,24 +751,14 @@ fn finish_slot(
     }
 }
 
-fn extras_roots() -> Vec<PathBuf> {
-    let cfg = crate::config::load_config();
-    crate::config::get_extras_paths(&cfg)
-        .into_iter()
-        .map(|p| PathBuf::from(p.path))
-        .filter(|p| p.is_dir())
-        .collect()
-}
-
-/// Full report for the LOADOUT rail.
-pub fn resolve(model_path: &str) -> CompanionReport {    let Some(model) = read_model_facts(model_path) else {
+fn resolve_with_extras(model_path: &str, extras: Vec<PathBuf>) -> CompanionReport {
+    let Some(model) = read_model_facts(model_path) else {
         return CompanionReport {
             model_path: model_path.to_string(),
             mmproj: CompanionSlot::empty(CompanionRole::Mmproj),
             engram: CompanionSlot::empty(CompanionRole::Engram),
         };
     };
-    let extras = extras_roots();
 
     let index = crate::shard_sets::load_extras();
     let mmproj_candidates = collect_mmproj_candidates(&model, &extras, &index);
@@ -856,25 +846,45 @@ pub(crate) fn parse_role(role: &str) -> Result<CompanionRole, String> {
 
 /// LOADOUT rail payload: what is attached, what else could be, and how sure we are.
 #[tauri::command]
-pub fn resolve_companions(model_path: String) -> CompanionReport {
-    resolve(&model_path)
+pub async fn resolve_companions(
+    model_path: String,
+    app_config: tauri::State<'_, std::sync::Arc<std::sync::Mutex<crate::config::AppConfig>>>,
+) -> Result<CompanionReport, String> {
+    let extras_raw: Vec<PathBuf> = {
+        let cfg = app_config.lock().map_err(|e| e.to_string())?;
+        crate::config::get_extras_paths(&cfg)
+            .into_iter()
+            .map(|p| PathBuf::from(p.path))
+            .collect()
+    };
+    tokio::task::spawn_blocking(move || {
+        let extras = extras_raw.into_iter().filter(|p| p.is_dir()).collect();
+        resolve_with_extras(&model_path, extras)
+    })
+    .await
+    .map_err(|e| format!("resolve_companions task panicked: {e}"))
 }
 
 /// Pin an override file to a companion role (persisted across launches).
 #[tauri::command]
-pub fn set_companion_pin(
+pub async fn set_companion_pin(
     model_path: String,
     role: String,
     path: String,
 ) -> Result<(), String> {
     let role = parse_role(&role)?;
-    set_pin(&model_path, role, &path)
+    tokio::task::spawn_blocking(move || set_pin(&model_path, role, &path))
+        .await
+        .map_err(|e| format!("set_companion_pin task panicked: {e}"))?
 }
 
 /// Drop the pin — auto-resolution applies again.
 #[tauri::command]
-pub fn clear_companion_pin(model_path: String, role: String) -> Result<(), String> {
-    clear_pin(&model_path, parse_role(&role)?)
+pub async fn clear_companion_pin(model_path: String, role: String) -> Result<(), String> {
+    let role = parse_role(&role)?;
+    tokio::task::spawn_blocking(move || clear_pin(&model_path, role))
+        .await
+        .map_err(|e| format!("clear_companion_pin task panicked: {e}"))?
 }
 
 

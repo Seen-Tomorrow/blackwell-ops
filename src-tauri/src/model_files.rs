@@ -101,8 +101,13 @@ pub async fn delete_model_file_cmd(
     }
 
     let resolved = crate::config::resolve_model_path(&path);
-    crate::trash_util::move_to_trash(&file)?;
-    let _ = crate::model_cache::remove_cached(&resolved);
+    tokio::task::spawn_blocking(move || -> Result<(), String> {
+        crate::trash_util::move_to_trash(&file)?;
+        let _ = crate::model_cache::remove_cached(&resolved);
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("delete_model_file task panicked: {e}"))??;
     Ok(())
 }
 
@@ -136,9 +141,14 @@ pub async fn rename_model_file_cmd(
     }
 
     let old_resolved = crate::config::resolve_model_path(&path);
-    std::fs::rename(&file, &dest).map_err(|e| format!("Failed to rename file: {e}"))?;
-    let new_path = crate::config::resolve_model_path(&dest.to_string_lossy());
-    let _ = crate::model_cache::rename_cached_path(&old_resolved, &new_path);
+    let new_path = tokio::task::spawn_blocking(move || -> Result<String, String> {
+        std::fs::rename(&file, &dest).map_err(|e| format!("Failed to rename file: {e}"))?;
+        let new_path = crate::config::resolve_model_path(&dest.to_string_lossy());
+        let _ = crate::model_cache::rename_cached_path(&old_resolved, &new_path);
+        Ok(new_path)
+    })
+    .await
+    .map_err(|e| format!("rename_model_file task panicked: {e}"))??;
     Ok(new_path)
 }
 

@@ -238,6 +238,119 @@ impl SessionStore {
         })
     }
 
+    /// Lightweight metadata-only scan of one session JSONL file — skips deserializing
+    /// full message payloads, tool outputs, base64 images, and compaction snapshots.
+    fn load_meta(&self, session_id: &str) -> Result<SessionMeta, String> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct MetaTurnMetrics {
+            prompt_tokens: u64,
+            cached_tokens: u64,
+            slot_ctx: u64,
+        }
+
+        #[derive(Deserialize)]
+        #[serde(tag = "recordType", rename_all = "camelCase", rename_all_fields = "camelCase")]
+        enum MetaOnlyRecord {
+            Header {
+                id: String,
+                title: String,
+                cwd: String,
+                seat_id: String,
+                created_at_ms: i64,
+            },
+            Message {
+                ts_ms: i64,
+                #[allow(dead_code)]
+                message: serde::de::IgnoredAny,
+            },
+            TurnMetrics {
+                ts_ms: i64,
+                metrics: MetaTurnMetrics,
+            },
+            TitleUpdate {
+                ts_ms: i64,
+                title: String,
+            },
+            CompactionCheckpoint {
+                ts_ms: i64,
+                messages_snapshot: Vec<serde::de::IgnoredAny>,
+            },
+        }
+
+        let path = self.session_path(session_id);
+        let file = std::fs::File::open(&path)
+            .map_err(|e| format!("Failed to open session {session_id}: {e}"))?;
+        let reader = BufReader::new(file);
+
+        let mut meta: Option<SessionMeta> = None;
+        for line in reader.lines() {
+            let line = line.map_err(|e| format!("Read error in {session_id}: {e}"))?;
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let Ok(rec) = serde_json::from_str::<MetaOnlyRecord>(trimmed) else {
+                continue;
+            };
+            match rec {
+                MetaOnlyRecord::Header {
+                    id,
+                    title,
+                    cwd,
+                    seat_id,
+                    created_at_ms,
+                } => {
+                    meta = Some(SessionMeta {
+                        id,
+                        title,
+                        cwd,
+                        seat_id,
+                        created_at_ms,
+                        updated_at_ms: created_at_ms,
+                        message_count: 0,
+                        last_prompt_tokens: 0,
+                        last_cached_tokens: 0,
+                        slot_ctx: 0,
+                    });
+                }
+                MetaOnlyRecord::Message { ts_ms, .. } => {
+                    if let Some(ref mut m) = meta {
+                        m.updated_at_ms = ts_ms;
+                        m.message_count += 1;
+                    }
+                }
+                MetaOnlyRecord::TurnMetrics { ts_ms, metrics } => {
+                    if let Some(ref mut m) = meta {
+                        m.updated_at_ms = ts_ms;
+                        m.last_prompt_tokens = metrics.prompt_tokens;
+                        m.last_cached_tokens = metrics.cached_tokens;
+                        if metrics.slot_ctx > 0 {
+                            m.slot_ctx = metrics.slot_ctx;
+                        }
+                    }
+                }
+                MetaOnlyRecord::TitleUpdate { ts_ms, title } => {
+                    if let Some(ref mut m) = meta {
+                        m.updated_at_ms = ts_ms;
+                        m.title = title;
+                    }
+                }
+                MetaOnlyRecord::CompactionCheckpoint {
+                    ts_ms,
+                    messages_snapshot,
+                } => {
+                    if let Some(ref mut m) = meta {
+                        m.updated_at_ms = ts_ms;
+                        m.message_count = messages_snapshot.len();
+                    }
+                }
+            }
+        }
+
+        meta.ok_or_else(|| format!("Session file missing header: {session_id}"))
+    }
+
     pub fn list(&self) -> Vec<SessionMeta> {
         let Ok(rd) = std::fs::read_dir(&self.root_dir) else {
             return Vec::new();
@@ -251,8 +364,12 @@ impl SessionStore {
             let Some(stem) = p.file_stem().and_then(|s| s.to_str()) else {
                 continue;
             };
-            if let Ok(state) = self.load(stem) {
-                out.push(state.meta);
+            // Subagent transcripts live alongside parent sessions as `<parent>__<agent_id>.jsonl`.
+            if stem.contains("__") {
+                continue;
+            }
+            if let Ok(meta) = self.load_meta(stem) {
+                out.push(meta);
             }
         }
         out.sort_by(|a, b| b.updated_at_ms.cmp(&a.updated_at_ms));
@@ -264,6 +381,25 @@ impl SessionStore {
         if path.is_file() {
             std::fs::remove_file(&path)
                 .map_err(|e| format!("Failed to delete session {session_id}: {e}"))?;
+        }
+        // Clean up any child subagent transcripts `<session_id>__<agent_id>.jsonl`.
+        let safe: String = session_id
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+            .collect();
+        let prefix = format!("{safe}__");
+        if let Ok(rd) = std::fs::read_dir(&self.root_dir) {
+            for entry in rd.flatten() {
+                let p = entry.path();
+                if p.extension().and_then(|e| e.to_str()) != Some("jsonl") {
+                    continue;
+                }
+                if let Some(stem) = p.file_stem().and_then(|s| s.to_str()) {
+                    if stem.starts_with(&prefix) {
+                        let _ = std::fs::remove_file(&p);
+                    }
+                }
+            }
         }
         Ok(())
     }

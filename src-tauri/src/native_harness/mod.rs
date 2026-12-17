@@ -449,7 +449,7 @@ pub async fn native_harness_session_create(
             title: session.meta.title.clone(),
         },
     );
-    let _ = app.emit(NATIVE_HARNESS_EVENT, env);
+    crate::ipc_emit::emit_guarded(&app, NATIVE_HARNESS_EVENT, env);
 
     Ok(NativeSessionDetail {
         meta: session.meta,
@@ -465,7 +465,10 @@ pub async fn native_harness_session_load(
     session_id: String,
 ) -> Result<NativeSessionDetail, String> {
     let store = mgr.store()?;
-    let state = store.load(&session_id)?;
+    let sid = session_id.clone();
+    let state = tokio::task::spawn_blocking(move || store.load(&sid))
+        .await
+        .map_err(|e| format!("session load panicked: {e}"))??;
     let checkpoints = mgr
         .checkpoints
         .lock()
@@ -490,8 +493,11 @@ pub async fn native_harness_session_delete(
     }
     mgr.checkpoints.lock().remove(&session_id);
     mgr.benchmarks.lock().remove(&session_id);
+    mgr.read_trackers.lock().remove(&session_id);
     let store = mgr.store()?;
-    store.delete(&session_id)
+    tokio::task::spawn_blocking(move || store.delete(&session_id))
+        .await
+        .map_err(|e| format!("session delete panicked: {e}"))?
 }
 
 #[tauri::command]
@@ -536,20 +542,6 @@ pub async fn native_harness_turn_start(
 
     let cancel = CancellationToken::new();
     let steer_queue: SteerQueue = Arc::new(tokio::sync::Mutex::new(VecDeque::new()));
-    {
-        let mut active = mgr.active_turns.lock();
-        if active.contains_key(&session_id) {
-            return Err("A turn is already running in this session".to_string());
-        }
-        active.insert(
-            session_id.clone(),
-            ActiveTurnHandles {
-                cancel: cancel.clone(),
-                steer_queue: steer_queue.clone(),
-                coordinator: None,
-            },
-        );
-    }
 
     let turn_id = new_id("turn");
     let turn_id_ret = turn_id.clone();
@@ -565,15 +557,101 @@ pub async fn native_harness_turn_start(
     };
     let client = LlamaServerClient::from_port(seat.port, caps).map_err(|e| e.message)?;
 
+    {
+        let mut active = mgr.active_turns.lock();
+        if active.contains_key(&session_id) {
+            return Err("A turn is already running in this session".to_string());
+        }
+        active.insert(
+            session_id.clone(),
+            ActiveTurnHandles {
+                cancel: cancel.clone(),
+                steer_queue: steer_queue.clone(),
+                coordinator: None,
+            },
+        );
+    }
+
     let collector = BenchmarkCollector::new(&session_id);
     mgr.benchmarks
         .lock()
         .insert(session_id.clone(), collector.clone());
 
+    // Coalesce high-frequency streaming text/reasoning deltas over a 20 ms window so
+    // Blackwell multi-lane token bursts (300-1000 tok/s) never saturate WebView2 IPC.
+    let delta_buf: Arc<SyncMutex<Option<EventEnvelope>>> = Arc::new(SyncMutex::new(None));
+    let flush_cancel = CancellationToken::new();
+    {
+        let buf = delta_buf.clone();
+        let app_flush = app.clone();
+        let stop = flush_cancel.clone();
+        tokio::spawn(async move {
+            let mut interval = tokio::time::interval(std::time::Duration::from_millis(20));
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                tokio::select! {
+                    _ = stop.cancelled() => {
+                        if let Some(pending) = buf.lock().take() {
+                            crate::ipc_emit::emit_guarded(&app_flush, NATIVE_HARNESS_EVENT, pending);
+                        }
+                        break;
+                    }
+                    _ = interval.tick() => {
+                        if let Some(pending) = buf.lock().take() {
+                            crate::ipc_emit::emit_guarded(&app_flush, NATIVE_HARNESS_EVENT, pending);
+                        }
+                    }
+                }
+            }
+        });
+    }
+
     let raw_sink: bw_agent::events::EventSink = {
         let app_emit = app.clone();
+        let buf = delta_buf.clone();
         Arc::new(move |env| {
-            let _ = app_emit.emit(NATIVE_HARNESS_EVENT, env);
+            let is_delta = matches!(
+                env.event,
+                AgentEvent::TextDelta { .. } | AgentEvent::ReasoningDelta { .. }
+            );
+            if !is_delta {
+                if let Some(pending) = buf.lock().take() {
+                    crate::ipc_emit::emit_guarded(&app_emit, NATIVE_HARNESS_EVENT, pending);
+                }
+                crate::ipc_emit::emit_guarded(&app_emit, NATIVE_HARNESS_EVENT, env);
+                return;
+            }
+            let mut guard = buf.lock();
+            if let Some(ref mut pending) = *guard {
+                let same_stream = pending.session_id == env.session_id
+                    && pending.agent_id == env.agent_id;
+                if same_stream {
+                    match (&mut pending.event, &env.event) {
+                        (
+                            AgentEvent::TextDelta { turn_id: t1, delta: d1 },
+                            AgentEvent::TextDelta { turn_id: t2, delta: d2 },
+                        ) if t1 == t2 => {
+                            d1.push_str(d2);
+                            pending.ts_ms = env.ts_ms;
+                            return;
+                        }
+                        (
+                            AgentEvent::ReasoningDelta { turn_id: t1, delta: d1 },
+                            AgentEvent::ReasoningDelta { turn_id: t2, delta: d2 },
+                        ) if t1 == t2 => {
+                            d1.push_str(d2);
+                            pending.ts_ms = env.ts_ms;
+                            return;
+                        }
+                        _ => {}
+                    }
+                }
+                let prev = std::mem::replace(pending, env);
+                drop(guard);
+                crate::ipc_emit::emit_guarded(&app_emit, NATIVE_HARNESS_EVENT, prev);
+            } else {
+                *guard = Some(env);
+            }
         })
     };
     let event_sink = collector.wrap_sink(raw_sink);
@@ -659,6 +737,7 @@ pub async fn native_harness_turn_start(
             )
             .await;
         coordinator.cancel_all();
+        flush_cancel.cancel();
         if let Err(err) = res {
             log::warn!("[native-harness] turn error in {sess_id_cleanup}: {err}");
         }

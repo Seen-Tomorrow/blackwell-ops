@@ -31,82 +31,128 @@ pub fn load_config() -> AppConfig {
 
 
 #[tauri::command]
-pub async fn reorder_provider(provider_id: String, direction: i32, app: tauri::State<'_, crate::engine::AppContext>) -> Result<(), String> {
-    let mut cfg = app.config.lock().map_err(|e| e.to_string())?;
-    let idx = cfg.providers.iter().position(|p| p.id == provider_id).ok_or("Provider not found")?;
-    let new_idx = (idx as i32).saturating_add(direction) as usize;
-    if new_idx >= cfg.providers.len() { return Ok(()); }
-    cfg.providers.swap(idx, new_idx);
-    for (i, p) in cfg.providers.iter_mut().enumerate() { p.display_order = i as i32; }
-    let mut metas = load_user_providers_meta();
-    for m in &mut metas { if let Some(p) = cfg.providers.iter().find(|p| p.id == m.id) { m.display_order = p.display_order; } }
-    save_user_providers_meta(metas)?;
+pub async fn reorder_provider(
+    provider_id: String,
+    direction: i32,
+    app: tauri::State<'_, crate::engine::AppContext>,
+) -> Result<(), String> {
+    let orders: Vec<(String, i32)> = {
+        let mut cfg = app.config.lock().map_err(|e| e.to_string())?;
+        let idx = cfg
+            .providers
+            .iter()
+            .position(|p| p.id == provider_id)
+            .ok_or("Provider not found")?;
+        let new_idx = (idx as i32).saturating_add(direction) as usize;
+        if new_idx >= cfg.providers.len() {
+            return Ok(());
+        }
+        cfg.providers.swap(idx, new_idx);
+        for (i, p) in cfg.providers.iter_mut().enumerate() {
+            p.display_order = i as i32;
+        }
+        cfg.providers
+            .iter()
+            .map(|p| (p.id.clone(), p.display_order))
+            .collect()
+    };
+    tokio::task::spawn_blocking(move || {
+        let mut metas = load_user_providers_meta();
+        for m in &mut metas {
+            if let Some((_, ord)) = orders.iter().find(|(id, _)| id == &m.id) {
+                m.display_order = *ord;
+            }
+        }
+        save_user_providers_meta(metas)
+    })
+    .await
+    .map_err(|e| format!("reorder_provider task panicked: {e}"))??;
     Ok(())
 }
 
 #[tauri::command]
-pub fn reset_param_to_template(provider_id: String, param_key: String) -> Result<crate::types::UserEditedTemplateParam, String> {
-    // Load provider from disk to get template_type (auto-detect from ID if empty)
-    let metas = load_user_providers_meta();
-    let meta = metas.iter().find(|m| m.id == provider_id);
-    let template_type = resolve_template_type(&provider_id, meta.map(|m| &m.template_type));
+pub async fn reset_param_to_template(
+    provider_id: String,
+    param_key: String,
+) -> Result<crate::types::UserEditedTemplateParam, String> {
+    tokio::task::spawn_blocking(move || {
+        // Load provider from disk to get template_type (auto-detect from ID if empty)
+        let metas = load_user_providers_meta();
+        let meta = metas.iter().find(|m| m.id == provider_id);
+        let template_type = resolve_template_type(&provider_id, meta.map(|m| &m.template_type));
 
-    let Some(template_key) = template_key_for_type(&template_type) else {
-        return Err(format!("No provider default config for type '{}' — cannot restore param", template_type));
-    };
+        let Some(template_key) = template_key_for_type(&template_type) else {
+            return Err(format!(
+                "No provider default config for type '{}' — cannot restore param",
+                template_type
+            ));
+        };
 
-    let template = crate::templates::load_provider_defaults(&template_key).ok_or("Unknown provider")?;
-    let order = template.params.iter()
-        .position(|p| p.key == param_key)
-        .ok_or_else(|| format!("Param '{}' not found in template", param_key))? as i32;
-    
-    let tp = template.params.iter().find(|p| p.key == param_key).unwrap();
-    Ok(user_edited_param_from_template(tp, order))
+        let template =
+            crate::templates::load_provider_defaults(&template_key).ok_or("Unknown provider")?;
+        let order = template
+            .params
+            .iter()
+            .position(|p| p.key == param_key)
+            .ok_or_else(|| format!("Param '{}' not found in template", param_key))?
+            as i32;
+
+        let tp = template.params.iter().find(|p| p.key == param_key).unwrap();
+        Ok(user_edited_param_from_template(tp, order))
+    })
+    .await
+    .map_err(|e| format!("reset_param_to_template task panicked: {e}"))?
 }
 
 /// Dev/testing: reset first-run fields (model paths → default `models/`), clear GGUF cache,
 /// re-discover bundled providers, persist, and sync in-memory config (webview reload ≠ Rust restart).
 #[tauri::command]
-pub fn dev_reset_first_run(
-    _config: tauri::State<'_, std::sync::Arc<std::sync::Mutex<AppConfig>>>,
+pub async fn dev_reset_first_run(
+    config: tauri::State<'_, std::sync::Arc<std::sync::Mutex<AppConfig>>>,
 ) -> Result<(), String> {
     #[cfg(not(debug_assertions))]
     {
+        let _ = config;
         return Err("dev_reset_first_run is only available in debug builds".to_string());
     }
     #[cfg(debug_assertions)]
     {
-        crate::model_cache::clear_cache()?;
-        crate::xet_client::clear_in_memory_caches();
+        let config_arc = std::sync::Arc::clone(&config);
+        tokio::task::spawn_blocking(move || -> Result<(), String> {
+            crate::model_cache::clear_cache()?;
+            crate::xet_client::clear_in_memory_caches();
 
-        // Wipe all regenerable cache files directly under `config/cache/` (preserving
-        // subdirectories such as `sccache/` and `nvram/`).
-        if let Ok(entries) = std::fs::read_dir(cache_dir()) {
-            for entry in entries.flatten() {
-                let p = entry.path();
-                if p.is_file() {
-                    let _ = std::fs::remove_file(&p);
+            // Wipe all regenerable cache files directly under `config/cache/` (preserving
+            // subdirectories such as `sccache/` and `nvram/`).
+            if let Ok(entries) = std::fs::read_dir(cache_dir()) {
+                for entry in entries.flatten() {
+                    let p = entry.path();
+                    if p.is_file() {
+                        let _ = std::fs::remove_file(&p);
+                    }
                 }
             }
-        }
 
-        let mut fresh = build_fresh_config();
-        fresh.setup_completed = false;
+            let mut fresh = build_fresh_config();
+            fresh.setup_completed = false;
 
-        let built = build_config_with_providers_full(fresh);
+            let built = build_config_with_providers_full(fresh);
 
-        let provider_count = built.providers.len();
-        let mut to_persist = built.clone();
-        save_config(&mut to_persist)?;
+            let provider_count = built.providers.len();
+            let mut to_persist = built.clone();
+            save_config(&mut to_persist)?;
 
-        {
-            let mut cfg = _config.lock().map_err(|e| e.to_string())?;
-            *cfg = built;
-        }
-        log::info!(
-            "[config] dev_reset_first_run: paths reset, cache cleared, {provider_count} provider(s) rediscovered",
-        );
-        Ok(())
+            {
+                let mut cfg = config_arc.lock().map_err(|e| e.to_string())?;
+                *cfg = built;
+            }
+            log::info!(
+                "[config] dev_reset_first_run: paths reset, cache cleared, {provider_count} provider(s) rediscovered",
+            );
+            Ok(())
+        })
+        .await
+        .map_err(|e| format!("dev_reset_first_run task panicked: {e}"))?
     }
 }
 
@@ -117,7 +163,7 @@ pub fn get_config_dir() -> String {
 }
 
 #[tauri::command]
-pub fn is_setup_completed(
+pub async fn is_setup_completed(
     config: tauri::State<'_, std::sync::Arc<std::sync::Mutex<AppConfig>>>,
 ) -> Result<bool, String> {
     let cfg = config.lock().map_err(|e| e.to_string())?;
@@ -125,15 +171,23 @@ pub fn is_setup_completed(
 }
 
 #[tauri::command]
-pub fn mark_setup_completed(
+pub async fn mark_setup_completed(
     config: tauri::State<'_, std::sync::Arc<std::sync::Mutex<AppConfig>>>,
 ) -> Result<(), String> {
-    let mut cfg = config.lock().map_err(|e| e.to_string())?;
-    if cfg.setup_completed {
-        return Ok(());
-    }
-    cfg.setup_completed = true;
-    save_config(&mut cfg)?;
+    let to_persist = {
+        let mut cfg = config.lock().map_err(|e| e.to_string())?;
+        if cfg.setup_completed {
+            return Ok(());
+        }
+        cfg.setup_completed = true;
+        cfg.clone()
+    };
+    tokio::task::spawn_blocking(move || {
+        let mut to_persist = to_persist;
+        save_config(&mut to_persist)
+    })
+    .await
+    .map_err(|e| format!("mark_setup_completed task panicked: {e}"))??;
     log::info!("[config] setup_completed persisted");
     Ok(())
 }
@@ -177,30 +231,35 @@ fn clear_config_cache_dir() -> Result<(), String> {
 /// Reset portable `config/` to factory defaults — available in release builds.
 /// Model files, foundry artifacts, and runtime binaries are untouched.
 #[tauri::command]
-pub fn reset_app_config(
+pub async fn reset_app_config(
     config: tauri::State<'_, std::sync::Arc<std::sync::Mutex<AppConfig>>>,
 ) -> Result<(), String> {
-    let removed_configs = remove_user_provider_configs()?;
-    clear_config_cache_dir()?;
-    crate::model_cache::clear_cache()?;
+    let config_arc = std::sync::Arc::clone(&config);
+    tokio::task::spawn_blocking(move || -> Result<(), String> {
+        let removed_configs = remove_user_provider_configs()?;
+        clear_config_cache_dir()?;
+        crate::model_cache::clear_cache()?;
 
-    let mut fresh = build_fresh_config();
-    fresh.setup_completed = false;
+        let mut fresh = build_fresh_config();
+        fresh.setup_completed = false;
 
-    let built = build_config_with_providers_full(fresh);
+        let built = build_config_with_providers_full(fresh);
 
-    let provider_count = built.providers.len();
-    let mut to_persist = built.clone();
-    save_config(&mut to_persist)?;
+        let provider_count = built.providers.len();
+        let mut to_persist = built.clone();
+        save_config(&mut to_persist)?;
 
-    {
-        let mut cfg = config.lock().map_err(|e| e.to_string())?;
-        *cfg = built;
-    }
-    log::info!(
-        "[config] reset_app_config: removed {removed_configs} user config(s), cache cleared, {provider_count} provider(s) rediscovered",
-    );
-    Ok(())
+        {
+            let mut cfg = config_arc.lock().map_err(|e| e.to_string())?;
+            *cfg = built;
+        }
+        log::info!(
+            "[config] reset_app_config: removed {removed_configs} user config(s), cache cleared, {provider_count} provider(s) rediscovered",
+        );
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("reset_app_config task panicked: {e}"))?
 }
 
 pub fn save_config(config: &mut AppConfig) -> Result<(), String> {
@@ -348,7 +407,11 @@ pub fn sanitize_model_paths(config: &mut AppConfig) -> bool {
 /// vanished: the config row stayed `defaultValue: ""` and the engine never saw the fraction.
 /// This writes `defaultValue` on the matching row, wherever it sits in the file.
 #[tauri::command]
-pub fn set_provider_param_value(provider_id: String, key: String, value: String) -> Result<(), String> {
+pub async fn set_provider_param_value(
+    provider_id: String,
+    key: String,
+    value: String,
+) -> Result<(), String> {
     if provider_id.is_empty()
         || !provider_id
             .bytes()
@@ -356,30 +419,36 @@ pub fn set_provider_param_value(provider_id: String, key: String, value: String)
     {
         return Err(format!("invalid provider_id '{provider_id}'"));
     }
-    let path = crate::config::app_root_dir()
-        .join("config")
-        .join(format!("{provider_id}-user-config.json"));
-    let text = std::fs::read_to_string(&path)
-        .map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut doc: serde_json::Value =
-        serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    tokio::task::spawn_blocking(move || {
+        let path = crate::config::app_root_dir()
+            .join("config")
+            .join(format!("{provider_id}-user-config.json"));
+        let text = std::fs::read_to_string(&path)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        let mut doc: serde_json::Value =
+            serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
 
-    fn set_in(node: &mut serde_json::Value, key: &str, value: &str) -> bool {
-        match node {
-            serde_json::Value::Object(map) => {
-                if map.get("key").and_then(|k| k.as_str()) == Some(key) {
-                    map.insert("defaultValue".into(), serde_json::Value::String(value.into()));
-                    return true;
+        fn set_in(node: &mut serde_json::Value, key: &str, value: &str) -> bool {
+            match node {
+                serde_json::Value::Object(map) => {
+                    if map.get("key").and_then(|k| k.as_str()) == Some(key) {
+                        map.insert("defaultValue".into(), serde_json::Value::String(value.into()));
+                        return true;
+                    }
+                    map.values_mut().any(|child| set_in(child, key, value))
                 }
-                map.values_mut().any(|child| set_in(child, key, value))
+                serde_json::Value::Array(items) => {
+                    items.iter_mut().any(|child| set_in(child, key, value))
+                }
+                _ => false,
             }
-            serde_json::Value::Array(items) => items.iter_mut().any(|child| set_in(child, key, value)),
-            _ => false,
         }
-    }
 
-    if !set_in(&mut doc, &key, &value) {
-        return Err(format!("no param '{key}' in {}", path.display()));
-    }
-    crate::fs_util::write_json_atomic(&path, &doc)
+        if !set_in(&mut doc, &key, &value) {
+            return Err(format!("no param '{key}' in {}", path.display()));
+        }
+        crate::fs_util::write_json_atomic(&path, &doc)
+    })
+    .await
+    .map_err(|e| format!("set_provider_param_value task panicked: {e}"))?
 }

@@ -13,16 +13,20 @@ use crate::engine::AppContext;
 
 /// Total on-disk size for a GGUF path (sums multi-shard sets). Used for draft VRAM forecast.
 #[tauri::command]
-pub fn get_path_size_bytes(path: String) -> Result<u64, String> {
-    let p = path.trim();
+pub async fn get_path_size_bytes(path: String) -> Result<u64, String> {
+    let p = path.trim().to_string();
     if p.is_empty() {
         return Err("empty path".into());
     }
-    let n = crate::model_catalog::get_total_model_size(p);
-    if n == 0 && !std::path::Path::new(p).is_file() {
-        return Err(format!("path not found: {p}"));
-    }
-    Ok(n)
+    tokio::task::spawn_blocking(move || {
+        let n = crate::model_catalog::get_total_model_size(&p);
+        if n == 0 && !std::path::Path::new(&p).is_file() {
+            return Err(format!("path not found: {p}"));
+        }
+        Ok(n)
+    })
+    .await
+    .map_err(|e| format!("get_path_size_bytes task panicked: {e}"))?
 }
 #[tauri::command]
 pub async fn scan_model_metadata_cmd(
@@ -118,11 +122,15 @@ pub async fn scan_model_metadata_cmd(
 }
 
 #[tauri::command]
-pub fn flush_scan_cache_cmd() -> Result<(), String> {
-    crate::model_cache::flush_cached()
+pub async fn flush_scan_cache_cmd() -> Result<(), String> {
+    tokio::task::spawn_blocking(crate::model_cache::flush_cached)
+        .await
+        .map_err(|e| format!("flush_scan_cache_cmd task panicked: {e}"))?
 }
 
 #[tauri::command]
 pub async fn clear_model_cache_cmd() -> Result<(), String> {
-    crate::model_cache::clear_cache()
+    tokio::task::spawn_blocking(crate::model_cache::clear_cache)
+        .await
+        .map_err(|e| format!("clear_model_cache_cmd task panicked: {e}"))?
 }

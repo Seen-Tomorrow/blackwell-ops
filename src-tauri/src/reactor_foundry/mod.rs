@@ -2436,8 +2436,8 @@ pub struct FoundryFlagDefaults {
 /// `templates::default_build_profile_for_provider` (DEV packs the engines users download, so it
 /// starts on the PORTABLE ship shape; a REL install starts on the factory profile).
 #[tauri::command]
-pub fn foundry_flag_defaults(provider_id: String) -> FoundryFlagDefaults {
-    FoundryFlagDefaults {
+pub async fn foundry_flag_defaults(provider_id: String) -> Result<FoundryFlagDefaults, String> {
+    tokio::task::spawn_blocking(move || FoundryFlagDefaults {
         default_profile: crate::templates::default_build_profile_for_provider(&provider_id),
         mandatory: cmake::FOUNDRY_MANDATORY_CMAKE_FLAGS.trim().to_string(),
         modes: cmake::BUILD_FLAG_MODES
@@ -2452,7 +2452,9 @@ pub fn foundry_flag_defaults(provider_id: String) -> FoundryFlagDefaults {
                 hint: mode.hint.to_string(),
             })
             .collect(),
-    }
+    })
+    .await
+    .map_err(|e| format!("foundry_flag_defaults task panicked: {e}"))
 }
 
 #[tauri::command]
@@ -2987,7 +2989,9 @@ async fn do_rollback(_cmake_build_output_dir: &PathBuf) {}
 
 #[tauri::command]
 pub async fn foundry_check_toolchain() -> Result<Vec<foundry_toolchain::ProfileCheck>, String> {
-    foundry_toolchain::check_all_profiles()
+    tokio::task::spawn_blocking(foundry_toolchain::check_all_profiles)
+        .await
+        .map_err(|e| format!("foundry_check_toolchain task panicked: {e}"))?
 }
 
 #[tauri::command]

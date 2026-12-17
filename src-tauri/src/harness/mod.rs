@@ -1190,8 +1190,17 @@ fn sync_mcp_sidecar_http(
     });
     let url = format!("{base_url}/_config");
     let token = auth_token.map(|s| s.to_string());
+    static SIDECAR_HTTP: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    let client = SIDECAR_HTTP
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(5))
+                .build()
+                .unwrap_or_else(|_| reqwest::Client::new())
+        })
+        .clone();
     tokio::spawn(async move {
-        let mut req = reqwest::Client::new().post(&url).json(&body);
+        let mut req = client.post(&url).json(&body);
         if let Some(tok) = token {
             req = req.bearer_auth(tok);
         }

@@ -111,36 +111,49 @@ fn append_kind(mut row: Value, kind: &str) -> Value {
 /// The layer plan we computed for a configuration (per device, MiB), recorded for comparison
 /// against the FIT estimate and the measured launch.
 #[tauri::command]
-pub fn record_plan_forecast(row: Value) {
-    let _ = append_kind(row, "plan");
+pub async fn record_plan_forecast(row: Value) {
+    let _ = tokio::task::spawn_blocking(move || {
+        let _ = append_kind(row, "plan");
+    })
+    .await;
 }
 
 /// A standalone FIT probe (not a launch): the tool's estimate for one configuration.
 #[tauri::command]
-pub fn record_fit_forecast(row: Value) {
-    let _ = append_kind(row, "fit_probe");
+pub async fn record_fit_forecast(row: Value) {
+    let _ = tokio::task::spawn_blocking(move || {
+        let _ = append_kind(row, "fit_probe");
+    })
+    .await;
 }
 
 /// Rows for one model, newest last — used by the plan/forecast comparison.
 #[tauri::command]
-pub fn read_forecast_journal(model_path: Option<String>, limit: Option<usize>) -> Vec<Value> {
-    let path = log_path();
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return Vec::new();
-    };
-    let slashed = |value: &str| value.replace('\\', "/");
-    let wanted = model_path.as_deref().map(slashed);
-    let mut out: Vec<Value> = text
-        .lines()
-        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-        .filter(|row| match (&wanted, row.get("model_path").and_then(|v| v.as_str())) {
-            (Some(want), Some(model)) => slashed(model) == *want,
-            _ => true,
-        })
-        .collect();
-    let keep = limit.unwrap_or(usize::MAX);
-    if out.len() > keep {
-        out = out.split_off(out.len() - keep);
-    }
-    out
+pub async fn read_forecast_journal(
+    model_path: Option<String>,
+    limit: Option<usize>,
+) -> Result<Vec<Value>, String> {
+    tokio::task::spawn_blocking(move || {
+        let path = log_path();
+        let Ok(text) = std::fs::read_to_string(path) else {
+            return Vec::new();
+        };
+        let slashed = |value: &str| value.replace('\\', "/");
+        let wanted = model_path.as_deref().map(slashed);
+        let mut out: Vec<Value> = text
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .filter(|row| match (&wanted, row.get("model_path").and_then(|v| v.as_str())) {
+                (Some(want), Some(model)) => slashed(model) == *want,
+                _ => true,
+            })
+            .collect();
+        let keep = limit.unwrap_or(usize::MAX);
+        if out.len() > keep {
+            out = out.split_off(out.len() - keep);
+        }
+        out
+    })
+    .await
+    .map_err(|e| format!("read_forecast_journal task panicked: {e}"))
 }

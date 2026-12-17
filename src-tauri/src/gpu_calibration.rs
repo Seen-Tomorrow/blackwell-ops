@@ -302,9 +302,15 @@ pub struct PairResidual {
     pub taken_at: String,
 }
 
-#[tauri::command]
-pub fn get_gpu_calibration() -> Vec<DeviceCalibrationSummary> {
+pub fn calibration_summary() -> Vec<DeviceCalibrationSummary> {
     summarize(&load_store())
+}
+
+#[tauri::command]
+pub async fn get_gpu_calibration() -> Result<Vec<DeviceCalibrationSummary>, String> {
+    tokio::task::spawn_blocking(calibration_summary)
+        .await
+        .map_err(|e| format!("get_gpu_calibration task panicked: {e}"))
 }
 
 #[cfg(test)]

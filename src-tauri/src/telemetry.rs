@@ -2,9 +2,9 @@ use serde::{Deserialize, Serialize};
 use std::os::windows::process::CommandExt;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant};
-use sysinfo::System;
+use sysinfo::{CpuRefreshKind, RefreshKind, System};
 
 static CPU_SYSTEM: Mutex<Option<System>> = Mutex::new(None);
 
@@ -83,9 +83,56 @@ static CPU_BASE_CLOCK_MHZ: Mutex<Option<u32>> = Mutex::new(None);
 #[cfg(windows)]
 static CPU_PDH_PERF: Mutex<Option<crate::disk_io_pdh::PdhCpuPerfSampler>> = Mutex::new(None);
 
-/// One-shot WMI MaxClockSpeed (MHz) — Windows “base” clock; turbo is via % Performance.
+/// In-process Windows base clock (MHz) from `HKLM\HARDWARE\DESCRIPTION\System\CentralProcessor\0\~MHz`.
+/// Avoids spawning `powershell.exe` (~300 ms) on the first CPU telemetry poll.
+#[cfg(windows)]
+fn registry_base_clock_mhz() -> Option<u32> {
+    const HKEY_LOCAL_MACHINE: isize = -2147483646; // 0x80000002
+    const RRF_RT_REG_DWORD: u32 = 0x0000_0010;
+
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn RegGetValueW(
+            hkey: isize,
+            lp_sub_key: *const u16,
+            lp_value: *const u16,
+            dw_flags: u32,
+            pdw_type: *mut u32,
+            pv_data: *mut std::ffi::c_void,
+            pcb_data: *mut u32,
+        ) -> i32;
+    }
+
+    let subkey: Vec<u16> = "HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0\0"
+        .encode_utf16()
+        .collect();
+    let val_name: Vec<u16> = "~MHz\0".encode_utf16().collect();
+    let mut mhz: u32 = 0;
+    let mut size: u32 = std::mem::size_of::<u32>() as u32;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            subkey.as_ptr(),
+            val_name.as_ptr(),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            &mut mhz as *mut u32 as *mut std::ffi::c_void,
+            &mut size,
+        )
+    };
+    if status == 0 && (400..=10_000).contains(&mhz) {
+        Some(mhz)
+    } else {
+        None
+    }
+}
+
+/// One-shot WMI MaxClockSpeed (MHz) fallback — only used if registry ~MHz is unavailable.
 #[cfg(windows)]
 fn wmi_base_clock_mhz() -> Option<u32> {
+    if let Some(mhz) = registry_base_clock_mhz() {
+        return Some(mhz);
+    }
     let output = std::process::Command::new("powershell")
         .args([
             "-NoProfile",
@@ -483,62 +530,75 @@ async fn run_nvidia_smi() -> Result<Vec<GpuInfo>, String> {
     Ok(gpus)
 }
 
-/// Scan CPU — real-time polling via sysinfo (uses Windows PerfMon PDH API internally).
-/// Reuses a single System instance across polls so cpu_usage() has proper baseline deltas.
-#[tauri::command]
-pub async fn scan_cpu() -> Result<CpuInfo, String> {
-    // Poison-tolerant on purpose. With `.unwrap()`, one panic anywhere while this lock
-    // is held poisons it permanently, and every later poll then panics on "mutex
-    // poisoned" — turning one fault into a repeating one. Recovering the guard keeps a
-    // stale System handle recoverable instead of killing telemetry for the session.
-    let mut system_guard = CPU_SYSTEM
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+static CPU_PHYSICAL_CORES: OnceLock<Option<usize>> = OnceLock::new();
 
-    // Initialize on first call — fresh snapshot captures initial state
-    if system_guard.is_none() {
-        *system_guard = Some(System::new_all());
-    }
+fn cached_physical_core_count(threads: usize) -> usize {
+    CPU_PHYSICAL_CORES
+        .get_or_init(System::physical_core_count)
+        .unwrap_or(threads / 2)
+        .max(1)
+}
 
-    let system = system_guard.as_mut().unwrap();
-    system.refresh_cpu_all();
+fn scan_cpu_blocking() -> CpuInfo {
+    let (name, threads, core_usages, avg_usage, sysinfo_avg) = {
+        // Poison-tolerant on purpose. With `.unwrap()`, one panic anywhere while this lock
+        // is held poisons it permanently, and every later poll then panics on "mutex
+        // poisoned" — turning one fault into a repeating one. Recovering the guard keeps a
+        // stale System handle recoverable instead of killing telemetry for the session.
+        let mut system_guard = CPU_SYSTEM
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
 
-    let cpus = system.cpus();
-    let threads = cpus.len();
-
-    if threads == 0 {
-        return Ok(CpuInfo {
-            name: "Unknown CPU".to_string(),
-            cores: 16,
-            threads: 32,
-            max_clock_mhz: 0,
-            current_clock_mhz: 0,
-            avg_usage_percent: 0.0,
-            core_usages: vec![0.0; 32],
-            temp_c: None,
-        });
-    }
-
-    let mut core_usages = Vec::with_capacity(threads);
-    let mut freq_sum: u64 = 0;
-    let mut freq_n: u64 = 0;
-    for cpu in cpus {
-        core_usages.push(cpu.cpu_usage());
-        let f = cpu.frequency() as u32;
-        if (400..=10_000).contains(&f) {
-            freq_sum += f as u64;
-            freq_n += 1;
+        // CPU-only refresh: `System::new_all()` would snapshot every Windows process into RAM.
+        if system_guard.is_none() {
+            *system_guard = Some(System::new_with_specifics(
+                RefreshKind::nothing().with_cpu(CpuRefreshKind::everything()),
+            ));
         }
-    }
 
-    let avg_usage: f32 = if !core_usages.is_empty() {
-        core_usages.iter().sum::<f32>() / core_usages.len() as f32
-    } else {
-        0.0
+        let system = system_guard.as_mut().unwrap();
+        system.refresh_cpu_all();
+
+        let cpus = system.cpus();
+        let threads = cpus.len();
+
+        if threads == 0 {
+            return CpuInfo {
+                name: "Unknown CPU".to_string(),
+                cores: 16,
+                threads: 32,
+                max_clock_mhz: 0,
+                current_clock_mhz: 0,
+                avg_usage_percent: 0.0,
+                core_usages: vec![0.0; 32],
+                temp_c: None,
+            };
+        }
+
+        let mut core_usages = Vec::with_capacity(threads);
+        let mut freq_sum: u64 = 0;
+        let mut freq_n: u64 = 0;
+        for cpu in cpus {
+            core_usages.push(cpu.cpu_usage());
+            let f = cpu.frequency() as u32;
+            if (400..=10_000).contains(&f) {
+                freq_sum += f as u64;
+                freq_n += 1;
+            }
+        }
+
+        let avg_usage: f32 = if !core_usages.is_empty() {
+            core_usages.iter().sum::<f32>() / core_usages.len() as f32
+        } else {
+            0.0
+        };
+
+        let sysinfo_avg = freq_sum.checked_div(freq_n).unwrap_or(0) as u32;
+        let name = cpus[0].brand().to_string();
+        (name, threads, core_usages, avg_usage, sysinfo_avg)
     };
 
-    let sysinfo_avg = freq_sum.checked_div(freq_n).unwrap_or(0) as u32;
-    // Base/advertised (WMI MaxClockSpeed) — sticky 4300 on Ryzen; turbo is not here.
+    // Base/advertised clock — sticky on Ryzen; turbo comes from % Processor Performance.
     let max_clock_mhz = cached_base_clock_mhz(sysinfo_avg);
     // Live = base × PDH % Processor Performance (moves under load / turbo).
     let current_clock_mhz = live_cpu_clock_mhz(max_clock_mhz)
@@ -547,16 +607,25 @@ pub async fn scan_cpu() -> Result<CpuInfo, String> {
 
     let temp_c = crate::cpu_temp::sample_cpu_temp_c();
 
-    Ok(CpuInfo {
-        name: cpus[0].brand().to_string(),
-        cores: System::physical_core_count().unwrap_or(threads / 2).max(1),
+    CpuInfo {
+        name,
+        cores: cached_physical_core_count(threads),
         threads,
         max_clock_mhz,
         current_clock_mhz,
         avg_usage_percent: avg_usage,
         core_usages,
         temp_c,
-    })
+    }
+}
+
+/// Scan CPU — real-time polling via sysinfo (uses Windows PerfMon PDH API internally).
+/// Reuses a single System instance across polls so cpu_usage() has proper baseline deltas.
+#[tauri::command]
+pub async fn scan_cpu() -> Result<CpuInfo, String> {
+    tokio::task::spawn_blocking(scan_cpu_blocking)
+        .await
+        .map_err(|e| format!("scan_cpu task panicked: {e}"))
 }
 
 /// Return manufactured VRAM in MB based on GPU model name.

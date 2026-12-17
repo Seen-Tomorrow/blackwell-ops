@@ -1,5 +1,5 @@
 //! Model metadata cache — persists scanned GGUF headers and HF API data to {exe_parent}/config(-dev)/cache/model_cache.json.
-//! GGUF entries are valid if file mtime matches and scan is < 24 hours old.
+//! GGUF entries have no TTL — invalidated only when file mtime changes.
 //! HF entries are persistent — set once at download time, never expire.
 
 use crate::gguf_shape::GgufShape;
@@ -7,8 +7,26 @@ use crate::types::{HfMetadata, ModelMetadata};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 const CACHE_FILE: &str = "model_cache.json";
+
+/// In-memory mirror of `model_cache.json`, populated lazily once from disk and updated
+/// atomically under `CACHE_WRITE_LOCK` on every write/clear. Avoids re-reading and
+/// re-parsing the full ~342 KB JSON file on every metadata/HF lookup.
+static MEM_CACHE: LazyLock<parking_lot::RwLock<Option<HashMap<String, CachedEntry>>>> =
+    LazyLock::new(|| parking_lot::RwLock::new(None));
+
+fn ensure_mem_cache() {
+    if MEM_CACHE.read().is_some() {
+        return;
+    }
+    let loaded = load_cache_from(&cache_path());
+    let mut guard = MEM_CACHE.write();
+    if guard.is_none() {
+        *guard = Some(loaded);
+    }
+}
 
 /// Unified cache entry — HF metadata (persistent) + GGUF scan metadata (no TTL, mtime-only invalidation).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -29,9 +47,14 @@ pub struct CachedEntry {
     pub file_mtime_ms: u64,
 }
 
-/// Load the entire cache from disk.
+/// Load the entire cache (served from the in-memory mirror after the first disk read).
 pub fn load_cache() -> HashMap<String, CachedEntry> {
-    load_cache_from(&cache_path())
+    ensure_mem_cache();
+    MEM_CACHE
+        .read()
+        .as_ref()
+        .cloned()
+        .unwrap_or_default()
 }
 
 /// Load from an explicit file — the test seam. See [`cache_path_in`].
@@ -139,39 +162,34 @@ fn read_shape_for_model(model_path: &str) -> Option<GgufShape> {
     crate::gguf_shape::read_shape_for_path(model_path).ok()
 }
 
-/// Get cached GGUF metadata for a model path if it's still fresh.
-pub fn get_cached(model_path: &str) -> Option<ModelMetadata> {
-    get_cached_with_shape(model_path).0
-}
-
 /// Get cached GGUF metadata **and** the cached `GgufShape` for a model path.
 ///
 /// Self-healing, no migration: an entry that has `gguf_meta` but no `gguf_shape`
 /// (written before the shape field existed) gets its header read here — cheap, no
 /// engine spawn — and the shape is written back. That is the whole mechanism.
 pub fn get_cached_with_shape(model_path: &str) -> (Option<ModelMetadata>, Option<GgufShape>) {
-    let mut cache = load_cache();
+    ensure_mem_cache();
     log::debug!("[Cache] Lookup key: {}", model_path);
-    log::debug!("[Cache] All keys in cache: {:?}", cache.keys().collect::<Vec<_>>());
 
-    let Some(entry_key) = resolve_cache_key(&cache, model_path) else {
-        log::debug!("[Cache] MISS for {}", model_path);
-        return (None, None);
+    let (meta, mut shape) = {
+        let guard = MEM_CACHE.read();
+        let Some(cache) = guard.as_ref() else {
+            return (None, None);
+        };
+        let Some(entry_key) = resolve_cache_key(cache, model_path) else {
+            log::debug!("[Cache] MISS for {}", model_path);
+            return (None, None);
+        };
+        let Some(entry) = entry_is_fresh(&cache[&entry_key], model_path, false) else {
+            log::debug!("[Cache] MISS for {}", model_path);
+            return (None, None);
+        };
+        (entry.gguf_meta.clone(), entry.gguf_shape.clone())
     };
 
-    let fresh = entry_is_fresh(&cache[&entry_key], model_path, false).is_some();
-    if !fresh {
-        log::debug!("[Cache] MISS for {}", model_path);
-        return (None, None);
-    }
-
-    let mut shape = cache[&entry_key].gguf_shape.clone();
     if shape.is_none() {
         shape = read_shape_for_model(model_path);
         if let Some(ref shape) = shape {
-            cache
-                .entry(entry_key.clone())
-                .and_modify(|e| e.gguf_shape = Some(shape.clone()));
             // Persist just this shape — a whole-snapshot save here would drop
             // entries a concurrent metadata scan has written since we loaded.
             if let Err(e) = apply_shapes(&[(model_path.to_string(), shape.clone())]) {
@@ -180,18 +198,14 @@ pub fn get_cached_with_shape(model_path: &str) -> (Option<ModelMetadata>, Option
         }
     }
 
-    let meta = cache[&entry_key].gguf_meta.clone();
     log::debug!("[Cache] HIT for {}", model_path);
     (meta, shape)
 }
 
 /// Serializes every read-modify-write of the cache file.
 ///
-/// These writers all load the entire map, mutate it, and write it back. With the
-/// per-model metadata scan running several probes at once — while the catalog
-/// merge heals header shapes on every reload — two writers overlap and the later
-/// `save_cache` silently drops the other's entry. That is exactly “metadata
-/// disappears from the catalog after a scan, and a re-scan brings it back”.
+/// These writers all mutate the cache under this lock and persist atomically to disk,
+/// keeping the in-memory mirror and on-disk file in lockstep.
 static CACHE_WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn with_cache_write<F>(f: F) -> Result<(), String>
@@ -199,9 +213,16 @@ where
     F: FnOnce(&mut HashMap<String, CachedEntry>),
 {
     let _guard = CACHE_WRITE_LOCK.lock().map_err(|e| e.to_string())?;
-    let mut cache = load_cache();
+    ensure_mem_cache();
+    let mut cache = MEM_CACHE
+        .read()
+        .as_ref()
+        .cloned()
+        .unwrap_or_default();
     f(&mut cache);
-    save_cache(&cache)
+    save_cache(&cache)?;
+    *MEM_CACHE.write() = Some(cache);
+    Ok(())
 }
 
 /// Persist header shapes healed during a catalog merge.
@@ -308,51 +329,69 @@ pub fn flush_cached() -> Result<(), String> {
     };
     set_cached_batch(batch)
 }
-/// Set HF metadata for a model path. Preserves existing gguf_meta / gguf_shape if present.
-pub fn set_hf_metadata(model_path: &str, hf_meta: HfMetadata) -> Result<(), String> {
+fn insert_hf_metadata(
+    cache: &mut HashMap<String, CachedEntry>,
+    model_path: &str,
+    hf_meta: HfMetadata,
+) {
     let storage_key = storage_key_for(model_path);
     log::debug!(
         "[Cache] SET HF meta for {} (model_id: {})",
         storage_key,
         hf_meta.hf_model_id
     );
+    let aliases = keys_for_same_file(cache, model_path);
+    let existing_gguf = aliases
+        .iter()
+        .find_map(|k| cache.get(k).and_then(|e| e.gguf_meta.clone()));
+    let existing_shape = aliases
+        .iter()
+        .find_map(|k| cache.get(k).and_then(|e| e.gguf_shape.clone()));
+    let existing_mtime = aliases
+        .iter()
+        .find_map(|k| cache.get(k).map(|e| e.file_mtime_ms))
+        .unwrap_or(0);
 
-    with_cache_write(|cache| {
-        let aliases = keys_for_same_file(cache, model_path);
-        let existing_gguf = aliases
-            .iter()
-            .find_map(|k| cache.get(k).and_then(|e| e.gguf_meta.clone()));
-        let existing_shape = aliases
-            .iter()
-            .find_map(|k| cache.get(k).and_then(|e| e.gguf_shape.clone()));
-        let existing_mtime = aliases
-            .iter()
-            .find_map(|k| cache.get(k).map(|e| e.file_mtime_ms))
-            .unwrap_or(0);
-
-        for alias in aliases {
-            if alias != storage_key {
-                cache.remove(&alias);
-            }
+    for alias in aliases {
+        if alias != storage_key {
+            cache.remove(&alias);
         }
+    }
 
-        cache.insert(
-            storage_key.clone(),
-            CachedEntry {
-                hf_meta: Some(hf_meta),
-                gguf_meta: existing_gguf,
-                gguf_shape: existing_shape,
-                file_mtime_ms: existing_mtime,
-            },
-        );
+    cache.insert(
+        storage_key,
+        CachedEntry {
+            hf_meta: Some(hf_meta),
+            gguf_meta: existing_gguf,
+            gguf_shape: existing_shape,
+            file_mtime_ms: existing_mtime,
+        },
+    );
+}
+
+/// Set HF metadata for a model path. Preserves existing gguf_meta / gguf_shape if present.
+pub fn set_hf_metadata(model_path: &str, hf_meta: HfMetadata) -> Result<(), String> {
+    with_cache_write(|cache| insert_hf_metadata(cache, model_path, hf_meta))
+}
+
+/// Persist many HF pairings with ONE atomic write instead of O(N) cache rewrites.
+pub fn set_hf_metadata_batch(entries: Vec<(String, HfMetadata)>) -> Result<(), String> {
+    if entries.is_empty() {
+        return Ok(());
+    }
+    with_cache_write(|cache| {
+        for (path, hf_meta) in entries {
+            insert_hf_metadata(cache, &path, hf_meta);
+        }
     })
 }
 
 /// Get HF metadata for a model path regardless of GGUF scan state.
 pub fn get_hf_metadata(model_path: &str) -> Option<HfMetadata> {
-    let cache = load_cache();
-
-    let entry_key = resolve_cache_key(&cache, model_path)?;
+    ensure_mem_cache();
+    let guard = MEM_CACHE.read();
+    let cache = guard.as_ref()?;
+    let entry_key = resolve_cache_key(cache, model_path)?;
     cache.get(&entry_key)?.hf_meta.clone()
 }
 
@@ -426,10 +465,15 @@ pub fn rename_cached_path(old_path: &str, new_path: &str) -> Result<(), String> 
 
 /// Clear the entire cache.
 pub fn clear_cache() -> Result<(), String> {
+    let _guard = CACHE_WRITE_LOCK.lock().map_err(|e| e.to_string())?;
+    if let Ok(mut pending) = PENDING_SCANS.lock() {
+        pending.clear();
+    }
     let path = cache_path();
     if path.exists() {
         std::fs::remove_file(&path).map_err(|e| e.to_string())?;
     }
+    *MEM_CACHE.write() = Some(HashMap::new());
     Ok(())
 }
 

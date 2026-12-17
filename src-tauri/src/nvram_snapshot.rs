@@ -360,55 +360,61 @@ pub async fn capture(app: &AppHandle, path: Option<PathBuf>, phase: &str) -> Res
         out
     };
 
-    let calibration = crate::gpu_calibration::get_gpu_calibration()
-        .into_iter()
-        .map(|row| CalSnap {
-            index: row.index,
-            median_residual_mib: row.median_residual_mib,
-            samples: row.samples,
-            driver_model: row.driver_model,
-            last_taken_at: row.last_taken_at,
-        })
-        .collect();
+    let phase_owned = phase.to_string();
+    let (out_path, snapshot) = tokio::task::spawn_blocking(move || -> Result<(PathBuf, NvramSnapshot), String> {
+        let calibration = crate::gpu_calibration::calibration_summary()
+            .into_iter()
+            .map(|row| CalSnap {
+                index: row.index,
+                median_residual_mib: row.median_residual_mib,
+                samples: row.samples,
+                driver_model: row.driver_model,
+                last_taken_at: row.last_taken_at,
+            })
+            .collect();
 
-    let ui = std::fs::read_to_string(badge_state_path())
-        .ok()
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok());
-    let learned = crate::vram_learn::snapshot_rows(&model_paths(&engines, &ui));
+        let ui = std::fs::read_to_string(badge_state_path())
+            .ok()
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok());
+        let learned = crate::vram_learn::snapshot_rows(&model_paths(&engines, &ui));
 
-    let snapshot = NvramSnapshot {
-        format: SNAPSHOT_FORMAT,
-        phase: phase.to_string(),
-        captured_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-        app: AppSnap {
-            version: env!("CARGO_PKG_VERSION").to_string(),
-            app_root: crate::config::app_root_dir().display().to_string(),
-        },
-        gpus,
-        gpu_error,
-        ram,
-        engines,
-        learned,
-        calibration,
-        ui,
-    };
+        let snapshot = NvramSnapshot {
+            format: SNAPSHOT_FORMAT,
+            phase: phase_owned.clone(),
+            captured_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+            app: AppSnap {
+                version: env!("CARGO_PKG_VERSION").to_string(),
+                app_root: crate::config::app_root_dir().display().to_string(),
+            },
+            gpus,
+            gpu_error,
+            ram,
+            engines,
+            learned,
+            calibration,
+            ui,
+        };
 
-    let out_path = match path {
-        Some(path) => path,
-        None => {
-            let dir = snapshot_dir();
-            std::fs::create_dir_all(&dir).map_err(|err| format!("{}: {err}", dir.display()))?;
-            dir.join(format!("snap-{}.json", timestamp_slug()))
+        let out_path = match path {
+            Some(path) => path,
+            None => {
+                let dir = snapshot_dir();
+                std::fs::create_dir_all(&dir).map_err(|err| format!("{}: {err}", dir.display()))?;
+                dir.join(format!("snap-{}.json", timestamp_slug()))
+            }
+        };
+        if let Some(parent) = out_path.parent() {
+            std::fs::create_dir_all(parent).map_err(|err| format!("{}: {err}", parent.display()))?;
         }
-    };
-    if let Some(parent) = out_path.parent() {
-        std::fs::create_dir_all(parent).map_err(|err| format!("{}: {err}", parent.display()))?;
-    }
-    crate::fs_util::write_json_atomic(&out_path, &snapshot)?;
-    prune_snapshots();
-    if phase == "ready" {
-        record_calibration_pair(&snapshot);
-    }
+        crate::fs_util::write_json_atomic(&out_path, &snapshot)?;
+        prune_snapshots();
+        if phase_owned == "ready" {
+            record_calibration_pair(&snapshot);
+        }
+        Ok((out_path, snapshot))
+    })
+    .await
+    .map_err(|e| format!("nvram snapshot task panicked: {e}"))??;
     log::info!(
         "[nvram] snapshot → {} ({} gpu(s), {} engine(s), {} learned row(s))",
         out_path.display(),
@@ -418,8 +424,8 @@ pub async fn capture(app: &AppHandle, path: Option<PathBuf>, phase: &str) -> Res
     );
     // The log is a live view: subscribers refresh on the event instead of polling. Every capture
     // path (lifecycle hooks, the bezel button, automation) goes through here.
-    use tauri::Emitter;
-    let _ = app.emit(
+    crate::ipc_emit::emit_guarded(
+        app,
         "nvram-snapshot-changed",
         serde_json::json!({
             "phase": phase,
@@ -633,87 +639,95 @@ fn latest_cycle(
 /// Columns are oldest → newest so a reader follows the flow; rows keep the order of first
 /// appearance, so a value that only exists later still shows up with gaps before it.
 #[tauri::command]
-pub fn nvram_snapshot_matrix(limit: Option<usize>) -> Result<SnapshotMatrix, String> {
-    let limit = limit.unwrap_or(3).clamp(1, 6);
-    let files = snapshot_files();
-    if files.is_empty() {
-        return Ok(SnapshotMatrix { columns: Vec::new(), rows: Vec::new() });
-    }
-    // Columns are one launch *cycle*, not "the newest three files": a cycle is
-    // pre_launch → ready → stopped, and taking the newest three by clock mixed the tail of the
-    // previous run (stopped) into the head of the next one, which is what made the order look
-    // random. Fall back to the newest files only when there is no cycle on disk.
-    let snaps = match latest_cycle(&files, limit)? {
-        Some(cycle) => cycle,
-        None => {
-            let start = files.len().saturating_sub(limit);
-            let mut out = Vec::new();
-            for file in &files[start..] {
-                out.push((file.clone(), read_snapshot(file)?));
+pub async fn nvram_snapshot_matrix(limit: Option<usize>) -> Result<SnapshotMatrix, String> {
+    tokio::task::spawn_blocking(move || {
+        let limit = limit.unwrap_or(3).clamp(1, 6);
+        let files = snapshot_files();
+        if files.is_empty() {
+            return Ok(SnapshotMatrix { columns: Vec::new(), rows: Vec::new() });
+        }
+        // Columns are one launch *cycle*, not "the newest three files": a cycle is
+        // pre_launch → ready → stopped, and taking the newest three by clock mixed the tail of the
+        // previous run (stopped) into the head of the next one, which is what made the order look
+        // random. Fall back to the newest files only when there is no cycle on disk.
+        let snaps = match latest_cycle(&files, limit)? {
+            Some(cycle) => cycle,
+            None => {
+                let start = files.len().saturating_sub(limit);
+                let mut out = Vec::new();
+                for file in &files[start..] {
+                    out.push((file.clone(), read_snapshot(file)?));
+                }
+                out
             }
-            out
+        };
+
+        let mut columns = Vec::new();
+        for (file, snap) in &snaps {
+            columns.push(MatrixColumn {
+                file: file
+                    .file_name()
+                    .map(|name| name.to_string_lossy().to_string())
+                    .unwrap_or_default(),
+                captured_at: snap.captured_at.clone(),
+                phase: snap.phase.clone(),
+            });
         }
-    };
 
-    let mut columns = Vec::new();
-    for (file, snap) in &snaps {
-        columns.push(MatrixColumn {
-            file: file
-                .file_name()
-                .map(|name| name.to_string_lossy().to_string())
-                .unwrap_or_default(),
-            captured_at: snap.captured_at.clone(),
-            phase: snap.phase.clone(),
-        });
-    }
-
-    let mut order: Vec<(String, String, &'static str)> = Vec::new();
-    let mut index: std::collections::HashMap<(String, String), usize> = std::collections::HashMap::new();
-    let per_snapshot: Vec<Vec<(String, String, &'static str, MatrixCell)>> =
-        snaps.iter().map(|(_, snap)| snapshot_cells(snap)).collect();
-    for cells in &per_snapshot {
-        for (scope, field, unit, _) in cells {
-            let key = (scope.clone(), field.clone());
-            if !index.contains_key(&key) {
-                index.insert(key, order.len());
-                order.push((scope.clone(), field.clone(), unit));
+        let mut order: Vec<(String, String, &'static str)> = Vec::new();
+        let mut index: std::collections::HashMap<(String, String), usize> = std::collections::HashMap::new();
+        let per_snapshot: Vec<Vec<(String, String, &'static str, MatrixCell)>> =
+            snaps.iter().map(|(_, snap)| snapshot_cells(snap)).collect();
+        for cells in &per_snapshot {
+            for (scope, field, unit, _) in cells {
+                let key = (scope.clone(), field.clone());
+                if !index.contains_key(&key) {
+                    index.insert(key, order.len());
+                    order.push((scope.clone(), field.clone(), unit));
+                }
             }
         }
-    }
 
-    let mut rows = Vec::with_capacity(order.len());
-    for (scope, field, unit) in order {
-        let mut cells = Vec::with_capacity(per_snapshot.len());
-        for snapshot in &per_snapshot {
-            let found = snapshot
-                .iter()
-                .find(|(s, f, _, _)| *s == scope && *f == field)
-                .map(|(_, _, _, cell)| cell.clone())
-                .unwrap_or(MatrixCell { number: None, text: None });
-            cells.push(found);
+        let mut rows = Vec::with_capacity(order.len());
+        for (scope, field, unit) in order {
+            let mut cells = Vec::with_capacity(per_snapshot.len());
+            for snapshot in &per_snapshot {
+                let found = snapshot
+                    .iter()
+                    .find(|(s, f, _, _)| *s == scope && *f == field)
+                    .map(|(_, _, _, cell)| cell.clone())
+                    .unwrap_or(MatrixCell { number: None, text: None });
+                cells.push(found);
+            }
+            rows.push(MatrixRow { scope, field, unit: unit.to_string(), cells });
         }
-        rows.push(MatrixRow { scope, field, unit: unit.to_string(), cells });
-    }
 
-    Ok(SnapshotMatrix { columns, rows })
+        Ok(SnapshotMatrix { columns, rows })
+    })
+    .await
+    .map_err(|e| format!("nvram_snapshot_matrix task panicked: {e}"))?
 }
 
 /// The two newest snapshots, diffed — what the glass shows behind the SNAP chip.
 #[tauri::command]
-pub fn nvram_snapshot_compare() -> Result<DiffPayload, String> {
-    let files = snapshot_files();
-    if files.len() < 2 {
-        return Err("need two snapshots: capture, change a knob, capture again".to_string());
-    }
-    let before = read_snapshot(&files[files.len() - 2])?;
-    let after = read_snapshot(&files[files.len() - 1])?;
-    let rows = diff_snapshots(&before, &after);
-    Ok(DiffPayload {
-        before_at: before.captured_at,
-        after_at: after.captured_at,
-        count: rows.len(),
-        rows,
+pub async fn nvram_snapshot_compare() -> Result<DiffPayload, String> {
+    tokio::task::spawn_blocking(|| {
+        let files = snapshot_files();
+        if files.len() < 2 {
+            return Err("need two snapshots: capture, change a knob, capture again".to_string());
+        }
+        let before = read_snapshot(&files[files.len() - 2])?;
+        let after = read_snapshot(&files[files.len() - 1])?;
+        let rows = diff_snapshots(&before, &after);
+        Ok(DiffPayload {
+            before_at: before.captured_at,
+            after_at: after.captured_at,
+            count: rows.len(),
+            rows,
+        })
     })
+    .await
+    .map_err(|e| format!("nvram_snapshot_compare task panicked: {e}"))?
 }
 
 // ── diff ─────────────────────────────────────────────────────────────────────

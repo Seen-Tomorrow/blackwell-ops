@@ -1440,7 +1440,7 @@ fn build_forecast_bundle(
 
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-pub fn get_learned_forecast_bundle(
+pub async fn get_learned_forecast_bundle(
     model_path: String,
     provider_id: String,
     ctx: String,
@@ -1453,30 +1453,34 @@ pub fn get_learned_forecast_bundle(
     parallel: Option<u32>,
     cpu_moe: Option<String>,
     model_engram_mib: Option<f64>,
-) -> LearnedForecastBundle {
+) -> Result<LearnedForecastBundle, String> {
     let _ = parallel;
-    with_store(|store| {
-        build_forecast_bundle(
-            store,
-            &model_path,
-            &provider_id,
-            &ctx,
-            &kv_quant,
-            &split,
-            spec_type.as_deref(),
-            draft_model.as_deref(),
-            vram_topo.as_deref(),
-            ubatch,
-            cpu_moe.as_deref(),
-            model_engram_mib,
-        )
+    tokio::task::spawn_blocking(move || {
+        with_store(|store| {
+            build_forecast_bundle(
+                store,
+                &model_path,
+                &provider_id,
+                &ctx,
+                &kv_quant,
+                &split,
+                spec_type.as_deref(),
+                draft_model.as_deref(),
+                vram_topo.as_deref(),
+                ubatch,
+                cpu_moe.as_deref(),
+                model_engram_mib,
+            )
+        })
+        .unwrap_or(LearnedForecastBundle {
+            exact: None,
+            exact_spilled_host_mib: None,
+            exact_spilled_at: None,
+            curve: Vec::new(),
+        })
     })
-    .unwrap_or(LearnedForecastBundle {
-        exact: None,
-        exact_spilled_host_mib: None,
-        exact_spilled_at: None,
-        curve: Vec::new(),
-    })
+    .await
+    .map_err(|e| format!("get_learned_forecast_bundle task panicked: {e}"))
 }
 
 fn prune_store_curve(
@@ -1510,7 +1514,7 @@ fn prune_store_curve(
 
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-pub fn prune_learned_vram_curve(
+pub async fn prune_learned_vram_curve(
     app: tauri::AppHandle,
     model_path: String,
     provider_id: String,
@@ -1522,28 +1526,34 @@ pub fn prune_learned_vram_curve(
     cpu_moe: Option<String>,
     remove_ctxs: Vec<u64>,
 ) -> Result<u32, String> {
-    use tauri::Emitter;
     let _ = (spec_type.as_deref(), draft_model.as_deref());
     if remove_ctxs.is_empty() {
         return Ok(0);
     }
-    let split_n = normalize_split_mode(split.as_deref().unwrap_or("none"));
-    let removed = with_store_mut(|store| {
-        let n = prune_store_curve(
-            store,
-            &model_path,
-            &provider_id,
-            &kv_quant,
-            &split_n,
-            vram_topo.as_deref(),
-            cpu_moe.as_deref(),
-            &remove_ctxs,
-        );
-        Ok((n, n > 0))
-    })?;
+    let mp = model_path.clone();
+    let pid = provider_id.clone();
+    let removed = tokio::task::spawn_blocking(move || {
+        let split_n = normalize_split_mode(split.as_deref().unwrap_or("none"));
+        with_store_mut(|store| {
+            let n = prune_store_curve(
+                store,
+                &mp,
+                &pid,
+                &kv_quant,
+                &split_n,
+                vram_topo.as_deref(),
+                cpu_moe.as_deref(),
+                &remove_ctxs,
+            );
+            Ok((n, n > 0))
+        })
+    })
+    .await
+    .map_err(|e| format!("prune_learned_vram_curve task panicked: {e}"))??;
 
     if removed > 0 {
-        let _ = app.emit(
+        crate::ipc_emit::emit_guarded(
+            &app,
             "learned-vram-changed",
             serde_json::json!({
                 "model_path": model_path,

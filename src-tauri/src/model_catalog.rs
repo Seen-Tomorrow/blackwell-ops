@@ -685,8 +685,8 @@ pub fn merge_catalogs(
         }
     }
 
-    // Persist discovered HF pairings to model_cache.json — saves pairing for future updates
-    let mut paired_count: usize = 0;
+    // Persist discovered HF pairings to model_cache.json in a single atomic batch write.
+    let mut pairings_to_persist: Vec<(String, crate::types::HfMetadata)> = Vec::new();
     for entry in &final_catalog {
         let Some(hf_model_id) = entry.hf_model_id.as_ref() else { continue };
         if entry.hf_meta.is_some() {
@@ -704,14 +704,15 @@ pub fn merge_catalogs(
             last_modified: String::new(),
             lfs_oid: String::new(),
         };
-        if let Err(e) = crate::model_cache::set_hf_metadata(&entry.path, hf_meta) {
-            log::warn!("[catalog] Failed to persist HF pairing for {}: {}", entry.path, e);
-        } else {
-            paired_count += 1;
-        }
+        pairings_to_persist.push((entry.path.clone(), hf_meta));
     }
-    if paired_count > 0 {
-        log::info!("[catalog] Persisted {} HF pairings to model_cache.json", paired_count);
+    if !pairings_to_persist.is_empty() {
+        let paired_count = pairings_to_persist.len();
+        if let Err(e) = crate::model_cache::set_hf_metadata_batch(pairings_to_persist) {
+            log::warn!("[catalog] Failed to persist {} HF pairings: {}", paired_count, e);
+        } else {
+            log::info!("[catalog] Persisted {} HF pairings to model_cache.json", paired_count);
+        }
     }
 
     // LOG: merge complete with metadata stats

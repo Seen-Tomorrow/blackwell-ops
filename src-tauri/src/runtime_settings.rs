@@ -111,27 +111,36 @@ pub fn status() -> RuntimeSettingsStatus {
 }
 
 #[tauri::command]
-pub fn get_runtime_settings() -> RuntimeSettingsStatus {
-    status()
+pub async fn get_runtime_settings() -> Result<RuntimeSettingsStatus, String> {
+    tokio::task::spawn_blocking(status)
+        .await
+        .map_err(|e| format!("get_runtime_settings task panicked: {e}"))
 }
 
 #[tauri::command]
-pub fn set_runtime_settings(session_log: bool, cpu_affinity: String) -> Result<RuntimeSettingsStatus, String> {
-    let settings = RuntimeSettings {
-        session_log,
-        cpu_affinity: normalize_affinity(&cpu_affinity),
-    };
-    save(&settings)?;
-    if crate::session_log::env_lock().is_none() {
-        crate::session_log::set_runtime_enabled(settings.session_log);
-    }
-    log::info!(
-        "[runtime] session_log={} cpu_affinity={} (env_lock={:?})",
-        settings.session_log,
-        settings.cpu_affinity,
-        crate::session_log::env_lock()
-    );
-    Ok(status())
+pub async fn set_runtime_settings(
+    session_log: bool,
+    cpu_affinity: String,
+) -> Result<RuntimeSettingsStatus, String> {
+    tokio::task::spawn_blocking(move || {
+        let settings = RuntimeSettings {
+            session_log,
+            cpu_affinity: normalize_affinity(&cpu_affinity),
+        };
+        save(&settings)?;
+        if crate::session_log::env_lock().is_none() {
+            crate::session_log::set_runtime_enabled(settings.session_log);
+        }
+        log::info!(
+            "[runtime] session_log={} cpu_affinity={} (env_lock={:?})",
+            settings.session_log,
+            settings.cpu_affinity,
+            crate::session_log::env_lock()
+        );
+        Ok(status())
+    })
+    .await
+    .map_err(|e| format!("set_runtime_settings task panicked: {e}"))?
 }
 
 #[cfg(test)]

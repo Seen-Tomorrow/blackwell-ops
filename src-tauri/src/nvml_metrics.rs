@@ -449,25 +449,35 @@ pub fn scan() -> Option<Vec<GpuSample>> {
                     .unwrap_or((None, None))
             };
 
-            let memory = memory_info(lib, dev).unwrap_or_default();
-            // v2 splits the driver pool out of `used`; v1 folds it in. Prefer v2 for BOTH numbers:
-            // an idle card must read 0 used, with the reservation named separately, or the topo
-            // shows phantom "System/External apps" from the driver pool itself.
-            let v2 = memory_info_v2(lib, dev);
-            let reserved_mib = v2.map(|m| m.reserved / BYTES_PER_MIB).unwrap_or(0);
-            let used_mib = v2
-                .map(|m| m.used / BYTES_PER_MIB)
-                .unwrap_or(memory.used / BYTES_PER_MIB);
+            // v2 splits the driver pool out of `used` and already carries `total`, `reserved`,
+            // `free`, and `used`; only fall back to v1 when the driver lacks v2.
+            let (total_mib, used_mib, reserved_mib, free_mib) = match memory_info_v2(lib, dev) {
+                Some(m) => (
+                    m.total / BYTES_PER_MIB,
+                    m.used / BYTES_PER_MIB,
+                    m.reserved / BYTES_PER_MIB,
+                    m.free / BYTES_PER_MIB,
+                ),
+                None => {
+                    let m = memory_info(lib, dev).unwrap_or_default();
+                    (
+                        m.total / BYTES_PER_MIB,
+                        m.used / BYTES_PER_MIB,
+                        0,
+                        m.free / BYTES_PER_MIB,
+                    )
+                }
+            };
             let utilization = utilization_rates(lib, dev).unwrap_or_default();
             samples.push(GpuSample {
                 index,
                 name: read_cstr_device(lib, b"nvmlDeviceGetName\0", dev, 96).unwrap_or_default(),
                 driver_version: version.clone(),
                 driver_model: model,
-                memory_total_mib: memory.total / BYTES_PER_MIB,
+                memory_total_mib: total_mib,
                 memory_used_mib: used_mib,
                 memory_reserved_mib: reserved_mib,
-                memory_free_mib: memory.free / BYTES_PER_MIB,
+                memory_free_mib: free_mib,
                 temperature_gpu: read_u32_arg(lib, b"nvmlDeviceGetTemperature\0", dev, NVML_TEMPERATURE_GPU)
                     .unwrap_or(0),
                 power_draw_w: read_u32(lib, b"nvmlDeviceGetPowerUsage\0", dev)
