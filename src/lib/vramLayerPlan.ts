@@ -371,3 +371,73 @@ export function planFromLive(args: {
     budgetsMib,
   });
 }
+
+/**
+ * True when routed-expert block sizes vary noticeably across layers (e.g. Unsloth Dynamic
+ * quants where early layers stay MXFP4 while mid layers are IQ2_XXS / IQ3_XXS).
+ */
+export function hasNonUniformExpertLayers(perBlockExpertMib?: number[] | null): boolean {
+  if (!perBlockExpertMib || perBlockExpertMib.length < 4) return false;
+  let min = Number.POSITIVE_INFINITY;
+  let max = 0;
+  for (const mib of perBlockExpertMib) {
+    if (!(mib > 1)) continue;
+    if (mib < min) min = mib;
+    if (mib > max) max = mib;
+  }
+  return Number.isFinite(min) && min > 0 && max / min > 1.15;
+}
+
+/**
+ * Pick `count` routed-expert block indices for DIRECT-mode partial trim.
+ *
+ * - `mode === "first"`: blocks `0..count-1` (matches llama.cpp `-ncmoe N`).
+ * - `mode === "light"`: the `count` smallest positive-expert blocks within `[0, maxLayerExclusive)`
+ *   (keeps heavy early MXFP4 layers natively in VRAM and trims tiny IQ2/IQ3 layers on GPU-0 so
+ *   cache misses transfer half the bytes over PCIe).
+ */
+export function selectTrimLayerIndices(
+  perBlockExpertMib: number[] | null | undefined,
+  count: number,
+  mode: "first" | "light",
+  maxLayerExclusive?: number,
+): number[] {
+  const n = Math.max(0, Math.round(count));
+  if (!perBlockExpertMib?.length || n === 0) return [];
+  const limit =
+    maxLayerExclusive != null && maxLayerExclusive > 0
+      ? Math.min(perBlockExpertMib.length, Math.round(maxLayerExclusive))
+      : perBlockExpertMib.length;
+  if (mode === "first") {
+    const out: number[] = [];
+    for (let i = 0; i < Math.min(n, perBlockExpertMib.length); i += 1) {
+      if ((perBlockExpertMib[i] ?? 0) > 0) out.push(i);
+    }
+    return out;
+  }
+  const candidates: Array<{ idx: number; mib: number }> = [];
+  for (let i = 0; i < limit; i += 1) {
+    const mib = perBlockExpertMib[i] ?? 0;
+    if (mib > 0) candidates.push({ idx: i, mib });
+  }
+  // If the GPU-0 prefix has fewer expert blocks than requested, include tail blocks as fallback.
+  if (candidates.length < n && limit < perBlockExpertMib.length) {
+    for (let i = limit; i < perBlockExpertMib.length; i += 1) {
+      const mib = perBlockExpertMib[i] ?? 0;
+      if (mib > 0) candidates.push({ idx: i, mib });
+    }
+  }
+  candidates.sort((a, b) => (a.mib !== b.mib ? a.mib - b.mib : a.idx - b.idx));
+  return candidates
+    .slice(0, n)
+    .map((c) => c.idx)
+    .sort((a, b) => a - b);
+}
+
+/** Build the llama.cpp `-ot` regex offloading routed experts of `indices` to CPU. */
+export function buildTrimOtPattern(indices: number[]): string | null {
+  if (!indices.length) return null;
+  const sorted = [...new Set(indices)].sort((a, b) => a - b);
+  const body = sorted.length === 1 ? `${sorted[0]}` : `(${sorted.join("|")})`;
+  return String.raw`blk\.${body}\.ffn_(up|down|gate|gate_up)_(ch|)exps=CPU`;
+}

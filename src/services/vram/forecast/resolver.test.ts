@@ -777,11 +777,70 @@ describe("forecast resolver states", () => {
     expect(m.ncmoeTrim).toEqual({
       layers: 2,
       offloadedGb: 9.4,
+      cacheGb: 0,
+      autoCache: false,
+      coveragePct: 0,
       ssdPaged: false,
       recommendedLoadMode: "none",
     });
     expect(m.ramTotalGb).toBeGreaterThanOrEqual(9.5);
     expect(m.ramTotalGb).toBeLessThan(12.0);
+  });
+
+  it("DIRECT -ncmoe with AUTO cache sizes cache strictly on GPU-0 and learned trim is not double-subtracted", () => {
+    const dual96 = [
+      { ...gpu(), index: 0, memory_total: 97_280, memory_free: 96_563, memory_total_manufactured: 98_304 },
+      { ...gpu(), index: 1, memory_total: 97_280, memory_free: 96_563, memory_total_manufactured: 98_304 },
+    ];
+    const probeAuto = evaluate(
+      input({
+        gpus: dual96,
+        engineConfig: {
+          ...input({}).engineConfig,
+          extra_params: { ctx: "65536", kv_quant: "q4_0", split: "layer", device: "GPU-0,GPU-1", n_cpu_moe: 2, moe_cache_auto: "on" },
+        },
+        modelMeta: { ...input({}).modelMeta, file_size_bytes: Math.round(311.5 * 1024 ** 3) },
+        fitProbeVramMib: Math.round(186.9 * 1024),
+        fitProbeHostMib: Math.round(126.6 * 1024),
+        fitProbeEngramMib: Math.round(125.9 * 1024),
+        layerSplitMib: [Math.round(88.0 * 1024), Math.round(89.5 * 1024)],
+        ncmoeLayers: 2,
+        ncmoeOffloadedGb: 9.4,
+        moeCacheAuto: true,
+        ramManufacturedGb: 256,
+        ramAvailableGb: 230,
+      }),
+    )!;
+    expect(probeAuto.fits).toBe(true);
+    expect(probeAuto.ncmoeTrim?.autoCache).toBe(true);
+    expect(probeAuto.ncmoeTrim!.cacheGb).toBeGreaterThan(2.0);
+    // Cache sits strictly on GPU-0, not GPU-1.
+    expect(probeAuto.gpuAllocations[0].projectedLoadGb).toBeGreaterThan(
+      probeAuto.gpuAllocations[1].projectedLoadGb,
+    );
+
+    // Learned launch keyed on ncmoe=2 already reflects the trimmed VRAM (177.5 GB, NOT 186.9 GB).
+    const learnedTrim = evaluate(
+      input({
+        gpus: dual96,
+        engineConfig: {
+          ...input({}).engineConfig,
+          extra_params: { ctx: "65536", kv_quant: "q4_0", split: "layer", device: "GPU-0,GPU-1", n_cpu_moe: 2 },
+        },
+        modelMeta: { ...input({}).modelMeta, file_size_bytes: Math.round(311.5 * 1024 ** 3) },
+        learnedVramMib: Math.round(177.5 * 1024),
+        learnedHostMib: Math.round(9.8 * 1024),
+        learnedEngramMib: Math.round(125.9 * 1024),
+        learnedGpuBreakdownMib: [Math.round(88.0 * 1024), Math.round(89.5 * 1024)],
+        ncmoeLayers: 2,
+        ncmoeOffloadedGb: 9.4,
+        ramManufacturedGb: 256,
+        ramAvailableGb: 230,
+      }),
+    )!;
+    // Must stay near 177.5 + runtime overhead (~179 GB), NOT double-subtract 9.4 GB down to ~169 GB.
+    expect(learnedTrim.vramTotalGb).toBeGreaterThan(177.0);
+    expect(learnedTrim.ramTotalGb).toBeLessThan(12.0);
   });
 
   it("Overdrive + spec reserves extra compute headroom and folds measured moe_borrow into TG coverage", () => {

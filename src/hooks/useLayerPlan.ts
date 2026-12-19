@@ -3,7 +3,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { useTauriListen } from "./useTauriListen";
 import type { GpuInfo, ModelMetadata } from "../lib/types";
 import {
+  buildTrimOtPattern,
+  hasNonUniformExpertLayers,
   planFromLive,
+  selectTrimLayerIndices,
   type GpuCalibrationRow,
   type LayerPlan,
 } from "../lib/vramLayerPlan";
@@ -75,8 +78,18 @@ export function useLayerPlan(
     stackSig?: string;
     /** Vision projector bytes, when the launch loads mmproj (fixed on device 0). */
     visionMib?: number;
-    /** DIRECT-mode `-ncmoe N`: offload routed experts of the first N layers to host RAM. */
+    /** DIRECT-mode `-ncmoe N`: offload routed experts of N layers to host RAM. */
     nCpuMoe?: number;
+    /** When true, trim the N lightest expert layers on GPU-0 (`-ot`) instead of `0..N-1`. */
+    ncmoeLight?: boolean;
+    /** Fixed MoE cache MiB allocated on GPU-0 during DIRECT + TRIM (balances `-ts`). */
+    gpu0MoeCacheMib?: number;
+    /** When true, reserve GPU-0 headroom for auto-sized DIRECT MoE cache (up to trimmed experts). */
+    gpu0MoeCacheAuto?: boolean;
+    /** External draft model VRAM footprint in MiB (placed on last GPU for DFlash/DSpark layer split). */
+    draftMib?: number;
+    /** True when DFlash/DSpark is co-located on the last active GPU (`--spec-draft-device CUDA<last>`). */
+    draftOnLastGpu?: boolean;
     modelMeta?: ModelMetadata | null;
   },
   /**
@@ -100,6 +113,12 @@ export function useLayerPlan(
   fitProjectionExact: boolean;
   /** Exact routed-expert MiB offloaded to host RAM by `knobs.nCpuMoe` (0 when inactive). */
   ncmoeOffloadedMib: number;
+  /** Selected block indices for DIRECT trim (`0..N-1` or lightest N on GPU-0). */
+  ncmoeTrimIndices: number[];
+  /** `-ot` regex when `ncmoeLight` is active; null for standard `-ncmoe N`. */
+  ncmoeOtPattern: string | null;
+  /** True when routed-expert block sizes vary noticeably across layers (dynamic quants). */
+  hasVariableExpertLayers: boolean;
   /** Total transformer block count from the GGUF header (0 before loaded). */
   blockCount: number;
   loading: boolean;
@@ -306,25 +325,61 @@ export function useLayerPlan(
     .join("|");
 
   const ncmoeCount = Math.max(0, Math.round(knobs?.nCpuMoe ?? 0));
+  const ncmoeLight = Boolean(knobs?.ncmoeLight) && ncmoeCount > 0;
+  const hasVariableExpertLayers = useMemo(
+    () => hasNonUniformExpertLayers(layerBytes?.per_block_expert_mib),
+    [layerBytes],
+  );
+  // Keep LIGHT-trimmed layers within GPU-0's prefix so llama_moe_cache pools them into one
+  // device cache (single-GPU in-graph lookup + shared LRU).
+  const lightPrefixCap = blocks > 0 && gpus.length >= 2 ? Math.max(1, Math.floor(blocks * 0.55)) : blocks;
+  const ncmoeTrimIndices = useMemo(() => {
+    if (!layerBytes || ncmoeCount <= 0) return [];
+    return selectTrimLayerIndices(
+      layerBytes.per_block_expert_mib,
+      ncmoeCount,
+      ncmoeLight ? "light" : "first",
+      ncmoeLight ? lightPrefixCap : undefined,
+    );
+  }, [layerBytes, ncmoeCount, ncmoeLight, lightPrefixCap]);
+
+  const ncmoeOtPattern = useMemo(
+    () => (ncmoeLight ? buildTrimOtPattern(ncmoeTrimIndices) : null),
+    [ncmoeLight, ncmoeTrimIndices],
+  );
+
   const ncmoeOffloadedMib = useMemo(() => {
-    if (!layerBytes || ncmoeCount <= 0) return 0;
+    if (!layerBytes || ncmoeTrimIndices.length === 0) return 0;
     const exp = layerBytes.per_block_expert_mib;
     if (!exp?.length) return 0;
-    const limit = Math.min(ncmoeCount, exp.length);
     let sum = 0;
-    for (let i = 0; i < limit; i += 1) {
-      sum += Math.max(0, exp[i] ?? 0) * weightScale;
+    for (const idx of ncmoeTrimIndices) {
+      sum += Math.max(0, exp[idx] ?? 0) * weightScale;
     }
     return sum;
-  }, [layerBytes, ncmoeCount, weightScale]);
+  }, [layerBytes, ncmoeTrimIndices, weightScale]);
+
+  const gpu0MoeCacheMib =
+    knobs?.gpu0MoeCacheAuto && ncmoeOffloadedMib > 0
+      ? ncmoeOffloadedMib
+      : Math.max(0, knobs?.gpu0MoeCacheMib ?? 0);
+  const draftTotalMib = Math.max(0, knobs?.draftMib ?? 0);
+  const draftOnLastGpu = Boolean(knobs?.draftOnLastGpu);
 
   const plan: LayerPlan | null = useMemo(() => {
     if (!layerBytes || gpus.length < 2) return null;
     const exp = layerBytes.per_block_expert_mib;
+    const trimmedSet = new Set(ncmoeTrimIndices);
     const perBlockMib = layerBytes.per_block_mib.map((mib, i) => {
-      const offloaded = ncmoeCount > 0 && i < ncmoeCount ? Math.max(0, exp?.[i] ?? 0) : 0;
+      const offloaded = trimmedSet.has(i) ? Math.max(0, exp?.[i] ?? 0) : 0;
       return Math.max(0, mib - offloaded) * weightScale;
     });
+    const draftMib =
+      draftTotalMib > 0
+        ? gpus.map((_, i) =>
+            draftOnLastGpu ? (i === gpus.length - 1 ? draftTotalMib : 0) : i === 0 ? draftTotalMib : 0,
+          )
+        : undefined;
     return planFromLive({
       perBlockMib,
       kvMibPerLayer: kvPerBlock > 0 ? kvPerBlock : undefined,
@@ -335,13 +390,30 @@ export function useLayerPlan(
       ),
       overheadMib,
       overheadTotalMib,
-      // Vision projector is a fixed CUDA0 allocation the engine's inventory does not report.
-      gpu0ExtraMib: knobs?.visionMib ?? 0,
+      // Vision projector + DIRECT-mode MoE cache both allocate on CUDA0.
+      gpu0ExtraMib: (knobs?.visionMib ?? 0) + gpu0MoeCacheMib,
+      draftMib,
       // rs + vision buffers belong to the launch inventory too (598 + 248 MiB on the 27B).
       calibration,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- slotsKey stands in for the array
-  }, [layerBytes, gpus, slotsKey, calibration, kvPerBlock, measuredKv, cold, weightScale, overheadMib, overheadTotalMib, knobs?.visionMib, ncmoeCount]);
+  }, [
+    layerBytes,
+    gpus,
+    slotsKey,
+    calibration,
+    kvPerBlock,
+    measuredKv,
+    cold,
+    weightScale,
+    overheadMib,
+    overheadTotalMib,
+    knobs?.visionMib,
+    ncmoeTrimIndices,
+    gpu0MoeCacheMib,
+    draftTotalMib,
+    draftOnLastGpu,
+  ]);
 
   const kvSource: "measured" | "profile" | "geometry" | "none" =
     measuredKv && measuredKv.kvMib > 0
@@ -454,6 +526,9 @@ export function useLayerPlan(
     fitProjectionMib: fitProj?.vramMib ?? null,
     fitProjectionExact: fitProj?.exact ?? false,
     ncmoeOffloadedMib,
+    ncmoeTrimIndices,
+    ncmoeOtPattern,
+    hasVariableExpertLayers,
     blockCount: blocks,
     loading,
   };

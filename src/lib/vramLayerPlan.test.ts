@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_RUNTIME_OVERHEAD_MIB,
   budgetsFromFree,
+  buildTrimOtPattern,
+  hasNonUniformExpertLayers,
   runtimeOverheadMibForDevice,
   formatTensorSplit,
   planFromLive,
   planLayerSplit,
+  selectTrimLayerIndices,
   tensorSplitBoundaries,
   tensorSplitBoundary,
   tensorSplitForBoundaries,
@@ -200,5 +203,21 @@ describe("calibrated budgets", () => {
     expect(plan!.totalMib[0]).toBeLessThanOrEqual(97_475 - 628.1);
     expect(plan!.totalMib[1]).toBeLessThanOrEqual(97_475 - 632.6);
     expect(plan!.sumMib).toBeLessThanOrEqual(plan!.budgetSumMib);
+  });
+
+  it("selectTrimLayerIndices picks lightest expert layers on GPU-0 and formats -ot regex", () => {
+    // Dynamic quant layout: blk.0..1 heavy MXFP4, blk.2..4 light IQ2_XXS, blk.5..9 IQ3_XXS
+    const expMib = [4792, 4792, 3341, 3341, 3341, 3881, 3881, 3881, 3881, 3881];
+    expect(hasNonUniformExpertLayers(expMib)).toBe(true);
+    expect(hasNonUniformExpertLayers([4000, 4000, 4000, 4000])).toBe(false);
+    expect(selectTrimLayerIndices(expMib, 2, "first")).toEqual([0, 1]);
+    expect(selectTrimLayerIndices(expMib, 2, "light", 8)).toEqual([2, 3]);
+    expect(selectTrimLayerIndices(expMib, 5, "light", 8)).toEqual([2, 3, 4, 5, 6]);
+    expect(buildTrimOtPattern([2, 3])).toBe(
+      String.raw`blk\.(2|3)\.ffn_(up|down|gate|gate_up)_(ch|)exps=CPU`,
+    );
+    expect(buildTrimOtPattern([2])).toBe(
+      String.raw`blk\.2\.ffn_(up|down|gate|gate_up)_(ch|)exps=CPU`,
+    );
   });
 });

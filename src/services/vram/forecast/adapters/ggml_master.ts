@@ -456,7 +456,10 @@ function evaluateGgmlMaster(input: ForecastInput): VramManifest | null {
   const ncmoeLayers = !cpuExperts ? Math.max(0, Math.round(input.ncmoeLayers ?? 0)) : 0;
   const ncmoeOffloadedGb = ncmoeLayers > 0 ? Math.max(0, input.ncmoeOffloadedGb ?? 0) : 0;
   const ncmoeActive = ncmoeLayers > 0 && ncmoeOffloadedGb > 0.05;
-  const estimateGb = ncmoeActive
+  // Learned launches keyed on `ncmoe = N` already reflect the trimmed VRAM/host split;
+  // only adjust full-model FIT probe baselines by `ncmoeOffloadedGb`.
+  const ncmoeAdjustBase = ncmoeActive && isProbeSource;
+  const estimateGb = ncmoeAdjustBase
     ? Math.max(0.1, baseWithDraft - ncmoeOffloadedGb)
     : baseWithDraft;
 
@@ -529,7 +532,7 @@ function evaluateGgmlMaster(input: ForecastInput): VramManifest | null {
       rawHostModelGb != null && engramIsLazy && (hostAlreadyIncludesEngram || launchLazyExact) && rawHostModelGb >= engramNeedGb
         ? Math.max(0, rawHostModelGb - engramNeedGb)
         : rawHostModelGb;
-    if (!ncmoeActive) return baseModel;
+    if (!ncmoeAdjustBase) return baseModel;
     return (baseModel ?? 0) + ncmoeOffloadedGb;
   })();
   // Only host MODEL weights above the by-design lookup table are a weight spill.
@@ -595,12 +598,29 @@ function evaluateGgmlMaster(input: ForecastInput): VramManifest | null {
   // DeepSeek-V4.1 the blocks grow 2.9 -> 4.5 GiB, so `-ts 0.550` put 81,241 MiB on CUDA0
   // (51.8% of weights) where a proportional split claimed 99.6 GB on a 95.6 GiB card.
   // The layer plan converts the split into per-card MiB; the bars paint that placement.
+  const specTypeForPlacement = cfgStr(input.engineConfig, "spec_type", "").trim().toLowerCase();
+  const isDflashFamilyDraft =
+    specTypeForPlacement.includes("dflash")
+    || specTypeForPlacement.includes("dspark")
+    || specTypeForPlacement.includes("lilicorr");
+  const draftOnLastGpu =
+    isDflashFamilyDraft && activePositions.length >= 2 && (autoSplit || userSplitMultiGpu);
   if (input.layerSplitMib?.length === input.gpus.length && estimateGb > 0) {
     const splitSum = input.layerSplitMib.reduce((sum, mib) => sum + Math.max(0, mib), 0);
     if (splitSum > 0) {
+      const placeDraftSeparately = addDraft && draftAddon > 0 && estimateGb > draftAddon + 0.5;
+      const modelPortionGb = placeDraftSeparately ? estimateGb - draftAddon : estimateGb;
       perGpuLoad = input.layerSplitMib.map(
-        (mib) => (estimateGb * Math.max(0, mib)) / splitSum,
+        (mib) => (modelPortionGb * Math.max(0, mib)) / splitSum,
       );
+      if (placeDraftSeparately) {
+        const draftGpu = draftOnLastGpu
+          ? (activePositions[activePositions.length - 1] ?? tgt)
+          : (activePositions[0] ?? tgt);
+        if (perGpuLoad[draftGpu] != null) {
+          perGpuLoad[draftGpu] += draftAddon;
+        }
+      }
     }
   }
 
@@ -629,7 +649,7 @@ function evaluateGgmlMaster(input: ForecastInput): VramManifest | null {
   const baseResidentHostGb = engramIsLazy
     ? Math.max(0, (hostMeasuredGb ?? 0) - (hostAlreadyIncludesEngram ? engramNeedGb : 0))
     : (hostMeasuredGb ?? 0) + (engramNeedGb > 0 && !hostAlreadyIncludesEngram ? engramNeedGb : 0);
-  const residentHostGb = baseResidentHostGb + (ncmoeActive ? ncmoeOffloadedGb : 0);
+  const residentHostGb = baseResidentHostGb + (ncmoeAdjustBase ? ncmoeOffloadedGb : 0);
 
   // Upstream `llama_context::sched_shareable()` returns false whenever the MoE cache borrows
   // compute buffers, forcing a paired draft/MTP context to allocate its own compute buffers
@@ -675,6 +695,7 @@ function evaluateGgmlMaster(input: ForecastInput): VramManifest | null {
     });
     return base.map((gb, i) => gb + cacheGb * (weights.get(i) ?? 0));
   };
+  const directAutoCache = ncmoeActive && input.moeCacheAuto === true;
   if (cpuExperts && autoCache) {
     const auto = computeAutoMoeCacheGb({
       perGpuBaseGb,
@@ -686,6 +707,20 @@ function evaluateGgmlMaster(input: ForecastInput): VramManifest | null {
     });
     effectiveCacheGb = auto.totalCacheGb;
     perGpuLoad = perGpuBaseGb.map((gb, i) => gb + auto.perGpuCacheGb[i]);
+  } else if (ncmoeActive) {
+    // Under DIRECT partial trim (-ncmoe / GPU-0 light -ot), all trimmed layers sit on the first
+    // active GPU, so llama_moe_cache allocates 100% of `--moe-cache-mib` on that card.
+    const cacheGpu = activePositions[0] ?? tgt;
+    if (directAutoCache) {
+      const free0 = gpuAvailable[cacheGpu] ?? 0;
+      const base0 = perGpuBaseGb[cacheGpu] ?? 0;
+      const reserve0 = freePoolHeadroomGb(free0) + 0.35;
+      const rawAutoGb = Math.max(0, Math.min(ncmoeOffloadedGb, free0 - base0 - reserve0));
+      effectiveCacheGb = Math.floor(rawAutoGb * 4) / 4;
+    } else {
+      effectiveCacheGb = Math.max(0, input.moeCacheMib ?? 0) / 1024;
+    }
+    perGpuLoad = perGpuBaseGb.map((gb, i) => (i === cacheGpu ? gb + effectiveCacheGb : gb));
   } else {
     effectiveCacheGb = Math.max(0, input.moeCacheMib ?? 0) / 1024;
     perGpuLoad = addWeightedCache(perGpuBaseGb, effectiveCacheGb);
@@ -693,8 +728,9 @@ function evaluateGgmlMaster(input: ForecastInput): VramManifest | null {
   const gpuProjectionGb = perGpuLoad.reduce((sum, gb) => sum + gb, 0);
 
   // Per-CARD gate. In AUTO cache mode, base must fit (cache fills remaining headroom intentionally).
+  const anyAutoCache = autoCache || directAutoCache;
   const cardFits = perGpuLoad.map((gb, i) => {
-    const checkGb = autoCache ? perGpuBaseGb[i] : gb;
+    const checkGb = anyAutoCache ? perGpuBaseGb[i] : gb;
     if (!(checkGb > 0.1)) return true;
     const free = gpuAvailable[i] ?? 0;
     return checkGb <= free - freePoolHeadroomGb(free);
@@ -744,7 +780,7 @@ function evaluateGgmlMaster(input: ForecastInput): VramManifest | null {
     return 2 * residentHostGb + 4.0 <= input.ramAvailableGb ? "none" : "dio";
   })();
   const rawMoeBorrowMib =
-    cpuExperts && effectiveCacheGb > 0
+    (cpuExperts || ncmoeActive) && effectiveCacheGb > 0
       ? (!isProbeSource
           ? (input.learnedMoeBorrowMib ?? 0)
           : (input.fitProbeMoeBorrowMib ?? input.learnedMoeBorrowMib ?? 0))
@@ -766,7 +802,7 @@ function evaluateGgmlMaster(input: ForecastInput): VramManifest | null {
       : "spill";
   // Soft tone bands follow the worst CARD, not the pool.
   const vramFreeUtil = perGpuLoad.reduce((worst, gb, i) => {
-    const checkGb = autoCache ? perGpuBaseGb[i] : gb;
+    const checkGb = anyAutoCache ? perGpuBaseGb[i] : gb;
     if (!(checkGb > 0.1)) return worst;
     const free = gpuAvailable[i] ?? 0;
     return Math.max(worst, freePoolUtil(checkGb, free));
@@ -1033,6 +1069,12 @@ function evaluateGgmlMaster(input: ForecastInput): VramManifest | null {
       ? {
           layers: ncmoeLayers,
           offloadedGb: round2(ncmoeOffloadedGb),
+          cacheGb: round2(effectiveCacheGb),
+          autoCache: directAutoCache,
+          coveragePct:
+            ncmoeOffloadedGb > 0.05
+              ? Math.min(100, Math.round((effectiveTgCacheGb / ncmoeOffloadedGb) * 100))
+              : 0,
           ssdPaged: ncmoeSsdPaged,
           recommendedLoadMode: ncmoeLoadMode,
         }

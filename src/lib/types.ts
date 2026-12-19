@@ -1109,6 +1109,12 @@ export interface VramManifest {
   ncmoeTrim?: {
     layers: number;
     offloadedGb: number;
+    /** Active DIRECT-mode VRAM expert cache (`--moe-cache-mib`), GiB (0 when off). */
+    cacheGb: number;
+    /** True when DIRECT cache is auto-sized from GPU-0 free headroom. */
+    autoCache: boolean;
+    /** Percent of trimmed host experts covered by VRAM cache (+ compute borrow). */
+    coveragePct: number;
     /** True only if offloaded layers exceed WDDM pinned RAM budget, requiring `--no-host`. */
     ssdPaged?: boolean;
     /** Recommended `--load-mode` (`none` | `dio`) for pinned `CUDA_Host` transfer when user left `auto`. */

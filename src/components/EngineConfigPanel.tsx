@@ -175,7 +175,11 @@ import LibraryEmptyState from "./LibraryEmptyState";
 import RunningEnginesPanel from "./RunningEnginesPanel";
 import EngineLaunchDock from "./EngineLaunchDock";
 import { formatTokenLabel } from "../lib/sliderParamUtils";
-import { useScenarioEvaluator } from "../hooks/useScenarioEvaluator";
+import {
+  resolveDraftSizeMib,
+  useScenarioEvaluator,
+  validDraftForForecast,
+} from "../hooks/useScenarioEvaluator";
 import type { SetupGuideState } from "../hooks/useSetupGuide";
 import { useConfigResolver } from "../hooks/useConfigResolver";
 import { useDisplayTexture } from "../context/DisplayTextureContext";
@@ -1015,6 +1019,27 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     && String(config.cpu_moe ?? "off").trim().toLowerCase() !== "on"
       ? Math.max(0, Math.round(Number(config.n_cpu_moe ?? 0) || 0))
       : 0;
+  const activeNcmoeLight =
+    activeNCpuMoe > 0
+    && String(config.ncmoe_strategy ?? "first").trim().toLowerCase() === "light";
+  const activeDirectCacheAuto =
+    activeNCpuMoe > 0
+    && String(config.moe_cache_auto ?? "off").trim().toLowerCase() === "on";
+  const activeDirectCacheMib =
+    activeNCpuMoe > 0 && !activeDirectCacheAuto
+      ? Math.max(0, Number(config.moe_cache_mib ?? 0) || 0)
+      : 0;
+  const activePlanDraft = useMemo(() => {
+    const specRaw = String(scenarioConfig.spec_type ?? "none").trim().toLowerCase();
+    const isDflash =
+      specRaw.includes("dflash") || specRaw.includes("dspark") || specRaw.includes("lilicorr");
+    const draftPath = validDraftForForecast(scenarioConfig, model, models);
+    const rawMib = resolveDraftSizeMib(scenarioConfig, models, draftPath) ?? 0;
+    // Draft context + SWA KV + layer_inp buffer (~512 MiB with --spec-draft-n-ubatch 128).
+    const draftMib = rawMib > 0 ? rawMib + 512 : 0;
+    const isLayer = String(config.split ?? "none").trim().toLowerCase() === "layer";
+    return { draftMib, draftOnLastGpu: isDflash && isLayer };
+  }, [scenarioConfig, config.split, model, models]);
   const planKnobs = useMemo(
     () => ({
       ctxTokens:
@@ -1028,6 +1053,11 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
       parallel: Number(config.parallel ?? 0) || 1,
       visionMib,
       nCpuMoe: activeNCpuMoe,
+      ncmoeLight: activeNcmoeLight,
+      gpu0MoeCacheMib: activeDirectCacheMib,
+      gpu0MoeCacheAuto: activeDirectCacheAuto,
+      draftMib: activePlanDraft.draftMib,
+      draftOnLastGpu: activePlanDraft.draftOnLastGpu,
       modelMeta: model?.metadata,
     }),
     [
@@ -1039,6 +1069,11 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
       config.parallel,
       visionMib,
       activeNCpuMoe,
+      activeNcmoeLight,
+      activeDirectCacheMib,
+      activeDirectCacheAuto,
+      activePlanDraft.draftMib,
+      activePlanDraft.draftOnLastGpu,
       model?.metadata,
     ],
   );
@@ -1093,6 +1128,8 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     kvSource: planKvSource,
     squeezed: planSqueezed,
     ncmoeOffloadedMib,
+    ncmoeOtPattern,
+    hasVariableExpertLayers,
     blockCount: planBlockCount,
   } = useLayerPlan(
     planModelPath,
@@ -2175,7 +2212,9 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
       if (auto) {
         updateParams({ moe_cache_auto: "on" });
       } else {
-        const seed = vramCalc.manifest?.moeOverdrive?.cacheMib ?? 0;
+        const seed =
+          vramCalc.manifest?.moeOverdrive?.cacheMib
+          ?? Math.round((vramCalc.manifest?.ncmoeTrim?.cacheGb ?? 0) * 1024);
         updateParams(
           seed > 0
             ? { moe_cache_auto: "off", moe_cache_mib: seed }
@@ -2183,7 +2222,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
         );
       }
     },
-    [updateParams, vramCalc.manifest?.moeOverdrive?.cacheMib],
+    [updateParams, vramCalc.manifest?.moeOverdrive?.cacheMib, vramCalc.manifest?.ncmoeTrim?.cacheGb],
   );
 
   const handleSetMoeCacheMib = useCallback(
@@ -2200,12 +2239,36 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     (layers: number) => {
       const maxLayers = Math.max(0, planBlockCount > 1 ? planBlockCount - 1 : 64);
       const clamped = Math.min(maxLayers, Math.max(0, Math.round(layers)));
-      updateParams({
-        cpu_moe: "off",
-        n_cpu_moe: clamped,
-      });
+      const prev = Math.max(0, Math.round(Number(config.n_cpu_moe ?? 0) || 0));
+      if (clamped === 0) {
+        updateParams({
+          cpu_moe: "off",
+          n_cpu_moe: 0,
+          moe_cache_auto: "off",
+          moe_cache_mib: 0,
+          ncmoe_strategy: "first",
+        });
+      } else if (prev === 0 && (Number(config.moe_cache_mib ?? 0) || 0) === 0) {
+        updateParams({
+          cpu_moe: "off",
+          n_cpu_moe: clamped,
+          moe_cache_auto: "on",
+        });
+      } else {
+        updateParams({
+          cpu_moe: "off",
+          n_cpu_moe: clamped,
+        });
+      }
     },
-    [planBlockCount, updateParams],
+    [planBlockCount, updateParams, config.n_cpu_moe, config.moe_cache_mib],
+  );
+
+  const handleSetNcmoeLight = useCallback(
+    (light: boolean) => {
+      updateParams({ ncmoe_strategy: light ? "light" : "first" });
+    },
+    [updateParams],
   );
 
   const paramGroupsCtx = useMemo<ParamGroupsCtx>(() => ({
@@ -2364,6 +2427,15 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
         const trim = vramCalc.manifest?.ncmoeTrim;
         if (trim && trim.layers > 0) {
           params.n_cpu_moe = trim.layers;
+          params.moe_cache_mib =
+            trim.cacheGb > 0 ? Math.round(trim.cacheGb * 1024) : 0;
+          if (activeNcmoeLight && ncmoeOtPattern) {
+            params.ncmoe_strategy = "light";
+            params.__ncmoe_ot = ncmoeOtPattern;
+          } else {
+            delete params.ncmoe_strategy;
+            delete params.__ncmoe_ot;
+          }
           if (trim.ssdPaged) {
             params.__no_host = true;
           } else {
@@ -2375,6 +2447,8 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
           }
         } else {
           delete params.__no_host;
+          delete params.__ncmoe_ot;
+          delete params.ncmoe_strategy;
         }
       }
     }
@@ -2405,6 +2479,8 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     layerPlan,
     autoOverdriveActive,
     modelIsMoe,
+    activeNcmoeLight,
+    ncmoeOtPattern,
   ]);
 
   /** HS button hint: panel model / CTX / parallel differ from the live engine. */
@@ -3441,6 +3517,9 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
         nCpuMoe={activeNCpuMoe}
         maxNCpuMoe={Math.max(0, planBlockCount > 1 ? planBlockCount - 1 : 0)}
         onSetNCpuMoe={handleSetNCpuMoe}
+        ncmoeLight={activeNcmoeLight}
+        hasVariableExpertLayers={hasVariableExpertLayers}
+        onSetNcmoeLight={handleSetNcmoeLight}
         showEjectBelowVram={showEjectBelowVram}
         stack={stack}
         models={models}

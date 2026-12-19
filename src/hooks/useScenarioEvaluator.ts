@@ -102,6 +102,25 @@ function cpuMoeFlag(config: Record<string, unknown>): "1" | "0" {
   return String(config.cpu_moe ?? "off").trim().toLowerCase() === "on" ? "1" : "0";
 }
 
+function ncmoeCountFor(config: Record<string, unknown>): number {
+  if (cpuMoeFlag(config) === "1") return 0;
+  return Math.max(0, Math.round(Number(config.n_cpu_moe ?? 0) || 0));
+}
+
+function ncmoeLightFor(config: Record<string, unknown>): boolean {
+  return ncmoeCountFor(config) > 0 && String(config.ncmoe_strategy ?? "first").trim().toLowerCase() === "light";
+}
+
+function moeCacheAutoFor(config: Record<string, unknown>): boolean {
+  if (cpuMoeFlag(config) === "1") {
+    return String(config.moe_cache_auto ?? "on").trim().toLowerCase() !== "off";
+  }
+  if (ncmoeCountFor(config) > 0) {
+    return String(config.moe_cache_auto ?? "off").trim().toLowerCase() === "on";
+  }
+  return false;
+}
+
 export function fitProbeKey(config: Record<string, unknown>, autoVramLaunch: boolean): string {
   const split = String(config.split ?? "none").trim().toLowerCase() || "none";
   const spec = effectiveSpecTypeFromConfig(config);
@@ -126,14 +145,17 @@ export function fitProbeKey(config: Record<string, unknown>, autoVramLaunch: boo
   ].join("|");
 }
 
-/** Learned rows also key on boost/draft/split/cpu_moe. CTX is not here. */
+/** Learned rows also key on boost/draft/split/cpu_moe/ncmoe. CTX is not here. */
 export function learnedIdentityKey(config: Record<string, unknown>, autoVramLaunch: boolean): string {
+  const ncmoe = ncmoeCountFor(config);
+  const ncmoeTag = ncmoe > 0 ? `${ncmoe}${ncmoeLightFor(config) ? "L" : ""}` : "0";
   return [
     fitProbeKey(config, autoVramLaunch),
     effectiveSpecTypeFromConfig(config),
     draftBaseName(config),
     String(config.split ?? "none"),
     cpuMoeFlag(config),
+    ncmoeTag,
   ].join("|");
 }
 
@@ -152,9 +174,11 @@ export function liveEvalKey(
   autoVramLaunch: boolean,
 ): string {
   const cmoe = cpuMoeFlag(config) === "1";
-  const moeCacheAuto = cmoe && String(config.moe_cache_auto ?? "on").trim().toLowerCase() !== "off";
-  const moeCacheKey = !cmoe ? "0" : moeCacheAuto ? "auto" : String(Math.max(0, Number(config.moe_cache_mib ?? 0) || 0));
-  const ncmoeKey = cmoe ? "0" : String(Math.max(0, Math.round(Number(config.n_cpu_moe ?? 0) || 0)));
+  const ncmoe = ncmoeCountFor(config);
+  const cacheEligible = cmoe || ncmoe > 0;
+  const moeCacheAuto = moeCacheAutoFor(config);
+  const moeCacheKey = !cacheEligible ? "0" : moeCacheAuto ? "auto" : String(Math.max(0, Number(config.moe_cache_mib ?? 0) || 0));
+  const ncmoeKey = cmoe ? "0" : `${ncmoe}${ncmoeLightFor(config) ? "L" : ""}`;
   const visionKey = String(config.vision ?? "auto").trim().toLowerCase();
   return `${placementConfigKey(config)}|${learnedIdentityKey(config, autoVramLaunch)}|ctx=${config.ctx || ""}|cache=${moeCacheKey}|ncmoe=${ncmoeKey}|vision=${visionKey}`;
 }
@@ -318,7 +342,7 @@ function activeDraftPathForSpec(config: Record<string, unknown>): string {
 }
 
 /** Resolve external draft path + size (MiB) for dflash/dspark forecast (sync path). */
-function resolveDraftSizeMib(
+export function resolveDraftSizeMib(
   config: Record<string, unknown>,
   catalog: ModelEntry[] | undefined,
   draftOverride?: string,
@@ -378,7 +402,7 @@ function specKeyForLearned(
  * model's spec identity: MoE MTP with a stale 27B DFlash path silently fell back to the
  * boost-off row. The pairing helpers own the model/family validation.
  */
-function validDraftForForecast(
+export function validDraftForForecast(
   config: Record<string, unknown>,
   model: ModelEntry | null,
   catalog: ModelEntry[] | undefined,
@@ -483,8 +507,8 @@ function writeManifestCache(key: string, manifest: VramManifest): void {
 
 /** The expert cache is VRAM the launch reserves; 0 whenever the experts are not on the host. */
 function moeCacheMibFor(config: Record<string, unknown>): number {
-  const on = String(config.cpu_moe ?? "off").trim().toLowerCase() === "on";
-  if (!on) return 0;
+  const active = cpuMoeFlag(config) === "1" || ncmoeCountFor(config) > 0;
+  if (!active) return 0;
   return Math.max(0, Number(config.moe_cache_mib ?? 0) || 0);
 }
 
@@ -723,13 +747,8 @@ export function useScenarioEvaluator({
       learnedVramMib: learnedBundleRef.current?.vramMib ?? undefined,
       moeCacheMib: moeCacheMibFor(curConfig),
       moeCpuExperts: cpuMoeFlag(curConfig) === "1",
-      moeCacheAuto:
-        cpuMoeFlag(curConfig) === "1"
-        && String(curConfig.moe_cache_auto ?? "on").trim().toLowerCase() !== "off",
-      ncmoeLayers:
-        cpuMoeFlag(curConfig) === "1"
-          ? 0
-          : Math.max(0, Math.round(Number(curConfig.n_cpu_moe ?? 0) || 0)),
+      moeCacheAuto: moeCacheAutoFor(curConfig),
+      ncmoeLayers: ncmoeCountFor(curConfig),
       ncmoeOffloadedGb:
         cpuMoeFlag(curConfig) === "1" ? 0 : Math.max(0, ncmoeOffloadedMibRef.current) / 1024,
       learnedSpecIncluded: learnedBundleRef.current?.specIncluded ?? undefined,
@@ -867,6 +886,8 @@ export function useScenarioEvaluator({
       ubatch: Number(curConfig.ubatch ?? 0),
       parallel: Number(curConfig.parallel ?? 1),
       cpuMoe: String(curConfig.cpu_moe ?? "off"),
+      nCpuMoe: ncmoeCountFor(curConfig),
+      ncmoeLight: ncmoeLightFor(curConfig),
       modelEngramMib: ggufEngramMib(model) ?? null,
     })
       .then((bundle) => {
@@ -1230,13 +1251,8 @@ export function useScenarioEvaluator({
         learnedVramMib: learnedBundleRef.current?.vramMib ?? undefined,
         moeCacheMib: moeCacheMibFor(curConfig),
         moeCpuExperts: cpuMoeFlag(curConfig) === "1",
-        moeCacheAuto:
-          cpuMoeFlag(curConfig) === "1"
-          && String(curConfig.moe_cache_auto ?? "on").trim().toLowerCase() !== "off",
-        ncmoeLayers:
-          cpuMoeFlag(curConfig) === "1"
-            ? 0
-            : Math.max(0, Math.round(Number(curConfig.n_cpu_moe ?? 0) || 0)),
+        moeCacheAuto: moeCacheAutoFor(curConfig),
+        ncmoeLayers: ncmoeCountFor(curConfig),
         ncmoeOffloadedGb:
           cpuMoeFlag(curConfig) === "1" ? 0 : Math.max(0, ncmoeOffloadedMibRef.current) / 1024,
         learnedSpecIncluded: learnedBundleRef.current?.specIncluded ?? undefined,
@@ -1408,6 +1424,8 @@ export function useScenarioEvaluator({
         split: String(curConfig.split ?? "none"),
         vramTopo: vramTopoTag(gpusRef.current, curConfig.device) || null,
         cpuMoe: String(curConfig.cpu_moe ?? "off"),
+        nCpuMoe: ncmoeCountFor(curConfig),
+        ncmoeLight: ncmoeLightFor(curConfig),
         removeCtxs,
       });
       if (n > 0) {
