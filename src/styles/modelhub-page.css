@@ -87,10 +87,55 @@
   font-size: var(--type-micro);
 }
 
+/* History filename line (stealth-muted/78) */
+.dl-mgr-history-file {
+  margin-top: 2px;
+  font-size: var(--type-micro);
+  color: color-mix(in srgb, var(--theme-text-muted) 82%, transparent);
+}
+
 /* History status/size meta line (stealth-muted/70) */
 .dl-mgr-history-meta {
   font-size: var(--type-micro);
   color: color-mix(in srgb, var(--theme-text-muted) 70%, transparent);
+}
+
+.dl-mgr-history-time {
+  color: color-mix(in srgb, var(--theme-text-muted) 55%, transparent);
+}
+
+.dl-mgr-history--group {
+  border-color: color-mix(in srgb, var(--theme-border) 55%, transparent);
+  background: color-mix(in srgb, var(--theme-text) 2%, transparent);
+}
+
+.dl-group-children--history {
+  gap: 0.3rem;
+}
+
+.dl-hist-child {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 0.25rem 0.35rem;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--theme-text) 3%, transparent);
+}
+
+.dl-hist-child .dl-mgr-history-file {
+  margin-top: 0;
+}
+
+.dl-hist-status--ok {
+  color: var(--theme-accent);
+}
+
+.dl-hist-status--warn {
+  color: var(--theme-warn);
+}
+
+.dl-hist-status--danger {
+  color: var(--theme-danger);
 }
 
 /* RECOVER LOST SHARDS button (stealth-muted/30 border, /70 text, hover /60 border) */

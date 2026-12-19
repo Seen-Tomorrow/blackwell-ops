@@ -1,10 +1,29 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import type { DownloadTask, DownloadHistoryEntry } from '@/lib/types';
-import { isHaltedDownload, isQueueDownload, queueStatusRank } from '@/lib/downloadQueue';
+import { isHaltedDownload, isQueueDownload } from '@/lib/downloadQueue';
+import {
+  displayQuantTag,
+  formatHistoryTimestamp,
+  formatTransferSize,
+  groupHistoryEntries,
+  groupQueueTasks,
+  parseArtifactRoleTag,
+  parseShardBadge,
+  splitFileNameTail,
+  type QueueSizeSort,
+} from '@/lib/downloadMeta';
+import DownloadGroupRow from './DownloadGroupRow';
 import DownloadProgressRow from './DownloadProgressRow';
 
-type SizeSort = 'default' | 'size-desc' | 'size-asc';
+type HistoryFilter = 'all' | 'done' | 'issues';
+
+function historyStatusTone(status: string): string {
+  if (status === 'completed' || status === 'patched') return 'dl-hist-status--ok';
+  if (status === 'failed') return 'dl-hist-status--danger';
+  if (status === 'cancelled') return 'dl-hist-status--warn';
+  return '';
+}
 
 interface ModelHubDownloadsProps {
   downloads: DownloadTask[];
@@ -20,11 +39,22 @@ export default function ModelHubDownloads({ downloads }: ModelHubDownloadsProps)
     [activeDownloads],
   );
   const [actionError, setActionError] = useState<string | null>(null);
-  const [sizeSort, setSizeSort] = useState<SizeSort>('default');
+  const [sizeSort, setSizeSort] = useState<QueueSizeSort>('default');
   const [recoveryBusy, setRecoveryBusy] = useState(false);
   const [retryAllBusy, setRetryAllBusy] = useState(false);
   const [pane, setPane] = useState<'queue' | 'history'>('queue');
   const [history, setHistory] = useState<DownloadHistoryEntry[]>([]);
+  const [historyFilter, setHistoryFilter] = useState<HistoryFilter>('all');
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
+
+  const toggleGroup = useCallback((id: string) => {
+    setExpandedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
 
   // Only re-fetch history when opening the HISTORY pane or when the task set/terminal statuses change,
   // not on every 500 ms byte-progress tick of an active download.
@@ -111,33 +141,40 @@ export default function ModelHubDownloads({ downloads }: ModelHubDownloadsProps)
     return map;
   }, [activeDownloads]);
 
-  const sorted = useMemo(() => {
-    if (sizeSort === 'default') {
-      // Match execution/attention order: running on top, halted/errored immediately below
-      // so connectivity drops are never buried, then queued (priority ASC, FIFO id ASC),
-      // then paused at the bottom.
-      return [...activeDownloads].sort((a, b) => {
-        const ra = queueStatusRank(a.status);
-        const rb = queueStatusRank(b.status);
-        if (ra !== rb) return ra - rb;
-        if (ra <= 1) return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-        return queueOrderCompare(a, b);
-      });
-    }
-    const mul = sizeSort === 'size-desc' ? -1 : 1;
-    return [...activeDownloads].sort((a, b) => {
-      const da = a.totalBytes || 0;
-      const db = b.totalBytes || 0;
-      if (da !== db) return (da - db) * mul;
-      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-    });
-  }, [activeDownloads, sizeSort]);
+  const queueItems = useMemo(
+    () => groupQueueTasks(activeDownloads, sizeSort),
+    [activeDownloads, sizeSort],
+  );
 
   const cycleSizeSort = () => {
     setSizeSort((s) =>
       s === 'default' ? 'size-desc' : s === 'size-desc' ? 'size-asc' : 'default',
     );
   };
+
+  const cycleHistoryFilter = () => {
+    setHistoryFilter((f) => (f === 'all' ? 'done' : f === 'done' ? 'issues' : 'all'));
+  };
+
+  const filteredHistory = useMemo(() => {
+    if (historyFilter === 'all') return history;
+    if (historyFilter === 'done') {
+      return history.filter((r) => r.status === 'completed' || r.status === 'patched');
+    }
+    return history.filter((r) => r.status === 'cancelled' || r.status === 'failed');
+  }, [history, historyFilter]);
+
+  const historyItems = useMemo(
+    () => groupHistoryEntries(filteredHistory),
+    [filteredHistory],
+  );
+
+  const historyFilterLabel =
+    historyFilter === 'done'
+      ? `DONE (${filteredHistory.length})`
+      : historyFilter === 'issues'
+        ? `CXL/ERR (${filteredHistory.length})`
+        : `ALL (${history.length})`;
 
   const sortLabel =
     sizeSort === 'size-desc' ? 'SIZE ↓' : sizeSort === 'size-asc' ? 'SIZE ↑' : 'SIZE';
@@ -203,6 +240,18 @@ export default function ModelHubDownloads({ downloads }: ModelHubDownloadsProps)
             {sortLabel}
           </button>
         )}
+        {pane === 'history' && history.length > 0 && (
+          <button
+            type="button"
+            onClick={cycleHistoryFilter}
+            className={`dl-mgr-tab ml-auto value-chip px-1.5 py-0 font-mono rounded-sm transition-colors ${
+              historyFilter !== 'all' ? 'value-chip-active' : ''
+            }`}
+            title="Filter history — click to cycle: all → completed → cancelled/failed"
+          >
+            {historyFilterLabel}
+          </button>
+        )}
       </div>
       <p className="dl-mgr-caption mb-2 font-mono leading-snug">
         Models · app updates · engine packs · toolchain
@@ -210,31 +259,244 @@ export default function ModelHubDownloads({ downloads }: ModelHubDownloadsProps)
 
       <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto">
         {pane === 'history' ? (
-          history.length === 0 ? (
+          historyItems.length === 0 ? (
             <div className="dl-mgr-empty py-6 text-center font-mono">
-              NO DOWNLOAD HISTORY
+              {history.length === 0 ? 'NO DOWNLOAD HISTORY' : 'NO MATCHING HISTORY'}
             </div>
           ) : (
-            history.map((row) => (
-              <div key={row.id} className="dl-mgr-history rounded-sm border px-2 py-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="dl-mgr-history-name truncate font-mono">
-                    {row.hfModelId || row.file_name}
-                  </span>
-                  <span className={`dl-mgr-history-kind shrink-0 font-mono ${
-                    row.kind === 'xet-delta' || row.kind === 'header' ? 'dl-mgr-history-kind--header' : 'dl-mgr-history-kind--full'
-                  }`}>
-                    {row.kind === 'xet-delta' ? 'XET' : row.kind === 'header' ? 'HEADER' : 'FULL'}
-                  </span>
+            historyItems.map((item) => {
+              if (item.kind === 'group') {
+                const isExpanded = expandedGroups.has(item.id);
+                const allDone =
+                  item.completedCount === item.totalShards
+                  && item.failedCount === 0
+                  && item.cancelledCount === 0;
+                const pillLabel =
+                  item.completedCount > 0
+                    ? `${item.completedCount}/${item.totalShards} DONE`
+                    : `${item.rows.length}/${item.totalShards}`;
+                const sizeLabel = formatTransferSize(item.bytes);
+                const ts = formatHistoryTimestamp(item.latestFinishedAt);
+                const title = item.hfModelId || item.stem;
+                const showStem = Boolean(item.stem && item.stem !== title);
+
+                return (
+                  <div key={item.id} className="dl-mgr-history dl-mgr-history--group rounded-sm border px-2 py-1.5">
+                    <button
+                      type="button"
+                      onClick={() => toggleGroup(item.id)}
+                      aria-expanded={isExpanded}
+                      className="dl-group-trigger text-left"
+                      title={isExpanded ? 'Collapse shards' : 'Expand shards in this model set'}
+                    >
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="flex min-w-0 items-center gap-1">
+                          <span className="dl-group-chevron font-mono" aria-hidden="true">
+                            {isExpanded ? '▾' : '▸'}
+                          </span>
+                          <span className="dl-mgr-history-name truncate font-mono" title={title}>
+                            {title}
+                          </span>
+                        </span>
+                        <span
+                          className={`dl-tag shrink-0 font-mono tabular-nums ${
+                            allDone ? 'dl-tag--done' : 'dl-tag--shard'
+                          }`}
+                          title={`${item.completedCount} completed of ${item.totalShards} shards`}
+                        >
+                          {pillLabel}
+                        </span>
+                      </div>
+                      {showStem && (
+                        <div className="dl-mgr-history-file truncate font-mono" title={item.stem}>
+                          {item.stem}
+                        </div>
+                      )}
+                      <div className="dl-mgr-history-meta mt-0.5 flex items-center justify-between gap-2 font-mono">
+                        <span className="truncate">
+                          {item.failedCount === 0 && item.cancelledCount === 0 ? (
+                            <span className="dl-hist-status--ok">completed</span>
+                          ) : (
+                            <>
+                              {item.completedCount > 0 && (
+                                <span className="dl-hist-status--ok">{item.completedCount} done</span>
+                              )}
+                              {item.failedCount > 0 && (
+                                <>
+                                  {item.completedCount > 0 ? ' · ' : ''}
+                                  <span className="dl-hist-status--danger">{item.failedCount} failed</span>
+                                </>
+                              )}
+                              {item.cancelledCount > 0 && (
+                                <>
+                                  {item.completedCount > 0 || item.failedCount > 0 ? ' · ' : ''}
+                                  <span className="dl-hist-status--warn">{item.cancelledCount} cancelled</span>
+                                </>
+                              )}
+                            </>
+                          )}
+                          {item.quantType ? ` · ${item.quantType}` : ''}
+                          {ts.short ? (
+                            <span className="dl-mgr-history-time" title={ts.full}>
+                              {` · ${ts.short}`}
+                            </span>
+                          ) : null}
+                        </span>
+                        {sizeLabel && (
+                          <span
+                            className="shrink-0 tabular-nums"
+                            title={`${item.bytes.toLocaleString()} bytes${
+                              item.allBytes !== item.bytes
+                                ? ` (${item.allBytes.toLocaleString()} total transferred)`
+                                : ''
+                            }`}
+                          >
+                            {sizeLabel}
+                          </span>
+                        )}
+                      </div>
+                    </button>
+
+                    {isExpanded && (
+                      <div className="dl-group-children dl-group-children--history">
+                        {item.rows.map((row) => {
+                          const shard = parseShardBadge(row.file_name);
+                          const splitName = splitFileNameTail(row.file_name);
+                          const rowSize = formatTransferSize(row.bytes);
+                          const rowTs = formatHistoryTimestamp(row.finishedAt);
+                          return (
+                            <div key={row.id} className="dl-hist-child">
+                              <div className="flex items-center justify-between gap-1.5">
+                                <span className="flex min-w-0 items-center gap-1.5">
+                                  {shard && (
+                                    <span className="dl-tag dl-tag--shard shrink-0 font-mono tabular-nums">
+                                      {shard.label}
+                                    </span>
+                                  )}
+                                  <span className="dl-mgr-history-file dl-file-split font-mono" title={row.file_name}>
+                                    <span className="dl-file-split__head">{splitName.head}</span>
+                                    {splitName.tail && (
+                                      <span className="dl-file-split__tail">{splitName.tail}</span>
+                                    )}
+                                  </span>
+                                </span>
+                                {rowSize && (
+                                  <span
+                                    className="dl-mgr-history-meta shrink-0 font-mono tabular-nums"
+                                    title={`${row.bytes.toLocaleString()} bytes`}
+                                  >
+                                    {rowSize}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="dl-mgr-history-meta flex items-center justify-between gap-2 font-mono">
+                                <span className="truncate">
+                                  <span className={historyStatusTone(row.status)}>{row.status}</span>
+                                  {rowTs.short ? (
+                                    <span className="dl-mgr-history-time" title={rowTs.full}>
+                                      {` · ${rowTs.short}`}
+                                    </span>
+                                  ) : null}
+                                </span>
+                                <span
+                                  className={`dl-mgr-history-kind shrink-0 font-mono ${
+                                    row.kind === 'xet-delta' || row.kind === 'header'
+                                      ? 'dl-mgr-history-kind--header'
+                                      : 'dl-mgr-history-kind--full'
+                                  }`}
+                                >
+                                  {row.kind === 'xet-delta' ? 'XET' : row.kind === 'header' ? 'HEADER' : 'FULL'}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+
+              const { row } = item;
+              const shard = parseShardBadge(row.file_name);
+              const roleTag = parseArtifactRoleTag(row.file_name, row.quantType);
+              const quantTag = displayQuantTag(row.quantType, roleTag);
+              const showFileLine = Boolean(
+                row.file_name && row.hfModelId && row.file_name !== row.hfModelId,
+              );
+              const splitName = showFileLine ? splitFileNameTail(row.file_name) : null;
+              const sizeLabel = formatTransferSize(row.bytes);
+              const ts = formatHistoryTimestamp(row.finishedAt);
+              const statusTone = historyStatusTone(row.status);
+              return (
+                <div key={row.id} className="dl-mgr-history rounded-sm border px-2 py-1.5">
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span
+                      className="dl-mgr-history-name truncate font-mono"
+                      title={row.hfModelId || row.file_name}
+                    >
+                      {row.hfModelId || row.file_name}
+                    </span>
+                    <div className="flex shrink-0 items-center gap-1">
+                      {shard && (
+                        <span
+                          className="dl-tag dl-tag--shard font-mono tabular-nums"
+                          title={`Shard ${shard.index} of ${shard.total}`}
+                        >
+                          {shard.label}
+                        </span>
+                      )}
+                      {roleTag && (
+                        <span
+                          className={`dl-tag dl-tag--${roleTag.toLowerCase()} font-mono`}
+                          title={`${roleTag} file`}
+                        >
+                          {roleTag}
+                        </span>
+                      )}
+                      <span
+                        className={`dl-mgr-history-kind shrink-0 font-mono ${
+                          row.kind === 'xet-delta' || row.kind === 'header'
+                            ? 'dl-mgr-history-kind--header'
+                            : 'dl-mgr-history-kind--full'
+                        }`}
+                      >
+                        {row.kind === 'xet-delta' ? 'XET' : row.kind === 'header' ? 'HEADER' : 'FULL'}
+                      </span>
+                    </div>
+                  </div>
+                  {splitName && (
+                    <div className="dl-mgr-history-file dl-file-split font-mono" title={row.file_name}>
+                      <span className="dl-file-split__head">{splitName.head}</span>
+                      {splitName.tail && (
+                        <span className="dl-file-split__tail">{splitName.tail}</span>
+                      )}
+                    </div>
+                  )}
+                  <div className="dl-mgr-history-meta mt-0.5 flex items-center justify-between gap-2 font-mono">
+                    <span className="truncate">
+                      <span className={statusTone}>{row.status}</span>
+                      {quantTag ? ` · ${quantTag}` : ''}
+                      {ts.short ? (
+                        <span className="dl-mgr-history-time" title={ts.full}>
+                          {` · ${ts.short}`}
+                        </span>
+                      ) : null}
+                    </span>
+                    {sizeLabel && (
+                      <span
+                        className="shrink-0 tabular-nums"
+                        title={`${row.bytes.toLocaleString()} bytes`}
+                      >
+                        {sizeLabel}
+                      </span>
+                    )}
+                  </div>
                 </div>
-                <div className="dl-mgr-history-meta mt-0.5 flex items-center justify-between font-mono">
-                  <span>{row.status}{row.quantType ? ` · ${row.quantType}` : ''}</span>
-                  <span>{row.bytes > 0 ? `${(row.bytes / 1_048_576).toFixed(2)} MB` : ''}</span>
-                </div>
-              </div>
-            ))
+              );
+            })
           )
-        ) : sorted.length === 0 ? (
+        ) : queueItems.length === 0 ? (
           <div className="py-6 text-center">
             <div className="dl-mgr-empty mb-3 text-center font-mono">
               NO ACTIVE DOWNLOADS
@@ -250,12 +512,24 @@ export default function ModelHubDownloads({ downloads }: ModelHubDownloadsProps)
             </button>
           </div>
         ) : (
-          sorted.map((task) => {
-            const bounds = moveBounds.get(task.id);
+          queueItems.map((item) => {
+            if (item.kind === 'group') {
+              return (
+                <DownloadGroupRow
+                  key={item.id}
+                  group={item}
+                  expanded={expandedGroups.has(item.id)}
+                  onToggleExpand={() => toggleGroup(item.id)}
+                  onActionError={setActionError}
+                  moveBounds={moveBounds}
+                />
+              );
+            }
+            const bounds = moveBounds.get(item.task.id);
             return (
               <DownloadProgressRow
-                key={task.id}
-                task={task}
+                key={item.task.id}
+                task={item.task}
                 onActionError={setActionError}
                 canMoveUp={bounds?.canMoveUp}
                 canMoveDown={bounds?.canMoveDown}

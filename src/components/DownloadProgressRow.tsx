@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import type { DownloadStatus, DownloadTask } from "@/lib/types";
 import { isCancelledDownload, isHaltedDownload } from "@/lib/downloadQueue";
+import { parseArtifactRoleTag, parseShardBadge, splitFileNameTail } from "@/lib/downloadMeta";
 
 type ConfirmPlacement = "above" | "below";
 interface ConfirmAnchor {
@@ -82,6 +83,8 @@ function statusLabel(task: DownloadTask): string {
 
 interface DownloadProgressRowProps {
   task: DownloadTask;
+  /** Compact child row inside an expanded sharded set card (omits redundant repo title). */
+  nested?: boolean;
   onActionError?: (msg: string | null) => void;
   canMoveUp?: boolean;
   canMoveDown?: boolean;
@@ -89,6 +92,7 @@ interface DownloadProgressRowProps {
 
 export default function DownloadProgressRow({
   task,
+  nested = false,
   onActionError,
   canMoveUp = true,
   canMoveDown = true,
@@ -149,6 +153,12 @@ export default function DownloadProgressRow({
   const [confirmAnchor, setConfirmAnchor] = useState<ConfirmAnchor | null>(null);
   const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
   const title = task.hfModelId || task.fileName;
+  const shardBadge = parseShardBadge(task.fileName);
+  const roleTag = parseArtifactRoleTag(task.fileName, task.quantType);
+  const splitFile =
+    task.fileName && task.hfModelId && task.fileName !== task.hfModelId
+      ? splitFileNameTail(task.fileName)
+      : null;
   const showProgress =
     task.status === "downloading" ||
     task.status === "paused" ||
@@ -344,18 +354,43 @@ export default function DownloadProgressRow({
 
   return (
     <>
-    <div className="dl-row-card rounded-sm border">
+    <div className={`dl-row-card rounded-sm border${nested ? " dl-row-card--nested" : ""}`}>
       <div className="dl-row-identity">
-        <div className="dl-row-head dl-row-head--full flex items-center justify-between gap-2">
-          <span className="dl-row-title truncate" title={title}>{title}</span>
-          <span className={`dl-row-status shrink-0 uppercase font-mono tabular-nums ${statusColor(task.status)}`}>
-            {statusLabel(task)}
-            {task.status !== "scanning" && task.totalBytes > 0 ? ` ${pct}%` : ""}
-          </span>
+        <div className="dl-row-head dl-row-head--full flex items-center justify-between gap-1.5">
+          {nested && splitFile ? (
+            <span className="dl-row-file dl-file-split font-mono" title={task.fileName}>
+              <span className="dl-file-split__head">{splitFile.head}</span>
+              {splitFile.tail && <span className="dl-file-split__tail">{splitFile.tail}</span>}
+            </span>
+          ) : (
+            <span className="dl-row-title truncate" title={title}>{title}</span>
+          )}
+          <div className="flex shrink-0 items-center gap-1">
+            {shardBadge && (
+              <span
+                className="dl-tag dl-tag--shard font-mono tabular-nums"
+                title={`Shard ${shardBadge.index} of ${shardBadge.total}`}
+              >
+                {shardBadge.label}
+              </span>
+            )}
+            {roleTag && (
+              <span className={`dl-tag dl-tag--${roleTag.toLowerCase()} font-mono`}>
+                {roleTag}
+              </span>
+            )}
+            <span className={`dl-row-status shrink-0 uppercase font-mono tabular-nums ${statusColor(task.status)}`}>
+              {statusLabel(task)}
+              {task.status !== "scanning" && task.totalBytes > 0 ? ` ${pct}%` : ""}
+            </span>
+          </div>
         </div>
-        {/* Shard name under the repo id: five rows of one repo are five different files. */}
-        {task.fileName && task.hfModelId && task.fileName !== task.hfModelId ? (
-          <p className="dl-row-file font-mono" title={task.fileName}>{task.fileName}</p>
+        {/* Shard name under the repo id: middle-preserving so the shard/engram tail stays visible. */}
+        {!nested && splitFile ? (
+          <p className="dl-row-file dl-file-split font-mono" title={task.fileName}>
+            <span className="dl-file-split__head">{splitFile.head}</span>
+            {splitFile.tail && <span className="dl-file-split__tail">{splitFile.tail}</span>}
+          </p>
         ) : null}
       </div>
 

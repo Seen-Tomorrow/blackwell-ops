@@ -136,7 +136,7 @@ fn apply_hf_auth_if_hub(mut req: reqwest::RequestBuilder, url: &str) -> reqwest:
 const MANIFEST_FILE: &str = "download_tasks.json";
 const BATCHES_FILE: &str = "download_batches.json";
 const HISTORY_FILE: &str = "download_history.json";
-const HISTORY_MAX: usize = 50;
+const HISTORY_MAX: usize = 200;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DownloadHistoryEntry {
@@ -1743,7 +1743,7 @@ impl DownloadManager {
                     .to_string(),
             ),
             Some(task) => match task.status {
-                DownloadStatus::Downloading => {
+                DownloadStatus::Downloading | DownloadStatus::Queued => {
                     task.status = DownloadStatus::Paused;
                     task.speed_bps = 0;
                     task.eta_seconds = 0;
