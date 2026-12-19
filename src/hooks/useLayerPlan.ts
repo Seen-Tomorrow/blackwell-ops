@@ -3,9 +3,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { useTauriListen } from "./useTauriListen";
 import type { GpuInfo, ModelMetadata } from "../lib/types";
 import {
+  budgetsFromFree,
   buildTrimOtPattern,
   hasNonUniformExpertLayers,
   planFromLive,
+  runtimeOverheadMibForDevice,
   selectTrimLayerIndices,
   type GpuCalibrationRow,
   type LayerPlan,
@@ -359,10 +361,10 @@ export function useLayerPlan(
     return sum;
   }, [layerBytes, ncmoeTrimIndices, weightScale]);
 
-  const gpu0MoeCacheMib =
-    knobs?.gpu0MoeCacheAuto && ncmoeOffloadedMib > 0
-      ? ncmoeOffloadedMib
-      : Math.max(0, knobs?.gpu0MoeCacheMib ?? 0);
+  const gpu0MoeCacheAuto = Boolean(knobs?.gpu0MoeCacheAuto) && ncmoeOffloadedMib > 0;
+  const gpu0MoeCacheManualMib = !gpu0MoeCacheAuto && ncmoeOffloadedMib > 0
+    ? Math.max(0, knobs?.gpu0MoeCacheMib ?? 0)
+    : 0;
   const draftTotalMib = Math.max(0, knobs?.draftMib ?? 0);
   const draftOnLastGpu = Boolean(knobs?.draftOnLastGpu);
 
@@ -374,24 +376,48 @@ export function useLayerPlan(
       const offloaded = trimmedSet.has(i) ? Math.max(0, exp?.[i] ?? 0) : 0;
       return Math.max(0, mib - offloaded) * weightScale;
     });
+    const outputScaledMib = (layerBytes.output_mib ?? 0) * weightScale;
+    const otherScaledMib = (layerBytes.other_mib ?? 0) * weightScale;
+    const visionMib = Math.max(0, knobs?.visionMib ?? 0);
+    const freeMib = computeGpuAvailableList(gpus, runningSlots).map(
+      (gb) => Math.max(0, gb) * 1024,
+    );
     const draftMib =
       draftTotalMib > 0
         ? gpus.map((_, i) =>
             draftOnLastGpu ? (i === gpus.length - 1 ? draftTotalMib : 0) : i === 0 ? draftTotalMib : 0,
           )
         : undefined;
+    let plannedCacheMib = gpu0MoeCacheManualMib;
+    if (gpu0MoeCacheAuto) {
+      // Size auto DIRECT cache to the pool headroom across all active GPUs (minus 1.75 GiB/card
+      // safety margin) so the DP shifts layers from GPU-1 onto GPU-0 until both cards balance.
+      const calOverheads = freeMib.map((_, i) => runtimeOverheadMibForDevice(i, calibration));
+      const budgets = budgetsFromFree(freeMib, calOverheads, draftMib);
+      const budgetSum = budgets.reduce((s, m) => s + m, 0);
+      const blocksSum = perBlockMib.reduce((s, m) => s + m, 0);
+      const kvSum = kvPerBlock > 0 ? kvPerBlock * perBlockMib.length : 0;
+      const rawOvSum =
+        overheadMib.length > 0
+          ? overheadMib.reduce((s, m) => s + m, 0)
+          : Math.max(0, overheadTotalMib ?? 0);
+      // Before any launch is recorded for this model, compute buffers are unknown (0); assume
+      // ~2 GiB/GPU compute slack so auto-cache never starves GPU-1..N of layer capacity.
+      const ovSum = rawOvSum > 0 ? rawOvSum : 2048 * gpus.length;
+      const baseTotal = blocksSum + outputScaledMib + otherScaledMib + kvSum + ovSum + visionMib;
+      const poolSlackMib = Math.max(0, budgetSum - baseTotal - 2048 * gpus.length);
+      plannedCacheMib = Math.min(ncmoeOffloadedMib, poolSlackMib);
+    }
     return planFromLive({
       perBlockMib,
       kvMibPerLayer: kvPerBlock > 0 ? kvPerBlock : undefined,
-      outputMib: (layerBytes.output_mib ?? 0) * weightScale,
-      otherMib: (layerBytes.other_mib ?? 0) * weightScale,
-      freeMib: computeGpuAvailableList(gpus, runningSlots).map(
-        (gb) => Math.max(0, gb) * 1024,
-      ),
+      outputMib: outputScaledMib,
+      otherMib: otherScaledMib,
+      freeMib,
       overheadMib,
       overheadTotalMib,
-      // Vision projector + DIRECT-mode MoE cache both allocate on CUDA0.
-      gpu0ExtraMib: (knobs?.visionMib ?? 0) + gpu0MoeCacheMib,
+      gpu0ExtraMib: visionMib,
+      gpu0CacheMib: plannedCacheMib,
       draftMib,
       // rs + vision buffers belong to the launch inventory too (598 + 248 MiB on the 27B).
       calibration,
@@ -410,7 +436,9 @@ export function useLayerPlan(
     overheadTotalMib,
     knobs?.visionMib,
     ncmoeTrimIndices,
-    gpu0MoeCacheMib,
+    ncmoeOffloadedMib,
+    gpu0MoeCacheAuto,
+    gpu0MoeCacheManualMib,
     draftTotalMib,
     draftOnLastGpu,
   ]);

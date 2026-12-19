@@ -220,4 +220,24 @@ describe("calibrated budgets", () => {
       String.raw`blk\.2\.ffn_(up|down|gate|gate_up)_(ch|)exps=CPU`,
     );
   });
+
+  it("gpu0CacheMib balances split boundary without inflating base totalMib", () => {
+    // 40-block DSV4-like model: 10 early blocks trimmed (-3.8 GiB each), 8.5 GiB DSPARK on GPU-1,
+    // and 22 GiB DIRECT MoE cache on GPU-0.
+    const perBlockMib = Array.from({ length: 40 }, (_, i) => (i < 10 ? 700 : 4500));
+    const planNoCache = planFromLive({
+      perBlockMib,
+      freeMib: [96_500, 96_500],
+      draftMib: [0, 8_700],
+    })!;
+    const planWithCache = planFromLive({
+      perBlockMib,
+      freeMib: [96_500, 96_500],
+      draftMib: [0, 8_700],
+      gpu0CacheMib: 22_000,
+    })!;
+    expect(planWithCache.boundary).toBeLessThan(planNoCache.boundary);
+    expect(planWithCache.boundary).toBeGreaterThanOrEqual(23);
+    expect(planWithCache.sumMib).toBeCloseTo(planNoCache.sumMib, 1);
+  });
 });

@@ -48,8 +48,10 @@ import type { ForecastAdapter, ForecastInput } from "../types";
 function draftAddonGb(input: ForecastInput): number {
   const draftWeightsGb =
     (input.draftSizeMib ?? 0) > 0 ? (input.draftSizeMib as number) / 1024 : 0;
-  // Measured DS4+DSpark ~0.55× weights + 0.4 base floor.
-  const draftOverheadGb = draftWeightsGb > 0 ? Math.max(0.4, draftWeightsGb * 0.55) : 0;
+  // Draft KV + compute overhead: ~0.55× for small drafts, capped at 1.25 GiB because
+  // DFlash/DSpark launches auto-cap `--spec-draft-n-ubatch 128` (measured ~0.5–1.0 GiB on 8 GB DSPARK).
+  const draftOverheadGb =
+    draftWeightsGb > 0 ? Math.min(1.25, Math.max(0.4, draftWeightsGb * 0.55)) : 0;
   return draftWeightsGb + draftOverheadGb;
 }
 
@@ -309,9 +311,11 @@ function evaluateGgmlMaster(input: ForecastInput): VramManifest | null {
   const probeAtLive = probePoints.find((p) => p.ctx === liveCtx) ?? null;
 
   // Launch points: measured launches only, and never one that pushed weights to the host.
-  // `-cmoe` is the exception: host model weights are the chosen expert placement, so a row
-  // measured under it is the authority for the CPU-expert regime, not a spill to discard.
-  const expertsOnHost = input.moeCpuExperts === true;
+  // `-cmoe` and DIRECT `-ncmoe` trim are the exceptions: host model weights are intentional
+  // expert placement, so a row measured under them is authoritative, not a spill to discard.
+  const expertsOnHost =
+    input.moeCpuExperts === true
+    || ((input.ncmoeLayers ?? 0) > 0 && (input.ncmoeOffloadedGb ?? 0) > 0);
   const launchPoints: ForecastPoint[] = sanitizeLearnedCurve(input.learnedCurve)
     .filter(
       (p) =>
@@ -516,7 +520,9 @@ function evaluateGgmlMaster(input: ForecastInput): VramManifest | null {
   const hostAlreadyIncludesEngram = probeLazyExact
     ? hostMeasuredGb != null && hostMeasuredGb >= engramNeedGb
     : launchLazyExact
-      ? false
+      ? hostMeasuredGb != null
+        && hostMeasuredGb >= engramNeedGb
+        && (!cpuExperts || hostMeasuredGb > nonEngramModelGb + 2.0)
       : engramNeedGb > 0
         && hostMeasuredGb != null
         && hostMeasuredGb >= engramNeedGb

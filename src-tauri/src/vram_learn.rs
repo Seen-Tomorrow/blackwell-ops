@@ -237,12 +237,13 @@ impl LearnedVramEntry {
         let Some(snap) = self.launch_snapshot.as_ref() else {
             return self.host_mib;
         };
+        let snap_net = (snap.host_mib - snap.engram_mib.unwrap_or(0.0)).max(0.0);
         if !self.key.is_intentional_host_experts()
-            && is_spill_downgrade(self.vram_mib, self.host_mib, snap.vram_mib, snap.host_mib)
+            && is_spill_downgrade(self.vram_mib, self.host_mib, snap.vram_mib, snap_net)
         {
             return self.host_mib;
         }
-        Some(snap.host_mib)
+        Some(snap_net)
     }
 
     pub fn paint_gpu_breakdown_mib(&self) -> Option<&[f64]> {

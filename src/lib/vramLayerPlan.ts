@@ -27,6 +27,8 @@ export type LayerPlanInput = {
   overheadMib?: number[];
   /** Fixed bytes the launch also puts on device 0 (e.g. the vision projector). */
   gpu0ExtraMib?: number;
+  /** DIRECT-mode MoE cache MiB on device 0: steers boundary balancing without polluting base totalMib. */
+  gpu0CacheMib?: number;
   /** The same overhead as one total, split by layer count. A cold forecast knows the shape
    *  total but not where the boundaries will land, and compute buffers follow layers. */
   overheadTotalMib?: number;
@@ -232,6 +234,7 @@ export function planLayerSplit(input: LayerPlanInput): LayerPlan | null {
   const kvPerLayer = Math.max(0, input.kvMibPerLayer ?? 0);
   const shapeOverhead = Math.max(0, input.overheadTotalMib ?? 0);
   const gpu0Extra = Math.max(0, input.gpu0ExtraMib ?? 0);
+  const gpu0Cache = Math.max(0, input.gpu0CacheMib ?? 0);
   const otherPerDevice = other / devices;
 
   // Prefix sums keep every segment cost O(1).
@@ -278,7 +281,8 @@ export function planLayerSplit(input: LayerPlanInput): LayerPlan | null {
         const previous = dp[device - 1]![start];
         if (!previous) continue;
         const segment = segmentFor(device - 1, start, end);
-        const util = segment.totalMib / budget;
+        const dpLoadMib = segment.totalMib + (device === 1 ? gpu0Cache : 0);
+        const util = dpLoadMib / budget;
         const maxUtil = Math.max(previous.maxUtil, util);
         const sumSq = previous.sumSq + util * util;
         const current = dp[device]![end];
@@ -317,7 +321,8 @@ export function planLayerSplit(input: LayerPlanInput): LayerPlan | null {
     weightsMib.push(segment.weightsMib);
     kvMib.push(segment.kvMib);
     totalMib.push(segment.totalMib);
-    util.push(segment.totalMib / input.budgetsMib[device]!);
+    const effectiveLoad = segment.totalMib + (device === 0 ? gpu0Cache : 0);
+    util.push(effectiveLoad / input.budgetsMib[device]!);
     start = stop;
   }
 
@@ -351,6 +356,8 @@ export function planFromLive(args: {
   overheadMib?: number[];
   /** Fixed bytes the launch also puts on device 0 (e.g. the vision projector), MiB. */
   gpu0ExtraMib?: number;
+  /** DIRECT-mode MoE cache MiB on device 0: steers boundary balancing without polluting base totalMib. */
+  gpu0CacheMib?: number;
   /** Same overhead as one total, split by layer count - for a cold forecast, which knows
    *  the shape total but not how the boundaries will land. */
   overheadTotalMib?: number;
@@ -368,6 +375,7 @@ export function planFromLive(args: {
     overheadMib: args.overheadMib,
     overheadTotalMib: args.overheadTotalMib,
     gpu0ExtraMib: args.gpu0ExtraMib,
+    gpu0CacheMib: args.gpu0CacheMib,
     budgetsMib,
   });
 }
