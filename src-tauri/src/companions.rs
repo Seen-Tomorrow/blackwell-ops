@@ -153,7 +153,13 @@ fn read_projector_facts(path: &Path) -> Option<ProjectorFacts> {
     Some(ProjectorFacts {
         projection_dim: kv_int(&facts, "clip.vision.projection_dim"),
         projector_type: kv_str(&facts, "clip.projector_type"),
-        name: kv_str(&facts, "general.name").unwrap_or_default(),
+        name: kv_str(&facts, "general.name")
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| {
+                path.file_stem()
+                    .map(|s| s.to_string_lossy().to_string())
+                    .unwrap_or_default()
+            }),
         general_type: kv_str(&facts, "general.type"),
         architecture: facts.architecture.unwrap_or_default(),
     })
@@ -178,7 +184,13 @@ fn read_lookup_facts(path: &Path) -> Option<LookupFacts> {
         split_no: kv_int(&facts, "split.no").map(|n| n as u32),
         split_count: kv_int(&facts, "split.count").map(|n| n as u32),
         tensors_declared: kv_int(&facts, "split.tensors.count").map(|n| n as u64),
-        name: kv_str(&facts, "general.name").unwrap_or_default(),
+        name: kv_str(&facts, "general.name")
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| {
+                path.file_stem()
+                    .map(|s| s.to_string_lossy().to_string())
+                    .unwrap_or_default()
+            }),
         only_lookup_tensor: !has_trunk && facts.tensors.len() <= 2,
         table_type: table.first().map(|t| t.ggml_type).unwrap_or(0),
     })
@@ -403,6 +415,10 @@ pub fn default_mmproj_in_dir(directory: &Path) -> Option<(String, u64)> {
     best
 }
 
+fn same_path_key(a: &str, b: &str) -> bool {
+    a.replace('/', "\\").eq_ignore_ascii_case(&b.replace('/', "\\"))
+}
+
 fn is_gguf_file(path: &Path) -> bool {
     path.is_file()
         && path
@@ -622,6 +638,18 @@ fn collect_engram_candidates(
             push(&p, "folder");
         }
     }
+    // Repo-sibling `engram/` folder (e.g. `<repo>/UD-Q2_K_XL/` beside `<repo>/engram/`).
+    if let Some(repo_dir) = model.folder.parent() {
+        let engram_dir = repo_dir.join("engram");
+        if engram_dir.is_dir() {
+            let mut files = Vec::new();
+            crate::shard_sets::walk_gguf_files(&engram_dir, &mut files);
+            files.sort();
+            for p in files {
+                push(&p, "folder");
+            }
+        }
+    }
     for root in extras {
         let mut files = Vec::new();
         crate::shard_sets::walk_gguf_files(root, &mut files);
@@ -728,7 +756,7 @@ fn finish_slot(
         c.score >= 60
             || pinned_path
                 .as_deref()
-                .is_some_and(|pin| pin.eq_ignore_ascii_case(&c.path))
+                .is_some_and(|pin| same_path_key(pin, &c.path))
     });
     candidates.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| b.size_bytes.cmp(&a.size_bytes)));
     let top = candidates.first().cloned();
@@ -813,7 +841,7 @@ pub fn launch_engram(model_path: &str) -> Option<String> {
         if existing(&p) {
             let is_own_shard = crate::model_catalog::shard_sibling_paths(model_path)
                 .iter()
-                .any(|s| s.to_string_lossy().eq_ignore_ascii_case(&p));
+                .any(|s| same_path_key(&s.to_string_lossy(), &p));
             return if is_own_shard { None } else { Some(p) };
         }
     }

@@ -200,12 +200,14 @@ pub async fn start_quant_download(
     let mut to_enqueue: Vec<(crate::types::GgufShard, String)> = Vec::new();
     let mut seen_dest_keys: std::collections::HashSet<String> = std::collections::HashSet::new();
     for part in parts {
-        // A draft head is a SWAP file, not a model: it belongs in the extras store with
-        // the rest of them, never beside the launchable quants.
+        // Draft heads and swappable pieces (Engram/PLE tables) belong in the shared
+        // SWAP store under their role, never scattered beside launchable quants.
         let dest_path = {
             let cfg = app_config.lock().map_err(|e| e.to_string())?;
             if gguf_file.role == crate::types::GgufRole::Draft {
                 crate::config::build_extras_dest_path(&cfg, "draft", &hf_model_id, &part.path_in_repo)?
+            } else if gguf_file.role == crate::types::GgufRole::Swap {
+                crate::config::build_extras_dest_path(&cfg, "engram", &hf_model_id, &part.path_in_repo)?
             } else {
                 crate::config::build_quant_dest_path(&default_path, &hf_model_id, &part.path_in_repo)?
             }
@@ -259,7 +261,11 @@ pub async fn start_quant_download(
             })
             .sum();
         if needed > 0 {
-            if let Some(free) = crate::download_manager::free_space_for_path(&default_path) {
+            let space_probe = to_enqueue
+                .first()
+                .map(|(_, dest)| dest.as_str())
+                .unwrap_or(&default_path);
+            if let Some(free) = crate::download_manager::free_space_for_path(space_probe) {
                 if free < needed {
                     return Err(format!(
                         "Not enough free space: this download still needs {}, only {} is free on the destination volume.",

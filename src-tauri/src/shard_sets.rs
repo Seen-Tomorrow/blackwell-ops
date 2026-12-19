@@ -31,6 +31,8 @@ pub struct ShardFact {
     pub split_no: Option<u32>,
     pub split_count: Option<u32>,
     pub tensors_declared: Option<u64>,
+    /// Number of tensors actually inside this file (from GGUF header), when known.
+    pub tensor_count: Option<u64>,
     pub role: FileRole,
 }
 
@@ -48,9 +50,130 @@ impl ShardFact {
             split_no,
             split_count,
             tensors_declared,
+            tensor_count: None,
             role,
         }
     }
+
+    pub fn with_tensor_count(mut self, count: Option<u64>) -> Self {
+        self.tensor_count = count;
+        self
+    }
+}
+
+/// Slash- and case-insensitive path comparison (does not hit the filesystem, so
+/// synthetic paths in unit tests and forward/backslash Windows paths all agree).
+fn same_path_key(a: &str, b: &str) -> bool {
+    a.replace('/', "\\").eq_ignore_ascii_case(&b.replace('/', "\\"))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum SwapAffinity {
+    Conflict = 0,
+    Neutral = 1,
+    SameModel = 2,
+    SameRepo = 3,
+}
+
+fn compact_alnum(s: &str) -> String {
+    s.chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
+/// Extract `<author>__<repo>` (lowercased) from a SWAP store filename like
+/// `unsloth__DeepSeek-V4.1-Flash-1214-GGUF__DeepSeek-V4.1-Flash-1214-engram-Q8_0.gguf_file`.
+fn swap_repo_tag(path: &str) -> Option<(String, String)> {
+    let fname = std::path::Path::new(path).file_name()?.to_str()?;
+    let mut parts = fname.splitn(3, "__");
+    let author = parts.next()?.trim();
+    let repo = parts.next()?.trim();
+    let _rest = parts.next()?;
+    if author.is_empty() || repo.is_empty() {
+        return None;
+    }
+    Some((author.to_ascii_lowercase(), repo.to_ascii_lowercase()))
+}
+
+/// Extract the model-name prefix before `-engram` / `-ple` in a swap filename, e.g.
+/// `DeepSeek-V4.1-Flash-1214-engram-Q8_0.gguf_file` → `DeepSeek-V4.1-Flash-1214`.
+/// Returns `None` for generic names like `engram-Q8_0.gguf_file`.
+fn swap_model_stem(path: &str) -> Option<String> {
+    let fname = std::path::Path::new(path).file_name()?.to_str()?;
+    // Strip `<author>__<repo>__` provenance prefix if present.
+    let base = fname.rsplit("__").next().unwrap_or(fname);
+    let lower = base.to_ascii_lowercase();
+    for marker in ["-engram", "_engram", "-ple", "_ple"] {
+        if let Some(pos) = lower.find(marker) {
+            let prefix = base[..pos].trim_matches(['-', '_', ' ']);
+            if !prefix.is_empty() {
+                return Some(prefix.to_string());
+            }
+        }
+    }
+    None
+}
+
+/// Check how closely a standalone swap table matches a model's path/repo identity.
+///
+/// Prevents a standalone table from one checkpoint (e.g. `DeepSeek-V4.1-Flash-1017`)
+/// from silently auto-completing a different checkpoint (`DeepSeek-V4.1-Flash-1214`)
+/// that happens to share `split.tensors.count`, while still allowing generic filenames
+/// and same-model cross-publisher tables.
+fn standalone_swap_affinity(files: &[ShardFact], candidate_path: &str) -> SwapAffinity {
+    let Some(first) = files.first() else {
+        return SwapAffinity::Neutral;
+    };
+    let model_norm = first.path.replace('\\', "/");
+    let cand_norm = candidate_path.replace('\\', "/");
+    let model_segs: Vec<&str> = model_norm.split('/').filter(|s| !s.is_empty()).collect();
+    let cand_segs: Vec<&str> = cand_norm.split('/').filter(|s| !s.is_empty()).collect();
+
+    // Same repo directory (`.../<author>/<repo>/<quant>/...` and `.../<author>/<repo>/engram/...`).
+    if model_segs.len() >= 3 && cand_segs.len() >= 3 {
+        let model_repo = model_segs[model_segs.len() - 3];
+        let cand_parent = cand_segs[cand_segs.len() - 2];
+        let cand_repo = cand_segs[cand_segs.len() - 3];
+        if cand_parent.eq_ignore_ascii_case("engram") && model_repo.eq_ignore_ascii_case(cand_repo)
+        {
+            return SwapAffinity::SameRepo;
+        }
+        // Direct sibling in the same folder.
+        if model_segs[..model_segs.len() - 1]
+            .iter()
+            .zip(cand_segs[..cand_segs.len() - 1].iter())
+            .all(|(a, b)| a.eq_ignore_ascii_case(b))
+            && model_segs.len() == cand_segs.len()
+        {
+            return SwapAffinity::SameRepo;
+        }
+    }
+
+    // SWAP store provenance prefix `<author>__<repo>__...` matching `<author>/<repo>` in model path.
+    if let Some((swap_author, swap_repo)) = swap_repo_tag(candidate_path) {
+        let has_pair = model_segs.windows(2).any(|w| {
+            w[0].eq_ignore_ascii_case(&swap_author) && w[1].eq_ignore_ascii_case(&swap_repo)
+        });
+        if has_pair {
+            return SwapAffinity::SameRepo;
+        }
+    }
+
+    // Compare the swap's model stem (`DeepSeek-V4.1-Flash-1214`) against the model path.
+    if let Some(stem) = swap_model_stem(candidate_path) {
+        let stem_c = compact_alnum(&stem);
+        let model_c = compact_alnum(&first.path);
+        if !stem_c.is_empty() {
+            if model_c.contains(&stem_c) {
+                return SwapAffinity::SameModel;
+            }
+            // The swap explicitly names a different model/checkpoint (e.g. 1017 vs 1214).
+            return SwapAffinity::Conflict;
+        }
+    }
+
+    SwapAffinity::Neutral
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -117,13 +240,27 @@ impl SetStatus {
     }
 }
 
+/// Resolve one set (without an explicit companion pin).
+pub fn set_status(files: &[ShardFact], pool: &[ShardFact]) -> SetStatus {
+    set_status_with_pin(files, pool, None)
+}
+
 /// Resolve one set.
 ///
 /// `files` are the files found beside the model (the model file itself included).
 /// `pool` is every candidate attachment found elsewhere — its entries are matched by
 /// index, declared count and declared tensor count, then by role (`PleTable` only: a
 /// missing transformer shard is never silently replaced by a lookup table).
-pub fn set_status(files: &[ShardFact], pool: &[ShardFact]) -> SetStatus {
+///
+/// Standalone swap tables (Unsloth `engram/*.gguf_file`, stamped `split.count = 1`)
+/// also fill a single missing slot when the folder does not already hold a `PleTable`
+/// shard — either via the user's explicit `pinned_engram` override, or by matching
+/// `split.tensors.count`.
+pub fn set_status_with_pin(
+    files: &[ShardFact],
+    pool: &[ShardFact],
+    pinned_engram: Option<&str>,
+) -> SetStatus {
     if files.is_empty() {
         return SetStatus::single();
     }
@@ -153,21 +290,82 @@ pub fn set_status(files: &[ShardFact], pool: &[ShardFact]) -> SetStatus {
         .collect();
 
     let declared_tensors: Option<u64> = files.iter().filter_map(|f| f.tensors_declared).max();
+    let local_tensors: Option<u64> = if files.iter().all(|f| f.tensor_count.is_some()) {
+        Some(files.iter().filter_map(|f| f.tensor_count).sum())
+    } else {
+        None
+    };
+    let missing_tensors: Option<u64> = declared_tensors
+        .and_then(|decl| local_tensors.and_then(|loc| decl.checked_sub(loc)));
+    let has_local_ple = files.iter().any(|f| f.role == FileRole::PleTable);
+    let can_fill_standalone_ple = missing.len() == 1 && !has_local_ple;
+    let tensor_gap_matches = |c: &ShardFact| match (missing_tensors, c.tensor_count) {
+        (Some(gap), Some(ct)) => ct == gap,
+        _ => true,
+    };
     let mut external = Vec::new();
     let mut external_indexes = Vec::new();
 
     for index in missing.clone() {
-        let candidate = pool.iter().find(|c| {
-            c.split_no == Some(index)
-                && c.role == FileRole::PleTable
-                && c.split_count.map(|n| n == declared).unwrap_or(true)
-                && match (declared_tensors, c.tensors_declared) {
-                    // A PLE table cut from a set declares the set's tensor count; when
-                    // both sides say so they must agree, or it belongs to another model.
-                    (Some(a), Some(b)) => a == b,
-                    _ => true,
-                }
-                && !files.iter().any(|f| f.path.eq_ignore_ascii_case(&c.path))
+        let not_local = |c: &&ShardFact| !files.iter().any(|f| same_path_key(&f.path, &c.path));
+        // 1. User's explicit Engram pin wins when the folder is missing its table slot.
+        let pinned_candidate = if can_fill_standalone_ple {
+            pinned_engram.and_then(|pin| {
+                pool.iter().find(|c| {
+                    c.role == FileRole::PleTable
+                        && same_path_key(&c.path, pin)
+                        && tensor_gap_matches(c)
+                        && not_local(c)
+                })
+            })
+        } else {
+            None
+        };
+        // 2. Exact split-index match (a PLE shard cut from the same set).
+        let exact_candidate = pinned_candidate.or_else(|| {
+            pool.iter().find(|c| {
+                c.split_no == Some(index)
+                    && c.role == FileRole::PleTable
+                    && c.split_count.map(|n| n == declared).unwrap_or(true)
+                    && match (declared_tensors, c.tensors_declared) {
+                        // A PLE table cut from a set declares the set's tensor count; when
+                        // both sides say so they must agree, or it belongs to another model.
+                        (Some(a), Some(b)) => a == b,
+                        _ => true,
+                    }
+                    && tensor_gap_matches(c)
+                    && not_local(c)
+            })
+        });
+        // 3. Standalone swap table (`split.count <= 1`, e.g. Unsloth `engram/*.gguf_file`)
+        //    whose tensor count closes the gap and whose declared tensor count (or exact
+        //    repo/model identity, for baked-MTP sets whose standalone table carries the
+        //    non-MTP base tensor count) matches this model's set.
+        let candidate = exact_candidate.or_else(|| {
+            if !can_fill_standalone_ple {
+                return None;
+            }
+            let expected_tensors = declared_tensors?;
+            pool.iter()
+                .filter_map(|c| {
+                    if c.role != FileRole::PleTable
+                        || c.split_count.unwrap_or(1) > 1
+                        || !not_local(&c)
+                        || !tensor_gap_matches(c)
+                    {
+                        return None;
+                    }
+                    let affinity = standalone_swap_affinity(files, &c.path);
+                    if affinity == SwapAffinity::Conflict {
+                        return None;
+                    }
+                    let tensors_match = c.tensors_declared == Some(expected_tensors)
+                        || (missing_tensors == Some(1)
+                            && matches!(affinity, SwapAffinity::SameRepo | SwapAffinity::SameModel));
+                    tensors_match.then_some((affinity, c))
+                })
+                .max_by_key(|(affinity, _)| *affinity)
+                .map(|(_, c)| c)
         });
         if let Some(c) = candidate {
             external.push(c.path.clone());
@@ -262,7 +460,8 @@ fn fact_for(
         split_count,
         shape.as_ref().and_then(|s| s.tensors_declared),
         verdict.role,
-    );
+    )
+    .with_tensor_count(shape.as_ref().map(|s| s.tensor_count));
     (fact, shape, verdict)
 }
 
@@ -353,6 +552,20 @@ fn is_gguf_magic(path: &std::path::Path) -> bool {
     f.read_exact(&mut magic).is_ok() && &magic == b"GGUF"
 }
 
+/// Complete GGUF artifact filename (`.gguf` or `.gguf_file`, never `.part`/`.tmp`
+/// and never a file with an active sibling `.part` download).
+fn is_complete_gguf_artifact(path: &std::path::Path) -> bool {
+    let ext_ok = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("gguf") || e.eq_ignore_ascii_case("gguf_file"));
+    if !ext_ok {
+        return false;
+    }
+    let partial = std::path::PathBuf::from(format!("{}.part", path.display()));
+    !partial.exists()
+}
+
 pub(crate) fn walk_gguf_files(root: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
     let Ok(entries) = std::fs::read_dir(root) else {
         return;
@@ -361,7 +574,7 @@ pub(crate) fn walk_gguf_files(root: &std::path::Path, out: &mut Vec<std::path::P
         let path = entry.path();
         if path.is_dir() {
             walk_gguf_files(&path, out);
-        } else if path.is_file() && is_gguf_magic(&path) {
+        } else if path.is_file() && is_complete_gguf_artifact(&path) && is_gguf_magic(&path) {
             out.push(path);
         }
     }
@@ -380,9 +593,10 @@ pub fn resolve_catalog(
     let mut resolution = CatalogResolution::default();
     let mut pool_seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut extras_seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut scanned_engram_dirs: std::collections::HashSet<String> = std::collections::HashSet::new();
     // Facts are collected once and reused for the final pass — a second sibling walk
     // per model would double the header I/O, and the scan budget is ~1 s.
-    let mut per_entry: Vec<(String, Vec<ShardFact>)> = Vec::with_capacity(entries.len());
+    let mut per_entry: Vec<(String, Option<String>, Vec<ShardFact>)> = Vec::with_capacity(entries.len());
 
     for entry in entries {
         let siblings = crate::model_catalog::shard_sibling_paths(&entry.path);
@@ -411,6 +625,73 @@ pub fn resolve_catalog(
             }
             facts.push(fact);
         }
+        // Discover standalone `.gguf_file` swap tables placed either alongside the model
+        // or in a sibling `<repo>/engram/` folder (manual HF pulls, LM Studio, older runs).
+        if let Some(parent) = std::path::Path::new(&entry.path).parent() {
+            let parent_key = parent.to_string_lossy().to_ascii_lowercase();
+            if scanned_engram_dirs.insert(parent_key) {
+                if let Ok(dir_entries) = std::fs::read_dir(parent) {
+                    let mut swap_files: Vec<std::path::PathBuf> = dir_entries
+                        .flatten()
+                        .map(|e| e.path())
+                        .filter(|p| {
+                            p.is_file()
+                                && p.extension()
+                                    .and_then(|e| e.to_str())
+                                    .is_some_and(|e| e.eq_ignore_ascii_case("gguf_file"))
+                                && is_complete_gguf_artifact(p)
+                                && is_gguf_magic(p)
+                        })
+                        .collect();
+                    swap_files.sort();
+                    for file in swap_files {
+                        let path = file.to_string_lossy().to_string();
+                        let (fact, shape, verdict) = fact_for(&cache, &mut shapes, &path, "");
+                        if fact.role == FileRole::PleTable {
+                            if pool_seen.insert(path.to_ascii_lowercase()) {
+                                resolution.pool.push(fact.clone());
+                            }
+                            if extras_seen.insert(path.to_ascii_lowercase()) {
+                                resolution.extras.push(extra_entry_from_fact(
+                                    &path,
+                                    &fact,
+                                    shape.as_ref(),
+                                    verdict,
+                                    "beside model",
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(repo_dir) = parent.parent() {
+                let engram_dir = repo_dir.join("engram");
+                let engram_key = engram_dir.to_string_lossy().to_ascii_lowercase();
+                if engram_dir.is_dir() && scanned_engram_dirs.insert(engram_key) {
+                    let mut files = Vec::new();
+                    walk_gguf_files(&engram_dir, &mut files);
+                    files.sort();
+                    for file in files {
+                        let path = file.to_string_lossy().to_string();
+                        let (fact, shape, verdict) = fact_for(&cache, &mut shapes, &path, "");
+                        if fact.role == FileRole::PleTable {
+                            if pool_seen.insert(path.to_ascii_lowercase()) {
+                                resolution.pool.push(fact.clone());
+                            }
+                            if extras_seen.insert(path.to_ascii_lowercase()) {
+                                resolution.extras.push(extra_entry_from_fact(
+                                    &path,
+                                    &fact,
+                                    shape.as_ref(),
+                                    verdict,
+                                    "beside model",
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if facts.is_empty() {
             facts.push(ShardFact::new(
                 entry.path.clone(),
@@ -438,10 +719,16 @@ pub fn resolve_catalog(
                 }
             }
         }
-        per_entry.push((normalize_key(&entry.path), facts));
+        let pinned_engram =
+            crate::companions::pinned_raw(&entry.path, crate::companions::CompanionRole::Engram)
+                .filter(|p| {
+                    let path = std::path::Path::new(p);
+                    path.is_file() && is_complete_gguf_artifact(path)
+                });
+        per_entry.push((normalize_key(&entry.path), pinned_engram, facts));
     }
 
-    // Extras roots: everything GGUF-magic, classified, never a model row.
+    // Extras roots: every complete GGUF artifact, classified, never a model row.
     for root in extras_roots {
         let mut files = Vec::new();
         walk_gguf_files(std::path::Path::new(&root.path), &mut files);
@@ -465,10 +752,37 @@ pub fn resolve_catalog(
         }
     }
 
+    // Any live pinned Engram sitting outside the scanned model/extras roots still joins
+    // the pool and extras index so set completion and LOADOUT stay consistent.
+    for (_, pinned_engram, _) in &per_entry {
+        if let Some(pin_path) = pinned_engram.as_deref() {
+            let pin_key = pin_path.to_ascii_lowercase();
+            let need_pool = pool_seen.insert(pin_key.clone());
+            let need_extra = extras_seen.insert(pin_key);
+            if need_pool || need_extra {
+                let (fact, shape, verdict) = fact_for(&cache, &mut shapes, pin_path, "");
+                if fact.role == FileRole::PleTable {
+                    if need_pool {
+                        resolution.pool.push(fact.clone());
+                    }
+                    if need_extra {
+                        resolution.extras.push(extra_entry_from_fact(
+                            pin_path,
+                            &fact,
+                            shape.as_ref(),
+                            verdict,
+                            "pinned",
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
     // Final pass against the complete pool: a table can live in a folder visited
     // after the model that needs it.
-    for (key, facts) in per_entry {
-        let status = set_status(&facts, &resolution.pool);
+    for (key, pinned_engram, facts) in per_entry {
+        let status = set_status_with_pin(&facts, &resolution.pool, pinned_engram.as_deref());
         resolution.statuses.insert(key, status);
     }
     shapes.save();
@@ -476,11 +790,19 @@ pub fn resolve_catalog(
     resolution
 }
 
-/// Key form for status/pair lookups: resolved, lowercased.
+/// Key form for status/pair/pin lookups: resolved, lowercased, canonical separator.
 pub fn normalize_key(path: &str) -> String {
-    crate::config::resolve_path(path)
+    let raw = crate::config::resolve_path(path)
         .to_string_lossy()
-        .to_ascii_lowercase()
+        .to_ascii_lowercase();
+    #[cfg(windows)]
+    {
+        raw.replace('/', "\\")
+    }
+    #[cfg(not(windows))]
+    {
+        raw
+    }
 }
 
 /// True when a catalog row's `fileRole` is an attachment (not a model row).
@@ -804,6 +1126,214 @@ mod tests {
             ShardFact::new("C:/m/mmproj.gguf", None, None, None, FileRole::Mmproj),
         ];
         assert_eq!(set_status(&files, &[]).completeness, Completeness::Complete);
+    }
+
+    /// Unsloth swap table (`split.no = 0, split.count = 1`, matching `split.tensors.count`)
+    /// completes a set whose bundled Engram shard was skipped — even when it is a middle
+    /// slot like shard 8 of 9 (`UD-Q4_K_XL`).
+    #[test]
+    fn standalone_swap_table_completes_missing_engram_slot() {
+        let files: Vec<_> = [0, 1, 2, 3, 4, 5, 6, 8]
+            .into_iter()
+            .map(|i| model(i, 9, 1043))
+            .collect();
+        let swap = ple("D:/extras/engram/engram-Q8_0.gguf_file", 0, 1, 1043);
+        let status = set_status(&files, &[swap]);
+        assert_eq!(status.completeness, Completeness::External);
+        assert!(status.missing.is_empty());
+        assert_eq!(status.external_indexes, vec![7]);
+        assert_eq!(
+            status.shard_arg().as_deref(),
+            Some("D:/extras/engram/engram-Q8_0.gguf_file")
+        );
+    }
+
+    /// When multiple swap precisions live in the pool, the user's explicit pin wins.
+    #[test]
+    fn pinned_swap_table_wins_over_other_pool_entries() {
+        let files: Vec<_> = (0..6).map(|i| model(i, 7, 1043)).collect();
+        let pool = vec![
+            ple("D:/extras/engram/engram-IQ4_NL.gguf_file", 0, 1, 1043),
+            ple("D:/extras/engram/engram-Q8_0.gguf_file", 0, 1, 1043),
+        ];
+        let status = set_status_with_pin(
+            &files,
+            &pool,
+            Some("D:/extras/engram/engram-Q8_0.gguf_file"),
+        );
+        assert_eq!(status.completeness, Completeness::External);
+        assert_eq!(
+            status.shard_arg().as_deref(),
+            Some("D:/extras/engram/engram-Q8_0.gguf_file")
+        );
+    }
+
+    /// If the folder already contains its bundled PLE shard, a single missing index is a
+    /// transformer shard — a standalone swap table must NOT mask that gap.
+    #[test]
+    fn standalone_swap_table_does_not_mask_missing_model_shard() {
+        let mut files: Vec<_> = [0, 1, 2, 4, 5].into_iter().map(|i| model(i, 7, 1043)).collect();
+        files.push(ple("C:/m/shard-00007-of-00007.gguf", 6, 7, 1043));
+        let swap = ple("D:/extras/engram/engram-Q8_0.gguf_file", 0, 1, 1043);
+        let status = set_status_with_pin(
+            &files,
+            &[swap],
+            Some("D:/extras/engram/engram-Q8_0.gguf_file"),
+        );
+        assert_eq!(status.completeness, Completeness::Incomplete);
+        assert_eq!(status.missing, vec![3]);
+    }
+
+    /// A 1-tensor standalone Engram table must NOT mask a missing multi-tensor transformer
+    /// shard even when no local PLE shard is present (e.g. a non-Engram model missing a
+    /// weight shard that happens to declare the same total tensor count).
+    #[test]
+    fn standalone_swap_does_not_fill_multi_tensor_gap() {
+        let files = vec![
+            ShardFact::new("C:/m/a-00001-of-00003.gguf", Some(0), Some(3), Some(1043), FileRole::Model)
+                .with_tensor_count(Some(400)),
+            ShardFact::new("C:/m/a-00002-of-00003.gguf", Some(1), Some(3), Some(1043), FileRole::Model)
+                .with_tensor_count(Some(400)),
+        ];
+        // Missing shard 3 holds 243 tensors, not 1.
+        let swap = ple("D:/extras/engram/engram-Q8_0.gguf_file", 0, 1, 1043)
+            .with_tensor_count(Some(1));
+        let status = set_status_with_pin(&files, &[swap], Some("D:/extras/engram/engram-Q8_0.gguf_file"));
+        assert_eq!(status.completeness, Completeness::Incomplete);
+        assert_eq!(status.missing, vec![2]);
+    }
+
+    /// Pin matching must not care about `/` vs `\` path separators on Windows.
+    #[test]
+    fn pinned_swap_matches_across_slash_styles() {
+        let files: Vec<_> = [
+            (0, 0),
+            (1, 305),
+            (2, 265),
+            (3, 231),
+            (4, 233),
+            (5, 8),
+        ]
+        .into_iter()
+        .map(|(i, tc)| model(i, 7, 1043).with_tensor_count(Some(tc)))
+        .collect();
+        let swap = ple(
+            r"C:\AI-MASTER\models\model_EXTRAS\engram\unsloth__DeepSeek-V4.1-Flash-1214-GGUF__DeepSeek-V4.1-Flash-1214-engram-Q8_0.gguf_file",
+            0,
+            1,
+            1043,
+        )
+        .with_tensor_count(Some(1));
+        let status = set_status_with_pin(
+            &files,
+            &[swap],
+            Some("C:/AI-MASTER/models/model_EXTRAS/engram/unsloth__DeepSeek-V4.1-Flash-1214-GGUF__DeepSeek-V4.1-Flash-1214-engram-Q8_0.gguf_file"),
+        );
+        assert_eq!(status.completeness, Completeness::External);
+        assert!(status.missing.is_empty());
+    }
+
+    /// Without a pin, a standalone swap from checkpoint 1017 must NOT auto-complete
+    /// checkpoint 1214, and when both exist, 1214 must pick its own table.
+    #[test]
+    fn unpinned_swap_respects_checkpoint_identity() {
+        let files: Vec<_> = [
+            (0, 0),
+            (1, 305),
+            (2, 265),
+            (3, 231),
+            (4, 233),
+            (5, 8),
+        ]
+        .into_iter()
+        .map(|(i, tc)| {
+            ShardFact::new(
+                format!(
+                    r"C:\models\unsloth\DeepSeek-V4.1-Flash-1214-GGUF\UD-Q2_K_XL\DeepSeek-V4.1-Flash-1214-UD-Q2_K_XL-{:05}-of-00007.gguf",
+                    i + 1
+                ),
+                Some(i),
+                Some(7),
+                Some(1043),
+                FileRole::Model,
+            )
+            .with_tensor_count(Some(tc))
+        })
+        .collect();
+        let wrong_ckpt = ple(
+            r"C:\models\model_EXTRAS\engram\unsloth__DeepSeek-V4.1-Flash-1017-GGUF__DeepSeek-V4.1-Flash-1017-engram-Q8_0.gguf_file",
+            0,
+            1,
+            1043,
+        )
+        .with_tensor_count(Some(1));
+        // Only wrong checkpoint present -> stays Incomplete.
+        assert_eq!(
+            set_status(&files, std::slice::from_ref(&wrong_ckpt)).completeness,
+            Completeness::Incomplete
+        );
+        // Both present -> picks 1214's table, regardless of pool order.
+        let right_ckpt = ple(
+            r"C:\models\model_EXTRAS\engram\unsloth__DeepSeek-V4.1-Flash-1214-GGUF__DeepSeek-V4.1-Flash-1214-engram-Q8_0.gguf_file",
+            0,
+            1,
+            1043,
+        )
+        .with_tensor_count(Some(1));
+        let status = set_status(&files, &[wrong_ckpt, right_ckpt.clone()]);
+        assert_eq!(status.completeness, Completeness::External);
+        assert_eq!(status.shard_arg().as_deref(), Some(right_ckpt.path.as_str()));
+    }
+
+    /// Baked-MTP sets (e.g. Qwen4-35B-A3B UD-Q8_K_XL: 911/912 tensors) can still complete
+    /// with their same-repo standalone Engram table whose header declares the non-MTP base
+    /// tensor count (882), because the 1-tensor gap and repo identity both agree.
+    #[test]
+    fn same_repo_swap_completes_baked_mtp_tensor_count_offset() {
+        let files = vec![ShardFact::new(
+            r"C:\models\unsloth\Qwen4-35B-A3B-GGUF\UD-Q8_K_XL\Qwen4-35B-A3B-UD-Q8_K_XL-00001-of-00002.gguf",
+            Some(0),
+            Some(2),
+            Some(912),
+            FileRole::Model,
+        )
+        .with_tensor_count(Some(911))];
+        let swap = ple(
+            r"C:\models\model_EXTRAS\engram\unsloth__Qwen4-35B-A3B-GGUF__Qwen4-35B-A3B-engram-BF16.gguf_file",
+            0,
+            1,
+            882,
+        )
+        .with_tensor_count(Some(1));
+        let status = set_status(&files, &[swap.clone()]);
+        assert_eq!(status.completeness, Completeness::External);
+        assert_eq!(status.shard_arg().as_deref(), Some(swap.path.as_str()));
+    }
+
+    /// Partial downloads (`.part`) must never enter the attachment pool even though their
+    /// first 4 bytes are valid `GGUF` magic.
+    #[test]
+    fn walk_gguf_files_skips_part_downloads() {
+        let dir = std::env::temp_dir().join(format!("boc-walk-gguf-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        let good_gguf = dir.join("table.gguf");
+        let good_swap = dir.join("engram-Q8_0.gguf_file");
+        let part_swap = dir.join("engram-BF16.gguf_file.part");
+        let active_target = dir.join("updating.gguf");
+        let active_part = dir.join("updating.gguf.part");
+        for p in [&good_gguf, &good_swap, &part_swap, &active_target, &active_part] {
+            std::fs::write(p, b"GGUF\x03\x00\x00\x00").expect("write");
+        }
+        let mut found = Vec::new();
+        walk_gguf_files(&dir, &mut found);
+        found.sort();
+        let names: Vec<String> = found
+            .iter()
+            .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
+            .collect();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(names, vec!["engram-Q8_0.gguf_file", "table.gguf"]);
     }
 }
 

@@ -483,9 +483,9 @@ mod merge_tests {
     }
 
     #[test]
-    fn max_download_size_bytes_is_200_gib() {
-        // 200 GiB = 200 * 1024^3
-        assert_eq!(super::MAX_DOWNLOAD_SIZE_BYTES, 200 * 1024 * 1024 * 1024);
+    fn max_download_size_bytes_is_512_gib() {
+        // 512 GiB = 512 * 1024^3 (headroom for standalone BF16 Engram tables ~393 GB)
+        assert_eq!(super::MAX_DOWNLOAD_SIZE_BYTES, 512 * 1024 * 1024 * 1024);
     }
 
     #[test]

@@ -3,6 +3,12 @@ import { invoke } from '@tauri-apps/api/core';
 import { join } from '@tauri-apps/api/path';
 import { open } from '@tauri-apps/plugin-shell';
 import type { DownloadTargetCheck, DiskCheckResult, GgufFile, GgufRole, GgufShard, HfModel, HfModelInfo, HfSearchResponse, HfRepoUpdateStatus } from '@/lib/types';
+import {
+  isSwapRole,
+  mapBundledEngrams,
+  stripBundledEngramShard,
+  type BundledEngramMatch,
+} from '@/lib/engramSwap';
 import { useModelHubSplitResize } from '../hooks/useCatalogSplitResize';
 import QuantBadge from './QuantBadge';
 import ModelStatsRow from './ModelStatsRow';
@@ -91,7 +97,7 @@ function roleHint(file: GgufFile): string {
     case 'draft':
       return 'Speculative draft head — pairs with a main model, never launched alone';
     case 'swap':
-      return 'Swappable piece — kept as .gguf_file so it never appears as a model; swap it in by hand';
+      return 'Swappable Engram/PLE table — stored in the SWAP store and attached automatically via --ple';
     case 'aux':
       if (label.startsWith('mmproj')) {
         return 'Vision projector (mmproj) — enables image input for the model beside it';
@@ -150,18 +156,35 @@ async function buildDownloadDestPath(modelId: string, pathInRepo: string): Promi
   return buildDownloadDestPathWithRoot(defaultPath, modelId, pathInRepo);
 }
 
+async function buildSwapDestPathWithRoot(
+  swapStorePath: string,
+  modelId: string,
+  fileName: string,
+): Promise<string> {
+  if (!swapStorePath || !swapStorePath.trim()) return '';
+  const { hfAuthor, repoName } = parseHfRepoParts(modelId);
+  return join(swapStorePath, 'engram', `${hfAuthor}__${repoName}__${fileName}`);
+}
+
 async function checkQuantPartsOnDisk(
   modelId: string,
   file: GgufFile,
   defaultPath: string,
+  swapStorePath = '',
 ): Promise<{ allComplete: boolean; anyExists: boolean }> {
-  if (!defaultPath || !defaultPath.trim()) {
+  const isSwap = isSwapRole(file);
+  if (isSwap && (!swapStorePath || !swapStorePath.trim())) {
+    return { allComplete: false, anyExists: false };
+  }
+  if (!isSwap && (!defaultPath || !defaultPath.trim())) {
     return { allComplete: false, anyExists: false };
   }
   const parts = getDownloadParts(file);
   const checks = await Promise.all(
     parts.map(async (part) => {
-      const destPath = await buildDownloadDestPathWithRoot(defaultPath, modelId, part.pathInRepo);
+      const destPath = isSwap
+        ? await buildSwapDestPathWithRoot(swapStorePath, modelId, part.fileName)
+        : await buildDownloadDestPathWithRoot(defaultPath, modelId, part.pathInRepo);
       if (!destPath) return null;
       return invoke<DownloadTargetCheck>('check_download_target', {
         destPath,
@@ -337,7 +360,12 @@ interface ConfirmPlan {
   primary: GgufFile[];
   extras: GgufFile[];
   extraChecked: Set<string>;
+  bundledEngram: Map<string, BundledEngramMatch>;
+  replaceBundledEngram: boolean;
   disk: Map<string, { allComplete: boolean; anyExists: boolean }>;
+  diskStripped: Map<string, { allComplete: boolean; anyExists: boolean }>;
+  defaultPath: string;
+  swapStorePath: string;
 }
 
 export default function ModelHubSearch() {
@@ -599,61 +627,222 @@ export default function ModelHubSearch() {
     const primary = files.filter(isQuantRole);
     const extras = (detailInfo?.gguf_files || []).filter((f) => !isQuantRole(f));
     const extraChecked = new Set(files.filter((f) => !isQuantRole(f)).map(fileKey));
+    const bundledEngram = mapBundledEngrams(primary, extras, fileKey);
 
-    const defaultPath = await invoke<string>('get_default_download_path').catch(() => '');
-    const entries = await Promise.all(
-      primary.map(async (file) => [
-        fileKey(file),
-        await checkQuantPartsOnDisk(modelId, file, defaultPath),
-      ] as const),
-    );
-    const disk = new Map<string, { allComplete: boolean; anyExists: boolean }>(entries);
-    setConfirmPlan({ primary, extras, extraChecked, disk });
+    const [defaultPath, swapStore] = await Promise.all([
+      invoke<string>('get_default_download_path').catch(() => ''),
+      invoke<{ path: string }>('swap_store_info').catch(() => ({ path: '' })),
+    ]);
+    const swapStorePath = swapStore?.path || '';
+    const swapExtras = extras.filter(isSwapRole);
+
+    const [primaryEntries, swapEntries, strippedEntries] = await Promise.all([
+      Promise.all(
+        primary.map(async (file) => [
+          fileKey(file),
+          await checkQuantPartsOnDisk(modelId, file, defaultPath, swapStorePath),
+        ] as const),
+      ),
+      Promise.all(
+        swapExtras.map(async (file) => [
+          fileKey(file),
+          await checkQuantPartsOnDisk(modelId, file, defaultPath, swapStorePath),
+        ] as const),
+      ),
+      Promise.all(
+        primary
+          .map((file) => {
+            const match = bundledEngram.get(fileKey(file));
+            if (!match) return null;
+            return { file, stripped: stripBundledEngramShard(file, match) };
+          })
+          .filter((item): item is { file: GgufFile; stripped: GgufFile } => item !== null)
+          .map(async ({ file, stripped }) => [
+            fileKey(file),
+            await checkQuantPartsOnDisk(modelId, stripped, defaultPath, swapStorePath),
+          ] as const),
+      ),
+    ]);
+    const disk = new Map<string, { allComplete: boolean; anyExists: boolean }>([
+      ...primaryEntries,
+      ...swapEntries,
+    ]);
+    const diskStripped = new Map<string, { allComplete: boolean; anyExists: boolean }>(strippedEntries);
+    setConfirmPlan({
+      primary,
+      extras,
+      extraChecked,
+      bundledEngram,
+      replaceBundledEngram: true,
+      disk,
+      diskStripped,
+      defaultPath,
+      swapStorePath,
+    });
   }, [detailInfo]);
 
   const toggleExtra = useCallback((key: string) => {
     setConfirmPlan((prev) => {
       if (!prev) return prev;
+      const target = prev.extras.find((f) => fileKey(f) === key);
       const next = new Set(prev.extraChecked);
+
+      // When downloading a quant that bundles an Engram shard, SWAP rows act as a
+      // single-choice replacement by default so users never accidentally queue two
+      // 200 GB tables or re-download the precision already inside the quant.
+      if (target && isSwapRole(target) && prev.bundledEngram.size > 0 && prev.replaceBundledEngram) {
+        if (next.has(key)) {
+          next.delete(key);
+          return { ...prev, extraChecked: next };
+        }
+        const swapOnDisk = prev.disk.get(key)?.allComplete ?? false;
+        const alreadyBundledEverywhere =
+          prev.primary.length > 0
+          && prev.primary.every((q) => {
+            const m = prev.bundledEngram.get(fileKey(q));
+            return m && fileKey(m.matchingSwap) === key;
+          });
+        // Clear any previously selected SWAP so only one replacement is active.
+        for (const extra of prev.extras) {
+          if (isSwapRole(extra)) next.delete(fileKey(extra));
+        }
+        // Picking the precision already bundled in the quant (and not already on disk
+        // in the SWAP store) simply reverts to keeping the bundled shard.
+        if (!alreadyBundledEverywhere || swapOnDisk) {
+          next.add(key);
+        }
+        return { ...prev, extraChecked: next };
+      }
+
       if (next.has(key)) next.delete(key);
       else next.add(key);
       return { ...prev, extraChecked: next };
     });
   }, []);
 
+  const toggleReplaceBundledEngram = useCallback(() => {
+    setConfirmPlan((prev) => (prev ? { ...prev, replaceBundledEngram: !prev.replaceBundledEngram } : prev));
+  }, []);
+
+  const activeSwap = useMemo(() => {
+    if (!confirmPlan || !confirmPlan.replaceBundledEngram || confirmPlan.bundledEngram.size === 0) {
+      return null;
+    }
+    const checkedSwaps = confirmPlan.extras.filter(
+      (f) => isSwapRole(f) && confirmPlan.extraChecked.has(fileKey(f)),
+    );
+    return checkedSwaps.length === 1 ? checkedSwaps[0] : null;
+  }, [confirmPlan]);
+
   const runDownload = useCallback(async () => {
     if (!confirmPlan || !selectedId) return;
     const { hfAuthor } = parseHfRepoParts(selectedId);
-    const chosen = [
-      ...confirmPlan.primary,
-      ...confirmPlan.extras.filter((f) => confirmPlan.extraChecked.has(fileKey(f))),
-    ];
-    if (chosen.length === 0) {
+    const checkedExtras = confirmPlan.extras.filter((f) => confirmPlan.extraChecked.has(fileKey(f)));
+
+    // Build effective primary payloads (stripping the bundled Engram shard when replacing).
+    const primaryPlan = confirmPlan.primary.map((file) => {
+      const key = fileKey(file);
+      const match = activeSwap ? confirmPlan.bundledEngram.get(key) : undefined;
+      const effective = match ? stripBundledEngramShard(file, match) : file;
+      const disk = match ? confirmPlan.diskStripped.get(key) : confirmPlan.disk.get(key);
+      return { original: file, effective, replaced: Boolean(match), disk };
+    });
+
+    if (primaryPlan.length === 0 && checkedExtras.length === 0) {
       setConfirmPlan(null);
       return;
     }
     setConfirmBusy(true);
     let queued = 0;
     let skipped = 0;
+    let pinned = 0;
+    const queuedFiles: GgufFile[] = [];
     try {
-      for (const file of chosen) {
-        const disk = confirmPlan.disk.get(fileKey(file));
-        if (disk?.allComplete) {
+      for (const item of primaryPlan) {
+        if (item.disk?.allComplete) {
           skipped += 1;
           continue;
         }
         await invoke<string[]>('start_quant_download', {
           hfModelId: selectedId,
           hfAuthor,
-          quantType: file.type,
-          ggufFile: file,
+          quantType: item.effective.type,
+          ggufFile: item.effective,
         });
         queued += 1;
+        queuedFiles.push(item.effective);
       }
+
+      for (const extra of checkedExtras) {
+        const disk = confirmPlan.disk.get(fileKey(extra));
+        if (disk?.allComplete) {
+          skipped += 1;
+          continue;
+        }
+        try {
+          await invoke<string[]>('start_quant_download', {
+            hfModelId: selectedId,
+            hfAuthor,
+            quantType: extra.type,
+            ggufFile: extra,
+          });
+          queued += 1;
+          queuedFiles.push(extra);
+        } catch (err) {
+          // If the chosen SWAP is already queued/downloading for another quant, treat it
+          // as satisfied so we still pin it to the newly queued quant(s) below.
+          const msg = typeof err === 'string' ? err : '';
+          if (msg.startsWith('All parts already downloaded')) {
+            skipped += 1;
+          } else {
+            throw err;
+          }
+        }
+      }
+
+      // Pin the chosen SWAP Engram to each replaced quant so launch + FIT use `--ple`
+      // as soon as the SWAP file is on disk (including when it was already downloaded).
+      if (activeSwap && confirmPlan.defaultPath && confirmPlan.swapStorePath) {
+        const swapPart = getDownloadParts(activeSwap)[0];
+        if (swapPart) {
+          const swapDest = await buildSwapDestPathWithRoot(
+            confirmPlan.swapStorePath,
+            selectedId,
+            swapPart.fileName,
+          );
+          if (swapDest) {
+            for (const item of primaryPlan) {
+              if (!item.replaced) continue;
+              const firstPart = getDownloadParts(item.effective)[0];
+              if (!firstPart) continue;
+              const modelPath = await buildDownloadDestPathWithRoot(
+                confirmPlan.defaultPath,
+                selectedId,
+                firstPart.pathInRepo,
+              );
+              if (modelPath) {
+                await invoke('set_companion_pin', {
+                  modelPath,
+                  role: 'engram',
+                  path: swapDest,
+                });
+                pinned += 1;
+              }
+            }
+          }
+        }
+      }
+
       if (queued === 0) {
-        showToast(skipped > 0 ? '✓ ALREADY DOWNLOADED' : 'NOTHING TO DOWNLOAD');
+        showToast(
+          pinned > 0
+            ? `✓ ALREADY ON DISK · PINNED ${activeSwap?.type ?? 'ENGRAM'} SWAP`
+            : skipped > 0
+              ? '✓ ALREADY DOWNLOADED'
+              : 'NOTHING TO DOWNLOAD',
+        );
       } else {
-        showToast(downloadToastLabel(chosen.filter((f) => !confirmPlan.disk.get(fileKey(f))?.allComplete)));
+        showToast(downloadToastLabel(queuedFiles));
       }
       setSelectedFiles(new Set());
       setConfirmPlan(null);
@@ -663,7 +852,7 @@ export default function ModelHubSearch() {
     } finally {
       setConfirmBusy(false);
     }
-  }, [confirmPlan, selectedId, showToast]);
+  }, [confirmPlan, activeSwap, selectedId, showToast]);
 
   const allFiles = useMemo(() => {
     if (!detailInfo) return [] as GgufFile[];
@@ -685,10 +874,33 @@ export default function ModelHubSearch() {
 
   const selectedSearchModel = useMemo(() => results.find(m => m.id === selectedId), [results, selectedId]);
 
-  const confirmTotal = useMemo(() => {
+  const { confirmTotal, confirmSaved } = useMemo(() => {
+    if (!confirmPlan) return { confirmTotal: 0, confirmSaved: 0 };
+    let total = 0;
+    let saved = 0;
+    for (const file of confirmPlan.primary) {
+      const key = fileKey(file);
+      const match = activeSwap ? confirmPlan.bundledEngram.get(key) : undefined;
+      const effective = match ? stripBundledEngramShard(file, match) : file;
+      const disk = match ? confirmPlan.diskStripped.get(key) : confirmPlan.disk.get(key);
+      if (!disk?.allComplete) total += effective.size_bytes;
+      if (match) saved += match.shard.size_bytes;
+    }
+    for (const extra of confirmPlan.extras) {
+      const key = fileKey(extra);
+      if (!confirmPlan.extraChecked.has(key)) continue;
+      if (!confirmPlan.disk.get(key)?.allComplete) {
+        total += extra.size_bytes;
+      }
+    }
+    return { confirmTotal: total, confirmSaved: saved };
+  }, [confirmPlan, activeSwap]);
+
+  const checkedSwapCount = useMemo(() => {
     if (!confirmPlan) return 0;
-    const extras = confirmPlan.extras.filter((f) => confirmPlan.extraChecked.has(fileKey(f)));
-    return [...confirmPlan.primary, ...extras].reduce((sum, f) => sum + f.size_bytes, 0);
+    return confirmPlan.extras.filter(
+      (f) => isSwapRole(f) && confirmPlan.extraChecked.has(fileKey(f)),
+    ).length;
   }, [confirmPlan]);
 
   return (
@@ -711,27 +923,57 @@ export default function ModelHubSearch() {
                 <div className="hub-confirm-sect font-mono tracking-wider uppercase">MODEL WEIGHTS</div>
               )}
               {confirmPlan.primary.map((file) => {
-                const disk = confirmPlan.disk.get(fileKey(file));
+                const key = fileKey(file);
+                const match = confirmPlan.bundledEngram.get(key);
+                const replaced = Boolean(activeSwap && match);
+                const effective = replaced && match ? stripBundledEngramShard(file, match) : file;
+                const disk = replaced ? confirmPlan.diskStripped.get(key) : confirmPlan.disk.get(key);
                 const status = disk?.allComplete
                   ? 'ON DISK — SKIPPED'
-                  : disk?.anyExists
-                    ? 'REPLACES EXISTING PARTS'
-                    : '';
+                  : replaced && match && activeSwap
+                    ? `SKIP SHARD ${match.shardIndex} (${match.matchingSwap.type} → ${activeSwap.type})`
+                    : disk?.anyExists
+                      ? 'REPLACES EXISTING PARTS'
+                      : '';
+                const totalShards = shardCount(file);
+                const keptShards = shardCount(effective);
                 return (
-                  <div key={fileKey(file)} className="hub-confirm-row flex items-center justify-between gap-2 py-1">
+                  <div key={key} className="hub-confirm-row flex items-center justify-between gap-2 py-1">
                     <div className="flex items-center gap-2 min-w-0">
                       <QuantBadge type={file.type} />
-                      <span className="hub-confirm-fallback font-mono truncate">{formatSize(file.size_bytes)}</span>
-                      {shardCount(file) > 1 && (
+                      <span className="hub-confirm-fallback font-mono truncate">{formatSize(effective.size_bytes)}</span>
+                      {totalShards > 1 && (
                         <span className="hub-file-shards shrink-0 rounded-sm border px-1 py-0.5 font-mono">
-                          {shardCount(file)} SHARDS
+                          {replaced ? `${keptShards} OF ${totalShards} SHARDS` : `${totalShards} SHARDS`}
                         </span>
                       )}
                     </div>
-                    {status && <span className="hub-confirm-status font-mono shrink-0">{status}</span>}
+                    {status && (
+                      <span
+                        className={`${replaced ? 'hub-confirm-swap-note' : 'hub-confirm-status'} font-mono shrink-0`}
+                      >
+                        {status}
+                      </span>
+                    )}
                   </div>
                 );
               })}
+
+              {confirmPlan.bundledEngram.size > 0 && checkedSwapCount > 0 && (
+                <label className="hub-confirm-swap-toggle flex items-center gap-2 py-1.5 mt-1 cursor-pointer font-mono">
+                  <input
+                    type="checkbox"
+                    className="hub-file-check"
+                    checked={confirmPlan.replaceBundledEngram}
+                    onChange={toggleReplaceBundledEngram}
+                  />
+                  <span>
+                    {activeSwap
+                      ? `REPLACE BUNDLED ENGRAM SHARD WITH ${activeSwap.type} (ATTACH VIA --PLE)`
+                      : 'REPLACE BUNDLED ENGRAM SHARD (PICK ONE SWAP BELOW)'}
+                  </span>
+                </label>
+              )}
 
               {confirmPlan.extras.length > 0 && (
                 <>
@@ -739,17 +981,43 @@ export default function ModelHubSearch() {
                     ALSO IN THIS REPO ({confirmPlan.extras.length})
                   </div>
                   <p className="hub-confirm-note font-mono py-1">
-                    OPTIONAL — NOTHING HERE IS NEEDED TO RUN A QUANT
+                    {confirmPlan.bundledEngram.size > 0
+                      ? 'OPTIONAL — PICK A SWAP BELOW TO REPLACE THE PACK\u2019S BUNDLED ENGRAM SHARD'
+                      : 'OPTIONAL — NOTHING HERE IS NEEDED TO RUN A QUANT'}
                   </p>
                   {confirmPlan.extras.map((file) => {
                     const key = fileKey(file);
                     const role = roleOf(file);
+                    const checked = confirmPlan.extraChecked.has(key);
+                    const onDisk = confirmPlan.disk.get(key)?.allComplete ?? false;
+                    const isBundledForAll =
+                      isSwapRole(file)
+                      && confirmPlan.primary.length > 0
+                      && confirmPlan.primary.every((q) => {
+                        const m = confirmPlan.bundledEngram.get(fileKey(q));
+                        return m && fileKey(m.matchingSwap) === key;
+                      });
+                    const isActiveReplacement = Boolean(activeSwap && fileKey(activeSwap) === key);
+                    const rowTag = isActiveReplacement
+                      ? onDisk
+                        ? 'REPLACES · ON DISK'
+                        : 'REPLACES'
+                      : onDisk
+                        ? 'ON DISK'
+                        : isBundledForAll && !activeSwap
+                          ? 'BUNDLED'
+                          : '';
                     return (
-                      <label key={key} className="hub-confirm-row hub-confirm-row--extra flex items-center gap-2 py-1 cursor-pointer">
+                      <label
+                        key={key}
+                        className={`hub-confirm-row hub-confirm-row--extra flex items-center gap-2 py-1 cursor-pointer${
+                          isActiveReplacement ? ' hub-confirm-row--swap-active' : ''
+                        }`}
+                      >
                         <input
                           type="checkbox"
                           className="hub-file-check"
-                          checked={confirmPlan.extraChecked.has(key)}
+                          checked={checked}
                           onChange={() => toggleExtra(key)}
                         />
                         <span className={`hub-role hub-role--${role}`} title={roleHint(file)}>
@@ -757,6 +1025,15 @@ export default function ModelHubSearch() {
                         </span>
                         <QuantBadge type={file.type} />
                         {folderAddsInfo(file) && <span className="hub-file-folder">{file.folder}/</span>}
+                        {rowTag && (
+                          <span
+                            className={`${
+                              isActiveReplacement ? 'hub-confirm-swap-tag' : 'hub-confirm-status'
+                            } font-mono shrink-0`}
+                          >
+                            {rowTag}
+                          </span>
+                        )}
                         <span className="hub-confirm-fallback font-mono ml-auto">{formatSize(file.size_bytes)}</span>
                       </label>
                     );
@@ -765,8 +1042,11 @@ export default function ModelHubSearch() {
               )}
             </div>
 
-            <div className="hub-confirm-total font-mono tracking-wider mt-2 pt-2">
-              TOTAL {formatSize(confirmTotal)}
+            <div className="hub-confirm-total font-mono tracking-wider mt-2 pt-2 flex items-center justify-between gap-2">
+              <span>TOTAL {formatSize(confirmTotal)}</span>
+              {confirmSaved > 0 && (
+                <span className="hub-confirm-saved">SAVED {formatSize(confirmSaved)}</span>
+              )}
             </div>
 
             <div className="flex items-center gap-2 justify-end mt-2">

@@ -543,3 +543,26 @@
   color: var(--theme-text-muted);
   border-top: 1px solid color-mix(in srgb, var(--theme-border) 50%, transparent);
 }
+
+.hub-confirm-swap-note {
+  font-size: var(--type-tiny);
+  color: var(--theme-info);
+}
+
+.hub-confirm-swap-toggle {
+  font-size: var(--type-tiny);
+  color: var(--theme-text-muted);
+}
+
+.hub-confirm-swap-tag {
+  font-size: var(--type-tiny);
+  color: var(--theme-info);
+}
+
+.hub-confirm-row--swap-active {
+  background: color-mix(in srgb, var(--theme-info) 10%, transparent);
+}
+
+.hub-confirm-saved {
+  color: var(--theme-accent);
+}
