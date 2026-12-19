@@ -51,6 +51,9 @@ pub fn parse_scan_output(stdout: &str, stderr: &str) -> Option<FitScanRaw> {
         host_mib,
         gpu_components_mib,
         host_components_mib,
+        engram_mib: None,
+        moe_borrow_mib: None,
+        moe_borrow_n_tokens: None,
         fitted_ngl: None,
     })
 }
@@ -89,5 +92,22 @@ mod tests {
         let once = 10238.0 + 2176.0 + 1136.0;
         assert!((raw.vram_mib - once).abs() < 0.1);
         assert_eq!(raw.gpu_breakdown_mib.as_ref().map(|g: &Vec<f64>| g.len()), Some(1));
+        assert_eq!(raw.engram_mib, None);
+        assert_eq!(raw.moe_borrow_mib, None);
+        assert_eq!(raw.moe_borrow_n_tokens, None);
+    }
+
+    #[test]
+    fn master_fit_print_parses_lazy_and_moe_borrow_metadata() {
+        const OUT: &str = "\
+CUDA0 6000 1200 900 borrow=512 borrow_tok=31
+CUDA1 6000 1200 900 borrow=384 borrow_tok=16
+Host 279347 0 52 lazy=128921
+";
+        let raw = parse_scan_output(OUT, "").expect("patched fit-print");
+        assert_eq!(raw.vram_mib, 16200.0);
+        assert_eq!(raw.engram_mib, Some(128921.0));
+        assert_eq!(raw.moe_borrow_mib, Some(896.0));
+        assert_eq!(raw.moe_borrow_n_tokens, Some(16));
     }
 }

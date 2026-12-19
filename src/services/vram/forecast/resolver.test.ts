@@ -472,7 +472,7 @@ describe("forecast resolver states", () => {
     expect(chooseSecondCtx(4096, [4096, 8192, 16_384, 32_768, 65_536])).toBe(32_768);
   });
 
-  it("computeAutoMoeCacheGb sizes single and asymmetric multi-GPU caches safely", () => {
+  it("computeAutoMoeCacheGb sizes single and asymmetric multi-GPU caches with and without -ts", () => {
     // Single 16 GB GPU: 16 - 4 base - 1.25 headroom = 10.75 GB, snapped to 256 MiB, capped by hostExpertsGb
     const single = computeAutoMoeCacheGb({
       perGpuBaseGb: [4],
@@ -482,17 +482,29 @@ describe("forecast resolver states", () => {
     });
     expect(single.totalCacheGb).toBeCloseTo(10.75, 1);
 
-    // Asymmetric 16 GB + 96 GB with 0.5 / 0.5 split: tightest card (16 GB) caps total cache
-    const multi = computeAutoMoeCacheGb({
+    // Asymmetric 16 GB + 96 GB WITH explicit -ts 0.5 / 0.5: tightest card (16 GB) caps total cache
+    const multiWithTs = computeAutoMoeCacheGb({
+      perGpuBaseGb: [2, 2],
+      gpuAvailableGb: [16, 96],
+      hostExpertsGb: 40,
+      targetIdx: 0,
+      splitWeights: [0.5, 0.5],
+    });
+    // 16 - 2 - 1.25 = 12.75 avail on GPU0 -> / 0.5 = 25.5 GB total (12.75 per card)
+    expect(multiWithTs.totalCacheGb).toBeCloseTo(25.5, 1);
+    expect(multiWithTs.perGpuCacheGb[0]).toBeCloseTo(12.75, 1);
+    expect(multiWithTs.perGpuCacheGb[1]).toBeCloseTo(12.75, 1);
+
+    // Asymmetric 16 GB + 96 GB WITHOUT -ts: upstream splits by remaining free VRAM (14 vs 94 GB),
+    // so both cards contribute proportionally and all 40 GB of host experts fit in cache.
+    const multiNoTs = computeAutoMoeCacheGb({
       perGpuBaseGb: [2, 2],
       gpuAvailableGb: [16, 96],
       hostExpertsGb: 40,
       targetIdx: 0,
     });
-    // 16 - 2 - 1.25 = 12.75 avail on GPU0 -> / 0.5 = 25.5 GB total (12.75 per card)
-    expect(multi.totalCacheGb).toBeCloseTo(25.5, 1);
-    expect(multi.perGpuCacheGb[0]).toBeCloseTo(12.75, 1);
-    expect(multi.perGpuCacheGb[1]).toBeCloseTo(12.75, 1);
+    expect(multiNoTs.totalCacheGb).toBeCloseTo(40.0, 1);
+    expect(multiNoTs.perGpuCacheGb[1]).toBeGreaterThan(multiNoTs.perGpuCacheGb[0] * 5);
   });
 
   it("evaluate with moeCpuExperts + moeCacheAuto sizes cache and keeps CTX ribbon on base", () => {
@@ -678,5 +690,146 @@ describe("forecast resolver states", () => {
     expect(m.fits).toBe(true);
     expect(m.style.launchPaint).toBe("fit");
     expect(m.style.vramNeedTone).toBe("ok");
+  });
+
+  it("Overdrive picks --load-mode none vs dio for in-graph CUDA lookup and enforces Windows multi-GPU WDDM pin cap", () => {
+    // 384 GB host, 340 GB free, 146.9 GB host experts, 1 GPU: 2*146.9 + 4 = 297.8 <= 340 -> none
+    const pinNone = evaluate(
+      input({
+        modelMeta: { ...input({}).modelMeta, file_size_bytes: Math.round(279.8 * 1024 ** 3) },
+        fitProbeVramMib: Math.round(10.9 * 1024),
+        fitProbeHostMib: Math.round(272.8 * 1024),
+        fitProbeEngramMib: Math.round(125.9 * 1024),
+        moeCpuExperts: true,
+        moeCacheAuto: true,
+        ramManufacturedGb: 384,
+        ramAvailableGb: 340,
+      }),
+    )!;
+    expect(pinNone.moeOverdrive?.ssdPaged).toBe(false);
+    expect(pinNone.moeOverdrive?.recommendedLoadMode).toBe("none");
+    expect(pinNone.moeOverdrive?.hostExpertsGb).toBeCloseTo(146.9, 1);
+
+    // Same model on 384 GB host with 220 GB free: 146.9 + 4 <= 220 < 2*146.9 + 4 -> dio
+    const pinDio = evaluate(
+      input({
+        modelMeta: { ...input({}).modelMeta, file_size_bytes: Math.round(279.8 * 1024 ** 3) },
+        fitProbeVramMib: Math.round(10.9 * 1024),
+        fitProbeHostMib: Math.round(272.8 * 1024),
+        fitProbeEngramMib: Math.round(125.9 * 1024),
+        moeCpuExperts: true,
+        moeCacheAuto: true,
+        ramManufacturedGb: 384,
+        ramAvailableGb: 220,
+      }),
+    )!;
+    expect(pinDio.moeOverdrive?.ssdPaged).toBe(false);
+    expect(pinDio.moeOverdrive?.recommendedLoadMode).toBe("dio");
+
+    // Same model split across 2 GPUs on 384 GB Windows host: WDDM pin budget = (192 - 4) / 2 = 94 GB < 146.9 -> ssdPaged
+    const dualGpuPinCap = evaluate(
+      input({
+        gpus: [gpu(), { ...gpu(), index: 1 }],
+        engineConfig: {
+          ...input({}).engineConfig,
+          extra_params: { ctx: "65536", kv_quant: "q8_0", split: "layer", device: "GPU-0,GPU-1" },
+        },
+        modelMeta: { ...input({}).modelMeta, file_size_bytes: Math.round(279.8 * 1024 ** 3) },
+        fitProbeVramMib: Math.round(12.0 * 1024),
+        fitProbeGpuBreakdownMib: [Math.round(6.0 * 1024), Math.round(6.0 * 1024)],
+        fitProbeHostMib: Math.round(272.8 * 1024),
+        fitProbeEngramMib: Math.round(125.9 * 1024),
+        moeCpuExperts: true,
+        moeCacheAuto: true,
+        ramManufacturedGb: 384,
+        ramAvailableGb: 340,
+      }),
+    )!;
+    expect(dualGpuPinCap.moeOverdrive?.ssdPaged).toBe(true);
+    expect(dualGpuPinCap.moeOverdrive?.recommendedLoadMode).toBeUndefined();
+  });
+
+  it("DIRECT -ncmoe trim subtracts offloaded experts from VRAM, adds pinned RAM, and fits without --no-host", () => {
+    const dual96 = [
+      { ...gpu(), index: 0, memory_total: 97_280, memory_free: 96_563, memory_total_manufactured: 98_304 },
+      { ...gpu(), index: 1, memory_total: 97_280, memory_free: 96_563, memory_total_manufactured: 98_304 },
+    ];
+    const m = evaluate(
+      input({
+        gpus: dual96,
+        engineConfig: {
+          ...input({}).engineConfig,
+          extra_params: { ctx: "32768", kv_quant: "q4_0", split: "layer", device: "GPU-0,GPU-1", n_cpu_moe: 2 },
+        },
+        modelMeta: { ...input({}).modelMeta, file_size_bytes: Math.round(311.5 * 1024 ** 3) },
+        fitProbeVramMib: Math.round(186.9 * 1024),
+        fitProbeHostMib: Math.round(126.6 * 1024),
+        fitProbeEngramMib: Math.round(125.9 * 1024),
+        layerSplitMib: [Math.round(89.0 * 1024), Math.round(88.5 * 1024)],
+        ncmoeLayers: 2,
+        ncmoeOffloadedGb: 9.4,
+        ramManufacturedGb: 256,
+        ramAvailableGb: 230,
+      }),
+    )!;
+    expect(m.fits).toBe(true);
+    expect(m.style.launchPaint).toBe("fit");
+    expect(m.ncmoeTrim).toEqual({
+      layers: 2,
+      offloadedGb: 9.4,
+      ssdPaged: false,
+      recommendedLoadMode: "none",
+    });
+    expect(m.ramTotalGb).toBeGreaterThanOrEqual(9.5);
+    expect(m.ramTotalGb).toBeLessThan(12.0);
+  });
+
+  it("Overdrive + spec reserves extra compute headroom and folds measured moe_borrow into TG coverage", () => {
+    const baseOverdrive = evaluate(
+      input({
+        fitProbeVramMib: 10 * 1024,
+        fitProbeHostMib: 120 * 1024,
+        fitProbeComponentsMib: [{ model_mib: 6000, ctx_mib: 2240, compute_mib: 2000 }],
+        moeCpuExperts: true,
+        moeCacheAuto: true,
+      }),
+    )!;
+    const withMtp = evaluate(
+      input({
+        engineConfig: {
+          ...input({}).engineConfig,
+          extra_params: { ctx: "65536", kv_quant: "q8_0", split: "none", spec_type: "draft-mtp" },
+        },
+        fitProbeVramMib: 10 * 1024,
+        fitProbeHostMib: 120 * 1024,
+        fitProbeComponentsMib: [{ model_mib: 6000, ctx_mib: 2240, compute_mib: 2000 }],
+        moeCpuExperts: true,
+        moeCacheAuto: true,
+      }),
+    )!;
+    expect(withMtp.moeOverdrive!.cacheMib).toBeLessThan(baseOverdrive.moeOverdrive!.cacheMib);
+
+    // Measured compute-buffer borrow boosts TG coverage without inflating vramTotalGb
+    const withBorrow = evaluate(
+      input({
+        learnedCurve: [launchPoint(65_536, 10, 100)],
+        learnedMoeBorrowMib: 10 * 1024,
+        moeCpuExperts: true,
+        moeCacheAuto: false,
+        moeCacheMib: 40 * 1024,
+      }),
+    )!;
+    const withoutBorrow = evaluate(
+      input({
+        learnedCurve: [launchPoint(65_536, 10, 100)],
+        moeCpuExperts: true,
+        moeCacheAuto: false,
+        moeCacheMib: 40 * 1024,
+      }),
+    )!;
+    expect(withBorrow.vramTotalGb).toBeCloseTo(withoutBorrow.vramTotalGb, 2);
+    expect(withBorrow.moeOverdrive?.borrowedCacheMib).toBe(10 * 1024);
+    expect(withBorrow.moeOverdrive?.coveragePct).toBe(50);
+    expect(withoutBorrow.moeOverdrive?.coveragePct).toBe(40);
   });
 });

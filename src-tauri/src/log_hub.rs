@@ -959,7 +959,14 @@ impl LogHub {
                         crate::engine_memory_view::MemorySource::Core,
                         agrees,
                     );
-                    core
+                    let mut merged = core;
+                    if merged.engram_mib.is_none() {
+                        merged.engram_mib = parsed.engram_mib;
+                    }
+                    if merged.moe_borrow_mib.is_none() {
+                        merged.moe_borrow_mib = parsed.moe_borrow_mib;
+                    }
+                    merged
                 }
             }
             (Some(core), None) => {

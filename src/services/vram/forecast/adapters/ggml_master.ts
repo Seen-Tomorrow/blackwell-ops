@@ -68,8 +68,41 @@ function targetGpuIdx(input: ForecastInput, gpuAvailable: number[]): number {
 }
 
 /**
+ * Per-device share of `--moe-cache-mib` matching upstream `llama_moe_cache`:
+ * - With explicit `--tensor-split` (`splitWeights`): proportional to `splitWeights[i]`.
+ * - Without `--tensor-split`: proportional to each active device's free memory after model + context
+ *   (`free_i - base_i`), NOT base model weight size.
+ */
+function moeCacheDeviceWeights(opts: {
+  activeIndices: number[];
+  perGpuBaseGb: number[];
+  gpuAvailableGb: number[];
+  splitWeights?: number[];
+}): Map<number, number> {
+  const { activeIndices, perGpuBaseGb, gpuAvailableGb, splitWeights } = opts;
+  const hasExplicitSplit =
+    splitWeights != null && activeIndices.some((i) => (splitWeights[i] ?? 0) > 0);
+  const rawWeights = activeIndices.map((i) => {
+    if (hasExplicitSplit) {
+      return Math.max(0, splitWeights![i] ?? 0);
+    }
+    return Math.max(0.01, (gpuAvailableGb[i] ?? 0) - (perGpuBaseGb[i] ?? 0));
+  });
+  const weightSum = rawWeights.reduce((a, b) => a + b, 0);
+  const weights = new Map<number, number>();
+  activeIndices.forEach((gpuIdx, pos) => {
+    weights.set(
+      gpuIdx,
+      weightSum > 0 ? rawWeights[pos] / weightSum : 1 / activeIndices.length,
+    );
+  });
+  return weights;
+}
+
+/**
  * Multi-GPU AUTO expert cache sizing:
- * Upstream llama.cpp splits `--moe-cache-mib` across active GPUs using `--tensor-split` weights.
+ * Upstream llama.cpp splits `--moe-cache-mib` across active GPUs using `--tensor-split` weights
+ * when set, or remaining free device memory (`free_i - base_i`) otherwise.
  * Each active GPU `i` caps total cache at `(free_i - base_i - reserve_i) / w_i`; the tightest
  * card wins, capped by `hostExpertsGb`, snapped down to 256 MiB.
  */
@@ -79,6 +112,8 @@ export function computeAutoMoeCacheGb(opts: {
   hostExpertsGb: number;
   targetIdx: number;
   splitWeights?: number[];
+  /** Extra per-card reserve (e.g. unshared draft/MTP compute buffer when MoE cache borrows compute). */
+  extraReservePerGpuGb?: number[];
 }): { totalCacheGb: number; perGpuCacheGb: number[] } {
   const n = opts.perGpuBaseGb.length;
   const zero = { totalCacheGb: 0, perGpuCacheGb: Array(n).fill(0) };
@@ -93,21 +128,18 @@ export function computeAutoMoeCacheGb(opts: {
     activeIndices.push(idx);
   }
 
-  const rawWeights = activeIndices.map((i) => {
-    const sw = opts.splitWeights?.[i];
-    if (sw != null && sw > 0) return sw;
-    return opts.perGpuBaseGb[i] > 0.1 ? opts.perGpuBaseGb[i] : 1;
-  });
-  const weightSum = rawWeights.reduce((a, b) => a + b, 0);
-  const weights = new Map<number, number>();
-  activeIndices.forEach((gpuIdx, pos) => {
-    weights.set(gpuIdx, weightSum > 0 ? rawWeights[pos] / weightSum : 1 / activeIndices.length);
+  const weights = moeCacheDeviceWeights({
+    activeIndices,
+    perGpuBaseGb: opts.perGpuBaseGb,
+    gpuAvailableGb: opts.gpuAvailableGb,
+    splitWeights: opts.splitWeights,
   });
 
   let maxFitTotalGb = Number.POSITIVE_INFINITY;
   for (const i of activeIndices) {
     const free = Math.max(0, opts.gpuAvailableGb[i] ?? 0);
-    const reserve = Math.max(1.25, freePoolHeadroomGb(free) + 0.25);
+    const extraReserve = Math.max(0, opts.extraReservePerGpuGb?.[i] ?? 0);
+    const reserve = Math.max(1.25, freePoolHeadroomGb(free) + 0.25) + extraReserve;
     const avail = Math.max(0, free - opts.perGpuBaseGb[i] - reserve);
     const w = weights.get(i) ?? 0;
     if (w > 0) {
@@ -420,7 +452,13 @@ function evaluateGgmlMaster(input: ForecastInput): VramManifest | null {
   if (baseWithDraft == null || !Number.isFinite(baseWithDraft) || baseWithDraft <= 0) {
     return null;
   }
-  const estimateGb = baseWithDraft;
+  const cpuExperts = input.moeCpuExperts === true;
+  const ncmoeLayers = !cpuExperts ? Math.max(0, Math.round(input.ncmoeLayers ?? 0)) : 0;
+  const ncmoeOffloadedGb = ncmoeLayers > 0 ? Math.max(0, input.ncmoeOffloadedGb ?? 0) : 0;
+  const ncmoeActive = ncmoeLayers > 0 && ncmoeOffloadedGb > 0.05;
+  const estimateGb = ncmoeActive
+    ? Math.max(0.1, baseWithDraft - ncmoeOffloadedGb)
+    : baseWithDraft;
 
   const learnedGb = source.startsWith("launch") ? estimateGb : null;
   const hostMeasuredGb = chosenHostGb;
@@ -459,30 +497,41 @@ function evaluateGgmlMaster(input: ForecastInput): VramManifest | null {
   // host figure (125.9 GB on DeepSeek-V4.1). Counting it as spill made every such model
   // paint OVER FREE · SPILL even when the launch offloads nothing.
   const engramNeedGb = engramGb;
-  const cpuExperts = input.moeCpuExperts === true;
   const autoCache = cpuExperts && input.moeCacheAuto === true;
-  // Conservation check: non-Engram model weights on host cannot exceed (file_size - engram).
-  // On models like DeepSeek-V4.1, `llama-fit-params` includes the 125.9 GB Engram table in
-  // its Host column (272.8 GB > 279.8 - 125.9 = 153.9 GB), whereas Qwen3.8-Flash lazy-read
-  // PLE is excluded from Host (32.3 GB <= 61.9 - 26.8 = 35.1 GB).
+  // Exact lazy bytes from patched `llama-fit-params` (`Host ... lazy=N` via `llama_model_lazy_size`)
+  // or patched `/memory` ledger (`kind="model_lazy"`). When present:
+  // - Probe rows ALWAYS include `model_lazy` inside `Host model_mib` / `hostMeasuredGb`.
+  // - Learned launch rows already subtracted `engram_mib` from `entry.host_mib` in `vram_learn.rs`,
+  //   while `host_components_mib.model_mib` still carries raw host weights.
+  // Older unpatched binaries fall back to the 4 GiB conservation check below.
+  const probeLazyExact = isProbeSource && (input.fitProbeEngramMib ?? 0) > 0;
+  const launchLazyExact = !isProbeSource && (input.learnedEngramMib ?? 0) > 0;
   const LAZY_ENGRAM_THRESHOLD_GB = 4.0;
-  const engramIsLazy = engramNeedGb > LAZY_ENGRAM_THRESHOLD_GB;
+  const engramIsLazy =
+    probeLazyExact || launchLazyExact || engramNeedGb > LAZY_ENGRAM_THRESHOLD_GB;
   const nonEngramModelGb = Math.max(0, weightGb - engramNeedGb);
-  const hostAlreadyIncludesEngram =
-    engramNeedGb > 0
-    && hostMeasuredGb != null
-    && hostMeasuredGb >= engramNeedGb
-    && (!cpuExperts || hostMeasuredGb > nonEngramModelGb + 2.0);
+  const hostAlreadyIncludesEngram = probeLazyExact
+    ? hostMeasuredGb != null && hostMeasuredGb >= engramNeedGb
+    : launchLazyExact
+      ? false
+      : engramNeedGb > 0
+        && hostMeasuredGb != null
+        && hostMeasuredGb >= engramNeedGb
+        && (!cpuExperts || hostMeasuredGb > nonEngramModelGb + 2.0);
   const rawHostModelGb =
     input.fitProbeHostModelMib != null
       ? input.fitProbeHostModelMib / 1024
       : input.learnedHostModelMib != null
         ? input.learnedHostModelMib / 1024
         : null;
-  const residentHostModelGb =
-    rawHostModelGb != null && hostAlreadyIncludesEngram && engramIsLazy
-      ? Math.max(0, rawHostModelGb - engramNeedGb)
-      : rawHostModelGb;
+  const residentHostModelGb = (() => {
+    const baseModel =
+      rawHostModelGb != null && engramIsLazy && (hostAlreadyIncludesEngram || launchLazyExact) && rawHostModelGb >= engramNeedGb
+        ? Math.max(0, rawHostModelGb - engramNeedGb)
+        : rawHostModelGb;
+    if (!ncmoeActive) return baseModel;
+    return (baseModel ?? 0) + ncmoeOffloadedGb;
+  })();
   // Only host MODEL weights above the by-design lookup table are a weight spill.
   // Total host memory at high CTX (e.g. 512K+) includes compute/context buffers that can
   // exceed 2.5 GB even when 0 weights spill and VRAM has ample headroom.
@@ -572,20 +621,59 @@ function evaluateGgmlMaster(input: ForecastInput): VramManifest | null {
   const baseVramGb = perGpuBaseGb.reduce((sum, gb) => sum + gb, 0);
 
   // `-cmoe` reserves an expert cache in VRAM. In AUTO mode it fills remaining headroom up to
-  // `free - reserve` across active GPUs; in MANUAL mode it adds `moeCacheMib` proportionally.
+  // `free - reserve` across active GPUs; in MANUAL mode it adds `moeCacheMib` using the same
+  // upstream device weights (`-ts` when set, otherwise `free_i - base_i`).
   const hostExpertsGb = cpuExperts
     ? Math.max(0, (hostMeasuredGb ?? 0) - (hostAlreadyIncludesEngram ? engramNeedGb : 0))
     : 0;
-  const residentHostGb = engramIsLazy
+  const baseResidentHostGb = engramIsLazy
     ? Math.max(0, (hostMeasuredGb ?? 0) - (hostAlreadyIncludesEngram ? engramNeedGb : 0))
     : (hostMeasuredGb ?? 0) + (engramNeedGb > 0 && !hostAlreadyIncludesEngram ? engramNeedGb : 0);
+  const residentHostGb = baseResidentHostGb + (ncmoeActive ? ncmoeOffloadedGb : 0);
+
+  // Upstream `llama_context::sched_shareable()` returns false whenever the MoE cache borrows
+  // compute buffers, forcing a paired draft/MTP context to allocate its own compute buffers
+  // instead of sharing the target's (`sched_shared_parent`). Reserve per-GPU compute headroom
+  // when Overdrive + a neural spec draft/MTP run together without an already-measured spec launch.
+  const specTypeNorm = cfgStr(input.engineConfig, "spec_type", "").trim().toLowerCase();
+  const specHasDraftCtx =
+    specTypeNorm.length > 0
+    && specTypeNorm !== "none"
+    && specTypeNorm !== "off"
+    && !specTypeNorm.includes("ngram");
+  const specNeedsUnsharedComputeReserve =
+    cpuExperts && specHasDraftCtx && !(source === "launch_exact" && learnedHasDraft);
+  const activeGpuComponents =
+    (!isProbeSource ? input.learnedGpuComponentsMib : undefined)
+    ?? input.fitProbeComponentsMib
+    ?? undefined;
+  const extraReservePerGpuGb = specNeedsUnsharedComputeReserve
+    ? perGpuBaseGb.map((gb, i) => {
+        if (!(gb > 0.1)) return 0;
+        const compMib = activeGpuComponents?.[i]?.compute_mib ?? 0;
+        return compMib > 0
+          ? Math.min(1.5, Math.max(0.4, (compMib / 1024) * 0.5))
+          : 0.5;
+      })
+    : undefined;
+
   let effectiveCacheGb = 0;
-  const addProportionalCache = (base: number[], cacheGb: number): number[] => {
+  const addWeightedCache = (base: number[], cacheGb: number): number[] => {
     if (!(cacheGb > 0)) return base;
-    const activeSum = base.reduce((sum, gb) => sum + Math.max(0, gb), 0);
-    return activeSum > 0.05
-      ? base.map((gb) => (gb > 0.1 ? gb + (cacheGb * gb) / activeSum : gb))
-      : base.map((gb, i) => (i === tgt ? gb + cacheGb : gb));
+    const activeIndices: number[] = [];
+    for (let i = 0; i < base.length; i++) {
+      if (base[i] > 0.1) activeIndices.push(i);
+    }
+    if (activeIndices.length === 0) {
+      return base.map((gb, i) => (i === tgt ? gb + cacheGb : gb));
+    }
+    const weights = moeCacheDeviceWeights({
+      activeIndices,
+      perGpuBaseGb: base,
+      gpuAvailableGb: gpuAvailable,
+      splitWeights: input.layerSplitMib,
+    });
+    return base.map((gb, i) => gb + cacheGb * (weights.get(i) ?? 0));
   };
   if (cpuExperts && autoCache) {
     const auto = computeAutoMoeCacheGb({
@@ -594,12 +682,13 @@ function evaluateGgmlMaster(input: ForecastInput): VramManifest | null {
       hostExpertsGb,
       targetIdx: tgt,
       splitWeights: input.layerSplitMib,
+      extraReservePerGpuGb,
     });
     effectiveCacheGb = auto.totalCacheGb;
     perGpuLoad = perGpuBaseGb.map((gb, i) => gb + auto.perGpuCacheGb[i]);
   } else {
     effectiveCacheGb = Math.max(0, input.moeCacheMib ?? 0) / 1024;
-    perGpuLoad = addProportionalCache(perGpuBaseGb, effectiveCacheGb);
+    perGpuLoad = addWeightedCache(perGpuBaseGb, effectiveCacheGb);
   }
   const gpuProjectionGb = perGpuLoad.reduce((sum, gb) => sum + gb, 0);
 
@@ -616,12 +705,52 @@ function evaluateGgmlMaster(input: ForecastInput): VramManifest | null {
   const hostRamHeadroom = Math.max(2.0, input.ramAvailableGb * 0.02);
   const overHostRam =
     input.ramAvailableGb > 0 && residentHostGb > input.ramAvailableGb - hostRamHeadroom;
-  const pinnedRamCapGb =
+  // On Windows WDDM, CUDA maps pinned host memory into every initialized GPU against the
+  // system-wide shared GPU memory cap (~50% RAM - 4 GiB, divided across active GPUs; matches
+  // `llama-moe-cache.cpp` `moe_cache_pins::pin`).
+  const activeGpuCountForPin = Math.max(
+    1,
+    perGpuBaseGb.filter((gb) => gb > 0.1).length,
+  );
+  const wddmPinBudgetGb =
     input.ramManufacturedGb > 0
-      ? Math.min(input.ramAvailableGb - hostRamHeadroom, input.ramManufacturedGb * 0.5)
-      : input.ramAvailableGb - hostRamHeadroom;
+      ? Math.max(0, input.ramManufacturedGb * 0.5 - 4.0) / activeGpuCountForPin
+      : Number.POSITIVE_INFINITY;
+  const pinnedRamCapGb = Math.min(
+    Math.max(0, input.ramAvailableGb - hostRamHeadroom),
+    wddmPinBudgetGb,
+  );
   const ssdPaged =
     cpuExperts && input.ramAvailableGb > 0 && hostExpertsGb > Math.max(0, pinnedRamCapGb);
+  const ncmoeSsdPaged =
+    ncmoeActive && input.ramAvailableGb > 0 && ncmoeOffloadedGb > Math.max(0, pinnedRamCapGb);
+  const ncmoeLoadMode: "none" | "dio" | undefined = (() => {
+    if (!ncmoeActive || ncmoeSsdPaged) return undefined;
+    if (!(input.ramAvailableGb > 0) || !(residentHostGb > 0.05)) return undefined;
+    if (residentHostGb > pinnedRamCapGb || residentHostGb + 4.0 > input.ramAvailableGb) {
+      return undefined;
+    }
+    return 2 * residentHostGb + 4.0 <= input.ramAvailableGb ? "none" : "dio";
+  })();
+  // Unlock CUDA in-graph MoE cache lookup (`docs/moe-cache.md`: requires `-lm none` / `dio` /
+  // `mlock`, NOT `-lm auto` mmap even when pinned in place) whenever host weights fit inside
+  // Windows' WDDM pinned budget and available RAM + 4 GiB margin.
+  const overdriveLoadMode: "none" | "dio" | undefined = (() => {
+    if (!cpuExperts || ssdPaged) return undefined;
+    if (!(input.ramAvailableGb > 0) || !(residentHostGb > 0.05)) return undefined;
+    if (residentHostGb > pinnedRamCapGb || residentHostGb + 4.0 > input.ramAvailableGb) {
+      return undefined;
+    }
+    return 2 * residentHostGb + 4.0 <= input.ramAvailableGb ? "none" : "dio";
+  })();
+  const rawMoeBorrowMib =
+    cpuExperts && effectiveCacheGb > 0
+      ? (!isProbeSource
+          ? (input.learnedMoeBorrowMib ?? 0)
+          : (input.fitProbeMoeBorrowMib ?? input.learnedMoeBorrowMib ?? 0))
+      : 0;
+  const borrowedCacheMib = Math.max(0, Math.round(rawMoeBorrowMib));
+  const effectiveTgCacheGb = effectiveCacheGb + borrowedCacheMib / 1024;
   const residentWeightGb = engramIsLazy ? nonEngramModelGb : weightGb;
   const modelFootprintGb = Math.max(gpuProjectionGb, residentWeightGb);
   const overSystemMemory = ssdPaged
@@ -645,7 +774,8 @@ function evaluateGgmlMaster(input: ForecastInput): VramManifest | null {
 
   const realSpill =
     !cpuExperts &&
-    (hostOffloadGb > 2.5 || (targetAvail > 0 && gpuProjectionGb > targetAvail - freePoolHeadroomGb(targetAvail)));
+    ((!ncmoeActive && hostOffloadGb > 2.5)
+      || (targetAvail > 0 && gpuProjectionGb > targetAvail - freePoolHeadroomGb(targetAvail)));
   const useOffloadPalette = !cpuExperts && ((trustFitAtLoad && exceedsGpuPool) || realSpill);
   const multiGpuLoad = perGpuLoad.filter((gb) => gb > 0.1).length > 1;
 
@@ -747,7 +877,7 @@ function evaluateGgmlMaster(input: ForecastInput): VramManifest | null {
     freeUtil: vramFreeUtil,
     freeGb: targetAvail,
     estimateGb: autoCache ? baseVramGb : gpuProjectionGb,
-    hostOffloadGb: cpuExperts ? 0 : hostSpillLikeGb,
+    hostOffloadGb: cpuExperts || ncmoeActive ? 0 : hostSpillLikeGb,
     overSystemMemory,
   });
   const spill = !cpuExperts && (realSpill || insets.realSpill);
@@ -757,11 +887,17 @@ function evaluateGgmlMaster(input: ForecastInput): VramManifest | null {
       : ssdPaged
         ? "warn"
         : "ok"
-    : ramNeedToneForHost({
-        overSystemMemory,
-        hostOffloadGb: hostSpillLikeGb,
-        realSpill: spill,
-      });
+    : ncmoeActive
+      ? overSystemMemory
+        ? "hot"
+        : ncmoeSsdPaged
+          ? "warn"
+          : "ok"
+      : ramNeedToneForHost({
+          overSystemMemory,
+          hostOffloadGb: hostSpillLikeGb,
+          realSpill: spill,
+        });
 
   // The lookup table is host by design and is deliberately absent from the engine's host
   // buffer ledger. Put it back into the RAM total; it is not VRAM and not a weight spill.
@@ -882,13 +1018,23 @@ function evaluateGgmlMaster(input: ForecastInput): VramManifest | null {
           active: true,
           autoCache,
           cacheMib,
+          borrowedCacheMib: borrowedCacheMib > 0 ? borrowedCacheMib : undefined,
           baseVramGb: round2(baseVramGb),
           hostExpertsGb: round2(hostExpertsGb),
           coveragePct:
             hostExpertsGb > 0.05
-              ? Math.min(100, Math.round((effectiveCacheGb / hostExpertsGb) * 100))
+              ? Math.min(100, Math.round((effectiveTgCacheGb / hostExpertsGb) * 100))
               : 0,
           ssdPaged,
+          recommendedLoadMode: overdriveLoadMode,
+        }
+      : undefined,
+    ncmoeTrim: ncmoeActive
+      ? {
+          layers: ncmoeLayers,
+          offloadedGb: round2(ncmoeOffloadedGb),
+          ssdPaged: ncmoeSsdPaged,
+          recommendedLoadMode: ncmoeLoadMode,
         }
       : undefined,
     forecastFreeGb: round2(targetAvail),

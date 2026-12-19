@@ -1,8 +1,34 @@
+diff --git a/common/fit.cpp b/common/fit.cpp
+index 161a2e85e..cf64bb79c 100644
+--- a/common/fit.cpp
++++ b/common/fit.cpp
+@@ -1234,6 +1234,12 @@ void common_fit_print(
+         printf("%zu ", dmd[id].mb.model/1024/1024);
+         printf("%zu ", dmd[id].mb.context/1024/1024);
+         printf("%zu ", dmd[id].mb.compute/1024/1024);
++        if (dmd[id].moe_borrow > 0) {
++            printf("borrow=%zu ", dmd[id].moe_borrow/1024/1024);
++        }
++        if (dmd[id].moe_borrow_n_tokens > 0) {
++            printf("borrow_tok=%u ", dmd[id].moe_borrow_n_tokens);
++        }
+         printf("\n");
+     }
+ 
+@@ -1241,5 +1247,8 @@ void common_fit_print(
+     printf("%zu ", dmd.back().mb.model/1024/1024);
+     printf("%zu ", dmd.back().mb.context/1024/1024);
+     printf("%zu ", dmd.back().mb.compute/1024/1024);
++    if (dmd.back().model_lazy > 0) {
++        printf("lazy=%zu ", dmd.back().model_lazy/1024/1024);
++    }
+     printf("\n");
+ }
 diff --git a/include/llama.h b/include/llama.h
-index 3fb2bb3cc..bf958eef4 100644
+index a827f525c..f0b7728a2 100644
 --- a/include/llama.h
 +++ b/include/llama.h
-@@ -1771,6 +1771,11 @@ extern "C" {
+@@ -1780,6 +1780,11 @@ extern "C" {
              ggml_opt_epoch_callback   callback_train,
              ggml_opt_epoch_callback   callback_eval);
  
@@ -15,7 +41,7 @@ index 3fb2bb3cc..bf958eef4 100644
  }
  #endif
 diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
-index 426c48741..53e8a2933 100644
+index 1638cd8db..89d0cb608 100644
 --- a/src/CMakeLists.txt
 +++ b/src/CMakeLists.txt
 @@ -28,6 +28,7 @@ set(LLAMA_CORE_SOURCES
@@ -27,7 +53,7 @@ index 426c48741..53e8a2933 100644
      llama-memory-hybrid.cpp
      llama-memory-hybrid-iswa.cpp
 diff --git a/src/llama-context.cpp b/src/llama-context.cpp
-index f074ae53a..98313ac9f 100644
+index e8300fe6f..39846dc75 100644
 --- a/src/llama-context.cpp
 +++ b/src/llama-context.cpp
 @@ -1,4 +1,5 @@
@@ -36,7 +62,7 @@ index f074ae53a..98313ac9f 100644
  
  #include "ggml.h"
  #include "llama-arch.h"
-@@ -558,6 +559,7 @@ llama_context::llama_context(
+@@ -560,6 +561,7 @@ llama_context::llama_context(
                  throw std::runtime_error("failed to reserve initial output buffer");
              }
  
@@ -44,17 +70,17 @@ index f074ae53a..98313ac9f 100644
              LLAMA_LOG_INFO("%s: %10s  output buffer size = %8.2f MiB\n", __func__,
                      ggml_backend_buffer_name    (buf_output.get()),
                      ggml_backend_buffer_get_size(buf_output.get()) / 1024.0 / 1024.0);
-@@ -1106,6 +1108,9 @@ void llama_context::sched_reserve() {
+@@ -1166,6 +1168,9 @@ void llama_context::sched_reserve() {
              backend_buf_exp_size[i] = ggml_backend_sched_get_buffer_size(sched.get(), backend);
          }
          if (backend_buf_exp_size[i] > 1) {
-+            if (!sched_child) {
++            if (!sched_child && !model.no_alloc()) {
 +                llama_memory_record(ggml_backend_buft_name(buft), __func__, "compute", backend_buf_exp_size[i] / 1024.0 / 1024.0);
 +            }
              LLAMA_LOG_INFO("%s: %10s compute buffer size = %8.2f MiB\n", __func__,
                      ggml_backend_buft_name(buft),
                      backend_buf_exp_size[i] / 1024.0 / 1024.0);
-@@ -1764,6 +1769,7 @@ void llama_context::layer_inp_dev_alloc() {
+@@ -1839,6 +1844,7 @@ void llama_context::layer_inp_dev_alloc() {
          return;
      }
  
@@ -62,7 +88,7 @@ index f074ae53a..98313ac9f 100644
      LLAMA_LOG_INFO("%s: %10s layer input buffer size = %8.2f MiB (%d layers)\n", __func__,
              ggml_backend_buffer_name(buf_layer_inp_dev.get()), ggml_backend_buffer_get_size(buf_layer_inp_dev.get())/1024.0/1024.0, (int) n_layer_inp);
  
-@@ -1832,6 +1838,7 @@ bool llama_context::h_nextn_dev_alloc() {
+@@ -1907,6 +1913,7 @@ bool llama_context::h_nextn_dev_alloc() {
          return fail("the device has no events");
      }
  
@@ -146,7 +172,7 @@ index 000000000..f5f8d8645
 +// Host hook for backend buffer allocations (see llama_set_memory_record_cb).
 +void llama_memory_record(const char * device, const char * tag, const char * kind, double mib);
 diff --git a/src/llama-memory-recurrent.cpp b/src/llama-memory-recurrent.cpp
-index fb7f01a68..c1154b996 100644
+index cb00a9f8a..e73c2a13d 100644
 --- a/src/llama-memory-recurrent.cpp
 +++ b/src/llama-memory-recurrent.cpp
 @@ -1,4 +1,5 @@
@@ -155,7 +181,7 @@ index fb7f01a68..c1154b996 100644
  
  #include "ggml-backend.h"
  #include "llama-impl.h"
-@@ -152,6 +153,7 @@ llama_memory_recurrent::llama_memory_recurrent(
+@@ -157,6 +158,7 @@ llama_memory_recurrent::llama_memory_recurrent(
      for (auto & [buft, ctx] : ctx_map) {
          ggml_backend_buffer_t buf = ctxs_bufs.emplace(std::move(ctx), buft, "rs cache");
  
@@ -164,10 +190,10 @@ index fb7f01a68..c1154b996 100644
      }
  
 diff --git a/src/llama-model.cpp b/src/llama-model.cpp
-index 0d41abe18..106de4784 100644
+index 74a1036b3..1e7337629 100644
 --- a/src/llama-model.cpp
 +++ b/src/llama-model.cpp
-@@ -20,6 +20,7 @@
+@@ -16,6 +16,7 @@
  #include "llama-memory-recurrent.h"
  
  #include "llama.h"
@@ -175,16 +201,33 @@ index 0d41abe18..106de4784 100644
  #include "models/models.h"
  
  #include "ggml.h"
-@@ -2175,6 +2176,7 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
+@@ -2180,10 +2181,23 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
+     }
+ 
      // print memory requirements per buffer type
++    std::map<std::string, double> model_buf_mib;
      for (auto & [_, bufs] : pimpl->ctxs_bufs) {
          for (auto & buf: bufs) {
-+            llama_memory_record(ggml_backend_buffer_name(buf.get()), __func__, "model", ggml_backend_buffer_get_size(buf.get()) / 1024.0 / 1024.0);
++            const double mib = ggml_backend_buffer_get_size(buf.get()) / 1024.0 / 1024.0;
++            if (!ml.no_alloc) {
++                model_buf_mib[ggml_backend_buffer_name(buf.get())] += mib;
++            }
              LLAMA_LOG_INFO("%s: %12s model buffer size = %8.2f MiB\n",
-                 __func__, ggml_backend_buffer_name(buf.get()), ggml_backend_buffer_get_size(buf.get()) / 1024.0 / 1024.0);
+-                __func__, ggml_backend_buffer_name(buf.get()), ggml_backend_buffer_get_size(buf.get()) / 1024.0 / 1024.0);
++                __func__, ggml_backend_buffer_name(buf.get()), mib);
++        }
++    }
++    if (!ml.no_alloc) {
++        for (const auto & [dev_name, mib] : model_buf_mib) {
++            llama_memory_record(dev_name.c_str(), __func__, "model", mib);
++        }
++        if (pimpl->lazy_size > 0) {
++            llama_memory_record("Host", __func__, "model_lazy", pimpl->lazy_size / 1024.0 / 1024.0);
          }
+     }
+ 
 diff --git a/src/llama-moe-cache.cpp b/src/llama-moe-cache.cpp
-index 08f2fcc22..341ee09a2 100644
+index a6c46e5c5..d5ed509c4 100644
 --- a/src/llama-moe-cache.cpp
 +++ b/src/llama-moe-cache.cpp
 @@ -1,4 +1,5 @@
@@ -193,7 +236,7 @@ index 08f2fcc22..341ee09a2 100644
  
  #include "llama-ext.h"
  #include "llama-graph.h"
-@@ -1577,6 +1578,9 @@ struct llama_moe_cache::impl {
+@@ -1651,6 +1652,9 @@ struct llama_moe_cache::impl {
              if (d.host_bytes == 0) {
                  continue;
              }
@@ -203,6 +246,16 @@ index 08f2fcc22..341ee09a2 100644
              LLAMA_LOG_INFO("%s: %10s MoE cache size = %8.2f MiB for %.2f MiB of host experts, %.0f%% of the misses on the CPU\n", __func__,
                  ggml_backend_buft_name(d.buft), d.buf_size/1024.0/1024.0, d.host_bytes/1024.0/1024.0, 100.0*cpu_share);
              for (const group & g : groups) {
+@@ -2745,6 +2749,9 @@ struct llama_moe_cache::impl {
+         const int32_t id = (int32_t) (it - devices.begin());
+         GGML_ASSERT(devices[id].borrow.ig < 0);
+         borrow_create(id, size, plan_only);
++        if (!plan_only && devices[id].borrow.n_bytes > 0) {
++            llama_memory_record(ggml_backend_buft_name(devices[id].buft), __func__, "moe_borrow", devices[id].borrow.n_bytes / 1024.0 / 1024.0);
++        }
+     }
+ 
+     size_t borrow_size(ggml_backend_dev_t dev) const {
 diff --git a/tools/server/CMakeLists.txt b/tools/server/CMakeLists.txt
 index 055dab880..8f3780ce4 100644
 --- a/tools/server/CMakeLists.txt
@@ -216,7 +269,7 @@ index 055dab880..8f3780ce4 100644
      server-realtime.cpp
      server-realtime.h
 diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
-index 0bfabab21..1f7bdfecc 100644
+index 9e9e49ba8..1c37affaa 100644
 --- a/tools/server/server-context.cpp
 +++ b/tools/server/server-context.cpp
 @@ -1,4 +1,5 @@
@@ -225,7 +278,7 @@ index 0bfabab21..1f7bdfecc 100644
  #include <atomic>
  #include <thread>
  #include "base64.hpp"
-@@ -1360,6 +1361,8 @@ private:
+@@ -1428,6 +1429,8 @@ private:
              params_base.load_progress_callback_user_data = &load_progress_text;
          }
  
@@ -234,7 +287,7 @@ index 0bfabab21..1f7bdfecc 100644
          llama_init = common_init_from_params(params_base);
  
          model_tgt = llama_init->model();
-@@ -1407,7 +1410,9 @@ private:
+@@ -1475,7 +1478,9 @@ private:
                  params_dft.load_progress_callback           = load_progress_callback;
                  params_dft.load_progress_callback_user_data = &load_progress_spec;
  
@@ -244,7 +297,7 @@ index 0bfabab21..1f7bdfecc 100644
                  model_dft = spec_init->model();
                  ctx_dft   = spec_init->context();
  
-@@ -5973,34 +5978,100 @@ void server_routes::init_routes() {
+@@ -6334,34 +6339,108 @@ void server_routes::init_routes() {
          return res;
      };
  
@@ -262,8 +315,14 @@ index 0bfabab21..1f7bdfecc 100644
 +        json ledger = json::array();
 +        std::map<std::string, double> self_mib;
 +        double host_self_mib = 0.0;
++        double host_lazy_mib = 0.0;
++        double moe_borrow_mib = 0.0;
 +        for (const auto & item : entries) {
-+            if (item.device == "CUDA_Host" || item.device == "CPU" || item.device == "Host") {
++            if (item.kind == "model_lazy") {
++                host_lazy_mib += item.mib;
++            } else if (item.kind == "moe_borrow") {
++                moe_borrow_mib += item.mib;
++            } else if (item.device == "CUDA_Host" || item.device == "CPU" || item.device == "CPU_Mapped" || item.device == "Host") {
 +                host_self_mib += item.mib;
 +            } else {
 +                self_mib[item.device] += item.mib;
@@ -335,10 +394,12 @@ index 0bfabab21..1f7bdfecc 100644
          res->ok({
 -            {"devices",    devices},
 -            {"slot_n_ctx", meta->slot_n_ctx},
-+            {"devices",       devices},
-+            {"host_self_mib", host_self_mib},
-+            {"ledger",        ledger},
-+            {"slot_n_ctx",    meta->slot_n_ctx},
++            {"devices",        devices},
++            {"host_self_mib",  host_self_mib},
++            {"host_lazy_mib",  host_lazy_mib},
++            {"moe_borrow_mib", moe_borrow_mib},
++            {"ledger",         ledger},
++            {"slot_n_ctx",     meta->slot_n_ctx},
 +            {"params", {
 +                {"n_ctx",          params.n_ctx},
 +                {"n_batch",        params.n_batch},
@@ -435,7 +496,7 @@ index 000000000..db5b861d6
 +
 +std::vector<server_memory_ledger_entry> server_memory_ledger_entries();
 diff --git a/tools/server/server.cpp b/tools/server/server.cpp
-index 05eec483c..430576654 100644
+index cd07c890f..8d4bda80c 100644
 --- a/tools/server/server.cpp
 +++ b/tools/server/server.cpp
 @@ -1,6 +1,7 @@
@@ -446,7 +507,7 @@ index 05eec483c..430576654 100644
  #include "server-models.h"
  #include "server-service.h"
  #include "server-cors-proxy.h"
-@@ -582,6 +583,8 @@ static int server_run_router(common_params & params, int argc, char ** argv, con
+@@ -585,6 +586,8 @@ static int server_run_router(common_params & params, int argc, char ** argv, con
      server_routes  routes(params, ctx_server);
      server_tools   tools;
  
@@ -455,7 +516,7 @@ index 05eec483c..430576654 100644
      server_http_context ctx_http;
      if (!ctx_http.init(params)) {
          SRV_ERR("%s", "failed to initialize HTTP server\n");
-@@ -775,6 +778,8 @@ static int server_run_instance(common_params & params, server_role & role, commo
+@@ -778,6 +781,8 @@ static int server_run_instance(common_params & params, server_role & role, commo
      server_routes  routes(params, ctx_server);
      server_tools   tools;
  

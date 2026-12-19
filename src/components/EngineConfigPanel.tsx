@@ -949,12 +949,15 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
   const modelIsMoe = Number(model?.metadata?.n_expert ?? 0) > 1;
   const autoOverdriveActive = useMemo(() => {
     if (!fullAutoMode || !modelIsMoe || !model) return false;
-    const weightsGb = (model.metadata?.file_size_bytes ?? 0) / 1024 ** 3;
-    if (!(weightsGb > 0)) return false;
+    const rawWeightsGb = (model.metadata?.file_size_bytes ?? 0) / 1024 ** 3;
+    if (!(rawWeightsGb > 0)) return false;
+    // Lazy Engram / PLE tables (> 4 GiB) stay on disk on demand and are not resident RAM weights.
+    const lookupGb = (model.ggufShape?.lookupTableBytes ?? 0) / 1024 ** 3;
+    const residentWeightsGb = lookupGb > 4.0 ? Math.max(0, rawWeightsGb - lookupGb) : rawWeightsGb;
     const totalGpuFreeGb = gpus.reduce((sum, g) => sum + Math.max(0, g.memory_free) / 1024, 0);
     const hostFreeGb = Math.max(0, (systemInfo?.available_memory_mib ?? 0) / 1024);
     // Leave ~1.5 GB headroom for KV/compute + ~1 GB OS margin when deciding if weights spill GPU into host.
-    return weightsGb > Math.max(0, totalGpuFreeGb - 1.5) && weightsGb <= Math.max(0, hostFreeGb - 1);
+    return residentWeightsGb > Math.max(0, totalGpuFreeGb - 1.5) && residentWeightsGb <= Math.max(0, hostFreeGb - 1);
   }, [fullAutoMode, modelIsMoe, model, gpus, systemInfo?.available_memory_mib]);
 
   // VRAM forecast must see Boost method as CLI spec_type (template row is only set at launch).
@@ -1006,6 +1009,12 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     String(config.vision ?? "auto").trim().toLowerCase() !== "off"
     && (model?.mmproj_size_mib ?? 0) > 0;
   const visionMib = visionOn ? (model?.mmproj_size_mib ?? 0) : 0;
+  const activeNCpuMoe =
+    modelIsMoe
+    && !fullAutoMode
+    && String(config.cpu_moe ?? "off").trim().toLowerCase() !== "on"
+      ? Math.max(0, Math.round(Number(config.n_cpu_moe ?? 0) || 0))
+      : 0;
   const planKnobs = useMemo(
     () => ({
       ctxTokens:
@@ -1018,6 +1027,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
       ubatch: Number(config.ubatch ?? 0) || undefined,
       parallel: Number(config.parallel ?? 0) || 1,
       visionMib,
+      nCpuMoe: activeNCpuMoe,
       modelMeta: model?.metadata,
     }),
     [
@@ -1028,6 +1038,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
       config.ubatch,
       config.parallel,
       visionMib,
+      activeNCpuMoe,
       model?.metadata,
     ],
   );
@@ -1081,6 +1092,8 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     plan: layerPlan,
     kvSource: planKvSource,
     squeezed: planSqueezed,
+    ncmoeOffloadedMib,
+    blockCount: planBlockCount,
   } = useLayerPlan(
     planModelPath,
     planGpus,
@@ -1114,6 +1127,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     gpuCalibration,
     catalogModels: models,
     layerSplitMib,
+    ncmoeOffloadedMib,
     excludedAutoSplitGpus,
   });
 
@@ -1142,9 +1156,10 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
 
   // The plan resolves after the first paint (layer table + cold forecast are IPC). Repaint
   // the bars once its split is known, and whenever the boundaries move.
-  const planSplitKey = layerSplitMib
-    ? layerSplitMib.map((mib) => Math.round(mib)).join("|")
-    : "";
+  const planSplitKey = [
+    layerSplitMib ? layerSplitMib.map((mib) => Math.round(mib)).join("|") : "",
+    Math.round(ncmoeOffloadedMib),
+  ].join("#");
   const reevaluateVram = vramCalc.reevaluate;
   useEffect(() => {
     if (!planSplitKey) return;
@@ -1884,9 +1899,11 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     const spills =
       !m.fits || m.style.launchPaint === "offload" || m.style.launchPaint === "nofit";
     if (!spills) return false;
-    const weightsGb = (model.metadata?.file_size_bytes ?? 0) / 1024 ** 3;
+    const rawWeightsGb = (model.metadata?.file_size_bytes ?? 0) / 1024 ** 3;
+    const lookupGb = (model.ggufShape?.lookupTableBytes ?? 0) / 1024 ** 3;
+    const residentWeightsGb = lookupGb > 4.0 ? Math.max(0, rawWeightsGb - lookupGb) : rawWeightsGb;
     const hostFreeGb = Math.max(0, m.ramAvailableGb || 0);
-    return weightsGb > 0 && weightsGb <= Math.max(0, hostFreeGb - 1);
+    return residentWeightsGb > 0 && residentWeightsGb <= Math.max(0, hostFreeGb - 1);
   }, [model, fullAutoMode, config.cpu_moe, vramCalc.manifest]);
 
   const shareHwTopo = useMemo(
@@ -2089,20 +2106,68 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
 
 
 
+  const preOverdriveBatchRef = useRef<{ batch?: unknown; ubatch?: unknown } | null>(null);
+
   const handleEnableOverdrive = useCallback(() => {
-    updateParams({
+    const patch: Record<string, unknown> = {
       cpu_moe: "on",
+      n_cpu_moe: 0,
       moe_cache_auto: config.moe_cache_auto ?? "on",
-    });
-  }, [config.moe_cache_auto, updateParams]);
+    };
+    // On CUDA, prompts upload offloaded experts once per ubatch while the MoE cache borrows
+    // the unused PP compute buffer back during generation (up to 31 seqs, no spec draft ctx).
+    // Bump small default ubatch (`<= 512`) so the re-probe and launch both measure the faster PP
+    // ubatch; restore when returning to DIRECT.
+    const curUb = Number(config.ubatch ?? 512) || 512;
+    const curBatch = Number(config.batch ?? 2048) || 2048;
+    const curPar = Number(config.parallel ?? 1) || 1;
+    const hasNeuralSpec = speedBoost === "mtp" || speedBoost === "dflash";
+    if (curUb <= 512 && curPar <= 31 && !hasNeuralSpec) {
+      const freeGbs = gpus.map((g) => Math.max(0, g.memory_free) / 1024);
+      const bestFreeGb = freeGbs.length > 0 ? Math.max(...freeGbs) : 0;
+      const desiredUb = bestFreeGb >= 12 ? 2048 : bestFreeGb >= 6 ? 1024 : 0;
+      if (desiredUb > curUb) {
+        const ubDef = allParamsResolved.find((p) => p.key === "ubatch");
+        const allowedUbs = ubDef
+          ? visibleParamValuesOf(ubDef)
+              .map(Number)
+              .filter((v) => Number.isFinite(v) && v > curUb && v <= desiredUb)
+              .sort((a, b) => b - a)
+          : [];
+        const chosenUb = allowedUbs[0] ?? desiredUb;
+        preOverdriveBatchRef.current = { batch: config.batch, ubatch: config.ubatch };
+        patch.ubatch = chosenUb;
+        if (curBatch < chosenUb) {
+          patch.batch = chosenUb;
+        }
+      }
+    }
+    updateParams(patch);
+  }, [
+    allParamsResolved,
+    config.batch,
+    config.moe_cache_auto,
+    config.parallel,
+    config.ubatch,
+    gpus,
+    speedBoost,
+    updateParams,
+  ]);
 
   const handleDisableOverdrive = useCallback(() => {
-    updateParams({
+    const patch: Record<string, unknown> = {
       cpu_moe: "off",
       moe_cache_auto: "on",
       moe_cache_mib: 0,
       moe_cache_cpu_share: 0,
-    });
+    };
+    const saved = preOverdriveBatchRef.current;
+    if (saved) {
+      if (saved.ubatch !== undefined) patch.ubatch = saved.ubatch;
+      if (saved.batch !== undefined) patch.batch = saved.batch;
+      preOverdriveBatchRef.current = null;
+    }
+    updateParams(patch);
   }, [updateParams]);
 
   const handleSetMoeCacheAuto = useCallback(
@@ -2129,6 +2194,18 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
       });
     },
     [updateParams],
+  );
+
+  const handleSetNCpuMoe = useCallback(
+    (layers: number) => {
+      const maxLayers = Math.max(0, planBlockCount > 1 ? planBlockCount - 1 : 64);
+      const clamped = Math.min(maxLayers, Math.max(0, Math.round(layers)));
+      updateParams({
+        cpu_moe: "off",
+        n_cpu_moe: clamped,
+      });
+    },
+    [planBlockCount, updateParams],
   );
 
   const paramGroupsCtx = useMemo<ParamGroupsCtx>(() => ({
@@ -2259,12 +2336,20 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
       const params = (built.extra_params ??= {});
       if (effectiveCpuMoe) {
         params.cpu_moe = "on";
+        delete params.n_cpu_moe;
         params.moe_cache_mib =
           vramCalc.manifest?.moeOverdrive?.cacheMib ?? (Number(config.moe_cache_mib ?? 0) || 0);
         if (vramCalc.manifest?.moeOverdrive?.ssdPaged) {
           params.__no_host = true;
         } else {
           delete params.__no_host;
+          // Unlock CUDA in-graph MoE cache lookup (`-lm none` / `-lm dio`) only when the user
+          // left load_mode at default `auto` — an explicit `mmap` / `mlock` / etc. always wins.
+          const recLoadMode = vramCalc.manifest?.moeOverdrive?.recommendedLoadMode;
+          const curLoadMode = String(params.load_mode ?? "auto").trim().toLowerCase();
+          if (recLoadMode && (curLoadMode === "" || curLoadMode === "auto")) {
+            params.load_mode = recLoadMode;
+          }
         }
         if (autoOverdriveActive && gpus.length > 1) {
           params.split = "layer";
@@ -2276,7 +2361,21 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
         delete params.moe_cache_cpu_share;
         delete params.__no_host;
       } else {
-        delete params.__no_host;
+        const trim = vramCalc.manifest?.ncmoeTrim;
+        if (trim && trim.layers > 0) {
+          params.n_cpu_moe = trim.layers;
+          if (trim.ssdPaged) {
+            params.__no_host = true;
+          } else {
+            delete params.__no_host;
+            const curLoadMode = String(params.load_mode ?? "auto").trim().toLowerCase();
+            if (trim.recommendedLoadMode && (curLoadMode === "" || curLoadMode === "auto")) {
+              params.load_mode = trim.recommendedLoadMode;
+            }
+          }
+        } else {
+          delete params.__no_host;
+        }
       }
     }
     return built;
@@ -3339,6 +3438,9 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
         modelIsMoe={modelIsMoe}
         onSetMoeCacheAuto={handleSetMoeCacheAuto}
         onSetMoeCacheMib={handleSetMoeCacheMib}
+        nCpuMoe={activeNCpuMoe}
+        maxNCpuMoe={Math.max(0, planBlockCount > 1 ? planBlockCount - 1 : 0)}
+        onSetNCpuMoe={handleSetNCpuMoe}
         showEjectBelowVram={showEjectBelowVram}
         stack={stack}
         models={models}

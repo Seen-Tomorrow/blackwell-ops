@@ -1,0 +1,157 @@
+diff --git a/ggml/src/ggml-backend.cpp b/ggml/src/ggml-backend.cpp
+--- a/ggml/src/ggml-backend.cpp
++++ b/ggml/src/ggml-backend.cpp
+@@ -20,6 +20,8 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include <algorithm>
++#include <atomic>
++#include <mutex>
+ #include <unordered_map>
+ #include <unordered_set>
+ #include <vector>
+@@ -3086,6 +3088,52 @@
+     return (void *)data;
+ }
+ 
++#ifdef _WIN32
++#ifdef _MSC_VER
++#pragma comment(lib, "advapi32.lib")
++#endif
++
++// Enable SeLockMemoryPrivilege once per process and return the OS large-page size (2 MiB on x64),
++// or 0 if disabled by env (GGML_NO_LARGE_PAGES / LLAMA_NO_LARGE_PAGES) or privilege not held.
++static size_t ggml_win_large_page_size(void) {
++    static std::once_flag once;
++    static size_t lp_min = 0;
++    std::call_once(once, []() {
++        const char * no_lp = getenv("GGML_NO_LARGE_PAGES");
++        if (!no_lp || !no_lp[0] || strcmp(no_lp, "0") == 0) {
++            no_lp = getenv("LLAMA_NO_LARGE_PAGES");
++        }
++        if (no_lp && no_lp[0] && strcmp(no_lp, "0") != 0) {
++            GGML_LOG_INFO("ggml_backend_cpu: large pages disabled by environment\n");
++            return;
++        }
++        HANDLE token = NULL;
++        if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &token)) {
++            GGML_LOG_INFO("ggml_backend_cpu: large pages unavailable (OpenProcessToken err %lu)\n", (unsigned long) GetLastError());
++            return;
++        }
++        TOKEN_PRIVILEGES tp = {};
++        tp.PrivilegeCount = 1;
++        tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
++        const BOOL looked_up = LookupPrivilegeValueW(NULL, L"SeLockMemoryPrivilege", &tp.Privileges[0].Luid);
++        const BOOL adjusted  = looked_up && AdjustTokenPrivileges(token, FALSE, &tp, 0, NULL, NULL);
++        const DWORD adj_err  = GetLastError();
++        CloseHandle(token);
++        if (!adjusted || adj_err != ERROR_SUCCESS) {
++            GGML_LOG_INFO("ggml_backend_cpu: large pages unavailable (SeLockMemoryPrivilege not held, err %lu); using 4 KiB pages\n", (unsigned long) adj_err);
++            return;
++        }
++        lp_min = GetLargePageMinimum();
++    });
++    return lp_min;
++}
++
++static void ggml_backend_cpu_large_page_free_buffer(ggml_backend_buffer_t buffer) {
++    GGML_ASSERT(buffer);
++    VirtualFree(buffer->context, 0, MEM_RELEASE);
++}
++#endif
++
+ static void ggml_backend_cpu_buffer_free_buffer(ggml_backend_buffer_t buffer) {
+     GGML_ASSERT(buffer);
+     ggml_aligned_free(buffer->context, buffer->size);
+@@ -3145,6 +3193,25 @@
+     /* .cpy_tensor_n    = */ NULL,
+ };
+ 
++#ifdef _WIN32
++static const struct ggml_backend_buffer_i ggml_backend_cpu_large_page_buffer_i = {
++    /* .free_buffer     = */ ggml_backend_cpu_large_page_free_buffer,
++    /* .get_base        = */ ggml_backend_cpu_buffer_get_base,
++    /* .init_tensor     = */ NULL,
++    /* .memset_tensor   = */ ggml_backend_cpu_buffer_memset_tensor,
++    /* .set_tensor      = */ ggml_backend_cpu_buffer_set_tensor,
++    /* .get_tensor      = */ ggml_backend_cpu_buffer_get_tensor,
++    /* .set_tensor_2d   = */ NULL,
++    /* .get_tensor_2d   = */ NULL,
++    /* .cpy_tensor      = */ ggml_backend_cpu_buffer_cpy_tensor,
++    /* .clear           = */ ggml_backend_cpu_buffer_clear,
++    /* .reset           = */ NULL,
++    /* .set_tensor_n    = */ NULL,
++    /* .get_tensor_n    = */ NULL,
++    /* .cpy_tensor_n    = */ NULL,
++};
++#endif
++
+ static const struct ggml_backend_buffer_i ggml_backend_cpu_buffer_from_ptr_i = {
+     /* .free_buffer     = */ NULL, // ptr is not owned by the buffer, so it does not need to be freed
+     /* .get_base        = */ ggml_backend_cpu_buffer_get_base,
+@@ -3173,6 +3240,37 @@
+ }
+ 
+ static ggml_backend_buffer_t ggml_backend_cpu_buffer_type_alloc_buffer(ggml_backend_buffer_type_t buft, size_t size) {
++#ifdef _WIN32
++    // Large host weight/expert arenas (>= 64 MiB) use 2 MiB pages when SeLockMemoryPrivilege
++    // is held, avoiding tens of millions of 4 KiB page faults on load and PTE teardown on exit.
++    // Buffers are chunked to 4 GiB via get_max_size so partial physical RAM fits on large pages
++    // even when a single 180+ GiB VirtualAlloc would fail with ERROR_NO_SYSTEM_RESOURCES (1450).
++    constexpr size_t GGML_WIN_LARGE_PAGE_MIN_ALLOC = 64ull * 1024 * 1024;
++    if (size >= GGML_WIN_LARGE_PAGE_MIN_ALLOC) {
++        const size_t lp_min = ggml_win_large_page_size();
++        if (lp_min > 0 && size <= SIZE_MAX - lp_min) {
++            const size_t alloc_size = ((size + lp_min - 1) / lp_min) * lp_min;
++            void * lp_data = VirtualAlloc(NULL, alloc_size, MEM_COMMIT | MEM_RESERVE | MEM_LARGE_PAGES, PAGE_READWRITE);
++            if (lp_data != NULL) {
++                static std::atomic<size_t> lp_total_bytes{0};
++                static std::atomic<size_t> lp_count{0};
++                const size_t total = lp_total_bytes.fetch_add(alloc_size) + alloc_size;
++                const size_t n     = lp_count.fetch_add(1) + 1;
++                if (n == 1 || (n % 8) == 0) {
++                    GGML_LOG_INFO("%s: allocated %.1f MiB using %zu KiB large pages (total %.1f MiB across %zu buffers)\n",
++                        __func__, (double) alloc_size / (1024.0 * 1024.0), lp_min / 1024,
++                        (double) total / (1024.0 * 1024.0), n);
++                }
++                return ggml_backend_buffer_init(buft, ggml_backend_cpu_large_page_buffer_i, lp_data, size);
++            }
++            static std::atomic<bool> logged_refusal{false};
++            if (!logged_refusal.exchange(true)) {
++                GGML_LOG_INFO("%s: large pages refused for %.1f MiB (err %lu); remaining buffers fall back to 4 KiB pages\n",
++                    __func__, (double) alloc_size / (1024.0 * 1024.0), (unsigned long) GetLastError());
++            }
++        }
++    }
++#endif
+     void * data = ggml_aligned_malloc(size);
+ 
+     if (data == NULL) {
+@@ -3188,6 +3286,15 @@
+ 
+     GGML_UNUSED(buft);
+ }
++
++#ifdef _WIN32
++static size_t ggml_backend_cpu_buffer_type_get_max_size(ggml_backend_buffer_type_t buft) {
++    GGML_UNUSED(buft);
++    // Match CUDA_Host's 4 GiB chunking when large pages are enabled so multi-hundred-GiB
++    // offloads succeed incrementally on 2 MiB pages instead of failing all-or-nothing (err 1450).
++    return ggml_win_large_page_size() > 0 ? (4ull * 1024 * 1024 * 1024) : SIZE_MAX;
++}
++#endif
+ 
+ static bool ggml_backend_cpu_buffer_type_is_host(ggml_backend_buffer_type_t buft) {
+     return true;
+@@ -3202,7 +3309,11 @@
+             /* .alloc_buffer        = */ ggml_backend_cpu_buffer_type_alloc_buffer,
+             /* .alloc_buffer_n      = */ NULL,
+             /* .get_alignment       = */ ggml_backend_cpu_buffer_type_get_alignment,
++#ifdef _WIN32
++            /* .get_max_size        = */ ggml_backend_cpu_buffer_type_get_max_size,
++#else
+             /* .get_max_size        = */ NULL, // defaults to SIZE_MAX
++#endif
+             /* .get_alloc_size      = */ NULL, // defaults to ggml_nbytes
+             /* .get_alloc_size_n    = */ NULL,
+             /* .is_host             = */ ggml_backend_cpu_buffer_type_is_host,

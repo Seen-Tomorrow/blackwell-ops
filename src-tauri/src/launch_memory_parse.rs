@@ -101,6 +101,9 @@ pub struct LaunchMemorySnapshot {
     /// engine marked `lazy read enabled`. Lives on the host by design, never a spill.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub engram_mib: Option<f64>,
+    /// Compute-buffer MiB borrowed by the MoE cache during small-ubatch generation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moe_borrow_mib: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mtp_estimate_mib: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -751,6 +754,7 @@ pub fn parse_launch_memory_snapshot(output: &str) -> Option<LaunchMemorySnapshot
         host_components_mib,
         host_pinned_mib: host_pinned,
         engram_mib: parse_lookup_table_mib(parse_region),
+        moe_borrow_mib: None,
         mtp_estimate_mib,
         mtp_context_mib: mtp_context_mib_final,
         vision_estimate_mib,

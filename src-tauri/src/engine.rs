@@ -1540,6 +1540,11 @@ fn write_nobsproof_batch(
     } else {
         ""
     };
+    let large_pages_env = if !crate::runtime_settings::large_pages_enabled() {
+        "set \"GGML_NO_LARGE_PAGES=1\"\r\n"
+    } else {
+        ""
+    };
     let body = format!(
         "@echo off\r\n\
          chcp 65001 >nul\r\n\
@@ -1547,6 +1552,7 @@ fn write_nobsproof_batch(
          setlocal EnableExtensions\r\n\
          set \"BLACKWELL_NOBSPROOF=1\"\r\n\
          {fit_env}\
+         {large_pages_env}\
          echo NoBSproof - portable CUDA {} / profile {}\r\n\
          echo CWD: {}\r\n\
          echo GPU mask: {}\r\n\

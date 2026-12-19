@@ -53,6 +53,15 @@ pub struct FitScanResult {
     /// Host row model/ctx/compute (`Host a b c`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub host_components_mib: Option<GpuComponentMib>,
+    /// Exact lazy-read host bytes (`Host ... lazy=N` via `llama_model_lazy_size`, e.g. Engram / PLE).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub engram_mib: Option<f64>,
+    /// Sum of compute-buffer MiB borrowed by MoE cache during decode (`<dev> ... borrow=N`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub moe_borrow_mib: Option<f64>,
+    /// Min max-tokens threshold for compute-buffer borrowing across active GPUs (`borrow_tok=N`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub moe_borrow_n_tokens: Option<u32>,
 }
 
 /// Per-GPU component breakdown parsed from llama's memory table.
@@ -318,6 +327,10 @@ pub fn parse_fit_print_stdout(stdout: &str) -> Option<FitScanRaw> {
     let mut gpu_components: Vec<GpuComponentMib> = Vec::new();
     let mut host_mib: Option<f64> = None;
     let mut host_components_mib: Option<GpuComponentMib> = None;
+    let mut engram_mib: Option<f64> = None;
+    let mut moe_borrow_sum = 0.0_f64;
+    let mut moe_borrow_n_tokens: Option<u32> = None;
+    let mut any_gpu_without_borrow_tok = false;
 
     for line in stdout.lines() {
         let cleaned = strip_ansi(line);
@@ -350,6 +363,13 @@ pub fn parse_fit_print_stdout(stdout: &str) -> Option<FitScanRaw> {
                 ctx_mib,
                 compute_mib,
             });
+            for extra in &parts[4..] {
+                if let Some(val) = extra.strip_prefix("lazy=").and_then(|s| s.parse::<f64>().ok()) {
+                    if val > 0.0 {
+                        engram_mib = Some(val);
+                    }
+                }
+            }
         } else {
             gpu_self.push(self_mib);
             gpu_components.push(GpuComponentMib {
@@ -357,6 +377,26 @@ pub fn parse_fit_print_stdout(stdout: &str) -> Option<FitScanRaw> {
                 ctx_mib,
                 compute_mib,
             });
+            let mut saw_borrow_tok = false;
+            for extra in &parts[4..] {
+                if let Some(val) = extra.strip_prefix("borrow=").and_then(|s| s.parse::<f64>().ok()) {
+                    if val > 0.0 {
+                        moe_borrow_sum += val;
+                    }
+                } else if let Some(tok) = extra
+                    .strip_prefix("borrow_tok=")
+                    .and_then(|s| s.parse::<u32>().ok())
+                {
+                    saw_borrow_tok = true;
+                    moe_borrow_n_tokens = Some(match moe_borrow_n_tokens {
+                        Some(prev) => prev.min(tok),
+                        None => tok,
+                    });
+                }
+            }
+            if !saw_borrow_tok {
+                any_gpu_without_borrow_tok = true;
+            }
         }
     }
 
@@ -375,6 +415,13 @@ pub fn parse_fit_print_stdout(stdout: &str) -> Option<FitScanRaw> {
         host_mib,
         gpu_components_mib: Some(gpu_components),
         host_components_mib,
+        engram_mib,
+        moe_borrow_mib: (moe_borrow_sum > 0.0).then_some(moe_borrow_sum),
+        moe_borrow_n_tokens: if any_gpu_without_borrow_tok {
+            None
+        } else {
+            moe_borrow_n_tokens
+        },
         fitted_ngl: None,
     })
 }
@@ -488,6 +535,12 @@ pub struct FitScanRaw {
     pub gpu_components_mib: Option<Vec<GpuComponentMib>>,
     /// Host row model/ctx/compute when FIT printed `Host a b c`.
     pub host_components_mib: Option<GpuComponentMib>,
+    /// Exact lazy-read host MiB (`Host ... lazy=N` via `llama_model_lazy_size`).
+    pub engram_mib: Option<f64>,
+    /// Sum of compute-buffer MiB borrowed by MoE cache during decode (`borrow=N`).
+    pub moe_borrow_mib: Option<f64>,
+    /// Min max-tokens threshold for compute-buffer borrowing across active GPUs (`borrow_tok=N`).
+    pub moe_borrow_n_tokens: Option<u32>,
     /// Optional fitted ngl from free-aware fit logs.
     pub fitted_ngl: Option<i32>,
 }
@@ -1126,11 +1179,16 @@ pub async fn fit_scan_model(
                     )
                 })
                 .unwrap_or_else(|| format!(" host={host:.0}"));
+            let lazy_tag = raw
+                .engram_mib
+                .filter(|v| *v > 0.0)
+                .map(|v| format!(" lazy={v:.0}"))
+                .unwrap_or_default();
             let style = BlackwellOutputConsoleLineStyle::Normal;
             app.log_hub.emit_console_line(
                 BlackwellOutputConsoleCategory::Utils,
                 &format!(
-                    "[FIT] {tag}  ngl={ngl}  GPU={:.0}{host_split}  {model_name}",
+                    "[FIT] {tag}  ngl={ngl}  GPU={:.0}{host_split}{lazy_tag}  {model_name}",
                     raw.vram_mib
                 ),
                 style,
@@ -1192,7 +1250,9 @@ pub async fn fit_scan_model(
         host_mib: raw.host_mib,
         gpu_components_mib: raw.gpu_components_mib,
         host_components_mib: raw.host_components_mib,
-
+        engram_mib: raw.engram_mib,
+        moe_borrow_mib: raw.moe_borrow_mib,
+        moe_borrow_n_tokens: raw.moe_borrow_n_tokens,
     })
 }
 

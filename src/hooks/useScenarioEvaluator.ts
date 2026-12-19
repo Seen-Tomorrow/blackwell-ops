@@ -30,8 +30,12 @@ type ProbeSession = {
   validatedGpuBreakdownMib?: number[];
   validatedHostMib?: number;
   validatedHostModelMib?: number;
-  /** Host-resident lookup table (Engram / PLE) reported at load. */
+  /** Host-resident lookup table (Engram / PLE) reported at load or FIT `lazy=N`. */
   validatedEngramMib?: number;
+  /** Compute-buffer MiB borrowed by MoE cache during decode (`borrow=N`). */
+  validatedMoeBorrowMib?: number;
+  /** Min max-tokens threshold for compute-buffer borrowing across active GPUs (`borrow_tok=N`). */
+  validatedMoeBorrowNTokens?: number;
   validatedComponentsMib?: VramManifest["validatedComponentsMib"];
   fitProbeMeasuredAt: string;
   /** On-demand probe pair at two CTXs — makes the incomplete curve affine. */
@@ -150,8 +154,9 @@ export function liveEvalKey(
   const cmoe = cpuMoeFlag(config) === "1";
   const moeCacheAuto = cmoe && String(config.moe_cache_auto ?? "on").trim().toLowerCase() !== "off";
   const moeCacheKey = !cmoe ? "0" : moeCacheAuto ? "auto" : String(Math.max(0, Number(config.moe_cache_mib ?? 0) || 0));
+  const ncmoeKey = cmoe ? "0" : String(Math.max(0, Math.round(Number(config.n_cpu_moe ?? 0) || 0)));
   const visionKey = String(config.vision ?? "auto").trim().toLowerCase();
-  return `${placementConfigKey(config)}|${learnedIdentityKey(config, autoVramLaunch)}|ctx=${config.ctx || ""}|cache=${moeCacheKey}|vision=${visionKey}`;
+  return `${placementConfigKey(config)}|${learnedIdentityKey(config, autoVramLaunch)}|ctx=${config.ctx || ""}|cache=${moeCacheKey}|ncmoe=${ncmoeKey}|vision=${visionKey}`;
 }
 
 function probeScenarioFields(
@@ -172,6 +177,8 @@ function probeScenarioFields(
     fitProbeHostMib: session.validatedHostMib,
     fitProbeHostModelMib: session.validatedHostModelMib,
     fitProbeEngramMib: session.validatedEngramMib,
+    fitProbeMoeBorrowMib: session.validatedMoeBorrowMib,
+    fitProbeMoeBorrowNTokens: session.validatedMoeBorrowNTokens,
     fitProbeGpuBreakdownMib: session.validatedGpuBreakdownMib,
     fitProbeComponentsMib: session.validatedComponentsMib,
     fitProbeCurve: session.curve,
@@ -202,6 +209,7 @@ interface LearnedBundleState {
   hostMib: number | null;
   hostModelMib: number | null;
   engramMib: number | null;
+  moeBorrowMib: number | null;
   gpuBreakdownMib: number[] | null;
   gpuComponentsMib: VramManifest["validatedComponentsMib"];
   launchProfile: string | undefined;
@@ -232,6 +240,8 @@ interface LearnedLaunchSnapshot {
   host_components_mib?: { model_mib?: number; ctx_mib?: number; compute_mib?: number };
   /** Host-resident lookup table (Engram / PLE) — never VRAM by design. */
   engram_mib?: number;
+  /** Compute-buffer MiB borrowed by the MoE cache during small-ubatch generation. */
+  moe_borrow_mib?: number;
   mtp_context_mib?: number;
   vision_mib?: number;
   prompt_cache_limit_mib?: number;
@@ -271,6 +281,8 @@ interface UseScenarioEvaluatorProps {
   catalogModels?: ModelEntry[];
   /** Per-card planned MiB when the config carries an applied `-ts` (see ForecastInput). */
   layerSplitMib?: number[];
+  /** Exact routed-expert MiB offloaded to host RAM by DIRECT-mode `-ncmoe N`. */
+  ncmoeOffloadedMib?: number;
   excludedAutoSplitGpus?: number[];
 }
 
@@ -487,6 +499,7 @@ export function useScenarioEvaluator({
   gpuCalibration,
   catalogModels,
   layerSplitMib,
+  ncmoeOffloadedMib,
   excludedAutoSplitGpus,
 }: UseScenarioEvaluatorProps) {
   // GPU count/capacity — stable across NVML noise (needed before useState seed).
@@ -572,12 +585,14 @@ export function useScenarioEvaluator({
   const configRef = useRef(config);
   /** Applied `-ts` split from the layer plan — read per eval, so a plan change repaints. */
   const layerSplitRef = useRef<number[] | undefined>(layerSplitMib);
+  const ncmoeOffloadedMibRef = useRef<number>(ncmoeOffloadedMib ?? 0);
   const excludedAutoSplitRef = useRef<number[] | undefined>(excludedAutoSplitGpus);
   gpusRef.current = gpus;
   stackRef.current = stack;
   systemInfoRef.current = systemInfo;
   configRef.current = config;
   layerSplitRef.current = layerSplitMib;
+  ncmoeOffloadedMibRef.current = ncmoeOffloadedMib ?? 0;
   excludedAutoSplitRef.current = excludedAutoSplitGpus;
   fullAutoModeRef.current = fullAutoMode;
 
@@ -711,11 +726,18 @@ export function useScenarioEvaluator({
       moeCacheAuto:
         cpuMoeFlag(curConfig) === "1"
         && String(curConfig.moe_cache_auto ?? "on").trim().toLowerCase() !== "off",
+      ncmoeLayers:
+        cpuMoeFlag(curConfig) === "1"
+          ? 0
+          : Math.max(0, Math.round(Number(curConfig.n_cpu_moe ?? 0) || 0)),
+      ncmoeOffloadedGb:
+        cpuMoeFlag(curConfig) === "1" ? 0 : Math.max(0, ncmoeOffloadedMibRef.current) / 1024,
       learnedSpecIncluded: learnedBundleRef.current?.specIncluded ?? undefined,
       learnedHostMib: learnedBundleRef.current?.hostMib ?? undefined,
       learnedHostModelMib: learnedBundleRef.current?.hostModelMib ?? undefined,
       learnedEngramMib: learnedBundleRef.current?.engramMib ?? undefined,
-      modelEngramMib: ggufEngramMib(model) ?? companionEngramMibRef.current,
+      learnedMoeBorrowMib: learnedBundleRef.current?.moeBorrowMib ?? undefined,
+      modelEngramMib: companionEngramMibRef.current ?? ggufEngramMib(model),
       learnedGpuBreakdownMib: learnedBundleRef.current?.gpuBreakdownMib ?? undefined,
       learnedGpuComponentsMib: learnedBundleRef.current?.gpuComponentsMib ?? undefined,
       learnedLaunchProfile: learnedBundleRef.current?.launchProfile,
@@ -875,6 +897,7 @@ export function useScenarioEvaluator({
           hostMib: entry?.host_mib ?? snap?.host_mib ?? null,
           hostModelMib: entry?.host_components_mib?.model_mib ?? snap?.host_components_mib?.model_mib ?? null,
           engramMib: snap?.engram_mib ?? null,
+          moeBorrowMib: snap?.moe_borrow_mib ?? null,
           gpuBreakdownMib: entry?.gpu_breakdown_mib ?? snap?.gpu_breakdown_mib ?? null,
           gpuComponentsMib: entry?.gpu_components_mib ?? snap?.gpu_components_mib ?? null,
           launchProfile: snap?.reference_profile,
@@ -923,7 +946,7 @@ export function useScenarioEvaluator({
         .then((report) => {
           if (cancelled) return;
           const nextMmproj = activeCompanionSizeMib(report.mmproj);
-          const nextEngram = report.engram?.integrated
+          const nextEngram = report.engram?.integrated && !report.engram?.pinned
             ? undefined
             : activeCompanionSizeMib(report.engram) ?? undefined;
           const changed =
@@ -1102,7 +1125,7 @@ export function useScenarioEvaluator({
       });
 
       const anchorCtx = parseCtx(curConfig.ctx ?? "32768");
-      const result: FitScanResult = await invoke("fit_scan_model", probeArgs(anchorCtx));
+      const result = await invoke<FitScanResult>("fit_scan_model", probeArgs(anchorCtx));
 
       const curProbeKey = scenarioProbeKey(
       curConfig,
@@ -1147,7 +1170,7 @@ export function useScenarioEvaluator({
           || manifestRef.current?.memorySourceState === "launch_other");
       if (wantsPair) {
         try {
-          const extra: FitScanResult = await invoke("fit_scan_model", probeArgs(pairCtx));
+          const extra = await invoke<FitScanResult>("fit_scan_model", probeArgs(pairCtx));
           if (extra.vram_mib > 0) {
             mergedByCtx.set(pairCtx, {
               ctx: pairCtx,
@@ -1210,11 +1233,18 @@ export function useScenarioEvaluator({
         moeCacheAuto:
           cpuMoeFlag(curConfig) === "1"
           && String(curConfig.moe_cache_auto ?? "on").trim().toLowerCase() !== "off",
+        ncmoeLayers:
+          cpuMoeFlag(curConfig) === "1"
+            ? 0
+            : Math.max(0, Math.round(Number(curConfig.n_cpu_moe ?? 0) || 0)),
+        ncmoeOffloadedGb:
+          cpuMoeFlag(curConfig) === "1" ? 0 : Math.max(0, ncmoeOffloadedMibRef.current) / 1024,
         learnedSpecIncluded: learnedBundleRef.current?.specIncluded ?? undefined,
         learnedHostMib: learnedBundleRef.current?.hostMib ?? undefined,
         learnedHostModelMib: learnedBundleRef.current?.hostModelMib ?? undefined,
         learnedEngramMib: learnedBundleRef.current?.engramMib ?? undefined,
-        modelEngramMib: ggufEngramMib(model) ?? companionEngramMibRef.current,
+        learnedMoeBorrowMib: learnedBundleRef.current?.moeBorrowMib ?? undefined,
+        modelEngramMib: companionEngramMibRef.current ?? ggufEngramMib(model),
         learnedGpuBreakdownMib: learnedBundleRef.current?.gpuBreakdownMib ?? undefined,
         learnedGpuComponentsMib: learnedBundleRef.current?.gpuComponentsMib ?? undefined,
         learnedLaunchProfile: learnedBundleRef.current?.launchProfile,
@@ -1225,9 +1255,13 @@ export function useScenarioEvaluator({
         learnedAnchorCtx: learnedBundleRef.current?.anchorCtx,
         learnedCurve: learnedBundleRef.current?.curve ?? [],
         layerSplitMib: layerSplitRef.current,
-      excludedAutoSplitGpus: excludedAutoSplitRef.current,
+        excludedAutoSplitGpus: excludedAutoSplitRef.current,
         fitProbeVramMib: result.vram_mib,
         fitProbeHostMib: result.host_mib,
+        fitProbeHostModelMib: result.host_components_mib?.model_mib,
+        fitProbeEngramMib: result.engram_mib,
+        fitProbeMoeBorrowMib: result.moe_borrow_mib,
+        fitProbeMoeBorrowNTokens: result.moe_borrow_n_tokens,
         fitProbeGpuBreakdownMib: result.gpu_breakdown_mib,
         fitProbeComponentsMib: result.gpu_components_mib,
         fitProbeCurve: probeCurve,
@@ -1246,6 +1280,8 @@ export function useScenarioEvaluator({
         validatedHostMib: result.host_mib,
         validatedHostModelMib: result.host_components_mib?.model_mib,
         validatedEngramMib: result.engram_mib,
+        validatedMoeBorrowMib: result.moe_borrow_mib,
+        validatedMoeBorrowNTokens: result.moe_borrow_n_tokens,
         validatedComponentsMib: result.gpu_components_mib ?? null,
         fitProbeMeasuredAt: probeMeasuredAt,
         curve: probeCurve,

@@ -150,6 +150,9 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
     modelIsMoe = false,
     onSetMoeCacheAuto,
     onSetMoeCacheMib,
+    nCpuMoe = 0,
+    maxNCpuMoe = 0,
+    onSetNCpuMoe,
     visible = true,
   } = props;
   const { rescanGpus } = useGpuFitTelemetry();
@@ -506,6 +509,9 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
               modelIsMoe={modelIsMoe}
               onSetMoeCacheAuto={onSetMoeCacheAuto}
               onSetMoeCacheMib={onSetMoeCacheMib}
+              nCpuMoe={nCpuMoe}
+              maxNCpuMoe={maxNCpuMoe}
+              onSetNCpuMoe={onSetNCpuMoe}
             />
           </div>
 
@@ -675,5 +681,8 @@ export interface EngineGpuForecastProps {
   modelIsMoe?: boolean;
   onSetMoeCacheAuto?: (auto: boolean) => void;
   onSetMoeCacheMib?: (mib: number) => void;
+  nCpuMoe?: number;
+  maxNCpuMoe?: number;
+  onSetNCpuMoe?: (layers: number) => void;
   visible?: boolean;
 }

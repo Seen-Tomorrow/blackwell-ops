@@ -48,6 +48,10 @@ export interface ForecastInput {
   moeCpuExperts?: boolean;
   /** When true under `-cmoe`, size the expert cache dynamically across active GPUs from live free VRAM. */
   moeCacheAuto?: boolean;
+  /** DIRECT-mode `-ncmoe N`: first N layers' routed experts placed in host RAM. */
+  ncmoeLayers?: number;
+  /** Exact routed-expert GiB offloaded to host RAM by `ncmoeLayers` (from GGUF layer table). */
+  ncmoeOffloadedGb?: number;
   /** Backend says whether `learnedVramMib` already includes the external draft. */
   learnedSpecIncluded?: boolean;
   learnedHostMib?: number;
@@ -55,6 +59,8 @@ export interface ForecastInput {
   learnedHostModelMib?: number;
   /** Host-resident lookup table (Engram / PLE) from the learned launch snapshot. */
   learnedEngramMib?: number;
+  /** Compute-buffer MiB borrowed by the MoE cache during decode from the learned launch snapshot. */
+  learnedMoeBorrowMib?: number;
   /** Model-level lookup table size from the GGUF header — survives any knob change. */
   modelEngramMib?: number;
   learnedGpuBreakdownMib?: number[];
@@ -71,14 +77,19 @@ export interface ForecastInput {
     hostMib?: number;
     kvMib?: number;
     engramMib?: number;
+    hostModelMib?: number;
   }>;
 
   fitProbeVramMib?: number;
   fitProbeHostMib?: number;
   /** FIT Host model column (weight on host) when printed. */
   fitProbeHostModelMib?: number;
-  /** Host-resident lookup table (Engram / PLE) — never VRAM by design. */
+  /** Exact lazy-read host table (Engram / PLE) from `Host ... lazy=N` via `llama_model_lazy_size`. */
   fitProbeEngramMib?: number;
+  /** Compute-buffer MiB borrowed by the MoE cache during decode (`borrow=N`). */
+  fitProbeMoeBorrowMib?: number;
+  /** Min max-tokens threshold for compute-buffer borrowing across active GPUs (`borrow_tok=N`). */
+  fitProbeMoeBorrowNTokens?: number;
   fitProbeGpuBreakdownMib?: number[];
   /** Per-GPU model/ctx/compute from the probe table — tooltip breakdown. */
   fitProbeComponentsMib?: VramManifest["validatedComponentsMib"];

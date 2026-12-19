@@ -24,6 +24,8 @@ type ColdForecast = {
 
 type LayerBytes = {
   per_block_mib: number[];
+  /** Routed-expert bytes (`ffn_*_exps`) per block, MiB — subtracted for `0..nCpuMoe`. */
+  per_block_expert_mib?: number[];
   /** Bytes one token of KV costs in one attention block (0 when unknown). */
   kv_bytes_per_token_per_layer: number;
   lookup_mib: number;
@@ -73,6 +75,8 @@ export function useLayerPlan(
     stackSig?: string;
     /** Vision projector bytes, when the launch loads mmproj (fixed on device 0). */
     visionMib?: number;
+    /** DIRECT-mode `-ncmoe N`: offload routed experts of the first N layers to host RAM. */
+    nCpuMoe?: number;
     modelMeta?: ModelMetadata | null;
   },
   /**
@@ -94,6 +98,10 @@ export function useLayerPlan(
   /** Scanner projection for this config, when the model has no measurement here. */
   fitProjectionMib: number | null;
   fitProjectionExact: boolean;
+  /** Exact routed-expert MiB offloaded to host RAM by `knobs.nCpuMoe` (0 when inactive). */
+  ncmoeOffloadedMib: number;
+  /** Total transformer block count from the GGUF header (0 before loaded). */
+  blockCount: number;
   loading: boolean;
 } {
   const [layerBytes, setLayerBytes] = useState<LayerBytes | null>(null);
@@ -297,10 +305,28 @@ export function useLayerPlan(
     )
     .join("|");
 
+  const ncmoeCount = Math.max(0, Math.round(knobs?.nCpuMoe ?? 0));
+  const ncmoeOffloadedMib = useMemo(() => {
+    if (!layerBytes || ncmoeCount <= 0) return 0;
+    const exp = layerBytes.per_block_expert_mib;
+    if (!exp?.length) return 0;
+    const limit = Math.min(ncmoeCount, exp.length);
+    let sum = 0;
+    for (let i = 0; i < limit; i += 1) {
+      sum += Math.max(0, exp[i] ?? 0) * weightScale;
+    }
+    return sum;
+  }, [layerBytes, ncmoeCount, weightScale]);
+
   const plan: LayerPlan | null = useMemo(() => {
     if (!layerBytes || gpus.length < 2) return null;
+    const exp = layerBytes.per_block_expert_mib;
+    const perBlockMib = layerBytes.per_block_mib.map((mib, i) => {
+      const offloaded = ncmoeCount > 0 && i < ncmoeCount ? Math.max(0, exp?.[i] ?? 0) : 0;
+      return Math.max(0, mib - offloaded) * weightScale;
+    });
     return planFromLive({
-      perBlockMib: layerBytes.per_block_mib.map((mib) => mib * weightScale),
+      perBlockMib,
       kvMibPerLayer: kvPerBlock > 0 ? kvPerBlock : undefined,
       outputMib: (layerBytes.output_mib ?? 0) * weightScale,
       otherMib: (layerBytes.other_mib ?? 0) * weightScale,
@@ -315,7 +341,7 @@ export function useLayerPlan(
       calibration,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- slotsKey stands in for the array
-  }, [layerBytes, gpus, slotsKey, calibration, kvPerBlock, measuredKv, cold, weightScale, overheadMib, overheadTotalMib, knobs?.visionMib]);
+  }, [layerBytes, gpus, slotsKey, calibration, kvPerBlock, measuredKv, cold, weightScale, overheadMib, overheadTotalMib, knobs?.visionMib, ncmoeCount]);
 
   const kvSource: "measured" | "profile" | "geometry" | "none" =
     measuredKv && measuredKv.kvMib > 0
@@ -427,6 +453,8 @@ export function useLayerPlan(
     squeezed: measuredKv?.fitChanged === true,
     fitProjectionMib: fitProj?.vramMib ?? null,
     fitProjectionExact: fitProj?.exact ?? false,
+    ncmoeOffloadedMib,
+    blockCount: blocks,
     loading,
   };
 }

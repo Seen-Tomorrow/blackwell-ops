@@ -62,6 +62,9 @@ interface VramBadgeProps {
   modelIsMoe?: boolean;
   onSetMoeCacheAuto?: (auto: boolean) => void;
   onSetMoeCacheMib?: (mib: number) => void;
+  nCpuMoe?: number;
+  maxNCpuMoe?: number;
+  onSetNCpuMoe?: (layers: number) => void;
   /** Bezel control: full-glass NVRAM snapshot log. */
   snapLogOpen?: boolean;
   onCloseSnapLog?: () => void;
@@ -206,6 +209,9 @@ export default function VramBadge({
   modelIsMoe = false,
   onSetMoeCacheAuto,
   onSetMoeCacheMib,
+  nCpuMoe = 0,
+  maxNCpuMoe = 0,
+  onSetNCpuMoe,
 }: VramBadgeProps) {
 
   // The plan arrives from EngineConfigPanel: the same object feeds the manifest's per-card
@@ -711,6 +717,38 @@ export default function VramBadge({
                 ) : modelIsMoe && fullAutoMode && manifest.moeOverdrive?.active ? (
                   <span className="vram-fc-od-pill">MOE OVERDRIVE · AUTO</span>
                 ) : null}
+                {!manifest.moeOverdrive?.active && modelIsMoe && !fullAutoMode && onSetNCpuMoe && maxNCpuMoe > 0 && (
+                  <span
+                    className="vram-fc-od-stepper font-mono"
+                    title="Offload first N layers' routed experts to host RAM (-ncmoe N), keeping remaining layers natively in VRAM"
+                  >
+                    <span className="vram-fc-od-stepper__val">
+                      {nCpuMoe > 0
+                        ? `-NCMOE ${nCpuMoe}${manifest.ncmoeTrim ? ` · ${manifest.ncmoeTrim.offloadedGb.toFixed(1)}G` : ""}`
+                        : "TRIM 0"}
+                    </span>
+                    <button
+                      type="button"
+                      className="vram-fc-od-stepper__btn"
+                      disabled={nCpuMoe <= 0}
+                      onClick={() => onSetNCpuMoe(Math.max(0, nCpuMoe - 1))}
+                      title="Keep 1 more layer's experts in VRAM (−1 -ncmoe)"
+                      aria-label="Decrease CPU-offloaded MoE layers by 1"
+                    >
+                      ‹
+                    </button>
+                    <button
+                      type="button"
+                      className="vram-fc-od-stepper__btn"
+                      disabled={nCpuMoe >= maxNCpuMoe}
+                      onClick={() => onSetNCpuMoe(Math.min(maxNCpuMoe, nCpuMoe + 1))}
+                      title="Offload 1 more layer's routed experts to host RAM (+1 -ncmoe)"
+                      aria-label="Increase CPU-offloaded MoE layers by 1"
+                    >
+                      ›
+                    </button>
+                  </span>
+                )}
                 {manifest.moeOverdrive?.active && !fullAutoMode && onSetMoeCacheMib && (() => {
                   const od = manifest.moeOverdrive!;
                   const odMaxCacheMib = Math.max(
@@ -816,7 +854,11 @@ export default function VramBadge({
                             <div
                               className="vram-fc-bar__fill vram-fc-bar__fill--cache"
                               style={{ left: `${basePct}%`, width: `${cachePct}%` }}
-                              title={`Hot expert cache: ${(manifest.moeOverdrive.cacheMib / 1024).toFixed(1)} GB`}
+                              title={
+                                manifest.moeOverdrive.borrowedCacheMib
+                                  ? `Hot expert cache: ${(manifest.moeOverdrive.cacheMib / 1024).toFixed(1)} GB (+${(manifest.moeOverdrive.borrowedCacheMib / 1024).toFixed(1)} GB borrowed compute during TG)`
+                                  : `Hot expert cache: ${(manifest.moeOverdrive.cacheMib / 1024).toFixed(1)} GB`
+                              }
                             >
                               {cachePct >= 10 && manifest.moeOverdrive.autoCache && (
                                 <span className="vram-fc-bar__cache-tag font-mono">
@@ -954,13 +996,36 @@ export default function VramBadge({
                           }`}
                           title={
                             manifest.moeOverdrive.ssdPaged
-                              ? "Host experts + Engram exceed free RAM: launching with --no-host (OS-paged NVMe mmap, avoiding CUDA_Host pinned OOM)"
-                              : undefined
+                              ? "Host experts exceed WDDM pinned RAM budget: launching with --no-host --no-repack (OS-paged NVMe mmap, keeping all layers cacheable)"
+                              : [
+                                  manifest.moeOverdrive.recommendedLoadMode
+                                    ? `In-graph CUDA lookup via --load-mode ${manifest.moeOverdrive.recommendedLoadMode} (pinned host experts)`
+                                    : null,
+                                  manifest.moeOverdrive.borrowedCacheMib
+                                    ? `+${(manifest.moeOverdrive.borrowedCacheMib / 1024).toFixed(1)} GB compute buffer borrowed during generation`
+                                    : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ") || undefined
                           }
                         >
-                          {manifest.moeOverdrive.ssdPaged ? "SSD-PAGED (--no-host) · " : ""}
+                          {manifest.moeOverdrive.ssdPaged ? "SSD-PAGED (--no-host -nr) · " : ""}
                           {manifest.moeOverdrive.hostExpertsGb.toFixed(1)} GB EXPERTS ·{" "}
                           {manifest.moeOverdrive.coveragePct}% CACHED
+                        </span>
+                      ) : manifest.ncmoeTrim && !ramBarInset ? (
+                        <span
+                          className={`vram-fc-ram-od-info font-mono${
+                            manifest.ncmoeTrim.ssdPaged ? " vram-fc-ram-od-info--paged" : ""
+                          }`}
+                          title={
+                            manifest.ncmoeTrim.ssdPaged
+                              ? "Trimmed host experts exceed WDDM pinned RAM budget: launching with --no-host --no-repack"
+                              : `First ${manifest.ncmoeTrim.layers} layer${manifest.ncmoeTrim.layers === 1 ? "" : "s"}' routed experts in pinned host RAM (-ncmoe ${manifest.ncmoeTrim.layers}); remaining layers run natively in VRAM`
+                          }
+                        >
+                          {manifest.ncmoeTrim.ssdPaged ? "SSD-PAGED (--no-host -nr) · " : ""}
+                          -NCMOE {manifest.ncmoeTrim.layers} · {manifest.ncmoeTrim.offloadedGb.toFixed(1)} GB EXPERTS IN RAM
                         </span>
                       ) : ramBarInset ? (
                         <span

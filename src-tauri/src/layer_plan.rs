@@ -13,6 +13,10 @@ use serde::Serialize;
 pub struct LayerBytes {
     /// One entry per `blk.N`, in index order. MiB.
     pub per_block_mib: Vec<f64>,
+    /// Routed-expert bytes (`ffn_*_exps`) per `blk.N`, in index order. MiB.
+    /// Subtracted from `per_block_mib[0..N]` when `-ncmoe N` offloads the first N layers'
+    /// routed experts to host RAM so the layer planner rebalances `-ts` accurately.
+    pub per_block_expert_mib: Vec<f64>,
     /// Engram / PLE lookup table — host by design for this architecture.
     pub lookup_mib: f64,
     /// Token embedding. llama.cpp keeps the input layer on `CUDA_Host`, so this is reported
@@ -31,6 +35,15 @@ fn mib(bytes: u64) -> f64 {
     bytes as f64 / (1024.0 * 1024.0)
 }
 
+/// True for routed-expert FFN tensors targeted by llama.cpp's `-ncmoe` / `-cmoe`
+/// (`LLM_FFN_EXPS_REGEX = "\\.ffn_(up|down|gate|gate_up)_(ch|)exps"`). Excludes shared
+/// experts (`*_shexp*`), attention, routers, and norms.
+fn is_routed_expert_subtensor(subname: &str) -> bool {
+    subname.starts_with("ffn_")
+        && (subname.contains("_exps") || subname.contains("_chexps"))
+        && !subname.contains("_shexp")
+}
+
 /// Sum the tensor table per block, across every shard of the set.
 ///
 /// Reads headers only — the same walk `gguf_meta` and `gguf_shape` already do, so no second
@@ -38,6 +51,7 @@ fn mib(bytes: u64) -> f64 {
 pub fn layer_bytes_from_header(model_path: &str) -> Result<LayerBytes, String> {
     let paths = crate::model_catalog::shard_sibling_paths(model_path);
     let mut per_block: std::collections::BTreeMap<usize, u64> = std::collections::BTreeMap::new();
+    let mut per_block_expert: std::collections::BTreeMap<usize, u64> = std::collections::BTreeMap::new();
     let mut lookup = 0u64;
     let mut token_embd = 0u64;
     let mut output = 0u64;
@@ -59,9 +73,12 @@ pub fn layer_bytes_from_header(model_path: &str) -> Result<LayerBytes, String> {
             let bytes = crate::gguf_shape::tensor_bytes(tensor)
                 .max(by_span.get(&tensor.name).copied().unwrap_or(0));
             if let Some(rest) = tensor.name.strip_prefix("blk.") {
-                if let Some((index, _)) = rest.split_once('.') {
+                if let Some((index, subname)) = rest.split_once('.') {
                     if let Ok(block) = index.parse::<usize>() {
                         *per_block.entry(block).or_insert(0) += bytes;
+                        if is_routed_expert_subtensor(subname) {
+                            *per_block_expert.entry(block).or_insert(0) += bytes;
+                        }
                         continue;
                     }
                 }
@@ -87,9 +104,13 @@ pub fn layer_bytes_from_header(model_path: &str) -> Result<LayerBytes, String> {
     let per_block_mib = (0..=last)
         .map(|i| mib(*per_block.get(&i).unwrap_or(&0)))
         .collect();
+    let per_block_expert_mib = (0..=last)
+        .map(|i| mib(*per_block_expert.get(&i).unwrap_or(&0)))
+        .collect();
 
     Ok(LayerBytes {
         per_block_mib,
+        per_block_expert_mib,
         lookup_mib: mib(lookup),
         token_embd_mib: mib(token_embd),
         output_mib: mib(output),
@@ -196,6 +217,7 @@ mod tests {
     fn blocks_are_contiguous_when_present() {
         let bytes = LayerBytes {
             per_block_mib: vec![1.0; 40],
+            per_block_expert_mib: vec![0.9; 40],
             lookup_mib: 0.0,
             token_embd_mib: 0.0,
             output_mib: 0.0,
@@ -203,5 +225,18 @@ mod tests {
             kv_bytes_per_token_per_layer: 0.0,
         };
         assert_eq!(bytes.per_block_mib.len(), 40);
+        assert_eq!(bytes.per_block_expert_mib.len(), 40);
+    }
+
+    #[test]
+    fn routed_expert_matcher_matches_routed_and_excludes_shared() {
+        assert!(is_routed_expert_subtensor("ffn_gate_exps.weight"));
+        assert!(is_routed_expert_subtensor("ffn_up_exps.weight"));
+        assert!(is_routed_expert_subtensor("ffn_down_exps.weight"));
+        assert!(is_routed_expert_subtensor("ffn_gate_up_exps.weight"));
+        assert!(is_routed_expert_subtensor("ffn_down_chexps.weight"));
+        assert!(!is_routed_expert_subtensor("ffn_gate_shexp.weight"));
+        assert!(!is_routed_expert_subtensor("ffn_gate_inp.weight"));
+        assert!(!is_routed_expert_subtensor("attn_q.weight"));
     }
 }

@@ -1,5 +1,5 @@
 diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
-index 1f7bdfecc..93712195e 100644
+index 1c37affaa..e08456cba 100644
 --- a/tools/server/server-context.cpp
 +++ b/tools/server/server-context.cpp
 @@ -46,6 +46,111 @@
@@ -114,7 +114,7 @@ index 1f7bdfecc..93712195e 100644
  constexpr int HTTP_POLLING_SECONDS = 1;
  
  static common_speculative_output_limits server_output_limits(const common_params & params) {
-@@ -4877,6 +4982,42 @@ private:
+@@ -5238,6 +5343,42 @@ private:
                  slot.task->params.sampling.preserved_tokens.find(token) != slot.task->params.sampling.preserved_tokens.end();
          };
  
@@ -157,7 +157,7 @@ index 1f7bdfecc..93712195e 100644
          iterate(slots, [&](server_slot & slot) {
              // optionally send prompt processing progress
              if (slot.state == SLOT_STATE_PROCESSING_PROMPT || slot.state == SLOT_STATE_DONE_PROMPT) {
-@@ -4932,8 +5073,16 @@ private:
+@@ -5293,8 +5434,16 @@ private:
              // shifted according to the current sub-batch
              const int tok_idx = slot.i_batch - off;
  

@@ -31,6 +31,8 @@ type RuntimeSettingsStatus = {
   session_log_env: boolean | null;
   session_dir: string | null;
   cpu_affinity: string;
+  large_pages: boolean;
+  large_pages_privilege: boolean;
 };
 
 function Chip({
@@ -132,7 +134,7 @@ export default function RuntimeConfig() {
     void load();
   }, [load]);
 
-  const save = async (patch: { session_log?: boolean; cpu_affinity?: string }) => {
+  const save = async (patch: { session_log?: boolean; cpu_affinity?: string; large_pages?: boolean }) => {
     if (!status) return;
     setBusy(true);
     setError(null);
@@ -140,6 +142,7 @@ export default function RuntimeConfig() {
       const next = await invoke<RuntimeSettingsStatus>("set_runtime_settings", {
         sessionLog: patch.session_log ?? status.session_log,
         cpuAffinity: patch.cpu_affinity ?? status.cpu_affinity,
+        largePages: patch.large_pages ?? status.large_pages,
       });
       setStatus(next);
     } catch (e) {
@@ -174,6 +177,13 @@ export default function RuntimeConfig() {
             </span>
             <span className={`${configShellStyles.pill} ${affinityMode !== "off" ? configShellStyles.pillOk : ""}`}>
               AFFINITY {affinityLabel}
+            </span>
+            <span
+              className={`${configShellStyles.pill} ${
+                status.large_pages && status.large_pages_privilege ? configShellStyles.pillOk : ""
+              }`}
+            >
+              LARGE PAGES {status.large_pages ? "ON" : "OFF"}
             </span>
             <span className={`${configShellStyles.pill} ${pcieOn ? configShellStyles.pillOk : ""}`}>
               PCIE {pcieOn ? "ON" : "OFF"}
@@ -260,6 +270,41 @@ export default function RuntimeConfig() {
             </div>
           </div>
           <p className="type-tiny font-mono cfg-mut--a70">
+            Engine needs restart (model reload) for this to take effect.
+          </p>
+        </div>
+
+        <div className="theme-surface-row rounded-sm p-3 flex flex-col gap-2">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="type-body font-mono theme-accent-text tracking-wider">
+                LARGE PAGES (2 MiB)
+              </p>
+              <p className="type-tiny font-mono cfg-mut mt-0.5 leading-relaxed">
+                Uses Windows 2 MiB pages for host CPU weight arenas (&ge; 64 MiB) on DIO/none
+                loads — cuts page-table teardown on exit and reduces TLB pressure on large MoE
+                offloads. OFF sets GGML_NO_LARGE_PAGES=1 on spawned engines for A/B testing.
+              </p>
+            </div>
+            <div className="flex gap-1 flex-shrink-0">
+              <Chip
+                label="ON"
+                active={status.large_pages}
+                disabled={busy}
+                onClick={() => void save({ large_pages: true })}
+              />
+              <Chip
+                label="OFF"
+                active={!status.large_pages}
+                disabled={busy}
+                onClick={() => void save({ large_pages: false })}
+              />
+            </div>
+          </div>
+          <p className="type-tiny font-mono cfg-mut--a70">
+            {status.large_pages_privilege
+              ? "SeLockMemoryPrivilege held on this account."
+              : "SeLockMemoryPrivilege not assigned — Windows will fall back to 4 KiB pages until Lock Pages in Memory is granted."}{" "}
             Engine needs restart (model reload) for this to take effect.
           </p>
         </div>

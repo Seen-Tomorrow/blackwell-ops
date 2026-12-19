@@ -1095,11 +1095,24 @@ export interface VramManifest {
     active: boolean;
     autoCache: boolean;
     cacheMib: number;
+    /** Measured compute-buffer MiB lent to the MoE cache during decode (`moe_borrow`). */
+    borrowedCacheMib?: number;
     baseVramGb: number;
     hostExpertsGb: number;
     coveragePct: number;
-    /** True when host experts + Engram exceed free RAM, triggering `--no-host` OS-paged NVMe mmap fallback. */
+    /** True when host experts + Engram exceed WDDM pinned RAM cap, triggering `--no-host` OS-paged NVMe mmap fallback. */
     ssdPaged?: boolean;
+    /** Recommended `--load-mode` (`none` | `dio`) to pin host experts and unlock CUDA in-graph lookup when user left `auto`. */
+    recommendedLoadMode?: "none" | "dio";
+  };
+  /** DIRECT-mode partial expert trim (`-ncmoe N`) when active without full `-cmoe` Overdrive. */
+  ncmoeTrim?: {
+    layers: number;
+    offloadedGb: number;
+    /** True only if offloaded layers exceed WDDM pinned RAM budget, requiring `--no-host`. */
+    ssdPaged?: boolean;
+    /** Recommended `--load-mode` (`none` | `dio`) for pinned `CUDA_Host` transfer when user left `auto`. */
+    recommendedLoadMode?: "none" | "dio";
   };
 }
 
@@ -1128,8 +1141,12 @@ export interface FitScanResult {
   gpu_components_mib?: GpuComponentMib[];
   /** Host row model/ctx/compute from FIT `Host a b c`. */
   host_components_mib?: GpuComponentMib;
-  /** Host-resident lookup table (Engram / PLE), from the load's `lazy read` lines. */
+  /** Exact lazy-read host table (Engram / PLE), from `Host ... lazy=N` via `llama_model_lazy_size`. */
   engram_mib?: number;
+  /** Sum of compute-buffer MiB lent to the MoE cache during decode (`borrow=N`). */
+  moe_borrow_mib?: number;
+  /** Min max-tokens threshold for compute-buffer borrowing across active GPUs (`borrow_tok=N`). */
+  moe_borrow_n_tokens?: number;
 }
 
 export interface LogEntry {

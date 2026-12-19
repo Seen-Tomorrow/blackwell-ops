@@ -17,6 +17,11 @@ pub struct RuntimeSettings {
     /// `auto` = V-Cache pin. `off` = do not inject `--cpu-mask` / `--threads`.
     #[serde(default = "default_affinity")]
     pub cpu_affinity: String,
+    /// Allow patched ggml-master to allocate >= 64 MiB host CPU buffers with 2 MiB
+    /// Windows large pages when `SeLockMemoryPrivilege` is held. `false` sets
+    /// `GGML_NO_LARGE_PAGES=1` on spawned engines.
+    #[serde(default = "default_true")]
+    pub large_pages: bool,
 }
 
 fn default_true() -> bool {
@@ -32,6 +37,7 @@ impl Default for RuntimeSettings {
         Self {
             session_log: true,
             cpu_affinity: default_affinity(),
+            large_pages: true,
         }
     }
 }
@@ -44,6 +50,9 @@ pub struct RuntimeSettingsStatus {
     pub session_log_env: Option<bool>,
     pub session_dir: Option<String>,
     pub cpu_affinity: String,
+    pub large_pages: bool,
+    /// True when the current Windows account token holds `SeLockMemoryPrivilege`.
+    pub large_pages_privilege: bool,
 }
 
 fn settings_path() -> std::path::PathBuf {
@@ -90,6 +99,118 @@ pub fn affinity_bypassed() -> bool {
     normalize_affinity(&load().cpu_affinity) == "off"
 }
 
+pub fn large_pages_enabled() -> bool {
+    load().large_pages
+}
+
+/// Read-only check: true when the current Windows process token carries
+/// `SeLockMemoryPrivilege` (assigned to the user account, whether currently enabled or
+/// disabled until the engine calls `AdjustTokenPrivileges`).
+#[cfg(windows)]
+pub fn has_lock_memory_privilege() -> bool {
+    use std::ffi::c_void;
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Luid {
+        low_part: u32,
+        high_part: i32,
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct LuidAndAttributes {
+        luid: Luid,
+        attributes: u32,
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentProcess() -> *mut c_void;
+        fn CloseHandle(handle: *mut c_void) -> i32;
+    }
+
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn OpenProcessToken(
+            process_handle: *mut c_void,
+            desired_access: u32,
+            token_handle: *mut *mut c_void,
+        ) -> i32;
+        fn LookupPrivilegeValueW(
+            system_name: *const u16,
+            name: *const u16,
+            luid: *mut Luid,
+        ) -> i32;
+        fn GetTokenInformation(
+            token_handle: *mut c_void,
+            token_information_class: u32,
+            token_information: *mut c_void,
+            token_information_length: u32,
+            return_length: *mut u32,
+        ) -> i32;
+    }
+
+    const TOKEN_QUERY: u32 = 0x0008;
+    const TOKEN_PRIVILEGES_CLASS: u32 = 3;
+
+    unsafe {
+        let mut target = Luid { low_part: 0, high_part: 0 };
+        let priv_name: Vec<u16> = "SeLockMemoryPrivilege\0".encode_utf16().collect();
+        if LookupPrivilegeValueW(std::ptr::null(), priv_name.as_ptr(), &mut target) == 0 {
+            return false;
+        }
+
+        let mut token: *mut c_void = std::ptr::null_mut();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 || token.is_null() {
+            return false;
+        }
+
+        let mut needed: u32 = 0;
+        let _ = GetTokenInformation(
+            token,
+            TOKEN_PRIVILEGES_CLASS,
+            std::ptr::null_mut(),
+            0,
+            &mut needed,
+        );
+        if needed < std::mem::size_of::<u32>() as u32 {
+            CloseHandle(token);
+            return false;
+        }
+
+        let mut buf = vec![0u8; needed as usize];
+        let ok = GetTokenInformation(
+            token,
+            TOKEN_PRIVILEGES_CLASS,
+            buf.as_mut_ptr() as *mut c_void,
+            needed,
+            &mut needed,
+        );
+        CloseHandle(token);
+        if ok == 0 {
+            return false;
+        }
+
+        let count = u32::from_ne_bytes([buf[0], buf[1], buf[2], buf[3]]) as usize;
+        let entries_ptr = buf.as_ptr().add(std::mem::size_of::<u32>()) as *const LuidAndAttributes;
+        let max_entries = (buf.len().saturating_sub(std::mem::size_of::<u32>()))
+            / std::mem::size_of::<LuidAndAttributes>();
+        for i in 0..count.min(max_entries) {
+            let entry = std::ptr::read_unaligned(entries_ptr.add(i));
+            if entry.luid.low_part == target.low_part && entry.luid.high_part == target.high_part {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+#[cfg(not(windows))]
+pub fn has_lock_memory_privilege() -> bool {
+    false
+}
+
 /// Apply the saved session-log bit after the config dir exists.
 /// Env lock is not overwritten.
 pub fn apply_saved_session_log() {
@@ -107,6 +228,8 @@ pub fn status() -> RuntimeSettingsStatus {
         session_log_env: crate::session_log::env_lock(),
         session_dir: crate::session_log::current_dir().map(|p| p.to_string_lossy().to_string()),
         cpu_affinity: settings.cpu_affinity,
+        large_pages: settings.large_pages,
+        large_pages_privilege: has_lock_memory_privilege(),
     }
 }
 
@@ -121,20 +244,23 @@ pub async fn get_runtime_settings() -> Result<RuntimeSettingsStatus, String> {
 pub async fn set_runtime_settings(
     session_log: bool,
     cpu_affinity: String,
+    large_pages: bool,
 ) -> Result<RuntimeSettingsStatus, String> {
     tokio::task::spawn_blocking(move || {
         let settings = RuntimeSettings {
             session_log,
             cpu_affinity: normalize_affinity(&cpu_affinity),
+            large_pages,
         };
         save(&settings)?;
         if crate::session_log::env_lock().is_none() {
             crate::session_log::set_runtime_enabled(settings.session_log);
         }
         log::info!(
-            "[runtime] session_log={} cpu_affinity={} (env_lock={:?})",
+            "[runtime] session_log={} cpu_affinity={} large_pages={} (env_lock={:?})",
             settings.session_log,
             settings.cpu_affinity,
+            settings.large_pages,
             crate::session_log::env_lock()
         );
         Ok(status())
@@ -163,5 +289,6 @@ mod tests {
         let s: RuntimeSettings = serde_json::from_str("{}").unwrap();
         assert!(s.session_log);
         assert_eq!(s.cpu_affinity, "auto");
+        assert!(s.large_pages);
     }
 }

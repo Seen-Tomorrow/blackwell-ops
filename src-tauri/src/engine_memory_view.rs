@@ -125,12 +125,37 @@ pub fn snapshot_from_memory_payload(body: &serde_json::Value) -> Option<LaunchMe
 
     let mut per_gpu = vec![GpuComponentMib { model_mib: 0.0, ctx_mib: 0.0, compute_mib: 0.0 }; device_count];
     let mut host = GpuComponentMib { model_mib: 0.0, ctx_mib: 0.0, compute_mib: 0.0 };
+    let mut lazy_mib = 0.0_f64;
+    let mut moe_borrow_mib = 0.0_f64;
 
     for item in ledger {
         let device = item.get("device").and_then(|v| v.as_str()).unwrap_or("");
         let kind = item.get("kind").and_then(|v| v.as_str()).unwrap_or("");
         let mib = item.get("mib").and_then(|v| v.as_f64()).unwrap_or(0.0);
-        let is_host = device == "CUDA_Host" || device == "CPU" || device == "Host";
+
+        match kind {
+            // Informational ledger entries: lazy tensors (Engram / PLE) are read on demand from
+            // disk (never RAM-resident), and moe_borrow reuses the compute buffer already counted
+            // in `compute`. Capture them separately without inflating VRAM or resident host RAM.
+            "model_lazy" => {
+                if mib > 0.0 {
+                    lazy_mib += mib;
+                }
+                continue;
+            }
+            "moe_borrow" => {
+                if mib > 0.0 {
+                    moe_borrow_mib += mib;
+                }
+                continue;
+            }
+            _ => {}
+        }
+
+        let is_host = device == "CUDA_Host"
+            || device == "CPU"
+            || device == "CPU_Mapped"
+            || device == "Host";
         let index = device
             .strip_prefix("CUDA")
             .and_then(|rest| rest.parse::<usize>().ok());
@@ -179,6 +204,8 @@ pub fn snapshot_from_memory_payload(body: &serde_json::Value) -> Option<LaunchMe
         host_mib,
         host_components_mib: Some(host),
         host_pinned_mib: host_mib,
+        engram_mib: (lazy_mib > 0.0).then_some(lazy_mib),
+        moe_borrow_mib: (moe_borrow_mib > 0.0).then_some(moe_borrow_mib),
         ..Default::default()
     })
 }
@@ -450,5 +477,35 @@ mod tests {
         assert!((gpu.ctx_mib - 2000.0).abs() < 0.01);
         assert!((gpu.compute_mib - 1000.0).abs() < 0.01);
         assert!((snapshot.vram_mib - 11000.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn ledger_maps_cpu_mapped_model_lazy_and_moe_borrow_without_inflating_totals() {
+        let body = serde_json::json!({
+            "devices": [
+                { "index": 0, "name": "CUDA0", "type": "GPU", "total_mib": 97859, "free_mib": 70000 },
+            ],
+            "params": { "n_ctx": 65536 },
+            "ledger": [
+                { "device": "CUDA0", "tag": "target:load_tensors", "kind": "model", "mib": 8000.0 },
+                { "device": "CPU_Mapped", "tag": "target:load_tensors", "kind": "model", "mib": 279347.0 },
+                { "device": "Host", "tag": "target:load_tensors", "kind": "model_lazy", "mib": 128921.0 },
+                { "device": "CUDA0", "tag": "target:llama_kv_cache", "kind": "kv", "mib": 2000.0 },
+                { "device": "CUDA0", "tag": "target:sched_reserve", "kind": "compute", "mib": 1500.0 },
+                { "device": "CUDA0", "tag": "target:llama_moe_cache", "kind": "moe_cache", "mib": 16384.0 },
+                { "device": "CUDA0", "tag": "target:borrow", "kind": "moe_borrow", "mib": 1024.0 },
+            ],
+        });
+        let snapshot = snapshot_from_memory_payload(&body).expect("ledger present");
+        let gpu = &snapshot.gpu_components_mib.as_ref().unwrap()[0];
+        let host = snapshot.host_components_mib.as_ref().unwrap();
+        assert!((gpu.model_mib - 8000.0).abs() < 0.01);
+        assert!((gpu.ctx_mib - 2000.0).abs() < 0.01);
+        assert!((gpu.compute_mib - 1500.0).abs() < 0.01);
+        assert!((snapshot.vram_mib - 11500.0).abs() < 0.01);
+        assert!((host.model_mib - 279347.0).abs() < 0.01);
+        assert!((snapshot.host_mib - 279347.0).abs() < 0.01);
+        assert_eq!(snapshot.engram_mib, Some(128921.0));
+        assert_eq!(snapshot.moe_borrow_mib, Some(1024.0));
     }
 }

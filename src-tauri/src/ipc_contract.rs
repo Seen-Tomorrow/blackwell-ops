@@ -188,6 +188,8 @@ ipc_registry! {
     "StackEntry" => crate::types::StackEntry,
     "FusionUpdate" => crate::fusion::emit::FusionUpdate,
     "SlotCtxInfo" => crate::fusion::emit::SlotCtxInfo,
+    "FitScanResult" => crate::fit_scanner::FitScanResult,
+    "GpuComponentMib" => crate::fit_scanner::GpuComponentMib,
     // ── NVRAM snapshot / diff (the glass SNAP chip) ────────────────────
     "NvramDiffPayload" => crate::nvram_snapshot::DiffPayload,
     "NvramDiffRow" => crate::nvram_snapshot::DiffRow,

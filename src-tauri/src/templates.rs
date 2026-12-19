@@ -1029,15 +1029,31 @@ impl ProviderTemplate {
             args.push("--no-cache-idle-slots".into());
         }
 
-        if sp.fit_style.as_str() == "ggml_fit_params"
+        let no_host_requested = sp.fit_style.as_str() == "ggml_fit_params"
             && config
                 .extra_params
                 .get("__no_host")
                 .and_then(|v| v.as_bool())
-                .unwrap_or(false)
-            && !args.iter().any(|a| a == "--no-host")
-        {
+                .unwrap_or(false);
+        if no_host_requested && !args.iter().any(|a| a == "--no-host") {
             args.push("--no-host".into());
+        }
+
+        // CPU extra/repacked buffers cannot be read back by llama.cpp's MoE cache
+        // (`llama_moe_cache_is_cpu_extra_buft`), so any layer repacked into CPU_REPACK
+        // silently bypasses VRAM caching AND allocates a duplicate copy during load.
+        // Always emit `--no-repack` when `--no-host` or an active `--moe-cache-mib` is
+        // present, unless the user explicitly passed `--repack` / `--no-repack` / `-nr`.
+        let has_active_moe_cache = args.windows(2).any(|w| {
+            w[0] == "--moe-cache-mib" && w[1].trim().parse::<u64>().unwrap_or(0) > 0
+        });
+        if sp.fit_style.as_str() == "ggml_fit_params"
+            && (no_host_requested || has_active_moe_cache)
+            && !args
+                .iter()
+                .any(|a| a == "--no-repack" || a == "-nr" || a == "--repack")
+        {
+            args.push("--no-repack".into());
         }
 
         finalize_launch_cli_args(&mut args);
@@ -1061,6 +1077,12 @@ impl ProviderTemplate {
         // Omit --split-mode when split is inactive (matches fit scanner / manual solo-GPU path).
         if param.key.eq_ignore_ascii_case("split")
             && (val_lower.is_empty() || val_lower == "none")
+        {
+            return;
+        }
+        // Omit -ncmoe when 0 / empty so plain DIRECT launches stay clean.
+        if param.key.eq_ignore_ascii_case("n_cpu_moe")
+            && (val_lower.is_empty() || val_lower == "0")
         {
             return;
         }
@@ -1918,14 +1940,28 @@ mod build_cmd_tests {
         };
         let args_on = tmpl.build_command(&cfg_on, "", &[]);
         assert_eq!(args_on.iter().filter(|a| a.as_str() == "--no-host").count(), 1);
+        assert_eq!(args_on.iter().filter(|a| a.as_str() == "--no-repack").count(), 1);
 
-        extra.insert("__test_args_add".to_string(), serde_json::json!(["--no-host"]));
+        extra.insert("__test_args_add".to_string(), serde_json::json!(["--no-host", "--no-repack"]));
         let cfg_dedup = EngineConfig {
             extra_params: extra,
             ..cfg_on.clone()
         };
         let args_dedup = tmpl.build_command(&cfg_dedup, "", &[]);
         assert_eq!(args_dedup.iter().filter(|a| a.as_str() == "--no-host").count(), 1);
+        assert_eq!(args_dedup.iter().filter(|a| a.as_str() == "--no-repack").count(), 1);
+
+        // Explicit user `--repack` overrides automatic `--no-repack`.
+        let mut extra_repack = HashMap::new();
+        extra_repack.insert("__no_host".to_string(), serde_json::json!(true));
+        extra_repack.insert("__test_args_add".to_string(), serde_json::json!(["--repack"]));
+        let cfg_repack = EngineConfig {
+            extra_params: extra_repack,
+            ..cfg_on.clone()
+        };
+        let args_repack = tmpl.build_command(&cfg_repack, "", &[]);
+        assert!(args_repack.iter().any(|a| a == "--repack"));
+        assert!(!args_repack.iter().any(|a| a == "--no-repack"));
 
         let cfg_off = EngineConfig {
             extra_params: HashMap::new(),
@@ -1933,6 +1969,41 @@ mod build_cmd_tests {
         };
         let args_off = tmpl.build_command(&cfg_off, "", &[]);
         assert!(!args_off.iter().any(|a| a == "--no-host"));
+        assert!(!args_off.iter().any(|a| a == "--no-repack"));
+    }
+
+    #[test]
+    fn moe_cache_auto_emits_no_repack_and_ncmoe_zero_is_omitted() {
+        let mut tmpl = sample_template();
+        tmpl.spawn_profile.fit_style = "ggml_fit_params".to_string();
+
+        let mut cache_param = arg_param("moe_cache_mib", "--moe-cache-mib", "0");
+        cache_param.ptype = "slider".to_string();
+        let ncmoe_param = arg_param("n_cpu_moe", "-ncmoe", "0");
+        let params = vec![cache_param, ncmoe_param];
+
+        let mut extra = HashMap::new();
+        extra.insert("moe_cache_mib".to_string(), serde_json::json!(4096));
+        extra.insert("n_cpu_moe".to_string(), serde_json::json!(1));
+        let cfg = EngineConfig {
+            alias: String::new(),
+            model_path: "model.gguf".to_string(),
+            port: 8080,
+            backend_type: String::new(),
+            binary_profile: String::new(),
+            extra_params: extra,
+        };
+        let args = tmpl.build_command(&cfg, "", &params);
+        assert!(args.windows(2).any(|w| w[0] == "-ncmoe" && w[1] == "1"), "{args:?}");
+        assert!(args.iter().any(|a| a == "--no-repack"), "{args:?}");
+
+        let mut extra_zero = HashMap::new();
+        extra_zero.insert("moe_cache_mib".to_string(), serde_json::json!(0));
+        extra_zero.insert("n_cpu_moe".to_string(), serde_json::json!(0));
+        let cfg_zero = EngineConfig { extra_params: extra_zero, ..cfg };
+        let args_zero = tmpl.build_command(&cfg_zero, "", &params);
+        assert!(!args_zero.iter().any(|a| a == "-ncmoe"), "{args_zero:?}");
+        assert!(!args_zero.iter().any(|a| a == "--no-repack"), "{args_zero:?}");
     }
 
     #[test]

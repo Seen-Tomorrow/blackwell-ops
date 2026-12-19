@@ -1,5 +1,5 @@
 diff --git a/tools/server/server-common.h b/tools/server/server-common.h
-index 146beba21..4b134c7a3 100644
+index 3fc319a7d..0c943a794 100644
 --- a/tools/server/server-common.h
 +++ b/tools/server/server-common.h
 @@ -547,6 +547,35 @@ struct server_prompt_cache_disk_stats {
@@ -39,7 +39,7 @@ index 146beba21..4b134c7a3 100644
  // unlike server_slot_stats, server_metrics is server-global and cumulative, not tied to a slot
  struct server_metrics {
 diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
-index 93712195e..0d82f4aea 100644
+index e08456cba..e1ba0177c 100644
 --- a/tools/server/server-context.cpp
 +++ b/tools/server/server-context.cpp
 @@ -31,6 +31,7 @@
@@ -50,15 +50,15 @@ index 93712195e..0d82f4aea 100644
  #include <memory>
  #include <filesystem>
  #include <random>
-@@ -1717,6 +1718,7 @@ private:
- 
+@@ -1831,6 +1832,7 @@ private:
              slot.callback_on_release = [this](int id_slot) {
-                 queue_tasks.pop_deferred_task(id_slot);
+                 n_slot_release++;
+                 queue_tasks.pop_deferred_tasks(id_slot);
 +                emit_state(slots[id_slot]);
              };
  
              slot.callback_on_reset = [this](const server_slot & slot) {
-@@ -2590,6 +2592,18 @@ private:
+@@ -2803,6 +2805,18 @@ private:
          res->prompt          = slot.task->tokens.detokenize(ctx_tgt, true);
          res->response_fields = std::move(slot.task->params.response_fields);
  
@@ -77,7 +77,7 @@ index 93712195e..0d82f4aea 100644
          res->truncated             = slot.truncated;
          res->n_decoded             = slot.stats.n_gen;
          res->n_prompt_tokens       = slot.task->n_tokens();
-@@ -4196,8 +4210,13 @@ private:
+@@ -4463,8 +4477,13 @@ private:
                      if (slot.state == SLOT_STATE_STARTED) {
                          slot.stats.update_prompt_start();
  
@@ -91,7 +91,7 @@ index 93712195e..0d82f4aea 100644
                          SLT_TRC(slot, "new prompt, n_ctx_slot = %d, n_keep = %d, task.n_tokens = %d\n",
                                  slot.n_ctx, slot.task->params.n_keep, slot.task->n_tokens());
  
-@@ -5024,6 +5043,8 @@ private:
+@@ -5385,6 +5404,8 @@ private:
                  if (slot.task->params.stream && slot.task->params.return_progress) {
                      send_partial_response(slot, {}, true);
                  }
@@ -100,7 +100,7 @@ index 93712195e..0d82f4aea 100644
              }
  
              if (!is_inside_view(slot.i_batch)) {
-@@ -5059,6 +5080,8 @@ private:
+@@ -5420,6 +5441,8 @@ private:
                  // prompt evaluated for next-token prediction
                  slot.state = SLOT_STATE_GENERATING;
  
@@ -109,7 +109,7 @@ index 93712195e..0d82f4aea 100644
                  if (slot.can_speculate()) {
                      common_speculative_begin(spec.get(), slot.id, slot.prompt.tokens.get_text_tokens());
                  }
-@@ -5104,6 +5127,8 @@ private:
+@@ -5465,6 +5488,8 @@ private:
  
              slot.stats.update_gen_last();
  
@@ -118,7 +118,7 @@ index 93712195e..0d82f4aea 100644
              completion_token_output result;
              result.tok          = id;
              result.text_to_send = common_token_to_piece(slot.ctx_tgt, result.tok, accept_special_token(slot, result.tok));
-@@ -5223,6 +5248,8 @@ private:
+@@ -5584,6 +5609,8 @@ private:
  
              slot.stats.update_gen_last();
  
@@ -127,7 +127,7 @@ index 93712195e..0d82f4aea 100644
              // update how many tokens out of those tested were accepted
              slot.stats.n_draft_accepted += n_accepted;
              slot.stats.n_draft_verif_steps += 1;
-@@ -5398,6 +5425,77 @@ private:
+@@ -5759,6 +5786,78 @@ private:
              dst[i] += src[i];
          }
      }
@@ -150,7 +150,8 @@ index 93712195e..0d82f4aea 100644
 +    static const char * telemetry_phase(slot_state state) {
 +        switch (state) {
 +            case SLOT_STATE_IDLE:       return "IDLE";
-+            case SLOT_STATE_WAIT_OTHER: return "WAIT";
++            case SLOT_STATE_WAIT_OTHER:
++            case SLOT_STATE_PREEMPTED:  return "WAIT";
 +            case SLOT_STATE_GENERATING: return "TG";
 +            default:                    return "PP";
 +        }
@@ -206,7 +207,7 @@ index 93712195e..0d82f4aea 100644
  
  //
 diff --git a/tools/server/server-http.cpp b/tools/server/server-http.cpp
-index 41bf26a4b..0eeb96537 100644
+index 8d56dd215..b3f17debe 100644
 --- a/tools/server/server-http.cpp
 +++ b/tools/server/server-http.cpp
 @@ -399,6 +399,11 @@ bool server_http_context::init_listener(const common_params & params) {
@@ -222,7 +223,7 @@ index 41bf26a4b..0eeb96537 100644
              // this is to prevent any data races or inconsistent states
              res.status = 503;
 diff --git a/tools/server/server.cpp b/tools/server/server.cpp
-index 430576654..858bfc03c 100644
+index 8d4bda80c..dbe1365c8 100644
 --- a/tools/server/server.cpp
 +++ b/tools/server/server.cpp
 @@ -17,8 +17,12 @@
