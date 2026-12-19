@@ -1,0 +1,24 @@
+diff --git a/src/models/deepseek41.cpp b/src/models/deepseek41.cpp
+--- a/src/models/deepseek41.cpp
++++ b/src/models/deepseek41.cpp
+@@ -1162,7 +1162,7 @@
+         const hc_mixes attn_mix = build_hc_mixes(inpL, layer.hc_attn_fn, layer.hc_attn_scale, layer.hc_attn_base, il);
+ 
+         // the first layer's attention collapses with the identity pre-mix: copy 0
+-        cur = pre_prev ? build_hc_pre(inpL, pre_prev, il) : ggml_cont(ctx0, ggml_view_2d(ctx0, inpL, n_embd, n_tokens, inpL->nb[2], 0));
++        cur = pre_prev ? build_hc_pre(inpL, pre_prev, il - 1) : ggml_cont(ctx0, ggml_view_2d(ctx0, inpL, n_embd, n_tokens, inpL->nb[2], 0));
+         cb(cur, "hc_attn_pre", il);
+ 
+         cur = build_norm(cur, layer.attn_norm, nullptr, LLM_NORM_RMS, il);
+diff --git a/src/models/dspark.cpp b/src/models/dspark.cpp
+--- a/src/models/dspark.cpp
++++ b/src/models/dspark.cpp
+@@ -778,7 +778,7 @@
+             // identity pre-mix of the first stage: copy 0
+             cur = ggml_cont(ctx0, ggml_view_2d(ctx0, inpL, n_embd, n_tokens, inpL->nb[2], 0));
+         } else {
+-            cur = build_hc_pre(inpL, pre_prev, il);
++            cur = build_hc_pre(inpL, pre_prev, il - 1);
+         }
+         cb(cur, "hc_attn_pre", il);
+ 
