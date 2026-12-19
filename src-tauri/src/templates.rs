@@ -928,6 +928,106 @@ impl ProviderTemplate {
             }
         }
 
+        // DFlash / DSpark draft heads extract features from the target's final layers and run
+        // SWA-windowed (<=128 tok) draft blocks:
+        //  1. Cap `--spec-draft-n-ubatch 128` when the target ubatch is larger — saves 1.2–5.4 GiB
+        //     of wasted draft compute VRAM at zero speed cost.
+        //  2. On multi-GPU layer split, pin `--spec-draft-device CUDA<last>` so the draft sits
+        //     co-located with the target's final layers (eliminating cross-GPU feature copies and
+        //     freeing CUDA0 for MoE cache / trimmed layers).
+        if sp.fit_style.as_str() == "ggml_fit_params" {
+            let is_dflash_family = args.windows(2).any(|w| {
+                w[0] == "--spec-type"
+                    && matches!(
+                        w[1].to_ascii_lowercase().as_str(),
+                        "draft-dflash" | "draft-dflash2" | "draft-dspark" | "draft-lilicorr"
+                    )
+            });
+            let has_draft_model = args.iter().any(|a| a == "--spec-draft-model" || a == "-md");
+            if is_dflash_family && has_draft_model {
+                let target_ubatch = args
+                    .windows(2)
+                    .find_map(|w| {
+                        (w[0] == "--ubatch-size" || w[0] == "-ub")
+                            .then(|| w[1].trim().parse::<u32>().ok())
+                            .flatten()
+                    })
+                    .unwrap_or(512);
+                let has_draft_ubatch = args
+                    .iter()
+                    .any(|a| a == "--spec-draft-n-ubatch" || a.starts_with("--spec-draft-n-ubatch="));
+                if !has_draft_ubatch && target_ubatch > 128 {
+                    args.extend(["--spec-draft-n-ubatch".into(), "128".into()]);
+                }
+
+                let is_layer_split = args.windows(2).any(|w| {
+                    (w[0] == "--split-mode" || w[0] == "-sm")
+                        && w[1].eq_ignore_ascii_case("layer")
+                });
+                let has_draft_device = args.iter().any(|a| {
+                    a == "--spec-draft-device"
+                        || a == "--device-draft"
+                        || a == "-devd"
+                        || a.starts_with("--spec-draft-device=")
+                });
+                if is_layer_split && !has_draft_device {
+                    let ts_count = args
+                        .windows(2)
+                        .find_map(|w| {
+                            (w[0] == "-ts" || w[0] == "--tensor-split").then(|| {
+                                w[1].split(',')
+                                    .filter(|s| !s.trim().is_empty())
+                                    .count()
+                            })
+                        })
+                        .unwrap_or(0);
+                    let dev_count = config
+                        .get_param_str("device")
+                        .map(|d| {
+                            d.split(',')
+                                .filter(|s| {
+                                    let t = s.trim();
+                                    !t.is_empty() && !t.eq_ignore_ascii_case("auto")
+                                })
+                                .count()
+                        })
+                        .unwrap_or(0);
+                    let active_gpus = ts_count.max(dev_count);
+                    if active_gpus >= 2 {
+                        args.extend([
+                            "--spec-draft-device".into(),
+                            format!("CUDA{}", active_gpus - 1),
+                        ]);
+                    }
+                }
+            }
+        }
+
+        // Light-layer DIRECT trim: when the planner selected specific smallest-expert layers
+        // on GPU-0 (`__ncmoe_ot`), emit `-ot <pattern>=CPU` instead of `-ncmoe N`.
+        if let Some(ot_pattern) = config
+            .extra_params
+            .get("__ncmoe_ot")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            let mut idx = 0;
+            while idx < args.len() {
+                if args[idx] == "-ncmoe" || args[idx] == "--n-cpu-moe" {
+                    args.remove(idx);
+                    if idx < args.len() {
+                        args.remove(idx);
+                    }
+                } else {
+                    idx += 1;
+                }
+            }
+            if !args.windows(2).any(|w| (w[0] == "-ot" || w[0] == "--override-tensor") && w[1] == ot_pattern) {
+                args.extend(["-ot".into(), ot_pattern.to_string()]);
+            }
+        }
+
         // Upstream llama.cpp #31294 warns when `--spec-draft-p-min` is paired with
         // `--spec-draft-sampling probabilistic`. Strip p-min when probabilistic is active.
         let probabilistic_draft = args
@@ -2069,6 +2169,64 @@ mod build_cmd_tests {
         };
         let args_no_ram = sample_template().build_command(&cfg_no_ram, "", &params);
         assert!(!args_no_ram.iter().any(|a| a == "--cache-disk"));
+    }
+
+    #[test]
+    fn dspark_auto_emits_draft_ubatch_cap_and_last_cuda_device_on_layer_split() {
+        let mut tmpl = sample_template();
+        tmpl.spawn_profile.fit_style = "ggml_fit_params".to_string();
+        let params = vec![
+            arg_param("split", "--split-mode", "layer"),
+            arg_param("tensor_split", "-ts", "0.573,0.427"),
+            arg_param("ubatch", "--ubatch-size", "2048"),
+            arg_param("spec_type", "--spec-type", "draft-dspark"),
+            arg_param("n_cpu_moe", "-ncmoe", "8"),
+        ];
+        let mut extra = HashMap::new();
+        extra.insert("split".into(), serde_json::json!("layer"));
+        extra.insert("tensor_split".into(), serde_json::json!("0.573,0.427"));
+        extra.insert("ubatch".into(), serde_json::json!(2048));
+        extra.insert("spec_type".into(), serde_json::json!("draft-dspark"));
+        extra.insert("n_cpu_moe".into(), serde_json::json!(8));
+        extra.insert(
+            "__ncmoe_ot".into(),
+            serde_json::json!(r"blk\.(2|3)\.ffn_(up|down|gate|gate_up)_(ch|)exps=CPU"),
+        );
+        extra.insert(
+            "__test_args_add".into(),
+            serde_json::json!(["--spec-draft-model", "dspark.gguf"]),
+        );
+        // Inject via spec_draft_model so it's present before the dflash check.
+        let mut params_with_md = params.clone();
+        params_with_md.push(arg_param("spec_draft_model", "--spec-draft-model", "dspark.gguf"));
+        extra.remove("__test_args_add");
+        extra.insert("spec_draft_model".into(), serde_json::json!("dspark.gguf"));
+
+        let cfg = EngineConfig {
+            alias: String::new(),
+            model_path: "model.gguf".into(),
+            port: 8080,
+            backend_type: "ggml-master".into(),
+            binary_profile: String::new(),
+            extra_params: extra,
+        };
+        let args = tmpl.build_command(&cfg, "", &params_with_md);
+        assert!(
+            args.windows(2).any(|w| w[0] == "--spec-draft-n-ubatch" && w[1] == "128"),
+            "expected --spec-draft-n-ubatch 128 in {args:?}"
+        );
+        assert!(
+            args.windows(2).any(|w| w[0] == "--spec-draft-device" && w[1] == "CUDA1"),
+            "expected --spec-draft-device CUDA1 in {args:?}"
+        );
+        assert!(
+            !args.iter().any(|a| a == "-ncmoe"),
+            "__ncmoe_ot should replace -ncmoe: {args:?}"
+        );
+        assert!(
+            args.windows(2).any(|w| w[0] == "-ot" && w[1].contains("blk\\.(2|3)")),
+            "expected -ot override from __ncmoe_ot in {args:?}"
+        );
     }
 }
 

@@ -991,10 +991,11 @@ impl LogHub {
         let host_mib = snapshot.host_mib;
         let gpu_breakdown = Some(snapshot.gpu_breakdown_mib.clone());
         let profile = snapshot.reference_profile.clone();
-        // A `-cmoe` cache launch parks the expert cache in "unaccounted": `used - buffers` is the
-        // cache, not CUDA context/graph slack. Sampling it once pushed the per-device residual
-        // median to 20 GiB. The runtime overhead is a device property; a plain launch trains it.
-        let cache_launch = learn_snapshot.is_cpu_experts();
+        // A `-cmoe` or DIRECT `-ncmoe` cache launch parks the expert cache outside base buffers:
+        // `used - buffers` includes the cache, not CUDA context/graph slack. Sampling it once
+        // pushed the per-device residual median to 20 GiB. The runtime overhead is a device
+        // property; an uncached launch trains it.
+        let cache_launch = learn_snapshot.skips_gpu_calibration();
         // Sample the per-device runtime cost while the allocation is fresh (see gpu_calibration).
         if !cache_launch {
             let model_path = learn_snapshot.model_path.clone();

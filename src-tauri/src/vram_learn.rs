@@ -55,11 +55,21 @@ pub struct LearnKey {
     pub split: String,
     pub topo: String,
     pub regime: ExpertRegime,
+    /// DIRECT-mode partial expert trim (`-ncmoe N`; always 0 under `CpuExperts`).
+    #[serde(default)]
+    pub ncmoe: u32,
+    /// True when DIRECT trim targets lightest expert layers (`-ot blk.(...)=CPU`) instead of `0..N`.
+    #[serde(default)]
+    pub ncmoe_light: bool,
 }
 
 impl LearnKey {
+    pub fn is_intentional_host_experts(&self) -> bool {
+        self.regime == ExpertRegime::CpuExperts || self.ncmoe > 0
+    }
+
     pub fn canonical(&self) -> String {
-        format!(
+        let base = format!(
             "{}|{}|ctx={}|kv={}|topo={}|split={}|regime={}",
             self.model_path,
             self.provider_id,
@@ -68,9 +78,19 @@ impl LearnKey {
             self.topo,
             self.split,
             self.regime.as_str()
-        )
+        );
+        if self.regime == ExpertRegime::Plain && self.ncmoe > 0 {
+            if self.ncmoe_light {
+                format!("{base}|ncmoe={}|trim=light", self.ncmoe)
+            } else {
+                format!("{base}|ncmoe={}", self.ncmoe)
+            }
+        } else {
+            base
+        }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn matches_family(
         &self,
         model_path_norm: &str,
@@ -79,6 +99,8 @@ impl LearnKey {
         split_norm: &str,
         topo: Option<&str>,
         regime: ExpertRegime,
+        ncmoe: u32,
+        ncmoe_light: bool,
     ) -> bool {
         if self.model_path != model_path_norm {
             return false;
@@ -93,6 +115,11 @@ impl LearnKey {
             return false;
         }
         if self.regime != regime {
+            return false;
+        }
+        let want_ncmoe = if regime == ExpertRegime::CpuExperts { 0 } else { ncmoe };
+        let want_light = want_ncmoe > 0 && ncmoe_light;
+        if self.ncmoe != want_ncmoe || self.ncmoe_light != want_light {
             return false;
         }
         if let Some(t) = topo {
@@ -198,7 +225,7 @@ impl LearnedVramEntry {
         if snap.vram_mib <= 0.0 {
             return self.vram_mib;
         }
-        if self.key.regime == ExpertRegime::Plain
+        if !self.key.is_intentional_host_experts()
             && is_spill_downgrade(self.vram_mib, self.host_mib, snap.vram_mib, snap.host_mib)
         {
             return self.vram_mib;
@@ -210,7 +237,7 @@ impl LearnedVramEntry {
         let Some(snap) = self.launch_snapshot.as_ref() else {
             return self.host_mib;
         };
-        if self.key.regime == ExpertRegime::Plain
+        if !self.key.is_intentional_host_experts()
             && is_spill_downgrade(self.vram_mib, self.host_mib, snap.vram_mib, snap.host_mib)
         {
             return self.host_mib;
@@ -225,7 +252,7 @@ impl LearnedVramEntry {
         if snap.gpu_breakdown_mib.is_empty() {
             return self.gpu_breakdown_mib.as_deref();
         }
-        if self.key.regime == ExpertRegime::Plain
+        if !self.key.is_intentional_host_experts()
             && is_spill_downgrade(self.vram_mib, self.host_mib, snap.vram_mib, snap.host_mib)
         {
             return self.gpu_breakdown_mib.as_deref();
@@ -555,6 +582,24 @@ fn device_token_is_vram_topo(token: &str) -> bool {
 
 pub fn learn_key_from_config(model_path: &str, provider_id: &str, config: &EngineConfig) -> LearnKey {
     let ctx_str = config.get_param_str("ctx").unwrap_or_else(|| "32768".to_string());
+    let regime = ExpertRegime::from_cpu_moe(&config.get_param_str("cpu_moe").unwrap_or_default());
+    let ncmoe = if regime == ExpertRegime::CpuExperts {
+        0
+    } else {
+        config
+            .get_param_str("n_cpu_moe")
+            .and_then(|v| v.trim().parse::<u32>().ok())
+            .unwrap_or(0)
+    };
+    let ncmoe_light = ncmoe > 0
+        && (config
+            .get_param_str("ncmoe_strategy")
+            .map(|s| s.eq_ignore_ascii_case("light"))
+            .unwrap_or(false)
+            || config
+                .get_param_str("__ncmoe_ot")
+                .map(|s| !s.trim().is_empty())
+                .unwrap_or(false));
     LearnKey {
         model_path: normalize_model_path_for_key(model_path),
         provider_id: provider_id.trim().to_string(),
@@ -566,7 +611,9 @@ pub fn learn_key_from_config(model_path: &str, provider_id: &str, config: &Engin
             .to_lowercase(),
         split: normalize_split_mode(&config.get_param_str("split").unwrap_or_else(|| "none".to_string())),
         topo: vram_device_token_from_config(config),
-        regime: ExpertRegime::from_cpu_moe(&config.get_param_str("cpu_moe").unwrap_or_default()),
+        regime,
+        ncmoe,
+        ncmoe_light,
     }
 }
 
@@ -580,11 +627,18 @@ pub struct VramLearnSnapshot {
     pub ubatch: u32,
     pub parallel: u32,
     pub spec_key: String,
+    /// True when `--moe-cache-mib > 0` (either `-cmoe` Overdrive or DIRECT `-ncmoe` trim cache).
+    /// Used by `log_hub` to skip `gpu_calibration::capture` so the cache doesn't pollute device residual.
+    pub has_moe_cache: bool,
 }
 
 impl VramLearnSnapshot {
     pub fn is_cpu_experts(&self) -> bool {
         self.key.regime == ExpertRegime::CpuExperts
+    }
+
+    pub fn skips_gpu_calibration(&self) -> bool {
+        self.is_cpu_experts() || self.has_moe_cache
     }
 }
 
@@ -594,6 +648,11 @@ pub fn snapshot_from_config(
     config: &EngineConfig,
 ) -> VramLearnSnapshot {
     let key = learn_key_from_config(model_path, provider_id, config);
+    let cache_mib = config
+        .get_param_str("moe_cache_mib")
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .unwrap_or(0);
+    let has_moe_cache = key.regime == ExpertRegime::CpuExperts || (key.ncmoe > 0 && cache_mib > 0);
     VramLearnSnapshot {
         learn_key: key.canonical(),
         model_path: key.model_path.clone(),
@@ -617,6 +676,7 @@ pub fn snapshot_from_config(
                 .unwrap_or_else(|| "none".to_string()),
             &draft_path_from_config(config),
         ),
+        has_moe_cache,
     }
 }
 
@@ -643,6 +703,8 @@ pub fn lookup_learned_vram_for_config(
                         &want.split,
                         Some(&want.topo),
                         want.regime,
+                        want.ncmoe,
+                        want.ncmoe_light,
                     )
             })
             .max_by(|a, b| a.measured_at.cmp(&b.measured_at))
@@ -872,7 +934,7 @@ pub fn record_launch_memory_snapshot(
             return Ok(((), true));
         }
 
-        let spill = entry.key.regime == ExpertRegime::Plain
+        let spill = !entry.key.is_intentional_host_experts()
             && is_spill_downgrade(entry.vram_mib, entry.host_mib, snapshot.vram_mib, host_net_mib);
         entry.launch_snapshot = Some(snapshot.clone());
         entry.measured_at = snapshot.measured_at.clone();
@@ -925,7 +987,7 @@ fn measured_engram_mib(entry: &LearnedVramEntry) -> Option<f64> {
 }
 
 fn entry_weight_spill_mib(entry: &LearnedVramEntry, model_engram_mib: Option<f64>) -> Option<f64> {
-    if entry.key.regime == ExpertRegime::CpuExperts {
+    if entry.key.is_intentional_host_experts() {
         return None;
     }
     let engram = measured_engram_mib(entry).or(model_engram_mib).unwrap_or(0.0);
@@ -995,7 +1057,7 @@ struct ComputeModel {
 
 fn measured_ub_response(store: &LearnedVramStore) -> Option<f64> {
     #[derive(PartialEq, Eq, PartialOrd, Ord)]
-    struct FamKey<'a>(&'a str, &'a str, &'a str, &'a str, &'a str, u8);
+    struct FamKey<'a>(&'a str, &'a str, &'a str, &'a str, &'a str, u8, u32, bool);
 
     let mut families: BTreeMap<FamKey<'_>, BTreeMap<usize, Vec<(u32, f64)>>> = BTreeMap::new();
     for entry in store.entries.values() {
@@ -1015,6 +1077,8 @@ fn measured_ub_response(store: &LearnedVramStore) -> Option<f64> {
             &entry.key.split,
             &entry.key.topo,
             entry.key.regime as u8,
+            entry.key.ncmoe,
+            entry.key.ncmoe_light,
         );
         families
             .entry(fam)
@@ -1296,6 +1360,7 @@ pub struct LearnedForecastBundle {
     pub curve: Vec<LearnedVramCurvePoint>,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_forecast_bundle(
     store: &LearnedVramStore,
     model_path: &str,
@@ -1308,12 +1373,16 @@ fn build_forecast_bundle(
     vram_topo: Option<&str>,
     ubatch: Option<u32>,
     cpu_moe: Option<&str>,
+    n_cpu_moe: Option<u32>,
+    ncmoe_light: Option<bool>,
     model_engram_mib: Option<f64>,
 ) -> LearnedForecastBundle {
     let path_norm = normalize_model_path_for_key(model_path);
     let kv_n = kv_quant.trim().to_lowercase();
     let split_n = normalize_split_mode(split);
     let regime = ExpertRegime::from_cpu_moe(cpu_moe.unwrap_or(""));
+    let ncmoe = if regime == ExpertRegime::CpuExperts { 0 } else { n_cpu_moe.unwrap_or(0) };
+    let light = ncmoe > 0 && ncmoe_light.unwrap_or(false);
     let wanted_ctx = normalize_ctx_tokens(ctx);
     let spec = spec_type.unwrap_or("none");
     let draft = draft_key_for_learn(spec, draft_model.unwrap_or(""));
@@ -1323,7 +1392,7 @@ fn build_forecast_bundle(
         .entries
         .values()
         .filter(|e| {
-            e.key.matches_family(&path_norm, provider_id, &kv_n, &split_n, vram_topo, regime)
+            e.key.matches_family(&path_norm, provider_id, &kv_n, &split_n, vram_topo, regime, ncmoe, light)
         })
         .collect();
 
@@ -1452,6 +1521,8 @@ pub async fn get_learned_forecast_bundle(
     ubatch: Option<u32>,
     parallel: Option<u32>,
     cpu_moe: Option<String>,
+    n_cpu_moe: Option<u32>,
+    ncmoe_light: Option<bool>,
     model_engram_mib: Option<f64>,
 ) -> Result<LearnedForecastBundle, String> {
     let _ = parallel;
@@ -1469,6 +1540,8 @@ pub async fn get_learned_forecast_bundle(
                 vram_topo.as_deref(),
                 ubatch,
                 cpu_moe.as_deref(),
+                n_cpu_moe,
+                ncmoe_light,
                 model_engram_mib,
             )
         })
@@ -1483,6 +1556,7 @@ pub async fn get_learned_forecast_bundle(
     .map_err(|e| format!("get_learned_forecast_bundle task panicked: {e}"))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn prune_store_curve(
     store: &mut LearnedVramStore,
     model_path: &str,
@@ -1491,6 +1565,8 @@ fn prune_store_curve(
     split: &str,
     vram_topo: Option<&str>,
     cpu_moe: Option<&str>,
+    n_cpu_moe: Option<u32>,
+    ncmoe_light: Option<bool>,
     remove_ctxs: &[u64],
 ) -> u32 {
     if remove_ctxs.is_empty() {
@@ -1501,10 +1577,12 @@ fn prune_store_curve(
     let kv_n = kv_quant.trim().to_lowercase();
     let split_n = normalize_split_mode(split);
     let regime = ExpertRegime::from_cpu_moe(cpu_moe.unwrap_or(""));
+    let ncmoe = if regime == ExpertRegime::CpuExperts { 0 } else { n_cpu_moe.unwrap_or(0) };
+    let light = ncmoe > 0 && ncmoe_light.unwrap_or(false);
 
     let before = store.entries.len();
     store.entries.retain(|_, entry| {
-        if !entry.key.matches_family(&path_norm, provider_id, &kv_n, &split_n, vram_topo, regime) {
+        if !entry.key.matches_family(&path_norm, provider_id, &kv_n, &split_n, vram_topo, regime, ncmoe, light) {
             return true;
         }
         !want.contains(&entry.key.ctx)
@@ -1524,6 +1602,8 @@ pub async fn prune_learned_vram_curve(
     split: Option<String>,
     vram_topo: Option<String>,
     cpu_moe: Option<String>,
+    n_cpu_moe: Option<u32>,
+    ncmoe_light: Option<bool>,
     remove_ctxs: Vec<u64>,
 ) -> Result<u32, String> {
     let _ = (spec_type.as_deref(), draft_model.as_deref());
@@ -1543,6 +1623,8 @@ pub async fn prune_learned_vram_curve(
                 &split_n,
                 vram_topo.as_deref(),
                 cpu_moe.as_deref(),
+                n_cpu_moe,
+                ncmoe_light,
                 &remove_ctxs,
             );
             Ok((n, n > 0))
@@ -1706,6 +1788,7 @@ fn learned_vram_for_model_blocking(
                 e.key.model_path == path_norm
                     && e.vram_mib > 0.0
                     && e.key.regime == ExpertRegime::Plain
+                    && e.key.ncmoe == 0
                     && want_kv.as_deref().map_or(true, |kv| e.key.kv_quant == kv)
                     && want_split.as_deref().map_or(true, |sp| e.key.split == sp)
             })
@@ -1835,6 +1918,10 @@ mod tests {
     use super::*;
 
     fn test_key(ctx: usize, regime: ExpertRegime) -> LearnKey {
+        test_key_ncmoe(ctx, regime, 0)
+    }
+
+    fn test_key_ncmoe(ctx: usize, regime: ExpertRegime, ncmoe: u32) -> LearnKey {
         LearnKey {
             model_path: "c:/models/m.gguf".to_string(),
             provider_id: "ggml-master".to_string(),
@@ -1843,6 +1930,8 @@ mod tests {
             split: "none".to_string(),
             topo: "16".to_string(),
             regime,
+            ncmoe: if regime == ExpertRegime::CpuExperts { 0 } else { ncmoe },
+            ncmoe_light: false,
         }
     }
 
@@ -1911,16 +2000,43 @@ mod tests {
         store.entries.insert(cmoe.key.canonical(), cmoe);
 
         let b_plain = build_forecast_bundle(
-            &store, "c:/models/m.gguf", "ggml-master", "65536", "q8_0", "none", None, None, Some("16"), None, Some("off"), None,
+            &store, "c:/models/m.gguf", "ggml-master", "65536", "q8_0", "none", None, None, Some("16"), None, Some("off"), None, None, None,
         );
         assert!((b_plain.exact.as_ref().unwrap().vram_mib - 40_000.0).abs() < 0.1);
         assert_eq!(b_plain.curve.len(), 1);
 
         let b_cmoe = build_forecast_bundle(
-            &store, "c:/models/m.gguf", "ggml-master", "65536", "q8_0", "none", None, None, Some("16"), None, Some("on"), None,
+            &store, "c:/models/m.gguf", "ggml-master", "65536", "q8_0", "none", None, None, Some("16"), None, Some("on"), None, None, None,
         );
         assert!((b_cmoe.exact.as_ref().unwrap().vram_mib - 4_500.0).abs() < 0.1);
         assert_eq!(b_cmoe.curve.len(), 1);
+    }
+
+    #[test]
+    fn ncmoe_trim_keys_independently_and_keeps_intentional_host_experts() {
+        let mut store = LearnedVramStore {
+            schema: STORE_SCHEMA,
+            entries: HashMap::new(),
+        };
+        let mut trimmed = make_entry(65536, ExpertRegime::Plain, 150_000.0, 39_000.0, 38_700.0, 1024, 2700.0);
+        trimmed.key = test_key_ncmoe(65536, ExpertRegime::Plain, 10);
+        let plain = make_entry(65536, ExpertRegime::Plain, 188_000.0, 500.0, 0.0, 1024, 2700.0);
+        store.entries.insert(trimmed.key.canonical(), trimmed);
+        store.entries.insert(plain.key.canonical(), plain);
+
+        let b_trim = build_forecast_bundle(
+            &store, "c:/models/m.gguf", "ggml-master", "65536", "q8_0", "none", None, None, Some("16"), None, Some("off"), Some(10), Some(false), None,
+        );
+        assert!(b_trim.exact.is_some());
+        assert!((b_trim.exact.as_ref().unwrap().vram_mib - 150_000.0).abs() < 0.1);
+        assert_eq!(b_trim.curve.len(), 1);
+        assert!(b_trim.exact_spilled_host_mib.is_none());
+
+        let b_plain = build_forecast_bundle(
+            &store, "c:/models/m.gguf", "ggml-master", "65536", "q8_0", "none", None, None, Some("16"), None, Some("off"), Some(0), Some(false), None,
+        );
+        assert!((b_plain.exact.as_ref().unwrap().vram_mib - 188_000.0).abs() < 0.1);
+        assert_eq!(b_plain.curve.len(), 1);
     }
 
     #[test]
@@ -1935,14 +2051,14 @@ mod tests {
         store.entries.insert(cmoe.key.canonical(), cmoe);
 
         let b_plain = build_forecast_bundle(
-            &store, "c:/models/m.gguf", "ggml-master", "65536", "q8_0", "none", None, None, Some("16"), None, Some("off"), None,
+            &store, "c:/models/m.gguf", "ggml-master", "65536", "q8_0", "none", None, None, Some("16"), None, Some("off"), None, None, None,
         );
         assert!(b_plain.exact.is_none());
         assert!(b_plain.curve.is_empty());
         assert!((b_plain.exact_spilled_host_mib.unwrap() - 29_000.0).abs() < 0.1);
 
         let b_cmoe = build_forecast_bundle(
-            &store, "c:/models/m.gguf", "ggml-master", "65536", "q8_0", "none", None, None, Some("16"), None, Some("on"), None,
+            &store, "c:/models/m.gguf", "ggml-master", "65536", "q8_0", "none", None, None, Some("16"), None, Some("on"), None, None, None,
         );
         assert!(b_cmoe.exact.is_some());
         assert_eq!(b_cmoe.curve.len(), 1);
@@ -1961,7 +2077,7 @@ mod tests {
         store.entries.insert(cmoe.key.canonical(), cmoe);
 
         let removed = prune_store_curve(
-            &mut store, "c:/models/m.gguf", "ggml-master", "q8_0", "none", Some("16"), Some("on"), &[65536],
+            &mut store, "c:/models/m.gguf", "ggml-master", "q8_0", "none", Some("16"), Some("on"), None, None, &[65536],
         );
         assert_eq!(removed, 1);
         assert_eq!(store.entries.len(), 1);
@@ -2020,7 +2136,7 @@ mod tests {
         store.entries.insert(e2.key.canonical(), e2);
 
         let b = build_forecast_bundle(
-            &store, "c:/models/m.gguf", "ggml-master", "65536", "q8_0", "none", None, None, Some("16"), Some(1024), Some("off"), None,
+            &store, "c:/models/m.gguf", "ggml-master", "65536", "q8_0", "none", None, None, Some("16"), Some(1024), Some("off"), None, None, None,
         );
         let exact_vram = b.exact.as_ref().unwrap().vram_mib;
         let curve_65k = b.curve.iter().find(|p| p.ctx == 65536).unwrap().vram_mib;

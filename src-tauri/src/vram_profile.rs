@@ -227,7 +227,7 @@ pub fn cold_forecast(
         used_ubatch = if ignore_ubatch { 0 } else { ubatch };
 
         for entry in entries.iter() {
-            if entry.key.regime != crate::vram_learn::ExpertRegime::Plain {
+            if entry.key.regime != crate::vram_learn::ExpertRegime::Plain || entry.key.ncmoe > 0 {
                 continue;
             }
             let model = entry.key.model_path.as_str();
