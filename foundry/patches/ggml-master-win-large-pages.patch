@@ -1,4 +1,5 @@
 diff --git a/ggml/src/ggml-backend.cpp b/ggml/src/ggml-backend.cpp
+index 019f4141c..f17357e58 100644
 --- a/ggml/src/ggml-backend.cpp
 +++ b/ggml/src/ggml-backend.cpp
 @@ -20,6 +20,8 @@
@@ -10,7 +11,7 @@ diff --git a/ggml/src/ggml-backend.cpp b/ggml/src/ggml-backend.cpp
  #include <unordered_map>
  #include <unordered_set>
  #include <vector>
-@@ -3086,6 +3088,52 @@
+@@ -3086,6 +3088,52 @@ static void * ggml_backend_cpu_buffer_get_base(ggml_backend_buffer_t buffer) {
      return (void *)data;
  }
  
@@ -63,7 +64,7 @@ diff --git a/ggml/src/ggml-backend.cpp b/ggml/src/ggml-backend.cpp
  static void ggml_backend_cpu_buffer_free_buffer(ggml_backend_buffer_t buffer) {
      GGML_ASSERT(buffer);
      ggml_aligned_free(buffer->context, buffer->size);
-@@ -3145,6 +3193,25 @@
+@@ -3145,6 +3193,25 @@ static const struct ggml_backend_buffer_i ggml_backend_cpu_buffer_i = {
      /* .cpy_tensor_n    = */ NULL,
  };
  
@@ -89,7 +90,7 @@ diff --git a/ggml/src/ggml-backend.cpp b/ggml/src/ggml-backend.cpp
  static const struct ggml_backend_buffer_i ggml_backend_cpu_buffer_from_ptr_i = {
      /* .free_buffer     = */ NULL, // ptr is not owned by the buffer, so it does not need to be freed
      /* .get_base        = */ ggml_backend_cpu_buffer_get_base,
-@@ -3173,6 +3240,37 @@
+@@ -3173,6 +3240,37 @@ static const char * ggml_backend_cpu_buffer_type_get_name(ggml_backend_buffer_ty
  }
  
  static ggml_backend_buffer_t ggml_backend_cpu_buffer_type_alloc_buffer(ggml_backend_buffer_type_t buft, size_t size) {
@@ -127,11 +128,10 @@ diff --git a/ggml/src/ggml-backend.cpp b/ggml/src/ggml-backend.cpp
      void * data = ggml_aligned_malloc(size);
  
      if (data == NULL) {
-@@ -3188,6 +3286,15 @@
- 
+@@ -3189,6 +3287,15 @@ static size_t ggml_backend_cpu_buffer_type_get_alignment(ggml_backend_buffer_typ
      GGML_UNUSED(buft);
  }
-+
+ 
 +#ifdef _WIN32
 +static size_t ggml_backend_cpu_buffer_type_get_max_size(ggml_backend_buffer_type_t buft) {
 +    GGML_UNUSED(buft);
@@ -140,10 +140,11 @@ diff --git a/ggml/src/ggml-backend.cpp b/ggml/src/ggml-backend.cpp
 +    return ggml_win_large_page_size() > 0 ? (4ull * 1024 * 1024 * 1024) : SIZE_MAX;
 +}
 +#endif
- 
++
  static bool ggml_backend_cpu_buffer_type_is_host(ggml_backend_buffer_type_t buft) {
      return true;
-@@ -3202,7 +3309,11 @@
+ 
+@@ -3202,7 +3309,11 @@ ggml_backend_buffer_type_t ggml_backend_cpu_buffer_type(void) {
              /* .alloc_buffer        = */ ggml_backend_cpu_buffer_type_alloc_buffer,
              /* .alloc_buffer_n      = */ NULL,
              /* .get_alignment       = */ ggml_backend_cpu_buffer_type_get_alignment,
@@ -155,3 +156,106 @@ diff --git a/ggml/src/ggml-backend.cpp b/ggml/src/ggml-backend.cpp
              /* .get_alloc_size      = */ NULL, // defaults to ggml_nbytes
              /* .get_alloc_size_n    = */ NULL,
              /* .is_host             = */ ggml_backend_cpu_buffer_type_is_host,
+diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
+index e57a2c3ee..ab54ee8c3 100644
+--- a/ggml/src/ggml-cuda/ggml-cuda.cu
++++ b/ggml/src/ggml-cuda/ggml-cuda.cu
+@@ -1908,11 +1908,98 @@ static bool ggml_backend_buft_is_cuda_host(ggml_backend_buffer_type_t buft) {
+     return buft->iface.get_name == ggml_backend_cuda_host_buffer_type_name;
+ }
+ 
++#if defined(_WIN32) && !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
++#ifdef _MSC_VER
++#pragma comment(lib, "advapi32.lib")
++#endif
++
++static size_t ggml_cuda_win_large_page_size(void) {
++    static std::once_flag once;
++    static size_t lp_min = 0;
++    std::call_once(once, []() {
++        const char * no_lp = getenv("GGML_NO_LARGE_PAGES");
++        if (!no_lp || !no_lp[0] || strcmp(no_lp, "0") == 0) {
++            no_lp = getenv("LLAMA_NO_LARGE_PAGES");
++        }
++        if (no_lp && no_lp[0] && strcmp(no_lp, "0") != 0) {
++            return;
++        }
++        HANDLE token = NULL;
++        if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &token)) {
++            return;
++        }
++        TOKEN_PRIVILEGES tp = {};
++        tp.PrivilegeCount = 1;
++        tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
++        const BOOL looked_up = LookupPrivilegeValueW(NULL, L"SeLockMemoryPrivilege", &tp.Privileges[0].Luid);
++        const BOOL adjusted  = looked_up && AdjustTokenPrivileges(token, FALSE, &tp, 0, NULL, NULL);
++        const DWORD adj_err  = GetLastError();
++        CloseHandle(token);
++        if (!adjusted || adj_err != ERROR_SUCCESS) {
++            return;
++        }
++        lp_min = GetLargePageMinimum();
++    });
++    return lp_min;
++}
++
++static void ggml_backend_cuda_host_lp_buffer_free_buffer(ggml_backend_buffer_t buffer) {
++    if (buffer->context != nullptr) {
++        (void) cudaHostUnregister(buffer->context);
++        VirtualFree(buffer->context, 0, MEM_RELEASE);
++    }
++}
++#endif
++
+ static void ggml_backend_cuda_host_buffer_free_buffer(ggml_backend_buffer_t buffer) {
+     CUDA_CHECK(cudaFreeHost(buffer->context));
+ }
+ 
+ static ggml_backend_buffer_t ggml_backend_cuda_host_buffer_type_alloc_buffer(ggml_backend_buffer_type_t buft, size_t size) {
++#if defined(_WIN32) && !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
++    // Large pinned host arenas (>= 64 MiB) use 2 MiB VirtualAlloc + cudaHostRegister when
++    // SeLockMemoryPrivilege is held: ~4x faster alloc/pin, higher H2D DMA, and 512x fewer
++    // 4 KiB page faults / WDDM PFN-lock stalls during model load and exit.
++    constexpr size_t GGML_CUDA_WIN_LP_MIN_ALLOC = 64ull * 1024 * 1024;
++    if (!ggml_cuda_pinned_memory_disabled() && size >= GGML_CUDA_WIN_LP_MIN_ALLOC) {
++        const size_t lp_min = ggml_cuda_win_large_page_size();
++        if (lp_min > 0 && size <= SIZE_MAX - lp_min) {
++            const size_t alloc_size = ((size + lp_min - 1) / lp_min) * lp_min;
++            void * lp_ptr = VirtualAlloc(NULL, alloc_size, MEM_COMMIT | MEM_RESERVE | MEM_LARGE_PAGES, PAGE_READWRITE);
++            if (lp_ptr != nullptr) {
++                cudaError_t reg_err = cudaHostRegister(lp_ptr, alloc_size, cudaHostRegisterPortable | cudaHostRegisterMapped);
++                if (reg_err == cudaSuccess) {
++                    static std::atomic<size_t> lp_total_bytes{0};
++                    static std::atomic<size_t> lp_count{0};
++                    const size_t total = lp_total_bytes.fetch_add(alloc_size) + alloc_size;
++                    const size_t n     = lp_count.fetch_add(1) + 1;
++                    if (n == 1 || (n % 8) == 0) {
++                        GGML_LOG_INFO("%s: allocated %.1f MiB pinned host using %zu KiB large pages (total %.1f MiB across %zu buffers)\n",
++                            __func__, (double) alloc_size / (1024.0 * 1024.0), lp_min / 1024,
++                            (double) total / (1024.0 * 1024.0), n);
++                    }
++                    ggml_backend_buffer_t buffer = ggml_backend_cpu_buffer_from_ptr(lp_ptr, size);
++                    buffer->buft = buft;
++                    buffer->iface.free_buffer = ggml_backend_cuda_host_lp_buffer_free_buffer;
++                    return buffer;
++                }
++                (void) cudaGetLastError();
++                VirtualFree(lp_ptr, 0, MEM_RELEASE);
++                static std::atomic<bool> logged_reg_refusal{false};
++                if (!logged_reg_refusal.exchange(true)) {
++                    GGML_LOG_INFO("%s: cudaHostRegister on %.1f MiB large pages failed (%s); falling back to cudaMallocHost\n",
++                        __func__, (double) alloc_size / (1024.0 * 1024.0), cudaGetErrorString(reg_err));
++                }
++            } else {
++                static std::atomic<bool> logged_va_refusal{false};
++                if (!logged_va_refusal.exchange(true)) {
++                    GGML_LOG_INFO("%s: large pages refused for %.1f MiB (err %lu); falling back to cudaMallocHost\n",
++                        __func__, (double) alloc_size / (1024.0 * 1024.0), (unsigned long) GetLastError());
++                }
++            }
++        }
++    }
++#endif
+     void * ptr = ggml_cuda_host_malloc(size);
+ 
+     if (ptr == nullptr) {
