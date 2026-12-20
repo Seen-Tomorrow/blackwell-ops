@@ -735,7 +735,7 @@ export default function VramBadge({
                     >
                       <span className="vram-fc-od-stepper__val">
                         {nCpuMoe > 0
-                          ? `${ncmoeLight ? "LIGHT" : "-NCMOE"} ${nCpuMoe}${manifest.ncmoeTrim ? ` · ${manifest.ncmoeTrim.offloadedGb.toFixed(1)}G` : ""}`
+                          ? `TRIM ${nCpuMoe}${manifest.ncmoeTrim ? ` · ${manifest.ncmoeTrim.offloadedGb.toFixed(1)}G` : ""}`
                           : "TRIM 0"}
                       </span>
                       <button
@@ -760,10 +760,10 @@ export default function VramBadge({
                       </button>
                     </span>
                     {nCpuMoe > 0 && hasVariableExpertLayers && onSetNcmoeLight && (
-                      <div className="vram-fc-od-seg" role="group" aria-label="Trim layer selection">
+                      <div className="vram-fc-od-switch" role="group" aria-label="Trim layer selection">
                         <button
                           type="button"
-                          className="vram-fc-od-seg__btn"
+                          className="vram-fc-od-switch__btn"
                           data-active={!ncmoeLight ? "1" : undefined}
                           onClick={() => onSetNcmoeLight(false)}
                           title="Trim first N layers in order (-ncmoe N)"
@@ -772,7 +772,7 @@ export default function VramBadge({
                         </button>
                         <button
                           type="button"
-                          className="vram-fc-od-seg__btn"
+                          className="vram-fc-od-switch__btn"
                           data-active={ncmoeLight ? "1" : undefined}
                           onClick={() => onSetNcmoeLight(true)}
                           title="Trim N lightest expert layers on GPU-0 via -ot (keeps heavy MXFP4 early layers in VRAM — faster TG & PP on dynamic quants)"
@@ -797,7 +797,8 @@ export default function VramBadge({
                         >
                           <button
                             type="button"
-                            className="vram-fc-od-stepper__btn"
+                            className="vram-fc-od-switch__btn font-mono"
+                            data-active={isAuto ? "1" : undefined}
                             onClick={() => onSetMoeCacheAuto?.(!isAuto)}
                             title={
                               isAuto
@@ -806,7 +807,7 @@ export default function VramBadge({
                             }
                           >
                             {isAuto
-                              ? `CACHE AUTO · ${cacheGb.toFixed(1)}G`
+                              ? `CACHE AUTO ${cacheGb.toFixed(1)}G`
                               : cacheGb > 0
                                 ? `CACHE ${cacheGb.toFixed(1)}G`
                                 : "CACHE OFF"}
