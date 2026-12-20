@@ -936,7 +936,7 @@ export default function VramBadge({
                                         : `Hot expert cache: ${(cacheCtrl.cacheMib / 1024).toFixed(1)} GB`
                                     }
                                   >
-                                    {cachePct >= 10 && cacheCtrl.autoCache && (
+                                    {cachePct >= 10 && cacheCtrl.autoCache && !cachePillActive && (
                                       <span className="vram-fc-bar__cache-tag font-mono">
                                         +{(cacheCtrl.cacheMib / 1024).toFixed(1)} GB HOT
                                       </span>
@@ -956,13 +956,16 @@ export default function VramBadge({
                               className="vram-fc-vram-cache-ctrl font-mono"
                               onClick={(e) => e.stopPropagation()}
                             >
+                              <span className="vram-fc-od-stepper__val">
+                                CACHE AUTO · {(cacheCtrl.cacheMib / 1024).toFixed(1)} GB
+                              </span>
                               <button
                                 type="button"
-                                className="vram-fc-vram-cache-btn"
+                                className="vram-fc-vram-cache-btn vram-fc-vram-cache-btn--auto"
                                 onClick={() => onSetMoeCacheAuto(false)}
-                                title="Click to adjust hot expert VRAM cache manually"
+                                title="Switch to manual hot expert VRAM cache slider"
                               >
-                                CACHE AUTO · {(cacheCtrl.cacheMib / 1024).toFixed(1)} GB
+                                MANUAL
                               </button>
                             </div>
                           )}
