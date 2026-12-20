@@ -122,6 +122,19 @@ export function vramManifestSnapshotEqual(
       if (Math.abs(ra.vramUsedMib - rb.vramUsedMib) >= 64) return false;
     }
   }
+  if (
+    prev.moeOverdrive?.active !== next.moeOverdrive?.active
+    || prev.moeOverdrive?.autoCache !== next.moeOverdrive?.autoCache
+    || prev.moeOverdrive?.cacheMib !== next.moeOverdrive?.cacheMib
+    || prev.moeOverdrive?.ssdPaged !== next.moeOverdrive?.ssdPaged
+    || prev.ncmoeTrim?.layers !== next.ncmoeTrim?.layers
+    || prev.ncmoeTrim?.autoCache !== next.ncmoeTrim?.autoCache
+    || prev.ncmoeTrim?.ssdPaged !== next.ncmoeTrim?.ssdPaged
+    || !nums(prev.ncmoeTrim?.cacheGb ?? 0, next.ncmoeTrim?.cacheGb ?? 0, 0.01)
+    || !nums(prev.ncmoeTrim?.offloadedGb ?? 0, next.ncmoeTrim?.offloadedGb ?? 0, 0.05)
+  ) {
+    return false;
+  }
   const prevUi = prev.style.uiTemplate;
   const nextUi = next.style.uiTemplate;
   if (

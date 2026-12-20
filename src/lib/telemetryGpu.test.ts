@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { GpuInfo } from "./types";
-import { gpuScanSnapshotEqual } from "./telemetryGpu";
+import type { GpuInfo, VramManifest } from "./types";
+import { gpuScanSnapshotEqual, vramManifestSnapshotEqual } from "./telemetryGpu";
 
 function gpu(overrides: Partial<GpuInfo> = {}): GpuInfo {
   return {
@@ -59,5 +59,57 @@ describe("gpuScanSnapshotEqual", () => {
     const a = [gpu({ mem_clock_mhz: 9_501 })];
     const b = [gpu({ mem_clock_mhz: 10_501 })];
     expect(gpuScanSnapshotEqual(a, b, 64)).toBe(false);
+  });
+});
+
+describe("vramManifestSnapshotEqual", () => {
+  const baseManifest = (): VramManifest => ({
+    scenario: "AUTO_FIT",
+    style: {
+      titleColor: "",
+      gpuBarColor: "",
+      borderColor: "",
+      bgTint: "",
+      badgeBg: "",
+      icon: "",
+      label: "FITS",
+      uiTemplate: {
+        heroText: "Fits",
+        gpuLayerText: "",
+        ramLayerText: "",
+        showRamBar: true,
+      },
+    },
+    vramWeightsGb: 150,
+    vramTotalGb: 180,
+    ramSpillGb: 30,
+    ramTotalGb: 30,
+    ramManufacturedGb: 256,
+    ramAvailableGb: 200,
+    gpuAllocations: [],
+    fits: true,
+    recommendation: "",
+  });
+
+  it("detects AUTO -> MANUAL cache toggle even when cache size is unchanged", () => {
+    const autoDirect: VramManifest = {
+      ...baseManifest(),
+      ncmoeTrim: { layers: 8, offloadedGb: 30.5, cacheGb: 14.0, autoCache: true, coveragePct: 46 },
+    };
+    const manualDirect: VramManifest = {
+      ...baseManifest(),
+      ncmoeTrim: { layers: 8, offloadedGb: 30.5, cacheGb: 14.0, autoCache: false, coveragePct: 46 },
+    };
+    expect(vramManifestSnapshotEqual(autoDirect, manualDirect)).toBe(false);
+
+    const autoOd: VramManifest = {
+      ...baseManifest(),
+      moeOverdrive: { active: true, autoCache: true, cacheMib: 14336, baseVramGb: 12, hostExpertsGb: 180, coveragePct: 8 },
+    };
+    const manualOd: VramManifest = {
+      ...baseManifest(),
+      moeOverdrive: { active: true, autoCache: false, cacheMib: 14336, baseVramGb: 12, hostExpertsGb: 180, coveragePct: 8 },
+    };
+    expect(vramManifestSnapshotEqual(autoOd, manualOd)).toBe(false);
   });
 });
