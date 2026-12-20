@@ -4,7 +4,6 @@ import {
   normalizeModelPathKey,
   paramUiGroup,
   readJsonStorage,
-  writeJsonStorage,
   type ModelSpecOverride,
 } from "./storage";
 import {
@@ -761,49 +760,8 @@ export function resolveDraftPathLabel(path: string): string {
   return slash >= 0 ? normalized.slice(slash + 1) : normalized;
 }
 
-/**
- * Manual draft heads are staged in memory and only persisted into the model's spec
- * bag (`modelSpecOverrideKey`) after the engine reaches RUNNING. A failed launch drops
- * the staged values without touching any previously confirmed head.
- */
-const stagedDraftValues = new Map<string, Record<string, unknown>>();
-
 function draftKeyForRole(role: DraftRole): string {
   return role === "external_mtp" ? MTP_DRAFT_MODEL : DFLASH_DRAFT_MODEL;
-}
-
-export function stageDraftValue(mainPath: string, key: string, value: unknown): void {
-  if (!mainPath) return;
-  const pathKey = normalizeModelPathKey(mainPath);
-  const values = stagedDraftValues.get(pathKey) ?? {};
-  values[key] = value;
-  stagedDraftValues.set(pathKey, values);
-}
-
-/** Staged head values for a model — `loadConfig` overlays these on the persisted bag. */
-export function getStagedDraftValues(mainPath: string): Record<string, unknown> | undefined {
-  return stagedDraftValues.get(normalizeModelPathKey(mainPath));
-}
-
-/** Engine reached RUNNING — persist any staged draft head(s) to the model's spec bag. */
-export function commitStagedDraftValues(mainPath: string): void {
-  const key = normalizeModelPathKey(mainPath);
-  const values = stagedDraftValues.get(key);
-  if (!values || Object.keys(values).length === 0) return;
-  const spec = readJsonStorage<Record<string, unknown>>(modelSpecOverrideKey(mainPath)) ?? {};
-  writeJsonStorage(modelSpecOverrideKey(mainPath), { ...spec, ...values });
-  stagedDraftValues.delete(key);
-}
-
-/**
- * Load failed — drop any unconfirmed staged head(s). Returns true when staged values
- * existed so the caller can reload the panel back to the last confirmed state.
- */
-export function discardStagedDraftValues(mainPath: string): boolean {
-  const key = normalizeModelPathKey(mainPath);
-  if (!stagedDraftValues.has(key)) return false;
-  stagedDraftValues.delete(key);
-  return true;
 }
 
 export function loadModelSpecOverride(mainPath: string): ModelSpecOverride | null {

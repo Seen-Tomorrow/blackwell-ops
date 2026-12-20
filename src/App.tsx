@@ -37,7 +37,6 @@ import {
 import { dispatchAppEvent, EVENTS, consumePendingConfigSubTab, type NavigateConfigDetail } from "./lib/events";
 import type { ConfigSubTab, FoundrySubTab } from "./lib/appNav";
 import { isSetupNavTabAllowed } from "./lib/setupGuide";
-import { commitStagedDraftValues, discardStagedDraftValues } from "./lib/specDraft";
 import { useLibrarySchedule } from "./hooks/useLibrarySchedule";
 import type { ModelScanPatch } from "./lib/libraryJobs";
 
@@ -458,15 +457,6 @@ function App() {
         durationMs: isActionableFault ? 14000 : undefined,
       });
     }
-    // A failed load must not leave the attempted manual head glued to the model.
-    const failedPath =
-      payload?.modelPath
-      ?? (payload?.slot !== undefined
-        ? stackRef.current.find((s) => s.idx === payload.slot)?.model_path
-        : undefined);
-    if (failedPath && discardStagedDraftValues(failedPath)) {
-      dispatchAppEvent(EVENTS.paramConfigChanged);
-    }
     if (payload?.slot !== undefined) {
       dispatchAppEvent(EVENTS.slotCleared, { slot: payload.slot });
     }
@@ -521,17 +511,6 @@ function App() {
   });
 
   useTauriListen<StackEntry[]>("stack-changed", (payload) => {
-    // A staged manual draft head sticks only when its engine actually reaches RUNNING.
-    const prevById = new Map(stackRef.current.map((s) => [s.idx, s]));
-    for (const entry of payload) {
-      if (
-        entry.status === "RUNNING"
-        && entry.model_path
-        && prevById.get(entry.idx)?.status !== "RUNNING"
-      ) {
-        commitStagedDraftValues(entry.model_path);
-      }
-    }
     stackRef.current = payload;
     setStack(payload);
   });
@@ -557,10 +536,6 @@ function App() {
         });
         return result;
       } catch (err) {
-        // A rejected launch (spawn/validation) never confirmed the staged head.
-        if (config?.model_path && discardStagedDraftValues(config.model_path)) {
-          dispatchAppEvent(EVENTS.paramConfigChanged);
-        }
         console.error("Launch failed:", err);
         throw err;
       }

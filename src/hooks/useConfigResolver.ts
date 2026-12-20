@@ -14,7 +14,6 @@ import {
   MTP_DRAFT_MODEL,
   SPEC_PROFILE_PARAM_KEYS,
 } from "../lib/specProfiles";
-import { discardStagedDraftValues, getStagedDraftValues, stageDraftValue } from "../lib/specDraft";
 import {
   modelSpecOverrideKey,
   readJsonStorage,
@@ -54,7 +53,7 @@ const normalizeValue = (value: unknown): unknown => {
 };
 
 const SPEC_KEY_SET = new Set<string>(SPEC_PROFILE_PARAM_KEYS);
-/** Manual head keys — staged until the engine reaches RUNNING. */
+/** Manual draft head keys — preserved across SPEC = OFF toggles in clearSpecConfig. */
 const DRAFT_HEAD_KEY_SET = new Set<string>([MTP_DRAFT_MODEL, DFLASH_DRAFT_MODEL]);
 
 interface UseConfigResolverOptions {
@@ -154,15 +153,6 @@ export function useConfigResolver({
       Object.entries(resolved).map(([k, v]) => [k, normalizeValue(v)]),
     );
 
-    // A manual head picked in this session but not yet confirmed by a RUNNING engine
-    // lives only in memory; overlay it so the panel and launch see the selection.
-    const staged = modelPath ? getStagedDraftValues(modelPath) : undefined;
-    if (staged) {
-      for (const [k, v] of Object.entries(staged)) {
-        if (k in normalized) normalized[k] = normalizeValue(v);
-      }
-    }
-
     setConfig(normalized);
   }, [cleanedParams, backendType, modelPath, policyId, factoryDefaults, hydrateLockRef]);
 
@@ -209,12 +199,6 @@ export function useConfigResolver({
         Object.is(prev[key], normalizedValue) ? prev : { ...prev, [key]: normalizedValue },
       );
 
-      // Manual draft heads persist only after a successful load (see specDraft staging).
-      if (modelPath && DRAFT_HEAD_KEY_SET.has(key)) {
-        stageDraftValue(modelPath, key, normalizedValue);
-        return;
-      }
-
       if (modelPath && SPEC_KEY_SET.has(key)) {
         const prev = readJsonStorage<ModelSpecOverride>(modelSpecOverrideKey(modelPath)) ?? {};
         if (Object.is(prev[key], normalizedValue)) return;
@@ -248,10 +232,6 @@ export function useConfigResolver({
       const modelPatch: Record<string, unknown> = {};
       const catalogPatch: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(normalized)) {
-        if (modelPath && DRAFT_HEAD_KEY_SET.has(k)) {
-          stageDraftValue(modelPath, k, v);
-          continue;
-        }
         if (SPEC_KEY_SET.has(k)) modelPatch[k] = v;
         else catalogPatch[k] = v;
       }
@@ -269,7 +249,6 @@ export function useConfigResolver({
   const clearOverrides = useCallback(() => {
     clearAllProfiles(backendType);
     if (modelPath) {
-      discardStagedDraftValues(modelPath);
       removeStorage(modelSpecOverrideKey(modelPath));
     }
     loadConfig();
