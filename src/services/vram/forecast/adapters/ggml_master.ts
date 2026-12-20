@@ -766,25 +766,19 @@ function evaluateGgmlMaster(input: ForecastInput): VramManifest | null {
     cpuExperts && input.ramAvailableGb > 0 && hostExpertsGb > Math.max(0, pinnedRamCapGb);
   const ncmoeSsdPaged =
     ncmoeActive && input.ramAvailableGb > 0 && ncmoeOffloadedGb > Math.max(0, pinnedRamCapGb);
-  const ncmoeLoadMode: "none" | "dio" | undefined = (() => {
-    if (!ncmoeActive || ncmoeSsdPaged) return undefined;
-    if (!(input.ramAvailableGb > 0) || !(residentHostGb > 0.05)) return undefined;
-    if (residentHostGb > pinnedRamCapGb || residentHostGb + 4.0 > input.ramAvailableGb) {
-      return undefined;
-    }
-    return 2 * residentHostGb + 4.0 <= input.ramAvailableGb ? "none" : "dio";
-  })();
   // Unlock CUDA in-graph MoE cache lookup (`docs/moe-cache.md`: requires `-lm none` / `dio` /
   // `mlock`, NOT `-lm auto` mmap even when pinned in place) whenever host weights fit inside
   // Windows' WDDM pinned budget and available RAM + 4 GiB margin.
-  const overdriveLoadMode: "none" | "dio" | undefined = (() => {
-    if (!cpuExperts || ssdPaged) return undefined;
+  const recommendedPinnedLoadMode = (active: boolean, paged: boolean): "none" | "dio" | undefined => {
+    if (!active || paged) return undefined;
     if (!(input.ramAvailableGb > 0) || !(residentHostGb > 0.05)) return undefined;
     if (residentHostGb > pinnedRamCapGb || residentHostGb + 4.0 > input.ramAvailableGb) {
       return undefined;
     }
     return 2 * residentHostGb + 4.0 <= input.ramAvailableGb ? "none" : "dio";
-  })();
+  };
+  const ncmoeLoadMode = recommendedPinnedLoadMode(ncmoeActive, ncmoeSsdPaged);
+  const overdriveLoadMode = recommendedPinnedLoadMode(cpuExperts, ssdPaged);
   const rawMoeBorrowMib =
     (cpuExperts || ncmoeActive) && effectiveCacheGb > 0
       ? (!isProbeSource
@@ -871,8 +865,8 @@ function evaluateGgmlMaster(input: ForecastInput): VramManifest | null {
   const cacheMib = Math.round(effectiveCacheGb * 1024);
   const cpuExpertsSummary = cpuExperts
     ? !fits
-      ? `Overdrive — won't run (${recommendation || "over system RAM"})`
-      : `Overdrive${ssdPaged ? " · SSD-PAGED" : ""}${cacheMib > 0 ? ` · ${autoCache ? "AUTO" : "MANUAL"} ${(cacheMib / 1024).toFixed(1)} GB cache` : ""} — ${
+      ? `Trim ALL — won't run (${recommendation || "over system RAM"})`
+      : `Trim ALL${ssdPaged ? " · SSD-PAGED" : ""}${cacheMib > 0 ? ` · ${autoCache ? "AUTO" : "MANUAL"} ${(cacheMib / 1024).toFixed(1)} GB cache` : ""} — ${
           fitsAllCards ? (ssdPaged ? "fits (--no-host)" : "fits") : "over device free"
         }`
     : launchSummary;

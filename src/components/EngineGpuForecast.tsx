@@ -145,8 +145,7 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
     showHarnessOpen = false,
     onOpenHarness,
     expertNudge = false,
-    onEnableOverdrive,
-    onDisableOverdrive,
+    onSetTrimAll,
     modelIsMoe = false,
     onSetMoeCacheAuto,
     onSetMoeCacheMib,
@@ -507,8 +506,7 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
               visible={visible}
               expertNudge={expertNudge}
               fullAutoMode={fullAutoMode}
-              onEnableOverdrive={onEnableOverdrive}
-              onDisableOverdrive={onDisableOverdrive}
+              onSetTrimAll={onSetTrimAll}
               modelIsMoe={modelIsMoe}
               onSetMoeCacheAuto={onSetMoeCacheAuto}
               onSetMoeCacheMib={onSetMoeCacheMib}
@@ -682,8 +680,7 @@ export interface EngineGpuForecastProps {
   onOpenHarness?: () => void;
 
   expertNudge?: boolean;
-  onEnableOverdrive?: () => void;
-  onDisableOverdrive?: () => void;
+  onSetTrimAll?: (all: boolean) => void;
   modelIsMoe?: boolean;
   onSetMoeCacheAuto?: (auto: boolean) => void;
   onSetMoeCacheMib?: (mib: number) => void;

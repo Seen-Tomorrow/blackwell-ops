@@ -7178,7 +7178,7 @@ html[data-side-bezel="brush"] {
   background: color-mix(in srgb, var(--theme-text) 8%, transparent);
 }
 
-.vram-fc-od-switch__btn[data-mode="overdrive"][data-active="1"] {
+.vram-fc-od-switch__btn[data-trim-all="1"][data-active="1"] {
   color: var(--fixed-amber-500);
   border-color: color-mix(in srgb, var(--fixed-amber-500) 60%, transparent);
   background: color-mix(in srgb, var(--fixed-amber-500) 12%, transparent);

@@ -951,7 +951,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
 
 
   const modelIsMoe = Number(model?.metadata?.n_expert ?? 0) > 1;
-  const autoOverdriveActive = useMemo(() => {
+  const autoTrimAllActive = useMemo(() => {
     if (!fullAutoMode || !modelIsMoe || !model) return false;
     const rawWeightsGb = (model.metadata?.file_size_bytes ?? 0) / 1024 ** 3;
     if (!(rawWeightsGb > 0)) return false;
@@ -991,7 +991,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
             moe_cache_mib: 0,
             moe_cache_cpu_share: 0,
           }
-        : autoOverdriveActive
+        : autoTrimAllActive
           ? {
               cpu_moe: "on",
               moe_cache_auto: "on",
@@ -1001,7 +1001,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
             ? { cpu_moe: "off" }
             : {}),
     };
-  }, [activeDflashVariant, autoDecision?.plan.specType, autoOverdriveActive, config, effectiveBackendType, fullAutoFixed, fullAutoMode, gpus.length, modelIsMoe, speedBoost]);
+  }, [activeDflashVariant, autoDecision?.plan.specType, autoTrimAllActive, config, effectiveBackendType, fullAutoFixed, fullAutoMode, gpus.length, modelIsMoe, speedBoost]);
 
   // One plan for the glass, the bars and the launch: computing it here (instead of inside
   // VramBadge) lets the manifest take its per-card split from the same numbers the plan
@@ -2143,69 +2143,27 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
 
 
 
-  const preOverdriveBatchRef = useRef<{ batch?: unknown; ubatch?: unknown } | null>(null);
-
-  const handleEnableOverdrive = useCallback(() => {
-    const patch: Record<string, unknown> = {
-      cpu_moe: "on",
-      n_cpu_moe: 0,
-      moe_cache_auto: config.moe_cache_auto ?? "on",
-    };
-    // On CUDA, prompts upload offloaded experts once per ubatch while the MoE cache borrows
-    // the unused PP compute buffer back during generation (up to 31 seqs, no spec draft ctx).
-    // Bump small default ubatch (`<= 512`) so the re-probe and launch both measure the faster PP
-    // ubatch; restore when returning to DIRECT.
-    const curUb = Number(config.ubatch ?? 512) || 512;
-    const curBatch = Number(config.batch ?? 2048) || 2048;
-    const curPar = Number(config.parallel ?? 1) || 1;
-    const hasNeuralSpec = speedBoost === "mtp" || speedBoost === "dflash";
-    if (curUb <= 512 && curPar <= 31 && !hasNeuralSpec) {
-      const freeGbs = gpus.map((g) => Math.max(0, g.memory_free) / 1024);
-      const bestFreeGb = freeGbs.length > 0 ? Math.max(...freeGbs) : 0;
-      const desiredUb = bestFreeGb >= 12 ? 2048 : bestFreeGb >= 6 ? 1024 : 0;
-      if (desiredUb > curUb) {
-        const ubDef = allParamsResolved.find((p) => p.key === "ubatch");
-        const allowedUbs = ubDef
-          ? visibleParamValuesOf(ubDef)
-              .map(Number)
-              .filter((v) => Number.isFinite(v) && v > curUb && v <= desiredUb)
-              .sort((a, b) => b - a)
-          : [];
-        const chosenUb = allowedUbs[0] ?? desiredUb;
-        preOverdriveBatchRef.current = { batch: config.batch, ubatch: config.ubatch };
-        patch.ubatch = chosenUb;
-        if (curBatch < chosenUb) {
-          patch.batch = chosenUb;
-        }
+  const handleSetTrimAll = useCallback(
+    (all: boolean) => {
+      if (all) {
+        updateParams({
+          cpu_moe: "on",
+          n_cpu_moe: 0,
+          moe_cache_auto: "on",
+        });
+      } else {
+        updateParams({
+          cpu_moe: "off",
+          n_cpu_moe: 0,
+          moe_cache_auto: "off",
+          moe_cache_mib: 0,
+          moe_cache_cpu_share: 0,
+          ncmoe_strategy: "first",
+        });
       }
-    }
-    updateParams(patch);
-  }, [
-    allParamsResolved,
-    config.batch,
-    config.moe_cache_auto,
-    config.parallel,
-    config.ubatch,
-    gpus,
-    speedBoost,
-    updateParams,
-  ]);
-
-  const handleDisableOverdrive = useCallback(() => {
-    const patch: Record<string, unknown> = {
-      cpu_moe: "off",
-      moe_cache_auto: "on",
-      moe_cache_mib: 0,
-      moe_cache_cpu_share: 0,
-    };
-    const saved = preOverdriveBatchRef.current;
-    if (saved) {
-      if (saved.ubatch !== undefined) patch.ubatch = saved.ubatch;
-      if (saved.batch !== undefined) patch.batch = saved.batch;
-      preOverdriveBatchRef.current = null;
-    }
-    updateParams(patch);
-  }, [updateParams]);
+    },
+    [updateParams],
+  );
 
   const handleSetMoeCacheAuto = useCallback(
     (auto: boolean) => {
@@ -2237,18 +2195,18 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
 
   const handleSetNCpuMoe = useCallback(
     (layers: number) => {
-      const maxLayers = Math.max(0, planBlockCount > 1 ? planBlockCount - 1 : 64);
-      const clamped = Math.min(maxLayers, Math.max(0, Math.round(layers)));
-      const prev = Math.max(0, Math.round(Number(config.n_cpu_moe ?? 0) || 0));
+      const maxPartial = Math.max(0, planBlockCount > 1 ? planBlockCount - 1 : 64);
+      const rounded = Math.max(0, Math.round(layers));
+      if (planBlockCount > 1 && rounded >= planBlockCount) {
+        handleSetTrimAll(true);
+        return;
+      }
+      const clamped = Math.min(maxPartial, rounded);
+      const wasAll = String(config.cpu_moe ?? "off").trim().toLowerCase() === "on";
+      const prev = wasAll ? planBlockCount : Math.max(0, Math.round(Number(config.n_cpu_moe ?? 0) || 0));
       if (clamped === 0) {
-        updateParams({
-          cpu_moe: "off",
-          n_cpu_moe: 0,
-          moe_cache_auto: "off",
-          moe_cache_mib: 0,
-          ncmoe_strategy: "first",
-        });
-      } else if (prev === 0 && (Number(config.moe_cache_mib ?? 0) || 0) === 0) {
+        handleSetTrimAll(false);
+      } else if ((prev === 0 && (Number(config.moe_cache_mib ?? 0) || 0) === 0) || wasAll) {
         updateParams({
           cpu_moe: "off",
           n_cpu_moe: clamped,
@@ -2261,7 +2219,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
         });
       }
     },
-    [planBlockCount, updateParams, config.n_cpu_moe, config.moe_cache_mib],
+    [planBlockCount, updateParams, handleSetTrimAll, config.cpu_moe, config.n_cpu_moe, config.moe_cache_mib],
   );
 
   const handleSetNcmoeLight = useCallback(
@@ -2395,7 +2353,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     if (built) {
       const effectiveCpuMoe =
         modelIsMoe &&
-        (autoOverdriveActive || String(config.cpu_moe ?? "off").trim().toLowerCase() === "on");
+        (autoTrimAllActive || String(config.cpu_moe ?? "off").trim().toLowerCase() === "on");
       const params = (built.extra_params ??= {});
       if (effectiveCpuMoe) {
         params.cpu_moe = "on";
@@ -2414,7 +2372,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
             params.load_mode = recLoadMode;
           }
         }
-        if (autoOverdriveActive && gpus.length > 1) {
+        if (autoTrimAllActive && gpus.length > 1) {
           params.split = "layer";
         }
       } else if (!modelIsMoe) {
@@ -2477,7 +2435,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     testFlagsMode,
     placementOwned,
     layerPlan,
-    autoOverdriveActive,
+    autoTrimAllActive,
     modelIsMoe,
     activeNcmoeLight,
     ncmoeOtPattern,
@@ -3432,8 +3390,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
         showFitOrDeviceChrome={!modelIsDraftOnly && !modelIsAttachment && (fitLaunchSupported || Boolean(model && gpus.length > 0))}
         showGpuAssign={Boolean(model && !modelIsDraftOnly && !modelIsAttachment && gpus.length > 0 && !fullAutoMode)}
         expertNudge={expertNudge}
-        onEnableOverdrive={handleEnableOverdrive}
-        onDisableOverdrive={handleDisableOverdrive}
+        onSetTrimAll={handleSetTrimAll}
         gpus={gpus}
         deviceValue={config.device}
         splitValue={config.split}
@@ -3848,9 +3805,11 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
           launchHint={
             vramCalc.manifest?.moeOverdrive?.active
               ? vramCalc.manifest.moeOverdrive.ssdPaged
-                ? "Ctrl+Enter · Overdrive (--no-host)"
-                : "Ctrl+Enter · Overdrive"
-              : undefined
+                ? "Ctrl+Enter · Trim ALL (--no-host)"
+                : "Ctrl+Enter · Trim ALL"
+              : vramCalc.manifest?.ncmoeTrim?.ssdPaged
+                ? "Ctrl+Enter · Trim (--no-host)"
+                : undefined
           }
           launchAck={launchAck}
           customFlagsReplaceActive={customFlagsReplaceActive}
@@ -3957,9 +3916,11 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
                 launchHint={
             vramCalc.manifest?.moeOverdrive?.active
               ? vramCalc.manifest.moeOverdrive.ssdPaged
-                ? "Ctrl+Enter · Overdrive (--no-host)"
-                : "Ctrl+Enter · Overdrive"
-              : undefined
+                ? "Ctrl+Enter · Trim ALL (--no-host)"
+                : "Ctrl+Enter · Trim ALL"
+              : vramCalc.manifest?.ncmoeTrim?.ssdPaged
+                ? "Ctrl+Enter · Trim (--no-host)"
+                : undefined
           }
                 launchAck={launchAck}
                 customFlagsReplaceActive={customFlagsReplaceActive}
