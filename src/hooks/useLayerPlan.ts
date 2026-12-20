@@ -11,6 +11,7 @@ import {
   selectTrimLayerIndices,
   type GpuCalibrationRow,
   type LayerPlan,
+  type TrimStrategy,
 } from "../lib/vramLayerPlan";
 import {
   computeGpuAvailableList,
@@ -25,6 +26,21 @@ type ColdForecast = {
   compute_mib: number;
   total_mib: number;
   basis?: { arch?: string; layers?: number; points?: unknown[]; kv_layer_ratio?: number };
+};
+
+type MoeProfileSummary = {
+  path: string;
+  n_layer: number;
+  n_expert: number;
+  total_tokens: number;
+  updated_unix_s: number;
+  profiled_layers: number;
+  layers: Array<{
+    layer: number;
+    tokens: number;
+    entropy: number | null;
+    top10_share: number | null;
+  }>;
 };
 
 type LayerBytes = {
@@ -82,8 +98,8 @@ export function useLayerPlan(
     visionMib?: number;
     /** DIRECT-mode `-ncmoe N`: offload routed experts of N layers to host RAM. */
     nCpuMoe?: number;
-    /** When true, trim the N lightest expert layers on GPU-0 (`-ot`) instead of `0..N-1`. */
-    ncmoeLight?: boolean;
+    /** DIRECT trim selection strategy: first (`-ncmoe N`), light (`-ot`), or smart (`-ot` size × entropy). */
+    ncmoeStrategy?: TrimStrategy;
     /** Fixed MoE cache MiB allocated on GPU-0 during DIRECT + TRIM (balances `-ts`). */
     gpu0MoeCacheMib?: number;
     /** When true, reserve GPU-0 headroom for auto-sized DIRECT MoE cache (up to trimmed experts). */
@@ -115,17 +131,22 @@ export function useLayerPlan(
   fitProjectionExact: boolean;
   /** Exact routed-expert MiB offloaded to host RAM by `knobs.nCpuMoe` (0 when inactive). */
   ncmoeOffloadedMib: number;
-  /** Selected block indices for DIRECT trim (`0..N-1` or lightest N on GPU-0). */
+  /** Selected block indices for DIRECT trim (`0..N-1`, lightest N, or SMART entropy-guided N on GPU-0). */
   ncmoeTrimIndices: number[];
-  /** `-ot` regex when `ncmoeLight` is active; null for standard `-ncmoe N`. */
+  /** `-ot` regex when `light` or `smart` trim is active; null for standard `-ncmoe N`. */
   ncmoeOtPattern: string | null;
   /** True when routed-expert block sizes vary noticeably across layers (dynamic quants). */
   hasVariableExpertLayers: boolean;
+  /** True when a saved MCP1 routing profile has enough tokens to drive SMART entropy trimming. */
+  hasSmartProfile: boolean;
+  /** Total tokens accumulated in the model's MCP1 profile (0 when unprofiled). */
+  moeProfileTokens: number;
   /** Total transformer block count from the GGUF header (0 before loaded). */
   blockCount: number;
   loading: boolean;
 } {
   const [layerBytes, setLayerBytes] = useState<LayerBytes | null>(null);
+  const [moeProfile, setMoeProfile] = useState<MoeProfileSummary | null>(null);
   const [measuredKv, setMeasuredKv] = useState<{
     kvMib: number;
     ctx: number;
@@ -173,6 +194,25 @@ export function useLayerPlan(
       cancelled = true;
     };
   }, [modelPath]);
+
+  const runningSig = runningSlots.map((s) => s.alias).join("|");
+  useEffect(() => {
+    if (!modelPath) {
+      setMoeProfile(null);
+      return;
+    }
+    let cancelled = false;
+    void invoke<MoeProfileSummary | null>("get_moe_layer_entropy", { modelPath })
+      .then((prof) => {
+        if (!cancelled) setMoeProfile(prof?.layers?.length ? prof : null);
+      })
+      .catch(() => {
+        if (!cancelled) setMoeProfile(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [modelPath, knobs?.stackSig, storeVersion, runningSig]);
 
   const shapesKey = [modelPath, measuredKv ? 1 : 0, knobs?.ctxTokens, knobs?.kvQuant, knobs?.splitMode, knobs?.batch, knobs?.ubatch].join("|");
   useEffect(() => {
@@ -327,12 +367,20 @@ export function useLayerPlan(
     .join("|");
 
   const ncmoeCount = Math.max(0, Math.round(knobs?.nCpuMoe ?? 0));
-  const ncmoeLight = Boolean(knobs?.ncmoeLight) && ncmoeCount > 0;
+  const ncmoeStrategy: TrimStrategy =
+    ncmoeCount > 0 ? (knobs?.ncmoeStrategy ?? "first") : "first";
   const hasVariableExpertLayers = useMemo(
     () => hasNonUniformExpertLayers(layerBytes?.per_block_expert_mib),
     [layerBytes],
   );
-  // Keep LIGHT-trimmed layers within GPU-0's prefix so llama_moe_cache pools them into one
+  const moeProfileTokens = moeProfile?.total_tokens ?? 0;
+  const hasSmartProfile =
+    moeProfileTokens >= 32 && (moeProfile?.profiled_layers ?? 0) >= 2;
+  const layerEntropy = useMemo(
+    () => (moeProfile ? moeProfile.layers.map((l) => l.entropy) : null),
+    [moeProfile],
+  );
+  // Keep LIGHT/SMART-trimmed layers within GPU-0's prefix so llama_moe_cache pools them into one
   // device cache (single-GPU in-graph lookup + shared LRU).
   const lightPrefixCap = blocks > 0 && gpus.length >= 2 ? Math.max(1, Math.floor(blocks * 0.55)) : blocks;
   const ncmoeTrimIndices = useMemo(() => {
@@ -340,14 +388,15 @@ export function useLayerPlan(
     return selectTrimLayerIndices(
       layerBytes.per_block_expert_mib,
       ncmoeCount,
-      ncmoeLight ? "light" : "first",
-      ncmoeLight ? lightPrefixCap : undefined,
+      ncmoeStrategy,
+      ncmoeStrategy !== "first" ? lightPrefixCap : undefined,
+      ncmoeStrategy === "smart" ? layerEntropy : undefined,
     );
-  }, [layerBytes, ncmoeCount, ncmoeLight, lightPrefixCap]);
+  }, [layerBytes, ncmoeCount, ncmoeStrategy, lightPrefixCap, layerEntropy]);
 
   const ncmoeOtPattern = useMemo(
-    () => (ncmoeLight ? buildTrimOtPattern(ncmoeTrimIndices) : null),
-    [ncmoeLight, ncmoeTrimIndices],
+    () => (ncmoeStrategy !== "first" ? buildTrimOtPattern(ncmoeTrimIndices) : null),
+    [ncmoeStrategy, ncmoeTrimIndices],
   );
 
   const ncmoeOffloadedMib = useMemo(() => {
@@ -557,6 +606,8 @@ export function useLayerPlan(
     ncmoeTrimIndices,
     ncmoeOtPattern,
     hasVariableExpertLayers,
+    hasSmartProfile,
+    moeProfileTokens,
     blockCount: blocks,
     loading,
   };

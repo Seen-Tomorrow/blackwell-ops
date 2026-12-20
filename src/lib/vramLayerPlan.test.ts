@@ -221,6 +221,19 @@ describe("calibrated budgets", () => {
     );
   });
 
+  it("selectTrimLayerIndices smart mode picks low-entropy Zipf layers over uniform layers", () => {
+    // Uniform expert sizes (e.g. Qwen3.5-122B) — SMART picks lowest-entropy layers
+    const uniformMib = [1500, 1500, 1500, 1500, 1500, 1500];
+    const entropy = [0.95, 0.88, 0.85, 0.72, 0.68, 0.91];
+    expect(selectTrimLayerIndices(uniformMib, 2, "smart", 6, entropy)).toEqual([3, 4]);
+    // Dynamic quant sizes: blk.0 heavy + high entropy stays in VRAM; blk.3 light + low entropy wins
+    const dynamicMib = [4800, 4800, 3500, 3500, 3500];
+    const dynEnt = [0.70, 0.85, 0.92, 0.71, 0.74];
+    expect(selectTrimLayerIndices(dynamicMib, 2, "smart", 5, dynEnt)).toEqual([3, 4]);
+    // Without entropy profile, SMART degrades cleanly to LIGHT
+    expect(selectTrimLayerIndices(dynamicMib, 2, "smart", 5, null)).toEqual([2, 3]);
+  });
+
   it("gpu0CacheMib balances split boundary without inflating base totalMib", () => {
     // 40-block DSV4-like model: 10 early blocks trimmed (-3.8 GiB each), 8.5 GiB DSPARK on GPU-1,
     // and 22 GiB DIRECT MoE cache on GPU-0.

@@ -7168,8 +7168,13 @@ html[data-side-bezel="brush"] {
   white-space: nowrap;
 }
 
-.vram-fc-od-switch__btn:hover:not([data-active="1"]) {
+.vram-fc-od-switch__btn:hover:not([data-active="1"]):not(:disabled) {
   color: color-mix(in srgb, var(--theme-text) 82%, transparent);
+}
+
+.vram-fc-od-switch__btn:disabled {
+  opacity: 0.36;
+  cursor: not-allowed;
 }
 
 .vram-fc-od-switch__btn[data-active="1"] {

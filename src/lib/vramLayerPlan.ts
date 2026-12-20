@@ -396,6 +396,8 @@ export function hasNonUniformExpertLayers(perBlockExpertMib?: number[] | null): 
   return Number.isFinite(min) && min > 0 && max / min > 1.15;
 }
 
+export type TrimStrategy = "first" | "light" | "smart";
+
 /**
  * Pick `count` routed-expert block indices for DIRECT-mode partial trim.
  *
@@ -403,12 +405,18 @@ export function hasNonUniformExpertLayers(perBlockExpertMib?: number[] | null): 
  * - `mode === "light"`: the `count` smallest positive-expert blocks within `[0, maxLayerExclusive)`
  *   (keeps heavy early MXFP4 layers natively in VRAM and trims tiny IQ2/IQ3 layers on GPU-0 so
  *   cache misses transfer half the bytes over PCIe).
+ * - `mode === "smart"`: combines byte size with per-layer normalized routing Shannon entropy
+ *   (`H_l` in `[0, 1]` from saved `MCP1` profile): `expert_mib * (0.35 + 0.65 * H_l)`.
+ *   Trims light, Zipf-concentrated layers (high cache hit rate!) while keeping heavy and
+ *   uniform-entropy layers (like `blk.0`) natively in VRAM. Falls back cleanly to `"light"`
+ *   for layers without profile data.
  */
 export function selectTrimLayerIndices(
   perBlockExpertMib: number[] | null | undefined,
   count: number,
-  mode: "first" | "light",
+  mode: TrimStrategy,
   maxLayerExclusive?: number,
+  layerEntropy?: Array<number | null | undefined> | null,
 ): number[] {
   const n = Math.max(0, Math.round(count));
   if (!perBlockExpertMib?.length || n === 0) return [];
@@ -423,19 +431,35 @@ export function selectTrimLayerIndices(
     }
     return out;
   }
-  const candidates: Array<{ idx: number; mib: number }> = [];
+
+  // Fallback entropy for unprofiled layers: slightly above typical mid-layer entropy (0.85)
+  // so profiled low-entropy Zipf layers win over unprofiled layers.
+  const fallbackEntropy = 0.85;
+  const scoreFor = (idx: number, mib: number): number => {
+    if (mode !== "smart" || !layerEntropy?.length) return mib;
+    const rawH = layerEntropy[idx];
+    const h =
+      typeof rawH === "number" && Number.isFinite(rawH)
+        ? Math.min(1, Math.max(0, rawH))
+        : fallbackEntropy;
+    return mib * (0.35 + 0.65 * h);
+  };
+
+  const candidates: Array<{ idx: number; score: number; mib: number }> = [];
   for (let i = 0; i < limit; i += 1) {
     const mib = perBlockExpertMib[i] ?? 0;
-    if (mib > 0) candidates.push({ idx: i, mib });
+    if (mib > 0) candidates.push({ idx: i, score: scoreFor(i, mib), mib });
   }
   // If the GPU-0 prefix has fewer expert blocks than requested, include tail blocks as fallback.
   if (candidates.length < n && limit < perBlockExpertMib.length) {
     for (let i = limit; i < perBlockExpertMib.length; i += 1) {
       const mib = perBlockExpertMib[i] ?? 0;
-      if (mib > 0) candidates.push({ idx: i, mib });
+      if (mib > 0) candidates.push({ idx: i, score: scoreFor(i, mib), mib });
     }
   }
-  candidates.sort((a, b) => (a.mib !== b.mib ? a.mib - b.mib : a.idx - b.idx));
+  candidates.sort((a, b) =>
+    a.score !== b.score ? a.score - b.score : a.mib !== b.mib ? a.mib - b.mib : a.idx - b.idx,
+  );
   return candidates
     .slice(0, n)
     .map((c) => c.idx)

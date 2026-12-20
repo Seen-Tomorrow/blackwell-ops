@@ -107,8 +107,17 @@ function ncmoeCountFor(config: Record<string, unknown>): number {
   return Math.max(0, Math.round(Number(config.n_cpu_moe ?? 0) || 0));
 }
 
-function ncmoeLightFor(config: Record<string, unknown>): boolean {
-  return ncmoeCountFor(config) > 0 && String(config.ncmoe_strategy ?? "first").trim().toLowerCase() === "light";
+function ncmoeStrategyFor(config: Record<string, unknown>): "" | "light" | "smart" {
+  if (ncmoeCountFor(config) <= 0) return "";
+  const raw = String(config.ncmoe_strategy ?? "first").trim().toLowerCase();
+  if (raw === "smart") return "smart";
+  if (raw === "light") return "light";
+  return "";
+}
+
+function ncmoeStrategyTag(config: Record<string, unknown>): string {
+  const s = ncmoeStrategyFor(config);
+  return s === "smart" ? "S" : s === "light" ? "L" : "";
 }
 
 function moeCacheAutoFor(config: Record<string, unknown>): boolean {
@@ -148,7 +157,7 @@ export function fitProbeKey(config: Record<string, unknown>, autoVramLaunch: boo
 /** Learned rows also key on boost/draft/split/cpu_moe/ncmoe. CTX is not here. */
 export function learnedIdentityKey(config: Record<string, unknown>, autoVramLaunch: boolean): string {
   const ncmoe = ncmoeCountFor(config);
-  const ncmoeTag = ncmoe > 0 ? `${ncmoe}${ncmoeLightFor(config) ? "L" : ""}` : "0";
+  const ncmoeTag = ncmoe > 0 ? `${ncmoe}${ncmoeStrategyTag(config)}` : "0";
   return [
     fitProbeKey(config, autoVramLaunch),
     effectiveSpecTypeFromConfig(config),
@@ -178,7 +187,7 @@ export function liveEvalKey(
   const cacheEligible = cmoe || ncmoe > 0;
   const moeCacheAuto = moeCacheAutoFor(config);
   const moeCacheKey = !cacheEligible ? "0" : moeCacheAuto ? "auto" : String(Math.max(0, Number(config.moe_cache_mib ?? 0) || 0));
-  const ncmoeKey = cmoe ? "0" : `${ncmoe}${ncmoeLightFor(config) ? "L" : ""}`;
+  const ncmoeKey = cmoe ? "0" : `${ncmoe}${ncmoeStrategyTag(config)}`;
   const visionKey = String(config.vision ?? "auto").trim().toLowerCase();
   return `${placementConfigKey(config)}|${learnedIdentityKey(config, autoVramLaunch)}|ctx=${config.ctx || ""}|cache=${moeCacheKey}|ncmoe=${ncmoeKey}|vision=${visionKey}`;
 }
@@ -887,7 +896,7 @@ export function useScenarioEvaluator({
       parallel: Number(curConfig.parallel ?? 1),
       cpuMoe: String(curConfig.cpu_moe ?? "off"),
       nCpuMoe: ncmoeCountFor(curConfig),
-      ncmoeLight: ncmoeLightFor(curConfig),
+      ncmoeStrategy: ncmoeStrategyFor(curConfig) || null,
       modelEngramMib: ggufEngramMib(model) ?? null,
     })
       .then((bundle) => {
@@ -1425,7 +1434,7 @@ export function useScenarioEvaluator({
         vramTopo: vramTopoTag(gpusRef.current, curConfig.device) || null,
         cpuMoe: String(curConfig.cpu_moe ?? "off"),
         nCpuMoe: ncmoeCountFor(curConfig),
-        ncmoeLight: ncmoeLightFor(curConfig),
+        ncmoeStrategy: ncmoeStrategyFor(curConfig) || null,
         removeCtxs,
       });
       if (n > 0) {

@@ -1019,9 +1019,13 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     && String(config.cpu_moe ?? "off").trim().toLowerCase() !== "on"
       ? Math.max(0, Math.round(Number(config.n_cpu_moe ?? 0) || 0))
       : 0;
-  const activeNcmoeLight =
+  const activeNcmoeStrategy: "first" | "light" | "smart" =
     activeNCpuMoe > 0
-    && String(config.ncmoe_strategy ?? "first").trim().toLowerCase() === "light";
+      ? (() => {
+          const raw = String(config.ncmoe_strategy ?? "first").trim().toLowerCase();
+          return raw === "smart" ? "smart" : raw === "light" ? "light" : "first";
+        })()
+      : "first";
   const activeDirectCacheAuto =
     activeNCpuMoe > 0
     && String(config.moe_cache_auto ?? "off").trim().toLowerCase() === "on";
@@ -1053,7 +1057,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
       parallel: Number(config.parallel ?? 0) || 1,
       visionMib,
       nCpuMoe: activeNCpuMoe,
-      ncmoeLight: activeNcmoeLight,
+      ncmoeStrategy: activeNcmoeStrategy,
       gpu0MoeCacheMib: activeDirectCacheMib,
       gpu0MoeCacheAuto: activeDirectCacheAuto,
       draftMib: activePlanDraft.draftMib,
@@ -1069,7 +1073,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
       config.parallel,
       visionMib,
       activeNCpuMoe,
-      activeNcmoeLight,
+      activeNcmoeStrategy,
       activeDirectCacheMib,
       activeDirectCacheAuto,
       activePlanDraft.draftMib,
@@ -1128,8 +1132,11 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     kvSource: planKvSource,
     squeezed: planSqueezed,
     ncmoeOffloadedMib,
+    ncmoeTrimIndices,
     ncmoeOtPattern,
     hasVariableExpertLayers,
+    hasSmartProfile,
+    moeProfileTokens,
     blockCount: planBlockCount,
   } = useLayerPlan(
     planModelPath,
@@ -2222,9 +2229,9 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     [planBlockCount, updateParams, handleSetTrimAll, config.cpu_moe, config.n_cpu_moe, config.moe_cache_mib],
   );
 
-  const handleSetNcmoeLight = useCallback(
-    (light: boolean) => {
-      updateParams({ ncmoe_strategy: light ? "light" : "first" });
+  const handleSetNcmoeStrategy = useCallback(
+    (strategy: "first" | "light" | "smart") => {
+      updateParams({ ncmoe_strategy: strategy });
     },
     [updateParams],
   );
@@ -2387,8 +2394,8 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
           params.n_cpu_moe = trim.layers;
           params.moe_cache_mib =
             trim.cacheGb > 0 ? Math.round(trim.cacheGb * 1024) : 0;
-          if (activeNcmoeLight && ncmoeOtPattern) {
-            params.ncmoe_strategy = "light";
+          if (activeNcmoeStrategy !== "first" && ncmoeOtPattern) {
+            params.ncmoe_strategy = activeNcmoeStrategy;
             params.__ncmoe_ot = ncmoeOtPattern;
           } else {
             delete params.ncmoe_strategy;
@@ -2437,7 +2444,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     layerPlan,
     autoTrimAllActive,
     modelIsMoe,
-    activeNcmoeLight,
+    activeNcmoeStrategy,
     ncmoeOtPattern,
   ]);
 
@@ -3474,9 +3481,12 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
         nCpuMoe={activeNCpuMoe}
         maxNCpuMoe={Math.max(0, planBlockCount > 1 ? planBlockCount - 1 : 0)}
         onSetNCpuMoe={handleSetNCpuMoe}
-        ncmoeLight={activeNcmoeLight}
+        ncmoeStrategy={activeNcmoeStrategy}
         hasVariableExpertLayers={hasVariableExpertLayers}
-        onSetNcmoeLight={handleSetNcmoeLight}
+        hasSmartProfile={hasSmartProfile}
+        moeProfileTokens={moeProfileTokens}
+        ncmoeTrimIndices={ncmoeTrimIndices}
+        onSetNcmoeStrategy={handleSetNcmoeStrategy}
         showEjectBelowVram={showEjectBelowVram}
         stack={stack}
         models={models}

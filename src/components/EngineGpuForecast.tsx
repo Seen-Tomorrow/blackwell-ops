@@ -7,7 +7,7 @@ import type {
   VramManifest,
 } from "../lib/types";
 import type { LaunchChromePolicy } from "../lib/launchChromePolicy";
-import type { LayerPlan } from "../lib/vramLayerPlan";
+import type { LayerPlan, TrimStrategy } from "../lib/vramLayerPlan";
 import type { FusionShareLaunchConfig } from "../lib/fusionShareCapture";
 import { isCurveRunBusy, useForecastCurveRun } from "../lib/forecastCurveRun";
 import type { DisplayCardsPerRow, FusionDualOrient } from "../lib/storage";
@@ -152,9 +152,12 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
     nCpuMoe = 0,
     maxNCpuMoe = 0,
     onSetNCpuMoe,
-    ncmoeLight = false,
+    ncmoeStrategy = "first",
     hasVariableExpertLayers = false,
-    onSetNcmoeLight,
+    hasSmartProfile = false,
+    moeProfileTokens = 0,
+    ncmoeTrimIndices = [],
+    onSetNcmoeStrategy,
     visible = true,
   } = props;
   const { rescanGpus } = useGpuFitTelemetry();
@@ -513,9 +516,12 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
               nCpuMoe={nCpuMoe}
               maxNCpuMoe={maxNCpuMoe}
               onSetNCpuMoe={onSetNCpuMoe}
-              ncmoeLight={ncmoeLight}
+              ncmoeStrategy={ncmoeStrategy}
               hasVariableExpertLayers={hasVariableExpertLayers}
-              onSetNcmoeLight={onSetNcmoeLight}
+              hasSmartProfile={hasSmartProfile}
+              moeProfileTokens={moeProfileTokens}
+              ncmoeTrimIndices={ncmoeTrimIndices}
+              onSetNcmoeStrategy={onSetNcmoeStrategy}
             />
           </div>
 
@@ -687,8 +693,11 @@ export interface EngineGpuForecastProps {
   nCpuMoe?: number;
   maxNCpuMoe?: number;
   onSetNCpuMoe?: (layers: number) => void;
-  ncmoeLight?: boolean;
+  ncmoeStrategy?: TrimStrategy;
   hasVariableExpertLayers?: boolean;
-  onSetNcmoeLight?: (light: boolean) => void;
+  hasSmartProfile?: boolean;
+  moeProfileTokens?: number;
+  ncmoeTrimIndices?: number[];
+  onSetNcmoeStrategy?: (strategy: TrimStrategy) => void;
   visible?: boolean;
 }

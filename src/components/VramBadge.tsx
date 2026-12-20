@@ -5,7 +5,7 @@ import GpuTopology from "./GpuTopology";
 import FusionPane from "./FusionPane";
 import FusionDualStage, { type FusionPaneIdentity } from "./FusionDualStage";
 import NvramSnapshotOverlay from "./NvramSnapshotOverlay";
-import { formatTensorSplit, type LayerPlan } from "../lib/vramLayerPlan";
+import { formatTensorSplit, type LayerPlan, type TrimStrategy } from "../lib/vramLayerPlan";
 
 /** Same convention as the Rust catalog: MB below a gigabyte, GB above it. */
 function sizeBytesLabel(bytes: number | undefined): string {
@@ -64,9 +64,12 @@ interface VramBadgeProps {
   nCpuMoe?: number;
   maxNCpuMoe?: number;
   onSetNCpuMoe?: (layers: number) => void;
-  ncmoeLight?: boolean;
+  ncmoeStrategy?: TrimStrategy;
   hasVariableExpertLayers?: boolean;
-  onSetNcmoeLight?: (light: boolean) => void;
+  hasSmartProfile?: boolean;
+  moeProfileTokens?: number;
+  ncmoeTrimIndices?: number[];
+  onSetNcmoeStrategy?: (strategy: TrimStrategy) => void;
   /** Bezel control: full-glass NVRAM snapshot log. */
   snapLogOpen?: boolean;
   onCloseSnapLog?: () => void;
@@ -213,9 +216,12 @@ export default function VramBadge({
   nCpuMoe = 0,
   maxNCpuMoe = 0,
   onSetNCpuMoe,
-  ncmoeLight = false,
+  ncmoeStrategy = "first",
   hasVariableExpertLayers = false,
-  onSetNcmoeLight,
+  hasSmartProfile = false,
+  moeProfileTokens = 0,
+  ncmoeTrimIndices = [],
+  onSetNcmoeStrategy,
 }: VramBadgeProps) {
 
   // The plan arrives from EngineConfigPanel: the same object feeds the manifest's per-card
@@ -709,9 +715,11 @@ export default function VramBadge({
                         title={
                           trimAll
                             ? "All routed experts in host RAM (-cmoe) with multi-GPU VRAM hot-expert cache"
-                            : ncmoeLight
-                              ? "Trim the N smallest-expert layers on GPU-0 via -ot (keeps heavy early MXFP4 layers natively in VRAM)"
-                              : "Offload first N layers' routed experts to host RAM (-ncmoe N), keeping remaining layers natively in VRAM"
+                            : ncmoeStrategy === "smart"
+                              ? `SMART entropy-guided trim via -ot (${ncmoeTrimIndices.length ? `blk.${ncmoeTrimIndices.join(",")}` : "GPU-0"} — keeps heavy & high-entropy layers natively in VRAM)`
+                              : ncmoeStrategy === "light"
+                                ? "Trim the N smallest-expert layers on GPU-0 via -ot (keeps heavy early MXFP4 layers natively in VRAM)"
+                                : "Offload first N layers' routed experts to host RAM (-ncmoe N), keeping remaining layers natively in VRAM"
                         }
                       >
                         <span className="vram-fc-od-stepper__val">
@@ -764,25 +772,41 @@ export default function VramBadge({
                           </button>
                         </div>
                       )}
-                      {!trimAll && nCpuMoe > 0 && hasVariableExpertLayers && onSetNcmoeLight && (
+                      {!trimAll && nCpuMoe > 0 && onSetNcmoeStrategy && (hasVariableExpertLayers || hasSmartProfile) && (
                         <div className="vram-fc-od-switch" role="group" aria-label="Trim layer selection">
                           <button
                             type="button"
                             className="vram-fc-od-switch__btn"
-                            data-active={!ncmoeLight ? "1" : undefined}
-                            onClick={() => onSetNcmoeLight(false)}
+                            data-active={ncmoeStrategy === "first" ? "1" : undefined}
+                            onClick={() => onSetNcmoeStrategy("first")}
                             title="Trim first N layers in order (-ncmoe N)"
                           >
                             FIRST
                           </button>
+                          {hasVariableExpertLayers && (
+                            <button
+                              type="button"
+                              className="vram-fc-od-switch__btn"
+                              data-active={ncmoeStrategy === "light" ? "1" : undefined}
+                              onClick={() => onSetNcmoeStrategy("light")}
+                              title="Trim N lightest expert layers on GPU-0 via -ot (keeps heavy MXFP4 early layers in VRAM — faster TG & PP on dynamic quants)"
+                            >
+                              LIGHT
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="vram-fc-od-switch__btn"
-                            data-active={ncmoeLight ? "1" : undefined}
-                            onClick={() => onSetNcmoeLight(true)}
-                            title="Trim N lightest expert layers on GPU-0 via -ot (keeps heavy MXFP4 early layers in VRAM — faster TG & PP on dynamic quants)"
+                            data-active={ncmoeStrategy === "smart" ? "1" : undefined}
+                            disabled={!hasSmartProfile}
+                            onClick={() => onSetNcmoeStrategy("smart")}
+                            title={
+                              hasSmartProfile
+                                ? `SMART — trim N lowest size×entropy layers learned from ${moeProfileTokens.toLocaleString()} tokens (${ncmoeTrimIndices.length ? `blk.${ncmoeTrimIndices.join(",")}` : "GPU-0"})`
+                                : "SMART — run one cached session to build a per-layer routing entropy profile"
+                            }
                           >
-                            LIGHT
+                            SMART
                           </button>
                         </div>
                       )}
@@ -1065,7 +1089,11 @@ export default function VramBadge({
                           }
                         >
                           {manifest.ncmoeTrim.ssdPaged ? "SSD-PAGED (--no-host -nr) · " : ""}
-                          {ncmoeLight ? `LIGHT -OT ${manifest.ncmoeTrim.layers}` : `-NCMOE ${manifest.ncmoeTrim.layers}`} ·{" "}
+                          {ncmoeStrategy === "smart"
+                            ? `SMART -OT ${manifest.ncmoeTrim.layers}`
+                            : ncmoeStrategy === "light"
+                              ? `LIGHT -OT ${manifest.ncmoeTrim.layers}`
+                              : `-NCMOE ${manifest.ncmoeTrim.layers}`} ·{" "}
                           {manifest.ncmoeTrim.offloadedGb.toFixed(1)} GB EXPERTS IN RAM
                           {manifest.ncmoeTrim.cacheGb > 0
                             ? ` · ${manifest.ncmoeTrim.cacheGb.toFixed(1)}G CACHED (${manifest.ncmoeTrim.coveragePct}%)`

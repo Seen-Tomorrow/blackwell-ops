@@ -33,6 +33,8 @@ type RuntimeSettingsStatus = {
   cpu_affinity: string;
   large_pages: boolean;
   large_pages_privilege: boolean;
+  moe_cache_prewarm: boolean;
+  moe_cache_prefetch: string;
 };
 
 function Chip({
@@ -134,7 +136,13 @@ export default function RuntimeConfig() {
     void load();
   }, [load]);
 
-  const save = async (patch: { session_log?: boolean; cpu_affinity?: string; large_pages?: boolean }) => {
+  const save = async (patch: {
+    session_log?: boolean;
+    cpu_affinity?: string;
+    large_pages?: boolean;
+    moe_cache_prewarm?: boolean;
+    moe_cache_prefetch?: string;
+  }) => {
     if (!status) return;
     setBusy(true);
     setError(null);
@@ -143,6 +151,8 @@ export default function RuntimeConfig() {
         sessionLog: patch.session_log ?? status.session_log,
         cpuAffinity: patch.cpu_affinity ?? status.cpu_affinity,
         largePages: patch.large_pages ?? status.large_pages,
+        moeCachePrewarm: patch.moe_cache_prewarm ?? status.moe_cache_prewarm,
+        moeCachePrefetch: patch.moe_cache_prefetch ?? status.moe_cache_prefetch,
       });
       setStatus(next);
     } catch (e) {
@@ -184,6 +194,13 @@ export default function RuntimeConfig() {
               }`}
             >
               LARGE PAGES {status.large_pages ? "ON" : "OFF"}
+            </span>
+            <span
+              className={`${configShellStyles.pill} ${
+                status.moe_cache_prewarm ? configShellStyles.pillOk : ""
+              }`}
+            >
+              MOE PRE-WARM {status.moe_cache_prewarm ? "ON" : "OFF"}
             </span>
             <span className={`${configShellStyles.pill} ${pcieOn ? configShellStyles.pillOk : ""}`}>
               PCIE {pcieOn ? "ON" : "OFF"}
@@ -306,6 +323,64 @@ export default function RuntimeConfig() {
               ? "SeLockMemoryPrivilege held on this account."
               : "SeLockMemoryPrivilege not assigned — Windows will fall back to 4 KiB pages until Lock Pages in Memory is granted."}{" "}
             Engine needs restart (model reload) for this to take effect.
+          </p>
+        </div>
+
+        <div className="theme-surface-row rounded-sm p-3 flex flex-col gap-2">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="type-body font-mono theme-accent-text tracking-wider">
+                MOE SMART CACHE
+              </p>
+              <p className="type-tiny font-mono cfg-mut mt-0.5 leading-relaxed">
+                Persists per-model expert hotness profiles (MCP1) under config/cache/moe-profiles
+                to bulk-DMA pre-warm VRAM cache slots on boot (instant hot hit rate from token 1)
+                and unlock entropy-guided SMART layer trimming. NVMe prefetch runs a low-priority
+                direct-I/O read-ahead ring on SSD-paged (--no-host) models; AUTO self-throttles
+                below 15% prediction accuracy.
+              </p>
+            </div>
+            <div className="flex flex-col items-end gap-1.5 flex-shrink-0">
+              <div className="flex items-center gap-1">
+                <span className="type-tiny font-mono cfg-mut--a70 mr-1">PRE-WARM</span>
+                <Chip
+                  label="ON"
+                  active={status.moe_cache_prewarm}
+                  disabled={busy}
+                  onClick={() => void save({ moe_cache_prewarm: true })}
+                />
+                <Chip
+                  label="OFF"
+                  active={!status.moe_cache_prewarm}
+                  disabled={busy}
+                  onClick={() => void save({ moe_cache_prewarm: false })}
+                />
+              </div>
+              <div className="flex items-center gap-1">
+                <span className="type-tiny font-mono cfg-mut--a70 mr-1">NVME PREFETCH</span>
+                <Chip
+                  label="AUTO"
+                  active={status.moe_cache_prefetch === "auto"}
+                  disabled={busy}
+                  onClick={() => void save({ moe_cache_prefetch: "auto" })}
+                />
+                <Chip
+                  label="ON"
+                  active={status.moe_cache_prefetch === "on"}
+                  disabled={busy}
+                  onClick={() => void save({ moe_cache_prefetch: "on" })}
+                />
+                <Chip
+                  label="OFF"
+                  active={status.moe_cache_prefetch === "off"}
+                  disabled={busy}
+                  onClick={() => void save({ moe_cache_prefetch: "off" })}
+                />
+              </div>
+            </div>
+          </div>
+          <p className="type-tiny font-mono cfg-mut--a70">
+            Applied automatically on next MoE engine launch.
           </p>
         </div>
 
