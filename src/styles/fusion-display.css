@@ -7139,23 +7139,6 @@ html[data-side-bezel="brush"] {
   border-radius: 2px;
 }
 
-.vram-fc-od-stack {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  gap: 2px;
-  min-width: 0;
-  flex-shrink: 0;
-}
-
-.vram-fc-od-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
 .vram-fc-od-switch {
   display: inline-flex;
   align-items: center;

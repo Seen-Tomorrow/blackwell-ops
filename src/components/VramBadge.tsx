@@ -696,189 +696,129 @@ export default function VramBadge({
           <div className="vram-fc-measure__main">
             {memorySource || (modelIsMoe && (!fullAutoMode || manifest.moeOverdrive?.active)) ? (
               <div className="vram-fc-measure__source">
-                <div className="vram-fc-od-stack">
-                  <div className="vram-fc-od-row">
-                    {modelIsMoe && !fullAutoMode && onEnableOverdrive && onDisableOverdrive ? (
-                      <div className="vram-fc-od-switch" role="group" aria-label="MoE placement mode">
+                {modelIsMoe && !fullAutoMode && onEnableOverdrive && onDisableOverdrive ? (
+                  <div className="vram-fc-od-switch" role="group" aria-label="MoE placement mode">
+                    <button
+                      type="button"
+                      className="vram-fc-od-switch__btn"
+                      data-mode="direct"
+                      data-active={!manifest.moeOverdrive?.active ? "1" : undefined}
+                      onClick={onDisableOverdrive}
+                      title="Direct GPU placement"
+                    >
+                      DIRECT
+                    </button>
+                    <button
+                      type="button"
+                      className="vram-fc-od-switch__btn"
+                      data-mode="overdrive"
+                      data-active={manifest.moeOverdrive?.active ? "1" : undefined}
+                      data-nudge={expertNudge ? "1" : undefined}
+                      onClick={onEnableOverdrive}
+                      title="MOE Overdrive: experts in host RAM + hot expert cache in VRAM"
+                    >
+                      MOE OVERDRIVE
+                    </button>
+                  </div>
+                ) : modelIsMoe && fullAutoMode && manifest.moeOverdrive?.active ? (
+                  <span className="vram-fc-od-pill">MOE OVERDRIVE · AUTO</span>
+                ) : null}
+                {!manifest.moeOverdrive?.active && modelIsMoe && !fullAutoMode && onSetNCpuMoe && maxNCpuMoe > 0 && (
+                  <>
+                    <span
+                      className="vram-fc-od-stepper font-mono"
+                      title={
+                        ncmoeLight
+                          ? "Trim the N smallest-expert layers on GPU-0 via -ot (keeps heavy early MXFP4 layers natively in VRAM)"
+                          : "Offload first N layers' routed experts to host RAM (-ncmoe N), keeping remaining layers natively in VRAM"
+                      }
+                    >
+                      <span className="vram-fc-od-stepper__val">
+                        {nCpuMoe > 0
+                          ? `TRIM ${nCpuMoe}${manifest.ncmoeTrim ? ` · ${manifest.ncmoeTrim.offloadedGb.toFixed(1)}G` : ""}`
+                          : "TRIM 0"}
+                      </span>
+                      <button
+                        type="button"
+                        className="vram-fc-od-stepper__btn"
+                        disabled={nCpuMoe <= 0}
+                        onClick={() => onSetNCpuMoe(Math.max(0, nCpuMoe - 1))}
+                        title="Keep 1 more layer's experts in VRAM (−1)"
+                        aria-label="Decrease CPU-offloaded MoE layers by 1"
+                      >
+                        ‹
+                      </button>
+                      <button
+                        type="button"
+                        className="vram-fc-od-stepper__btn"
+                        disabled={nCpuMoe >= maxNCpuMoe}
+                        onClick={() => onSetNCpuMoe(Math.min(maxNCpuMoe, nCpuMoe + 1))}
+                        title="Offload 1 more layer's routed experts to host RAM (+1)"
+                        aria-label="Increase CPU-offloaded MoE layers by 1"
+                      >
+                        ›
+                      </button>
+                    </span>
+                    {nCpuMoe > 0 && hasVariableExpertLayers && onSetNcmoeLight && (
+                      <div className="vram-fc-od-switch" role="group" aria-label="Trim layer selection">
                         <button
                           type="button"
                           className="vram-fc-od-switch__btn"
-                          data-mode="direct"
-                          data-active={!manifest.moeOverdrive?.active ? "1" : undefined}
-                          onClick={onDisableOverdrive}
-                          title="Direct GPU placement"
+                          data-active={!ncmoeLight ? "1" : undefined}
+                          onClick={() => onSetNcmoeLight(false)}
+                          title="Trim first N layers in order (-ncmoe N)"
                         >
-                          DIRECT
+                          FIRST
                         </button>
                         <button
                           type="button"
                           className="vram-fc-od-switch__btn"
-                          data-mode="overdrive"
-                          data-active={manifest.moeOverdrive?.active ? "1" : undefined}
-                          data-nudge={expertNudge ? "1" : undefined}
-                          onClick={onEnableOverdrive}
-                          title="MOE Overdrive: experts in host RAM + hot expert cache in VRAM"
+                          data-active={ncmoeLight ? "1" : undefined}
+                          onClick={() => onSetNcmoeLight(true)}
+                          title="Trim N lightest expert layers on GPU-0 via -ot (keeps heavy MXFP4 early layers in VRAM — faster TG & PP on dynamic quants)"
                         >
-                          MOE OVERDRIVE
+                          LIGHT
                         </button>
                       </div>
-                    ) : modelIsMoe && fullAutoMode && manifest.moeOverdrive?.active ? (
-                      <span className="vram-fc-od-pill">MOE OVERDRIVE · AUTO</span>
-                    ) : null}
-                    {!manifest.moeOverdrive?.active && modelIsMoe && !fullAutoMode && onSetNCpuMoe && maxNCpuMoe > 0 && (
-                      <span
-                        className="vram-fc-od-stepper font-mono"
-                        title={
-                          ncmoeLight
-                            ? "Trim the N smallest-expert layers on GPU-0 via -ot (keeps heavy early MXFP4 layers natively in VRAM)"
-                            : "Offload first N layers' routed experts to host RAM (-ncmoe N), keeping remaining layers natively in VRAM"
-                        }
-                      >
-                        <span className="vram-fc-od-stepper__val">
-                          {nCpuMoe > 0
-                            ? `TRIM ${nCpuMoe}${manifest.ncmoeTrim ? ` · ${manifest.ncmoeTrim.offloadedGb.toFixed(1)}G` : ""}`
-                            : "TRIM 0"}
-                        </span>
-                        <button
-                          type="button"
-                          className="vram-fc-od-stepper__btn"
-                          disabled={nCpuMoe <= 0}
-                          onClick={() => onSetNCpuMoe(Math.max(0, nCpuMoe - 1))}
-                          title="Keep 1 more layer's experts in VRAM (−1)"
-                          aria-label="Decrease CPU-offloaded MoE layers by 1"
-                        >
-                          ‹
-                        </button>
-                        <button
-                          type="button"
-                          className="vram-fc-od-stepper__btn"
-                          disabled={nCpuMoe >= maxNCpuMoe}
-                          onClick={() => onSetNCpuMoe(Math.min(maxNCpuMoe, nCpuMoe + 1))}
-                          title="Offload 1 more layer's routed experts to host RAM (+1)"
-                          aria-label="Increase CPU-offloaded MoE layers by 1"
-                        >
-                          ›
-                        </button>
-                      </span>
                     )}
-                    {manifest.moeOverdrive?.active && !fullAutoMode && onSetMoeCacheMib && (() => {
-                      const od = manifest.moeOverdrive!;
-                      const odMaxCacheMib = Math.max(
-                        4096,
-                        Math.ceil(
-                          (Math.min(Math.max(od.hostExpertsGb, 1), Math.max(totalVramGb, 4)) * 1024) / 256,
-                        ) * 256,
-                      );
-                      return (
-                        <span className="vram-fc-od-stepper font-mono">
-                          <span className="vram-fc-od-stepper__val">
-                            {(od.cacheMib / 1024).toFixed(1)} GB
-                          </span>
-                          <button
-                            type="button"
-                            className="vram-fc-od-stepper__btn"
-                            disabled={od.cacheMib <= 0}
-                            onClick={() => onSetMoeCacheMib(Math.max(0, od.cacheMib - 256))}
-                            title="−256 MiB (−0.25 GB)"
-                            aria-label="Decrease hot expert cache by 256 MiB"
-                          >
-                            ‹
-                          </button>
-                          <button
-                            type="button"
-                            className="vram-fc-od-stepper__btn"
-                            disabled={od.cacheMib >= odMaxCacheMib}
-                            onClick={() => onSetMoeCacheMib(Math.min(odMaxCacheMib, od.cacheMib + 256))}
-                            title="+256 MiB (+0.25 GB)"
-                            aria-label="Increase hot expert cache by 256 MiB"
-                          >
-                            ›
-                          </button>
-                        </span>
-                      );
-                    })()}
-                  </div>
-                  {!manifest.moeOverdrive?.active && modelIsMoe && !fullAutoMode && nCpuMoe > 0 && ((hasVariableExpertLayers && onSetNcmoeLight) || onSetMoeCacheMib) && (
-                    <div className="vram-fc-od-row">
-                      {hasVariableExpertLayers && onSetNcmoeLight && (
-                        <div className="vram-fc-od-switch" role="group" aria-label="Trim layer selection">
-                          <button
-                            type="button"
-                            className="vram-fc-od-switch__btn"
-                            data-active={!ncmoeLight ? "1" : undefined}
-                            onClick={() => onSetNcmoeLight(false)}
-                            title="Trim first N layers in order (-ncmoe N)"
-                          >
-                            FIRST
-                          </button>
-                          <button
-                            type="button"
-                            className="vram-fc-od-switch__btn"
-                            data-active={ncmoeLight ? "1" : undefined}
-                            onClick={() => onSetNcmoeLight(true)}
-                            title="Trim N lightest expert layers on GPU-0 via -ot (keeps heavy MXFP4 early layers in VRAM — faster TG & PP on dynamic quants)"
-                          >
-                            LIGHT
-                          </button>
-                        </div>
-                      )}
-                      {onSetMoeCacheMib && (() => {
-                        const trim = manifest.ncmoeTrim;
-                        const cacheGb = trim?.cacheGb ?? 0;
-                        const cacheMib = Math.round(cacheGb * 1024);
-                        const isAuto = trim?.autoCache === true;
-                        const maxDirectCacheMib = Math.max(
-                          1024,
-                          Math.ceil((Math.max(trim?.offloadedGb ?? 1, 1) * 1024) / 512) * 512,
-                        );
-                        return (
-                          <span
-                            className="vram-fc-od-stepper font-mono"
-                            title="VRAM hot-expert cache on GPU-0 for trimmed layers (--moe-cache-mib). Click label to toggle AUTO sizing."
-                          >
-                            <button
-                              type="button"
-                              className="vram-fc-od-switch__btn font-mono"
-                              data-active={isAuto ? "1" : undefined}
-                              onClick={() => onSetMoeCacheAuto?.(!isAuto)}
-                              title={
-                                isAuto
-                                  ? "AUTO fills GPU-0 headroom automatically — click to switch to manual"
-                                  : "Click to enable AUTO GPU-0 cache sizing"
-                              }
-                            >
-                              {isAuto
-                                ? `CACHE AUTO ${cacheGb.toFixed(1)}G`
-                                : cacheGb > 0
-                                  ? `CACHE ${cacheGb.toFixed(1)}G`
-                                  : "CACHE OFF"}
-                            </button>
-                            <button
-                              type="button"
-                              className="vram-fc-od-stepper__btn"
-                              disabled={cacheMib <= 0}
-                              onClick={() => onSetMoeCacheMib(Math.max(0, cacheMib - 512))}
-                              title="−512 MiB (−0.5 GB)"
-                              aria-label="Decrease direct MoE cache by 512 MiB"
-                            >
-                              ‹
-                            </button>
-                            <button
-                              type="button"
-                              className="vram-fc-od-stepper__btn"
-                              disabled={cacheMib >= maxDirectCacheMib}
-                              onClick={() => onSetMoeCacheMib(Math.min(maxDirectCacheMib, cacheMib + 512))}
-                              title="+512 MiB (+0.5 GB)"
-                              aria-label="Increase direct MoE cache by 512 MiB"
-                            >
-                              ›
-                            </button>
-                          </span>
-                        );
-                      })()}
-                    </div>
-                  )}
-                </div>
+                  </>
+                )}
+                {manifest.moeOverdrive?.active && !fullAutoMode && onSetMoeCacheMib && (() => {
+                  const od = manifest.moeOverdrive!;
+                  const odMaxCacheMib = Math.max(
+                    4096,
+                    Math.ceil(
+                      (Math.min(Math.max(od.hostExpertsGb, 1), Math.max(totalVramGb, 4)) * 1024) / 256,
+                    ) * 256,
+                  );
+                  return (
+                    <span className="vram-fc-od-stepper font-mono">
+                      <span className="vram-fc-od-stepper__val">
+                        {(od.cacheMib / 1024).toFixed(1)} GB
+                      </span>
+                      <button
+                        type="button"
+                        className="vram-fc-od-stepper__btn"
+                        disabled={od.cacheMib <= 0}
+                        onClick={() => onSetMoeCacheMib(Math.max(0, od.cacheMib - 256))}
+                        title="−256 MiB (−0.25 GB)"
+                        aria-label="Decrease hot expert cache by 256 MiB"
+                      >
+                        ‹
+                      </button>
+                      <button
+                        type="button"
+                        className="vram-fc-od-stepper__btn"
+                        disabled={od.cacheMib >= odMaxCacheMib}
+                        onClick={() => onSetMoeCacheMib(Math.min(odMaxCacheMib, od.cacheMib + 256))}
+                        title="+256 MiB (+0.25 GB)"
+                        aria-label="Increase hot expert cache by 256 MiB"
+                      >
+                        ›
+                      </button>
+                    </span>
+                  );
+                })()}
                 {memorySource ? (
                   <div className="vram-fc__source-row vram-forecast-header__fit-row">
                     <div className="vram-forecast-source min-w-0">
@@ -930,59 +870,88 @@ export default function VramBadge({
                     <span className="vram-fc-bar__cap-unit">GB</span>
                   </span>
                   <div className="vram-fc-bar__track">
-                    {manifest.moeOverdrive?.active && totalVramGb > 0 ? (
-                      <>
-                        <div
-                          className={`vram-fc-bar__fill vram-fc-bar__fill--bevel ${s.gpuBarColor}`}
-                          style={{
-                            width: `${Math.max(0, Math.min((manifest.moeOverdrive.baseVramGb / totalVramGb) * 100, 100))}%`,
-                          }}
-                        />
-                        {manifest.moeOverdrive.cacheMib > 0 && (() => {
-                          const basePct = Math.min((manifest.moeOverdrive.baseVramGb / totalVramGb) * 100, 100);
-                          const cachePct = Math.max(
-                            0,
-                            Math.min(((manifest.moeOverdrive.cacheMib / 1024) / totalVramGb) * 100, 100 - basePct),
-                          );
-                          return (
+                    {(() => {
+                      const od = manifest.moeOverdrive?.active ? manifest.moeOverdrive : null;
+                      const trim = !od && (manifest.ncmoeTrim?.layers ?? 0) > 0 ? manifest.ncmoeTrim! : null;
+                      const cacheCtrl = od
+                        ? {
+                            isDirect: false,
+                            baseGb: od.baseVramGb,
+                            cacheMib: od.cacheMib,
+                            borrowedMib: od.borrowedCacheMib ?? 0,
+                            autoCache: od.autoCache,
+                            maxCacheMib: Math.max(
+                              4096,
+                              Math.ceil(
+                                (Math.min(Math.max(od.hostExpertsGb, 1), Math.max(totalVramGb, 4)) * 1024) / 256,
+                              ) * 256,
+                            ),
+                          }
+                        : trim
+                          ? {
+                              isDirect: true,
+                              baseGb: Math.max(0, displayVramNeedGb - trim.cacheGb),
+                              cacheMib: Math.round(trim.cacheGb * 1024),
+                              borrowedMib: 0,
+                              autoCache: trim.autoCache,
+                              maxCacheMib: Math.max(
+                                2048,
+                                Math.ceil(
+                                  (Math.min(Math.max(trim.offloadedGb, 1), Math.max(totalVramGb, 4)) * 1024) / 256,
+                                ) * 256,
+                              ),
+                            }
+                          : null;
+
+                      const cacheOverlayOpen = Boolean(
+                        cacheCtrl && !fullAutoMode && onSetMoeCacheAuto && onSetMoeCacheMib && !cacheCtrl.autoCache,
+                      );
+                      const cachePillActive = Boolean(
+                        cacheCtrl && !fullAutoMode && onSetMoeCacheAuto && onSetMoeCacheMib && cacheCtrl.autoCache,
+                      );
+
+                      return (
+                        <>
+                          {cacheCtrl && totalVramGb > 0 ? (
+                            <>
+                              <div
+                                className={`vram-fc-bar__fill vram-fc-bar__fill--bevel ${s.gpuBarColor}`}
+                                style={{
+                                  width: `${Math.max(0, Math.min((cacheCtrl.baseGb / totalVramGb) * 100, 100))}%`,
+                                }}
+                              />
+                              {cacheCtrl.cacheMib > 0 && (() => {
+                                const basePct = Math.min((cacheCtrl.baseGb / totalVramGb) * 100, 100);
+                                const cachePct = Math.max(
+                                  0,
+                                  Math.min(((cacheCtrl.cacheMib / 1024) / totalVramGb) * 100, 100 - basePct),
+                                );
+                                return (
+                                  <div
+                                    className="vram-fc-bar__fill vram-fc-bar__fill--cache"
+                                    style={{ left: `${basePct}%`, width: `${cachePct}%` }}
+                                    title={
+                                      cacheCtrl.borrowedMib
+                                        ? `Hot expert cache: ${(cacheCtrl.cacheMib / 1024).toFixed(1)} GB (+${(cacheCtrl.borrowedMib / 1024).toFixed(1)} GB borrowed compute during TG)`
+                                        : `Hot expert cache: ${(cacheCtrl.cacheMib / 1024).toFixed(1)} GB`
+                                    }
+                                  >
+                                    {cachePct >= 10 && cacheCtrl.autoCache && (
+                                      <span className="vram-fc-bar__cache-tag font-mono">
+                                        +{(cacheCtrl.cacheMib / 1024).toFixed(1)} GB HOT
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              })()}
+                            </>
+                          ) : (
                             <div
-                              className="vram-fc-bar__fill vram-fc-bar__fill--cache"
-                              style={{ left: `${basePct}%`, width: `${cachePct}%` }}
-                              title={
-                                manifest.moeOverdrive.borrowedCacheMib
-                                  ? `Hot expert cache: ${(manifest.moeOverdrive.cacheMib / 1024).toFixed(1)} GB (+${(manifest.moeOverdrive.borrowedCacheMib / 1024).toFixed(1)} GB borrowed compute during TG)`
-                                  : `Hot expert cache: ${(manifest.moeOverdrive.cacheMib / 1024).toFixed(1)} GB`
-                              }
-                            >
-                              {cachePct >= 10 && manifest.moeOverdrive.autoCache && (
-                                <span className="vram-fc-bar__cache-tag font-mono">
-                                  +{(manifest.moeOverdrive.cacheMib / 1024).toFixed(1)} GB HOT
-                                </span>
-                              )}
-                            </div>
-                          );
-                        })()}
-                      </>
-                    ) : (
-                      <div
-                        className={`vram-fc-bar__fill vram-fc-bar__fill--bevel ${s.gpuBarColor}`}
-                        style={{ width: `${vramUsagePct}%` }}
-                      />
-                    )}
-                    {manifest.moeOverdrive?.active &&
-                      !fullAutoMode &&
-                      onSetMoeCacheAuto &&
-                      onSetMoeCacheMib &&
-                      (() => {
-                        const od = manifest.moeOverdrive!;
-                        const maxCacheMib = Math.max(
-                          4096,
-                          Math.ceil(
-                            (Math.min(Math.max(od.hostExpertsGb, 1), Math.max(totalVramGb, 4)) * 1024) / 256,
-                          ) * 256,
-                        );
-                        if (od.autoCache) {
-                          return (
+                              className={`vram-fc-bar__fill vram-fc-bar__fill--bevel ${s.gpuBarColor}`}
+                              style={{ width: `${vramUsagePct}%` }}
+                            />
+                          )}
+                          {cachePillActive && cacheCtrl && onSetMoeCacheAuto && (
                             <div
                               className="vram-fc-vram-cache-ctrl font-mono"
                               onClick={(e) => e.stopPropagation()}
@@ -993,55 +962,63 @@ export default function VramBadge({
                                 onClick={() => onSetMoeCacheAuto(false)}
                                 title="Click to adjust hot expert VRAM cache manually"
                               >
-                                CACHE AUTO · {(od.cacheMib / 1024).toFixed(1)} GB
+                                CACHE AUTO · {(cacheCtrl.cacheMib / 1024).toFixed(1)} GB
                               </button>
                             </div>
-                          );
-                        }
-                        const cacheStops = [
-                          ...[0, 2048, 4096, 8192, 12288, 16384, 24576, 32768, 49152, 65536, 98304, 131072].filter(
-                            (v) => v < maxCacheMib,
-                          ),
-                          maxCacheMib,
-                        ];
-                        return (
-                          <div
-                            className="vram-fc-vram-cache-bar font-mono"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <CustomSliderParam
-                              paramKey="moe_cache_mib"
-                              currentValue={od.cacheMib}
-                              defaultValue={0}
-                              onChange={(val) => onSetMoeCacheMib(Number(val))}
-                              step={256}
-                              values={cacheStops}
-                              formatLabel={formatCacheTickLabel}
-                            />
-                            <button
-                              type="button"
-                              className="vram-fc-vram-cache-btn vram-fc-vram-cache-btn--auto"
-                              onClick={() => onSetMoeCacheAuto(true)}
-                              title="Return to automatic hot expert VRAM cache sizing"
+                          )}
+                          {cacheOverlayOpen && cacheCtrl && onSetMoeCacheAuto && onSetMoeCacheMib && (() => {
+                            const stopsBase = cacheCtrl.maxCacheMib <= 16384
+                              ? [0, 1024, 2048, 4096, 6144, 8192, 12288, 16384]
+                              : [0, 2048, 4096, 8192, 12288, 16384, 24576, 32768, 49152, 65536, 98304, 131072];
+                            const cacheStops = [
+                              ...stopsBase.filter((v) => v < cacheCtrl.maxCacheMib),
+                              cacheCtrl.maxCacheMib,
+                            ];
+                            return (
+                              <div
+                                className="vram-fc-vram-cache-bar font-mono"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <CustomSliderParam
+                                  paramKey="moe_cache_mib"
+                                  currentValue={cacheCtrl.cacheMib}
+                                  defaultValue={0}
+                                  onChange={(val) => onSetMoeCacheMib(Number(val))}
+                                  step={256}
+                                  values={cacheStops}
+                                  formatLabel={formatCacheTickLabel}
+                                />
+                                {cacheCtrl.isDirect && (
+                                  <span className="vram-fc-od-stepper__val">
+                                    {(cacheCtrl.cacheMib / 1024).toFixed(1)}G
+                                  </span>
+                                )}
+                                <button
+                                  type="button"
+                                  className="vram-fc-vram-cache-btn vram-fc-vram-cache-btn--auto"
+                                  onClick={() => onSetMoeCacheAuto(true)}
+                                  title="Return to automatic hot expert VRAM cache sizing"
+                                >
+                                  AUTO
+                                </button>
+                              </div>
+                            );
+                          })()}
+                          {vramBarInset && !(cacheOverlayOpen || cachePillActive) ? (
+                            <span
+                              className={`vram-forecast-bar__inset-label vram-forecast-bar__inset-label--vram${
+                                vramNeedTone !== "ok"
+                                  ? ` vram-forecast-bar__inset-label--${vramNeedTone}`
+                                  : ""
+                              }`}
+                              title={vramBarInset}
                             >
-                              AUTO
-                            </button>
-                          </div>
-                        );
-                      })()}
-                    {vramBarInset &&
-                    !(manifest.moeOverdrive?.active && !fullAutoMode && (!manifest.moeOverdrive.autoCache || vramNeedTone === "ok")) ? (
-                      <span
-                        className={`vram-forecast-bar__inset-label vram-forecast-bar__inset-label--vram${
-                          vramNeedTone !== "ok"
-                            ? ` vram-forecast-bar__inset-label--${vramNeedTone}`
-                            : ""
-                        }`}
-                        title={vramBarInset}
-                      >
-                        {vramBarInset}
-                      </span>
-                    ) : null}
+                              {vramBarInset}
+                            </span>
+                          ) : null}
+                        </>
+                      );
+                    })()}
                   </div>
                 </div>
               </div>
