@@ -1,9 +1,9 @@
 diff --git a/src/llama-moe-cache-ext.h b/src/llama-moe-cache-ext.h
 new file mode 100644
-index 000000000..4b498a3d3
+index 000000000..e21c3e8db
 --- /dev/null
 +++ b/src/llama-moe-cache-ext.h
-@@ -0,0 +1,1033 @@
+@@ -0,0 +1,1037 @@
 +#pragma once
 +
 +// Blackwell OPS MoE Cache Extensions (header-only, env-var configured, minimal hooks in llama-moe-cache.cpp):
@@ -406,19 +406,23 @@ index 000000000..4b498a3d3
 +            ig, g.layers.size(), k, g.n_slots, mib, ms, ms > 0.0 ? (mib / 1024.0) / (ms / 1000.0) : 0.0);
 +    }
 +
-+    // Called periodically on graph execution; saves quickly on first session (3s) and every 15s thereafter
-+    // so even hard-killed (taskkill /F) sessions preserve learned hotness, with <0.1 ms cost per save.
++    // Called periodically on graph execution; anchors timer on first real token (not model load),
++    // saves every 5s during initial profile build (<512 tokens) and every 15s thereafter (<0.1 ms/save)
++    // so even hard-killed (taskkill /F) sessions preserve complete multi-layer hotness profiles.
 +    template <typename Impl>
 +    void maybe_checkpoint(Impl & c) {
 +        if (!profile_enabled) {
 +            return;
 +        }
++        if (steps_since_save == 0) {
++            last_save_tp = std::chrono::steady_clock::now();
++        }
 +        steps_since_save++;
-+        if ((steps_since_save & 31) != 0) {
++        if ((steps_since_save & 63) != 0) {
 +            return;
 +        }
 +        const auto now = std::chrono::steady_clock::now();
-+        const int64_t interval_s = saves_completed == 0 ? 3 : 15;
++        const int64_t interval_s = prof_total_tokens < 512 ? 5 : 15;
 +        if (std::chrono::duration_cast<std::chrono::seconds>(now - last_save_tp).count() < interval_s) {
 +            return;
 +        }
