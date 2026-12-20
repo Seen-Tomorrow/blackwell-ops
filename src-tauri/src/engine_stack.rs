@@ -390,6 +390,17 @@ impl EngineStack {
         if !crate::runtime_settings::large_pages_enabled() {
             cmd.env("GGML_NO_LARGE_PAGES", "1");
         }
+        if !config.model_path.trim().is_empty() {
+            let prof_path = crate::moe_profile::profile_path_for_model(&config.model_path);
+            cmd.env("LLAMA_MOE_CACHE_PROFILE", &prof_path);
+            if !crate::runtime_settings::moe_cache_prewarm_enabled() {
+                cmd.env("LLAMA_MOE_CACHE_PREWARM", "0");
+            }
+            cmd.env(
+                "LLAMA_MOE_CACHE_PREFETCH",
+                crate::runtime_settings::moe_cache_prefetch_env(),
+            );
+        }
         crate::engine_utils::apply_cuda_toolchain_for_profile(&mut cmd, profile_for_toolchain)?;
         // MSVC runtime (vcruntime140 / vcruntime140_1 / msvcp140 / vcomp140) — imported by
         // every engine binary. App-local copies beside the exe win the OS search order; the

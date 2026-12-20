@@ -12,7 +12,7 @@ use crate::types::EngineConfig;
 
 /// Version of the *memory maths* that wrote the store. Bump it by hand when a formula changes.
 /// Older schemas are discarded cleanly (no migration shims).
-const STORE_SCHEMA: u32 = 2;
+const STORE_SCHEMA: u32 = 3;
 const STORE_FILE: &str = "learned-vram.json";
 /// Matches `HOST_BUFFER_CEILING_GB = 2.5` in `lowVramProbe.ts`.
 const HOST_WEIGHT_SPILL_CEILING_MIB: f64 = 2.5 * 1024.0;
@@ -58,9 +58,20 @@ pub struct LearnKey {
     /// DIRECT-mode partial expert trim (`-ncmoe N`; always 0 under `CpuExperts`).
     #[serde(default)]
     pub ncmoe: u32,
-    /// True when DIRECT trim targets lightest expert layers (`-ot blk.(...)=CPU`) instead of `0..N`.
+    /// DIRECT trim strategy: `""` (first N), `"light"`, or `"smart"` (size × entropy).
     #[serde(default)]
-    pub ncmoe_light: bool,
+    pub ncmoe_strategy: String,
+}
+
+fn normalize_ncmoe_strategy(raw: Option<&str>, ncmoe: u32) -> String {
+    if ncmoe == 0 {
+        return String::new();
+    }
+    match raw.unwrap_or("").trim().to_ascii_lowercase().as_str() {
+        "light" => "light".to_string(),
+        "smart" => "smart".to_string(),
+        _ => String::new(),
+    }
 }
 
 impl LearnKey {
@@ -80,8 +91,8 @@ impl LearnKey {
             self.regime.as_str()
         );
         if self.regime == ExpertRegime::Plain && self.ncmoe > 0 {
-            if self.ncmoe_light {
-                format!("{base}|ncmoe={}|trim=light", self.ncmoe)
+            if !self.ncmoe_strategy.is_empty() {
+                format!("{base}|ncmoe={}|trim={}", self.ncmoe, self.ncmoe_strategy)
             } else {
                 format!("{base}|ncmoe={}", self.ncmoe)
             }
@@ -100,7 +111,7 @@ impl LearnKey {
         topo: Option<&str>,
         regime: ExpertRegime,
         ncmoe: u32,
-        ncmoe_light: bool,
+        ncmoe_strategy: &str,
     ) -> bool {
         if self.model_path != model_path_norm {
             return false;
@@ -118,8 +129,8 @@ impl LearnKey {
             return false;
         }
         let want_ncmoe = if regime == ExpertRegime::CpuExperts { 0 } else { ncmoe };
-        let want_light = want_ncmoe > 0 && ncmoe_light;
-        if self.ncmoe != want_ncmoe || self.ncmoe_light != want_light {
+        let want_strat = normalize_ncmoe_strategy(Some(ncmoe_strategy), want_ncmoe);
+        if self.ncmoe != want_ncmoe || self.ncmoe_strategy != want_strat {
             return false;
         }
         if let Some(t) = topo {
@@ -592,15 +603,23 @@ pub fn learn_key_from_config(model_path: &str, provider_id: &str, config: &Engin
             .and_then(|v| v.trim().parse::<u32>().ok())
             .unwrap_or(0)
     };
-    let ncmoe_light = ncmoe > 0
-        && (config
-            .get_param_str("ncmoe_strategy")
-            .map(|s| s.eq_ignore_ascii_case("light"))
-            .unwrap_or(false)
-            || config
-                .get_param_str("__ncmoe_ot")
-                .map(|s| !s.trim().is_empty())
-                .unwrap_or(false));
+    let raw_strat = config.get_param_str("ncmoe_strategy");
+    let has_ot = config
+        .get_param_str("__ncmoe_ot")
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false);
+    let ncmoe_strategy = if ncmoe == 0 {
+        String::new()
+    } else {
+        let norm = normalize_ncmoe_strategy(raw_strat.as_deref(), ncmoe);
+        if !norm.is_empty() {
+            norm
+        } else if has_ot {
+            "light".to_string()
+        } else {
+            String::new()
+        }
+    };
     LearnKey {
         model_path: normalize_model_path_for_key(model_path),
         provider_id: provider_id.trim().to_string(),
@@ -614,7 +633,7 @@ pub fn learn_key_from_config(model_path: &str, provider_id: &str, config: &Engin
         topo: vram_device_token_from_config(config),
         regime,
         ncmoe,
-        ncmoe_light,
+        ncmoe_strategy,
     }
 }
 
@@ -705,7 +724,7 @@ pub fn lookup_learned_vram_for_config(
                         Some(&want.topo),
                         want.regime,
                         want.ncmoe,
-                        want.ncmoe_light,
+                        &want.ncmoe_strategy,
                     )
             })
             .max_by(|a, b| a.measured_at.cmp(&b.measured_at))
@@ -1058,7 +1077,7 @@ struct ComputeModel {
 
 fn measured_ub_response(store: &LearnedVramStore) -> Option<f64> {
     #[derive(PartialEq, Eq, PartialOrd, Ord)]
-    struct FamKey<'a>(&'a str, &'a str, &'a str, &'a str, &'a str, u8, u32, bool);
+    struct FamKey<'a>(&'a str, &'a str, &'a str, &'a str, &'a str, u8, u32, &'a str);
 
     let mut families: BTreeMap<FamKey<'_>, BTreeMap<usize, Vec<(u32, f64)>>> = BTreeMap::new();
     for entry in store.entries.values() {
@@ -1079,7 +1098,7 @@ fn measured_ub_response(store: &LearnedVramStore) -> Option<f64> {
             &entry.key.topo,
             entry.key.regime as u8,
             entry.key.ncmoe,
-            entry.key.ncmoe_light,
+            &entry.key.ncmoe_strategy,
         );
         families
             .entry(fam)
@@ -1375,7 +1394,7 @@ fn build_forecast_bundle(
     ubatch: Option<u32>,
     cpu_moe: Option<&str>,
     n_cpu_moe: Option<u32>,
-    ncmoe_light: Option<bool>,
+    ncmoe_strategy: Option<&str>,
     model_engram_mib: Option<f64>,
 ) -> LearnedForecastBundle {
     let path_norm = normalize_model_path_for_key(model_path);
@@ -1383,7 +1402,7 @@ fn build_forecast_bundle(
     let split_n = normalize_split_mode(split);
     let regime = ExpertRegime::from_cpu_moe(cpu_moe.unwrap_or(""));
     let ncmoe = if regime == ExpertRegime::CpuExperts { 0 } else { n_cpu_moe.unwrap_or(0) };
-    let light = ncmoe > 0 && ncmoe_light.unwrap_or(false);
+    let strat = normalize_ncmoe_strategy(ncmoe_strategy, ncmoe);
     let wanted_ctx = normalize_ctx_tokens(ctx);
     let spec = spec_type.unwrap_or("none");
     let draft = draft_key_for_learn(spec, draft_model.unwrap_or(""));
@@ -1393,7 +1412,7 @@ fn build_forecast_bundle(
         .entries
         .values()
         .filter(|e| {
-            e.key.matches_family(&path_norm, provider_id, &kv_n, &split_n, vram_topo, regime, ncmoe, light)
+            e.key.matches_family(&path_norm, provider_id, &kv_n, &split_n, vram_topo, regime, ncmoe, &strat)
         })
         .collect();
 
@@ -1523,7 +1542,7 @@ pub async fn get_learned_forecast_bundle(
     parallel: Option<u32>,
     cpu_moe: Option<String>,
     n_cpu_moe: Option<u32>,
-    ncmoe_light: Option<bool>,
+    ncmoe_strategy: Option<String>,
     model_engram_mib: Option<f64>,
 ) -> Result<LearnedForecastBundle, String> {
     let _ = parallel;
@@ -1542,7 +1561,7 @@ pub async fn get_learned_forecast_bundle(
                 ubatch,
                 cpu_moe.as_deref(),
                 n_cpu_moe,
-                ncmoe_light,
+                ncmoe_strategy.as_deref(),
                 model_engram_mib,
             )
         })
@@ -1567,7 +1586,7 @@ fn prune_store_curve(
     vram_topo: Option<&str>,
     cpu_moe: Option<&str>,
     n_cpu_moe: Option<u32>,
-    ncmoe_light: Option<bool>,
+    ncmoe_strategy: Option<&str>,
     remove_ctxs: &[u64],
 ) -> u32 {
     if remove_ctxs.is_empty() {
@@ -1579,11 +1598,11 @@ fn prune_store_curve(
     let split_n = normalize_split_mode(split);
     let regime = ExpertRegime::from_cpu_moe(cpu_moe.unwrap_or(""));
     let ncmoe = if regime == ExpertRegime::CpuExperts { 0 } else { n_cpu_moe.unwrap_or(0) };
-    let light = ncmoe > 0 && ncmoe_light.unwrap_or(false);
+    let strat = normalize_ncmoe_strategy(ncmoe_strategy, ncmoe);
 
     let before = store.entries.len();
     store.entries.retain(|_, entry| {
-        if !entry.key.matches_family(&path_norm, provider_id, &kv_n, &split_n, vram_topo, regime, ncmoe, light) {
+        if !entry.key.matches_family(&path_norm, provider_id, &kv_n, &split_n, vram_topo, regime, ncmoe, &strat) {
             return true;
         }
         !want.contains(&entry.key.ctx)
@@ -1604,7 +1623,7 @@ pub async fn prune_learned_vram_curve(
     vram_topo: Option<String>,
     cpu_moe: Option<String>,
     n_cpu_moe: Option<u32>,
-    ncmoe_light: Option<bool>,
+    ncmoe_strategy: Option<String>,
     remove_ctxs: Vec<u64>,
 ) -> Result<u32, String> {
     let _ = (spec_type.as_deref(), draft_model.as_deref());
@@ -1625,7 +1644,7 @@ pub async fn prune_learned_vram_curve(
                 vram_topo.as_deref(),
                 cpu_moe.as_deref(),
                 n_cpu_moe,
-                ncmoe_light,
+                ncmoe_strategy.as_deref(),
                 &remove_ctxs,
             );
             Ok((n, n > 0))
@@ -1932,7 +1951,7 @@ mod tests {
             topo: "16".to_string(),
             regime,
             ncmoe: if regime == ExpertRegime::CpuExperts { 0 } else { ncmoe },
-            ncmoe_light: false,
+            ncmoe_strategy: String::new(),
         }
     }
 
@@ -2026,7 +2045,7 @@ mod tests {
         store.entries.insert(plain.key.canonical(), plain);
 
         let b_trim = build_forecast_bundle(
-            &store, "c:/models/m.gguf", "ggml-master", "65536", "q8_0", "none", None, None, Some("16"), None, Some("off"), Some(10), Some(false), None,
+            &store, "c:/models/m.gguf", "ggml-master", "65536", "q8_0", "none", None, None, Some("16"), None, Some("off"), Some(10), None, None,
         );
         assert!(b_trim.exact.is_some());
         assert!((b_trim.exact.as_ref().unwrap().vram_mib - 150_000.0).abs() < 0.1);
@@ -2034,7 +2053,7 @@ mod tests {
         assert!(b_trim.exact_spilled_host_mib.is_none());
 
         let b_plain = build_forecast_bundle(
-            &store, "c:/models/m.gguf", "ggml-master", "65536", "q8_0", "none", None, None, Some("16"), None, Some("off"), Some(0), Some(false), None,
+            &store, "c:/models/m.gguf", "ggml-master", "65536", "q8_0", "none", None, None, Some("16"), None, Some("off"), Some(0), None, None,
         );
         assert!((b_plain.exact.as_ref().unwrap().vram_mib - 188_000.0).abs() < 0.1);
         assert_eq!(b_plain.curve.len(), 1);

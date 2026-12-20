@@ -22,6 +22,13 @@ pub struct RuntimeSettings {
     /// `GGML_NO_LARGE_PAGES=1` on spawned engines.
     #[serde(default = "default_true")]
     pub large_pages: bool,
+    /// Persist per-model hot-expert routing profiles (`MCP1`) and bulk-DMA pre-warm
+    /// VRAM MoE cache slots on boot. `false` sets `LLAMA_MOE_CACHE_PREWARM=0`.
+    #[serde(default = "default_true")]
+    pub moe_cache_prewarm: bool,
+    /// Async Direct-I/O NVMe cross-layer prefetch mode (`auto` | `on` | `off`).
+    #[serde(default = "default_prefetch")]
+    pub moe_cache_prefetch: String,
 }
 
 fn default_true() -> bool {
@@ -32,12 +39,18 @@ fn default_affinity() -> String {
     "auto".to_string()
 }
 
+fn default_prefetch() -> String {
+    "auto".to_string()
+}
+
 impl Default for RuntimeSettings {
     fn default() -> Self {
         Self {
             session_log: true,
             cpu_affinity: default_affinity(),
             large_pages: true,
+            moe_cache_prewarm: true,
+            moe_cache_prefetch: default_prefetch(),
         }
     }
 }
@@ -53,6 +66,8 @@ pub struct RuntimeSettingsStatus {
     pub large_pages: bool,
     /// True when the current Windows account token holds `SeLockMemoryPrivilege`.
     pub large_pages_privilege: bool,
+    pub moe_cache_prewarm: bool,
+    pub moe_cache_prefetch: String,
 }
 
 fn settings_path() -> std::path::PathBuf {
@@ -71,6 +86,14 @@ pub fn affinity_mode() -> AffinityMode {
     AffinityMode::parse(&normalize_affinity(&load().cpu_affinity))
 }
 
+pub fn normalize_prefetch(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "on" | "1" | "true" => "on".to_string(),
+        "off" | "0" | "false" => "off".to_string(),
+        _ => "auto".to_string(),
+    }
+}
+
 pub fn load() -> RuntimeSettings {
     let path = settings_path();
     let Ok(text) = std::fs::read_to_string(&path) else {
@@ -79,6 +102,7 @@ pub fn load() -> RuntimeSettings {
     match serde_json::from_str::<RuntimeSettings>(&text) {
         Ok(mut s) => {
             s.cpu_affinity = normalize_affinity(&s.cpu_affinity);
+            s.moe_cache_prefetch = normalize_prefetch(&s.moe_cache_prefetch);
             s
         }
         Err(e) => {
@@ -91,6 +115,7 @@ pub fn load() -> RuntimeSettings {
 pub fn save(settings: &RuntimeSettings) -> Result<(), String> {
     let mut stored = settings.clone();
     stored.cpu_affinity = normalize_affinity(&stored.cpu_affinity);
+    stored.moe_cache_prefetch = normalize_prefetch(&stored.moe_cache_prefetch);
     crate::fs_util::write_json_atomic(&settings_path(), &stored)
         .map_err(|e| format!("runtime settings write: {e}"))
 }
@@ -101,6 +126,18 @@ pub fn affinity_bypassed() -> bool {
 
 pub fn large_pages_enabled() -> bool {
     load().large_pages
+}
+
+pub fn moe_cache_prewarm_enabled() -> bool {
+    load().moe_cache_prewarm
+}
+
+pub fn moe_cache_prefetch_env() -> &'static str {
+    match normalize_prefetch(&load().moe_cache_prefetch).as_str() {
+        "on" => "1",
+        "off" => "0",
+        _ => "auto",
+    }
 }
 
 /// Read-only check: true when the current Windows process token carries
@@ -230,6 +267,8 @@ pub fn status() -> RuntimeSettingsStatus {
         cpu_affinity: settings.cpu_affinity,
         large_pages: settings.large_pages,
         large_pages_privilege: has_lock_memory_privilege(),
+        moe_cache_prewarm: settings.moe_cache_prewarm,
+        moe_cache_prefetch: settings.moe_cache_prefetch,
     }
 }
 
@@ -245,22 +284,32 @@ pub async fn set_runtime_settings(
     session_log: bool,
     cpu_affinity: String,
     large_pages: bool,
+    moe_cache_prewarm: Option<bool>,
+    moe_cache_prefetch: Option<String>,
 ) -> Result<RuntimeSettingsStatus, String> {
     tokio::task::spawn_blocking(move || {
+        let prev = load();
         let settings = RuntimeSettings {
             session_log,
             cpu_affinity: normalize_affinity(&cpu_affinity),
             large_pages,
+            moe_cache_prewarm: moe_cache_prewarm.unwrap_or(prev.moe_cache_prewarm),
+            moe_cache_prefetch: moe_cache_prefetch
+                .as_deref()
+                .map(normalize_prefetch)
+                .unwrap_or(prev.moe_cache_prefetch),
         };
         save(&settings)?;
         if crate::session_log::env_lock().is_none() {
             crate::session_log::set_runtime_enabled(settings.session_log);
         }
         log::info!(
-            "[runtime] session_log={} cpu_affinity={} large_pages={} (env_lock={:?})",
+            "[runtime] session_log={} cpu_affinity={} large_pages={} moe_prewarm={} moe_prefetch={} (env_lock={:?})",
             settings.session_log,
             settings.cpu_affinity,
             settings.large_pages,
+            settings.moe_cache_prewarm,
+            settings.moe_cache_prefetch,
             crate::session_log::env_lock()
         );
         Ok(status())
@@ -285,10 +334,22 @@ mod tests {
     }
 
     #[test]
+    fn prefetch_aliases_normalize() {
+        assert_eq!(normalize_prefetch("on"), "on");
+        assert_eq!(normalize_prefetch("1"), "on");
+        assert_eq!(normalize_prefetch("off"), "off");
+        assert_eq!(normalize_prefetch("0"), "off");
+        assert_eq!(normalize_prefetch("auto"), "auto");
+        assert_eq!(normalize_prefetch(""), "auto");
+    }
+
+    #[test]
     fn missing_fields_default_on() {
         let s: RuntimeSettings = serde_json::from_str("{}").unwrap();
         assert!(s.session_log);
         assert_eq!(s.cpu_affinity, "auto");
         assert!(s.large_pages);
+        assert!(s.moe_cache_prewarm);
+        assert_eq!(s.moe_cache_prefetch, "auto");
     }
 }

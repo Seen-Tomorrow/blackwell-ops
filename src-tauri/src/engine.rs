@@ -1545,6 +1545,27 @@ fn write_nobsproof_batch(
     } else {
         ""
     };
+    let model_path_arg = assembled
+        .cmd_args
+        .windows(2)
+        .find(|w| w[0] == "-m" || w[0] == "--model")
+        .map(|w| w[1].as_str())
+        .unwrap_or("");
+    let moe_cache_env = if !model_path_arg.trim().is_empty() {
+        let prof_path = crate::moe_profile::profile_path_for_model(model_path_arg);
+        let prewarm_line = if !crate::runtime_settings::moe_cache_prewarm_enabled() {
+            "set \"LLAMA_MOE_CACHE_PREWARM=0\"\r\n"
+        } else {
+            ""
+        };
+        let prefetch_val = crate::runtime_settings::moe_cache_prefetch_env();
+        format!(
+            "set \"LLAMA_MOE_CACHE_PROFILE={}\"\r\n{prewarm_line}set \"LLAMA_MOE_CACHE_PREFETCH={prefetch_val}\"\r\n",
+            prof_path.display()
+        )
+    } else {
+        String::new()
+    };
     let body = format!(
         "@echo off\r\n\
          chcp 65001 >nul\r\n\
@@ -1553,6 +1574,7 @@ fn write_nobsproof_batch(
          set \"BLACKWELL_NOBSPROOF=1\"\r\n\
          {fit_env}\
          {large_pages_env}\
+         {moe_cache_env}\
          echo NoBSproof - portable CUDA {} / profile {}\r\n\
          echo CWD: {}\r\n\
          echo GPU mask: {}\r\n\
