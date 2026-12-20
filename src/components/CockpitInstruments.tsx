@@ -11,7 +11,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import type { UserEditedTemplateParam } from "../lib/types";
+import type { ModelMetadata, UserEditedTemplateParam } from "../lib/types";
 import {
   formatParamValue,
   sameParamValue,
@@ -261,6 +261,7 @@ interface CockpitInstrumentsProps {
   modelPath?: string | null;
   /** Expert knobs are only meaningful for a MoE model. */
   modelIsMoe?: boolean;
+  modelMeta?: ModelMetadata | null;
   providerId?: string;
 }
 
@@ -380,6 +381,7 @@ export function CockpitInstruments({
   showBatch = true,
   modelPath = null,
   modelIsMoe = false,
+  modelMeta = null,
   providerId = "",
 }: CockpitInstrumentsProps) {
   return (
@@ -402,7 +404,13 @@ export function CockpitInstruments({
         />
         <PromptCache defs={defs} config={config} onChange={onChange} />
       </div>
-      <TweaksPanel defs={defs} config={config} onChange={onChange} modelIsMoe={modelIsMoe} />
+      <TweaksPanel
+        defs={defs}
+        config={config}
+        onChange={onChange}
+        modelIsMoe={modelIsMoe}
+        modelMeta={modelMeta}
+      />
     </div>
   );
 }

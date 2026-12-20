@@ -1028,6 +1028,19 @@ impl ProviderTemplate {
             }
         }
 
+        // Reduce-only MoE active experts override (`--override-kv <arch>.expert_used_count=int:<N>`).
+        if let Some(kv) = config
+            .extra_params
+            .get("__override_kv_expert_used")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            if !args.windows(2).any(|w| (w[0] == "--override-kv" || w[0] == "-okv") && w[1] == kv) {
+                args.extend(["--override-kv".into(), kv.to_string()]);
+            }
+        }
+
         // Upstream llama.cpp #31294 warns when `--spec-draft-p-min` is paired with
         // `--spec-draft-sampling probabilistic`. Strip p-min when probabilistic is active.
         let probabilistic_draft = args
@@ -2193,6 +2206,10 @@ mod build_cmd_tests {
             serde_json::json!(r"blk\.(2|3)\.ffn_(up|down|gate|gate_up)_(ch|)exps=CPU"),
         );
         extra.insert(
+            "__override_kv_expert_used".into(),
+            serde_json::json!("deepseek41.expert_used_count=int:4"),
+        );
+        extra.insert(
             "__test_args_add".into(),
             serde_json::json!(["--spec-draft-model", "dspark.gguf"]),
         );
@@ -2226,6 +2243,10 @@ mod build_cmd_tests {
         assert!(
             args.windows(2).any(|w| w[0] == "-ot" && w[1].contains("blk\\.(2|3)")),
             "expected -ot override from __ncmoe_ot in {args:?}"
+        );
+        assert!(
+            args.windows(2).any(|w| w[0] == "--override-kv" && w[1] == "deepseek41.expert_used_count=int:4"),
+            "expected --override-kv expert_used_count in {args:?}"
         );
     }
 }

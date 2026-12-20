@@ -12,7 +12,7 @@
  */
 
 import { Fragment, useState } from "react";
-import type { UserEditedTemplateParam } from "../lib/types";
+import type { ModelMetadata, UserEditedTemplateParam } from "../lib/types";
 import {
   COMPAT_KEYS,
   countTuned,
@@ -20,7 +20,9 @@ import {
   isParamTuned,
   visibleParamValuesOf,
 } from "../lib/engineSurfaces";
+import { inspectMoeActiveExperts, resolveExpertUsedOverride } from "../lib/moeActiveExperts";
 import SegmentSwitch from "./SegmentSwitch";
+import styles from "./TweaksPanel.module.css";
 
 const TWEAK_KEY_SET = new Set<string>(COMPAT_KEYS);
 
@@ -29,6 +31,7 @@ interface TweaksPanelProps {
   config: Record<string, unknown>;
   onChange: (key: string, value: string | number) => void;
   modelIsMoe?: boolean;
+  modelMeta?: ModelMetadata | null;
 }
 
 export default function TweaksPanel({
@@ -36,14 +39,17 @@ export default function TweaksPanel({
   config,
   onChange,
   modelIsMoe = false,
+  modelMeta = null,
 }: TweaksPanelProps) {
   const [open, setOpen] = useState(false);
   const tweaks = defs.filter(
     (def) => TWEAK_KEY_SET.has(def.key) || (modelIsMoe && def.key === "moe_cache_cpu_share"),
   );
-  if (tweaks.length === 0) return null;
+  const expertSpec = inspectMoeActiveExperts(modelMeta);
+  const expertResolved = resolveExpertUsedOverride(modelMeta, config.expert_used_override);
+  if (tweaks.length === 0 && !expertSpec.isMoe) return null;
 
-  const changed = countTuned(tweaks, config);
+  const changed = countTuned(tweaks, config) + (expertResolved.isReduced ? 1 : 0);
   // Two rows of three, sized for the tweaks we may add later rather than just today's.
   const TWEAK_COLUMNS = 3;
   const columns = Array.from({ length: TWEAK_COLUMNS }, (_, column) =>
@@ -82,43 +88,98 @@ export default function TweaksPanel({
         </span>
       </button>
       {open ? (
-        <div className="cockpit-tweaks-grid">
-          {columns.map((column, columnIndex) => (
-            <div className="cockpit-tweaks-col" key={`tweak-col-${columnIndex}`}>
-              {column.map((def) => {
-                const values = visibleParamValuesOf(def);
-                const current = String(config[def.key] ?? def.defaultValue ?? "");
-                return (
-                  <Fragment key={def.key}>
-                    <span
-                      className={`cockpit-tweak-label${
-                        isParamTuned(def, config) ? " cockpit-tweak-label--tuned" : ""
-                      }`}
-                      title={def.note ?? def.label}
-                    >
-                      {def.label}
-                    </span>
-                    <SegmentSwitch
-                      ariaLabel={def.label}
-                      options={values.map((value) => ({
-                        id: String(value),
-                        label: formatParamValue(value).toUpperCase(),
-                      }))}
-                      selectedId={current}
-                      onSelect={(id) => {
-                        const value = values.find((item) => String(item) === id);
-                        if (value !== undefined) onChange(def.key, value);
-                      }}
-                      size="compact"
-                      tone="accent"
-                      className="segment-switch--gpu-bezel segment-switch--cockpit-flag"
-                    />
-                  </Fragment>
-                );
-              })}
+        <>
+          <div className="cockpit-tweaks-grid">
+            {columns.map((column, columnIndex) => (
+              <div className="cockpit-tweaks-col" key={`tweak-col-${columnIndex}`}>
+                {column.map((def) => {
+                  const values = visibleParamValuesOf(def);
+                  const current = String(config[def.key] ?? def.defaultValue ?? "");
+                  return (
+                    <Fragment key={def.key}>
+                      <span
+                        className={`cockpit-tweak-label${
+                          isParamTuned(def, config) ? " cockpit-tweak-label--tuned" : ""
+                        }`}
+                        title={def.note ?? def.label}
+                      >
+                        {def.label}
+                      </span>
+                      <SegmentSwitch
+                        ariaLabel={def.label}
+                        options={values.map((value) => ({
+                          id: String(value),
+                          label: formatParamValue(value).toUpperCase(),
+                        }))}
+                        selectedId={current}
+                        onSelect={(id) => {
+                          const value = values.find((item) => String(item) === id);
+                          if (value !== undefined) onChange(def.key, value);
+                        }}
+                        size="compact"
+                        tone="accent"
+                        className="segment-switch--gpu-bezel segment-switch--cockpit-flag"
+                      />
+                    </Fragment>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+          {expertSpec.isMoe ? (
+            <div
+              className={styles.expertsRow}
+              title={
+                expertSpec.supported
+                  ? `Reduce active experts per token via --override-kv ${expertSpec.architecture}.expert_used_count=int:<N> (faster TG & higher cache hit rate at lower quality; reload required)`
+                  : (expertSpec.disabledReason ?? "Active expert override unavailable for this architecture")
+              }
+            >
+              <span
+                className={`${styles.expertsLabel}${
+                  expertResolved.isReduced ? ` ${styles.expertsLabelTuned}` : ""
+                }`}
+              >
+                ACTIVE EXPERTS
+              </span>
+              <input
+                type="range"
+                className={styles.expertsSlider}
+                min={expertSpec.minUsed}
+                max={expertSpec.nativeUsed}
+                step={1}
+                disabled={!expertSpec.supported}
+                value={expertSpec.supported ? expertResolved.effective : expertSpec.nativeUsed}
+                onChange={(e) => {
+                  const v = Math.round(Number(e.target.value));
+                  onChange("expert_used_override", v >= expertSpec.nativeUsed ? 0 : v);
+                }}
+                aria-label="Active experts per token (reduce only)"
+              />
+              <span
+                className={`${styles.expertsValue}${
+                  !expertSpec.supported ? ` ${styles.expertsValueMuted}` : ""
+                }`}
+              >
+                {!expertSpec.supported
+                  ? `${expertSpec.nativeUsed} (LOCKED · GROUPED)`
+                  : expertResolved.isReduced
+                    ? `${expertResolved.effective} / ${expertSpec.nativeUsed}`
+                    : `${expertSpec.nativeUsed} (NATIVE)`}
+              </span>
+              {expertResolved.isReduced ? (
+                <button
+                  type="button"
+                  className={styles.expertsReset}
+                  onClick={() => onChange("expert_used_override", 0)}
+                  title="Restore model native active expert count"
+                >
+                  NATIVE
+                </button>
+              ) : null}
             </div>
-          ))}
-        </div>
+          ) : null}
+        </>
       ) : null}
     </div>
   );

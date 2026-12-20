@@ -99,6 +99,7 @@ import {
 } from "../lib/catalog";
 import PreflightStrip from "./PreflightStrip";
 import { CockpitInstruments } from "./CockpitInstruments";
+import { resolveExpertUsedOverride } from "../lib/moeActiveExperts";
 import { startForecastCurveRun } from "../lib/forecastCurveRun";
 import BatchRangeSlider from "./BatchRangeSlider";
 import {
@@ -2416,6 +2417,12 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
           delete params.ncmoe_strategy;
         }
       }
+      const expertKv = resolveExpertUsedOverride(model?.metadata, config.expert_used_override).overrideKv;
+      if (expertKv) {
+        params.__override_kv_expert_used = expertKv;
+      } else {
+        delete params.__override_kv_expert_used;
+      }
     }
     return built;
   }, [
@@ -3673,6 +3680,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
               showBatch={false}
               modelPath={model?.path ?? null}
               modelIsMoe={Number(model?.metadata?.n_expert ?? 0) > 1}
+              modelMeta={model?.metadata ?? null}
               providerId={currentProvider?.id ?? "ggml-master"}
             />
           }
@@ -3699,6 +3707,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
             standalone
             modelPath={model?.path ?? null}
             modelIsMoe={Number(model?.metadata?.n_expert ?? 0) > 1}
+            modelMeta={model?.metadata ?? null}
             providerId={currentProvider?.id ?? "ggml-master"}
           />
         )}
