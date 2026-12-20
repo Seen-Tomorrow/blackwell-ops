@@ -5,12 +5,12 @@
       "provider": "ggml-master",
       "profile": "edge",
       "label": "EDGE",
-      "asset": "ENGINE_ggml-master-edge-1.1.1-dev-b13112-0a59041a.7z",
-      "sha256": "bfcc8d4a478d17b144494e5bbd6ec8bc1d19f537f95bed085018493bb98953d8",
-      "sizeBytes": 152083694,
+      "asset": "ENGINE_ggml-master-edge-1.2.0-dev-b13531-517de4be.7z",
+      "sha256": "b649881c0e03d79d7ec6c11b1d9d7ba32be03ec739cd99017a88751794ee9e33",
+      "sizeBytes": 152922124,
       "cuda": "13.4",
-      "build": "b13112-0a59041a",
-      "llamaVersion": "1.1.1-dev",
+      "build": "b13531-517de4be",
+      "llamaVersion": "1.2.0-dev",
       "recommended": true
     },
     {
