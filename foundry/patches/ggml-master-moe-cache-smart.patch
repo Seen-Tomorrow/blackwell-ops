@@ -1,0 +1,1130 @@
+diff --git a/src/llama-moe-cache-ext.h b/src/llama-moe-cache-ext.h
+new file mode 100644
+index 000000000..4b498a3d3
+--- /dev/null
++++ b/src/llama-moe-cache-ext.h
+@@ -0,0 +1,1033 @@
++#pragma once
++
++// Blackwell OPS MoE Cache Extensions (header-only, env-var configured, minimal hooks in llama-moe-cache.cpp):
++//   1. Persistent Hot-Expert Profile ("MCP1") + Instant Boot Pre-Warm (LLAMA_MOE_CACHE_PROFILE, LLAMA_MOE_CACHE_PREWARM)
++//   2. Online Cross-Layer Transition Predictor + Async Direct-I/O NVMe Prefetch Ring (LLAMA_MOE_CACHE_PREFETCH=auto|1|0)
++
++#include <algorithm>
++#include <atomic>
++#include <chrono>
++#include <cmath>
++#include <condition_variable>
++#include <cstdint>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <ctime>
++#include <filesystem>
++#include <mutex>
++#include <string>
++#include <thread>
++#include <unordered_map>
++#include <vector>
++
++#if defined(_WIN32)
++#    ifndef WIN32_LEAN_AND_MEAN
++#        define WIN32_LEAN_AND_MEAN
++#    endif
++#    ifndef NOMINMAX
++#        define NOMINMAX
++#    endif
++#    include <windows.h>
++#else
++#    include <unistd.h>
++#endif
++
++struct llama_moe_cache_ext {
++    // -------------------------------------------------------------------------
++    // MCP1 binary profile format (little-endian, shared with Blackwell OPS Rust)
++    //   Header (32 B):
++    //     char     magic[4]        = "MCP1"
++    //     uint32_t version         = 1
++    //     uint32_t n_layer
++    //     uint32_t n_expert
++    //     uint64_t total_tokens
++    //     uint64_t updated_unix_s
++    //   Body:
++    //     uint64_t layer_tokens[n_layer]
++    //     float    crf[n_layer * n_expert]
++    // -------------------------------------------------------------------------
++    static constexpr uint32_t MCP_VERSION = 1;
++    static constexpr size_t   MCP_HDR_BYTES = 32;
++
++    enum class prefetch_mode {
++        OFF,
++        AUTO,
++        ON,
++    };
++
++    // Profile state
++    std::string           profile_path;
++    bool                  profile_enabled = false;
++    bool                  profile_loaded  = false;
++    bool                  prewarm_enabled = true;
++    uint32_t              prof_n_layer    = 0;
++    uint32_t              prof_n_expert   = 0;
++    uint64_t              prof_total_tokens = 0;
++    std::vector<uint64_t> prof_layer_tokens;
++    std::vector<float>    prof_crf;           // [prof_n_layer * prof_n_expert]
++    std::vector<int64_t>  last_saved_clock;   // [prof_n_layer]
++    std::vector<uint8_t>  group_prewarmed;    // [groups.size()]
++
++    // Periodic checkpoint state
++    std::chrono::steady_clock::time_point last_save_tp = std::chrono::steady_clock::now();
++    uint64_t steps_since_save = 0;
++    uint64_t saves_completed  = 0;
++    uint64_t prewarm_slots_total = 0;
++    double   prewarm_mib_total   = 0.0;
++    double   prewarm_ms_total    = 0.0;
++
++    // Cross-layer Markov transition predictor (top-K next-layer experts per (il, e))
++    static constexpr int MARKOV_K = 4;
++    struct markov_entry {
++        int32_t  expert = -1;
++        uint16_t count  = 0;
++        uint16_t pad    = 0;
++    };
++    std::vector<markov_entry> markov; // [prof_n_layer * prof_n_expert * MARKOV_K]
++    int32_t              prev_copy_il = -1;
++    std::vector<int32_t> prev_copy_ids;
++    int32_t              prev_copy_n_used = 0;
++
++    // Prefetch configuration & stats
++    prefetch_mode pf_mode = prefetch_mode::AUTO;
++    int32_t       pf_top_k = 4;
++    uint64_t      pf_issued      = 0;
++    uint64_t      pf_ring_hits   = 0;
++    uint64_t      pf_ring_bytes  = 0;
++    uint64_t      pf_pred_checks = 0;
++    uint64_t      pf_pred_hits   = 0;
++    uint64_t      roll_hits      = 0;
++    uint64_t      roll_misses    = 0;
++
++    // Async Direct-I/O NVMe prefetch ring (only active when reader != nullptr)
++    struct pf_file_info {
++        const uint8_t * addr  = nullptr;
++        size_t          size  = 0;
++        size_t          align = 4096;
++#if defined(_WIN32)
++        HANDLE          fd    = INVALID_HANDLE_VALUE;
++#else
++        int             fd    = -1;
++#endif
++    };
++
++    enum class pf_slot_state : uint8_t {
++        FREE    = 0,
++        PENDING = 1,
++        READY   = 2,
++        FAILED  = 3,
++    };
++
++    struct pf_slot {
++        uint8_t *       buf       = nullptr; // aligned base in pinned host buffer
++        const uint8_t * src       = nullptr; // key: tensor byte addr in mmap
++        size_t          size      = 0;       // expert bytes
++        size_t          skew      = 0;       // offset of exact expert bytes within buf
++        pf_slot_state   state     = pf_slot_state::FREE;
++        uint64_t        dma_epoch = 0;       // epoch when DMA was issued from this slot
++        uint64_t        seq       = 0;       // LRU sequence
++    };
++
++    struct pf_job {
++        int32_t         slot_idx = -1;
++        int32_t         file_idx = -1;
++        size_t          offs     = 0; // aligned file offset
++        size_t          read_sz  = 0; // aligned read length
++        size_t          n_need   = 0; // actual valid bytes needed
++        size_t          align    = 4096;
++    };
++
++    std::vector<pf_file_info> pf_files;
++    ggml_backend_buffer_ptr   pf_buf;
++    size_t                    pf_slot_stride = 0;
++    size_t                    pf_align_max   = 4096;
++    std::vector<pf_slot>      pf_slots;
++    std::unordered_map<const uint8_t *, int32_t> pf_map; // src -> slot_idx
++    std::vector<pf_job>       pf_queue;
++    size_t                    pf_queue_head = 0;
++    uint64_t                  pf_seq = 0;
++    std::atomic<uint64_t>     copy_epoch { 1 };
++    std::atomic<uint64_t>     completed_epoch { 0 };
++    bool                      pf_running = false;
++    bool                      pf_stop    = false;
++    std::mutex                pf_mtx;
++    std::condition_variable   pf_cv;
++    std::vector<std::thread>  pf_workers;
++
++    ~llama_moe_cache_ext() {
++        stop_prefetch_workers();
++    }
++
++    static prefetch_mode parse_prefetch_mode(const char * val) {
++        if (val == nullptr || *val == '\0') {
++            return prefetch_mode::AUTO;
++        }
++        if (strcmp(val, "0") == 0 || strcmp(val, "off") == 0 || strcmp(val, "OFF") == 0 || strcmp(val, "false") == 0) {
++            return prefetch_mode::OFF;
++        }
++        if (strcmp(val, "1") == 0 || strcmp(val, "on") == 0 || strcmp(val, "ON") == 0 || strcmp(val, "true") == 0) {
++            return prefetch_mode::ON;
++        }
++        return prefetch_mode::AUTO;
++    }
++
++    template <typename Impl>
++    void init(const llama_model & model, Impl & c, bool no_alloc) {
++        if (no_alloc) {
++            return;
++        }
++
++        prof_n_layer = (uint32_t) c.layers.size();
++        prof_n_expert = (uint32_t) model.hparams.n_expert;
++        if (prof_n_layer == 0 || prof_n_expert == 0) {
++            return;
++        }
++
++        group_prewarmed.assign(c.groups.size(), 0);
++        prof_layer_tokens.assign(prof_n_layer, 0);
++        prof_crf.assign((size_t) prof_n_layer * prof_n_expert, 0.0f);
++        last_saved_clock.assign(prof_n_layer, 0);
++
++        if (const char * p = getenv("LLAMA_MOE_CACHE_PROFILE"); p != nullptr && *p != '\0') {
++            profile_path = p;
++            profile_enabled = true;
++            if (const char * pw = getenv("LLAMA_MOE_CACHE_PREWARM"); pw != nullptr && *pw != '\0') {
++                prewarm_enabled = atoi(pw) != 0;
++            }
++            load_profile();
++        }
++
++        pf_mode = parse_prefetch_mode(getenv("LLAMA_MOE_CACHE_PREFETCH"));
++        if (const char * pk = getenv("LLAMA_MOE_CACHE_PREFETCH_K"); pk != nullptr && *pk != '\0') {
++            pf_top_k = std::clamp(atoi(pk), 1, 16);
++        }
++
++        // Initialize Markov table & NVMe prefetch ring only when direct-IO reader is active
++        if (pf_mode != prefetch_mode::OFF && c.reader && c.reader->ok && !c.reader->files.empty()) {
++            markov.assign((size_t) prof_n_layer * prof_n_expert * MARKOV_K, markov_entry{});
++            init_nvme_prefetch_ring(c);
++        }
++    }
++
++    void load_profile() {
++        FILE * f = fopen(profile_path.c_str(), "rb");
++        if (f == nullptr) {
++            return;
++        }
++        uint8_t hdr[MCP_HDR_BYTES];
++        if (fread(hdr, 1, MCP_HDR_BYTES, f) != MCP_HDR_BYTES) {
++            fclose(f);
++            return;
++        }
++        if (memcmp(hdr, "MCP1", 4) != 0) {
++            LLAMA_LOG_WARN("llama_moe_cache: ignoring invalid profile magic in %s\n", profile_path.c_str());
++            fclose(f);
++            return;
++        }
++        uint32_t ver = 0, nl = 0, ne = 0;
++        uint64_t tot = 0, ts = 0;
++        memcpy(&ver, hdr + 4,  4);
++        memcpy(&nl,  hdr + 8,  4);
++        memcpy(&ne,  hdr + 12, 4);
++        memcpy(&tot, hdr + 16, 8);
++        memcpy(&ts,  hdr + 24, 8);
++        if (ver != MCP_VERSION || nl != prof_n_layer || ne != prof_n_expert) {
++            LLAMA_LOG_WARN("llama_moe_cache: profile shape mismatch (%u/%ux%u vs %u/%ux%u), starting fresh\n",
++                ver, nl, ne, MCP_VERSION, prof_n_layer, prof_n_expert);
++            fclose(f);
++            return;
++        }
++        std::vector<uint64_t> ltok(nl);
++        std::vector<float>    lcrf((size_t) nl * ne);
++        const bool ok_tok = fread(ltok.data(), sizeof(uint64_t), nl, f) == nl;
++        const bool ok_crf = fread(lcrf.data(), sizeof(float), (size_t) nl * ne, f) == (size_t) nl * ne;
++        fclose(f);
++        if (!ok_tok || !ok_crf) {
++            LLAMA_LOG_WARN("llama_moe_cache: truncated profile %s, starting fresh\n", profile_path.c_str());
++            return;
++        }
++        prof_total_tokens = tot;
++        prof_layer_tokens = std::move(ltok);
++        prof_crf          = std::move(lcrf);
++        profile_loaded    = true;
++
++        size_t active_layers = 0;
++        for (uint64_t t : prof_layer_tokens) {
++            if (t > 0) {
++                active_layers++;
++            }
++        }
++        LLAMA_LOG_INFO("llama_moe_cache: loaded hot-expert profile (%zu/%u layers, %llu tokens) from %s\n",
++            active_layers, prof_n_layer, (unsigned long long) prof_total_tokens, profile_path.c_str());
++    }
++
++    // Lazily pre-warms group g ONCE after borrow() has completed and g.banks is ready.
++    template <typename Impl, typename Group>
++    void maybe_prewarm(Impl & c, Group & g) {
++        if (!profile_loaded || !prewarm_enabled) {
++            return;
++        }
++        const int32_t ig = (int32_t) (&g - c.groups.data());
++        if (ig < 0 || (size_t) ig >= c.groups.size()) {
++            return;
++        }
++        if ((size_t) ig >= group_prewarmed.size()) {
++            group_prewarmed.resize(c.groups.size(), 0);
++        }
++        if (group_prewarmed[ig] || g.n_slots <= 0 || g.banks.empty() || g.lru.n_filled > 0) {
++            return;
++        }
++        if ((uint32_t) g.lru.n_expert != prof_n_expert) {
++            group_prewarmed[ig] = 1;
++            return;
++        }
++
++        // Collect all profiled experts belonging to layers in this group
++        struct cand {
++            int32_t il;
++            int32_t e;
++            float   crf;
++        };
++        std::vector<cand> cands;
++        cands.reserve(g.layers.size() * prof_n_expert);
++        for (int32_t il : g.layers) {
++            if (il < 0 || (uint32_t) il >= prof_n_layer) {
++                continue;
++            }
++            const float * row = prof_crf.data() + (size_t) il * prof_n_expert;
++            for (uint32_t e = 0; e < prof_n_expert; ++e) {
++                if (row[e] > 1e-4f) {
++                    cands.push_back({ il, (int32_t) e, row[e] });
++                }
++            }
++        }
++        group_prewarmed[ig] = 1;
++        if (cands.empty()) {
++            return;
++        }
++
++        const auto t0 = std::chrono::steady_clock::now();
++
++        const size_t k = std::min<size_t>(cands.size(), (size_t) g.n_slots);
++        std::partial_sort(cands.begin(), cands.begin() + k, cands.end(),
++            [](const cand & a, const cand & b) { return a.crf > b.crf; });
++        cands.resize(k);
++
++        const float max_crf = std::max(cands[0].crf, 1e-4f);
++
++        // Sort selected top-K by (il, e) ascending for coalesced bulk DMA transfers & cache locality
++        std::sort(cands.begin(), cands.end(),
++            [](const cand & a, const cand & b) { return a.il != b.il ? a.il < b.il : a.e < b.e; });
++
++        for (int32_t il : g.layers) {
++            if (il >= 0 && (uint32_t) il < prof_n_layer) {
++                g.lru.clock[il] = 1;
++                last_saved_clock[il] = 1;
++            }
++        }
++
++        for (size_t s = 0; s < k; ++s) {
++            const int32_t il  = cands[s].il;
++            const int32_t e   = cands[s].e;
++            const int32_t key = g.lru.make_key(il, e);
++            // Seed into classes 0..4 (crf in [1, 32]) so hot experts survive cold misses
++            // while live workload hot experts (classes 5..7) can naturally outrank stale entries.
++            const float seed_crf = std::clamp((cands[s].crf / max_crf) * 16.0f, 1.0f, 32.0f);
++            g.lru.crf[key]       = seed_crf;
++            g.lru.last_use[key]  = 0;
++            g.lru.key_of[s]      = key;
++            g.lru.slot_map[il][e] = (int32_t) s;
++            g.lru.n_filled++;
++            g.lru.move((int32_t) s, g.lru.class_of(key));
++        }
++
++        // Bulk-DMA upload all K pre-warmed experts (+ scales) into g.banks
++        ggml_backend_t backend = c.devices[g.id].backend;
++        size_t bytes = 0;
++        for (size_t i = 0; i < k; ) {
++            const int32_t il = cands[i].il;
++            size_t n = 1;
++            while (i + n < k && cands[i + n].il == il && cands[i + n].e == cands[i].e + (int32_t) n) {
++                n++;
++            }
++            const auto & l = c.layers[il];
++            for (size_t ip = 0; ip < l.experts.size(); ++ip) {
++                const ggml_tensor * w    = l.experts[ip];
++                ggml_tensor       * bank = g.banks[ip];
++                const size_t expert_size = w->nb[2];
++                const bool use_reader    = c.reader && !c.pins.has(w);
++                if (!g.host) {
++                    c.read_upload(w, (size_t) cands[i].e * expert_size, bank, i * expert_size, n * expert_size);
++                } else {
++                    const uint8_t * src = (const uint8_t *) w->data + (size_t) cands[i].e * expert_size;
++                    if (use_reader) {
++                        c.uploads.push_back({ bank, i * expert_size, src, n * expert_size });
++                    } else {
++                        ggml_backend_tensor_set_async(backend, bank, src, i * expert_size, n * expert_size);
++                    }
++                }
++                bytes += n * expert_size;
++                for (int sc = 0; sc < LLAMA_MOE_CACHE_SCALE_COUNT; ++sc) {
++                    if (ggml_tensor * scale_bank = g.scale_banks[ip][sc]) {
++                        const int64_t rows = g.scale_rows[ip][sc];
++                        const size_t scale_size = (size_t) rows * sizeof(float);
++                        ggml_backend_tensor_set_async(backend, scale_bank,
++                            l.scales[ip][sc].data() + (size_t) cands[i].e * (size_t) rows,
++                            i * scale_size, n * scale_size);
++                        bytes += n * scale_size;
++                    }
++                }
++            }
++            i += n;
++        }
++        if (!c.uploads.empty()) {
++            c.reader->upload(backend, c.uploads);
++            c.uploads.clear();
++        }
++        ggml_backend_synchronize(backend);
++
++        // Push pre-warmed slot maps & LRU tables to GPU before first in-graph lookup
++        g.dev.host_newer = true;
++
++        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
++        const double mib = bytes / (1024.0 * 1024.0);
++        prewarm_slots_total += k;
++        prewarm_mib_total   += mib;
++        prewarm_ms_total    += ms;
++
++        LLAMA_LOG_INFO("llama_moe_cache: pre-warmed group %d (%zu layers): %zu/%d slots (%.1f MiB) from profile in %.1f ms (%.1f GiB/s)\n",
++            ig, g.layers.size(), k, g.n_slots, mib, ms, ms > 0.0 ? (mib / 1024.0) / (ms / 1000.0) : 0.0);
++    }
++
++    // Called periodically on graph execution; saves quickly on first session (3s) and every 15s thereafter
++    // so even hard-killed (taskkill /F) sessions preserve learned hotness, with <0.1 ms cost per save.
++    template <typename Impl>
++    void maybe_checkpoint(Impl & c) {
++        if (!profile_enabled) {
++            return;
++        }
++        steps_since_save++;
++        if ((steps_since_save & 31) != 0) {
++            return;
++        }
++        const auto now = std::chrono::steady_clock::now();
++        const int64_t interval_s = saves_completed == 0 ? 3 : 15;
++        if (std::chrono::duration_cast<std::chrono::seconds>(now - last_save_tp).count() < interval_s) {
++            return;
++        }
++        last_save_tp = now;
++        save(c, false);
++    }
++
++    // Merge live CRF tables from all groups into prof_crf and atomically write MCP1 file.
++    // final_save == true assumes download(g) has already been called by ~impl().
++    template <typename Impl>
++    void save(Impl & c, bool final_save) {
++        if (!profile_enabled || prof_n_layer == 0 || prof_n_expert == 0) {
++            return;
++        }
++
++        uint64_t max_delta = 0;
++        std::vector<float>   tmp_crf;
++        std::vector<int64_t> tmp_lu;
++        std::vector<int64_t> tmp_clk;
++
++        for (const auto & g : c.groups) {
++            if (g.n_slots == 0 || (uint32_t) g.lru.n_expert != prof_n_expert) {
++                continue;
++            }
++            const float   * crf_ptr = g.lru.crf.data();
++            const int64_t * lu_ptr  = g.lru.last_use.data();
++            const int64_t * clk_ptr = g.lru.clock.data();
++
++            // During mid-run checkpoint while GPU owns the state, do a read-only 60 KB copy
++            if (!final_save && g.dev.dev_newer && g.dev.crf != nullptr) {
++                tmp_crf.resize((size_t) prof_n_layer * prof_n_expert);
++                tmp_lu.resize((size_t) prof_n_layer * prof_n_expert);
++                tmp_clk.resize(prof_n_layer);
++                ggml_backend_tensor_get(g.dev.crf,      tmp_crf.data(), 0, tmp_crf.size() * sizeof(float));
++                ggml_backend_tensor_get(g.dev.last_use, tmp_lu.data(),  0, tmp_lu.size()  * sizeof(int64_t));
++                ggml_backend_tensor_get(g.dev.clock,    tmp_clk.data(), 0, tmp_clk.size() * sizeof(int64_t));
++                crf_ptr = tmp_crf.data();
++                lu_ptr  = tmp_lu.data();
++                clk_ptr = tmp_clk.data();
++            }
++
++            for (int32_t il : g.layers) {
++                if (il < 0 || (uint32_t) il >= prof_n_layer) {
++                    continue;
++                }
++                const int64_t cur_clk = clk_ptr[il];
++                const int64_t prev_clk = last_saved_clock[il];
++                if (cur_clk <= prev_clk) {
++                    continue;
++                }
++                const uint64_t delta = (uint64_t) (cur_clk - prev_clk);
++                max_delta = std::max(max_delta, delta);
++
++                const bool first_time = prof_layer_tokens[il] == 0;
++                // Smooth EMA blend with 2048-token half-life so profile aggregates across workloads
++                const float alpha = first_time ? 1.0f : (1.0f - std::exp2(-(float) delta / 2048.0f));
++                const size_t base = (size_t) il * prof_n_expert;
++
++                for (uint32_t e = 0; e < prof_n_expert; ++e) {
++                    const size_t idx = base + e;
++                    float live = 0.0f;
++                    if (lu_ptr[idx] >= 0 && cur_clk >= lu_ptr[idx] && crf_ptr[idx] > 0.0f) {
++                        const int64_t age = cur_clk - lu_ptr[idx];
++                        live = age < 8192 ? crf_ptr[idx] * std::exp2(-(float) age / 128.0f) : 0.0f;
++                    }
++                    prof_crf[idx] = first_time ? live : ((1.0f - alpha) * prof_crf[idx] + alpha * live);
++                }
++                prof_layer_tokens[il] += delta;
++                last_saved_clock[il]   = cur_clk;
++            }
++        }
++
++        if (max_delta == 0) {
++            return;
++        }
++        prof_total_tokens += max_delta;
++
++        // Ensure parent directory exists
++        {
++            std::error_code ec;
++            const auto parent = std::filesystem::path(profile_path).parent_path();
++            if (!parent.empty()) {
++                std::filesystem::create_directories(parent, ec);
++            }
++        }
++
++        const std::string tmp_path = profile_path + ".tmp";
++        FILE * f = fopen(tmp_path.c_str(), "wb");
++        if (f == nullptr) {
++            LLAMA_LOG_WARN("llama_moe_cache: failed to write profile %s\n", tmp_path.c_str());
++            return;
++        }
++
++        uint8_t hdr[MCP_HDR_BYTES] = {};
++        memcpy(hdr + 0, "MCP1", 4);
++        const uint32_t ver = MCP_VERSION;
++        const uint64_t now_s = (uint64_t) std::time(nullptr);
++        memcpy(hdr + 4,  &ver,               4);
++        memcpy(hdr + 8,  &prof_n_layer,      4);
++        memcpy(hdr + 12, &prof_n_expert,     4);
++        memcpy(hdr + 16, &prof_total_tokens, 8);
++        memcpy(hdr + 24, &now_s,             8);
++
++        bool ok = fwrite(hdr, 1, MCP_HDR_BYTES, f) == MCP_HDR_BYTES;
++        ok = ok && fwrite(prof_layer_tokens.data(), sizeof(uint64_t), prof_n_layer, f) == prof_n_layer;
++        ok = ok && fwrite(prof_crf.data(), sizeof(float), (size_t) prof_n_layer * prof_n_expert, f) == (size_t) prof_n_layer * prof_n_expert;
++        fflush(f);
++        fclose(f);
++
++        if (!ok) {
++            std::remove(tmp_path.c_str());
++            return;
++        }
++
++#if defined(_WIN32)
++        if (!MoveFileExA(tmp_path.c_str(), profile_path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
++            std::remove(tmp_path.c_str());
++            return;
++        }
++#else
++        if (std::rename(tmp_path.c_str(), profile_path.c_str()) != 0) {
++            std::remove(tmp_path.c_str());
++            return;
++        }
++#endif
++        saves_completed++;
++        if (final_save) {
++            LLAMA_LOG_INFO("llama_moe_cache: saved hot-expert profile (%llu total tokens) to %s\n",
++                (unsigned long long) prof_total_tokens, profile_path.c_str());
++        }
++    }
++
++    // -------------------------------------------------------------------------
++    // Async Direct-I/O NVMe Prefetch Ring (hides SSD latency behind layer GEMMs)
++    // -------------------------------------------------------------------------
++    template <typename Impl>
++    void init_nvme_prefetch_ring(Impl & c) {
++        // Compute max single-expert tensor size across all cached layers
++        size_t max_exp_bytes = 0;
++        for (const auto & g : c.groups) {
++            if (g.n_slots == 0 || !g.host) {
++                continue;
++            }
++            for (const ggml_tensor * w : g.ref) {
++                max_exp_bytes = std::max(max_exp_bytes, (size_t) w->nb[2]);
++            }
++        }
++        if (max_exp_bytes == 0) {
++            return;
++        }
++
++        pf_align_max = 4096;
++        for (const auto & rf : c.reader->files) {
++            pf_align_max = std::max(pf_align_max, rf.align);
++            pf_files.push_back({ rf.addr, rf.size, rf.align, rf.fd });
++        }
++        if (pf_files.empty()) {
++            return;
++        }
++
++        // Each slot holds 1 aligned expert read (+ 2*align for unaligned head/tail)
++        pf_slot_stride = ((max_exp_bytes + 2 * pf_align_max + pf_align_max - 1) / pf_align_max) * pf_align_max;
++        constexpr size_t MAX_RING_BYTES = 64ull * 1024 * 1024;
++        const size_t n_slots = std::clamp<size_t>(MAX_RING_BYTES / pf_slot_stride, 8, 64);
++
++        // Allocate pinned host memory from first device's host buffer type
++        ggml_backend_buffer_type_t buft = nullptr;
++        for (const auto & d : c.devices) {
++            if (d.host_bytes > 0) {
++                buft = ggml_backend_dev_host_buffer_type(ggml_backend_get_device(d.backend));
++                if (buft != nullptr) {
++                    break;
++                }
++            }
++        }
++        if (buft == nullptr) {
++            return;
++        }
++        pf_buf.reset(ggml_backend_buft_alloc_buffer(buft, n_slots * pf_slot_stride + pf_align_max));
++        if (!pf_buf) {
++            return;
++        }
++        uintptr_t base = (uintptr_t) ggml_backend_buffer_get_base(pf_buf.get());
++        base = (base + pf_align_max - 1) & ~(pf_align_max - 1);
++
++        pf_slots.resize(n_slots);
++        for (size_t i = 0; i < n_slots; ++i) {
++            pf_slots[i].buf = (uint8_t *) (base + i * pf_slot_stride);
++        }
++
++        pf_running = true;
++        pf_stop    = false;
++        // Single background I/O thread at below-normal priority so speculative read-ahead
++        // never starves reader's 8 demand-read threads on the NVMe queue.
++        pf_workers.emplace_back([this]() {
++#if defined(_WIN32)
++            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
++#endif
++            pf_worker_loop();
++        });
++
++        LLAMA_LOG_INFO("llama_moe_cache: async NVMe prefetch ring active (%zu slots x %.2f MiB = %.1f MiB, mode=%s, k=%d)\n",
++            n_slots, pf_slot_stride / (1024.0 * 1024.0), (n_slots * pf_slot_stride) / (1024.0 * 1024.0),
++            pf_mode == prefetch_mode::ON ? "on" : "auto", pf_top_k);
++    }
++
++    void stop_prefetch_workers() {
++        if (!pf_running) {
++            return;
++        }
++        {
++            std::lock_guard<std::mutex> lk(pf_mtx);
++            pf_stop = true;
++        }
++        pf_cv.notify_all();
++        for (auto & th : pf_workers) {
++            if (th.joinable()) {
++                th.join();
++            }
++        }
++        pf_workers.clear();
++        pf_running = false;
++    }
++
++    bool do_direct_read(const pf_job & job, uint8_t * dst_buf) {
++        const auto & fi = pf_files[job.file_idx];
++#if defined(_WIN32)
++        OVERLAPPED ov = {};
++        ov.Offset     = (DWORD) (job.offs & 0xffffffffull);
++        ov.OffsetHigh = (DWORD) (job.offs >> 32);
++        ov.hEvent     = CreateEventA(nullptr, TRUE, FALSE, nullptr);
++        if (ov.hEvent == nullptr) {
++            return false;
++        }
++        DWORD nread = 0;
++        BOOL ok = ReadFile(fi.fd, dst_buf, (DWORD) job.read_sz, &nread, &ov);
++        if (!ok && GetLastError() == ERROR_IO_PENDING) {
++            ok = GetOverlappedResult(fi.fd, &ov, &nread, TRUE);
++        }
++        CloseHandle(ov.hEvent);
++        return ok && (size_t) nread >= job.n_need;
++#else
++        size_t done = 0;
++        while (done < job.n_need) {
++            const ssize_t r = pread(fi.fd, dst_buf + done, job.read_sz - done, (off_t) (job.offs + done));
++            if (r <= 0) {
++                return false;
++            }
++            done += (size_t) r;
++        }
++        return true;
++#endif
++    }
++
++    void pf_worker_loop() {
++        for (;;) {
++            pf_job job;
++            uint8_t * buf = nullptr;
++            {
++                std::unique_lock<std::mutex> lk(pf_mtx);
++                pf_cv.wait(lk, [&]() { return pf_stop || pf_queue_head < pf_queue.size(); });
++                if (pf_stop) {
++                    return;
++                }
++                job = pf_queue[pf_queue_head++];
++                if (pf_queue_head == pf_queue.size()) {
++                    pf_queue.clear();
++                    pf_queue_head = 0;
++                }
++                if (job.slot_idx < 0 || (size_t) job.slot_idx >= pf_slots.size() ||
++                    pf_slots[job.slot_idx].state != pf_slot_state::PENDING) {
++                    continue;
++                }
++                buf = pf_slots[job.slot_idx].buf;
++            }
++
++            const bool ok = do_direct_read(job, buf);
++
++            {
++                std::lock_guard<std::mutex> lk(pf_mtx);
++                auto & sl = pf_slots[job.slot_idx];
++                if (sl.state == pf_slot_state::PENDING) {
++                    sl.state = ok ? pf_slot_state::READY : pf_slot_state::FAILED;
++                }
++            }
++        }
++    }
++
++    // Call right after ggml_backend_synchronize(backend) in copy():
++    // advances completed_epoch so ring slots whose DMA finished can be recycled safely.
++    void on_copy_sync() {
++        const uint64_t prev = copy_epoch.fetch_add(1, std::memory_order_relaxed);
++        completed_epoch.store(prev, std::memory_order_release);
++    }
++
++    // Check if an unpinned expert range is already READY in the pinned NVMe prefetch ring.
++    // If so, uploads directly from pinned RAM via async DMA and returns true (skipping NVMe!).
++    bool try_serve_prefetched(ggml_backend_t backend, ggml_tensor * bank, size_t dst_offs, const uint8_t * src, size_t size) {
++        if (!pf_running) {
++            return false;
++        }
++        uint8_t * pinned_ptr = nullptr;
++        {
++            std::lock_guard<std::mutex> lk(pf_mtx);
++            const auto it = pf_map.find(src);
++            if (it == pf_map.end()) {
++                return false;
++            }
++            auto & sl = pf_slots[it->second];
++            if (sl.state != pf_slot_state::READY || sl.size != size) {
++                return false;
++            }
++            sl.dma_epoch = copy_epoch.load(std::memory_order_relaxed);
++            sl.seq       = ++pf_seq;
++            pinned_ptr   = sl.buf + sl.skew;
++        }
++        ggml_backend_tensor_set_async(backend, bank, pinned_ptr, dst_offs, size);
++        pf_ring_hits++;
++        pf_ring_bytes += size;
++        return true;
++    }
++
++    void update_markov(int32_t il, const std::vector<int32_t> & cur_ids, int32_t n_used) {
++        if (markov.empty() || n_used <= 0 || cur_ids.empty()) {
++            return;
++        }
++        const int64_t n_tok = (int64_t) cur_ids.size() / n_used;
++        if (n_tok > 8) {
++            prev_copy_il = -1;
++            return;
++        }
++
++        if (prev_copy_il >= 0 && il == prev_copy_il + 1 && prev_copy_n_used == n_used &&
++            prev_copy_ids.size() == cur_ids.size() && (uint32_t) prev_copy_il < prof_n_layer) {
++            // Update co-activation transitions prev_e (in prev_copy_il) -> cur_e (in il)
++            for (int64_t t = 0; t < n_tok; ++t) {
++                for (int32_t a = 0; a < n_used; ++a) {
++                    const int32_t pe = prev_copy_ids[(size_t) t * n_used + a];
++                    if (pe < 0 || (uint32_t) pe >= prof_n_expert) {
++                        continue;
++                    }
++                    markov_entry * row = markov.data() + ((size_t) prev_copy_il * prof_n_expert + pe) * MARKOV_K;
++                    for (int32_t b = 0; b < n_used; ++b) {
++                        const int32_t ce = cur_ids[(size_t) t * n_used + b];
++                        if (ce < 0 || (uint32_t) ce >= prof_n_expert) {
++                            continue;
++                        }
++                        int hit = -1;
++                        int min_i = 0;
++                        for (int k = 0; k < MARKOV_K; ++k) {
++                            if (row[k].expert == ce) {
++                                hit = k;
++                                break;
++                            }
++                            if (row[k].count < row[min_i].count) {
++                                min_i = k;
++                            }
++                        }
++                        if (hit >= 0) {
++                            if (row[hit].count < 60000) {
++                                row[hit].count++;
++                            } else {
++                                for (int k = 0; k < MARKOV_K; ++k) {
++                                    row[k].count >>= 1;
++                                }
++                            }
++                        } else if (row[min_i].count <= 1) {
++                            row[min_i].expert = ce;
++                            row[min_i].count  = 1;
++                        } else {
++                            // Space-Saving / Heavy-Hitter decay
++                            row[min_i].count--;
++                        }
++                    }
++                }
++            }
++        }
++
++        prev_copy_il     = il;
++        prev_copy_ids    = cur_ids;
++        prev_copy_n_used = n_used;
++    }
++
++    bool should_prefetch_now() const {
++        if (!pf_running || pf_mode == prefetch_mode::OFF) {
++            return false;
++        }
++        if (pf_mode == prefetch_mode::ON) {
++            return true;
++        }
++        // AUTO mode: engage when hit rate < 95%, and self-throttle if prefetch accuracy < 15%
++        // (below ~15%, speculative NVMe reads consume more IOPS than they save).
++        const uint64_t total = roll_hits + roll_misses;
++        if (total >= 256 && (double) roll_hits / (double) total > 0.95) {
++            return false;
++        }
++        if (pf_issued >= 128 && (double) pf_ring_hits / (double) pf_issued < 0.15) {
++            return false;
++        }
++        return true;
++    }
++
++    int32_t find_pf_file(const uint8_t * src, size_t size) const {
++        for (size_t i = 0; i < pf_files.size(); ++i) {
++            if (src >= pf_files[i].addr && src + size <= pf_files[i].addr + pf_files[i].size) {
++                return (int32_t) i;
++            }
++        }
++        return -1;
++    }
++
++    void enqueue_nvme_prefetch(const uint8_t * src, size_t size) {
++        if (!pf_running || size == 0 || size + 2 * pf_align_max > pf_slot_stride) {
++            return;
++        }
++        const int32_t fidx = find_pf_file(src, size);
++        if (fidx < 0) {
++            return;
++        }
++        const auto & fi = pf_files[fidx];
++        const size_t raw_offs = (size_t) (src - fi.addr);
++        const size_t aligned_offs = raw_offs & ~(fi.align - 1);
++        const size_t skew = raw_offs - aligned_offs;
++        const size_t need = skew + size;
++        const size_t read_sz = ((need + fi.align - 1) / fi.align) * fi.align;
++        if (read_sz > pf_slot_stride) {
++            return;
++        }
++
++        const uint64_t done_ep = completed_epoch.load(std::memory_order_acquire);
++        bool queued = false;
++        {
++            std::lock_guard<std::mutex> lk(pf_mtx);
++            if (pf_map.find(src) != pf_map.end()) {
++                return; // already pending or ready
++            }
++            // Prevent queue backlog from piling up past ring capacity
++            if (pf_queue.size() - pf_queue_head >= pf_slots.size() / 2) {
++                return;
++            }
++            // Pick a FREE slot, or oldest READY/FAILED slot whose DMA already finished
++            int32_t victim = -1;
++            uint64_t best_seq = UINT64_MAX;
++            for (size_t i = 0; i < pf_slots.size(); ++i) {
++                const auto & sl = pf_slots[i];
++                if (sl.state == pf_slot_state::FREE) {
++                    victim = (int32_t) i;
++                    break;
++                }
++                if (sl.state != pf_slot_state::PENDING && sl.dma_epoch <= done_ep && sl.seq < best_seq) {
++                    best_seq = sl.seq;
++                    victim = (int32_t) i;
++                }
++            }
++            if (victim < 0) {
++                return;
++            }
++            auto & sl = pf_slots[victim];
++            if (sl.src != nullptr) {
++                pf_map.erase(sl.src);
++            }
++            sl.src       = src;
++            sl.size      = size;
++            sl.skew      = skew;
++            sl.state     = pf_slot_state::PENDING;
++            sl.dma_epoch = 0;
++            sl.seq       = ++pf_seq;
++            pf_map[src]  = victim;
++            pf_queue.push_back({ victim, fidx, aligned_offs, read_sz, std::min(need, fi.size - aligned_offs), fi.align });
++            queued = true;
++            pf_issued++;
++        }
++        if (queued) {
++            pf_cv.notify_one();
++        }
++    }
++
++    // Called at end of copy() for layer il (after layer il uploads & slot_map copy are queued).
++    template <typename Impl, typename Group>
++    void on_after_copy(Impl & c, const Group & g, int32_t il, int32_t pil,
++                       const std::vector<int32_t> & cur_ids, int32_t n_used, size_t n_hit, size_t n_miss) {
++        roll_hits   += n_hit;
++        roll_misses += n_miss;
++        if (roll_hits + roll_misses > 65536) {
++            roll_hits   >>= 1;
++            roll_misses >>= 1;
++        }
++
++        update_markov(pil, cur_ids, n_used);
++
++        // Schedule async NVMe read-ahead for layer il + 1 while GPU runs layer il GEMMs
++        const int32_t next_il = il + 1;
++        if (should_prefetch_now() && next_il < (int32_t) c.layers.size() && c.layers[next_il].ig >= 0) {
++            const int32_t next_pil = c.layers[next_il].phys_il >= 0 ? c.layers[next_il].phys_il : next_il;
++            const auto & next_l = c.layers[next_il];
++            const auto & next_g = c.groups[next_l.ig];
++            if (next_g.host && next_g.n_slots > 0 && next_pil >= 0 && (uint32_t) next_pil < prof_n_layer) {
++                // Score candidate uncached experts in next_pil using Markov transitions + CRF prior
++                struct scored {
++                    int32_t e;
++                    float   score;
++                };
++                std::vector<scored> cands;
++                cands.reserve(32);
++
++                // 1. Gather Markov votes from layer pil's active experts
++                const int32_t * next_slots = next_g.lru.slot_map[next_pil];
++                auto add_score = [&](int32_t ne, float w) {
++                    if (ne < 0 || (uint32_t) ne >= prof_n_expert || next_slots[ne] < next_g.n_slots) {
++                        return; // already cached in VRAM!
++                    }
++                    for (auto & sc : cands) {
++                        if (sc.e == ne) {
++                            sc.score += w;
++                            return;
++                        }
++                    }
++                    cands.push_back({ ne, w });
++                };
++
++                if (!markov.empty() && pil >= 0 && (uint32_t) pil < prof_n_layer) {
++                    for (int32_t pe : cur_ids) {
++                        if (pe < 0 || (uint32_t) pe >= prof_n_expert) {
++                            continue;
++                        }
++                        const markov_entry * row = markov.data() + ((size_t) pil * prof_n_expert + pe) * MARKOV_K;
++                        for (int k = 0; k < MARKOV_K; ++k) {
++                            // Require repeated co-activation (count >= 3) before voting for NVMe prefetch
++                            if (row[k].expert >= 0 && row[k].count >= 3) {
++                                add_score(row[k].expert, (float) row[k].count);
++                            }
++                        }
++                    }
++                }
++
++                // Filter to high-confidence Markov candidates only (score >= 6.0) so speculative I/O
++                // never floods the NVMe queue on high-entropy random routing layers.
++                cands.erase(std::remove_if(cands.begin(), cands.end(),
++                    [](const scored & sc) { return sc.score < 6.0f; }), cands.end());
++
++                if (!cands.empty()) {
++                    const size_t take = std::min<size_t>(cands.size(), (size_t) pf_top_k);
++                    std::partial_sort(cands.begin(), cands.begin() + take, cands.end(),
++                        [](const scored & a, const scored & b) { return a.score > b.score; });
++                    for (size_t ci = 0; ci < take; ++ci) {
++                        const int32_t ne = cands[ci].e;
++                        for (const ggml_tensor * w : next_l.experts) {
++                            if (!c.pins.has(w)) {
++                                const size_t expert_size = w->nb[2];
++                                enqueue_nvme_prefetch((const uint8_t *) w->data + (size_t) ne * expert_size, expert_size);
++                            }
++                        }
++                    }
++                }
++            }
++        }
++
++        maybe_checkpoint(c);
++    }
++
++    // For reader-backed uploads of fills[i .. i+n): serves any prefetched experts directly
++    // from pinned host RAM and pushes remaining contiguous sub-runs to reader uploads.
++    template <typename Fill, typename Uploads>
++    void push_or_serve_reader(ggml_backend_t backend, ggml_tensor * bank, const ggml_tensor * w,
++                              const std::vector<Fill> & fills, size_t i, size_t n, Uploads & uploads) {
++        const size_t expert_size = w->nb[2];
++        const uint8_t * base_ptr = (const uint8_t *) w->data;
++        if (!pf_running) {
++            uploads.push_back({ bank, (size_t) fills[i].slot * expert_size, base_ptr + (size_t) fills[i].expert * expert_size, n * expert_size });
++            return;
++        }
++        size_t j = 0;
++        while (j < n) {
++            const uint8_t * src = base_ptr + (size_t) fills[i + j].expert * expert_size;
++            if (try_serve_prefetched(backend, bank, (size_t) fills[i + j].slot * expert_size, src, expert_size)) {
++                j++;
++                continue;
++            }
++            const size_t run_start = j;
++            j++;
++            bool broke_on_hit = false;
++            while (j < n) {
++                const uint8_t * next_src = base_ptr + (size_t) fills[i + j].expert * expert_size;
++                if (try_serve_prefetched(backend, bank, (size_t) fills[i + j].slot * expert_size, next_src, expert_size)) {
++                    broke_on_hit = true;
++                    break;
++                }
++                j++;
++            }
++            const size_t run_len = j - run_start;
++            uploads.push_back({ bank, (size_t) fills[i + run_start].slot * expert_size,
++                base_ptr + (size_t) fills[i + run_start].expert * expert_size, run_len * expert_size });
++            if (broke_on_hit) {
++                j++; // element j was already served directly by try_serve_prefetched
++            }
++        }
++    }
++
++    template <typename Impl>
++    void shutdown(Impl & c) {
++        stop_prefetch_workers();
++        save(c, true);
++        log_stats();
++    }
++
++    void log_stats() const {
++        if (prewarm_slots_total > 0) {
++            LLAMA_LOG_INFO("llama_moe_cache: pre-warm total: %llu slots (%.1f MiB) in %.1f ms\n",
++                (unsigned long long) prewarm_slots_total, prewarm_mib_total, prewarm_ms_total);
++        }
++        if (pf_issued > 0) {
++            LLAMA_LOG_INFO("llama_moe_cache: NVMe prefetch: issued = %llu, ring hits = %llu (%.1f%%), saved I/O = %.1f MiB\n",
++                (unsigned long long) pf_issued, (unsigned long long) pf_ring_hits,
++                100.0 * (double) pf_ring_hits / (double) pf_issued,
++                pf_ring_bytes / (1024.0 * 1024.0));
++        }
++    }
++};
+diff --git a/src/llama-moe-cache.cpp b/src/llama-moe-cache.cpp
+index d5ed509c4..93511fa51 100644
+--- a/src/llama-moe-cache.cpp
++++ b/src/llama-moe-cache.cpp
+@@ -29,6 +29,8 @@
+ #include <unordered_set>
+ #include <vector>
+ 
++#include "llama-moe-cache-ext.h"
++
+ #if defined(__linux__)
+ #include <unistd.h>
+ #elif defined(__APPLE__)
+@@ -1211,6 +1213,7 @@ struct llama_moe_cache::impl {
+     bool borrow_warned = false; // the banks moved between small ubatches
+ 
+     int32_t n_layer_main = 0; // without the nextn layers
++    llama_moe_cache_ext ext;
+ 
+     impl(const llama_model & model, bool no_alloc, const std::vector<ggml_backend_t> & backends, const std::vector<ggml_backend_buffer_type_t> & bufts, size_t size, float cpu_share) :
+             n_expert_used(model.hparams.n_expert_used_max()), layers(model.layers.size()), cpu_share(std::clamp(cpu_share, 0.0f, 1.0f)),
+@@ -1666,6 +1669,7 @@ struct llama_moe_cache::impl {
+             }
+         }
+ 
++        ext.init(model, *this, no_alloc);
+     }
+ 
+     // the device that caches layer il
+@@ -1716,6 +1720,7 @@ struct llama_moe_cache::impl {
+         for (group & g : groups) {
+             download(g);
+         }
++        ext.shutdown(*this);
+         hp.backend.reset();
+         if (hp.threadpool != nullptr) {
+             hp.threadpool_free(hp.threadpool);
+@@ -2139,6 +2144,7 @@ struct llama_moe_cache::impl {
+ 
+     // copy the state of the cache of group g from the host to the device, if the host changed it
+     void upload(group & g) {
++        ext.maybe_prewarm(*this, g);
+         if (g.dev.host_newer) {
+             ggml_backend_synchronize(devices[g.id].backend);
+ 
+@@ -2179,6 +2185,7 @@ struct llama_moe_cache::impl {
+             g.dev.host_newer = false;
+         }
+         g.dev.dev_newer = true;
++        ext.maybe_checkpoint(*this);
+     }
+ 
+     // copy the state of the cache of group g from the device to the host, if the device changed it
+@@ -2461,6 +2468,7 @@ struct llama_moe_cache::impl {
+ 
+         // no layer of the group is looked up on the device in this graph (see lookup_in_graph), and the host has the state of the cache (see input)
+         GGML_ASSERT(!g.dev.dev_newer);
++        ext.maybe_prewarm(*this, g);
+         g.dev.host_newer = true;
+ 
+         // the get_rows that looks up the slots of the selected experts
+@@ -2494,6 +2502,7 @@ struct llama_moe_cache::impl {
+         ids.resize(ggml_nelements(sel));
+         ggml_backend_tensor_get_async(backend, sel, ids.data(), 0, ggml_nbytes(sel));
+         ggml_backend_synchronize(backend);
++        ext.on_copy_sync();
+ 
+         if (trace != nullptr) {
+             write_trace(il, n_used);
+@@ -2537,10 +2546,10 @@ struct llama_moe_cache::impl {
+                 if (!g.host) {
+                     read_upload(w, fills[i].expert*expert_size, bank, fills[i].slot*expert_size, n*expert_size);
+                 } else {
+-                    const uint8_t * src = (const uint8_t *) w->data + fills[i].expert*expert_size;
+                     if (use_reader) {
+-                        uploads.push_back({ bank, fills[i].slot*expert_size, src, n*expert_size });
++                        ext.push_or_serve_reader(backend, bank, w, fills, i, n, uploads);
+                     } else {
++                        const uint8_t * src = (const uint8_t *) w->data + fills[i].expert*expert_size;
+                         ggml_backend_tensor_set_async(backend, bank, src, fills[i].slot*expert_size, n*expert_size);
+                     }
+                 }
+@@ -2571,6 +2580,8 @@ struct llama_moe_cache::impl {
+         // the next copy synchronizes the backend before it changes the slot map again
+         ggml_backend_tensor_set_async(backend, dst, l.slot_map->data, 0, ggml_nbytes(l.slot_map));
+ 
++        ext.on_after_copy(*this, g, il, pil, ids, n_used, n_hit, fills.size() + cpu.size());
++
+         return true;
+     }
+ 
