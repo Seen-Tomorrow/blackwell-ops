@@ -1,0 +1,134 @@
+# Blackwell OPS — `ggml-master` (`llama.cpp`) Patch Catalog & Upstream PR Roadmap
+
+This document catalogs every patch in `foundry/patches/ggml-master-*.patch`, how they interact, why each exists, measured impact on real Blackwell hardware (2× RTX PRO 6000 96 GiB + Ryzen 9 9950X3D + 256 GiB DDR5), and which ones are ready to split into upstream `ggml-org/llama.cpp` PRs.
+
+> **Invariant (`AGENTS.md`):** Patches are applied in **alphabetical filename order** using plain `git apply` (no `--3way`). All 9 patches must pass `npm run check:patches` against clean `origin/master` with `CR_COUNT=0` (UTF-8 LF).
+
+---
+
+## Quick Inventory (Alphabetical Apply Order)
+
+| # | Patch File | Diff Size | Files | Category | Upstream PR Candidate? |
+|---:|---|---:|---:|---|---|
+| 1 | `ggml-master-dsv4-hc-pre-mgpu.patch` | `+2 / -2` | 2 | Bugfix | **Tier 1 — Immediate bugfix PR** |
+| 2 | `ggml-master-lazy-load-progress.patch` | `+15 / -2` | 2 | Bugfix / UX | **Tier 1 — Immediate bugfix PR** |
+| 3 | `ggml-master-memory-endpoint.patch` | `+41 / -0` | 3 | Server API | App-specific (optional upstream) |
+| 4 | `ggml-master-memory-ledger.patch` | `+232 / -11` | 16 | Diagnostics | App-specific (or upstream `/memory` RFC) |
+| 5 | `ggml-master-moe-cache-smart.patch` | `+1050 / -2` | 2 | MoE Perf | **Tier 2 — Feature PR (MoE cache)** |
+| 6 | `ggml-master-parallel-sampling.patch` | `+151 / -2` | 1 | Server Perf | **Tier 2 — Feature PR (parallel batching)** |
+| 7 | `ggml-master-telemetry-sse.patch` | `+359 / -0` | 4 | Server API | App-specific (SSE metrics stream) |
+| 8 | `ggml-master-virtual-reap.patch` | `+1019 / -92` | 7 | MoE + CUDA | **Split into 2 PRs:** `topk-moe.cu` (**Tier 1**) + Virtual REAP (**Tier 3 flagship**) |
+| 9 | `ggml-master-win-large-pages.patch` | `+198 / -0` | 2 | Win32 Perf | **Tier 1 — High-impact Windows PR** |
+
+---
+
+## Upstream PR Roadmap (Recommended Submission Order)
+
+### Tier 1 — Small, Self-Contained, Zero-Controversy PRs (Submit First!)
+
+#### PR #1: `ggml-master-dsv4-hc-pre-mgpu.patch` — Fix DeepSeek-V4.1 / DSpark Hyper-Connection `pre_prev` Layer Index
+- **Files:** `src/models/deepseek41.cpp`, `src/models/dspark.cpp` (`+2 / -2`)
+- **Bug:** `build_hc_pre(inpL, pre_prev, il)` passed current layer index `il` instead of `il - 1`, placing the pre-mix tensor on the wrong device across multi-GPU layer splits when `pre_prev` belonged to the previous layer's GPU.
+- **Fix:** Pass `il - 1` in both `deepseek41.cpp` and `dspark.cpp`.
+- **PR readiness:** **100% ready** — 2-line bugfix, zero API surface.
+
+#### PR #2: `ggml-master-lazy-load-progress.patch` — Exclude Zero-I/O Lazy Tensors from Load Progress Bar
+- **Files:** `src/llama-model-loader.h`, `src/llama-model-loader.cpp` (`+15 / -2`)
+- **Bug:** Models with large lazy-mapped Engram/PLE tables (e.g., `DeepSeek-V4.1-Flash-1214` with 195 GiB `per_layer_token_embd.weight` alongside 186 GiB eager weights, or `Qwen3.8-Flash` with 26 GiB lazy PLE) report `size_done / size_data` including the un-read lazy tensor. Progress climbs linearly `0% -> 50%` over the entire eager load, then snaps instantly `50% -> 100%` when the 0 ms lazy mmap registers at the end.
+- **Fix:** Track `size_done_eager` against `size_eager = size_data - (check_tensors ? 0 : lazy.n_bytes())` for intermediate `progress_callback` ticks while keeping `size_done` / `size_data` intact for end-of-load cleanup and `check_tensors` validation.
+- **PR readiness:** **100% ready** — 17-line fix, benefits every PLE / Engram model immediately.
+
+#### PR #3: `ggml-master-win-large-pages.patch` — Windows 2 MiB Large Pages for `CPU` and `CUDA_Host` Arenas
+- **Files:** `ggml/src/ggml-backend.cpp`, `ggml/src/ggml-cuda/ggml-cuda.cu` (`+198 / -0`)
+- **Problem:** On Windows, multi-hundred-GiB MoE/host offloads (`-cmoe`, `-ncmoe`, `-ot ...=CPU`) allocate ordinary 4 KiB pages (~55 million PTEs for 210 GiB), causing massive page-fault storms during allocation/loading and 10+ second system-stalling PTE teardowns on engine exit.
+- **Mechanics:**
+  1. Enables `SeLockMemoryPrivilege` once per process (`OpenProcessToken` + `AdjustTokenPrivileges`) and queries `GetLargePageMinimum()` (2 MiB on x64). Gracefully falls back to 4 KiB when privilege is not held or disabled via `GGML_NO_LARGE_PAGES=1` / `LLAMA_NO_LARGE_PAGES=1`.
+  2. For allocations `>= 64 MiB`:
+     - **`CPU` buffer type (`ggml-backend.cpp`):** Allocates via `VirtualAlloc(..., MEM_COMMIT | MEM_RESERVE | MEM_LARGE_PAGES, PAGE_READWRITE)` and returns 4 GiB from `get_max_size` so large host offloads allocate in 4 GiB chunks incrementally (avoiding all-or-nothing `ERROR_NO_SYSTEM_RESOURCES` 1450 when physical RAM is partially fragmented; remaining chunks fall back cleanly to 4 KiB).
+     - **`CUDA_Host` pinned buffer type (`ggml-cuda.cu`):** Allocates 2 MiB large pages via `VirtualAlloc(..., MEM_LARGE_PAGES)` and pins them with `cudaHostRegister(..., cudaHostRegisterPortable | cudaHostRegisterMapped)`, unregistering + `VirtualFree` on teardown.
+- **Measured Impact:**
+  - Instant host allocation and near-instant teardown (10+ s exit freeze eliminated on 180–210 GiB offloads).
+  - Clean incremental partial-fit fallback when contiguous 2 MiB pages run short (`109 GiB` in 2 MiB pages, remaining tail falls back to 4 KiB without crashing).
+- **PR readiness:** **Ready** — clean `#ifdef _WIN32` guards, opt-out env vars, zero overhead when privilege is absent. *(Note for upstream PR: deduplicate the `ggml_win_large_page_size` helper into a shared `ggml` Win32 utility header if reviewers prefer.)*
+
+#### PR #4 (Split out of `ggml-master-virtual-reap.patch`): Generic Fused CUDA `topk_moe` for Arbitrary `n_expert <= 576`
+- **File:** `ggml/src/ggml-cuda/topk-moe.cu` (`+58 / -89`, net **-31 lines**!)
+- **Problem:** `ggml_cuda_should_use_topk_moe` hardcoded powers of two up to 512 plus `{288, 384, 576}` and instantiated 13 separate template specializations (`1, 2, 4, 8, 16, 32, 64, 128, 256, 288, 384, 512, 576`). Any new MoE architecture or pruned model with a non-hardcoded expert count (e.g. `461`, `410`, `358`, `346`, `326`, `307`) fell back to the unfused 6-kernel router (`-8.6%` decode TG penalty on `Qwen3.8-Flash`).
+- **Fix:** Template `topk_moe_cuda<max_experts, has_bias>` on 7 compile-time register buckets (`32, 64, 128, 256, 384, 512, 576`) and pass runtime `const int n_experts` (activating the existing `use_limit = true` guards in `softmax_warp_inplace`, `sigmoid_warp_inplace`, `sqrt_softplus_warp_inplace`, and adding runtime bounds to `group_mask_warp_inplace`).
+- **Measured Impact:**
+  - Reduces CUDA binary instantiations (13 → 7 buckets, -31 LOC).
+  - Restores full fused router performance for **every** `n_expert` in `1..576` (`Qwen3.8-Flash` pruned TG jumped from `139.7 t/s` unfused → `151.7–153.1 t/s` fused, beating unpruned `148.7 t/s`!).
+- **PR readiness:** **100% ready** — standalone, smaller binary, faster for future non-pow2 MoE architectures and any pruned GGUF.
+
+---
+
+### Tier 2 — MoE & Server Performance Feature PRs
+
+#### PR #5: `ggml-master-moe-cache-smart.patch` — Persistent `MCP1` Routing Profiles, Lazy Boot Pre-Warm & Confidence-Gated Async Prefetch
+- **Files:** `src/llama-moe-cache-ext.h` (new, self-contained), `src/llama-moe-cache.cpp` (`+1050 / -2` — only 2-line hooks in upstream file for easy rebasing!)
+- **Env Contract:**
+  - `LLAMA_MOE_CACHE_PROFILE=<path.mcp1>`: Persistent per-(layer, expert) exponentially-blended CRF hotness profile (`MCP1` binary format, ~100 KB), saved atomically across sessions.
+  - `LLAMA_MOE_CACHE_PREWARM=1|0`: Lazy boot pre-warm of the top hot experts straight into VRAM cache on startup at full PCIe/NVMe bandwidth (~22–27 GiB/s).
+  - `LLAMA_MOE_CACHE_PREFETCH=auto|on|off`: Confidence-gated async lookahead prefetch ring for SSD-paged / RAM-offloaded MoE experts.
+- **Measured Impact:** Eliminates cold-cache warmup cliff on `DeepSeek-V4.1-Flash-1214` trimmed/overdrive launches; also supplies per-layer Shannon entropy $H_l$ for Blackwell OPS `SMART` trim selection.
+- **Upstream PR angle:** Worth proposing as an RFC/PR once the `MCP1` persistence format and CLI flag naming (`--moe-cache-profile`, `--moe-cache-prewarm`) are aligned with `llama-server` conventions (instead of env-only).
+
+#### PR #6: `ggml-master-parallel-sampling.patch` — Parallel Multi-Slot Sampling in `llama-server`
+- **Files:** `tools/server/server-context.cpp` (`+151 / -2`)
+- **Problem:** Under high concurrency (`--parallel 8..64`), CPU sampling across active slots ran serially on the server loop thread, creating a tail-latency bottleneck between GPU decode batches.
+- **Fix:** Parallelizes per-slot sampling across worker threads when multiple slots finish decoding in the same batch.
+- **PR readiness:** Strong upstream candidate for high-concurrency `llama-server` workloads.
+
+---
+
+### Tier 3 — Flagship Research / Systems Feature PR
+
+#### PR #7: `ggml-master-virtual-reap.patch` (Core Engine) — On-the-Fly Virtual REAP (Load-Time MoE Compaction)
+- **Files:** `src/llama-reap.h` (new, self-contained), minimal hooks in `src/llama-model-loader.{h,cpp}`, `src/llama-model.cpp`, `src/llama-context.{h,cpp}` *(plus `ggml/src/ggml-cuda/topk-moe.cu` listed separately as PR #4)*.
+- **Concept:** Router-weighted Expert Activation Pruning (REAP) performed **entirely on the fly at model-load time** from an untouched stock GGUF on disk:
+  1. **Phase 1 — Associative True-REAP Collector (`LLAMA_REAP_COLLECT=<path.reap>`):**
+     - Hooks `cb_eval` (`ffn_moe_topk-<il>` including strided 2D `ggml_argsort_top_k` views, post-norm/post-scale `ffn_moe_weights*-<il>`, and `ffn_moe_down-<il>`) to accumulate exact $\sum |g_{l,e}(x)| \cdot \|f_{l,e}(x)\|_2$, hit counts, and per-layer token counts into a `REAP1` binary profile (~350 KB).
+     - Associatively merges with existing on-disk profiles so users can re-feed new calibration/coding sessions anytime.
+  2. **Phase 2 — On-the-Fly Load Compactor (`LLAMA_REAP_PROFILE=<path.reap>`, `LLAMA_REAP_PRUNE_PCT=<1..50>`):**
+     - Selects top $M$ experts per layer (and per routing group when `n_expert_groups > 1`), sorted ascending for coalesced sequential disk reads; shrinks `hparams.n_expert = M` and compacts all expert-indexed tensors (`ffn_{gate,up,down,gate_up}_exps`, `ffn_gate_inp`, `ffn_exp_probs_b`, biases, per-expert scales) along their outermost expert dimension (`cur->nb[edim]`, zero quantization block boundary crossings).
+     - Draft models (`dspark`) with different `(n_layer, n_expert)` are automatically skipped.
+     - **Fast coalesced async DMA loader:** Preserves 100% zero-copy lazy SSD mapping for `per_layer_token_embd` (Engram) while coalescing kept runs across `<= 16 MiB` gaps into cacheable CPU RAM and streaming into `llama_model_loader`'s 4-buffer pinned async DMA ring — **loading faster than unpruned baseline!**
+- **Headline Empirical Results (English Dev Soup Calibration, Strictly Held-Out Eval):**
+  - **`DeepSeek-V4.1-Flash-1214` (`UD-Q2_K_XL` + `Q8_0` Engram + `DSPARK BF16`, 41K cal tokens):**
+    - Baseline `0%` (`TRIM 10 + 8G cache + DSPARK`): `51.9s` load, `38.1 GiB` RAM spill, `54.2 / 111.2 / 124.6 t/s` (Prose / Code / JSON TG), `80–114 t/s` PP, `1.8183` unseen Code PPL, `5/7` executable coding tasks.
+    - **Virtual REAP `10%` (`ZERO TRIM + DSPARK`, 100% VRAM):** `42.2s` load (`-19%`), `0 GiB` RAM spill, `88.7 / 149.9 / 229.0 t/s` TG (`93.3%` JSON accept), `162–340 t/s` PP, **`1.8185` Code PPL (`+0.01%`)**, **`6/7` coding tasks**.
+    - **Virtual REAP `20%` (`ZERO TRIM + DSPARK`, 100% VRAM + 22 GiB free):** `41.7s` load (`-20%`), `0 GiB` RAM spill, **`93.5 / 159.0 / 222.9 t/s` TG**, `148–338 t/s` PP, **`1.8137` Code PPL (`-0.25%`)**, **`6/7` coding tasks** (out-of-domain humanities prose PPL `+34.9%`, confirming genuine domain specialization).
+  - **`Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S` (`512 E × 48 L`, 57K cal tokens):**
+    - **`30%` Virtual REAP (`-14.1 GiB` VRAM saved, `53.5 → 39.0 GiB`):** `9.37s` load, **`151.7 t/s` TG** (vs `148.7` baseline), **`1.9919` unseen Code PPL (`+0.35%`)**, **`6/7` coding tasks** (out-of-domain prose PPL `+10.5%` at 30%, `+49.1%` at 50%).
+- **Upstream PR angle:** High-visibility feature PR (once paired with proper CLI flags `--reap-collect`, `--reap-profile`, `--reap-prune-pct` and optional `llama-reap` calibration helper). No existing inference engine offers zero-disk-edit, load-time domain-specialized MoE compaction!
+
+---
+
+## Blackwell OPS App-Specific Patches (Keep Local Unless Upstream Wants Them)
+
+### `ggml-master-memory-endpoint.patch` (`+41 / -0`, 3 files)
+- **Files:** `tools/server/server-context.{h,cpp}`, `tools/server/server.cpp`
+- **Purpose:** Exposes a lightweight `GET /memory` JSON endpoint on `llama-server` for live per-device buffer inspection without scraping stderr.
+
+### `ggml-master-memory-ledger.patch` (`+232 / -11`, 16 files)
+- **Files:** `src/llama-memory-record.{h,cpp}`, `tools/server/server-memory-ledger.{h,cpp}`, plus hooks in `llama-model.cpp`, `llama-context.cpp`, `llama-kv-cache*.cpp`, `llama-memory-recurrent.cpp`, `llama-moe-cache.cpp`, `common/fit.cpp`, `tools/server/server*.cpp`.
+- **Purpose:** Records exact per-device, per-category (`model`, `kv`, `compute`, `rs`, `moe_cache`, `engram`) buffer allocations into a structured ledger served over `/memory` and consumed by Blackwell OPS's `vram_learn.rs` VRAM forecaster and Memory Log inspector.
+
+### `ggml-master-telemetry-sse.patch` (`+359 / -0`, 4 files)
+- **Files:** `tools/server/server-common.h`, `tools/server/server-context.cpp`, `tools/server/server-http.cpp`, `tools/server/server.cpp`
+- **Purpose:** Adds a real-time Server-Sent Events (`/telemetry/stream`) endpoint streaming active slot throughput (TG/PP tok/s, cache hit rates, speculative acceptance, slot state transitions) to Blackwell OPS's Fusion dashboard with zero polling overhead.
+
+---
+
+## Maintenance & Rebase Checklist
+
+1. Verify all 9 patches apply cleanly on fresh `origin/master`:
+   ```powershell
+   npm run check:patches
+   ```
+2. Verify strict UTF-8 LF (`CR_COUNT=0`) on every `.patch` file before committing.
+3. Keep `src-tauri/target/debug/foundry/patches/` synced with repo `foundry/patches/` when testing DEV Foundry rebuilds.
+4. When preparing an upstream PR for any patch above:
+   - Cut a clean branch off upstream `ggml-org/llama.cpp` `master`.
+   - Apply ONLY that single patch (for `topk-moe.cu`, extract only the `ggml/src/ggml-cuda/topk-moe.cu` hunk from `ggml-master-virtual-reap.patch`).
+   - Run upstream `ctest` + CUDA/CPU smoke tests and attach the benchmark tables from this doc.
