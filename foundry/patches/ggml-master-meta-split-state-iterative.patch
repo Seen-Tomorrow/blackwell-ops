@@ -1,0 +1,121 @@
+diff --git a/ggml/src/ggml-backend-meta.cpp b/ggml/src/ggml-backend-meta.cpp
+index d220c9d02..ebd019593 100644
+--- a/ggml/src/ggml-backend-meta.cpp
++++ b/ggml/src/ggml-backend-meta.cpp
+@@ -521,8 +521,10 @@ static int ggml_backend_meta_view_slab_dim(const struct ggml_tensor * view, cons
+ }
+ 
+ static struct ggml_backend_meta_split_state ggml_backend_meta_get_split_state(const struct ggml_tensor * tensor, bool assume_sync);
+-
+ static struct ggml_backend_meta_split_state ggml_backend_meta_get_split_state(
++        ggml_backend_meta_simple_tensor_container & stc, const struct ggml_tensor * tensor, bool assume_sync);
++
++static struct ggml_backend_meta_split_state ggml_backend_meta_get_split_state_impl(
+         ggml_backend_meta_simple_tensor_container & stc, const struct ggml_tensor * tensor, bool assume_sync) {
+     // FIXME Currently this function preserves/erases the information in n_segments and nr in an inconsistent way.
+     // Since the operations in question are developed specifically for llama.cpp this currently does not manifest as a bug there.
+@@ -1323,6 +1325,104 @@ static struct ggml_backend_meta_split_state ggml_backend_meta_get_split_state(
+     return ret;
+ }
+ 
++// Iteratively warm split_state_cache in post-order before evaluating `tensor` so deep compute
++// graphs (e.g. 48+ layer hybrid GDN/MoE models) never overflow the OS thread stack (1 MiB on Windows,
++// where each recursive frame of ggml_backend_meta_get_split_state_impl uses ~11 KiB).
++static struct ggml_backend_meta_split_state ggml_backend_meta_get_split_state(
++        ggml_backend_meta_simple_tensor_container & stc, const struct ggml_tensor * tensor, bool assume_sync) {
++    ggml_backend_meta_buffer_context * root_ctx = (ggml_backend_meta_buffer_context *) tensor->buffer->context;
++    const std::pair<const ggml_tensor *, bool> root_key = std::make_pair(tensor, assume_sync);
++    {
++        auto it = root_ctx->split_state_cache.find(root_key);
++        if (it != root_ctx->split_state_cache.end() &&
++                memcmp(it->second.second, (const char *) tensor, sizeof(it->second.second)) == 0) {
++            return it->second.first;
++        }
++    }
++
++    struct frame {
++        const ggml_tensor * t;
++        bool sync;
++        bool expanded;
++    };
++
++    for (int pass = 0; pass < 4; pass++) {
++        bool cleared = false;
++        std::vector<frame> stack;
++        std::set<std::pair<const ggml_tensor *, bool>> queued;
++        stack.reserve(256);
++        stack.push_back({ tensor, assume_sync, false });
++        queued.insert(root_key);
++
++        while (!stack.empty()) {
++            const frame f = stack.back();
++            stack.pop_back();
++
++            if (!f.t || !f.t->buffer || !ggml_backend_buffer_is_meta(f.t->buffer)) {
++                continue;
++            }
++            ggml_backend_meta_buffer_context * bctx = (ggml_backend_meta_buffer_context *) f.t->buffer->context;
++            const std::pair<const ggml_tensor *, bool> k = std::make_pair(f.t, f.sync);
++
++            if (!f.expanded) {
++                auto it = bctx->split_state_cache.find(k);
++                if (it != bctx->split_state_cache.end()) {
++                    if (memcmp(it->second.second, (const char *) f.t, sizeof(it->second.second)) == 0) {
++                        continue;
++                    }
++                    bctx->split_state_cache.clear();
++                    cleared = true;
++                    break;
++                }
++
++                stack.push_back({ f.t, f.sync, true });
++
++                if (ggml_nelements(f.t) == 0) {
++                    continue;
++                }
++                if (ggml_backend_buffer_get_usage(f.t->buffer) != GGML_BACKEND_BUFFER_USAGE_COMPUTE && f.t->view_src == nullptr) {
++                    continue;
++                }
++
++                auto push_dep = [&](const ggml_tensor * dep, bool dep_sync) {
++                    if (!dep || dep == f.t || !dep->buffer || !ggml_backend_buffer_is_meta(dep->buffer)) {
++                        return;
++                    }
++                    const std::pair<const ggml_tensor *, bool> dk = std::make_pair(dep, dep_sync);
++                    if (queued.insert(dk).second) {
++                        stack.push_back({ dep, dep_sync, false });
++                    }
++                };
++
++                if (f.t->op == GGML_OP_NONE) {
++                    if (f.t->view_src != nullptr) {
++                        push_dep(f.t->view_src, f.sync);
++                    }
++                } else {
++                    for (size_t i = 0; i < GGML_MAX_SRC; i++) {
++                        if (f.t->src[i] != nullptr && f.t->src[i] != f.t) {
++                            push_dep(f.t->src[i], true);
++                        }
++                    }
++                }
++            } else {
++                auto it = bctx->split_state_cache.find(k);
++                if (it != bctx->split_state_cache.end() &&
++                        memcmp(it->second.second, (const char *) f.t, sizeof(it->second.second)) == 0) {
++                    continue;
++                }
++                (void) ggml_backend_meta_get_split_state_impl(stc, f.t, f.sync);
++            }
++        }
++
++        if (!cleared) {
++            break;
++        }
++    }
++
++    return ggml_backend_meta_get_split_state_impl(stc, tensor, assume_sync);
++}
++
+ static bool ggml_backend_meta_is_host_view(const struct ggml_tensor * tensor) {
+     return ggml_is_view(tensor) && ggml_backend_buffer_is_host(tensor->view_src->buffer);
+ }

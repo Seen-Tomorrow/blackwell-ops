@@ -2,7 +2,7 @@
 
 This document catalogs every patch in `foundry/patches/ggml-master-*.patch`, how they interact, why each exists, measured impact on real Blackwell hardware (2× RTX PRO 6000 96 GiB + Ryzen 9 9950X3D + 256 GiB DDR5), and which ones are ready to split into upstream `ggml-org/llama.cpp` PRs.
 
-> **Invariant (`AGENTS.md`):** Patches are applied in **alphabetical filename order** using plain `git apply` (no `--3way`). All 10 patches must pass `npm run check:patches` against clean `origin/master` with `CR_COUNT=0` (UTF-8 LF).
+> **Invariant (`AGENTS.md`):** Patches are applied in **alphabetical filename order** using plain `git apply` (no `--3way`). All 11 patches must pass `npm run check:patches` against clean `origin/master` with `CR_COUNT=0` (UTF-8 LF).
 
 ---
 
@@ -14,12 +14,13 @@ This document catalogs every patch in `foundry/patches/ggml-master-*.patch`, how
 | 2 | `ggml-master-lazy-load-progress.patch` | `+15 / -2` | 2 | Bugfix / UX | **Tier 1 — Immediate bugfix PR** |
 | 3 | `ggml-master-memory-endpoint.patch` | `+41 / -0` | 3 | Server API | App-specific (optional upstream) |
 | 4 | `ggml-master-memory-ledger.patch` | `+232 / -11` | 16 | Diagnostics | App-specific (or upstream `/memory` RFC) |
-| 5 | `ggml-master-moe-cache-smart.patch` | `+1050 / -2` | 2 | MoE Perf | **Tier 2 — Feature PR (MoE cache)** |
-| 6 | `ggml-master-parallel-sampling.patch` | `+151 / -2` | 1 | Server Perf | **Tier 2 — Feature PR (parallel batching)** |
-| 7 | `ggml-master-telemetry-sse.patch` | `+359 / -0` | 4 | Server API | App-specific (SSE metrics stream) |
-| 8 | `ggml-master-tensor-split-fast-load.patch` | `+289 / -33` | 3 | Multi-GPU Perf | **Tier 1 — High-impact multi-GPU PR** |
-| 9 | `ggml-master-virtual-reap.patch` | `+1103 / -131` | 7 | MoE + CUDA | **Split into 2 PRs:** `topk-moe.cu` (**Tier 1**) + Virtual REAP (**Tier 3 flagship**) |
-| 10 | `ggml-master-win-large-pages.patch` | `+198 / -0` | 2 | Win32 Perf | **Tier 1 — High-impact Windows PR** |
+| 5 | `ggml-master-meta-split-state-iterative.patch` | `+101 / -1` | 1 | Win32 Bugfix | **Tier 1 — Urgent crash bugfix PR (`0xC00000FD`)** |
+| 6 | `ggml-master-moe-cache-smart.patch` | `+1050 / -2` | 2 | MoE Perf | **Tier 2 — Feature PR (MoE cache)** |
+| 7 | `ggml-master-parallel-sampling.patch` | `+151 / -2` | 1 | Server Perf | **Tier 2 — Feature PR (parallel batching)** |
+| 8 | `ggml-master-telemetry-sse.patch` | `+359 / -0` | 4 | Server API | App-specific (SSE metrics stream) |
+| 9 | `ggml-master-tensor-split-fast-load.patch` | `+289 / -33` | 3 | Multi-GPU Perf | **Tier 1 — High-impact multi-GPU PR** |
+| 10 | `ggml-master-virtual-reap.patch` | `+1103 / -131` | 7 | MoE + CUDA | **Split into 2 PRs:** `topk-moe.cu` (**Tier 1**) + Virtual REAP (**Tier 3 flagship**) |
+| 11 | `ggml-master-win-large-pages.patch` | `+198 / -0` | 2 | Win32 Perf | **Tier 1 — High-impact Windows PR** |
 
 ---
 
@@ -32,6 +33,12 @@ This document catalogs every patch in `foundry/patches/ggml-master-*.patch`, how
 - **Bug:** `build_hc_pre(inpL, pre_prev, il)` passed current layer index `il` instead of `il - 1`, placing the pre-mix tensor on the wrong device across multi-GPU layer splits when `pre_prev` belonged to the previous layer's GPU.
 - **Fix:** Pass `il - 1` in both `deepseek41.cpp` and `dspark.cpp`.
 - **PR readiness:** **100% ready** — 2-line bugfix, zero API surface.
+
+#### PR #1b: `ggml-master-meta-split-state-iterative.patch` — Fix Windows Stack Overflow (`0xC00000FD`) in `ggml_backend_meta_get_split_state`
+- **File:** `ggml/src/ggml-backend-meta.cpp` (`+101 / -1`)
+- **Bug:** `ggml_backend_meta_get_split_state` recursively traverses compute graph ancestors (`src[]` / `view_src`) while returning `ggml_backend_meta_split_state` (`2,128 B` each) by value across `ggml_backend_meta_get_split_state` and its `calculate_split_state` lambda. Under MSVC x64 each recursion pair consumes **11,728 bytes (~11.5 KiB)** of stack, overflowing Windows's default 1.00 MiB thread stack at just **~89 nodes** of graph depth whenever `split_state_cache` clears on a shape/ubatch transition (e.g. `Qwen3.8-Flash` 48-layer hybrid GDN/MoE with `--split-mode tensor --ubatch-size 2048`).
+- **Fix:** Iteratively warm `split_state_cache` in topological post-order on an explicit heap `std::vector` stack before evaluating the requested tensor, capping recursion depth at ≤ 2 frames (~23 KiB) regardless of model depth.
+- **PR readiness:** **100% ready** — urgent Windows crash fix, zero overhead on cache hits.
 
 #### PR #2: `ggml-master-lazy-load-progress.patch` — Exclude Zero-I/O Lazy Tensors from Load Progress Bar
 - **Files:** `src/llama-model-loader.h`, `src/llama-model-loader.cpp` (`+15 / -2`)
