@@ -12,6 +12,7 @@ import type { FullAutoFitState, FullAutoGoal, FullAutoWorkload } from "../lib/fu
 import MultiAgentBooster, {
   type CockpitSpecDetailParam,
 } from "./MultiAgentBooster";
+import type { ReapSwapBundle } from "./ReapSwapControls";
 import type { CockpitFlagToggle } from "./CockpitFlagToolbar";
 import type { CockpitCtxStripProps } from "./CockpitCtxStrip";
 
@@ -77,6 +78,7 @@ export default function EngineBoostSection(props: EngineBoostSectionProps) {
     autoFixing,
     onAutoFix,
     onTakeControl,
+    reap,
   } = props;
 
   if (!show) return null;
@@ -163,6 +165,7 @@ export default function EngineBoostSection(props: EngineBoostSectionProps) {
         autoFixing={autoFixing}
         onAutoFix={onAutoFix}
         onTakeControl={onTakeControl}
+        reap={reap}
       />
     </div>
   );
@@ -243,4 +246,5 @@ export interface EngineBoostSectionProps {
   autoFixing?: boolean;
   onAutoFix?: () => void;
   onTakeControl?: () => void;
+  reap?: ReapSwapBundle;
 }

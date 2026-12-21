@@ -26,6 +26,13 @@ import {
 import CockpitCtxStrip from "./CockpitCtxStrip";
 import LoadoutRail, { companionSlots, type LoadoutFileSlot } from "./LoadoutRail";
 import LoadoutPicker from "./LoadoutPicker";
+import {
+  pickAndImportReapProfile,
+  ReapExtraStrip,
+  ReapPickerPanel,
+  type ReapSwapBundle,
+} from "./ReapSwapControls";
+import type { DeadExpertScanReport } from "../lib/reapProfile";
 import CockpitSlider from "./CockpitSlider";
 import CockpitFlagToolbar, { type CockpitFlagToggle } from "./CockpitFlagToolbar";
 import FullAutoGoalRail from "./FullAutoGoalRail";
@@ -169,6 +176,8 @@ export interface MultiAgentBoosterProps {
   autoFixing?: boolean;
   onAutoFix?: () => void;
   onTakeControl?: () => void;
+  /** On-the-fly Virtual REAP swap slot + bottom extra strip (MoE models only). */
+  reap?: ReapSwapBundle;
 
 }
 
@@ -243,6 +252,7 @@ export default function MultiAgentBooster({
   autoFixing,
   onAutoFix,
   onTakeControl,
+  reap,
 }: MultiAgentBoosterProps) {
   const hero = layout === "hero";
 
@@ -250,7 +260,17 @@ export default function MultiAgentBooster({
   // grid, which is this component's territory.
   const [companionReport, setCompanionReport] = useState<CompanionReport | null>(null);
   const [companionBusy, setCompanionBusy] = useState(false);
-  const [pickSlot, setPickSlot] = useState<{ role: CompanionRole | null } | null>(null);
+  const [pickSlot, setPickSlot] = useState<{ role: CompanionRole | "reap" | null } | null>(null);
+  const [reapScanBusy, setReapScanBusy] = useState(false);
+  const [reapScanReport, setReapScanReport] = useState<DeadExpertScanReport | null>(null);
+  const [reapScanError, setReapScanError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setReapScanReport(null);
+    setReapScanError(null);
+    setReapScanBusy(false);
+    setPickSlot(null);
+  }, [modelPath]);
 
   const companionReqSeqRef = useRef(0);
   const reloadCompanions = useCallback(async () => {
@@ -756,6 +776,125 @@ export default function MultiAgentBooster({
     .filter(Boolean)
     .join(" · ");
 
+  const handleReapToggleRec = useCallback(() => {
+    if (!reap) return;
+    const nextCollect = !reap.state.collectArmed;
+    reap.onPatch({
+      reap_profile: reap.state.profileRef,
+      reap_collect: nextCollect ? "on" : "off",
+      ...(nextCollect ? { reap_prune_pct: 0 } : {}),
+    });
+  }, [reap]);
+
+  const handleReapBrowseImport = useCallback(async () => {
+    if (!reap || !modelPath) return;
+    try {
+      const imported = await pickAndImportReapProfile(modelPath, reap.nLayer, reap.nExpert);
+      if (!imported) return;
+      reap.onRefresh();
+      reap.onPatch({
+        reap_profile: imported.path,
+        reap_collect: "off",
+        reap_prune_pct: reap.state.effectivePrunePct > 0 ? reap.state.effectivePrunePct : 10,
+      });
+      setReapScanError(null);
+    } catch (e) {
+      setReapScanError(typeof e === "string" ? e : e instanceof Error ? e.message : String(e));
+    }
+  }, [reap, modelPath]);
+
+  const handleReapScanDead = useCallback(
+    async (saveProfile: boolean) => {
+      if (!modelPath || reapScanBusy) return;
+      setReapScanBusy(true);
+      setReapScanError(null);
+      try {
+        const rep = await invoke<DeadExpertScanReport>("scan_dead_experts", {
+          modelPath,
+          saveProfile,
+        });
+        setReapScanReport(rep);
+        if (rep.saved_profile_path && reap) {
+          reap.onRefresh();
+          reap.onPatch({
+            reap_profile: rep.saved_profile_path,
+            reap_collect: "off",
+          });
+        }
+      } catch (e) {
+        setReapScanError(typeof e === "string" ? e : e instanceof Error ? e.message : String(e));
+      } finally {
+        setReapScanBusy(false);
+      }
+    },
+    [modelPath, reapScanBusy, reap],
+  );
+
+  const handleReapDelete = useCallback(
+    async (profilePath: string) => {
+      if (!reap) return;
+      try {
+        await invoke<boolean>("delete_reap_profile", { profilePath });
+        if (
+          reap.state.activeProfile?.path.toLowerCase() === profilePath.toLowerCase()
+        ) {
+          reap.onPatch({ reap_profile: "", reap_prune_pct: 0, reap_collect: "off" });
+        }
+        reap.onRefresh();
+      } catch (e) {
+        setReapScanError(typeof e === "string" ? e : String(e));
+      }
+    },
+    [reap],
+  );
+
+  const reapFileSlot: LoadoutFileSlot | null =
+    reap && reap.supported
+      ? {
+          id: "reap",
+          role: "REAP",
+          value: reap.state.collectArmed
+            ? "REC"
+            : reap.state.effectivePrunePct > 0
+              ? `-${reap.state.effectivePrunePct}%`
+              : reap.state.hasProfile
+                ? "READY"
+                : "—",
+          state: reap.state.collectArmed
+            ? "RECORDING"
+            : reap.state.effectivePrunePct > 0
+              ? reap.state.profileName.toUpperCase()
+              : reap.state.compatibleProfiles.length > 0
+                ? `PICK · ${reap.state.compatibleProfiles.length}`
+                : "EMPTY",
+          tone: "reap",
+          active: reap.state.effectivePrunePct > 0 || reap.state.collectArmed,
+          count: reap.state.compatibleProfiles.length,
+          onOpen: () =>
+            setPickSlot((prev) => (prev?.role === "reap" ? null : { role: "reap" })),
+          onCycle:
+            reap.state.compatibleProfiles.length > 1
+              ? () => {
+                  const list = reap.state.compatibleProfiles;
+                  const idx = list.findIndex(
+                    (p) =>
+                      p.path.toLowerCase() ===
+                      (reap.state.activeProfile?.path ?? "").toLowerCase(),
+                  );
+                  const next = list[(idx + 1) % list.length];
+                  if (next) {
+                    reap.onPatch({
+                      reap_profile: next.path,
+                      reap_collect: "off",
+                      reap_prune_pct:
+                        reap.state.effectivePrunePct > 0 ? reap.state.effectivePrunePct : 10,
+                    });
+                  }
+                }
+              : undefined,
+        }
+      : null;
+
   const loadoutRail = (
     <LoadoutRail
       specSlot={boostCell}
@@ -769,13 +908,67 @@ export default function MultiAgentBooster({
             else void setCompanion(role, candidate.path);
           },
         ),
+        ...(reapFileSlot ? [reapFileSlot] : []),
       ]}
       busy={companionBusy}
     />
   );
 
+  const reapStrip =
+    reap &&
+    reap.supported &&
+    (reap.state.effectivePrunePct > 0 || reap.state.collectArmed || Boolean(reapScanReport)) ? (
+      <ReapExtraStrip
+        totalExperts={reap.nExpert}
+        reapState={reap.state}
+        reapSavedGb={reap.savedGb}
+        scanBusy={reapScanBusy}
+        scanReport={reapScanReport}
+        onSetPrunePct={(pct) =>
+          reap.onPatch({
+            reap_profile: reap.state.profileRef,
+            reap_prune_pct: pct,
+            reap_collect: "off",
+          })
+        }
+        onToggleRec={handleReapToggleRec}
+        onScanDead={(save) => void handleReapScanDead(save)}
+        onBrowseImport={() => void handleReapBrowseImport()}
+        onOpenPicker={() => setPickSlot({ role: "reap" })}
+      />
+    ) : null;
+
   const loadoutPicker =
-    pickSlot && (companionReport || pickSlot.role === null) ? (
+    pickSlot?.role === "reap" && reap && modelPath ? (
+      <ReapPickerPanel
+        modelPath={modelPath}
+        nLayer={reap.nLayer}
+        nExpert={reap.nExpert}
+        profiles={reap.profiles}
+        reapState={reap.state}
+        scanBusy={reapScanBusy}
+        scanReport={reapScanReport}
+        scanError={reapScanError}
+        onSelectProfile={(profilePath) =>
+          reap.onPatch({
+            reap_profile: profilePath,
+            reap_collect: "off",
+            reap_prune_pct: reap.state.effectivePrunePct > 0 ? reap.state.effectivePrunePct : 10,
+          })
+        }
+        onClear={() =>
+          reap.onPatch({
+            reap_prune_pct: 0,
+            reap_collect: "off",
+          })
+        }
+        onToggleRec={handleReapToggleRec}
+        onBrowseImport={() => void handleReapBrowseImport()}
+        onScanDead={(save) => void handleReapScanDead(save)}
+        onDeleteProfile={(p) => void handleReapDelete(p)}
+        onClose={() => setPickSlot(null)}
+      />
+    ) : pickSlot && pickSlot.role !== "reap" && (companionReport || pickSlot.role === null) ? (
       <LoadoutPicker
         key={`${modelPath ?? ""}:${pickSlot.role ?? "draft"}`}
         title={
@@ -927,6 +1120,11 @@ export default function MultiAgentBooster({
               {violetStrip}
             </div>
           ) : null}
+          {reapStrip ? (
+            <div className="full-auto-cockpit__footer full-auto-cockpit__footer--actions">
+              {reapStrip}
+            </div>
+          ) : null}
         </div>
       ) : null}
 
@@ -1012,6 +1210,11 @@ export default function MultiAgentBooster({
         {violetStrip ? (
           <div className="full-auto-cockpit__footer full-auto-cockpit__footer--actions">
             {violetStrip}
+          </div>
+        ) : null}
+        {reapStrip ? (
+          <div className="full-auto-cockpit__footer full-auto-cockpit__footer--actions">
+            {reapStrip}
           </div>
         ) : null}
 

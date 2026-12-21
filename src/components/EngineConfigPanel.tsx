@@ -101,9 +101,11 @@ import PreflightStrip from "./PreflightStrip";
 import { CockpitInstruments } from "./CockpitInstruments";
 import { resolveExpertUsedOverride } from "../lib/moeActiveExperts";
 import {
+  inspectReapSupport,
   resolveReapState,
   type ReapProfileSummary,
 } from "../lib/reapProfile";
+import type { ReapSwapBundle } from "./ReapSwapControls";
 import { startForecastCurveRun } from "../lib/forecastCurveRun";
 import BatchRangeSlider from "./BatchRangeSlider";
 import {
@@ -1039,6 +1041,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
       ? Math.max(0, Number(config.moe_cache_mib ?? 0) || 0)
       : 0;
 
+  const reapSpec = useMemo(() => inspectReapSupport(model?.metadata), [model?.metadata]);
   const [reapProfiles, setReapProfiles] = useState<ReapProfileSummary[]>([]);
   const [reapRefreshTick, setReapRefreshTick] = useState(0);
   const refreshReapProfiles = useCallback(() => {
@@ -1047,12 +1050,16 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
   const stackIdleSig = stack.map((e) => `${e.idx}:${e.status}`).join("|");
   useEffect(() => {
     const mp = model?.path;
-    if (!mp || !modelIsMoe) {
+    if (!mp || !reapSpec.supported) {
       setReapProfiles([]);
       return;
     }
     let cancelled = false;
-    void invoke<ReapProfileSummary[]>("list_reap_profiles", { modelPath: mp })
+    void invoke<ReapProfileSummary[]>("list_reap_profiles", {
+      modelPath: mp,
+      nLayer: reapSpec.layerCount > 0 ? reapSpec.layerCount : null,
+      nExpert: reapSpec.totalExperts > 0 ? reapSpec.totalExperts : null,
+    })
       .then((list) => {
         if (!cancelled) setReapProfiles(Array.isArray(list) ? list : []);
       })
@@ -1062,7 +1069,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     return () => {
       cancelled = true;
     };
-  }, [model?.path, modelIsMoe, reapRefreshTick, stackIdleSig]);
+  }, [model?.path, reapSpec.supported, reapSpec.layerCount, reapSpec.totalExperts, reapRefreshTick, stackIdleSig]);
 
   const reapState = useMemo(
     () => resolveReapState(config, reapProfiles, model?.metadata),
@@ -2463,7 +2470,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
         delete params.__override_kv_expert_used;
       }
       if (modelIsMoe && (reapState.collectArmed || reapState.effectivePrunePct > 0)) {
-        params.reap_profile = reapState.profileName;
+        params.reap_profile = reapState.profileRef;
         params.reap_collect = reapState.collectArmed ? "on" : "off";
         params.reap_prune_pct = reapState.collectArmed ? 0 : reapState.effectivePrunePct;
       } else {
@@ -3728,7 +3735,6 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
               defs={allParamsResolved}
               config={config}
               onChange={updateParam}
-              onBatchChange={updateParams}
               onTask={applyWorkloadPreset}
               modelSampler={modelSampler}
               onModelDefaults={applyModelDefaults}
@@ -3737,10 +3743,21 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
               modelIsMoe={Number(model?.metadata?.n_expert ?? 0) > 1}
               modelMeta={model?.metadata ?? null}
               providerId={currentProvider?.id ?? "ggml-master"}
-              reapProfiles={reapProfiles}
-              reapSavedGb={reapSavedMib / 1024}
-              onRefreshReapProfiles={refreshReapProfiles}
             />
+          }
+          reap={
+            reapSpec.supported
+              ? ({
+                  supported: true,
+                  nLayer: reapSpec.layerCount,
+                  nExpert: reapSpec.totalExperts,
+                  profiles: reapProfiles,
+                  state: reapState,
+                  savedGb: reapSavedMib / 1024,
+                  onPatch: updateParams,
+                  onRefresh: refreshReapProfiles,
+                } satisfies ReapSwapBundle)
+              : undefined
           }
           autoGoal={fullAutoFixed ? autoGoal : null}
           onAutoGoal={fullAutoFixed ? handleAutoGoal : undefined}
@@ -3759,7 +3776,6 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
             defs={allParamsResolved}
             config={config}
             onChange={updateParam}
-            onBatchChange={updateParams}
             onTask={applyWorkloadPreset}
             modelSampler={modelSampler}
             onModelDefaults={applyModelDefaults}
@@ -3768,9 +3784,6 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
             modelIsMoe={Number(model?.metadata?.n_expert ?? 0) > 1}
             modelMeta={model?.metadata ?? null}
             providerId={currentProvider?.id ?? "ggml-master"}
-            reapProfiles={reapProfiles}
-            reapSavedGb={reapSavedMib / 1024}
-            onRefreshReapProfiles={refreshReapProfiles}
           />
         )}
 

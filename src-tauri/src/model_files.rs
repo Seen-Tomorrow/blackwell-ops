@@ -13,12 +13,25 @@
 use crate::engine::AppContext;
 
 #[tauri::command]
-pub async fn open_file_dialog(title: Option<String>, _filter: Option<String>) -> Result<Option<String>, String> {
+pub async fn open_file_dialog(
+    title: Option<String>,
+    filter: Option<String>,
+    initial_dir: Option<String>,
+) -> Result<Option<String>, String> {
     let title = title.unwrap_or_else(|| "Select File".to_string());
     let result = tokio::task::spawn_blocking(move || {
-        rfd::FileDialog::new()
-            .set_title(&title)
-            .pick_file()
+        let mut dlg = rfd::FileDialog::new().set_title(&title);
+        if let Some(dir) = initial_dir.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            let p = std::path::Path::new(dir);
+            if p.is_dir() {
+                dlg = dlg.set_directory(p);
+            }
+        }
+        if let Some(ext) = filter.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            let label = format!("{} files (*.{})", ext.to_ascii_uppercase(), ext);
+            dlg = dlg.add_filter(&label, &[ext]);
+        }
+        dlg.pick_file()
     })
     .await
     .map_err(|e| format!("File dialog panicked: {}", e))?;

@@ -26,7 +26,7 @@ export interface LoadoutFileSlot {
   /** State under the plate: LOADED / MISSING / PINNED / AUTO / EMPTY. */
   state: string;
   /** Plate tint; unknown ids stay monochrome. */
-  tone: "draft" | "mmproj" | "engram" | "neutral";
+  tone: "draft" | "mmproj" | "engram" | "reap" | "neutral";
   active: boolean;
   /** Number of files behind the slot, shown after the state when > 1. */
   count: number;

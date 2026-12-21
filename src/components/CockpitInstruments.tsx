@@ -12,7 +12,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { ModelMetadata, UserEditedTemplateParam } from "../lib/types";
-import type { ReapProfileSummary } from "../lib/reapProfile";
 import {
   formatParamValue,
   sameParamValue,
@@ -250,7 +249,6 @@ interface CockpitInstrumentsProps {
   defs: UserEditedTemplateParam[];
   config: Record<string, unknown>;
   onChange: (key: string, value: string | number) => void;
-  onBatchChange?: (patch: Record<string, string | number>) => void;
   onTask: (task: FullAutoWorkload) => void;
   /** Sampler the model header recommends (`general.sampling.*`); null = none published. */
   modelSampler?: Record<string, number> | null;
@@ -265,9 +263,6 @@ interface CockpitInstrumentsProps {
   modelIsMoe?: boolean;
   modelMeta?: ModelMetadata | null;
   providerId?: string;
-  reapProfiles?: ReapProfileSummary[];
-  reapSavedGb?: number;
-  onRefreshReapProfiles?: () => void;
 }
 
 /**
@@ -379,7 +374,6 @@ export function CockpitInstruments({
   defs,
   config,
   onChange,
-  onBatchChange,
   onTask,
   modelSampler = null,
   onModelDefaults,
@@ -389,9 +383,6 @@ export function CockpitInstruments({
   modelIsMoe = false,
   modelMeta = null,
   providerId = "",
-  reapProfiles = [],
-  reapSavedGb = 0,
-  onRefreshReapProfiles,
 }: CockpitInstrumentsProps) {
   return (
     <div
@@ -417,13 +408,8 @@ export function CockpitInstruments({
         defs={defs}
         config={config}
         onChange={onChange}
-        onBatchChange={onBatchChange}
-        modelPath={modelPath}
         modelIsMoe={modelIsMoe}
         modelMeta={modelMeta}
-        reapProfiles={reapProfiles}
-        reapSavedGb={reapSavedGb}
-        onRefreshReapProfiles={onRefreshReapProfiles}
       />
     </div>
   );
