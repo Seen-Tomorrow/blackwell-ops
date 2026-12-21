@@ -1,0 +1,1362 @@
+diff --git a/ggml/src/ggml-cuda/topk-moe.cu b/ggml/src/ggml-cuda/topk-moe.cu
+index 79c3e5944..2a61f0740 100644
+--- a/ggml/src/ggml-cuda/topk-moe.cu
++++ b/ggml/src/ggml-cuda/topk-moe.cu
+@@ -88,8 +88,8 @@ __device__ void sqrt_softplus_warp_inplace(float (&vals)[experts_per_thread], co
+ }
+ 
+ // Set -inf for experts outside the top n_group_used groups. Group score is the sum of its top-2 experts (DeepSeek V3).
+-template <int n_experts, int experts_per_thread>
+-__device__ void group_mask_warp_inplace(float (&vals)[experts_per_thread], const int n_groups, const int n_group_used, const int lane) {
++template <int experts_per_thread>
++__device__ void group_mask_warp_inplace(float (&vals)[experts_per_thread], const int n_experts, const int n_groups, const int n_group_used, const int lane) {
+     const int n_per_group = n_experts / n_groups;
+ 
+     constexpr int warp_size = ggml_cuda_get_physical_warp_size();
+@@ -100,7 +100,8 @@ __device__ void group_mask_warp_inplace(float (&vals)[experts_per_thread], const
+         float top2 = -INFINITY;
+ #pragma unroll
+         for (int i = 0; i < experts_per_thread; i++) {
+-            if ((i * warp_size + lane) / n_per_group == g) {
++            const int idx = i * warp_size + lane;
++            if (idx < n_experts && idx / n_per_group == g) {
+                 top2 = fmaxf(top2, fminf(top1, vals[i]));
+                 top1 = fmaxf(top1, vals[i]);
+             }
+@@ -127,8 +128,9 @@ __device__ void group_mask_warp_inplace(float (&vals)[experts_per_thread], const
+ 
+ #pragma unroll
+     for (int i = 0; i < experts_per_thread; i++) {
+-        const int g = (i * warp_size + lane) / n_per_group;
+-        if (g >= n_groups || !((keep >> g) & 1)) {
++        const int idx = i * warp_size + lane;
++        const int g   = idx / n_per_group;
++        if (idx >= n_experts || g >= n_groups || !((keep >> g) & 1)) {
+             vals[i] = -INFINITY;
+         }
+     }
+@@ -154,13 +156,14 @@ static __device__ constexpr int calc_experts_per_thread(int n_experts, int warp_
+ 
+     It is intended as fusion of softmax->top-k->get_rows pipeline for MoE models
+ */
+-template <int n_experts, bool has_bias>
++template <int max_experts, bool has_bias>
+ __launch_bounds__(TOPK_MOE_ROWS_PER_BLOCK * ggml_cuda_get_physical_warp_size(), 1)
+ __global__ void topk_moe_cuda(const float *         logits,
+                               float *               weights,
+                               int32_t *             ids,
+                               float *               bias,
+                               const int             n_rows,
++                              const int             n_experts,
+                               const int             n_expert_used,
+                               const float           clamp_val,
+                               const float           scale_val,
+@@ -181,7 +184,7 @@ __global__ void topk_moe_cuda(const float *         logits,
+     weights += n_expert_used * row;
+     ids += n_experts * row;
+ 
+-    constexpr int experts_per_thread = calc_experts_per_thread(n_experts, warp_size);
++    constexpr int experts_per_thread = calc_experts_per_thread(max_experts, warp_size);
+ 
+     float wt[experts_per_thread];
+ 
+@@ -193,9 +196,9 @@ __global__ void topk_moe_cuda(const float *         logits,
+ 
+     ggml_cuda_pdl_sync();
+ #pragma unroll
+-    for (int i = 0; i < n_experts; i += warp_size) {
+-        const int expert  = i + threadIdx.x;
+-        wt[i / warp_size] = (n_experts % warp_size == 0 || expert < n_experts) ? logits[expert] : -INFINITY;
++    for (int i = 0; i < experts_per_thread; i++) {
++        const int expert = i * warp_size + threadIdx.x;
++        wt[i] = (expert < n_experts) ? logits[expert] : -INFINITY;
+     }
+ 
+     // Weights and IDs can alias logits, so wait until every row in the block reads its logits.
+@@ -203,11 +206,11 @@ __global__ void topk_moe_cuda(const float *         logits,
+ 
+     if (!config.delayed_softmax) {
+         if (config.use_sigmoid) {
+-           sigmoid_warp_inplace<experts_per_thread, false>(wt, n_experts, threadIdx.x);
++           sigmoid_warp_inplace<experts_per_thread, true>(wt, n_experts, threadIdx.x);
+         } else if (config.use_sqrt_softplus) {
+-           sqrt_softplus_warp_inplace<experts_per_thread, false>(wt, n_experts, threadIdx.x);
++           sqrt_softplus_warp_inplace<experts_per_thread, true>(wt, n_experts, threadIdx.x);
+         } else {
+-           softmax_warp_inplace<experts_per_thread, false>(wt, n_experts, threadIdx.x);
++           softmax_warp_inplace<experts_per_thread, true>(wt, n_experts, threadIdx.x);
+         }
+     }
+ 
+@@ -233,12 +236,11 @@ __global__ void topk_moe_cuda(const float *         logits,
+             selection_wt[i] = -INFINITY;
+         }
+ #pragma unroll
+-        for (int i = 0; i < n_experts; i += warp_size) {
+-            const int expert = i + threadIdx.x;
+-            selection_wt[i / warp_size] =
+-                (n_experts % warp_size == 0 || expert < n_experts) ? wt[i / warp_size] + bias[expert] : -INFINITY;
+-            if (__isnanf(selection_wt[i / warp_size])) {
+-                selection_wt[i / warp_size] = -FLT_MAX;
++        for (int i = 0; i < experts_per_thread; i++) {
++            const int expert = i * warp_size + threadIdx.x;
++            selection_wt[i] = (expert < n_experts) ? wt[i] + bias[expert] : -INFINITY;
++            if (__isnanf(selection_wt[i])) {
++                selection_wt[i] = -FLT_MAX;
+             }
+         }
+     }
+@@ -246,9 +248,9 @@ __global__ void topk_moe_cuda(const float *         logits,
+     // without bias, masking wt is safe: the matcher ensures the kept groups hold all used experts
+     if (config.n_groups > 0) {
+         if constexpr (has_bias) {
+-            group_mask_warp_inplace<n_experts>(selection_wt, config.n_groups, config.n_group_used, threadIdx.x);
++            group_mask_warp_inplace(selection_wt, n_experts, config.n_groups, config.n_group_used, threadIdx.x);
+         } else {
+-            group_mask_warp_inplace<n_experts>(wt, config.n_groups, config.n_group_used, threadIdx.x);
++            group_mask_warp_inplace(wt, n_experts, config.n_groups, config.n_group_used, threadIdx.x);
+         }
+     }
+ 
+@@ -267,16 +269,16 @@ __global__ void topk_moe_cuda(const float *         logits,
+ 
+     ggml_cuda_pdl_lc();
+     for (int k = 0; k < n_expert_used; k++) {
+-        float max_val    = wt[0];
++        float max_val    = (threadIdx.x < n_experts) ? wt[0] : -INFINITY;
+         int   max_expert = threadIdx.x;
+ 
+         if constexpr (has_bias) {
+-            float max_val_s = selection_wt[0];
++            float max_val_s = (threadIdx.x < n_experts) ? selection_wt[0] : -INFINITY;
+ 
+ #pragma unroll
+             for (int i = 1; i < experts_per_thread; i++) {
+                 const int expert = threadIdx.x + i * warp_size;
+-                if ((n_experts % warp_size == 0 || expert < n_experts) && selection_wt[i] > max_val_s) {
++                if (expert < n_experts && selection_wt[i] > max_val_s) {
+                     max_val    = wt[i];
+                     max_val_s  = selection_wt[i];
+                     max_expert = expert;
+@@ -302,7 +304,7 @@ __global__ void topk_moe_cuda(const float *         logits,
+ #pragma unroll
+             for (int i = 1; i < experts_per_thread; i++) {
+                 const int expert = threadIdx.x + i * warp_size;
+-                if ((n_experts % warp_size == 0 || expert < n_experts) && wt[i] > max_val) {
++                if (expert < n_experts && wt[i] > max_val) {
+                     max_val    = wt[i];
+                     max_expert = expert;
+                 }
+@@ -379,61 +381,29 @@ static void launch_topk_moe_cuda(ggml_backend_cuda_context & ctx,
+     cudaStream_t stream = ctx.stream();
+     const ggml_cuda_kernel_launch_params launch_params = ggml_cuda_kernel_launch_params(grid_dims, block_dims, 0, stream);
+ 
+-    switch (n_expert) {
+-        case 1:
+-            ggml_cuda_kernel_launch(topk_moe_cuda<1, has_bias>, launch_params,
+-                logits, weights, ids, bias, n_rows, n_expert_used, clamp_val, scale_val, config);
+-            break;
+-        case 2:
+-            ggml_cuda_kernel_launch(topk_moe_cuda<2, has_bias>, launch_params,
+-                logits, weights, ids, bias, n_rows, n_expert_used, clamp_val, scale_val, config);
+-            break;
+-        case 4:
+-            ggml_cuda_kernel_launch(topk_moe_cuda<4, has_bias>, launch_params,
+-                logits, weights, ids, bias, n_rows, n_expert_used, clamp_val, scale_val, config);
+-            break;
+-        case 8:
+-            ggml_cuda_kernel_launch(topk_moe_cuda<8, has_bias>, launch_params,
+-                logits, weights, ids, bias, n_rows, n_expert_used, clamp_val, scale_val, config);
+-            break;
+-        case 16:
+-            ggml_cuda_kernel_launch(topk_moe_cuda<16, has_bias>, launch_params,
+-                logits, weights, ids, bias, n_rows, n_expert_used, clamp_val, scale_val, config);
+-            break;
+-        case 32:
+-            ggml_cuda_kernel_launch(topk_moe_cuda<32, has_bias>, launch_params,
+-                logits, weights, ids, bias, n_rows, n_expert_used, clamp_val, scale_val, config);
+-            break;
+-        case 64:
+-            ggml_cuda_kernel_launch(topk_moe_cuda<64, has_bias>, launch_params,
+-                logits, weights, ids, bias, n_rows, n_expert_used, clamp_val, scale_val, config);
+-            break;
+-        case 128:
+-            ggml_cuda_kernel_launch(topk_moe_cuda<128, has_bias>, launch_params,
+-                logits, weights, ids, bias, n_rows, n_expert_used, clamp_val, scale_val, config);
+-            break;
+-        case 256:
+-            ggml_cuda_kernel_launch(topk_moe_cuda<256, has_bias>, launch_params,
+-                logits, weights, ids, bias, n_rows, n_expert_used, clamp_val, scale_val, config);
+-            break;
+-        case 288: // StepFun 3.7
+-            ggml_cuda_kernel_launch(topk_moe_cuda<288, has_bias>, launch_params,
+-                logits, weights, ids, bias, n_rows, n_expert_used, clamp_val, scale_val, config);
+-            break;
+-        case 384: // DeepSeek V4.1
+-            ggml_cuda_kernel_launch(topk_moe_cuda<384, has_bias>, launch_params,
+-                logits, weights, ids, bias, n_rows, n_expert_used, clamp_val, scale_val, config);
+-            break;
+-        case 512:
+-            ggml_cuda_kernel_launch(topk_moe_cuda<512, has_bias>, launch_params,
+-                logits, weights, ids, bias, n_rows, n_expert_used, clamp_val, scale_val, config);
+-            break;
+-        case 576:
+-            ggml_cuda_kernel_launch(topk_moe_cuda<576, has_bias>, launch_params,
+-                logits, weights, ids, bias, n_rows, n_expert_used, clamp_val, scale_val, config);
+-            break;
+-        default:
+-            GGML_ASSERT(false && "fatal error");
++    if (n_expert <= 32) {
++        ggml_cuda_kernel_launch(topk_moe_cuda<32, has_bias>, launch_params,
++            logits, weights, ids, bias, n_rows, n_expert, n_expert_used, clamp_val, scale_val, config);
++    } else if (n_expert <= 64) {
++        ggml_cuda_kernel_launch(topk_moe_cuda<64, has_bias>, launch_params,
++            logits, weights, ids, bias, n_rows, n_expert, n_expert_used, clamp_val, scale_val, config);
++    } else if (n_expert <= 128) {
++        ggml_cuda_kernel_launch(topk_moe_cuda<128, has_bias>, launch_params,
++            logits, weights, ids, bias, n_rows, n_expert, n_expert_used, clamp_val, scale_val, config);
++    } else if (n_expert <= 256) {
++        ggml_cuda_kernel_launch(topk_moe_cuda<256, has_bias>, launch_params,
++            logits, weights, ids, bias, n_rows, n_expert, n_expert_used, clamp_val, scale_val, config);
++    } else if (n_expert <= 384) {
++        ggml_cuda_kernel_launch(topk_moe_cuda<384, has_bias>, launch_params,
++            logits, weights, ids, bias, n_rows, n_expert, n_expert_used, clamp_val, scale_val, config);
++    } else if (n_expert <= 512) {
++        ggml_cuda_kernel_launch(topk_moe_cuda<512, has_bias>, launch_params,
++            logits, weights, ids, bias, n_rows, n_expert, n_expert_used, clamp_val, scale_val, config);
++    } else if (n_expert <= 576) {
++        ggml_cuda_kernel_launch(topk_moe_cuda<576, has_bias>, launch_params,
++            logits, weights, ids, bias, n_rows, n_expert, n_expert_used, clamp_val, scale_val, config);
++    } else {
++        GGML_ASSERT(false && "fatal error");
+     }
+ }
+ 
+@@ -496,10 +466,9 @@ bool ggml_cuda_should_use_topk_moe(const ggml_tensor * gating_op,
+                                    const ggml_tensor * weights,
+                                    const ggml_tensor * logits,
+                                    const ggml_tensor * ids) {
+-    // must match an instantiation of launch_topk_moe_cuda: a power of 2 up to 512,
+-    // or one of the non-power-of-2 expert counts of supported models
++    // Support any expert count up to 576 (including Virtual REAP compacted counts).
+     const int n_expert = ids->nb[1] / ids->nb[0];
+-    if (((n_expert & (n_expert - 1)) != 0 || n_expert > 512) && n_expert != 288 && n_expert != 384 && n_expert != 576) {
++    if (n_expert < 1 || n_expert > 576) {
+         return false;
+     }
+ 
+diff --git a/src/llama-context.cpp b/src/llama-context.cpp
+index 39846dc75..fbf6d6bb5 100644
+--- a/src/llama-context.cpp
++++ b/src/llama-context.cpp
+@@ -243,6 +243,15 @@ llama_context::llama_context(
+     cparams.cb_eval           = params.cb_eval;
+     cparams.cb_eval_user_data = params.cb_eval_user_data;
+ 
++    if (cparams.cb_eval == nullptr && model.hparams.n_expert > 0 &&
++            model.arch != LLM_ARCH_DFLASH && model.arch != LLM_ARCH_EAGLE3) {
++        if (const char * reap_out = getenv("LLAMA_REAP_COLLECT"); reap_out != nullptr && *reap_out != '\0') {
++            reap_collector = std::make_unique<llama_reap_collector>(reap_out, model.hparams.n_layer_all, model.hparams.n_expert);
++            cparams.cb_eval = &llama_reap_collector::eval_cb;
++            cparams.cb_eval_user_data = reap_collector.get();
++        }
++    }
++
+     cparams.ctx_other = nullptr;
+ 
+     // kept for every architecture, cparams.ctx_other only for the ones that read the parent's state
+diff --git a/src/llama-context.h b/src/llama-context.h
+index 3a6bb23ae..18815e7f5 100644
+--- a/src/llama-context.h
++++ b/src/llama-context.h
+@@ -8,6 +8,7 @@
+ #include "llama-impl.h"
+ #include "llama-memory.h"
+ #include "llama-moe-cache.h"
++#include "llama-reap.h"
+ 
+ #include "ggml-cpp.h"
+ #include "ggml-opt.h"
+@@ -547,4 +548,6 @@ private:
+     mutable int32_t n_eval   = 0; // number of eval calls
+ 
+     mutable int32_t n_reused = 0; // number of times the previous graph was reused
++
++    std::unique_ptr<llama_reap_collector> reap_collector;
+ };
+diff --git a/src/llama-model-loader.cpp b/src/llama-model-loader.cpp
+index f37d699ac..725e52513 100644
+--- a/src/llama-model-loader.cpp
++++ b/src/llama-model-loader.cpp
+@@ -1359,10 +1359,14 @@ struct ggml_tensor * llama_model_loader::create_tensor(
+                     !(ggml_is_vector(scale_meta) && scale_meta->ne[0] == t_meta->ne[1])) {
+                 throw std::runtime_error(format("weight scale tensor '%s' must be scalar or have one value per output channel", scale_name.c_str()));
+             }
+-            if (scale_meta && op == GGML_OP_MUL_MAT_ID && !ggml_is_scalar(scale_meta) &&
+-                    !(ggml_is_vector(scale_meta) && scale_meta->ne[0] == t_meta->ne[2]) &&
+-                    !(scale_meta->ne[0] == t_meta->ne[1] && scale_meta->ne[1] == t_meta->ne[2] && scale_meta->ne[2] == 1 && scale_meta->ne[3] == 1)) {
+-                throw std::runtime_error(format("weight scale tensor '%s' must be scalar, per expert or per output channel and expert", scale_name.c_str()));
++            if (scale_meta && op == GGML_OP_MUL_MAT_ID && !ggml_is_scalar(scale_meta)) {
++                const int64_t exp_n = reap.active && t_meta->ne[2] == (int64_t) reap.kept_n_expert
++                    ? (int64_t) reap.orig_n_expert
++                    : t_meta->ne[2];
++                if (!(ggml_is_vector(scale_meta) && (scale_meta->ne[0] == t_meta->ne[2] || scale_meta->ne[0] == exp_n)) &&
++                        !(scale_meta->ne[0] == t_meta->ne[1] && (scale_meta->ne[1] == t_meta->ne[2] || scale_meta->ne[1] == exp_n) && scale_meta->ne[2] == 1 && scale_meta->ne[3] == 1)) {
++                    throw std::runtime_error(format("weight scale tensor '%s' must be scalar, per expert or per output channel and expert", scale_name.c_str()));
++                }
+             }
+         }
+ 
+@@ -1499,7 +1503,21 @@ struct ggml_tensor * llama_model_loader::create_tensor(
+     }
+ 
+     LLAMA_LOG_DEBUG("%s: loading tensor %s\n", __func__, tn.str().c_str());
+-    const struct ggml_tensor * cur = check_tensor_dims(tn.str(), ne, !(flags & TENSOR_NOT_REQUIRED), flags & TENSOR_ALLOW_RESHAPE);
++    const struct ggml_tensor * cur = nullptr;
++    int32_t reap_edim = -1;
++    if (reap.active) {
++        const struct ggml_tensor * raw_meta = get_tensor_meta(tn.str().c_str());
++        if (raw_meta != nullptr) {
++            std::vector<int64_t> req_ne(ne.begin(), ne.end());
++            reap_edim = reap.match_compacted_dim(tn.bid, raw_meta, req_ne);
++            if (reap_edim >= 0) {
++                cur = raw_meta;
++            }
++        }
++    }
++    if (cur == nullptr) {
++        cur = check_tensor_dims(tn.str(), ne, !(flags & TENSOR_NOT_REQUIRED), flags & TENSOR_ALLOW_RESHAPE);
++    }
+     if (cur == NULL) {
+         return NULL;
+     }
+@@ -1510,7 +1528,7 @@ struct ggml_tensor * llama_model_loader::create_tensor(
+     }
+ 
+     ggml_tensor t_meta = *cur;
+-    if (flags & TENSOR_ALLOW_RESHAPE) {
++    if ((flags & TENSOR_ALLOW_RESHAPE) || reap_edim >= 0) {
+         for (size_t dim = 0; dim < GGML_MAX_DIMS; dim++) {
+             t_meta.ne[dim] = dim < ne.size() ? ne.begin()[dim] : 1;
+             if (dim == 0) {
+@@ -1523,7 +1541,9 @@ struct ggml_tensor * llama_model_loader::create_tensor(
+         }
+     }
+ 
+-    GGML_ASSERT(ggml_nbytes(&t_meta) == ggml_nbytes(cur));
++    if (reap_edim < 0) {
++        GGML_ASSERT(ggml_nbytes(&t_meta) == ggml_nbytes(cur));
++    }
+ 
+     ggml_backend_buffer_type_t buft = buft_for_tensor(&t_meta);
+     if (buft == nullptr) {
+@@ -1545,6 +1565,10 @@ struct ggml_tensor * llama_model_loader::create_tensor(
+     struct ggml_tensor * tensor = ggml_dup_tensor(ctx, &t_meta);
+     ggml_set_name(tensor, ggml_get_name(&t_meta));
+ 
++    if (reap_edim >= 0) {
++        reap.register_tensor(tensor, tn.bid, reap_edim, cur->nb[reap_edim], ggml_nbytes(cur), ggml_nbytes(tensor));
++    }
++
+     if (duplicated) {
+         size_data += ggml_nbytes(&t_meta);
+     } else {
+@@ -1632,6 +1656,9 @@ void llama_model_loader::init_mappings(bool prefetch, llama_mlocks * mlock_mmaps
+     for (const auto & it : weights_map) {
+         size_data += ggml_nbytes(it.second.tensor);
+     }
++    if (reap.active && size_data > reap.bytes_saved) {
++        size_data -= reap.bytes_saved;
++    }
+ }
+ 
+ using mapping_ranges = std::vector<llama_model_loader::mapping_range>;
+@@ -1897,6 +1924,16 @@ bool llama_model_loader::load_all_data(
+ 
+         const bool from_mapping = use_mmap || lazy.has(cur);
+ 
++        if (const auto * reap_comp = reap.find(cur)) {
++            reap.load_compacted_tensor(cur, weight, reap_comp, from_mapping, mappings, files, read_buf,
++                                       upload_backend, host_ptrs, events, buffer_idx, buffer_size);
++            size_done += n_size;
++            if (!is_lazy_no_io) {
++                size_done_eager += n_size;
++            }
++            continue;
++        }
++
+         if (from_mapping) {
+             const auto & mapping = mappings.at(weight->idx);
+             uint8_t * data = (uint8_t *) mapping->addr() + weight->offs;
+@@ -2060,6 +2097,7 @@ bool llama_model_loader::load_all_data(
+ 
+     // check if this is the last call and do final cleanup
+     if (size_done >= size_data) {
++        reap.log_load_stats();
+         // unmap offloaded tensors and metadata
+         if (use_mmap) {
+             for (uint32_t idx = 0; idx < mappings.size(); idx++) {
+diff --git a/src/llama-model-loader.h b/src/llama-model-loader.h
+index adb81a887..47641670c 100644
+--- a/src/llama-model-loader.h
++++ b/src/llama-model-loader.h
+@@ -6,6 +6,7 @@
+ #include "llama-arch.h"
+ #include "llama-hparams.h"
+ #include "llama-mmap.h"
++#include "llama-reap.h"
+ 
+ #include "ggml-cpp.h"
+ 
+@@ -184,6 +185,8 @@ struct llama_model_loader {
+     ggml_backend_buffer_type_t first_moved_from_buft = nullptr;
+     ggml_backend_buffer_type_t first_moved_to_buft = nullptr;
+ 
++    llama_reap_compactor reap;
++
+     llama_model_loader(
+         struct gguf_context * metadata,
+         llama_model_set_tensor_data_t set_tensor_data,
+diff --git a/src/llama-model.cpp b/src/llama-model.cpp
+index 1e7337629..b9ade71b9 100644
+--- a/src/llama-model.cpp
++++ b/src/llama-model.cpp
+@@ -1698,6 +1698,8 @@ void llama_model_base::load_hparams(llama_model_loader & ml) {
+         GGML_ASSERT(hparams.n_expert_groups == 0);
+     }
+ 
++    ml.reap.init_from_env(hparams);
++
+     std::fill(hparams.n_head_arr.begin(),       hparams.n_head_arr.end(),       0);
+     std::fill(hparams.n_head_kv_arr.begin(),    hparams.n_head_kv_arr.end(),    0);
+     std::fill(hparams.n_ff_arr.begin(),         hparams.n_ff_arr.end(),         0);
+@@ -2095,8 +2097,9 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
+ 
+         // a lazy context is mapped whatever the load mode, but the memory-fit pass maps nothing
+         const bool is_lazy_mapped = ctx_key.lazy && !ml.no_alloc;
++        const bool reap_needs_alloc = !is_lazy_mapped && ml.reap.ctx_has_compacted(ctx);
+ 
+-        if ((ml.use_mmap || is_lazy_mapped) && use_mmap_buffer && buffer_from_host_ptr_supported && is_default_buft) {
++        if ((ml.use_mmap || is_lazy_mapped) && use_mmap_buffer && !reap_needs_alloc && buffer_from_host_ptr_supported && is_default_buft) {
+             GGML_ASSERT(!ml.no_alloc);
+             const size_t max_size = ggml_get_max_tensor_size(ctx);
+ 
+@@ -2616,9 +2619,20 @@ ggml_tensor * llama_model_base::create_tensor(llama_model_loader & ml, const LLM
+             }
+             ne = gguf_get_tensor_ne(ml.metadata, tid);
+         }
++        int64_t s_ne[4] = { ne[0], ne[1], ne[2], ne[3] };
++        if (t != nullptr && ml.reap.find(t) != nullptr) {
++            for (int d = 3; d >= 0; --d) {
++                if (s_ne[d] > 1) {
++                    if (s_ne[d] == (int64_t) ml.reap.orig_n_expert) {
++                        s_ne[d] = (int64_t) ml.reap.kept_n_expert;
++                    }
++                    break;
++                }
++            }
++        }
+         ggml_tensor * s = ml.create_tensor(
+             hparams, &pimpl->cpu_buft_list, pimpl->dev_input.buft_list, pimpl->dev_output.buft_list, buft_list_layer,
+-            tn_s, {ne[0], ne[1], ne[2], ne[3]}, scale_flags);
++            tn_s, {s_ne[0], s_ne[1], s_ne[2], s_ne[3]}, scale_flags);
+         if (t != nullptr && s != nullptr) {
+             if (s->type != GGML_TYPE_F32) {
+                 throw std::runtime_error(format("scale tensor %s must be F32", s->name));
+diff --git a/src/llama-reap.h b/src/llama-reap.h
+new file mode 100644
+index 000000000..f45eb367d
+--- /dev/null
++++ b/src/llama-reap.h
+@@ -0,0 +1,891 @@
++#pragma once
++
++// Blackwell OPS On-the-Fly Virtual REAP (header-only, env-var configured, zero disk GGUF mutation):
++//   1. Incremental REAP1 Collector (LLAMA_REAP_COLLECT=<path.reap>):
++//        Hooks eval callback to record true REAP saliency sum( |g_{l,e}(x)| * ||f_{l,e}(x)||_2 )
++//        and hit counts per (layer, expert). Re-feedable anytime (merges associatively on disk).
++//   2. On-the-Fly Virtual Load Compactor (LLAMA_REAP_PROFILE=<path.reap>, LLAMA_REAP_PRUNE_PCT=<0..60>):
++//        At model load time, selects top M = round(E * (1 - prune_pct/100)) experts per layer,
++//        sets hparams.n_expert = M, allocates compacted VRAM/RAM tensors, and reads only kept
++//        contiguous expert slices from the untouched GGUF. Zero runtime overhead.
++
++#include "ggml.h"
++#include "ggml-backend.h"
++#include "ggml-cpp.h"
++
++#include <algorithm>
++#include <chrono>
++#include <cmath>
++#include <cstdint>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <ctime>
++#include <filesystem>
++#include <mutex>
++#include <numeric>
++#include <string>
++#include <unordered_map>
++#include <vector>
++
++#if defined(_WIN32)
++#    ifndef WIN32_LEAN_AND_MEAN
++#        define WIN32_LEAN_AND_MEAN
++#    endif
++#    ifndef NOMINMAX
++#        define NOMINMAX
++#    endif
++#    include <windows.h>
++#endif
++
++// -----------------------------------------------------------------------------
++// REAP1 binary format (little-endian):
++//   Header (32 B):
++//     char     magic[4]        = "REAP"
++//     uint32_t version         = 1
++//     uint32_t n_layer
++//     uint32_t n_expert
++//     uint64_t total_tokens
++//     uint64_t updated_unix_s
++//   Body:
++//     uint64_t layer_tokens[n_layer]
++//     uint64_t expert_hits[n_layer * n_expert]
++//     double   reap_sum[n_layer * n_expert]
++// -----------------------------------------------------------------------------
++struct llama_reap_profile_data {
++    static constexpr uint32_t VERSION   = 1;
++    static constexpr size_t   HDR_BYTES = 32;
++
++    uint32_t n_layer      = 0;
++    uint32_t n_expert     = 0;
++    uint64_t total_tokens = 0;
++    uint64_t updated_s    = 0;
++    std::vector<uint64_t> layer_tokens;
++    std::vector<uint64_t> expert_hits;
++    std::vector<double>   reap_sum;
++
++    void reset(uint32_t nl, uint32_t ne) {
++        n_layer      = nl;
++        n_expert     = ne;
++        total_tokens = 0;
++        updated_s    = 0;
++        layer_tokens.assign(nl, 0);
++        expert_hits.assign((size_t) nl * ne, 0);
++        reap_sum.assign((size_t) nl * ne, 0.0);
++    }
++
++    bool load(const std::string & path) {
++        FILE * f = fopen(path.c_str(), "rb");
++        if (f == nullptr) {
++            return false;
++        }
++        uint8_t hdr[HDR_BYTES];
++        if (fread(hdr, 1, HDR_BYTES, f) != HDR_BYTES || memcmp(hdr, "REAP", 4) != 0) {
++            fclose(f);
++            return false;
++        }
++        uint32_t ver = 0, nl = 0, ne = 0;
++        uint64_t tot = 0, ts = 0;
++        memcpy(&ver, hdr + 4,  4);
++        memcpy(&nl,  hdr + 8,  4);
++        memcpy(&ne,  hdr + 12, 4);
++        memcpy(&tot, hdr + 16, 8);
++        memcpy(&ts,  hdr + 24, 8);
++        if (ver != VERSION || nl == 0 || ne == 0) {
++            fclose(f);
++            return false;
++        }
++        const size_t n_exp_tot = (size_t) nl * ne;
++        std::vector<uint64_t> lt(nl);
++        std::vector<uint64_t> eh(n_exp_tot);
++        std::vector<double>   rs(n_exp_tot);
++        const bool ok =
++            fread(lt.data(), sizeof(uint64_t), nl,        f) == nl &&
++            fread(eh.data(), sizeof(uint64_t), n_exp_tot, f) == n_exp_tot &&
++            fread(rs.data(), sizeof(double),   n_exp_tot, f) == n_exp_tot;
++        fclose(f);
++        if (!ok) {
++            return false;
++        }
++        n_layer      = nl;
++        n_expert     = ne;
++        total_tokens = tot;
++        updated_s    = ts;
++        layer_tokens = std::move(lt);
++        expert_hits  = std::move(eh);
++        reap_sum     = std::move(rs);
++        return true;
++    }
++
++    bool save_atomic(const std::string & path) const {
++        if (n_layer == 0 || n_expert == 0) {
++            return false;
++        }
++        {
++            std::error_code ec;
++            const auto parent = std::filesystem::path(path).parent_path();
++            if (!parent.empty()) {
++                std::filesystem::create_directories(parent, ec);
++            }
++        }
++        const std::string tmp = path + ".tmp";
++        FILE * f = fopen(tmp.c_str(), "wb");
++        if (f == nullptr) {
++            return false;
++        }
++        uint8_t hdr[HDR_BYTES] = {};
++        const uint32_t ver = VERSION;
++        const uint64_t now = (uint64_t) std::time(nullptr);
++        memcpy(hdr + 0,  "REAP",        4);
++        memcpy(hdr + 4,  &ver,          4);
++        memcpy(hdr + 8,  &n_layer,      4);
++        memcpy(hdr + 12, &n_expert,     4);
++        memcpy(hdr + 16, &total_tokens, 8);
++        memcpy(hdr + 24, &now,          8);
++
++        const size_t n_exp_tot = (size_t) n_layer * n_expert;
++        bool ok = fwrite(hdr, 1, HDR_BYTES, f) == HDR_BYTES;
++        ok = ok && fwrite(layer_tokens.data(), sizeof(uint64_t), n_layer,   f) == n_layer;
++        ok = ok && fwrite(expert_hits.data(),  sizeof(uint64_t), n_exp_tot, f) == n_exp_tot;
++        ok = ok && fwrite(reap_sum.data(),     sizeof(double),   n_exp_tot, f) == n_exp_tot;
++        fflush(f);
++        fclose(f);
++        if (!ok) {
++            std::remove(tmp.c_str());
++            return false;
++        }
++#if defined(_WIN32)
++        if (!MoveFileExA(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
++            std::remove(tmp.c_str());
++            return false;
++        }
++#else
++        if (std::rename(tmp.c_str(), path.c_str()) != 0) {
++            std::remove(tmp.c_str());
++            return false;
++        }
++#endif
++        return true;
++    }
++};
++
++// -----------------------------------------------------------------------------
++// Phase 1: True REAP Saliency Collector (attached to cb_eval when LLAMA_REAP_COLLECT is set)
++// -----------------------------------------------------------------------------
++struct llama_reap_collector {
++    std::string             path;
++    llama_reap_profile_data prof;
++    std::vector<std::vector<int32_t>> cur_ids; // [n_layer]
++    std::vector<std::vector<float>>   cur_w;   // [n_layer]
++    std::vector<uint8_t>              topk_raw;
++    std::vector<float>                down_buf;
++    std::mutex                        mtx;
++    uint64_t                          dirty_tokens = 0;
++    uint64_t                          save_count   = 0;
++    bool                              debug_log    = false;
++    int                               debug_budget = 0;
++    std::chrono::steady_clock::time_point last_save_tp = std::chrono::steady_clock::now();
++
++    llama_reap_collector(std::string out_path, uint32_t n_layer, uint32_t n_expert)
++        : path(std::move(out_path)) {
++        const char * dbg = getenv("LLAMA_REAP_DEBUG");
++        debug_log = dbg != nullptr && atoi(dbg) > 0;
++        debug_budget = debug_log ? 24 : 0;
++        llama_reap_profile_data existing;
++        if (existing.load(path) && existing.n_layer == n_layer && existing.n_expert == n_expert) {
++            prof = std::move(existing);
++            fprintf(stderr, "llama_reap: resuming REAP1 collection (%u layers x %u experts, %llu existing tokens) -> %s\n",
++                n_layer, n_expert, (unsigned long long) prof.total_tokens, path.c_str());
++        } else {
++            prof.reset(n_layer, n_expert);
++            fprintf(stderr, "llama_reap: starting REAP1 collection (%u layers x %u experts) -> %s\n",
++                n_layer, n_expert, path.c_str());
++        }
++        cur_ids.resize(n_layer);
++        cur_w.resize(n_layer);
++    }
++
++    ~llama_reap_collector() {
++        flush(true);
++    }
++
++    void flush(bool force) {
++        std::lock_guard<std::mutex> lk(mtx);
++        if (dirty_tokens == 0) {
++            return;
++        }
++        const auto now = std::chrono::steady_clock::now();
++        if (!force && save_count > 0 && dirty_tokens < 256 * (uint64_t) prof.n_layer &&
++            std::chrono::duration_cast<std::chrono::seconds>(now - last_save_tp).count() < 2) {
++            return;
++        }
++        // Derive total_tokens as max across layers so partial passes stay accurate
++        uint64_t max_lt = prof.total_tokens;
++        for (uint64_t lt : prof.layer_tokens) {
++            max_lt = std::max(max_lt, lt);
++        }
++        prof.total_tokens = max_lt;
++        if (prof.save_atomic(path)) {
++            dirty_tokens = 0;
++            last_save_tp = now;
++            ++save_count;
++            if (force || save_count == 1) {
++                fprintf(stderr, "llama_reap: saved REAP1 profile (%llu total tokens) -> %s\n",
++                    (unsigned long long) prof.total_tokens, path.c_str());
++            }
++        }
++    }
++
++    static int parse_layer_suffix(const char * name, const char * prefix) {
++        const size_t plen = strlen(prefix);
++        if (strncmp(name, prefix, plen) != 0) {
++            return -1;
++        }
++        const char * p = name + plen;
++        if (*p < '0' || *p > '9') {
++            return -1;
++        }
++        char * end = nullptr;
++        const long il = strtol(p, &end, 10);
++        if (end == p || *end != '\0' || il < 0) {
++            return -1;
++        }
++        return (int) il;
++    }
++
++    enum class match_kind {
++        NONE,
++        TOPK,
++        WEIGHTS,
++        DOWN,
++    };
++
++    match_kind classify(const char * name, int & out_il) const {
++        if (name == nullptr || strncmp(name, "ffn_moe_", 8) != 0) {
++            return match_kind::NONE;
++        }
++        int il = -1;
++        if ((il = parse_layer_suffix(name, "ffn_moe_topk-")) >= 0) {
++            if ((uint32_t) il < prof.n_layer) { out_il = il; return match_kind::TOPK; }
++        } else if ((il = parse_layer_suffix(name, "ffn_moe_weights_scaled-")) >= 0 ||
++                   (il = parse_layer_suffix(name, "ffn_moe_weights_norm-")) >= 0 ||
++                   (il = parse_layer_suffix(name, "ffn_moe_weights_softmax-")) >= 0 ||
++                   (il = parse_layer_suffix(name, "ffn_moe_weights-")) >= 0) {
++            if ((uint32_t) il < prof.n_layer) { out_il = il; return match_kind::WEIGHTS; }
++        } else if ((il = parse_layer_suffix(name, "ffn_moe_down-")) >= 0) {
++            if ((uint32_t) il < prof.n_layer) { out_il = il; return match_kind::DOWN; }
++        }
++        return match_kind::NONE;
++    }
++
++    static bool eval_cb(ggml_tensor * t, bool ask, void * user_data) {
++        auto * self = static_cast<llama_reap_collector *>(user_data);
++        int il = -1;
++        const match_kind kind = self->classify(t->name, il);
++        if (kind == match_kind::NONE) {
++            return false;
++        }
++        if (ask) {
++            return true;
++        }
++
++        if (self->debug_log && il == 0 && self->debug_budget > 0) {
++            --self->debug_budget;
++            fprintf(stderr, "llama_reap_dbg: %s type=%d ne=[%lld,%lld,%lld,%lld] nb=[%zu,%zu,%zu,%zu] contig=%d\n",
++                t->name, (int) t->type,
++                (long long) t->ne[0], (long long) t->ne[1], (long long) t->ne[2], (long long) t->ne[3],
++                t->nb[0], t->nb[1], t->nb[2], t->nb[3], (int) ggml_is_contiguous(t));
++        }
++
++        if (kind == match_kind::TOPK) {
++            if (t->type != GGML_TYPE_I32 || t->nb[0] != sizeof(int32_t)) {
++                return true;
++            }
++            const int64_t ne0 = t->ne[0]; // n_expert_used
++            const int64_t ne1 = t->ne[1]; // n_tokens
++            const size_t  n   = (size_t) ne0 * (size_t) ne1;
++            if (n == 0) {
++                return true;
++            }
++            std::lock_guard<std::mutex> lk(self->mtx);
++            self->cur_ids[il].resize(n);
++            if (ggml_is_contiguous(t)) {
++                ggml_backend_tensor_get(t, self->cur_ids[il].data(), 0, n * sizeof(int32_t));
++            } else {
++                const size_t stride_bytes = t->nb[1];
++                const size_t row_bytes    = (size_t) ne0 * sizeof(int32_t);
++                const size_t total_bytes  = (size_t) (ne1 - 1) * stride_bytes + row_bytes;
++                self->topk_raw.resize(total_bytes);
++                ggml_backend_tensor_get(t, self->topk_raw.data(), 0, total_bytes);
++                for (int64_t r = 0; r < ne1; ++r) {
++                    memcpy(self->cur_ids[il].data() + (size_t) r * (size_t) ne0,
++                           self->topk_raw.data()    + (size_t) r * stride_bytes,
++                           row_bytes);
++                }
++            }
++            return true;
++        }
++
++        if (kind == match_kind::WEIGHTS) {
++            if (t->type != GGML_TYPE_F32 || !ggml_is_contiguous(t)) {
++                return true;
++            }
++            const size_t n = (size_t) ggml_nelements(t);
++            std::lock_guard<std::mutex> lk(self->mtx);
++            self->cur_w[il].resize(n);
++            ggml_backend_tensor_get(t, self->cur_w[il].data(), 0, n * sizeof(float));
++            return true;
++        }
++
++        if (kind == match_kind::DOWN) {
++            if (t->type != GGML_TYPE_F32 || !ggml_is_contiguous(t)) {
++                return true;
++            }
++            const int64_t n_embd   = t->ne[0];
++            const int64_t n_used   = t->ne[1];
++            const int64_t n_tokens = t->ne[2];
++            if (n_embd <= 0 || n_used <= 0 || n_tokens <= 0) {
++                return true;
++            }
++            const size_t expected_slots = (size_t) n_used * (size_t) n_tokens;
++            const size_t total_floats   = (size_t) n_embd * expected_slots;
++
++            {
++                std::lock_guard<std::mutex> lk(self->mtx);
++                if (self->cur_ids[il].size() != expected_slots || self->cur_w[il].size() != expected_slots) {
++                    return true;
++                }
++                self->down_buf.resize(total_floats);
++                ggml_backend_tensor_get(t, self->down_buf.data(), 0, total_floats * sizeof(float));
++
++                const int32_t * ids = self->cur_ids[il].data();
++                const float   * wts = self->cur_w[il].data();
++                const size_t    base_idx = (size_t) il * self->prof.n_expert;
++
++                for (size_t s = 0; s < expected_slots; ++s) {
++                    const int32_t e = ids[s];
++                    if (e < 0 || (uint32_t) e >= self->prof.n_expert) {
++                        continue;
++                    }
++                    const float g = fabsf(wts[s]);
++                    const float * vec = self->down_buf.data() + s * (size_t) n_embd;
++                    double sq = 0.0;
++                    for (int64_t d = 0; d < n_embd; ++d) {
++                        const double v = (double) vec[d];
++                        sq += v * v;
++                    }
++                    const double norm = sqrt(sq);
++                    self->prof.reap_sum[base_idx + (size_t) e]    += (double) g * norm;
++                    self->prof.expert_hits[base_idx + (size_t) e] += 1;
++                }
++                self->prof.layer_tokens[il] += (uint64_t) n_tokens;
++                self->dirty_tokens          += (uint64_t) n_tokens;
++            }
++            if ((uint32_t) il + 1 == self->prof.n_layer) {
++                self->flush(false);
++            }
++        }
++        return true;
++    }
++};
++
++// -----------------------------------------------------------------------------
++// Phase 2: On-the-Fly Virtual REAP Load Compactor (inside llama_model_loader)
++// -----------------------------------------------------------------------------
++struct llama_reap_compactor {
++    struct keep_run {
++        int32_t src_start = 0; // first expert index in original GGUF
++        int32_t dst_start = 0; // first expert index in compacted tensor
++        int32_t count     = 0; // number of contiguous experts in this run
++    };
++
++    struct compacted_tensor {
++        int32_t il          = -1;
++        int32_t edim        = -1;
++        size_t  slice_bytes = 0; // byte stride of 1 expert along edim
++        size_t  orig_bytes  = 0;
++    };
++
++    bool     active        = false;
++    uint32_t n_layer       = 0;
++    uint32_t orig_n_expert = 0;
++    uint32_t kept_n_expert = 0;
++    double   prune_pct     = 0.0;
++    size_t   bytes_saved   = 0;
++    std::string profile_path;
++
++    std::vector<std::vector<int32_t>>  keep_ids;  // [n_layer][kept_n_expert], sorted ascending
++    std::vector<std::vector<keep_run>> keep_runs; // [n_layer], coalesced contiguous runs
++    std::unordered_map<const ggml_tensor *, compacted_tensor> tensors;
++
++    template <typename HParams>
++    void init_from_env(HParams & hparams) {
++        const char * prof_env  = getenv("LLAMA_REAP_PROFILE");
++        const char * prune_env = getenv("LLAMA_REAP_PRUNE_PCT");
++        if (prof_env == nullptr || *prof_env == '\0' || prune_env == nullptr || *prune_env == '\0') {
++            return;
++        }
++        const double req_pct = atof(prune_env);
++        if (req_pct <= 0.0 || req_pct >= 80.0 || hparams.n_expert == 0) {
++            return;
++        }
++
++        llama_reap_profile_data prof;
++        if (!prof.load(prof_env)) {
++            fprintf(stderr, "llama_reap: failed to load REAP1 profile %s — skipping virtual REAP\n", prof_env);
++            return;
++        }
++        // Skip mismatched models (e.g. draft model dspark has different n_layer/n_expert!)
++        if (prof.n_layer != hparams.n_layer_all || prof.n_expert != hparams.n_expert) {
++            return;
++        }
++
++        const uint32_t orig_e = hparams.n_expert;
++        const uint32_t min_e  = std::max<uint32_t>(hparams.n_expert_used_max() * 2, 16);
++        uint32_t kept_e = (uint32_t) std::llround((double) orig_e * (1.0 - req_pct / 100.0));
++        kept_e = std::clamp(kept_e, min_e, orig_e > 1 ? orig_e - 1 : orig_e);
++
++        const uint32_t n_groups = hparams.n_expert_groups > 1 ? hparams.n_expert_groups : 1;
++        if (n_groups > 1) {
++            kept_e = (kept_e / n_groups) * n_groups;
++            if (kept_e < n_groups || kept_e < min_e) {
++                fprintf(stderr, "llama_reap: grouped routing (%u groups) too small to prune to %.1f%% — skipping\n",
++                    n_groups, req_pct);
++                return;
++            }
++        }
++        if (kept_e >= orig_e) {
++            return;
++        }
++
++        const char * metric_env = getenv("LLAMA_REAP_METRIC");
++        const bool use_mean = metric_env != nullptr && strcmp(metric_env, "mean") == 0;
++
++        n_layer       = prof.n_layer;
++        orig_n_expert = orig_e;
++        kept_n_expert = kept_e;
++        prune_pct     = 100.0 * (double) (orig_e - kept_e) / (double) orig_e;
++        profile_path  = prof_env;
++        keep_ids.resize(n_layer);
++        keep_runs.resize(n_layer);
++
++        const uint32_t per_grp_orig = orig_e / n_groups;
++        const uint32_t per_grp_kept = kept_e / n_groups;
++
++        for (uint32_t il = 0; il < n_layer; ++il) {
++            std::vector<int32_t> kept;
++            kept.reserve(kept_e);
++
++            if (prof.layer_tokens[il] == 0) {
++                // Unprofiled layer (e.g. nextn MTP block): keep prefix per group
++                for (uint32_t g = 0; g < n_groups; ++g) {
++                    for (uint32_t k = 0; k < per_grp_kept; ++k) {
++                        kept.push_back((int32_t) (g * per_grp_orig + k));
++                    }
++                }
++            } else {
++                const size_t base = (size_t) il * orig_e;
++                for (uint32_t g = 0; g < n_groups; ++g) {
++                    std::vector<int32_t> idx(per_grp_orig);
++                    std::iota(idx.begin(), idx.end(), (int32_t) (g * per_grp_orig));
++                    auto score_of = [&](int32_t e) -> double {
++                        const double s = prof.reap_sum[base + (size_t) e];
++                        if (!use_mean) {
++                            return s;
++                        }
++                        const uint64_t h = prof.expert_hits[base + (size_t) e];
++                        return h > 0 ? s / (double) h : 0.0;
++                    };
++                    std::partial_sort(idx.begin(), idx.begin() + per_grp_kept, idx.end(),
++                        [&](int32_t a, int32_t b) {
++                            const double sa = score_of(a);
++                            const double sb = score_of(b);
++                            if (sa != sb) return sa > sb;
++                            const uint64_t ha = prof.expert_hits[base + (size_t) a];
++                            const uint64_t hb = prof.expert_hits[base + (size_t) b];
++                            return ha != hb ? ha > hb : a < b;
++                        });
++                    idx.resize(per_grp_kept);
++                    // Sort ascending so disk reads are strictly sequential and coalesce into big chunks
++                    std::sort(idx.begin(), idx.end());
++                    kept.insert(kept.end(), idx.begin(), idx.end());
++                }
++            }
++
++            // Build contiguous runs for fast coalesced Direct-I/O loading
++            auto & runs = keep_runs[il];
++            for (size_t i = 0; i < kept.size(); ) {
++                int32_t count = 1;
++                while (i + (size_t) count < kept.size() && kept[i + count] == kept[i] + count) {
++                    count++;
++                }
++                runs.push_back({ kept[i], (int32_t) i, count });
++                i += (size_t) count;
++            }
++            keep_ids[il] = std::move(kept);
++        }
++
++        hparams.n_expert = kept_e;
++        active = true;
++
++        fprintf(stderr, "llama_reap: ON-THE-FLY VIRTUAL REAP ACTIVE: %u -> %u experts/layer (-%.1f%%, metric=%s) from %s (%llu cal tokens)\n",
++            orig_e, kept_e, prune_pct, use_mean ? "mean" : "sum", prof_env, (unsigned long long) prof.total_tokens);
++    }
++
++    // Returns the compacted expert dim (0, 1, or 2) if `meta` is a repeating-layer tensor
++    // whose outermost non-1 dim was compacted from orig_n_expert -> kept_n_expert, else -1.
++    int32_t match_compacted_dim(int32_t bid, const ggml_tensor * meta, const std::vector<int64_t> & req_ne) const {
++        if (!active || meta == nullptr || bid < 0 || (uint32_t) bid >= n_layer) {
++            return -1;
++        }
++        // Find outermost non-1 dim in meta
++        int32_t outer = -1;
++        for (int32_t d = GGML_MAX_DIMS - 1; d >= 0; --d) {
++            if (meta->ne[d] > 1) {
++                outer = d;
++                break;
++            }
++        }
++        if (outer < 0 || meta->ne[outer] != (int64_t) orig_n_expert) {
++            return -1;
++        }
++        if ((size_t) outer >= req_ne.size() || req_ne[outer] != (int64_t) kept_n_expert) {
++            return -1;
++        }
++        // All other dims must match identically
++        for (int32_t d = 0; d < GGML_MAX_DIMS; ++d) {
++            if (d == outer) continue;
++            const int64_t want = (size_t) d < req_ne.size() ? req_ne[d] : 1;
++            if (meta->ne[d] != want) {
++                return -1;
++            }
++        }
++        return outer;
++    }
++
++    void register_tensor(const ggml_tensor * tensor, int32_t bid, int32_t edim, size_t slice_bytes, size_t orig_bytes, size_t new_bytes) {
++        tensors[tensor] = { bid, edim, slice_bytes, orig_bytes };
++        if (orig_bytes > new_bytes) {
++            bytes_saved += (orig_bytes - new_bytes);
++        }
++    }
++
++    bool ctx_has_compacted(ggml_context * ctx) const {
++        if (!active || tensors.empty()) {
++            return false;
++        }
++        for (ggml_tensor * t = ggml_get_first_tensor(ctx); t != nullptr; t = ggml_get_next_tensor(ctx, t)) {
++            if (tensors.find(t) != tensors.end()) {
++                return true;
++            }
++        }
++        return false;
++    }
++
++    const compacted_tensor * find(const ggml_tensor * t) const {
++        if (!active) return nullptr;
++        const auto it = tensors.find(t);
++        return it != tensors.end() ? &it->second : nullptr;
++    }
++
++    mutable uint64_t prof_dio_us      = 0;
++    mutable uint64_t prof_memcpy_us   = 0;
++    mutable uint64_t prof_dma_us      = 0;
++    mutable uint64_t prof_single_runs = 0;
++    mutable uint64_t prof_multi_spans = 0;
++    mutable uint64_t prof_fallback    = 0;
++    mutable uint64_t prof_read_bytes  = 0;
++
++    void log_load_stats() const {
++        const char * dbg = getenv("LLAMA_REAP_DEBUG");
++        if (!active || dbg == nullptr || atoi(dbg) <= 0 || (prof_single_runs + prof_multi_spans + prof_fallback) == 0) {
++            return;
++        }
++        fprintf(stderr, "llama_reap: load stats: read=%.1f GiB | dio=%.2fs memcpy=%.2fs dma=%.2fs | single=%llu multi=%llu fallback=%llu\n",
++            (double) prof_read_bytes / (1024.0 * 1024.0 * 1024.0),
++            (double) prof_dio_us / 1e6,
++            (double) prof_memcpy_us / 1e6,
++            (double) prof_dma_us / 1e6,
++            (unsigned long long) prof_single_runs,
++            (unsigned long long) prof_multi_spans,
++            (unsigned long long) prof_fallback);
++    }
++
++    // Load only the kept expert slices of `cur` from `weight` (works for mmap, host DIO, and async GPU DMA!).
++    template <typename Weight, typename Mappings, typename Files>
++    void load_compacted_tensor(
++            ggml_tensor * cur,
++            const Weight * weight,
++            const compacted_tensor * comp,
++            bool from_mapping,
++            const Mappings & mappings,
++            const Files & files,
++            ggml_backend_buffer_ptr & read_buf,
++            ggml_backend_t upload_backend,
++            const std::vector<void *> & host_ptrs,
++            const std::vector<ggml_backend_event_t> & events,
++            size_t & buffer_idx,
++            size_t buffer_size) const {
++        const auto & runs = keep_runs[comp->il];
++        const size_t slice_bytes = comp->slice_bytes;
++
++        if (from_mapping) {
++            const auto & mapping = mappings.at(weight->idx);
++            const uint8_t * base = (const uint8_t *) mapping->addr() + weight->offs;
++            for (const auto & r : runs) {
++                const size_t src_offs = (size_t) r.src_start * slice_bytes;
++                const size_t dst_offs = (size_t) r.dst_start * slice_bytes;
++                const size_t n_bytes  = (size_t) r.count     * slice_bytes;
++                ggml_backend_tensor_set(cur, base + src_offs, dst_offs, n_bytes);
++            }
++            return;
++        }
++
++        const auto & file = files.at(weight->idx);
++        const size_t align = std::max<size_t>(1, file->read_alignment());
++
++        // Fast path for small tensors (routers ffn_gate_inp, biases, per-expert scales <= 16 MiB):
++        // one aligned read of the whole original tensor + gather in RAM -> single GPU upload!
++        if (comp->orig_bytes <= 16ull * 1024 * 1024) {
++            const size_t aligned_offs = weight->offs & ~(align - 1);
++            const size_t pad          = weight->offs - aligned_offs;
++            const size_t read_size    = (pad + comp->orig_bytes + align - 1) & ~(align - 1);
++            const size_t need_buf     = read_size + align;
++            const size_t cur_buf_sz   = read_buf ? ggml_backend_buffer_get_size(read_buf.get()) : 0;
++            if (!read_buf || cur_buf_sz < need_buf) {
++                read_buf.reset();
++                read_buf.reset(ggml_backend_buft_alloc_buffer(ggml_backend_cpu_buffer_type(), need_buf));
++            }
++            uint8_t * read_dst = (uint8_t *) GGML_PAD((uintptr_t) ggml_backend_buffer_get_base(read_buf.get()), align);
++            file->seek(aligned_offs, SEEK_SET);
++            file->read_raw_unsafe(read_dst, read_size);
++            const uint8_t * src_base = read_dst + pad;
++
++            std::vector<uint8_t> packed(ggml_nbytes(cur));
++            for (const auto & r : runs) {
++                memcpy(packed.data() + (size_t) r.dst_start * slice_bytes,
++                       src_base      + (size_t) r.src_start * slice_bytes,
++                       (size_t) r.count * slice_bytes);
++            }
++            ggml_backend_tensor_set(cur, packed.data(), 0, packed.size());
++            return;
++        }
++
++        // Fast async DMA path for GPU expert tensors (*_exps):
++        // 1. Coalesce kept runs across small pruned gaps (<= 16 MiB) into sequential <= 32 MiB spans
++        //    so NVMe stays at full sequential bandwidth (7+ GB/s) while still skipping large gaps.
++        // 2. Single contiguous runs stream ZERO-COPY straight through llama_model_loader's 4-buffer
++        //    pinned pipeline. Multi-run spans read into CACHEABLE CPU RAM (read_buf, NEVER CUDA_Host!)
++        //    and pack sequentially into the 4-buffer pinned DMA ring -> overlapped async GPU upload!
++        const bool is_host = cur->buffer && ggml_backend_buffer_is_host(cur->buffer);
++        if (!is_host && upload_backend && !host_ptrs.empty() && buffer_size > align) {
++            constexpr size_t MAX_GAP_BYTES  = 16ull * 1024 * 1024;
++            constexpr size_t MAX_SPAN_BYTES = 32ull * 1024 * 1024;
++            const size_t n_bufs    = host_ptrs.size();
++            const size_t chunk_cap = (buffer_size - align) & ~(align - 1);
++
++            struct io_span {
++                size_t run_begin;
++                size_t run_end;
++                size_t file_start;
++                size_t file_end;
++                size_t dst_start;
++                size_t packed_bytes;
++            };
++            std::vector<io_span> spans;
++            spans.reserve(runs.size());
++            for (size_t i = 0; i < runs.size(); ) {
++                size_t j = i;
++                const size_t f0 = weight->offs + (size_t) runs[i].src_start * slice_bytes;
++                size_t       f1 = f0 + (size_t) runs[i].count * slice_bytes;
++                const size_t d0 = (size_t) runs[i].dst_start * slice_bytes;
++                size_t       pb = (size_t) runs[i].count * slice_bytes;
++                ++j;
++                while (j < runs.size()) {
++                    const size_t nf0 = weight->offs + (size_t) runs[j].src_start * slice_bytes;
++                    const size_t nf1 = nf0 + (size_t) runs[j].count * slice_bytes;
++                    if (nf0 - f1 <= MAX_GAP_BYTES && (nf1 - f0) <= MAX_SPAN_BYTES) {
++                        f1 = nf1;
++                        pb += (size_t) runs[j].count * slice_bytes;
++                        ++j;
++                    } else {
++                        break;
++                    }
++                }
++                spans.push_back({ i, j, f0, f1, d0, pb });
++                i = j;
++            }
++
++            // Ensure cacheable CPU staging buffer (never CUDA_Host!) for multi-run spans
++            size_t max_multi_read = 0;
++            for (const auto & sp : spans) {
++                if (sp.run_end > sp.run_begin + 1) {
++                    const size_t a0 = sp.file_start & ~(align - 1);
++                    const size_t rs = ((sp.file_end - a0) + align - 1) & ~(align - 1);
++                    max_multi_read = std::max(max_multi_read, rs);
++                }
++            }
++            uint8_t * cpu_read_dst = nullptr;
++            if (max_multi_read > 0) {
++                const size_t need_buf   = max_multi_read + align;
++                const size_t cur_buf_sz = read_buf ? ggml_backend_buffer_get_size(read_buf.get()) : 0;
++                if (!read_buf || cur_buf_sz < need_buf) {
++                    read_buf.reset();
++                    read_buf.reset(ggml_backend_buft_alloc_buffer(ggml_backend_cpu_buffer_type(), need_buf));
++                }
++                cpu_read_dst = (uint8_t *) GGML_PAD((uintptr_t) ggml_backend_buffer_get_base(read_buf.get()), align);
++            }
++
++            for (const auto & sp : spans) {
++                if (sp.run_end == sp.run_begin + 1) {
++                    ++prof_single_runs;
++                    // Single contiguous run: zero-copy stream directly into pinned async DMA ring!
++                    const size_t offset                = sp.file_start;
++                    const size_t n_size                = sp.packed_bytes;
++                    const size_t aligned_offset        = offset & ~(align - 1);
++                    const size_t offset_from_alignment = offset - aligned_offset;
++                    const size_t read_start            = aligned_offset;
++                    const size_t read_end              = (offset + n_size + align - 1) & ~(align - 1);
++
++                    file->seek(aligned_offset, SEEK_SET);
++                    size_t bytes_read = 0;
++                    size_t data_read  = 0;
++                    while (bytes_read < read_end - read_start) {
++                        const size_t read_size = std::min<size_t>(chunk_cap, read_end - read_start - bytes_read);
++                        const uintptr_t ptr_dest_aligned = (reinterpret_cast<uintptr_t>(host_ptrs[buffer_idx]) + align - 1) & ~(align - 1);
++
++                        const auto t0 = std::chrono::steady_clock::now();
++                        ggml_backend_event_synchronize(events[buffer_idx]);
++                        const auto t1 = std::chrono::steady_clock::now();
++                        file->read_raw_unsafe(reinterpret_cast<void *>(ptr_dest_aligned), read_size);
++                        const auto t2 = std::chrono::steady_clock::now();
++                        prof_dma_us     += (uint64_t) std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count();
++                        prof_dio_us     += (uint64_t) std::chrono::duration_cast<std::chrono::microseconds>(t2 - t1).count();
++                        prof_read_bytes += read_size;
++
++                        uintptr_t ptr_data     = ptr_dest_aligned;
++                        size_t    data_to_copy = read_size;
++                        if (bytes_read == 0) {
++                            ptr_data     += offset_from_alignment;
++                            data_to_copy -= offset_from_alignment;
++                        }
++                        if (aligned_offset + bytes_read + read_size > offset + n_size) {
++                            data_to_copy -= (read_end - (offset + n_size));
++                        }
++
++                        const auto t3 = std::chrono::steady_clock::now();
++                        ggml_backend_tensor_set_async(upload_backend, cur,
++                                                      reinterpret_cast<void *>(ptr_data),
++                                                      sp.dst_start + data_read, data_to_copy);
++                        ggml_backend_event_record(events[buffer_idx], upload_backend);
++                        const auto t4 = std::chrono::steady_clock::now();
++                        prof_dma_us += (uint64_t) std::chrono::duration_cast<std::chrono::microseconds>(t4 - t3).count();
++
++                        data_read  += data_to_copy;
++                        bytes_read += read_size;
++                        buffer_idx  = (buffer_idx + 1) % n_bufs;
++                    }
++                } else {
++                    ++prof_multi_spans;
++                    // Coalesced multi-run span: 1 sequential DIO read into cacheable CPU RAM,
++                    // then pack kept runs sequentially into pinned async DMA ring!
++                    const size_t aligned_offset = sp.file_start & ~(align - 1);
++                    const size_t read_size      = ((sp.file_end - aligned_offset) + align - 1) & ~(align - 1);
++
++                    const auto td0 = std::chrono::steady_clock::now();
++                    file->seek(aligned_offset, SEEK_SET);
++                    file->read_raw_unsafe(cpu_read_dst, read_size);
++                    const auto td1 = std::chrono::steady_clock::now();
++                    prof_dio_us     += (uint64_t) std::chrono::duration_cast<std::chrono::microseconds>(td1 - td0).count();
++                    prof_read_bytes += read_size;
++
++                    size_t dst_cursor = sp.dst_start;
++                    size_t run_k      = sp.run_begin;
++                    size_t run_off    = 0;
++
++                    while (run_k < sp.run_end) {
++                        const auto ts0 = std::chrono::steady_clock::now();
++                        ggml_backend_event_synchronize(events[buffer_idx]);
++                        const auto ts1 = std::chrono::steady_clock::now();
++                        uint8_t * pin_dst = static_cast<uint8_t *>(host_ptrs[buffer_idx]);
++                        size_t    filled  = 0;
++
++                        while (run_k < sp.run_end && filled < buffer_size) {
++                            const auto & r      = runs[run_k];
++                            const size_t r_len  = (size_t) r.count * slice_bytes;
++                            const size_t r_rem  = r_len - run_off;
++                            const size_t take   = std::min(r_rem, buffer_size - filled);
++                            const size_t r_file = weight->offs + (size_t) r.src_start * slice_bytes + run_off;
++
++                            memcpy(pin_dst + filled, cpu_read_dst + (r_file - aligned_offset), take);
++                            filled  += take;
++                            run_off += take;
++                            if (run_off == r_len) {
++                                ++run_k;
++                                run_off = 0;
++                            }
++                        }
++                        const auto ts2 = std::chrono::steady_clock::now();
++                        ggml_backend_tensor_set_async(upload_backend, cur, pin_dst, dst_cursor, filled);
++                        ggml_backend_event_record(events[buffer_idx], upload_backend);
++                        const auto ts3 = std::chrono::steady_clock::now();
++                        prof_dma_us    += (uint64_t) std::chrono::duration_cast<std::chrono::microseconds>(ts1 - ts0 + ts3 - ts2).count();
++                        prof_memcpy_us += (uint64_t) std::chrono::duration_cast<std::chrono::microseconds>(ts2 - ts1).count();
++                        dst_cursor += filled;
++                        buffer_idx  = (buffer_idx + 1) % n_bufs;
++                    }
++                }
++            }
++            return;
++        }
++
++        // Fallback (CPU/host tensors or backends without async uploads): stream runs via fixed 16 MiB CPU buffer
++        ++prof_fallback;
++        const size_t chunk_cap = ((16ull * 1024 * 1024) + align - 1) & ~(align - 1);
++        const size_t need_buf  = chunk_cap + align;
++        const size_t cur_buf_sz = read_buf ? ggml_backend_buffer_get_size(read_buf.get()) : 0;
++        if (!read_buf || cur_buf_sz < need_buf) {
++            read_buf.reset();
++            read_buf.reset(ggml_backend_buft_alloc_buffer(ggml_backend_cpu_buffer_type(), need_buf));
++        }
++        uint8_t * read_dst = (uint8_t *) GGML_PAD((uintptr_t) ggml_backend_buffer_get_base(read_buf.get()), align);
++
++        for (const auto & r : runs) {
++            const size_t offset        = weight->offs + (size_t) r.src_start * slice_bytes;
++            const size_t n_size        = (size_t) r.count * slice_bytes;
++            const size_t dst_base_offs = (size_t) r.dst_start * slice_bytes;
++
++            const size_t aligned_offset        = offset & ~(align - 1);
++            const size_t offset_from_alignment = offset - aligned_offset;
++            const size_t read_start            = aligned_offset;
++            const size_t read_end              = (offset + n_size + align - 1) & ~(align - 1);
++
++            file->seek(aligned_offset, SEEK_SET);
++
++            size_t bytes_read = 0;
++            size_t data_read  = 0;
++            while (bytes_read < read_end - read_start) {
++                const size_t read_size = std::min<size_t>(chunk_cap, read_end - read_start - bytes_read);
++                file->read_raw_unsafe(read_dst, read_size);
++
++                const uint8_t * src_ptr = read_dst;
++                size_t data_to_copy     = read_size;
++                if (bytes_read == 0) {
++                    src_ptr      += offset_from_alignment;
++                    data_to_copy -= offset_from_alignment;
++                }
++                if (aligned_offset + bytes_read + read_size > offset + n_size) {
++                    data_to_copy -= (read_end - (offset + n_size));
++                }
++
++                if (is_host && cur->data) {
++                    memcpy((uint8_t *) cur->data + dst_base_offs + data_read, src_ptr, data_to_copy);
++                } else {
++                    ggml_backend_tensor_set(cur, src_ptr, dst_base_offs + data_read, data_to_copy);
++                }
++                data_read  += data_to_copy;
++                bytes_read += read_size;
++            }
++        }
++    }
++};
