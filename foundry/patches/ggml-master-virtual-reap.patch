@@ -371,11 +371,12 @@ index f37d699ac..725e52513 100644
  }
  
  using mapping_ranges = std::vector<llama_model_loader::mapping_range>;
-@@ -1897,6 +1924,16 @@ bool llama_model_loader::load_all_data(
+@@ -1897,6 +1924,17 @@ bool llama_model_loader::load_all_data(
  
          const bool from_mapping = use_mmap || lazy.has(cur);
  
 +        if (const auto * reap_comp = reap.find(cur)) {
++            flush_pending_upload();
 +            reap.load_compacted_tensor(cur, weight, reap_comp, from_mapping, mappings, files, read_buf,
 +                                       upload_backend, host_ptrs, events, buffer_idx, buffer_size);
 +            size_done += n_size;

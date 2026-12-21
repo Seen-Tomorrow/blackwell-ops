@@ -1,0 +1,387 @@
+diff --git a/ggml/src/ggml-backend-meta.cpp b/ggml/src/ggml-backend-meta.cpp
+index 09c210020..2fa2e900e 100644
+--- a/ggml/src/ggml-backend-meta.cpp
++++ b/ggml/src/ggml-backend-meta.cpp
+@@ -15,6 +15,7 @@
+ #include <memory>
+ #include <set>
+ #include <string>
++#include <thread>
+ #include <tuple>
+ #include <utility>
+ #include <vector>
+@@ -1695,6 +1696,14 @@ static void ggml_backend_meta_buffer_set_tensor(ggml_backend_buffer_t buffer, gg
+             GGML_ASSERT(size   % chunk_size_full == 0);
+             const int64_t i_start =  offset        /chunk_size_full;
+             const int64_t i_stop  = (offset + size)/chunk_size_full;
++            struct copy_job {
++                ggml_tensor * simple_tensor;
++                const char  * src;
++                size_t        simple_offset;
++                size_t        chunk_size_j;
++            };
++            std::vector<copy_job> jobs;
++            jobs.reserve(n_bufs);
+             size_t offset_j = 0;
+             for (size_t j = 0; j < n_bufs; j++) {
+                 ggml_tensor * simple_tensor = ggml_backend_meta_buffer_simple_tensor(tensor, j);
+@@ -1702,16 +1711,52 @@ static void ggml_backend_meta_buffer_set_tensor(ggml_backend_buffer_t buffer, gg
+                 if (chunk_size_j == 0) {
+                     continue;
+                 }
+-                const size_t simple_offset = i_start * chunk_size_j;
+-                ggml_backend_tensor_set_2d(simple_tensor, (const char *) data + offset_j, simple_offset, chunk_size_j, i_stop - i_start, chunk_size_j, chunk_size_full);
++                jobs.push_back({ simple_tensor, (const char *) data + offset_j, (size_t) i_start * chunk_size_j, chunk_size_j });
+                 offset_j += chunk_size_j;
+             }
+             GGML_ASSERT(offset_j == chunk_size_full);
++            const size_t n_copies = (size_t) (i_stop - i_start);
++            if (jobs.size() > 1 && size >= 1024 * 1024) {
++                std::vector<std::thread> workers;
++                workers.reserve(jobs.size() - 1);
++                for (size_t k = 1; k < jobs.size(); k++) {
++                    const copy_job job = jobs[k];
++                    workers.emplace_back([job, n_copies, chunk_size_full]() {
++                        ggml_backend_tensor_set_2d(job.simple_tensor, job.src, job.simple_offset,
++                            job.chunk_size_j, n_copies, job.chunk_size_j, chunk_size_full);
++                    });
++                }
++                ggml_backend_tensor_set_2d(jobs[0].simple_tensor, jobs[0].src, jobs[0].simple_offset,
++                    jobs[0].chunk_size_j, n_copies, jobs[0].chunk_size_j, chunk_size_full);
++                for (auto & w : workers) {
++                    w.join();
++                }
++            } else {
++                for (const auto & job : jobs) {
++                    ggml_backend_tensor_set_2d(job.simple_tensor, job.src, job.simple_offset,
++                        job.chunk_size_j, n_copies, job.chunk_size_j, chunk_size_full);
++                }
++            }
+         } break;
+         case GGML_BACKEND_SPLIT_AXIS_MIRRORED: {
+-            for (size_t j = 0; j < n_bufs; j++) {
+-                ggml_tensor * simple_tensor = ggml_backend_meta_buffer_simple_tensor(tensor, j);
+-                ggml_backend_tensor_set(simple_tensor, data, offset, size);
++            if (n_bufs > 1 && size >= 1024 * 1024) {
++                std::vector<std::thread> workers;
++                workers.reserve(n_bufs - 1);
++                for (size_t j = 1; j < n_bufs; j++) {
++                    ggml_tensor * simple_tensor = ggml_backend_meta_buffer_simple_tensor(tensor, j);
++                    workers.emplace_back([simple_tensor, data, offset, size]() {
++                        ggml_backend_tensor_set(simple_tensor, data, offset, size);
++                    });
++                }
++                ggml_backend_tensor_set(ggml_backend_meta_buffer_simple_tensor(tensor, 0), data, offset, size);
++                for (auto & w : workers) {
++                    w.join();
++                }
++            } else {
++                for (size_t j = 0; j < n_bufs; j++) {
++                    ggml_tensor * simple_tensor = ggml_backend_meta_buffer_simple_tensor(tensor, j);
++                    ggml_backend_tensor_set(simple_tensor, data, offset, size);
++                }
+             }
+         } break;
+         case GGML_BACKEND_SPLIT_AXIS_NONE: {
+diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
+index e57a2c3ee..bf4b7e9c7 100644
+--- a/ggml/src/ggml-cuda/ggml-cuda.cu
++++ b/ggml/src/ggml-cuda/ggml-cuda.cu
+@@ -1120,6 +1120,146 @@ struct ggml_backend_cuda_buffer_context {
+         CUDA_CHECK(cudaStreamSynchronize(strm[0]));
+         CUDA_CHECK(cudaStreamSynchronize(strm[1]));
+ 
++        return true;
++    }
++#else // !GGML_USE_HIP
++    // Stage large pageable 1D and strided 2D host-to-device uploads through a 2x4 MiB
++    // pinned ring buffer on cudaStreamPerThread. Avoids driver/WDDM single-threaded
++    // bounce-copy stalls on pageable cudaMemcpy2DAsync (e.g. --split-mode tensor).
++    static constexpr size_t staged_memcpy_min_bytes  = 512 * 1024;
++    static constexpr size_t staged_memcpy_slot_bytes = 4 * 1024 * 1024;
++
++    std::mutex   staged_mutex;
++    char *       staged_host_buf  = nullptr;
++    cudaEvent_t  staged_events[2] = { nullptr, nullptr };
++
++    bool ensure_staged_resources() {
++        if (ggml_cuda_pinned_memory_disabled()) {
++            return false;
++        }
++        if (staged_host_buf == nullptr) {
++            staged_host_buf = (char *) ggml_cuda_host_malloc(2 * staged_memcpy_slot_bytes);
++            if (staged_host_buf == nullptr) {
++                return false;
++            }
++        }
++        for (int s = 0; s < 2; s++) {
++            if (staged_events[s] == nullptr) {
++                if (cudaEventCreateWithFlags(&staged_events[s], cudaEventDisableTiming) != cudaSuccess) {
++                    (void) cudaGetLastError();
++                    return false;
++                }
++            }
++        }
++        return true;
++    }
++
++    static bool is_pinned_host_ptr(const void * ptr) {
++        cudaPointerAttributes attr{};
++        const cudaError_t err = cudaPointerGetAttributes(&attr, ptr);
++        if (err != cudaSuccess) {
++            (void) cudaGetLastError();
++            return false;
++        }
++        return attr.type == cudaMemoryTypeHost;
++    }
++
++    bool memcpy_host_to_device_staged_1d(char * dst, const char * src, size_t nbytes, cudaStream_t stream) {
++        if (nbytes == 0) {
++            return true;
++        }
++        if (is_pinned_host_ptr(src)) {
++            return false;
++        }
++        std::lock_guard<std::mutex> lock(staged_mutex);
++        if (!ensure_staged_resources()) {
++            return false;
++        }
++        bool in_flight[2] = { false, false };
++        size_t off = 0;
++        int slot = 0;
++        while (off < nbytes) {
++            const size_t chunk = std::min(staged_memcpy_slot_bytes, nbytes - off);
++            if (in_flight[slot]) {
++                CUDA_CHECK(cudaEventSynchronize(staged_events[slot]));
++            }
++            char * h = staged_host_buf + slot * staged_memcpy_slot_bytes;
++            memcpy(h, src + off, chunk);
++            CUDA_CHECK(cudaMemcpyAsync(dst + off, h, chunk, cudaMemcpyHostToDevice, stream));
++            CUDA_CHECK(cudaEventRecord(staged_events[slot], stream));
++            in_flight[slot] = true;
++            off += chunk;
++            slot ^= 1;
++        }
++        CUDA_CHECK(cudaStreamSynchronize(stream));
++        return true;
++    }
++
++    bool memcpy_host_to_device_staged_2d(
++            char * dst, size_t stride_dst,
++            const char * src, size_t stride_src,
++            size_t row_size, size_t n_rows, cudaStream_t stream) {
++        if (row_size == 0 || n_rows == 0) {
++            return true;
++        }
++        if (stride_dst == row_size && stride_src == row_size) {
++            return memcpy_host_to_device_staged_1d(dst, src, row_size * n_rows, stream);
++        }
++        std::lock_guard<std::mutex> lock(staged_mutex);
++        if (!ensure_staged_resources()) {
++            return false;
++        }
++        bool in_flight[2] = { false, false };
++        int slot = 0;
++
++        if (row_size <= staged_memcpy_slot_bytes) {
++            const size_t rows_per_slot = staged_memcpy_slot_bytes / row_size;
++            size_t r = 0;
++            while (r < n_rows) {
++                const size_t batch = std::min(rows_per_slot, n_rows - r);
++                if (in_flight[slot]) {
++                    CUDA_CHECK(cudaEventSynchronize(staged_events[slot]));
++                }
++                char * h = staged_host_buf + slot * staged_memcpy_slot_bytes;
++                const char * s_ptr = src + r * stride_src;
++                char * d_ptr = h;
++                for (size_t i = 0; i < batch; i++) {
++                    memcpy(d_ptr, s_ptr, row_size);
++                    s_ptr += stride_src;
++                    d_ptr += row_size;
++                }
++                if (stride_dst == row_size) {
++                    CUDA_CHECK(cudaMemcpyAsync(
++                        dst + r * stride_dst, h, batch * row_size, cudaMemcpyHostToDevice, stream));
++                } else {
++                    CUDA_CHECK(cudaMemcpy2DAsync(
++                        dst + r * stride_dst, stride_dst, h, row_size, row_size, batch, cudaMemcpyHostToDevice, stream));
++                }
++                CUDA_CHECK(cudaEventRecord(staged_events[slot], stream));
++                in_flight[slot] = true;
++                r += batch;
++                slot ^= 1;
++            }
++        } else {
++            for (size_t r = 0; r < n_rows; r++) {
++                size_t col = 0;
++                while (col < row_size) {
++                    const size_t chunk = std::min(staged_memcpy_slot_bytes, row_size - col);
++                    if (in_flight[slot]) {
++                        CUDA_CHECK(cudaEventSynchronize(staged_events[slot]));
++                    }
++                    char * h = staged_host_buf + slot * staged_memcpy_slot_bytes;
++                    memcpy(h, src + r * stride_src + col, chunk);
++                    CUDA_CHECK(cudaMemcpyAsync(
++                        dst + r * stride_dst + col, h, chunk, cudaMemcpyHostToDevice, stream));
++                    CUDA_CHECK(cudaEventRecord(staged_events[slot], stream));
++                    in_flight[slot] = true;
++                    col += chunk;
++                    slot ^= 1;
++                }
++            }
++        }
++        CUDA_CHECK(cudaStreamSynchronize(stream));
+         return true;
+     }
+ #endif // GGML_USE_HIP
+@@ -1137,6 +1277,18 @@ struct ggml_backend_cuda_buffer_context {
+         if (staged_stream != nullptr) {
+             CUDA_CHECK(cudaStreamDestroy(staged_stream));
+         }
++#else
++        if (staged_host_buf != nullptr || staged_events[0] != nullptr || staged_events[1] != nullptr) {
++            ggml_cuda_set_device(device);
++        }
++        for (int s = 0; s < 2; s++) {
++            if (staged_events[s] != nullptr) {
++                CUDA_CHECK(cudaEventDestroy(staged_events[s]));
++            }
++        }
++        if (staged_host_buf != nullptr) {
++            CUDA_CHECK(cudaFreeHost(staged_host_buf));
++        }
+ #endif // GGML_USE_HIP
+         CUDA_CHECK(cudaFree(dev_ptr));
+     }
+@@ -1197,6 +1349,12 @@ static void ggml_backend_cuda_buffer_set_tensor(ggml_backend_buffer_t buffer, gg
+                 (const char *) data, size, size, 1, cudaStreamPerThread)) {
+         return;
+     }
++#else
++    if (size >= ggml_backend_cuda_buffer_context::staged_memcpy_slot_bytes &&
++            ctx->memcpy_host_to_device_staged_1d(
++                (char *) tensor->data + offset, (const char *) data, size, cudaStreamPerThread)) {
++        return;
++    }
+ #endif // GGML_USE_HIP
+     CUDA_CHECK(cudaMemcpyAsync((char *) tensor->data + offset, data, size, cudaMemcpyHostToDevice, cudaStreamPerThread));
+     CUDA_CHECK(cudaStreamSynchronize(cudaStreamPerThread));
+@@ -1222,6 +1380,13 @@ static void ggml_backend_cuda_buffer_set_tensor_2d(ggml_backend_buffer_t buffer,
+                 (const char *) data, stride_data, size, n_copies, cudaStreamPerThread)) {
+         return;
+     }
++#else
++    if (size*n_copies >= ggml_backend_cuda_buffer_context::staged_memcpy_min_bytes &&
++            ctx->memcpy_host_to_device_staged_2d(
++                (char *) tensor->data + offset, stride_tensor,
++                (const char *) data, stride_data, size, n_copies, cudaStreamPerThread)) {
++        return;
++    }
+ #endif // GGML_USE_HIP
+     CUDA_CHECK(cudaMemcpy2DAsync(
+         (char *) tensor->data + offset, stride_tensor, data, stride_data, size, n_copies, cudaMemcpyHostToDevice, cudaStreamPerThread));
+diff --git a/src/llama-model-loader.cpp b/src/llama-model-loader.cpp
+index f37d699ac..5195d44ef 100644
+--- a/src/llama-model-loader.cpp
++++ b/src/llama-model-loader.cpp
+@@ -1874,9 +1874,25 @@ bool llama_model_loader::load_all_data(
+     const size_t size_lazy  = check_tensors ? 0 : lazy.n_bytes();
+     const size_t size_eager = size_data > size_lazy ? size_data - size_lazy : 0;
+ 
+-    // staging buffer for non-host buffers without async uploads, reused because a fresh allocation per tensor page faults on every load
+-    // allocated from the CPU buffer type, which uses vm_allocate on Apple platforms, so freeing it returns its pages to the OS right away
++    // staging buffers for non-host buffers without async uploads, reused because a fresh allocation per tensor page faults on every load
++    // double-buffered so NVMe read of tensor N+1 overlaps with GPU upload of tensor N (e.g. --split-mode tensor)
+     ggml_backend_buffer_ptr read_buf;
++    ggml_backend_buffer_ptr read_buf_alt;
++    std::future<void> pending_upload;
++    struct pending_upload_guard {
++        std::future<void> & fut;
++        ~pending_upload_guard() {
++            if (fut.valid()) {
++                try { fut.get(); } catch (...) {}
++            }
++        }
++    } upload_guard { pending_upload };
++    auto flush_pending_upload = [&]() {
++        if (pending_upload.valid()) {
++            pending_upload.get();
++        }
++    };
++    size_t read_slot = 0;
+     for (struct ggml_tensor * cur : tensors) {
+         const auto * weight = get_weight(ggml_get_name(cur));
+         if (weight == nullptr) {
+@@ -2006,24 +2022,52 @@ bool llama_model_loader::load_all_data(
+                     const size_t read_size      = (pad + n_size + align - 1) & ~(align - 1);
+                     const size_t buf_size       = read_size + align - 1;
+ 
+-                    // tensors come biggest-first: shrink the buffer when it gets too large, so peak memory stays close to one tensor
+-                    const size_t read_buf_size = read_buf ? ggml_backend_buffer_get_size(read_buf.get()) : 0;
+-                    if (!read_buf || read_buf_size < buf_size || read_buf_size > 2*buf_size) {
+-                        // free the old buffer first, so only one is alive
+-                        read_buf.reset();
+-                        read_buf.reset(ggml_backend_buft_alloc_buffer(ggml_backend_cpu_buffer_type(), buf_size));
+-                        if (!read_buf) {
+-                            throw std::runtime_error(format("failed to allocate a %zu-byte staging buffer", buf_size));
++                    // Double-buffer when not validating so NVMe I/O overlaps with GPU upload (e.g. --split-mode tensor)
++                    bool use_async_slot = !check_tensors && n_size >= 1024 * 1024;
++                    if (!use_async_slot) {
++                        flush_pending_upload();
++                        read_slot = 0;
++                    }
++                    ggml_backend_buffer_ptr & cur_buf = (read_slot == 0) ? read_buf : read_buf_alt;
++                    const size_t cur_buf_size = cur_buf ? ggml_backend_buffer_get_size(cur_buf.get()) : 0;
++                    if (!cur_buf || cur_buf_size < buf_size) {
++                        cur_buf.reset();
++                        cur_buf.reset(ggml_backend_buft_alloc_buffer(ggml_backend_cpu_buffer_type(), buf_size));
++                        if (!cur_buf) {
++                            if (read_slot != 0) {
++                                // Low host RAM fallback: wait for slot 0 and reuse it
++                                flush_pending_upload();
++                                read_slot = 0;
++                                use_async_slot = false;
++                                if (!read_buf || ggml_backend_buffer_get_size(read_buf.get()) < buf_size) {
++                                    read_buf.reset();
++                                    read_buf.reset(ggml_backend_buft_alloc_buffer(ggml_backend_cpu_buffer_type(), buf_size));
++                                }
++                                if (!read_buf) {
++                                    throw std::runtime_error(format("failed to allocate a %zu-byte staging buffer", buf_size));
++                                }
++                            } else {
++                                throw std::runtime_error(format("failed to allocate a %zu-byte staging buffer", buf_size));
++                            }
+                         }
+                     }
+-                    uint8_t * read_dst = (uint8_t *) GGML_PAD((uintptr_t) ggml_backend_buffer_get_base(read_buf.get()), align);
++                    ggml_backend_buffer_ptr & active_buf = (read_slot == 0) ? read_buf : read_buf_alt;
++                    uint8_t * read_dst = (uint8_t *) GGML_PAD((uintptr_t) ggml_backend_buffer_get_base(active_buf.get()), align);
+                     file->seek(aligned_offset, SEEK_SET);
+                     file->read_raw_unsafe(read_dst, read_size);
+ 
+                     const uint8_t * data = read_dst + pad;
+-                    ggml_backend_tensor_set(cur, data, 0, n_size);
+-                    if (check_tensors && !ggml_validate_row_data(cur->type, data, n_size)) {
+-                        throw std::runtime_error(format("tensor '%s' has invalid data", ggml_get_name(cur)));
++                    if (use_async_slot) {
++                        flush_pending_upload();
++                        pending_upload = std::async(std::launch::async, [cur, data, n_size]() {
++                            ggml_backend_tensor_set(cur, data, 0, n_size);
++                        });
++                        read_slot ^= 1;
++                    } else {
++                        ggml_backend_tensor_set(cur, data, 0, n_size);
++                        if (check_tensors && !ggml_validate_row_data(cur->type, data, n_size)) {
++                            throw std::runtime_error(format("tensor '%s' has invalid data", ggml_get_name(cur)));
++                        }
+                     }
+                 }
+             }
+@@ -2034,6 +2078,7 @@ bool llama_model_loader::load_all_data(
+             size_done_eager += n_size;
+         }
+     }
++    flush_pending_upload();
+ 
+     // free temporary resources used for async uploads
+     for (auto * event : events) {

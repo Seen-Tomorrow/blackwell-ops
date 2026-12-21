@@ -2,7 +2,7 @@
 
 This document catalogs every patch in `foundry/patches/ggml-master-*.patch`, how they interact, why each exists, measured impact on real Blackwell hardware (2× RTX PRO 6000 96 GiB + Ryzen 9 9950X3D + 256 GiB DDR5), and which ones are ready to split into upstream `ggml-org/llama.cpp` PRs.
 
-> **Invariant (`AGENTS.md`):** Patches are applied in **alphabetical filename order** using plain `git apply` (no `--3way`). All 9 patches must pass `npm run check:patches` against clean `origin/master` with `CR_COUNT=0` (UTF-8 LF).
+> **Invariant (`AGENTS.md`):** Patches are applied in **alphabetical filename order** using plain `git apply` (no `--3way`). All 10 patches must pass `npm run check:patches` against clean `origin/master` with `CR_COUNT=0` (UTF-8 LF).
 
 ---
 
@@ -17,8 +17,9 @@ This document catalogs every patch in `foundry/patches/ggml-master-*.patch`, how
 | 5 | `ggml-master-moe-cache-smart.patch` | `+1050 / -2` | 2 | MoE Perf | **Tier 2 — Feature PR (MoE cache)** |
 | 6 | `ggml-master-parallel-sampling.patch` | `+151 / -2` | 1 | Server Perf | **Tier 2 — Feature PR (parallel batching)** |
 | 7 | `ggml-master-telemetry-sse.patch` | `+359 / -0` | 4 | Server API | App-specific (SSE metrics stream) |
-| 8 | `ggml-master-virtual-reap.patch` | `+1019 / -92` | 7 | MoE + CUDA | **Split into 2 PRs:** `topk-moe.cu` (**Tier 1**) + Virtual REAP (**Tier 3 flagship**) |
-| 9 | `ggml-master-win-large-pages.patch` | `+198 / -0` | 2 | Win32 Perf | **Tier 1 — High-impact Windows PR** |
+| 8 | `ggml-master-tensor-split-fast-load.patch` | `+289 / -33` | 3 | Multi-GPU Perf | **Tier 1 — High-impact multi-GPU PR** |
+| 9 | `ggml-master-virtual-reap.patch` | `+1103 / -131` | 7 | MoE + CUDA | **Split into 2 PRs:** `topk-moe.cu` (**Tier 1**) + Virtual REAP (**Tier 3 flagship**) |
+| 10 | `ggml-master-win-large-pages.patch` | `+198 / -0` | 2 | Win32 Perf | **Tier 1 — High-impact Windows PR** |
 
 ---
 
@@ -59,6 +60,22 @@ This document catalogs every patch in `foundry/patches/ggml-master-*.patch`, how
   - Reduces CUDA binary instantiations (13 → 7 buckets, -31 LOC).
   - Restores full fused router performance for **every** `n_expert` in `1..576` (`Qwen3.8-Flash` pruned TG jumped from `139.7 t/s` unfused → `151.7–153.1 t/s` fused, beating unpruned `148.7 t/s`!).
 - **PR readiness:** **100% ready** — standalone, smaller binary, faster for future non-pow2 MoE architectures and any pruned GGUF.
+
+#### PR #4b: `ggml-master-tensor-split-fast-load.patch` — Fast `--split-mode tensor` Loading (Pinned Staged 2D CUDA H2D, Parallel Meta-Buffer Upload & Double-Buffered Loader)
+- **Files:** `ggml/src/ggml-cuda/ggml-cuda.cu`, `ggml/src/ggml-backend-meta.cpp`, `src/llama-model-loader.cpp` (`+289 / -33`)
+- **Problem:** `--split-mode tensor` loaded models ~3× slower than `--split-mode layer` on multi-GPU CUDA systems because:
+  1. `ggml-backend-meta` disables async `host_buffer`, forcing synchronous single-tensor loads without NVMe/DMA overlap.
+  2. `ggml_backend_cuda_buffer_set_tensor_2d` issued pageable strided `cudaMemcpy2DAsync` directly (e.g. ~1M × 256 B rows on `ffn_down_exps`), stalling Windows WDDM at ~2.5 GB/s.
+  3. `ggml_backend_meta_buffer_set_tensor` uploaded to each GPU serially with a full `cudaStreamSynchronize` between GPUs.
+  4. `llama-model-loader.cpp` freed/reallocated `read_buf` on every 2× size drop and blocked NVMe reads during GPU uploads.
+- **Fix:**
+  1. **CUDA 2×4 MiB pinned staging ring (`ggml-cuda.cu`):** Packs strided 2D host rows (and large pageable 1D transfers) into a lazy per-buffer pinned ring with 2 `cudaEvent_t`s, issuing contiguous 1D `cudaMemcpyAsync` when `stride_dst == row_size` (zero HIP impact; respects `ggml_cuda_pinned_memory_disabled()`).
+  2. **Parallel multi-GPU uploads (`ggml-backend-meta.cpp`):** Uploads split (`AXIS_0/1/2`) and `MIRRORED` tensors `>= 1 MiB` concurrently across all GPUs.
+  3. **Double-buffered loader (`llama-model-loader.cpp`):** Overlaps NVMe read of tensor $N+1$ with GPU upload of tensor $N$ (with automatic low-RAM fallback to slot 0 and RAII join guard).
+- **Measured Impact (`Qwen3.8-Flash-Next-GSQ-RCO-Q2_0`, 55 GiB, 2× RTX PRO 6000, `--load-mode dio`):**
+  - `--split-mode tensor`: **`24.14 s` → `10.26 s`** (**2.35× faster**, within ~2 s of `--split-mode layer`'s `8.06 s`).
+  - `--split-mode tensor` + Virtual REAP (`-20%`): **`25.5 s` → `16.31 s`** (DMA phase `12.33 s` → `4.34 s`, **2.84× faster**).
+- **PR readiness:** **100% ready** — zero REAP/app dependencies, huge quality-of-life win for every multi-GPU `--split-mode tensor` user.
 
 ---
 
