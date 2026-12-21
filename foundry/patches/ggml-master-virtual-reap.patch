@@ -465,10 +465,10 @@ index 1e7337629..b9ade71b9 100644
                  throw std::runtime_error(format("scale tensor %s must be F32", s->name));
 diff --git a/src/llama-reap.h b/src/llama-reap.h
 new file mode 100644
-index 000000000..f45eb367d
+index 000000000..f2950eeb5
 --- /dev/null
 +++ b/src/llama-reap.h
-@@ -0,0 +1,891 @@
+@@ -0,0 +1,975 @@
 +#pragma once
 +
 +// Blackwell OPS On-the-Fly Virtual REAP (header-only, env-var configured, zero disk GGUF mutation):
@@ -1310,52 +1310,136 @@ index 000000000..f45eb367d
 +            return;
 +        }
 +
-+        // Fallback (CPU/host tensors or backends without async uploads): stream runs via fixed 16 MiB CPU buffer
++        // Fallback (meta/tensor-split buffers, CPU/host tensors, or backends without async uploads):
++        // Coalesce kept runs across <= 16 MiB gaps into <= 32 MiB sequential DIO spans, and ALWAYS
++        // upload whole expert slices (offset & size exact multiples of slice_bytes == cur->nb[edim]).
++        // Meta-backend tensor-split (--split-mode tensor) asserts offset % chunk_size_full == 0 and
++        // size % chunk_size_full == 0 where chunk_size_full <= slice_bytes, so never split mid-slice.
 +        ++prof_fallback;
-+        const size_t chunk_cap = ((16ull * 1024 * 1024) + align - 1) & ~(align - 1);
-+        const size_t need_buf  = chunk_cap + align;
-+        const size_t cur_buf_sz = read_buf ? ggml_backend_buffer_get_size(read_buf.get()) : 0;
-+        if (!read_buf || cur_buf_sz < need_buf) {
-+            read_buf.reset();
-+            read_buf.reset(ggml_backend_buft_alloc_buffer(ggml_backend_cpu_buffer_type(), need_buf));
++        constexpr size_t MAX_GAP_BYTES  = 16ull * 1024 * 1024;
++        constexpr size_t MAX_SPAN_BYTES = 32ull * 1024 * 1024;
++        const size_t batch_exps = std::max<size_t>(1, MAX_SPAN_BYTES / slice_bytes);
++
++        struct fb_span {
++            size_t run_begin;
++            size_t run_end;
++            size_t file_start;
++            size_t file_end;
++            size_t dst_start;
++            size_t packed_bytes;
++        };
++        std::vector<fb_span> spans;
++        spans.reserve(runs.size());
++        for (size_t i = 0; i < runs.size(); ) {
++            size_t j = i;
++            const size_t f0 = weight->offs + (size_t) runs[i].src_start * slice_bytes;
++            size_t       f1 = f0 + (size_t) runs[i].count * slice_bytes;
++            const size_t d0 = (size_t) runs[i].dst_start * slice_bytes;
++            size_t       pb = (size_t) runs[i].count * slice_bytes;
++            ++j;
++            while (j < runs.size()) {
++                const size_t nf0 = weight->offs + (size_t) runs[j].src_start * slice_bytes;
++                const size_t nf1 = nf0 + (size_t) runs[j].count * slice_bytes;
++                if (nf0 - f1 <= MAX_GAP_BYTES && (nf1 - f0) <= MAX_SPAN_BYTES) {
++                    f1 = nf1;
++                    pb += (size_t) runs[j].count * slice_bytes;
++                    ++j;
++                } else {
++                    break;
++                }
++            }
++            spans.push_back({ i, j, f0, f1, d0, pb });
++            i = j;
 +        }
-+        uint8_t * read_dst = (uint8_t *) GGML_PAD((uintptr_t) ggml_backend_buffer_get_base(read_buf.get()), align);
 +
-+        for (const auto & r : runs) {
-+            const size_t offset        = weight->offs + (size_t) r.src_start * slice_bytes;
-+            const size_t n_size        = (size_t) r.count * slice_bytes;
-+            const size_t dst_base_offs = (size_t) r.dst_start * slice_bytes;
++        auto ensure_read_buf = [&](size_t read_size) -> uint8_t * {
++            const size_t need_buf   = read_size + align;
++            const size_t cur_buf_sz = read_buf ? ggml_backend_buffer_get_size(read_buf.get()) : 0;
++            if (!read_buf || cur_buf_sz < need_buf) {
++                read_buf.reset();
++                read_buf.reset(ggml_backend_buft_alloc_buffer(ggml_backend_cpu_buffer_type(), need_buf));
++            }
++            return (uint8_t *) GGML_PAD((uintptr_t) ggml_backend_buffer_get_base(read_buf.get()), align);
++        };
 +
-+            const size_t aligned_offset        = offset & ~(align - 1);
-+            const size_t offset_from_alignment = offset - aligned_offset;
-+            const size_t read_start            = aligned_offset;
-+            const size_t read_end              = (offset + n_size + align - 1) & ~(align - 1);
++        std::vector<uint8_t> pack_buf;
 +
-+            file->seek(aligned_offset, SEEK_SET);
++        for (const auto & sp : spans) {
++            if (sp.run_end == sp.run_begin + 1) {
++                // Single contiguous run: stream in whole-expert batches (zero-copy out of read_buf).
++                const auto & r = runs[sp.run_begin];
++                size_t e_done  = 0;
++                while (e_done < (size_t) r.count) {
++                    const size_t e_cnt        = std::min<size_t>(batch_exps, (size_t) r.count - e_done);
++                    const size_t file_offs    = weight->offs + ((size_t) r.src_start + e_done) * slice_bytes;
++                    const size_t dst_offs     = ((size_t) r.dst_start + e_done) * slice_bytes;
++                    const size_t n_bytes      = e_cnt * slice_bytes;
++                    const size_t aligned_offs = file_offs & ~(align - 1);
++                    const size_t pad          = file_offs - aligned_offs;
++                    const size_t read_size    = (pad + n_bytes + align - 1) & ~(align - 1);
 +
-+            size_t bytes_read = 0;
-+            size_t data_read  = 0;
-+            while (bytes_read < read_end - read_start) {
-+                const size_t read_size = std::min<size_t>(chunk_cap, read_end - read_start - bytes_read);
++                    uint8_t * read_dst = ensure_read_buf(read_size);
++                    const auto t0 = std::chrono::steady_clock::now();
++                    file->seek(aligned_offs, SEEK_SET);
++                    file->read_raw_unsafe(read_dst, read_size);
++                    const auto t1 = std::chrono::steady_clock::now();
++                    prof_dio_us     += (uint64_t) std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count();
++                    prof_read_bytes += read_size;
++
++                    const uint8_t * src_ptr = read_dst + pad;
++                    if (is_host && cur->data) {
++                        memcpy((uint8_t *) cur->data + dst_offs, src_ptr, n_bytes);
++                        const auto t2 = std::chrono::steady_clock::now();
++                        prof_memcpy_us += (uint64_t) std::chrono::duration_cast<std::chrono::microseconds>(t2 - t1).count();
++                    } else {
++                        ggml_backend_tensor_set(cur, src_ptr, dst_offs, n_bytes);
++                        const auto t2 = std::chrono::steady_clock::now();
++                        prof_dma_us += (uint64_t) std::chrono::duration_cast<std::chrono::microseconds>(t2 - t1).count();
++                    }
++                    e_done += e_cnt;
++                }
++            } else {
++                // Coalesced multi-run span (<= 32 MiB): single sequential DIO read, then pack
++                // kept whole-expert runs contiguously and upload in one slice-aligned call.
++                const size_t aligned_offs = sp.file_start & ~(align - 1);
++                const size_t read_size    = ((sp.file_end - aligned_offs) + align - 1) & ~(align - 1);
++
++                uint8_t * read_dst = ensure_read_buf(read_size);
++                const auto t0 = std::chrono::steady_clock::now();
++                file->seek(aligned_offs, SEEK_SET);
 +                file->read_raw_unsafe(read_dst, read_size);
-+
-+                const uint8_t * src_ptr = read_dst;
-+                size_t data_to_copy     = read_size;
-+                if (bytes_read == 0) {
-+                    src_ptr      += offset_from_alignment;
-+                    data_to_copy -= offset_from_alignment;
-+                }
-+                if (aligned_offset + bytes_read + read_size > offset + n_size) {
-+                    data_to_copy -= (read_end - (offset + n_size));
-+                }
++                const auto t1 = std::chrono::steady_clock::now();
++                prof_dio_us     += (uint64_t) std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count();
++                prof_read_bytes += read_size;
 +
 +                if (is_host && cur->data) {
-+                    memcpy((uint8_t *) cur->data + dst_base_offs + data_read, src_ptr, data_to_copy);
++                    for (size_t k = sp.run_begin; k < sp.run_end; ++k) {
++                        const auto & r      = runs[k];
++                        const size_t r_file = weight->offs + (size_t) r.src_start * slice_bytes;
++                        const size_t r_dst  = (size_t) r.dst_start * slice_bytes;
++                        const size_t r_len  = (size_t) r.count * slice_bytes;
++                        memcpy((uint8_t *) cur->data + r_dst, read_dst + (r_file - aligned_offs), r_len);
++                    }
++                    const auto t2 = std::chrono::steady_clock::now();
++                    prof_memcpy_us += (uint64_t) std::chrono::duration_cast<std::chrono::microseconds>(t2 - t1).count();
 +                } else {
-+                    ggml_backend_tensor_set(cur, src_ptr, dst_base_offs + data_read, data_to_copy);
++                    if (pack_buf.size() < sp.packed_bytes) {
++                        pack_buf.resize(sp.packed_bytes);
++                    }
++                    size_t pack_off = 0;
++                    for (size_t k = sp.run_begin; k < sp.run_end; ++k) {
++                        const auto & r      = runs[k];
++                        const size_t r_file = weight->offs + (size_t) r.src_start * slice_bytes;
++                        const size_t r_len  = (size_t) r.count * slice_bytes;
++                        memcpy(pack_buf.data() + pack_off, read_dst + (r_file - aligned_offs), r_len);
++                        pack_off += r_len;
++                    }
++                    const auto t2 = std::chrono::steady_clock::now();
++                    ggml_backend_tensor_set(cur, pack_buf.data(), sp.dst_start, sp.packed_bytes);
++                    const auto t3 = std::chrono::steady_clock::now();
++                    prof_memcpy_us += (uint64_t) std::chrono::duration_cast<std::chrono::microseconds>(t2 - t1).count();
++                    prof_dma_us    += (uint64_t) std::chrono::duration_cast<std::chrono::microseconds>(t3 - t2).count();
 +                }
-+                data_read  += data_to_copy;
-+                bytes_read += read_size;
 +            }
 +        }
 +    }
