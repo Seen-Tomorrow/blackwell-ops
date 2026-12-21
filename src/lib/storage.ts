@@ -209,6 +209,8 @@ export const KEYS = {
   /** GPU indices manually excluded from automatic multi-GPU splits. */
   excludedAutoSplitGpus: `${STORAGE_PREFIX}excluded-auto-split-gpus`,
   benchControls: `${STORAGE_PREFIX}bench-controls`,
+  /** Auto-reset Engine Vitals delta counters when a new benchmark starts. */
+  vitalsAutoReset: `${STORAGE_PREFIX}vitals-auto-reset`,
   /** Daily fusion share PNG sequence (1–999), keyed by YYYY-MM-DD. */
   fusionShareSeq: `${STORAGE_PREFIX}fusion-share-seq`,
   /** GPU overclock presets + re-apply on launch (Telemetry). */
@@ -1262,6 +1264,16 @@ export function saveBenchControlPrefs(prefs: BenchControlPrefs): void {
   const normalized = normalizeBenchControlPrefs(prefs);
   if (!normalized) return;
   writeJsonStorage(KEYS.benchControls, normalized);
+}
+
+export function loadVitalsAutoReset(): boolean {
+  const raw = readStorage(KEYS.vitalsAutoReset);
+  if (raw === "0" || raw === "false") return false;
+  return true;
+}
+
+export function saveVitalsAutoReset(enabled: boolean): void {
+  writeStorage(KEYS.vitalsAutoReset, enabled ? "1" : "0");
 }
 
 /** Normalize a UI group name to uppercase-hyphen format (e.g. "Speculative Decoding" → "SPECULATIVE-DECODING") */

@@ -35,6 +35,9 @@ type RuntimeSettingsStatus = {
   large_pages_privilege: boolean;
   moe_cache_prewarm: boolean;
   moe_cache_prefetch: string;
+  cuda_graph_debug: boolean;
+  cuda_pdl: boolean;
+  cuda_p2p: boolean;
 };
 
 function Chip({
@@ -142,6 +145,9 @@ export default function RuntimeConfig() {
     large_pages?: boolean;
     moe_cache_prewarm?: boolean;
     moe_cache_prefetch?: string;
+    cuda_graph_debug?: boolean;
+    cuda_pdl?: boolean;
+    cuda_p2p?: boolean;
   }) => {
     if (!status) return;
     setBusy(true);
@@ -153,6 +159,9 @@ export default function RuntimeConfig() {
         largePages: patch.large_pages ?? status.large_pages,
         moeCachePrewarm: patch.moe_cache_prewarm ?? status.moe_cache_prewarm,
         moeCachePrefetch: patch.moe_cache_prefetch ?? status.moe_cache_prefetch,
+        cudaGraphDebug: patch.cuda_graph_debug ?? status.cuda_graph_debug,
+        cudaPdl: patch.cuda_pdl ?? status.cuda_pdl,
+        cudaP2p: patch.cuda_p2p ?? status.cuda_p2p,
       });
       setStatus(next);
     } catch (e) {
@@ -205,6 +214,19 @@ export default function RuntimeConfig() {
             <span className={`${configShellStyles.pill} ${pcieOn ? configShellStyles.pillOk : ""}`}>
               PCIE {pcieOn ? "ON" : "OFF"}
             </span>
+            <span className={`${configShellStyles.pill} ${status.cuda_pdl ? configShellStyles.pillOk : ""}`}>
+              PDL {status.cuda_pdl ? "ON" : "OFF"}
+            </span>
+            {status.cuda_p2p ? (
+              <span className={`${configShellStyles.pill} ${configShellStyles.pillOk}`}>
+                P2P ON
+              </span>
+            ) : null}
+            {status.cuda_graph_debug ? (
+              <span className={`${configShellStyles.pill} ${configShellStyles.pillOk}`}>
+                GRAPH DEBUG ON
+              </span>
+            ) : null}
           </div>
           <span className={configShellStyles.hint}>
             Host process policy, not model parameters. Session log writes under config/logs/sessions.
@@ -381,6 +403,74 @@ export default function RuntimeConfig() {
           </div>
           <p className="type-tiny font-mono cfg-mut--a70">
             Applied automatically on next MoE engine launch.
+          </p>
+        </div>
+
+        <div className="theme-surface-row rounded-sm p-3 flex flex-col gap-2">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="type-body font-mono theme-accent-text tracking-wider">
+                CUDA INTERNALS &amp; VITALS
+              </p>
+              <p className="type-tiny font-mono cfg-mut mt-0.5 leading-relaxed">
+                Launch-time CUDA scheduler switches for diagnostics and A/B testing. GRAPH DEBUG
+                sets GGML_CUDA_GRAPH_DEBUG=1 to log the exact op whenever CUDA graphs fall back or
+                rebuild. PDL controls Programmatic Dependent Launch (GGML_CUDA_PDL=0 when OFF).
+                CUDA P2P sets GGML_CUDA_P2P=1 to enable direct GPU↔GPU peer access and VMM peer
+                grants (active in TCC mode on P2P-capable topologies). Live /vitals readouts appear
+                in the bottom-bezel VITALS eject tray.
+              </p>
+            </div>
+            <div className="flex flex-col items-end gap-1.5 flex-shrink-0">
+              <div className="flex items-center gap-1">
+                <span className="type-tiny font-mono cfg-mut--a70 mr-1">GRAPH DEBUG</span>
+                <Chip
+                  label="ON"
+                  active={status.cuda_graph_debug}
+                  disabled={busy}
+                  onClick={() => void save({ cuda_graph_debug: true })}
+                />
+                <Chip
+                  label="OFF"
+                  active={!status.cuda_graph_debug}
+                  disabled={busy}
+                  onClick={() => void save({ cuda_graph_debug: false })}
+                />
+              </div>
+              <div className="flex items-center gap-1">
+                <span className="type-tiny font-mono cfg-mut--a70 mr-1">CUDA PDL</span>
+                <Chip
+                  label="ON"
+                  active={status.cuda_pdl}
+                  disabled={busy}
+                  onClick={() => void save({ cuda_pdl: true })}
+                />
+                <Chip
+                  label="OFF"
+                  active={!status.cuda_pdl}
+                  disabled={busy}
+                  onClick={() => void save({ cuda_pdl: false })}
+                />
+              </div>
+              <div className="flex items-center gap-1">
+                <span className="type-tiny font-mono cfg-mut--a70 mr-1">CUDA P2P</span>
+                <Chip
+                  label="ON"
+                  active={status.cuda_p2p}
+                  disabled={busy}
+                  onClick={() => void save({ cuda_p2p: true })}
+                />
+                <Chip
+                  label="OFF"
+                  active={!status.cuda_p2p}
+                  disabled={busy}
+                  onClick={() => void save({ cuda_p2p: false })}
+                />
+              </div>
+            </div>
+          </div>
+          <p className="type-tiny font-mono cfg-mut--a70">
+            Engine needs restart (model reload) for these switches to take effect.
           </p>
         </div>
 

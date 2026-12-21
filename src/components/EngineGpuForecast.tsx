@@ -34,6 +34,7 @@ import { stopAllEngines } from "../lib/engineStack";
 import GpuAssignPanel from "./GpuAssignPanel";
 import { useGpuFitTelemetry } from "../context/TelemetryContext";
 import DisplayBezelGridControls from "./DisplayBezelGridControls";
+import EngineVitalsSection from "./EngineVitalsSection";
 import VramBadge from "./VramBadge";
 import FitLaunchToggle from "./FitLaunchToggle";
 import RunningEnginesPanel from "./RunningEnginesPanel";
@@ -226,6 +227,7 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
 
   const showStopAll = liveEngineSlots.length > 1;
   const [snapLogOpen, setSnapLogOpen] = useState(false);
+  const [vitalsOpen, setVitalsOpen] = useState(false);
   const showMemoryLog = !fullAutoMode || snapLogOpen || __BUILD_MODE__ === "dev";
   const showTopChrome = showFitOrDeviceChrome || showStopAll || showMemoryLog;
 
@@ -288,6 +290,12 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
         break;
       case "bench-tray":
         setBenchTrayOpen(payload.open === false ? "stowed" : "open");
+        break;
+      case "vitals":
+        setVitalsOpen(typeof payload.open === "boolean" ? payload.open : true);
+        break;
+      case "vitals-toggle":
+        setVitalsOpen((open) => !open);
         break;
       default:
         break;
@@ -566,25 +574,35 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
             onOpenHarness={onOpenHarness}
             liveEngineCount={liveEngineSlots.length}
             onCycleEngine={onCycleLiveEngine}
+            vitalsOpen={vitalsOpen}
+            onToggleVitals={() => setVitalsOpen((open) => !open)}
           />
 
         </div>
       </div>
 
-
-      {/* Running Engines — fusion switcher; below VRAM bezel (outside display area flex) */}
-      {showEjectBelowVram && enginesPanelVisible && (
+      {/* Running Engines + contextual Engine Vitals — shared brushed eject tray below VRAM bezel */}
+      {((showEjectBelowVram && enginesPanelVisible) ||
+        (vitalsOpen && liveEngineSlots.length > 0)) && (
         <div className="industrial-eject-panel relative flex-shrink-0 min-h-0">
-          <RunningEnginesPanel
-            stack={stack}
-            models={models}
+          {showEjectBelowVram && enginesPanelVisible && (
+            <RunningEnginesPanel
+              stack={stack}
+              models={models}
+              selectedSlotIdx={selectedSlotIdx ?? null}
+              onSelectEngine={onSelectEngine!}
+              secondarySlotIdx={dualArmed || dualActive ? secondarySlotIdx : null}
+              onPinSecondary={onPinSecondary}
+              isHotSwapStale={isHotSwapStale}
+              onHotSwap={onHotSwap}
+              perRow={enginesPerRow}
+            />
+          )}
+          <EngineVitalsSection
+            open={vitalsOpen && liveEngineSlots.length > 0}
+            onClose={() => setVitalsOpen(false)}
+            liveEngineCount={liveEngineSlots.length}
             selectedSlotIdx={selectedSlotIdx ?? null}
-            onSelectEngine={onSelectEngine!}
-            secondarySlotIdx={dualArmed || dualActive ? secondarySlotIdx : null}
-            onPinSecondary={onPinSecondary}
-            isHotSwapStale={isHotSwapStale}
-            onHotSwap={onHotSwap}
-            perRow={enginesPerRow}
           />
         </div>
       )}

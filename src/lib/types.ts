@@ -1038,6 +1038,113 @@ export interface NvramDiffPayload {
   count: number;
   rows: NvramDiffRow[];
 }
+
+export interface EngineVitalsP2pPair {
+  a: number;
+  b: number;
+  can_access: boolean;
+}
+
+export interface EngineVitalsCudaDevice {
+  id: number;
+  cc: number;
+  nsm: number;
+  vmm: boolean;
+  total_vram_mib: number;
+}
+
+export interface EngineVitalsCuda {
+  device_count: number;
+  physical_device_count: number;
+  driver_version: number;
+  runtime_version: number;
+  p2p_env_enabled: boolean;
+  pdl_compiled: boolean;
+  pdl_enabled: boolean;
+  graph_compiled: boolean;
+  graph_debug: boolean;
+  graph_ttl_s: number;
+  graph_captures: number;
+  graph_launches: number;
+  graph_fallbacks: number;
+  graph_last_fallback_op: string;
+  p2p_pairs: EngineVitalsP2pPair[];
+  devices: EngineVitalsCudaDevice[];
+}
+
+export interface EngineVitalsPerf {
+  graphs_reused: number;
+  graph_reallocs_same: number;
+  graph_reallocs_diff: number;
+  t_load_ms: number;
+  t_p_eval_ms: number;
+  n_p_eval: number;
+  t_eval_ms: number;
+  n_eval: number;
+}
+
+export interface EngineVitalsServer {
+  n_decode: number;
+  n_kv_preempted_tokens: number;
+  n_prompt_tokens_processed: number;
+  n_prompt_tokens_cached: number;
+  n_tokens_predicted: number;
+  n_sampl: number;
+  avg_t_sampl_ms: number;
+  n_checkpoints: number;
+  total_checkpoint_ms: number;
+  last_checkpoint_ms: number;
+  last_checkpoint_mib: number;
+  n_prompt_saves: number;
+  total_prompt_save_ms: number;
+  last_prompt_save_ms: number;
+  last_prompt_save_mib: number;
+  last_prompt_tokens: number;
+  last_server_prompt_ms: number;
+  last_lib_prompt_ms: number;
+}
+
+export interface EngineVitalsConfig {
+  n_batch: number;
+  n_ubatch: number;
+  n_parallel: number;
+  n_ctx_checkpoints: number;
+  cache_ram_mib: number;
+  kv_unified: boolean;
+  flash_attn: string;
+  split_mode: string;
+}
+
+export interface EngineVitalsEnv {
+  GGML_CUDA_PDL: string | null;
+  GGML_CUDA_GRAPH_DEBUG: string | null;
+  GGML_CUDA_GRAPH_TTL_S: string | null;
+  GGML_NO_LARGE_PAGES: string | null;
+  LLAMA_MOE_CACHE_PREWARM: string | null;
+  LLAMA_MOE_CACHE_PREFETCH: string | null;
+}
+
+export interface EngineVitalsGpuDriver {
+  index: number;
+  name: string;
+  driver_model: string | null;
+}
+
+export interface EngineVitalsEntry {
+  slot: number;
+  alias: string;
+  port: number;
+  status: string;
+  supported: boolean;
+  error: string | null;
+  cuda: EngineVitalsCuda | null;
+  perf: EngineVitalsPerf | null;
+  server: EngineVitalsServer | null;
+  config: EngineVitalsConfig | null;
+  system_info: string | null;
+  env: EngineVitalsEnv | null;
+  gpu_drivers: EngineVitalsGpuDriver[];
+}
 export interface VramManifest {
   scenario: Scenario;
   style: StyleObject;

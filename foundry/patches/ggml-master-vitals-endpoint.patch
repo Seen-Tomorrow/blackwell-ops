@@ -1,0 +1,574 @@
+diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
+index 1fca744ab..136e28e77 100644
+--- a/ggml/src/ggml-cuda/ggml-cuda.cu
++++ b/ggml/src/ggml-cuda/ggml-cuda.cu
+@@ -168,6 +168,27 @@ static bool ggml_cuda_pinned_memory_disabled() {
+     return disabled;
+ }
+ 
++struct ggml_cuda_p2p_pair {
++    int  a;
++    int  b;
++    bool can_access;
++};
++
++struct ggml_cuda_vitals_state {
++    std::atomic<uint64_t>           graph_captures{0};
++    std::atomic<uint64_t>           graph_launches{0};
++    std::atomic<uint64_t>           graph_fallbacks{0};
++    std::mutex                      mtx;
++    std::string                     last_fallback_op;
++    std::vector<ggml_cuda_p2p_pair> p2p_pairs;
++    bool                            p2p_env_enabled = false;
++};
++
++static ggml_cuda_vitals_state & ggml_cuda_vitals() {
++    static ggml_cuda_vitals_state state;
++    return state;
++}
++
+ static void * ggml_cuda_host_malloc(size_t size) {
+     if (ggml_cuda_pinned_memory_disabled()) {
+         return nullptr;
+@@ -530,20 +551,29 @@ static ggml_cuda_device_info ggml_cuda_init() {
+     // configure logging to stdout
+     // CUBLAS_CHECK(cublasLoggerConfigure(1, 1, 0, nullptr));
+ 
+-    if (ggml_cuda_p2p_enabled()) {
++    {
++        auto & vitals = ggml_cuda_vitals();
++        const bool p2p_on = ggml_cuda_p2p_enabled();
++        std::vector<ggml_cuda_p2p_pair> pairs;
+         for (int id = 0; id < info.physical_device_count; ++id) {
+             CUDA_CHECK(cudaSetDevice(id));
+             for (int id_other = 0; id_other < info.physical_device_count; ++id_other) {
+                 if (id == id_other) {
+                     continue;
+                 }
+-                int can_access_peer;
++                int can_access_peer = 0;
+                 CUDA_CHECK(cudaDeviceCanAccessPeer(&can_access_peer, id, id_other));
+-                if (can_access_peer) {
++                if (id < id_other) {
++                    pairs.push_back({ id, id_other, p2p_on && can_access_peer != 0 });
++                }
++                if (p2p_on && can_access_peer) {
+                     CUDA_CHECK(cudaDeviceEnablePeerAccess(id_other, 0));
+                 }
+             }
+         }
++        std::lock_guard<std::mutex> lk(vitals.mtx);
++        vitals.p2p_env_enabled = p2p_on;
++        vitals.p2p_pairs       = std::move(pairs);
+     }
+ 
+     return info;
+@@ -2491,8 +2521,14 @@ static bool ggml_cuda_graph_check_compability(ggml_cgraph * cgraph) {
+                 // the mul_mat_id fallback path synchronizes the stream, so we cannot use CUDA graphs
+                 // ref: https://github.com/ggml-org/llama.cpp/pull/18958
+                 use_cuda_graph = false;
++                {
++                    auto & vitals = ggml_cuda_vitals();
++                    vitals.graph_fallbacks.fetch_add(1, std::memory_order_relaxed);
++                    std::lock_guard<std::mutex> lk(vitals.mtx);
++                    vitals.last_fallback_op = ggml_op_name(node->op);
++                }
+                 if (ggml_cuda_graph_debug_enabled()) {
+-                    GGML_LOG_DEBUG("%s: disabling CUDA graphs due to unsupported node type\n", __func__);
++                    GGML_LOG_DEBUG("%s: disabling CUDA graphs due to unsupported node type (%s)\n", __func__, ggml_op_name(node->op));
+                 }
+             }
+         }
+@@ -2874,6 +2910,7 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
+                 CUDA_CHECK(cudaGraphExecDestroy(graph->instances[i]));
+             }
+             graph->instances.resize(n_chunks);
++            ggml_cuda_vitals().graph_captures.fetch_add(1, std::memory_order_relaxed);
+             graph_evaluated_or_captured = true; // CUDA graph has been captured
+ 
+             std::lock_guard<std::mutex> lock(ggml_cuda_lock);
+@@ -2890,6 +2927,7 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
+         for (cudaGraphExec_t instance : graph->instances) {
+             CUDA_CHECK(cudaGraphLaunch(instance, cuda_ctx->stream()));
+         }
++        ggml_cuda_vitals().graph_launches.fetch_add(1, std::memory_order_relaxed);
+ #else
+         GGML_UNUSED(graph_key);
+         graph_evaluated_or_captured = true;
+@@ -4274,6 +4312,98 @@ static ggml_backend_feature * ggml_backend_cuda_get_features(ggml_backend_reg_t
+     GGML_UNUSED(reg);
+ }
+ 
++static int ggml_backend_cuda_get_vitals(char * buf, size_t cap) {
++    if (!buf || cap == 0) {
++        return 0;
++    }
++    const ggml_cuda_device_info & info = ggml_cuda_info();
++    auto & vitals = ggml_cuda_vitals();
++
++    bool p2p_env_enabled = false;
++    std::vector<ggml_cuda_p2p_pair> pairs;
++    std::string last_fallback_op;
++    {
++        std::lock_guard<std::mutex> lk(vitals.mtx);
++        p2p_env_enabled  = vitals.p2p_env_enabled;
++        pairs            = vitals.p2p_pairs;
++        last_fallback_op = vitals.last_fallback_op;
++    }
++
++#if defined(GGML_CUDA_USE_PDL)
++    const bool pdl_compiled = true;
++    const char * pdl_env = getenv("GGML_CUDA_PDL");
++    const bool pdl_enabled = pdl_env == nullptr || std::atoi(pdl_env) != 0;
++#else
++    const bool pdl_compiled = false;
++    const bool pdl_enabled  = false;
++#endif
++
++#ifdef USE_CUDA_GRAPH
++    const bool graph_compiled = true;
++    const bool graph_debug = ggml_cuda_graph_debug_enabled();
++    int64_t graph_ttl_s = 300;
++    if (const char * ttl_env = getenv("GGML_CUDA_GRAPH_TTL_S"); ttl_env && ttl_env[0] != '\0') {
++        const long long s = std::atoll(ttl_env);
++        graph_ttl_s = s <= 0 ? 0 : (int64_t) s;
++    }
++#else
++    const bool graph_compiled = false;
++    const bool graph_debug    = false;
++    const int64_t graph_ttl_s = 0;
++#endif
++
++    std::string out;
++    out.reserve(1024);
++    char tmp[512];
++    std::snprintf(
++        tmp, sizeof(tmp),
++        "{\"device_count\":%d,\"physical_device_count\":%d,\"driver_version\":%d,\"runtime_version\":%d,"
++        "\"p2p_env_enabled\":%s,\"pdl_compiled\":%s,\"pdl_enabled\":%s,"
++        "\"graph_compiled\":%s,\"graph_debug\":%s,\"graph_ttl_s\":%lld,"
++        "\"graph_captures\":%llu,\"graph_launches\":%llu,\"graph_fallbacks\":%llu,"
++        "\"graph_last_fallback_op\":\"%s\",\"p2p_pairs\":[",
++        info.device_count,
++        info.physical_device_count,
++        info.driver_version,
++        info.runtime_version,
++        p2p_env_enabled ? "true" : "false",
++        pdl_compiled ? "true" : "false",
++        pdl_enabled ? "true" : "false",
++        graph_compiled ? "true" : "false",
++        graph_debug ? "true" : "false",
++        (long long) graph_ttl_s,
++        (unsigned long long) vitals.graph_captures.load(std::memory_order_relaxed),
++        (unsigned long long) vitals.graph_launches.load(std::memory_order_relaxed),
++        (unsigned long long) vitals.graph_fallbacks.load(std::memory_order_relaxed),
++        last_fallback_op.c_str()
++    );
++    out += tmp;
++    for (size_t i = 0; i < pairs.size(); ++i) {
++        std::snprintf(
++            tmp, sizeof(tmp), "%s{\"a\":%d,\"b\":%d,\"can_access\":%s}",
++            i > 0 ? "," : "", pairs[i].a, pairs[i].b, pairs[i].can_access ? "true" : "false"
++        );
++        out += tmp;
++    }
++    out += "],\"devices\":[";
++    for (int i = 0; i < info.device_count; ++i) {
++        const auto & d = info.devices[i];
++        std::snprintf(
++            tmp, sizeof(tmp),
++            "%s{\"id\":%d,\"cc\":%d,\"nsm\":%d,\"vmm\":%s,\"total_vram_mib\":%llu}",
++            i > 0 ? "," : "", i, d.cc, d.nsm, d.vmm ? "true" : "false",
++            (unsigned long long) (d.total_vram / (1024ULL * 1024ULL))
++        );
++        out += tmp;
++    }
++    out += "]}";
++
++    const size_t n = out.size() < cap - 1 ? out.size() : cap - 1;
++    memcpy(buf, out.data(), n);
++    buf[n] = '\0';
++    return (int) n;
++}
++
+ static void * ggml_backend_cuda_reg_get_proc_address(ggml_backend_reg_t reg, const char * name) {
+     GGML_UNUSED(reg);
+     if (strcmp(name, "ggml_backend_comm_init") == 0) {
+@@ -4299,6 +4429,9 @@ static void * ggml_backend_cuda_reg_get_proc_address(ggml_backend_reg_t reg, con
+     if (strcmp(name, "ggml_backend_get_features") == 0) {
+         return (void *)ggml_backend_cuda_get_features;
+     }
++    if (strcmp(name, "ggml_backend_cuda_get_vitals") == 0) {
++        return (void *)ggml_backend_cuda_get_vitals;
++    }
+     return nullptr;
+ }
+ 
+diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
+index dffebc953..92ec294fc 100644
+--- a/tools/server/server-context.cpp
++++ b/tools/server/server-context.cpp
+@@ -277,6 +277,160 @@ struct server_batch {
+     }
+ };
+ 
++// Thread-safe engine vitals snapshot for GET /vitals (never blocks on the inference queue).
++static struct server_vitals_hub {
++    std::mutex           mtx;
++    std::atomic<int64_t> last_tick_us{0};
++
++    // llama_perf_context counters
++    int32_t graphs_reused       = 0;
++    int32_t graph_reallocs_same = 0;
++    int32_t graph_reallocs_diff = 0;
++    double  t_load_ms           = 0.0;
++    double  t_p_eval_ms         = 0.0;
++    int32_t n_p_eval            = 0;
++    double  t_eval_ms           = 0.0;
++    int32_t n_eval              = 0;
++
++    // server loop counters
++    uint64_t n_decode                  = 0;
++    uint64_t n_kv_preempted_tokens     = 0;
++    uint64_t n_prompt_tokens_processed = 0;
++    uint64_t n_prompt_tokens_cached    = 0;
++    uint64_t n_tokens_predicted        = 0;
++    uint64_t n_sampl                   = 0;
++    double   total_sampl_ms            = 0.0;
++    double   avg_t_sampl_ms            = 0.0;
++
++    // checkpoint & RAM prompt-cache save telemetry
++    uint64_t n_checkpoints       = 0;
++    double   total_checkpoint_ms = 0.0;
++    double   last_checkpoint_ms  = 0.0;
++    double   last_checkpoint_mib = 0.0;
++
++    uint64_t n_prompt_saves       = 0;
++    double   total_prompt_save_ms = 0.0;
++    double   last_prompt_save_ms  = 0.0;
++    double   last_prompt_save_mib = 0.0;
++
++    // last request server-vs-library prefill delta (anchored at request start -> prompt end)
++    uint64_t last_prompt_tokens    = 0;
++    double   last_server_prompt_ms = 0.0;
++    double   last_lib_prompt_ms    = 0.0;
++    double   req_start_t_p_eval_ms = 0.0;
++    bool     req_prompt_recorded   = false;
++
++    // engine config snapshot
++    int32_t     n_batch           = 0;
++    int32_t     n_ubatch          = 0;
++    int32_t     n_parallel        = 0;
++    int32_t     n_ctx_checkpoints = 0;
++    int32_t     cache_ram_mib     = 0;
++    bool        kv_unified        = false;
++    std::string flash_attn;
++    std::string split_mode;
++
++    void apply_perf_metrics_locked(const llama_perf_context_data & perf, const server_metrics & m) {
++        graphs_reused             = perf.n_reused;
++        graph_reallocs_same       = perf.n_reallocs_same;
++        graph_reallocs_diff       = perf.n_reallocs_diff;
++        t_load_ms                 = perf.t_load_ms;
++        t_p_eval_ms               = perf.t_p_eval_ms;
++        n_p_eval                  = perf.n_p_eval;
++        t_eval_ms                 = perf.t_eval_ms;
++        n_eval                    = perf.n_eval;
++        n_decode                  = m.n_decode;
++        n_kv_preempted_tokens     = m.n_kv_preempted_tokens;
++        n_prompt_tokens_processed = m.prompt.count;
++        n_prompt_tokens_cached    = m.n_prompt_cached;
++        n_tokens_predicted        = m.predict.count;
++    }
++
++    void record_checkpoint(double ms, double mib) {
++        std::lock_guard<std::mutex> lk(mtx);
++        n_checkpoints += 1;
++        total_checkpoint_ms += ms;
++        last_checkpoint_ms = ms;
++        last_checkpoint_mib = mib;
++    }
++
++    void record_prompt_save(double ms, double mib) {
++        std::lock_guard<std::mutex> lk(mtx);
++        n_prompt_saves += 1;
++        total_prompt_save_ms += ms;
++        last_prompt_save_ms = ms;
++        last_prompt_save_mib = mib;
++    }
++
++    void record_init(const common_params & p, const llama_perf_context_data & perf) {
++        std::lock_guard<std::mutex> lk(mtx);
++        n_batch               = p.n_batch;
++        n_ubatch              = p.n_ubatch;
++        n_parallel            = p.n_parallel;
++        n_ctx_checkpoints     = p.n_ctx_checkpoints;
++        cache_ram_mib         = p.cache_ram_mib;
++        kv_unified            = p.kv_unified;
++        flash_attn            = llama_flash_attn_type_name(p.flash_attn_type);
++        split_mode            = p.split_mode == LLAMA_SPLIT_MODE_NONE   ? "none"
++                              : p.split_mode == LLAMA_SPLIT_MODE_LAYER  ? "layer"
++                              : p.split_mode == LLAMA_SPLIT_MODE_TENSOR ? "tensor"
++                              : p.split_mode == LLAMA_SPLIT_MODE_ROW    ? "row"
++                                                                        : "other";
++        t_load_ms             = perf.t_load_ms;
++        req_start_t_p_eval_ms = perf.t_p_eval_ms;
++        req_prompt_recorded   = false;
++    }
++
++    void record_request_start(const llama_perf_context_data & perf) {
++        std::lock_guard<std::mutex> lk(mtx);
++        req_start_t_p_eval_ms = perf.t_p_eval_ms;
++        req_prompt_recorded   = false;
++    }
++
++    void record_prompt_done(const llama_perf_context_data & perf, uint64_t prompt_tokens, double server_prompt_ms) {
++        std::lock_guard<std::mutex> lk(mtx);
++        last_prompt_tokens    = prompt_tokens;
++        last_server_prompt_ms = server_prompt_ms;
++        last_lib_prompt_ms    = perf.t_p_eval_ms >= req_start_t_p_eval_ms
++                              ? (perf.t_p_eval_ms - req_start_t_p_eval_ms)
++                              : 0.0;
++        req_prompt_recorded   = true;
++    }
++
++    void record_tick(int64_t t_now_us, const llama_perf_context_data & perf, const server_metrics & m) {
++        const int64_t prev = last_tick_us.load(std::memory_order_relaxed);
++        if (t_now_us - prev < 250000) {
++            return;
++        }
++        last_tick_us.store(t_now_us, std::memory_order_relaxed);
++        std::lock_guard<std::mutex> lk(mtx);
++        apply_perf_metrics_locked(perf, m);
++    }
++
++    void record_request_end(
++            const llama_perf_context_data & perf,
++            const server_metrics & m,
++            const llama_perf_sampler_data & smpl_perf,
++            uint64_t prompt_tokens,
++            double server_prompt_ms) {
++        std::lock_guard<std::mutex> lk(mtx);
++        apply_perf_metrics_locked(perf, m);
++        if (smpl_perf.n_sample > 0) {
++            n_sampl        += (uint64_t) smpl_perf.n_sample;
++            total_sampl_ms += smpl_perf.t_sample_ms;
++            avg_t_sampl_ms  = total_sampl_ms / (double) n_sampl;
++        }
++        if (!req_prompt_recorded && server_prompt_ms > 0.0) {
++            last_prompt_tokens    = prompt_tokens;
++            last_server_prompt_ms = server_prompt_ms;
++            last_lib_prompt_ms    = perf.t_p_eval_ms >= req_start_t_p_eval_ms
++                                  ? (perf.t_p_eval_ms - req_start_t_p_eval_ms)
++                                  : 0.0;
++            req_prompt_recorded   = true;
++        }
++    }
++} g_server_vitals;
++
+ struct server_slot {
+     int id;
+ 
+@@ -407,7 +559,9 @@ struct server_slot {
+             return false;
+         }
+ 
+-        SLT_TRC(*this, "prompt cache save took %.2f ms\n", (ggml_time_us() - t_start) / 1000.0);
++        const double save_ms = (ggml_time_us() - t_start) / 1000.0;
++        g_server_vitals.record_prompt_save(save_ms, cur_size / (1024.0 * 1024.0));
++        SLT_TRC(*this, "prompt cache save took %.2f ms\n", save_ms);
+ 
+         return true;
+     }
+@@ -1613,6 +1767,7 @@ private:
+         }
+ 
+         // setup slots
++        g_server_vitals.record_init(params_base, llama_perf_context(ctx_tgt));
+         SRV_INF("initializing, n_slots = %d, n_ctx_slot = %d, kv_unified = '%s'\n",
+                 params_base.n_parallel, n_ctx_slot(), params_base.kv_unified ? "true" : "false");
+ 
+@@ -2393,6 +2548,7 @@ private:
+ 
+         // reset server kill-switch counter
+         n_empty_consecutive = 0;
++        g_server_vitals.record_request_start(llama_perf_context(ctx_tgt));
+ 
+         SLT_INF(slot, "processing task, is_child = %d\n", slot.task->is_child());
+         return true;
+@@ -2702,6 +2858,17 @@ private:
+         res->stopping_word         = slot.stopping_word;
+         res->stop                  = slot.stop;
+         res->post_sampling_probs   = slot.task->params.post_sampling_probs;
++        if (slot.stats.is_set()) {
++            const llama_perf_sampler_data smpl_perf = slot.smpl
++                ? llama_perf_sampler(common_sampler_get(slot.smpl.get()))
++                : llama_perf_sampler_data{0.0, 0};
++            g_server_vitals.record_request_end(
++                llama_perf_context(ctx_tgt),
++                metrics,
++                smpl_perf,
++                slot.stats.n_prompt_processed,
++                slot.stats.t_prompt_ms());
++        }
+ 
+         res->verbose           = slot.task->params.verbose;
+         res->stream            = slot.task->params.stream;
+@@ -2981,6 +3148,7 @@ private:
+ 
+     // n_tokens_cur: the number of tokens added to the batch for the current slot
+     void create_checkpoint(server_slot & slot, const int64_t n_tokens_cur, llama_pos pos_min, llama_pos pos_max) {
++        const int64_t t_ckpt_start = ggml_time_us();
+         const int id_task = slot.task->id;
+ 
+         // the checkpoints of the current task, of the last min-step tokens and the oldest one are kept
+@@ -3049,6 +3217,9 @@ private:
+         // stash the draft's speculative state with the checkpoint
+         common_speculative_get_state(spec.get(), slot.id, cur.data_spec);
+ 
++        const double ckpt_mib = (double) cur.size() / (1024.0 * 1024.0);
++        g_server_vitals.record_checkpoint((ggml_time_us() - t_ckpt_start) / 1000.0, ckpt_mib);
++
+         slot.prompt.checkpoints.push_back(std::move(ckpt));
+ 
+         SLT_TRC(slot,
+@@ -5305,6 +5476,10 @@ private:
+ 
+             if (slot.stats.n_gen == 1) {
+                 slot.stats.update_prompt_last();
++                g_server_vitals.record_prompt_done(
++                    llama_perf_context(ctx_tgt),
++                    slot.stats.n_prompt_processed,
++                    slot.stats.t_prompt_ms());
+                 slot.t_print_last = t_now;
+                 slot.n_gen_last = 0;
+             }
+@@ -5571,6 +5746,7 @@ private:
+                 slot.stats.set_prompt_last(t_now);
+             }
+         }
++        g_server_vitals.record_tick(t_now, llama_perf_context(ctx_tgt), metrics);
+     }
+ 
+     // flush any queued prompt metrics if all slots are now idle
+@@ -6346,6 +6522,96 @@ void server_routes::init_routes() {
+         return res;
+     };
+ 
++    // Engine internal perf & backend vitals (CUDA graphs, P2P, PDL, checkpoints, sampling).
++    this->get_vitals = [this](const server_http_req &) {
++        auto res = create_response(true);
++
++        json cuda_vitals = nullptr;
++        if (ggml_backend_reg_t cuda_reg = ggml_backend_reg_by_name("CUDA")) {
++            using get_vitals_fn = int (*)(char *, size_t);
++            if (auto fn = (get_vitals_fn) ggml_backend_reg_get_proc_address(cuda_reg, "ggml_backend_cuda_get_vitals")) {
++                char buf[4096];
++                const int n = fn(buf, sizeof(buf));
++                if (n > 0) {
++                    try {
++                        cuda_vitals = json::parse(std::string(buf, (size_t) n));
++                    } catch (...) {
++                        cuda_vitals = nullptr;
++                    }
++                }
++            }
++        }
++
++        auto env_str = [](const char * k) -> json {
++            const char * v = std::getenv(k);
++            return (v && v[0] != '\0') ? json(v) : json(nullptr);
++        };
++
++        json perf_j;
++        json server_j;
++        json config_j;
++        {
++            std::lock_guard<std::mutex> lk(g_server_vitals.mtx);
++            perf_j = {
++                {"graphs_reused",       g_server_vitals.graphs_reused},
++                {"graph_reallocs_same", g_server_vitals.graph_reallocs_same},
++                {"graph_reallocs_diff", g_server_vitals.graph_reallocs_diff},
++                {"t_load_ms",           g_server_vitals.t_load_ms},
++                {"t_p_eval_ms",         g_server_vitals.t_p_eval_ms},
++                {"n_p_eval",            g_server_vitals.n_p_eval},
++                {"t_eval_ms",           g_server_vitals.t_eval_ms},
++                {"n_eval",              g_server_vitals.n_eval},
++            };
++            server_j = {
++                {"n_decode",                  g_server_vitals.n_decode},
++                {"n_kv_preempted_tokens",     g_server_vitals.n_kv_preempted_tokens},
++                {"n_prompt_tokens_processed", g_server_vitals.n_prompt_tokens_processed},
++                {"n_prompt_tokens_cached",    g_server_vitals.n_prompt_tokens_cached},
++                {"n_tokens_predicted",        g_server_vitals.n_tokens_predicted},
++                {"n_sampl",                   g_server_vitals.n_sampl},
++                {"avg_t_sampl_ms",            g_server_vitals.avg_t_sampl_ms},
++                {"n_checkpoints",             g_server_vitals.n_checkpoints},
++                {"total_checkpoint_ms",       g_server_vitals.total_checkpoint_ms},
++                {"last_checkpoint_ms",        g_server_vitals.last_checkpoint_ms},
++                {"last_checkpoint_mib",       g_server_vitals.last_checkpoint_mib},
++                {"n_prompt_saves",            g_server_vitals.n_prompt_saves},
++                {"total_prompt_save_ms",      g_server_vitals.total_prompt_save_ms},
++                {"last_prompt_save_ms",       g_server_vitals.last_prompt_save_ms},
++                {"last_prompt_save_mib",      g_server_vitals.last_prompt_save_mib},
++                {"last_prompt_tokens",        g_server_vitals.last_prompt_tokens},
++                {"last_server_prompt_ms",     g_server_vitals.last_server_prompt_ms},
++                {"last_lib_prompt_ms",        g_server_vitals.last_lib_prompt_ms},
++            };
++            config_j = {
++                {"n_batch",           g_server_vitals.n_batch},
++                {"n_ubatch",          g_server_vitals.n_ubatch},
++                {"n_parallel",        g_server_vitals.n_parallel},
++                {"n_ctx_checkpoints", g_server_vitals.n_ctx_checkpoints},
++                {"cache_ram_mib",     g_server_vitals.cache_ram_mib},
++                {"kv_unified",        g_server_vitals.kv_unified},
++                {"flash_attn",        g_server_vitals.flash_attn},
++                {"split_mode",        g_server_vitals.split_mode},
++            };
++        }
++
++        res->ok({
++            {"cuda",        cuda_vitals},
++            {"perf",        perf_j},
++            {"server",      server_j},
++            {"config",      config_j},
++            {"system_info", llama_print_system_info()},
++            {"env", {
++                {"GGML_CUDA_PDL",            env_str("GGML_CUDA_PDL")},
++                {"GGML_CUDA_GRAPH_DEBUG",    env_str("GGML_CUDA_GRAPH_DEBUG")},
++                {"GGML_CUDA_GRAPH_TTL_S",    env_str("GGML_CUDA_GRAPH_TTL_S")},
++                {"GGML_NO_LARGE_PAGES",      env_str("GGML_NO_LARGE_PAGES")},
++                {"LLAMA_MOE_CACHE_PREWARM",  env_str("LLAMA_MOE_CACHE_PREWARM")},
++                {"LLAMA_MOE_CACHE_PREFETCH", env_str("LLAMA_MOE_CACHE_PREFETCH")},
++            }},
++        });
++        return res;
++    };
++
+     this->post_props = [this](const server_http_req &) {
+         auto res = create_response();
+         if (!params.endpoint_props) {
+diff --git a/tools/server/server-context.h b/tools/server/server-context.h
+index 4bd8cf30a..78eb44a60 100644
+--- a/tools/server/server-context.h
++++ b/tools/server/server-context.h
+@@ -119,6 +119,7 @@ struct server_routes {
+     server_http_context::handler_t get_slots;
+     server_http_context::handler_t post_slots;
+     server_http_context::handler_t get_props;
++    server_http_context::handler_t get_vitals;
+     server_http_context::handler_t post_props;
+     server_http_context::handler_t post_infill;
+     server_http_context::handler_t post_completions;
+diff --git a/tools/server/server.cpp b/tools/server/server.cpp
+index 2c112c2e0..508269ad7 100644
+--- a/tools/server/server.cpp
++++ b/tools/server/server.cpp
+@@ -239,6 +239,7 @@ static void server_register_routes(server_http_context & ctx_http, server_routes
+     ctx_http.post("/v1/messages/count_tokens",         ex_wrapper(routes.post_anthropic_count_tokens)); // anthropic token counting
+     // LoRA adapters hotswap
+     ctx_http.get ("/lora-adapters",            ex_wrapper(routes.get_lora_adapters));
++    ctx_http.get ("/vitals",                   ex_wrapper(routes.get_vitals));
+     ctx_http.post("/lora-adapters",            ex_wrapper(routes.post_lora_adapters));
+     // Save & load slots
+     ctx_http.get ("/slots",                    ex_wrapper(routes.get_slots));

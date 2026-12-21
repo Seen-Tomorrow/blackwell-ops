@@ -390,6 +390,15 @@ impl EngineStack {
         if !crate::runtime_settings::large_pages_enabled() {
             cmd.env("GGML_NO_LARGE_PAGES", "1");
         }
+        if crate::runtime_settings::cuda_graph_debug_enabled() {
+            cmd.env("GGML_CUDA_GRAPH_DEBUG", "1");
+        }
+        if !crate::runtime_settings::cuda_pdl_enabled() {
+            cmd.env("GGML_CUDA_PDL", "0");
+        }
+        if crate::runtime_settings::cuda_p2p_enabled() {
+            cmd.env("GGML_CUDA_P2P", "1");
+        }
         if !config.model_path.trim().is_empty() {
             let prof_path = crate::moe_profile::profile_path_for_model(&config.model_path);
             cmd.env("LLAMA_MOE_CACHE_PROFILE", &prof_path);

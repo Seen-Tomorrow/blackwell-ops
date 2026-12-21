@@ -19,6 +19,7 @@ mod config;
 mod engine_stack;
 mod engine_load_progress;
 mod engine_memory_view;
+mod engine_vitals;
 mod engine_events;
 
 mod log_hub;
@@ -539,6 +540,7 @@ async fn main() {
             nvram_snapshot::capture_nvram_snapshot,
             nvram_snapshot::nvram_snapshot_compare,
             nvram_snapshot::nvram_snapshot_matrix,
+            engine_vitals::get_engine_vitals,
             config::commands::set_provider_param_value,
             forecast_log::record_plan_forecast,
             forecast_log::record_fit_forecast,

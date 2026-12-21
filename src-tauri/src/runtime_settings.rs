@@ -29,6 +29,15 @@ pub struct RuntimeSettings {
     /// Async Direct-I/O NVMe cross-layer prefetch mode (`auto` | `on` | `off`).
     #[serde(default = "default_prefetch")]
     pub moe_cache_prefetch: String,
+    /// Set `GGML_CUDA_GRAPH_DEBUG=1` on spawned engines to log CUDA graph capture/disable reasons.
+    #[serde(default)]
+    pub cuda_graph_debug: bool,
+    /// Enable Programmatic Dependent Launch (`GGML_CUDA_PDL`). `false` sets `GGML_CUDA_PDL=0` for A/B testing.
+    #[serde(default = "default_true")]
+    pub cuda_pdl: bool,
+    /// Enable CUDA Peer-to-Peer (`GGML_CUDA_P2P=1`) for direct GPU↔GPU transfers (requires TCC / P2P-capable topology).
+    #[serde(default)]
+    pub cuda_p2p: bool,
 }
 
 fn default_true() -> bool {
@@ -51,6 +60,9 @@ impl Default for RuntimeSettings {
             large_pages: true,
             moe_cache_prewarm: true,
             moe_cache_prefetch: default_prefetch(),
+            cuda_graph_debug: false,
+            cuda_pdl: true,
+            cuda_p2p: false,
         }
     }
 }
@@ -68,6 +80,9 @@ pub struct RuntimeSettingsStatus {
     pub large_pages_privilege: bool,
     pub moe_cache_prewarm: bool,
     pub moe_cache_prefetch: String,
+    pub cuda_graph_debug: bool,
+    pub cuda_pdl: bool,
+    pub cuda_p2p: bool,
 }
 
 fn settings_path() -> std::path::PathBuf {
@@ -138,6 +153,18 @@ pub fn moe_cache_prefetch_env() -> &'static str {
         "off" => "0",
         _ => "auto",
     }
+}
+
+pub fn cuda_graph_debug_enabled() -> bool {
+    load().cuda_graph_debug
+}
+
+pub fn cuda_pdl_enabled() -> bool {
+    load().cuda_pdl
+}
+
+pub fn cuda_p2p_enabled() -> bool {
+    load().cuda_p2p
 }
 
 /// Read-only check: true when the current Windows process token carries
@@ -269,6 +296,9 @@ pub fn status() -> RuntimeSettingsStatus {
         large_pages_privilege: has_lock_memory_privilege(),
         moe_cache_prewarm: settings.moe_cache_prewarm,
         moe_cache_prefetch: settings.moe_cache_prefetch,
+        cuda_graph_debug: settings.cuda_graph_debug,
+        cuda_pdl: settings.cuda_pdl,
+        cuda_p2p: settings.cuda_p2p,
     }
 }
 
@@ -286,6 +316,9 @@ pub async fn set_runtime_settings(
     large_pages: bool,
     moe_cache_prewarm: Option<bool>,
     moe_cache_prefetch: Option<String>,
+    cuda_graph_debug: Option<bool>,
+    cuda_pdl: Option<bool>,
+    cuda_p2p: Option<bool>,
 ) -> Result<RuntimeSettingsStatus, String> {
     tokio::task::spawn_blocking(move || {
         let prev = load();
@@ -298,18 +331,24 @@ pub async fn set_runtime_settings(
                 .as_deref()
                 .map(normalize_prefetch)
                 .unwrap_or(prev.moe_cache_prefetch),
+            cuda_graph_debug: cuda_graph_debug.unwrap_or(prev.cuda_graph_debug),
+            cuda_pdl: cuda_pdl.unwrap_or(prev.cuda_pdl),
+            cuda_p2p: cuda_p2p.unwrap_or(prev.cuda_p2p),
         };
         save(&settings)?;
         if crate::session_log::env_lock().is_none() {
             crate::session_log::set_runtime_enabled(settings.session_log);
         }
         log::info!(
-            "[runtime] session_log={} cpu_affinity={} large_pages={} moe_prewarm={} moe_prefetch={} (env_lock={:?})",
+            "[runtime] session_log={} cpu_affinity={} large_pages={} moe_prewarm={} moe_prefetch={} cuda_graph_debug={} cuda_pdl={} cuda_p2p={} (env_lock={:?})",
             settings.session_log,
             settings.cpu_affinity,
             settings.large_pages,
             settings.moe_cache_prewarm,
             settings.moe_cache_prefetch,
+            settings.cuda_graph_debug,
+            settings.cuda_pdl,
+            settings.cuda_p2p,
             crate::session_log::env_lock()
         );
         Ok(status())
@@ -351,5 +390,8 @@ mod tests {
         assert!(s.large_pages);
         assert!(s.moe_cache_prewarm);
         assert_eq!(s.moe_cache_prefetch, "auto");
+        assert!(!s.cuda_graph_debug);
+        assert!(s.cuda_pdl);
+        assert!(!s.cuda_p2p);
     }
 }

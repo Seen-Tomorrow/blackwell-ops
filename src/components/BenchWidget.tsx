@@ -14,6 +14,7 @@ import {
   formatBenchSplitHeadline,
 } from "../lib/benchHwTopo";
 import { benchFailureLine } from "../lib/benchErrorUtils";
+import { dispatchBenchRunStarted } from "../lib/events";
 import { mergeBenchLastRun, type BenchLastRunGhost } from "../lib/benchLastRun";
 import {
   BENCH_PP_TOKEN_OPTIONS,
@@ -490,6 +491,7 @@ const BenchWidget = memo(function BenchWidget({
     ps.ppResult = null;
     patchHero({ tg: null, pp: null });
     bump();
+    dispatchBenchRunStarted({ port, mode: "tg" });
     await executeBenchTg();
   };
 
@@ -502,6 +504,7 @@ const BenchWidget = memo(function BenchWidget({
     ps.tgResult = null;
     patchHero({ tg: null, pp: null });
     bump();
+    dispatchBenchRunStarted({ port, mode: "pp" });
     await executeBenchPp();
   };
 
@@ -515,6 +518,7 @@ const BenchWidget = memo(function BenchWidget({
     ps.ppResult = null;
     patchHero({ tg: null, pp: null });
     bump();
+    dispatchBenchRunStarted({ port, mode: "both" });
 
     // PP first, then TG — so the display ends in the TG state. The share card's
     // per-slot TG meter (concurrent ÷ slots) is only present while the engine sits in

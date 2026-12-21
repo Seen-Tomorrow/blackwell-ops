@@ -38,6 +38,9 @@ export interface DisplayBezelGridControlsProps {
   showGpuDensity?: boolean;
   onRescanGpus?: () => void;
   rescanningGpus?: boolean;
+  /** Engine vitals (/vitals) downward drawer below the bottom bezel. */
+  vitalsOpen?: boolean;
+  onToggleVitals?: () => void;
 }
 
 export default function DisplayBezelGridControls({
@@ -65,10 +68,15 @@ export default function DisplayBezelGridControls({
   showGpuDensity = true,
   onRescanGpus,
   rescanningGpus = false,
+  vitalsOpen = false,
+  onToggleVitals,
 }: DisplayBezelGridControlsProps) {
 
   const showFusionControls = Boolean(
-    onToggleDual || onToggleMonitor || onCycleEngine || (showHarnessOpen && onOpenHarness),
+    onToggleDual ||
+      onToggleMonitor ||
+      onCycleEngine ||
+      (showHarnessOpen && onOpenHarness),
   );
 
   return (
@@ -105,33 +113,55 @@ export default function DisplayBezelGridControls({
             ) : null}
           </div>
         ) : null}
-        {showEnginesControl && liveEngineCount > 0 ? (
+        {(showEnginesControl || onToggleVitals) && liveEngineCount > 0 ? (
           <div className="display-bezel-engines-center">
-            <button
-              type="button"
-              onClick={onToggleEnginesPanel}
-              className="display-bezel-engines-banner font-mono uppercase"
-              data-open={enginesPanelVisible ? "1" : undefined}
-              aria-expanded={enginesPanelVisible}
-              title={
-                enginesPanelVisible
-                  ? "Collapse running engines tray"
-                  : "Expand running engines tray"
-              }
-            >
-              {enginesPanelVisible ? "▼" : "▶"} RUNNING ENGINES ({liveEngineCount})
-            </button>
-            {enginesPanelVisible ? (
-              <GpuSegmentSwitch
-                ariaLabel="Running engines cards per row"
-                title="Running engines cards per row — 2 or 3 (manual density)"
-                options={[
-                  { id: "2", label: "2", title: "2 per row" },
-                  { id: "3", label: "3", title: "3 per row" },
-                ]}
-                selectedId={String(enginesPerRow)}
-                onSelect={(id) => onEnginesPerRow(id === "3" ? 3 : 2)}
-              />
+            {showEnginesControl ? (
+              <>
+                <button
+                  type="button"
+                  onClick={onToggleEnginesPanel}
+                  className="display-bezel-engines-banner font-mono uppercase"
+                  data-open={enginesPanelVisible ? "1" : undefined}
+                  aria-expanded={enginesPanelVisible}
+                  title={
+                    enginesPanelVisible
+                      ? "Collapse running engines tray"
+                      : "Expand running engines tray"
+                  }
+                >
+                  {enginesPanelVisible ? "▼" : "▶"} RUNNING ENGINES ({liveEngineCount})
+                </button>
+                {enginesPanelVisible ? (
+                  <GpuSegmentSwitch
+                    ariaLabel="Running engines cards per row"
+                    title="Running engines cards per row — 2 or 3 (manual density)"
+                    options={[
+                      { id: "2", label: "2", title: "2 per row" },
+                      { id: "3", label: "3", title: "3 per row" },
+                    ]}
+                    selectedId={String(enginesPerRow)}
+                    onSelect={(id) => onEnginesPerRow(id === "3" ? 3 : 2)}
+                  />
+                ) : null}
+              </>
+            ) : null}
+            {onToggleVitals ? (
+              <button
+                type="button"
+                onClick={onToggleVitals}
+                aria-expanded={vitalsOpen}
+                data-vitals-open={vitalsOpen ? "1" : undefined}
+                title={
+                  vitalsOpen
+                    ? "Collapse Engine Vitals in eject tray (Esc)"
+                    : "Expand Engine Vitals (/vitals) inside eject tray — CUDA graphs, PDL, P2P, checkpoints, sampling"
+                }
+                className={`display-bezel-fusion-chip display-bezel-fusion-chip--compact font-mono uppercase tracking-wider${
+                  vitalsOpen ? " display-bezel-fusion-chip--active" : ""
+                }`}
+              >
+                {vitalsOpen ? "▼" : "▶"} VITALS
+              </button>
             ) : null}
           </div>
         ) : null}

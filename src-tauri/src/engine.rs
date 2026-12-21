@@ -1546,6 +1546,24 @@ fn write_nobsproof_batch(
     } else {
         ""
     };
+    let cuda_vitals_env = format!(
+        "{}{}{}",
+        if crate::runtime_settings::cuda_graph_debug_enabled() {
+            "set \"GGML_CUDA_GRAPH_DEBUG=1\"\r\n"
+        } else {
+            ""
+        },
+        if !crate::runtime_settings::cuda_pdl_enabled() {
+            "set \"GGML_CUDA_PDL=0\"\r\n"
+        } else {
+            ""
+        },
+        if crate::runtime_settings::cuda_p2p_enabled() {
+            "set \"GGML_CUDA_P2P=1\"\r\n"
+        } else {
+            ""
+        },
+    );
     let model_path_arg = assembled
         .cmd_args
         .windows(2)
@@ -1587,6 +1605,7 @@ fn write_nobsproof_batch(
          set \"BLACKWELL_NOBSPROOF=1\"\r\n\
          {fit_env}\
          {large_pages_env}\
+         {cuda_vitals_env}\
          {moe_cache_env}\
          {reap_env}\
          echo NoBSproof - portable CUDA {} / profile {}\r\n\

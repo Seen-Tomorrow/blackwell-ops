@@ -197,6 +197,15 @@ ipc_registry! {
     "NvramMatrixRow" => crate::nvram_snapshot::MatrixRow,
     "NvramMatrixCell" => crate::nvram_snapshot::MatrixCell,
     "NvramMatrixColumn" => crate::nvram_snapshot::MatrixColumn,
+    "EngineVitalsEntry" => crate::engine_vitals::EngineVitalsEntry,
+    "EngineVitalsCuda" => crate::engine_vitals::EngineVitalsCuda,
+    "EngineVitalsP2pPair" => crate::engine_vitals::EngineVitalsP2pPair,
+    "EngineVitalsCudaDevice" => crate::engine_vitals::EngineVitalsCudaDevice,
+    "EngineVitalsPerf" => crate::engine_vitals::EngineVitalsPerf,
+    "EngineVitalsServer" => crate::engine_vitals::EngineVitalsServer,
+    "EngineVitalsConfig" => crate::engine_vitals::EngineVitalsConfig,
+    "EngineVitalsEnv" => crate::engine_vitals::EngineVitalsEnv,
+    "EngineVitalsGpuDriver" => crate::engine_vitals::EngineVitalsGpuDriver,
 
     // ── telemetry / metering / logs ───────────────────────────────────
     "GpuInfo" => crate::telemetry::GpuInfo,
