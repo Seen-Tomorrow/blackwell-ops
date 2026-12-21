@@ -246,7 +246,7 @@ index 79c3e5944..2a61f0740 100644
      }
  
 diff --git a/src/llama-context.cpp b/src/llama-context.cpp
-index 39846dc75..fbf6d6bb5 100644
+index 45c5670a5..8af57d8e9 100644
 --- a/src/llama-context.cpp
 +++ b/src/llama-context.cpp
 @@ -243,6 +243,15 @@ llama_context::llama_context(
@@ -285,7 +285,7 @@ index 3a6bb23ae..18815e7f5 100644
 +    std::unique_ptr<llama_reap_collector> reap_collector;
  };
 diff --git a/src/llama-model-loader.cpp b/src/llama-model-loader.cpp
-index f37d699ac..725e52513 100644
+index 43d001b4d..72df62ef6 100644
 --- a/src/llama-model-loader.cpp
 +++ b/src/llama-model-loader.cpp
 @@ -1359,10 +1359,14 @@ struct ggml_tensor * llama_model_loader::create_tensor(
@@ -371,7 +371,7 @@ index f37d699ac..725e52513 100644
  }
  
  using mapping_ranges = std::vector<llama_model_loader::mapping_range>;
-@@ -1897,6 +1924,17 @@ bool llama_model_loader::load_all_data(
+@@ -1888,6 +1915,17 @@ bool llama_model_loader::load_all_data(
  
          const bool from_mapping = use_mmap || lazy.has(cur);
  
@@ -389,7 +389,7 @@ index f37d699ac..725e52513 100644
          if (from_mapping) {
              const auto & mapping = mappings.at(weight->idx);
              uint8_t * data = (uint8_t *) mapping->addr() + weight->offs;
-@@ -2060,6 +2097,7 @@ bool llama_model_loader::load_all_data(
+@@ -2048,6 +2086,7 @@ bool llama_model_loader::load_all_data(
  
      // check if this is the last call and do final cleanup
      if (size_done >= size_data) {
@@ -398,7 +398,7 @@ index f37d699ac..725e52513 100644
          if (use_mmap) {
              for (uint32_t idx = 0; idx < mappings.size(); idx++) {
 diff --git a/src/llama-model-loader.h b/src/llama-model-loader.h
-index adb81a887..47641670c 100644
+index 4fce1ea67..7762734c2 100644
 --- a/src/llama-model-loader.h
 +++ b/src/llama-model-loader.h
 @@ -6,6 +6,7 @@
@@ -409,7 +409,7 @@ index adb81a887..47641670c 100644
  
  #include "ggml-cpp.h"
  
-@@ -184,6 +185,8 @@ struct llama_model_loader {
+@@ -183,6 +184,8 @@ struct llama_model_loader {
      ggml_backend_buffer_type_t first_moved_from_buft = nullptr;
      ggml_backend_buffer_type_t first_moved_to_buft = nullptr;
  
@@ -419,10 +419,10 @@ index adb81a887..47641670c 100644
          struct gguf_context * metadata,
          llama_model_set_tensor_data_t set_tensor_data,
 diff --git a/src/llama-model.cpp b/src/llama-model.cpp
-index 1e7337629..b9ade71b9 100644
+index ceeb7f200..7fd86f155 100644
 --- a/src/llama-model.cpp
 +++ b/src/llama-model.cpp
-@@ -1698,6 +1698,8 @@ void llama_model_base::load_hparams(llama_model_loader & ml) {
+@@ -1701,6 +1701,8 @@ void llama_model_base::load_hparams(llama_model_loader & ml) {
          GGML_ASSERT(hparams.n_expert_groups == 0);
      }
  
@@ -431,7 +431,7 @@ index 1e7337629..b9ade71b9 100644
      std::fill(hparams.n_head_arr.begin(),       hparams.n_head_arr.end(),       0);
      std::fill(hparams.n_head_kv_arr.begin(),    hparams.n_head_kv_arr.end(),    0);
      std::fill(hparams.n_ff_arr.begin(),         hparams.n_ff_arr.end(),         0);
-@@ -2095,8 +2097,9 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
+@@ -2098,8 +2100,9 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
  
          // a lazy context is mapped whatever the load mode, but the memory-fit pass maps nothing
          const bool is_lazy_mapped = ctx_key.lazy && !ml.no_alloc;
@@ -442,7 +442,7 @@ index 1e7337629..b9ade71b9 100644
              GGML_ASSERT(!ml.no_alloc);
              const size_t max_size = ggml_get_max_tensor_size(ctx);
  
-@@ -2616,9 +2619,20 @@ ggml_tensor * llama_model_base::create_tensor(llama_model_loader & ml, const LLM
+@@ -2606,9 +2609,20 @@ ggml_tensor * llama_model_base::create_tensor(llama_model_loader & ml, const LLM
              }
              ne = gguf_get_tensor_ne(ml.metadata, tid);
          }
@@ -466,10 +466,10 @@ index 1e7337629..b9ade71b9 100644
                  throw std::runtime_error(format("scale tensor %s must be F32", s->name));
 diff --git a/src/llama-reap.h b/src/llama-reap.h
 new file mode 100644
-index 000000000..f2950eeb5
+index 000000000..cd0b63d15
 --- /dev/null
 +++ b/src/llama-reap.h
-@@ -0,0 +1,975 @@
+@@ -0,0 +1,1027 @@
 +#pragma once
 +
 +// Blackwell OPS On-the-Fly Virtual REAP (header-only, env-var configured, zero disk GGUF mutation):
@@ -487,6 +487,10 @@ index 000000000..f2950eeb5
 +
 +#include <algorithm>
 +#include <chrono>
++#include <condition_variable>
++#include <exception>
++#include <memory>
++#include <thread>
 +#include <cmath>
 +#include <cstdint>
 +#include <cstdio>
@@ -1068,7 +1072,38 @@ index 000000000..f2950eeb5
 +    mutable uint64_t prof_fallback    = 0;
 +    mutable uint64_t prof_read_bytes  = 0;
 +
++    // Persistent staging buffers reused across all REAP tensors (freed on load completion).
++    mutable ggml_backend_buffer_ptr  stage_buf[2];
++    mutable std::unique_ptr<uint8_t[]> pack_buf;
++    mutable size_t                   pack_buf_cap = 0;
++
++    uint8_t * ensure_stage_slot(int slot, size_t read_size, size_t align) const {
++        const size_t need_buf   = read_size + align;
++        const size_t cur_buf_sz = stage_buf[slot] ? ggml_backend_buffer_get_size(stage_buf[slot].get()) : 0;
++        if (!stage_buf[slot] || cur_buf_sz < need_buf) {
++            stage_buf[slot].reset();
++            stage_buf[slot].reset(ggml_backend_buft_alloc_buffer(ggml_backend_cpu_buffer_type(), need_buf));
++        }
++        return (uint8_t *) GGML_PAD((uintptr_t) ggml_backend_buffer_get_base(stage_buf[slot].get()), align);
++    }
++
++    uint8_t * ensure_pack_buf(size_t need) const {
++        if (pack_buf_cap < need) {
++            pack_buf.reset(new uint8_t[need]);
++            pack_buf_cap = need;
++        }
++        return pack_buf.get();
++    }
++
++    void release_load_buffers() const {
++        stage_buf[0].reset();
++        stage_buf[1].reset();
++        pack_buf.reset();
++        pack_buf_cap = 0;
++    }
++
 +    void log_load_stats() const {
++        release_load_buffers();
 +        const char * dbg = getenv("LLAMA_REAP_DEBUG");
 +        if (!active || dbg == nullptr || atoi(dbg) <= 0 || (prof_single_runs + prof_multi_spans + prof_fallback) == 0) {
 +            return;
@@ -1083,7 +1118,7 @@ index 000000000..f2950eeb5
 +            (unsigned long long) prof_fallback);
 +    }
 +
-+    // Load only the kept expert slices of `cur` from `weight` (works for mmap, host DIO, and async GPU DMA!).
++    // Load only the kept expert slices of `cur` from `weight` (works for mmap, host DIO, and async/meta GPU DMA!).
 +    template <typename Weight, typename Mappings, typename Files>
 +    void load_compacted_tensor(
 +            ggml_tensor * cur,
@@ -1098,17 +1133,54 @@ index 000000000..f2950eeb5
 +            const std::vector<ggml_backend_event_t> & events,
 +            size_t & buffer_idx,
 +            size_t buffer_size) const {
++        (void) read_buf;
 +        const auto & runs = keep_runs[comp->il];
 +        const size_t slice_bytes = comp->slice_bytes;
++        const bool is_host = cur->buffer && ggml_backend_buffer_is_host(cur->buffer);
 +
 +        if (from_mapping) {
 +            const auto & mapping = mappings.at(weight->idx);
 +            const uint8_t * base = (const uint8_t *) mapping->addr() + weight->offs;
-+            for (const auto & r : runs) {
-+                const size_t src_offs = (size_t) r.src_start * slice_bytes;
-+                const size_t dst_offs = (size_t) r.dst_start * slice_bytes;
-+                const size_t n_bytes  = (size_t) r.count     * slice_bytes;
-+                ggml_backend_tensor_set(cur, base + src_offs, dst_offs, n_bytes);
++            if (is_host && cur->data) {
++                for (const auto & r : runs) {
++                    const size_t src_offs = (size_t) r.src_start * slice_bytes;
++                    const size_t dst_offs = (size_t) r.dst_start * slice_bytes;
++                    const size_t n_bytes  = (size_t) r.count     * slice_bytes;
++                    memcpy((uint8_t *) cur->data + dst_offs, base + src_offs, n_bytes);
++                }
++                return;
++            }
++            // Batch runs into <= 64 MiB slice-aligned chunks to avoid dozens of synchronous GPU uploads per tensor.
++            constexpr size_t MMAP_BATCH_BYTES = 64ull * 1024 * 1024;
++            size_t i = 0;
++            while (i < runs.size()) {
++                const size_t first_len = (size_t) runs[i].count * slice_bytes;
++                if (first_len >= MMAP_BATCH_BYTES || i + 1 == runs.size()) {
++                    ggml_backend_tensor_set(cur, base + (size_t) runs[i].src_start * slice_bytes,
++                                            (size_t) runs[i].dst_start * slice_bytes, first_len);
++                    ++i;
++                    continue;
++                }
++                size_t j = i;
++                size_t batch_bytes = 0;
++                while (j < runs.size()) {
++                    const size_t r_len = (size_t) runs[j].count * slice_bytes;
++                    if (batch_bytes > 0 && batch_bytes + r_len > MMAP_BATCH_BYTES) {
++                        break;
++                    }
++                    batch_bytes += r_len;
++                    ++j;
++                }
++                uint8_t * dst_pack = ensure_pack_buf(batch_bytes);
++                const size_t dst_start = (size_t) runs[i].dst_start * slice_bytes;
++                size_t off = 0;
++                for (size_t k = i; k < j; ++k) {
++                    const size_t r_len = (size_t) runs[k].count * slice_bytes;
++                    memcpy(dst_pack + off, base + (size_t) runs[k].src_start * slice_bytes, r_len);
++                    off += r_len;
++                }
++                ggml_backend_tensor_set(cur, dst_pack, dst_start, batch_bytes);
++                i = j;
 +            }
 +            return;
 +        }
@@ -1122,174 +1194,147 @@ index 000000000..f2950eeb5
 +            const size_t aligned_offs = weight->offs & ~(align - 1);
 +            const size_t pad          = weight->offs - aligned_offs;
 +            const size_t read_size    = (pad + comp->orig_bytes + align - 1) & ~(align - 1);
-+            const size_t need_buf     = read_size + align;
-+            const size_t cur_buf_sz   = read_buf ? ggml_backend_buffer_get_size(read_buf.get()) : 0;
-+            if (!read_buf || cur_buf_sz < need_buf) {
-+                read_buf.reset();
-+                read_buf.reset(ggml_backend_buft_alloc_buffer(ggml_backend_cpu_buffer_type(), need_buf));
-+            }
-+            uint8_t * read_dst = (uint8_t *) GGML_PAD((uintptr_t) ggml_backend_buffer_get_base(read_buf.get()), align);
++            uint8_t * read_dst = ensure_stage_slot(0, read_size, align);
 +            file->seek(aligned_offs, SEEK_SET);
 +            file->read_raw_unsafe(read_dst, read_size);
 +            const uint8_t * src_base = read_dst + pad;
 +
-+            std::vector<uint8_t> packed(ggml_nbytes(cur));
++            const size_t total_out = ggml_nbytes(cur);
++            uint8_t * packed = ensure_pack_buf(total_out);
 +            for (const auto & r : runs) {
-+                memcpy(packed.data() + (size_t) r.dst_start * slice_bytes,
-+                       src_base      + (size_t) r.src_start * slice_bytes,
++                memcpy(packed   + (size_t) r.dst_start * slice_bytes,
++                       src_base + (size_t) r.src_start * slice_bytes,
 +                       (size_t) r.count * slice_bytes);
 +            }
-+            ggml_backend_tensor_set(cur, packed.data(), 0, packed.size());
++            ggml_backend_tensor_set(cur, packed, 0, total_out);
 +            return;
 +        }
 +
-+        // Fast async DMA path for GPU expert tensors (*_exps):
-+        // 1. Coalesce kept runs across small pruned gaps (<= 16 MiB) into sequential <= 32 MiB spans
-+        //    so NVMe stays at full sequential bandwidth (7+ GB/s) while still skipping large gaps.
-+        // 2. Single contiguous runs stream ZERO-COPY straight through llama_model_loader's 4-buffer
-+        //    pinned pipeline. Multi-run spans read into CACHEABLE CPU RAM (read_buf, NEVER CUDA_Host!)
-+        //    and pack sequentially into the 4-buffer pinned DMA ring -> overlapped async GPU upload!
-+        const bool is_host = cur->buffer && ggml_backend_buffer_is_host(cur->buffer);
-+        if (!is_host && upload_backend && !host_ptrs.empty() && buffer_size > align) {
-+            constexpr size_t MAX_GAP_BYTES  = 16ull * 1024 * 1024;
-+            constexpr size_t MAX_SPAN_BYTES = 32ull * 1024 * 1024;
-+            const size_t n_bufs    = host_ptrs.size();
-+            const size_t chunk_cap = (buffer_size - align) & ~(align - 1);
++        // Coalesce kept runs across <= 16 MiB pruned gaps into <= 64 MiB sequential DIO spans,
++        // ALWAYS splitting on whole-expert boundaries (offset & size multiples of slice_bytes)
++        // so both async single-GPU DMA and meta-backend tensor-split uploads work seamlessly.
++        constexpr size_t MAX_GAP_BYTES  = 16ull * 1024 * 1024;
++        constexpr size_t MAX_SPAN_BYTES = 64ull * 1024 * 1024;
++        const size_t max_exps_per_span  = std::max<size_t>(1, MAX_SPAN_BYTES / slice_bytes);
 +
-+            struct io_span {
-+                size_t run_begin;
-+                size_t run_end;
-+                size_t file_start;
-+                size_t file_end;
-+                size_t dst_start;
-+                size_t packed_bytes;
-+            };
-+            std::vector<io_span> spans;
-+            spans.reserve(runs.size());
-+            for (size_t i = 0; i < runs.size(); ) {
-+                size_t j = i;
-+                const size_t f0 = weight->offs + (size_t) runs[i].src_start * slice_bytes;
-+                size_t       f1 = f0 + (size_t) runs[i].count * slice_bytes;
-+                const size_t d0 = (size_t) runs[i].dst_start * slice_bytes;
-+                size_t       pb = (size_t) runs[i].count * slice_bytes;
-+                ++j;
-+                while (j < runs.size()) {
-+                    const size_t nf0 = weight->offs + (size_t) runs[j].src_start * slice_bytes;
-+                    const size_t nf1 = nf0 + (size_t) runs[j].count * slice_bytes;
-+                    if (nf0 - f1 <= MAX_GAP_BYTES && (nf1 - f0) <= MAX_SPAN_BYTES) {
-+                        f1 = nf1;
-+                        pb += (size_t) runs[j].count * slice_bytes;
-+                        ++j;
-+                    } else {
-+                        break;
-+                    }
++        struct io_span {
++            size_t run_begin;
++            size_t run_end;
++            size_t single_src_exp; // used when run_end == run_begin + 1 (possibly sub-chunked)
++            size_t single_dst_exp;
++            size_t single_count;
++            size_t file_start;
++            size_t file_end;
++            size_t dst_start;
++            size_t packed_bytes;
++            size_t aligned_offs;
++            size_t read_size;
++        };
++
++        std::vector<io_span> spans;
++        spans.reserve(runs.size());
++        for (size_t i = 0; i < runs.size(); ) {
++            const size_t first_cnt = (size_t) runs[i].count;
++            if (first_cnt > max_exps_per_span) {
++                // Split very large single contiguous run into whole-expert <= 64 MiB spans.
++                size_t done = 0;
++                while (done < first_cnt) {
++                    const size_t take = std::min(max_exps_per_span, first_cnt - done);
++                    const size_t f0   = weight->offs + ((size_t) runs[i].src_start + done) * slice_bytes;
++                    const size_t pb   = take * slice_bytes;
++                    const size_t f1   = f0 + pb;
++                    const size_t d0   = ((size_t) runs[i].dst_start + done) * slice_bytes;
++                    const size_t a0   = f0 & ~(align - 1);
++                    const size_t rs   = ((f1 - a0) + align - 1) & ~(align - 1);
++                    spans.push_back({ i, i + 1, (size_t) runs[i].src_start + done, (size_t) runs[i].dst_start + done, take, f0, f1, d0, pb, a0, rs });
++                    done += take;
 +                }
-+                spans.push_back({ i, j, f0, f1, d0, pb });
-+                i = j;
++                ++i;
++                continue;
++            }
++            size_t j = i;
++            const size_t f0 = weight->offs + (size_t) runs[i].src_start * slice_bytes;
++            size_t       f1 = f0 + first_cnt * slice_bytes;
++            const size_t d0 = (size_t) runs[i].dst_start * slice_bytes;
++            size_t       pb = first_cnt * slice_bytes;
++            ++j;
++            while (j < runs.size()) {
++                const size_t nf0 = weight->offs + (size_t) runs[j].src_start * slice_bytes;
++                const size_t nf1 = nf0 + (size_t) runs[j].count * slice_bytes;
++                if (nf0 - f1 <= MAX_GAP_BYTES && (nf1 - f0) <= MAX_SPAN_BYTES) {
++                    f1 = nf1;
++                    pb += (size_t) runs[j].count * slice_bytes;
++                    ++j;
++                } else {
++                    break;
++                }
++            }
++            const size_t a0 = f0 & ~(align - 1);
++            const size_t rs = ((f1 - a0) + align - 1) & ~(align - 1);
++            spans.push_back({ i, j, (size_t) runs[i].src_start, (size_t) runs[i].dst_start, first_cnt, f0, f1, d0, pb, a0, rs });
++            i = j;
++        }
++
++        if (spans.empty()) {
++            return;
++        }
++
++        const bool use_async_ring = !is_host && upload_backend && !host_ptrs.empty() && buffer_size > align;
++        if (!use_async_ring) {
++            ++prof_fallback;
++        }
++
++        size_t max_read_size = 0;
++        for (const auto & sp : spans) {
++            max_read_size = std::max(max_read_size, sp.read_size);
++        }
++
++        auto process_span = [&](const io_span & sp, const uint8_t * src_buf) {
++            const bool is_single = (sp.run_end == sp.run_begin + 1);
++            if (is_single) {
++                ++prof_single_runs;
++            } else {
++                ++prof_multi_spans;
 +            }
 +
-+            // Ensure cacheable CPU staging buffer (never CUDA_Host!) for multi-run spans
-+            size_t max_multi_read = 0;
-+            for (const auto & sp : spans) {
-+                if (sp.run_end > sp.run_begin + 1) {
-+                    const size_t a0 = sp.file_start & ~(align - 1);
-+                    const size_t rs = ((sp.file_end - a0) + align - 1) & ~(align - 1);
-+                    max_multi_read = std::max(max_multi_read, rs);
-+                }
-+            }
-+            uint8_t * cpu_read_dst = nullptr;
-+            if (max_multi_read > 0) {
-+                const size_t need_buf   = max_multi_read + align;
-+                const size_t cur_buf_sz = read_buf ? ggml_backend_buffer_get_size(read_buf.get()) : 0;
-+                if (!read_buf || cur_buf_sz < need_buf) {
-+                    read_buf.reset();
-+                    read_buf.reset(ggml_backend_buft_alloc_buffer(ggml_backend_cpu_buffer_type(), need_buf));
-+                }
-+                cpu_read_dst = (uint8_t *) GGML_PAD((uintptr_t) ggml_backend_buffer_get_base(read_buf.get()), align);
-+            }
-+
-+            for (const auto & sp : spans) {
-+                if (sp.run_end == sp.run_begin + 1) {
-+                    ++prof_single_runs;
-+                    // Single contiguous run: zero-copy stream directly into pinned async DMA ring!
-+                    const size_t offset                = sp.file_start;
-+                    const size_t n_size                = sp.packed_bytes;
-+                    const size_t aligned_offset        = offset & ~(align - 1);
-+                    const size_t offset_from_alignment = offset - aligned_offset;
-+                    const size_t read_start            = aligned_offset;
-+                    const size_t read_end              = (offset + n_size + align - 1) & ~(align - 1);
-+
-+                    file->seek(aligned_offset, SEEK_SET);
-+                    size_t bytes_read = 0;
-+                    size_t data_read  = 0;
-+                    while (bytes_read < read_end - read_start) {
-+                        const size_t read_size = std::min<size_t>(chunk_cap, read_end - read_start - bytes_read);
-+                        const uintptr_t ptr_dest_aligned = (reinterpret_cast<uintptr_t>(host_ptrs[buffer_idx]) + align - 1) & ~(align - 1);
-+
-+                        const auto t0 = std::chrono::steady_clock::now();
++            if (use_async_ring) {
++                const size_t n_bufs = host_ptrs.size();
++                size_t dst_cursor = sp.dst_start;
++                if (is_single) {
++                    const uint8_t * src_ptr = src_buf + (sp.file_start - sp.aligned_offs);
++                    size_t off = 0;
++                    while (off < sp.packed_bytes) {
++                        const size_t take = std::min(buffer_size, sp.packed_bytes - off);
++                        const auto ts0 = std::chrono::steady_clock::now();
 +                        ggml_backend_event_synchronize(events[buffer_idx]);
-+                        const auto t1 = std::chrono::steady_clock::now();
-+                        file->read_raw_unsafe(reinterpret_cast<void *>(ptr_dest_aligned), read_size);
-+                        const auto t2 = std::chrono::steady_clock::now();
-+                        prof_dma_us     += (uint64_t) std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count();
-+                        prof_dio_us     += (uint64_t) std::chrono::duration_cast<std::chrono::microseconds>(t2 - t1).count();
-+                        prof_read_bytes += read_size;
-+
-+                        uintptr_t ptr_data     = ptr_dest_aligned;
-+                        size_t    data_to_copy = read_size;
-+                        if (bytes_read == 0) {
-+                            ptr_data     += offset_from_alignment;
-+                            data_to_copy -= offset_from_alignment;
-+                        }
-+                        if (aligned_offset + bytes_read + read_size > offset + n_size) {
-+                            data_to_copy -= (read_end - (offset + n_size));
-+                        }
-+
-+                        const auto t3 = std::chrono::steady_clock::now();
-+                        ggml_backend_tensor_set_async(upload_backend, cur,
-+                                                      reinterpret_cast<void *>(ptr_data),
-+                                                      sp.dst_start + data_read, data_to_copy);
++                        const auto ts1 = std::chrono::steady_clock::now();
++                        uint8_t * pin_dst = static_cast<uint8_t *>(host_ptrs[buffer_idx]);
++                        memcpy(pin_dst, src_ptr + off, take);
++                        const auto ts2 = std::chrono::steady_clock::now();
++                        ggml_backend_tensor_set_async(upload_backend, cur, pin_dst, dst_cursor + off, take);
 +                        ggml_backend_event_record(events[buffer_idx], upload_backend);
-+                        const auto t4 = std::chrono::steady_clock::now();
-+                        prof_dma_us += (uint64_t) std::chrono::duration_cast<std::chrono::microseconds>(t4 - t3).count();
-+
-+                        data_read  += data_to_copy;
-+                        bytes_read += read_size;
-+                        buffer_idx  = (buffer_idx + 1) % n_bufs;
++                        const auto ts3 = std::chrono::steady_clock::now();
++                        prof_dma_us    += (uint64_t) std::chrono::duration_cast<std::chrono::microseconds>(ts1 - ts0 + ts3 - ts2).count();
++                        prof_memcpy_us += (uint64_t) std::chrono::duration_cast<std::chrono::microseconds>(ts2 - ts1).count();
++                        off += take;
++                        buffer_idx = (buffer_idx + 1) % n_bufs;
 +                    }
 +                } else {
-+                    ++prof_multi_spans;
-+                    // Coalesced multi-run span: 1 sequential DIO read into cacheable CPU RAM,
-+                    // then pack kept runs sequentially into pinned async DMA ring!
-+                    const size_t aligned_offset = sp.file_start & ~(align - 1);
-+                    const size_t read_size      = ((sp.file_end - aligned_offset) + align - 1) & ~(align - 1);
-+
-+                    const auto td0 = std::chrono::steady_clock::now();
-+                    file->seek(aligned_offset, SEEK_SET);
-+                    file->read_raw_unsafe(cpu_read_dst, read_size);
-+                    const auto td1 = std::chrono::steady_clock::now();
-+                    prof_dio_us     += (uint64_t) std::chrono::duration_cast<std::chrono::microseconds>(td1 - td0).count();
-+                    prof_read_bytes += read_size;
-+
-+                    size_t dst_cursor = sp.dst_start;
-+                    size_t run_k      = sp.run_begin;
-+                    size_t run_off    = 0;
-+
++                    size_t run_k   = sp.run_begin;
++                    size_t run_off = 0;
 +                    while (run_k < sp.run_end) {
 +                        const auto ts0 = std::chrono::steady_clock::now();
 +                        ggml_backend_event_synchronize(events[buffer_idx]);
 +                        const auto ts1 = std::chrono::steady_clock::now();
 +                        uint8_t * pin_dst = static_cast<uint8_t *>(host_ptrs[buffer_idx]);
 +                        size_t    filled  = 0;
-+
 +                        while (run_k < sp.run_end && filled < buffer_size) {
 +                            const auto & r      = runs[run_k];
 +                            const size_t r_len  = (size_t) r.count * slice_bytes;
 +                            const size_t r_rem  = r_len - run_off;
 +                            const size_t take   = std::min(r_rem, buffer_size - filled);
 +                            const size_t r_file = weight->offs + (size_t) r.src_start * slice_bytes + run_off;
-+
-+                            memcpy(pin_dst + filled, cpu_read_dst + (r_file - aligned_offset), take);
++                            memcpy(pin_dst + filled, src_buf + (r_file - sp.aligned_offs), take);
 +                            filled  += take;
 +                            run_off += take;
 +                            if (run_off == r_len) {
@@ -1307,141 +1352,148 @@ index 000000000..f2950eeb5
 +                        buffer_idx  = (buffer_idx + 1) % n_bufs;
 +                    }
 +                }
++                return;
 +            }
-+            return;
-+        }
 +
-+        // Fallback (meta/tensor-split buffers, CPU/host tensors, or backends without async uploads):
-+        // Coalesce kept runs across <= 16 MiB gaps into <= 32 MiB sequential DIO spans, and ALWAYS
-+        // upload whole expert slices (offset & size exact multiples of slice_bytes == cur->nb[edim]).
-+        // Meta-backend tensor-split (--split-mode tensor) asserts offset % chunk_size_full == 0 and
-+        // size % chunk_size_full == 0 where chunk_size_full <= slice_bytes, so never split mid-slice.
-+        ++prof_fallback;
-+        constexpr size_t MAX_GAP_BYTES  = 16ull * 1024 * 1024;
-+        constexpr size_t MAX_SPAN_BYTES = 32ull * 1024 * 1024;
-+        const size_t batch_exps = std::max<size_t>(1, MAX_SPAN_BYTES / slice_bytes);
-+
-+        struct fb_span {
-+            size_t run_begin;
-+            size_t run_end;
-+            size_t file_start;
-+            size_t file_end;
-+            size_t dst_start;
-+            size_t packed_bytes;
-+        };
-+        std::vector<fb_span> spans;
-+        spans.reserve(runs.size());
-+        for (size_t i = 0; i < runs.size(); ) {
-+            size_t j = i;
-+            const size_t f0 = weight->offs + (size_t) runs[i].src_start * slice_bytes;
-+            size_t       f1 = f0 + (size_t) runs[i].count * slice_bytes;
-+            const size_t d0 = (size_t) runs[i].dst_start * slice_bytes;
-+            size_t       pb = (size_t) runs[i].count * slice_bytes;
-+            ++j;
-+            while (j < runs.size()) {
-+                const size_t nf0 = weight->offs + (size_t) runs[j].src_start * slice_bytes;
-+                const size_t nf1 = nf0 + (size_t) runs[j].count * slice_bytes;
-+                if (nf0 - f1 <= MAX_GAP_BYTES && (nf1 - f0) <= MAX_SPAN_BYTES) {
-+                    f1 = nf1;
-+                    pb += (size_t) runs[j].count * slice_bytes;
-+                    ++j;
-+                } else {
-+                    break;
-+                }
-+            }
-+            spans.push_back({ i, j, f0, f1, d0, pb });
-+            i = j;
-+        }
-+
-+        auto ensure_read_buf = [&](size_t read_size) -> uint8_t * {
-+            const size_t need_buf   = read_size + align;
-+            const size_t cur_buf_sz = read_buf ? ggml_backend_buffer_get_size(read_buf.get()) : 0;
-+            if (!read_buf || cur_buf_sz < need_buf) {
-+                read_buf.reset();
-+                read_buf.reset(ggml_backend_buft_alloc_buffer(ggml_backend_cpu_buffer_type(), need_buf));
-+            }
-+            return (uint8_t *) GGML_PAD((uintptr_t) ggml_backend_buffer_get_base(read_buf.get()), align);
-+        };
-+
-+        std::vector<uint8_t> pack_buf;
-+
-+        for (const auto & sp : spans) {
-+            if (sp.run_end == sp.run_begin + 1) {
-+                // Single contiguous run: stream in whole-expert batches (zero-copy out of read_buf).
-+                const auto & r = runs[sp.run_begin];
-+                size_t e_done  = 0;
-+                while (e_done < (size_t) r.count) {
-+                    const size_t e_cnt        = std::min<size_t>(batch_exps, (size_t) r.count - e_done);
-+                    const size_t file_offs    = weight->offs + ((size_t) r.src_start + e_done) * slice_bytes;
-+                    const size_t dst_offs     = ((size_t) r.dst_start + e_done) * slice_bytes;
-+                    const size_t n_bytes      = e_cnt * slice_bytes;
-+                    const size_t aligned_offs = file_offs & ~(align - 1);
-+                    const size_t pad          = file_offs - aligned_offs;
-+                    const size_t read_size    = (pad + n_bytes + align - 1) & ~(align - 1);
-+
-+                    uint8_t * read_dst = ensure_read_buf(read_size);
-+                    const auto t0 = std::chrono::steady_clock::now();
-+                    file->seek(aligned_offs, SEEK_SET);
-+                    file->read_raw_unsafe(read_dst, read_size);
-+                    const auto t1 = std::chrono::steady_clock::now();
-+                    prof_dio_us     += (uint64_t) std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count();
-+                    prof_read_bytes += read_size;
-+
-+                    const uint8_t * src_ptr = read_dst + pad;
-+                    if (is_host && cur->data) {
-+                        memcpy((uint8_t *) cur->data + dst_offs, src_ptr, n_bytes);
-+                        const auto t2 = std::chrono::steady_clock::now();
-+                        prof_memcpy_us += (uint64_t) std::chrono::duration_cast<std::chrono::microseconds>(t2 - t1).count();
-+                    } else {
-+                        ggml_backend_tensor_set(cur, src_ptr, dst_offs, n_bytes);
-+                        const auto t2 = std::chrono::steady_clock::now();
-+                        prof_dma_us += (uint64_t) std::chrono::duration_cast<std::chrono::microseconds>(t2 - t1).count();
-+                    }
-+                    e_done += e_cnt;
-+                }
-+            } else {
-+                // Coalesced multi-run span (<= 32 MiB): single sequential DIO read, then pack
-+                // kept whole-expert runs contiguously and upload in one slice-aligned call.
-+                const size_t aligned_offs = sp.file_start & ~(align - 1);
-+                const size_t read_size    = ((sp.file_end - aligned_offs) + align - 1) & ~(align - 1);
-+
-+                uint8_t * read_dst = ensure_read_buf(read_size);
-+                const auto t0 = std::chrono::steady_clock::now();
-+                file->seek(aligned_offs, SEEK_SET);
-+                file->read_raw_unsafe(read_dst, read_size);
++            // Fallback (meta/tensor-split buffers, CPU/host tensors, or backends without async uploads):
++            if (is_host && cur->data) {
 +                const auto t1 = std::chrono::steady_clock::now();
-+                prof_dio_us     += (uint64_t) std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count();
-+                prof_read_bytes += read_size;
-+
-+                if (is_host && cur->data) {
++                if (is_single) {
++                    memcpy((uint8_t *) cur->data + sp.dst_start, src_buf + (sp.file_start - sp.aligned_offs), sp.packed_bytes);
++                } else {
 +                    for (size_t k = sp.run_begin; k < sp.run_end; ++k) {
 +                        const auto & r      = runs[k];
 +                        const size_t r_file = weight->offs + (size_t) r.src_start * slice_bytes;
 +                        const size_t r_dst  = (size_t) r.dst_start * slice_bytes;
 +                        const size_t r_len  = (size_t) r.count * slice_bytes;
-+                        memcpy((uint8_t *) cur->data + r_dst, read_dst + (r_file - aligned_offs), r_len);
++                        memcpy((uint8_t *) cur->data + r_dst, src_buf + (r_file - sp.aligned_offs), r_len);
 +                    }
-+                    const auto t2 = std::chrono::steady_clock::now();
-+                    prof_memcpy_us += (uint64_t) std::chrono::duration_cast<std::chrono::microseconds>(t2 - t1).count();
-+                } else {
-+                    if (pack_buf.size() < sp.packed_bytes) {
-+                        pack_buf.resize(sp.packed_bytes);
-+                    }
-+                    size_t pack_off = 0;
-+                    for (size_t k = sp.run_begin; k < sp.run_end; ++k) {
-+                        const auto & r      = runs[k];
-+                        const size_t r_file = weight->offs + (size_t) r.src_start * slice_bytes;
-+                        const size_t r_len  = (size_t) r.count * slice_bytes;
-+                        memcpy(pack_buf.data() + pack_off, read_dst + (r_file - aligned_offs), r_len);
-+                        pack_off += r_len;
-+                    }
-+                    const auto t2 = std::chrono::steady_clock::now();
-+                    ggml_backend_tensor_set(cur, pack_buf.data(), sp.dst_start, sp.packed_bytes);
-+                    const auto t3 = std::chrono::steady_clock::now();
-+                    prof_memcpy_us += (uint64_t) std::chrono::duration_cast<std::chrono::microseconds>(t2 - t1).count();
-+                    prof_dma_us    += (uint64_t) std::chrono::duration_cast<std::chrono::microseconds>(t3 - t2).count();
 +                }
++                const auto t2 = std::chrono::steady_clock::now();
++                prof_memcpy_us += (uint64_t) std::chrono::duration_cast<std::chrono::microseconds>(t2 - t1).count();
++                return;
 +            }
++
++            if (is_single) {
++                // Zero-copy upload straight from the aligned staging buffer.
++                const auto t1 = std::chrono::steady_clock::now();
++                ggml_backend_tensor_set(cur, src_buf + (sp.file_start - sp.aligned_offs), sp.dst_start, sp.packed_bytes);
++                const auto t2 = std::chrono::steady_clock::now();
++                prof_dma_us += (uint64_t) std::chrono::duration_cast<std::chrono::microseconds>(t2 - t1).count();
++            } else {
++                const auto t1 = std::chrono::steady_clock::now();
++                uint8_t * dst_pack = ensure_pack_buf(sp.packed_bytes);
++                size_t pack_off = 0;
++                for (size_t k = sp.run_begin; k < sp.run_end; ++k) {
++                    const auto & r      = runs[k];
++                    const size_t r_file = weight->offs + (size_t) r.src_start * slice_bytes;
++                    const size_t r_len  = (size_t) r.count * slice_bytes;
++                    memcpy(dst_pack + pack_off, src_buf + (r_file - sp.aligned_offs), r_len);
++                    pack_off += r_len;
++                }
++                const auto t2 = std::chrono::steady_clock::now();
++                ggml_backend_tensor_set(cur, dst_pack, sp.dst_start, sp.packed_bytes);
++                const auto t3 = std::chrono::steady_clock::now();
++                prof_memcpy_us += (uint64_t) std::chrono::duration_cast<std::chrono::microseconds>(t2 - t1).count();
++                prof_dma_us    += (uint64_t) std::chrono::duration_cast<std::chrono::microseconds>(t3 - t2).count();
++            }
++        };
++
++        if (spans.size() == 1) {
++            uint8_t * slot_ptr = ensure_stage_slot(0, max_read_size, align);
++            const auto & sp = spans[0];
++            const auto t0 = std::chrono::steady_clock::now();
++            file->seek(sp.aligned_offs, SEEK_SET);
++            file->read_raw_unsafe(slot_ptr, sp.read_size);
++            const auto t1 = std::chrono::steady_clock::now();
++            prof_dio_us     += (uint64_t) std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count();
++            prof_read_bytes += sp.read_size;
++            process_span(sp, slot_ptr);
++            return;
++        }
++
++        // Double-buffered background DIO reader: overlaps NVMe ReadFile(span i+1) with CPU pack + GPU DMA(span i).
++        uint8_t * slot_ptrs[2] = {
++            ensure_stage_slot(0, max_read_size, align),
++            ensure_stage_slot(1, max_read_size, align),
++        };
++
++        std::mutex              io_mtx;
++        std::condition_variable io_cv;
++        bool                    slot_ready[2] = { false, false };
++        bool                    io_abort      = false;
++        std::exception_ptr      io_err        = nullptr;
++        uint64_t                bg_dio_us     = 0;
++        uint64_t                bg_read_bytes = 0;
++
++        std::thread reader([&]() {
++            try {
++                for (size_t i = 0; i < spans.size(); ++i) {
++                    const int s = (int) (i & 1);
++                    {
++                        std::unique_lock<std::mutex> lk(io_mtx);
++                        io_cv.wait(lk, [&]() { return !slot_ready[s] || io_abort; });
++                        if (io_abort) {
++                            return;
++                        }
++                    }
++                    const auto & sp = spans[i];
++                    const auto t0 = std::chrono::steady_clock::now();
++                    file->seek(sp.aligned_offs, SEEK_SET);
++                    file->read_raw_unsafe(slot_ptrs[s], sp.read_size);
++                    const auto t1 = std::chrono::steady_clock::now();
++                    bg_dio_us     += (uint64_t) std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count();
++                    bg_read_bytes += sp.read_size;
++                    {
++                        std::lock_guard<std::mutex> lk(io_mtx);
++                        slot_ready[s] = true;
++                    }
++                    io_cv.notify_one();
++                }
++            } catch (...) {
++                std::lock_guard<std::mutex> lk(io_mtx);
++                io_err   = std::current_exception();
++                io_abort = true;
++                io_cv.notify_one();
++            }
++        });
++
++        std::exception_ptr main_err = nullptr;
++        try {
++            for (size_t i = 0; i < spans.size(); ++i) {
++                const int s = (int) (i & 1);
++                {
++                    std::unique_lock<std::mutex> lk(io_mtx);
++                    io_cv.wait(lk, [&]() { return slot_ready[s] || io_err != nullptr; });
++                    if (io_err != nullptr) {
++                        break;
++                    }
++                }
++                process_span(spans[i], slot_ptrs[s]);
++                {
++                    std::lock_guard<std::mutex> lk(io_mtx);
++                    slot_ready[s] = false;
++                }
++                io_cv.notify_one();
++            }
++        } catch (...) {
++            main_err = std::current_exception();
++            std::lock_guard<std::mutex> lk(io_mtx);
++            io_abort = true;
++            io_cv.notify_one();
++        }
++
++        if (reader.joinable()) {
++            reader.join();
++        }
++        prof_dio_us     += bg_dio_us;
++        prof_read_bytes += bg_read_bytes;
++
++        if (main_err != nullptr) {
++            std::rethrow_exception(main_err);
++        }
++        if (io_err != nullptr) {
++            std::rethrow_exception(io_err);
 +        }
 +    }
 +};

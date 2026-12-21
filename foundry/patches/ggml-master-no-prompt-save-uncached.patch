@@ -1,0 +1,23 @@
+diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
+--- a/tools/server/server-context.cpp
++++ b/tools/server/server-context.cpp
+@@ -378,9 +378,10 @@ struct server_slot {
+     decltype(server_prompt::checkpoints) preempt_checkpoints;
+     slot_state   preempt_state = SLOT_STATE_IDLE;
+     uint64_t     preempt_epoch = 0;
++    bool         last_cache_prompt = true;
+ 
+     bool prompt_save(server_prompt_cache & prompt_cache) const {
+-        if (prompt.tokens.size() == 0) {
++        if (prompt.tokens.size() == 0 || !last_cache_prompt) {
+             return false;
+         }
+ 
+@@ -2359,6 +2360,7 @@ private:
+         // the per-request limit takes priority over the global one
+         slot.n_predict_max = task.params.n_predict != -1 ? task.params.n_predict : params_base.n_predict;
+ 
++        slot.last_cache_prompt = task.params.cache_prompt;
+         slot.task = std::make_unique<const server_task>(std::move(task));
+ 
+         if (slot.task->type == SERVER_TASK_TYPE_TTS) {
