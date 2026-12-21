@@ -61,6 +61,9 @@ pub struct LearnKey {
     /// DIRECT trim strategy: `""` (first N), `"light"`, or `"smart"` (size × entropy).
     #[serde(default)]
     pub ncmoe_strategy: String,
+    /// On-the-fly Virtual REAP expert pruning percentage (`0` = disabled, `1..=50`).
+    #[serde(default)]
+    pub reap_prune_pct: u32,
 }
 
 fn normalize_ncmoe_strategy(raw: Option<&str>, ncmoe: u32) -> String {
@@ -80,7 +83,7 @@ impl LearnKey {
     }
 
     pub fn canonical(&self) -> String {
-        let base = format!(
+        let mut key = format!(
             "{}|{}|ctx={}|kv={}|topo={}|split={}|regime={}",
             self.model_path,
             self.provider_id,
@@ -92,13 +95,15 @@ impl LearnKey {
         );
         if self.regime == ExpertRegime::Plain && self.ncmoe > 0 {
             if !self.ncmoe_strategy.is_empty() {
-                format!("{base}|ncmoe={}|trim={}", self.ncmoe, self.ncmoe_strategy)
+                key.push_str(&format!("|ncmoe={}|trim={}", self.ncmoe, self.ncmoe_strategy));
             } else {
-                format!("{base}|ncmoe={}", self.ncmoe)
+                key.push_str(&format!("|ncmoe={}", self.ncmoe));
             }
-        } else {
-            base
         }
+        if self.reap_prune_pct > 0 {
+            key.push_str(&format!("|reap={}", self.reap_prune_pct));
+        }
+        key
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -112,6 +117,7 @@ impl LearnKey {
         regime: ExpertRegime,
         ncmoe: u32,
         ncmoe_strategy: &str,
+        reap_prune_pct: u32,
     ) -> bool {
         if self.model_path != model_path_norm {
             return false;
@@ -131,6 +137,9 @@ impl LearnKey {
         let want_ncmoe = if regime == ExpertRegime::CpuExperts { 0 } else { ncmoe };
         let want_strat = normalize_ncmoe_strategy(Some(ncmoe_strategy), want_ncmoe);
         if self.ncmoe != want_ncmoe || self.ncmoe_strategy != want_strat {
+            return false;
+        }
+        if self.reap_prune_pct != reap_prune_pct {
             return false;
         }
         if let Some(t) = topo {
@@ -620,6 +629,10 @@ pub fn learn_key_from_config(model_path: &str, provider_id: &str, config: &Engin
             String::new()
         }
     };
+    let reap_prune_pct = match crate::reap_profile::resolve_launch_env_from_config(config) {
+        crate::reap_profile::ReapLaunchEnv::Prune { pct, .. } => pct,
+        _ => 0,
+    };
     LearnKey {
         model_path: normalize_model_path_for_key(model_path),
         provider_id: provider_id.trim().to_string(),
@@ -634,6 +647,7 @@ pub fn learn_key_from_config(model_path: &str, provider_id: &str, config: &Engin
         regime,
         ncmoe,
         ncmoe_strategy,
+        reap_prune_pct,
     }
 }
 
@@ -725,6 +739,7 @@ pub fn lookup_learned_vram_for_config(
                         want.regime,
                         want.ncmoe,
                         &want.ncmoe_strategy,
+                        want.reap_prune_pct,
                     )
             })
             .max_by(|a, b| a.measured_at.cmp(&b.measured_at))
@@ -1077,7 +1092,7 @@ struct ComputeModel {
 
 fn measured_ub_response(store: &LearnedVramStore) -> Option<f64> {
     #[derive(PartialEq, Eq, PartialOrd, Ord)]
-    struct FamKey<'a>(&'a str, &'a str, &'a str, &'a str, &'a str, u8, u32, &'a str);
+    struct FamKey<'a>(&'a str, &'a str, &'a str, &'a str, &'a str, u8, u32, &'a str, u32);
 
     let mut families: BTreeMap<FamKey<'_>, BTreeMap<usize, Vec<(u32, f64)>>> = BTreeMap::new();
     for entry in store.entries.values() {
@@ -1099,6 +1114,7 @@ fn measured_ub_response(store: &LearnedVramStore) -> Option<f64> {
             entry.key.regime as u8,
             entry.key.ncmoe,
             &entry.key.ncmoe_strategy,
+            entry.key.reap_prune_pct,
         );
         families
             .entry(fam)
@@ -1395,6 +1411,7 @@ fn build_forecast_bundle(
     cpu_moe: Option<&str>,
     n_cpu_moe: Option<u32>,
     ncmoe_strategy: Option<&str>,
+    reap_prune_pct: Option<u32>,
     model_engram_mib: Option<f64>,
 ) -> LearnedForecastBundle {
     let path_norm = normalize_model_path_for_key(model_path);
@@ -1403,6 +1420,7 @@ fn build_forecast_bundle(
     let regime = ExpertRegime::from_cpu_moe(cpu_moe.unwrap_or(""));
     let ncmoe = if regime == ExpertRegime::CpuExperts { 0 } else { n_cpu_moe.unwrap_or(0) };
     let strat = normalize_ncmoe_strategy(ncmoe_strategy, ncmoe);
+    let reap_pct = reap_prune_pct.unwrap_or(0).min(50);
     let wanted_ctx = normalize_ctx_tokens(ctx);
     let spec = spec_type.unwrap_or("none");
     let draft = draft_key_for_learn(spec, draft_model.unwrap_or(""));
@@ -1412,7 +1430,7 @@ fn build_forecast_bundle(
         .entries
         .values()
         .filter(|e| {
-            e.key.matches_family(&path_norm, provider_id, &kv_n, &split_n, vram_topo, regime, ncmoe, &strat)
+            e.key.matches_family(&path_norm, provider_id, &kv_n, &split_n, vram_topo, regime, ncmoe, &strat, reap_pct)
         })
         .collect();
 
@@ -1543,6 +1561,7 @@ pub async fn get_learned_forecast_bundle(
     cpu_moe: Option<String>,
     n_cpu_moe: Option<u32>,
     ncmoe_strategy: Option<String>,
+    reap_prune_pct: Option<u32>,
     model_engram_mib: Option<f64>,
 ) -> Result<LearnedForecastBundle, String> {
     let _ = parallel;
@@ -1562,6 +1581,7 @@ pub async fn get_learned_forecast_bundle(
                 cpu_moe.as_deref(),
                 n_cpu_moe,
                 ncmoe_strategy.as_deref(),
+                reap_prune_pct,
                 model_engram_mib,
             )
         })
@@ -1587,6 +1607,7 @@ fn prune_store_curve(
     cpu_moe: Option<&str>,
     n_cpu_moe: Option<u32>,
     ncmoe_strategy: Option<&str>,
+    reap_prune_pct: Option<u32>,
     remove_ctxs: &[u64],
 ) -> u32 {
     if remove_ctxs.is_empty() {
@@ -1599,10 +1620,11 @@ fn prune_store_curve(
     let regime = ExpertRegime::from_cpu_moe(cpu_moe.unwrap_or(""));
     let ncmoe = if regime == ExpertRegime::CpuExperts { 0 } else { n_cpu_moe.unwrap_or(0) };
     let strat = normalize_ncmoe_strategy(ncmoe_strategy, ncmoe);
+    let reap_pct = reap_prune_pct.unwrap_or(0).min(50);
 
     let before = store.entries.len();
     store.entries.retain(|_, entry| {
-        if !entry.key.matches_family(&path_norm, provider_id, &kv_n, &split_n, vram_topo, regime, ncmoe, &strat) {
+        if !entry.key.matches_family(&path_norm, provider_id, &kv_n, &split_n, vram_topo, regime, ncmoe, &strat, reap_pct) {
             return true;
         }
         !want.contains(&entry.key.ctx)
@@ -1624,6 +1646,7 @@ pub async fn prune_learned_vram_curve(
     cpu_moe: Option<String>,
     n_cpu_moe: Option<u32>,
     ncmoe_strategy: Option<String>,
+    reap_prune_pct: Option<u32>,
     remove_ctxs: Vec<u64>,
 ) -> Result<u32, String> {
     let _ = (spec_type.as_deref(), draft_model.as_deref());
@@ -1645,6 +1668,7 @@ pub async fn prune_learned_vram_curve(
                 cpu_moe.as_deref(),
                 n_cpu_moe,
                 ncmoe_strategy.as_deref(),
+                reap_prune_pct,
                 &remove_ctxs,
             );
             Ok((n, n > 0))
@@ -1952,6 +1976,7 @@ mod tests {
             regime,
             ncmoe: if regime == ExpertRegime::CpuExperts { 0 } else { ncmoe },
             ncmoe_strategy: String::new(),
+            reap_prune_pct: 0,
         }
     }
 
@@ -2020,13 +2045,13 @@ mod tests {
         store.entries.insert(cmoe.key.canonical(), cmoe);
 
         let b_plain = build_forecast_bundle(
-            &store, "c:/models/m.gguf", "ggml-master", "65536", "q8_0", "none", None, None, Some("16"), None, Some("off"), None, None, None,
+            &store, "c:/models/m.gguf", "ggml-master", "65536", "q8_0", "none", None, None, Some("16"), None, Some("off"), None, None, None, None,
         );
         assert!((b_plain.exact.as_ref().unwrap().vram_mib - 40_000.0).abs() < 0.1);
         assert_eq!(b_plain.curve.len(), 1);
 
         let b_cmoe = build_forecast_bundle(
-            &store, "c:/models/m.gguf", "ggml-master", "65536", "q8_0", "none", None, None, Some("16"), None, Some("on"), None, None, None,
+            &store, "c:/models/m.gguf", "ggml-master", "65536", "q8_0", "none", None, None, Some("16"), None, Some("on"), None, None, None, None,
         );
         assert!((b_cmoe.exact.as_ref().unwrap().vram_mib - 4_500.0).abs() < 0.1);
         assert_eq!(b_cmoe.curve.len(), 1);
@@ -2045,7 +2070,7 @@ mod tests {
         store.entries.insert(plain.key.canonical(), plain);
 
         let b_trim = build_forecast_bundle(
-            &store, "c:/models/m.gguf", "ggml-master", "65536", "q8_0", "none", None, None, Some("16"), None, Some("off"), Some(10), None, None,
+            &store, "c:/models/m.gguf", "ggml-master", "65536", "q8_0", "none", None, None, Some("16"), None, Some("off"), Some(10), None, None, None,
         );
         assert!(b_trim.exact.is_some());
         assert!((b_trim.exact.as_ref().unwrap().vram_mib - 150_000.0).abs() < 0.1);
@@ -2053,10 +2078,34 @@ mod tests {
         assert!(b_trim.exact_spilled_host_mib.is_none());
 
         let b_plain = build_forecast_bundle(
-            &store, "c:/models/m.gguf", "ggml-master", "65536", "q8_0", "none", None, None, Some("16"), None, Some("off"), Some(0), None, None,
+            &store, "c:/models/m.gguf", "ggml-master", "65536", "q8_0", "none", None, None, Some("16"), None, Some("off"), Some(0), None, None, None,
         );
         assert!((b_plain.exact.as_ref().unwrap().vram_mib - 188_000.0).abs() < 0.1);
         assert_eq!(b_plain.curve.len(), 1);
+    }
+
+    #[test]
+    fn reap_prune_pct_keys_independently_from_unpruned() {
+        let mut store = LearnedVramStore {
+            schema: STORE_SCHEMA,
+            entries: HashMap::new(),
+        };
+        let mut pruned = make_entry(65536, ExpertRegime::Plain, 158_000.0, 400.0, 0.0, 1024, 2400.0);
+        pruned.key.reap_prune_pct = 20;
+        let plain = make_entry(65536, ExpertRegime::Plain, 188_000.0, 400.0, 0.0, 1024, 2400.0);
+        store.entries.insert(pruned.key.canonical(), pruned);
+        store.entries.insert(plain.key.canonical(), plain);
+
+        let b_reap = build_forecast_bundle(
+            &store, "c:/models/m.gguf", "ggml-master", "65536", "q8_0", "none", None, None, Some("16"), None, Some("off"), Some(0), None, Some(20), None,
+        );
+        assert!((b_reap.exact.as_ref().unwrap().vram_mib - 158_000.0).abs() < 0.1);
+        assert_eq!(b_reap.curve.len(), 1);
+
+        let b_plain = build_forecast_bundle(
+            &store, "c:/models/m.gguf", "ggml-master", "65536", "q8_0", "none", None, None, Some("16"), None, Some("off"), Some(0), None, Some(0), None,
+        );
+        assert!((b_plain.exact.as_ref().unwrap().vram_mib - 188_000.0).abs() < 0.1);
     }
 
     #[test]
@@ -2071,14 +2120,14 @@ mod tests {
         store.entries.insert(cmoe.key.canonical(), cmoe);
 
         let b_plain = build_forecast_bundle(
-            &store, "c:/models/m.gguf", "ggml-master", "65536", "q8_0", "none", None, None, Some("16"), None, Some("off"), None, None, None,
+            &store, "c:/models/m.gguf", "ggml-master", "65536", "q8_0", "none", None, None, Some("16"), None, Some("off"), None, None, None, None,
         );
         assert!(b_plain.exact.is_none());
         assert!(b_plain.curve.is_empty());
         assert!((b_plain.exact_spilled_host_mib.unwrap() - 29_000.0).abs() < 0.1);
 
         let b_cmoe = build_forecast_bundle(
-            &store, "c:/models/m.gguf", "ggml-master", "65536", "q8_0", "none", None, None, Some("16"), None, Some("on"), None, None, None,
+            &store, "c:/models/m.gguf", "ggml-master", "65536", "q8_0", "none", None, None, Some("16"), None, Some("on"), None, None, None, None,
         );
         assert!(b_cmoe.exact.is_some());
         assert_eq!(b_cmoe.curve.len(), 1);
@@ -2097,7 +2146,7 @@ mod tests {
         store.entries.insert(cmoe.key.canonical(), cmoe);
 
         let removed = prune_store_curve(
-            &mut store, "c:/models/m.gguf", "ggml-master", "q8_0", "none", Some("16"), Some("on"), None, None, &[65536],
+            &mut store, "c:/models/m.gguf", "ggml-master", "q8_0", "none", Some("16"), Some("on"), None, None, None, &[65536],
         );
         assert_eq!(removed, 1);
         assert_eq!(store.entries.len(), 1);
@@ -2156,7 +2205,7 @@ mod tests {
         store.entries.insert(e2.key.canonical(), e2);
 
         let b = build_forecast_bundle(
-            &store, "c:/models/m.gguf", "ggml-master", "65536", "q8_0", "none", None, None, Some("16"), Some(1024), Some("off"), None, None, None,
+            &store, "c:/models/m.gguf", "ggml-master", "65536", "q8_0", "none", None, None, Some("16"), Some(1024), Some("off"), None, None, None, None,
         );
         let exact_vram = b.exact.as_ref().unwrap().vram_mib;
         let curve_65k = b.curve.iter().find(|p| p.ctx == 65536).unwrap().vram_mib;

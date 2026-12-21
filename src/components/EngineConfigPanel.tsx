@@ -100,6 +100,10 @@ import {
 import PreflightStrip from "./PreflightStrip";
 import { CockpitInstruments } from "./CockpitInstruments";
 import { resolveExpertUsedOverride } from "../lib/moeActiveExperts";
+import {
+  resolveReapState,
+  type ReapProfileSummary,
+} from "../lib/reapProfile";
 import { startForecastCurveRun } from "../lib/forecastCurveRun";
 import BatchRangeSlider from "./BatchRangeSlider";
 import {
@@ -1034,6 +1038,36 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     activeNCpuMoe > 0 && !activeDirectCacheAuto
       ? Math.max(0, Number(config.moe_cache_mib ?? 0) || 0)
       : 0;
+
+  const [reapProfiles, setReapProfiles] = useState<ReapProfileSummary[]>([]);
+  const [reapRefreshTick, setReapRefreshTick] = useState(0);
+  const refreshReapProfiles = useCallback(() => {
+    setReapRefreshTick((n) => n + 1);
+  }, []);
+  const stackIdleSig = stack.map((e) => `${e.idx}:${e.status}`).join("|");
+  useEffect(() => {
+    const mp = model?.path;
+    if (!mp || !modelIsMoe) {
+      setReapProfiles([]);
+      return;
+    }
+    let cancelled = false;
+    void invoke<ReapProfileSummary[]>("list_reap_profiles", { modelPath: mp })
+      .then((list) => {
+        if (!cancelled) setReapProfiles(Array.isArray(list) ? list : []);
+      })
+      .catch(() => {
+        if (!cancelled) setReapProfiles([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [model?.path, modelIsMoe, reapRefreshTick, stackIdleSig]);
+
+  const reapState = useMemo(
+    () => resolveReapState(config, reapProfiles, model?.metadata),
+    [config, reapProfiles, model?.metadata],
+  );
   const activePlanDraft = useMemo(() => {
     const specRaw = String(scenarioConfig.spec_type ?? "none").trim().toLowerCase();
     const isDflash =
@@ -1063,6 +1097,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
       gpu0MoeCacheAuto: activeDirectCacheAuto,
       draftMib: activePlanDraft.draftMib,
       draftOnLastGpu: activePlanDraft.draftOnLastGpu,
+      reapPrunePct: reapState.effectivePrunePct,
       modelMeta: model?.metadata,
     }),
     [
@@ -1079,6 +1114,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
       activeDirectCacheAuto,
       activePlanDraft.draftMib,
       activePlanDraft.draftOnLastGpu,
+      reapState.effectivePrunePct,
       model?.metadata,
     ],
   );
@@ -1133,6 +1169,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     kvSource: planKvSource,
     squeezed: planSqueezed,
     ncmoeOffloadedMib,
+    reapSavedMib,
     ncmoeTrimIndices,
     ncmoeOtPattern,
     hasVariableExpertLayers,
@@ -1173,6 +1210,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     catalogModels: models,
     layerSplitMib,
     ncmoeOffloadedMib,
+    reapSavedMib,
     excludedAutoSplitGpus,
   });
 
@@ -1204,6 +1242,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
   const planSplitKey = [
     layerSplitMib ? layerSplitMib.map((mib) => Math.round(mib)).join("|") : "",
     Math.round(ncmoeOffloadedMib),
+    Math.round(reapSavedMib),
   ].join("#");
   const reevaluateVram = vramCalc.reevaluate;
   useEffect(() => {
@@ -2423,6 +2462,15 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
       } else {
         delete params.__override_kv_expert_used;
       }
+      if (modelIsMoe && (reapState.collectArmed || reapState.effectivePrunePct > 0)) {
+        params.reap_profile = reapState.profileName;
+        params.reap_collect = reapState.collectArmed ? "on" : "off";
+        params.reap_prune_pct = reapState.collectArmed ? 0 : reapState.effectivePrunePct;
+      } else {
+        delete params.reap_profile;
+        delete params.reap_collect;
+        delete params.reap_prune_pct;
+      }
     }
     return built;
   }, [
@@ -2453,6 +2501,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     modelIsMoe,
     activeNcmoeStrategy,
     ncmoeOtPattern,
+    reapState,
   ]);
 
   /** HS button hint: panel model / CTX / parallel differ from the live engine. */
@@ -3494,6 +3543,11 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
         moeProfileTokens={moeProfileTokens}
         ncmoeTrimIndices={ncmoeTrimIndices}
         onSetNcmoeStrategy={handleSetNcmoeStrategy}
+        reapPrunePct={reapState.effectivePrunePct}
+        reapSavedGb={reapSavedMib / 1024}
+        reapCollectArmed={reapState.collectArmed}
+        reapProfileName={reapState.profileName}
+        reapProfileTokens={reapState.activeProfile?.total_tokens ?? 0}
         showEjectBelowVram={showEjectBelowVram}
         stack={stack}
         models={models}
@@ -3674,6 +3728,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
               defs={allParamsResolved}
               config={config}
               onChange={updateParam}
+              onBatchChange={updateParams}
               onTask={applyWorkloadPreset}
               modelSampler={modelSampler}
               onModelDefaults={applyModelDefaults}
@@ -3682,6 +3737,9 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
               modelIsMoe={Number(model?.metadata?.n_expert ?? 0) > 1}
               modelMeta={model?.metadata ?? null}
               providerId={currentProvider?.id ?? "ggml-master"}
+              reapProfiles={reapProfiles}
+              reapSavedGb={reapSavedMib / 1024}
+              onRefreshReapProfiles={refreshReapProfiles}
             />
           }
           autoGoal={fullAutoFixed ? autoGoal : null}
@@ -3701,6 +3759,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
             defs={allParamsResolved}
             config={config}
             onChange={updateParam}
+            onBatchChange={updateParams}
             onTask={applyWorkloadPreset}
             modelSampler={modelSampler}
             onModelDefaults={applyModelDefaults}
@@ -3709,6 +3768,9 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
             modelIsMoe={Number(model?.metadata?.n_expert ?? 0) > 1}
             modelMeta={model?.metadata ?? null}
             providerId={currentProvider?.id ?? "ggml-master"}
+            reapProfiles={reapProfiles}
+            reapSavedGb={reapSavedMib / 1024}
+            onRefreshReapProfiles={refreshReapProfiles}
           />
         )}
 

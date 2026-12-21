@@ -52,6 +52,10 @@ export interface ForecastInput {
   ncmoeLayers?: number;
   /** Exact routed-expert GiB offloaded to host RAM by `ncmoeLayers` (from GGUF layer table). */
   ncmoeOffloadedGb?: number;
+  /** On-the-fly Virtual REAP expert pruning percentage (`0..50`). */
+  reapPrunePct?: number;
+  /** Exact routed-expert VRAM GiB reclaimed on load by Virtual REAP (from GGUF layer table). */
+  reapSavedGb?: number;
   /** Backend says whether `learnedVramMib` already includes the external draft. */
   learnedSpecIncluded?: boolean;
   learnedHostMib?: number;

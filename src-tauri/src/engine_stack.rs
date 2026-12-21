@@ -400,6 +400,18 @@ impl EngineStack {
                 "LLAMA_MOE_CACHE_PREFETCH",
                 crate::runtime_settings::moe_cache_prefetch_env(),
             );
+            match crate::reap_profile::resolve_launch_env_from_config(config) {
+                crate::reap_profile::ReapLaunchEnv::Collect { path } => {
+                    log::info!("[REAP] Recording saliency profile -> {}", path.display());
+                    cmd.env("LLAMA_REAP_COLLECT", &path);
+                }
+                crate::reap_profile::ReapLaunchEnv::Prune { path, pct } => {
+                    log::info!("[REAP] Virtual REAP -{pct}% active ({})", path.display());
+                    cmd.env("LLAMA_REAP_PROFILE", &path);
+                    cmd.env("LLAMA_REAP_PRUNE_PCT", pct.to_string());
+                }
+                crate::reap_profile::ReapLaunchEnv::None => {}
+            }
         }
         crate::engine_utils::apply_cuda_toolchain_for_profile(&mut cmd, profile_for_toolchain)?;
         // MSVC runtime (vcruntime140 / vcruntime140_1 / msvcp140 / vcomp140) — imported by

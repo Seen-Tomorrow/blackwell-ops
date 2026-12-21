@@ -154,10 +154,18 @@ export function fitProbeKey(config: Record<string, unknown>, autoVramLaunch: boo
   ].join("|");
 }
 
-/** Learned rows also key on boost/draft/split/cpu_moe/ncmoe. CTX is not here. */
+function reapPrunePctFor(config: Record<string, unknown>): number {
+  const collect = String(config.reap_collect ?? "off").trim().toLowerCase();
+  if (collect === "on" || collect === "true" || collect === "1") return 0;
+  const n = Math.round(Number(config.reap_prune_pct ?? 0) || 0);
+  return Math.max(0, Math.min(50, n));
+}
+
+/** Learned rows also key on boost/draft/split/cpu_moe/ncmoe/reap. CTX is not here. */
 export function learnedIdentityKey(config: Record<string, unknown>, autoVramLaunch: boolean): string {
   const ncmoe = ncmoeCountFor(config);
   const ncmoeTag = ncmoe > 0 ? `${ncmoe}${ncmoeStrategyTag(config)}` : "0";
+  const reapPct = reapPrunePctFor(config);
   return [
     fitProbeKey(config, autoVramLaunch),
     effectiveSpecTypeFromConfig(config),
@@ -165,6 +173,7 @@ export function learnedIdentityKey(config: Record<string, unknown>, autoVramLaun
     String(config.split ?? "none"),
     cpuMoeFlag(config),
     ncmoeTag,
+    `reap=${reapPct}`,
   ].join("|");
 }
 
@@ -316,6 +325,8 @@ interface UseScenarioEvaluatorProps {
   layerSplitMib?: number[];
   /** Exact routed-expert MiB offloaded to host RAM by DIRECT-mode `-ncmoe N`. */
   ncmoeOffloadedMib?: number;
+  /** Exact routed-expert VRAM MiB reclaimed on load by Virtual REAP. */
+  reapSavedMib?: number;
   excludedAutoSplitGpus?: number[];
 }
 
@@ -533,6 +544,7 @@ export function useScenarioEvaluator({
   catalogModels,
   layerSplitMib,
   ncmoeOffloadedMib,
+  reapSavedMib,
   excludedAutoSplitGpus,
 }: UseScenarioEvaluatorProps) {
   // GPU count/capacity — stable across NVML noise (needed before useState seed).
@@ -619,6 +631,7 @@ export function useScenarioEvaluator({
   /** Applied `-ts` split from the layer plan — read per eval, so a plan change repaints. */
   const layerSplitRef = useRef<number[] | undefined>(layerSplitMib);
   const ncmoeOffloadedMibRef = useRef<number>(ncmoeOffloadedMib ?? 0);
+  const reapSavedMibRef = useRef<number>(reapSavedMib ?? 0);
   const excludedAutoSplitRef = useRef<number[] | undefined>(excludedAutoSplitGpus);
   gpusRef.current = gpus;
   stackRef.current = stack;
@@ -626,6 +639,7 @@ export function useScenarioEvaluator({
   configRef.current = config;
   layerSplitRef.current = layerSplitMib;
   ncmoeOffloadedMibRef.current = ncmoeOffloadedMib ?? 0;
+  reapSavedMibRef.current = reapSavedMib ?? 0;
   excludedAutoSplitRef.current = excludedAutoSplitGpus;
   fullAutoModeRef.current = fullAutoMode;
 
@@ -760,6 +774,9 @@ export function useScenarioEvaluator({
       ncmoeLayers: ncmoeCountFor(curConfig),
       ncmoeOffloadedGb:
         cpuMoeFlag(curConfig) === "1" ? 0 : Math.max(0, ncmoeOffloadedMibRef.current) / 1024,
+      reapPrunePct: reapPrunePctFor(curConfig),
+      reapSavedGb:
+        cpuMoeFlag(curConfig) === "1" ? 0 : Math.max(0, reapSavedMibRef.current) / 1024,
       learnedSpecIncluded: learnedBundleRef.current?.specIncluded ?? undefined,
       learnedHostMib: learnedBundleRef.current?.hostMib ?? undefined,
       learnedHostModelMib: learnedBundleRef.current?.hostModelMib ?? undefined,
@@ -897,6 +914,7 @@ export function useScenarioEvaluator({
       cpuMoe: String(curConfig.cpu_moe ?? "off"),
       nCpuMoe: ncmoeCountFor(curConfig),
       ncmoeStrategy: ncmoeStrategyFor(curConfig) || null,
+      reapPrunePct: reapPrunePctFor(curConfig),
       modelEngramMib: ggufEngramMib(model) ?? null,
     })
       .then((bundle) => {
@@ -1264,6 +1282,9 @@ export function useScenarioEvaluator({
         ncmoeLayers: ncmoeCountFor(curConfig),
         ncmoeOffloadedGb:
           cpuMoeFlag(curConfig) === "1" ? 0 : Math.max(0, ncmoeOffloadedMibRef.current) / 1024,
+        reapPrunePct: reapPrunePctFor(curConfig),
+        reapSavedGb:
+          cpuMoeFlag(curConfig) === "1" ? 0 : Math.max(0, reapSavedMibRef.current) / 1024,
         learnedSpecIncluded: learnedBundleRef.current?.specIncluded ?? undefined,
         learnedHostMib: learnedBundleRef.current?.hostMib ?? undefined,
         learnedHostModelMib: learnedBundleRef.current?.hostModelMib ?? undefined,
@@ -1435,6 +1456,7 @@ export function useScenarioEvaluator({
         cpuMoe: String(curConfig.cpu_moe ?? "off"),
         nCpuMoe: ncmoeCountFor(curConfig),
         ncmoeStrategy: ncmoeStrategyFor(curConfig) || null,
+        reapPrunePct: reapPrunePctFor(curConfig),
         removeCtxs,
       });
       if (n > 0) {

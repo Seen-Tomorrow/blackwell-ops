@@ -460,12 +460,18 @@ function evaluateGgmlMaster(input: ForecastInput): VramManifest | null {
   const ncmoeLayers = !cpuExperts ? Math.max(0, Math.round(input.ncmoeLayers ?? 0)) : 0;
   const ncmoeOffloadedGb = ncmoeLayers > 0 ? Math.max(0, input.ncmoeOffloadedGb ?? 0) : 0;
   const ncmoeActive = ncmoeLayers > 0 && ncmoeOffloadedGb > 0.05;
-  // Learned launches keyed on `ncmoe = N` already reflect the trimmed VRAM/host split;
-  // only adjust full-model FIT probe baselines by `ncmoeOffloadedGb`.
+  const reapPct = Math.max(0, Math.min(50, Math.round(input.reapPrunePct ?? 0)));
+  const reapSavedGb = !cpuExperts && reapPct > 0 ? Math.max(0, input.reapSavedGb ?? 0) : 0;
+  // Learned launches keyed on `ncmoe = N` / `reap = P` already reflect the trimmed/compacted
+  // VRAM split; only adjust full-model FIT probe baselines by those exact deltas.
   const ncmoeAdjustBase = ncmoeActive && isProbeSource;
-  const estimateGb = ncmoeAdjustBase
-    ? Math.max(0.1, baseWithDraft - ncmoeOffloadedGb)
-    : baseWithDraft;
+  const reapAdjustBase = reapSavedGb > 0.05 && isProbeSource;
+  const estimateGb = Math.max(
+    0.1,
+    baseWithDraft
+      - (ncmoeAdjustBase ? ncmoeOffloadedGb : 0)
+      - (reapAdjustBase ? reapSavedGb : 0),
+  );
 
   const learnedGb = source.startsWith("launch") ? estimateGb : null;
   const hostMeasuredGb = chosenHostGb;

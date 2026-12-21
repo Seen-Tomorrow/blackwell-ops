@@ -70,6 +70,11 @@ interface VramBadgeProps {
   moeProfileTokens?: number;
   ncmoeTrimIndices?: number[];
   onSetNcmoeStrategy?: (strategy: TrimStrategy) => void;
+  reapPrunePct?: number;
+  reapSavedGb?: number;
+  reapCollectArmed?: boolean;
+  reapProfileName?: string;
+  reapProfileTokens?: number;
   /** Bezel control: full-glass NVRAM snapshot log. */
   snapLogOpen?: boolean;
   onCloseSnapLog?: () => void;
@@ -222,6 +227,11 @@ export default function VramBadge({
   moeProfileTokens = 0,
   ncmoeTrimIndices = [],
   onSetNcmoeStrategy,
+  reapPrunePct = 0,
+  reapSavedGb = 0,
+  reapCollectArmed = false,
+  reapProfileName = "coder",
+  reapProfileTokens = 0,
 }: VramBadgeProps) {
 
   // The plan arrives from EngineConfigPanel: the same object feeds the manifest's per-card
@@ -809,6 +819,22 @@ export default function VramBadge({
                             SMART
                           </button>
                         </div>
+                      )}
+                      {(reapCollectArmed || reapPrunePct > 0) && (
+                        <span
+                          className="vram-fc-od-switch"
+                          title={
+                            reapCollectArmed
+                              ? `Virtual REAP recording armed -> profile "${reapProfileName}" (associative re-feed on launch)`
+                              : `Virtual REAP -${reapPrunePct}% active (profile "${reapProfileName}", ${reapProfileTokens.toLocaleString()} cal tokens · ~${reapSavedGb.toFixed(1)}G VRAM reclaimed on load)`
+                          }
+                        >
+                          <span className="vram-fc-od-switch__btn" data-active="1">
+                            {reapCollectArmed
+                              ? `REAP REC · ${reapProfileName.toUpperCase()}`
+                              : `REAP -${reapPrunePct}%${reapSavedGb > 0.05 ? ` · -${reapSavedGb.toFixed(1)}G` : ""}`}
+                          </span>
+                        </span>
                       )}
                     </>
                   );

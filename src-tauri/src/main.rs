@@ -50,6 +50,7 @@ mod gpu_process_mem;
 mod gpu_calibration;
 mod layer_plan;
 mod moe_profile;
+mod reap_profile;
 mod gguf_shape;
 mod model_cache;
 mod download_manager;
@@ -526,6 +527,9 @@ async fn main() {
             layer_plan::get_model_layer_bytes,
             moe_profile::get_moe_layer_entropy,
             moe_profile::clear_moe_profile,
+            reap_profile::list_reap_profiles,
+            reap_profile::delete_reap_profile,
+            reap_profile::import_reap_profile,
             gpu_calibration::get_gpu_calibration,
             vram_profile::get_cold_forecast,
             vram_profile::get_fit_projection,

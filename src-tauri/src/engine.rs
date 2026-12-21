@@ -1512,6 +1512,7 @@ fn batch_quote(value: &str) -> String {
 fn write_nobsproof_batch(
     assembled: &AssembledLaunch,
     cuda: &crate::foundry_toolchain::PortableCudaEnv,
+    config: &EngineConfig,
 ) -> Result<std::path::PathBuf, String> {
     let scrubbed = crate::foundry_toolchain::scrub_foreign_cuda_from_path(
         &std::env::var("PATH").unwrap_or_default(),
@@ -1566,6 +1567,18 @@ fn write_nobsproof_batch(
     } else {
         String::new()
     };
+    let reap_env = match crate::reap_profile::resolve_launch_env_from_config(config) {
+        crate::reap_profile::ReapLaunchEnv::Collect { path } => {
+            format!("set \"LLAMA_REAP_COLLECT={}\"\r\n", path.display())
+        }
+        crate::reap_profile::ReapLaunchEnv::Prune { path, pct } => {
+            format!(
+                "set \"LLAMA_REAP_PROFILE={}\"\r\nset \"LLAMA_REAP_PRUNE_PCT={pct}\"\r\n",
+                path.display()
+            )
+        }
+        crate::reap_profile::ReapLaunchEnv::None => String::new(),
+    };
     let body = format!(
         "@echo off\r\n\
          chcp 65001 >nul\r\n\
@@ -1575,6 +1588,7 @@ fn write_nobsproof_batch(
          {fit_env}\
          {large_pages_env}\
          {moe_cache_env}\
+         {reap_env}\
          echo NoBSproof - portable CUDA {} / profile {}\r\n\
          echo CWD: {}\r\n\
          echo GPU mask: {}\r\n\
@@ -1753,7 +1767,7 @@ pub async fn open_nobsproof_cmd(
 
     #[cfg(windows)]
     {
-        let script_path = write_nobsproof_batch(&assembled, &cuda)?;
+        let script_path = write_nobsproof_batch(&assembled, &cuda, &config)?;
         spawn_nobsproof_cmd_window(&script_path)?;
         app.blackwell_output_console_manager.emit_line_to_category(
             BlackwellOutputConsoleCategory::Debug,

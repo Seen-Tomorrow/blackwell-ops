@@ -108,6 +108,8 @@ export function useLayerPlan(
     draftMib?: number;
     /** True when DFlash/DSpark is co-located on the last active GPU (`--spec-draft-device CUDA<last>`). */
     draftOnLastGpu?: boolean;
+    /** On-the-fly Virtual REAP expert pruning percentage (`0..50`, 0 when disabled or recording). */
+    reapPrunePct?: number;
     modelMeta?: ModelMetadata | null;
   },
   /**
@@ -131,6 +133,8 @@ export function useLayerPlan(
   fitProjectionExact: boolean;
   /** Exact routed-expert MiB offloaded to host RAM by `knobs.nCpuMoe` (0 when inactive). */
   ncmoeOffloadedMib: number;
+  /** Exact routed-expert VRAM MiB reclaimed on load by Virtual REAP (`knobs.reapPrunePct`). */
+  reapSavedMib: number;
   /** Selected block indices for DIRECT trim (`0..N-1`, lightest N, or SMART entropy-guided N on GPU-0). */
   ncmoeTrimIndices: number[];
   /** `-ot` regex when `light` or `smart` trim is active; null for standard `-ncmoe N`. */
@@ -399,16 +403,33 @@ export function useLayerPlan(
     [ncmoeStrategy, ncmoeTrimIndices],
   );
 
+  const reapPrunePct = Math.max(0, Math.min(50, Math.round(knobs?.reapPrunePct ?? 0)));
+  const reapKeepRatio = 1 - reapPrunePct / 100;
+
   const ncmoeOffloadedMib = useMemo(() => {
     if (!layerBytes || ncmoeTrimIndices.length === 0) return 0;
     const exp = layerBytes.per_block_expert_mib;
     if (!exp?.length) return 0;
     let sum = 0;
     for (const idx of ncmoeTrimIndices) {
-      sum += Math.max(0, exp[idx] ?? 0) * weightScale;
+      sum += Math.max(0, exp[idx] ?? 0) * reapKeepRatio * weightScale;
     }
     return sum;
-  }, [layerBytes, ncmoeTrimIndices, weightScale]);
+  }, [layerBytes, ncmoeTrimIndices, reapKeepRatio, weightScale]);
+
+  const reapSavedMib = useMemo(() => {
+    if (!layerBytes || reapPrunePct <= 0) return 0;
+    const exp = layerBytes.per_block_expert_mib;
+    if (!exp?.length) return 0;
+    const trimmedSet = new Set(ncmoeTrimIndices);
+    const pruneFrac = reapPrunePct / 100;
+    let sum = 0;
+    for (let i = 0; i < exp.length; i++) {
+      if (trimmedSet.has(i)) continue;
+      sum += Math.max(0, exp[i] ?? 0) * pruneFrac * weightScale;
+    }
+    return sum;
+  }, [layerBytes, reapPrunePct, ncmoeTrimIndices, weightScale]);
 
   const gpu0MoeCacheAuto = Boolean(knobs?.gpu0MoeCacheAuto) && ncmoeOffloadedMib > 0;
   const gpu0MoeCacheManualMib = !gpu0MoeCacheAuto && ncmoeOffloadedMib > 0
@@ -422,8 +443,9 @@ export function useLayerPlan(
     const exp = layerBytes.per_block_expert_mib;
     const trimmedSet = new Set(ncmoeTrimIndices);
     const perBlockMib = layerBytes.per_block_mib.map((mib, i) => {
-      const offloaded = trimmedSet.has(i) ? Math.max(0, exp?.[i] ?? 0) : 0;
-      return Math.max(0, mib - offloaded) * weightScale;
+      const expMib = Math.max(0, exp?.[i] ?? 0);
+      const removed = trimmedSet.has(i) ? expMib : expMib * (reapPrunePct / 100);
+      return Math.max(0, mib - removed) * weightScale;
     });
     const outputScaledMib = (layerBytes.output_mib ?? 0) * weightScale;
     const otherScaledMib = (layerBytes.other_mib ?? 0) * weightScale;
@@ -486,6 +508,7 @@ export function useLayerPlan(
     knobs?.visionMib,
     ncmoeTrimIndices,
     ncmoeOffloadedMib,
+    reapPrunePct,
     gpu0MoeCacheAuto,
     gpu0MoeCacheManualMib,
     draftTotalMib,
@@ -603,6 +626,7 @@ export function useLayerPlan(
     fitProjectionMib: fitProj?.vramMib ?? null,
     fitProjectionExact: fitProj?.exact ?? false,
     ncmoeOffloadedMib,
+    reapSavedMib,
     ncmoeTrimIndices,
     ncmoeOtPattern,
     hasVariableExpertLayers,

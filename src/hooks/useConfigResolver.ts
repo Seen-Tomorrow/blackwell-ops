@@ -148,6 +148,18 @@ export function useConfigResolver({
     if (profile.ncmoe_strategy !== undefined) {
       resolved.ncmoe_strategy = profile.ncmoe_strategy;
     }
+    if (profile.expert_used_override !== undefined) {
+      resolved.expert_used_override = profile.expert_used_override;
+    }
+    if (profile.reap_profile !== undefined) {
+      resolved.reap_profile = profile.reap_profile;
+    }
+    if (profile.reap_prune_pct !== undefined) {
+      resolved.reap_prune_pct = profile.reap_prune_pct;
+    }
+    if (profile.reap_collect !== undefined) {
+      resolved.reap_collect = profile.reap_collect;
+    }
 
     const normalized: Record<string, any> = Object.fromEntries(
       Object.entries(resolved).map(([k, v]) => [k, normalizeValue(v)]),

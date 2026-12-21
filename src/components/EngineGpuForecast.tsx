@@ -158,6 +158,11 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
     moeProfileTokens = 0,
     ncmoeTrimIndices = [],
     onSetNcmoeStrategy,
+    reapPrunePct = 0,
+    reapSavedGb = 0,
+    reapCollectArmed = false,
+    reapProfileName = "coder",
+    reapProfileTokens = 0,
     visible = true,
   } = props;
   const { rescanGpus } = useGpuFitTelemetry();
@@ -522,6 +527,11 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
               moeProfileTokens={moeProfileTokens}
               ncmoeTrimIndices={ncmoeTrimIndices}
               onSetNcmoeStrategy={onSetNcmoeStrategy}
+              reapPrunePct={reapPrunePct}
+              reapSavedGb={reapSavedGb}
+              reapCollectArmed={reapCollectArmed}
+              reapProfileName={reapProfileName}
+              reapProfileTokens={reapProfileTokens}
             />
           </div>
 
@@ -699,5 +709,10 @@ export interface EngineGpuForecastProps {
   moeProfileTokens?: number;
   ncmoeTrimIndices?: number[];
   onSetNcmoeStrategy?: (strategy: TrimStrategy) => void;
+  reapPrunePct?: number;
+  reapSavedGb?: number;
+  reapCollectArmed?: boolean;
+  reapProfileName?: string;
+  reapProfileTokens?: number;
   visible?: boolean;
 }
