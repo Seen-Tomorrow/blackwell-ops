@@ -202,7 +202,7 @@ impl SseBrain {
         if lane.phase == "PP" {
             let evaluated = (lane.pp_processed - lane.pp_cache).max(0) as u64;
             if evaluated >= MIN_MEANINGFUL_PP_TOKENS {
-                let rate = meter::steady_prefill_tps(evaluated as f64, lane.pp_time_ms);
+                let rate = meter::clamp_display_tps(lane.prefill_tps());
                 if rate > 0.0 {
                     self.last_meaningful_pp_tps = rate;
                 }
@@ -213,7 +213,7 @@ impl SseBrain {
             if self.last_folded_req.get(&lane.slot).copied() != Some(sig) {
                 self.last_folded_req.insert(lane.slot, sig);
                 if r.tokens_evaluated >= MIN_MEANINGFUL_PP_TOKENS {
-                    let rate = meter::steady_prefill_tps(r.tokens_evaluated as f64, r.prompt_ms);
+                    let rate = meter::prefill_tps(r.tokens_evaluated as f64, r.prompt_ms);
                     if rate > 0.0 {
                         self.last_meaningful_pp_tps = rate;
                     }
@@ -380,11 +380,11 @@ impl SseBrain {
         let open = !self.req.request_closed && self.req.request_start.is_some();
         let parallel_lane = self.parallel > 1 || busy > 1;
 
-        // Prefill: live stream window while PP, then the completed request's slot clock.
+        // Prefill: pipeline-compensated live rate while PP, then the completed request's slot clock.
         let (pp_rate, pp_progress, pp_tokens, pp_total) = match t {
             Some(t) if t.phase == "PP" => {
                 let evaluated_u64 = (t.pp_processed - t.pp_cache).max(0) as u64;
-                let raw = meter::steady_prefill_tps(evaluated_u64 as f64, t.pp_time_ms);
+                let raw = meter::clamp_display_tps(t.prefill_tps());
                 (
                     self.select_pp_rate(evaluated_u64, raw),
                     if t.pp_total > 0 {
@@ -403,7 +403,7 @@ impl SseBrain {
                     .map(|r| {
                         (
                             r.tokens_evaluated,
-                            meter::steady_prefill_tps(r.tokens_evaluated as f64, r.prompt_ms),
+                            meter::prefill_tps(r.tokens_evaluated as f64, r.prompt_ms),
                         )
                     })
                     .unwrap_or((0, 0.0));
@@ -893,7 +893,8 @@ mod tests {
                 "data: {\"type\":\"state\",\"slot\":0,\"phase\":\"TG\",\"busy\":1,\"peak\":1,\"n_ctx\":102400,\"n_ctx_used\":1024,\"seq\":2}\n\n",
                 "data: {\"type\":\"gen_progress\",\"slot\":0,\"decoded\":16,\"gen_ms\":100.0,\"tps\":160.0,\"seq\":3}\n\n",
                 "data: {\"type\":\"state\",\"slot\":1,\"phase\":\"PP\",\"busy\":2,\"peak\":2,\"n_ctx\":102400,\"n_ctx_used\":0,\"seq\":4}\n\n",
-                "data: {\"type\":\"prompt_progress\",\"slot\":1,\"total\":12400,\"cache\":10400,\"processed\":11400,\"time_ms\":500.0,\"seq\":5}\n\n"
+                "data: {\"type\":\"prompt_progress\",\"slot\":1,\"total\":12400,\"cache\":10400,\"processed\":10900,\"time_ms\":250.0,\"seq\":5}\n\n",
+                "data: {\"type\":\"prompt_progress\",\"slot\":1,\"total\":12400,\"cache\":10400,\"processed\":11400,\"time_ms\":500.0,\"seq\":6}\n\n"
             ),
         );
         let (snap, lanes) = brain.stream_view();

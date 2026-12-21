@@ -87,6 +87,10 @@ pub struct SlotTelemetry {
     pub pp_cache: i64,
     pub pp_total: i64,
     pub pp_time_ms: f64,
+    /// First mid-prefill (`processed < total`) `(evaluated, time_ms)` sample for this request.
+    /// Subtracting this anchor on subsequent async progress frames cancels the constant GPU
+    /// pipeline lag so large ubatches (4k/8k) do not flash 2x inflated rates mid-prefill.
+    pub pp_anchor: Option<(i64, f64)>,
     pub gen_decoded: u64,
     pub gen_tps: f64,
     /// Recent `(arrival, decoded)` samples: a trailing-window rate instead of a two-sample delta.
@@ -137,6 +141,12 @@ impl SlotTelemetry {
     /// Prefill TPS from the slot clock. `prompt_progress` counts the cached prefix in `processed`,
     /// so the newly evaluated tokens are `processed - cache`.
     ///
+    /// Non-final batches (`processed < total`) emit `prompt_progress` right after async
+    /// `llama_process()` enqueue, before `llama_synchronize()`. On large ubatches (4k/8k) the
+    /// first frame leads the GPU by 400–880 ms and reads ~2× too high. Subtracting `pp_anchor`
+    /// cancels that pipeline depth on subsequent mid-prefill frames; the final frame
+    /// (`processed >= total`) runs after `llama_synchronize()`, so raw totals are exact.
+    ///
     /// An aggregate carries the summed lane rate explicitly: summing tokens but taking the
     /// longest window would understate a parallel engine's throughput.
     pub fn prefill_tps(&self) -> f64 {
@@ -146,8 +156,21 @@ impl SlotTelemetry {
         if self.pp_time_ms <= 0.0 {
             return 0.0;
         }
-        let evaluated = (self.pp_processed - self.pp_cache).max(0) as f64;
-        (evaluated / self.pp_time_ms) * 1000.0
+        let evaluated = (self.pp_processed - self.pp_cache).max(0);
+        if evaluated <= 0 {
+            return 0.0;
+        }
+        if self.pp_total > 0 && self.pp_processed < self.pp_total {
+            if let Some((a_eval, a_ms)) = self.pp_anchor {
+                let d_eval = evaluated - a_eval;
+                let d_ms = self.pp_time_ms - a_ms;
+                if d_eval > 0 && d_ms > 1.0 {
+                    return (d_eval as f64 / d_ms) * 1000.0;
+                }
+                return 0.0;
+            }
+        }
+        (evaluated as f64 / self.pp_time_ms) * 1000.0
     }
 
     /// Decode rate over the trailing `window`, from the samples actually received.
@@ -668,6 +691,7 @@ fn apply(port: u16, evt: &EngineEvent) {    let slot = match evt {
                 entry.pp_cache = 0;
                 entry.pp_total = 0;
                 entry.pp_time_ms = 0.0;
+                entry.pp_anchor = None;
                 entry.gen_decoded = 0;
                 entry.gen_tps = 0.0;
                 // a two-request-old decode sample must not leak into this request's window
@@ -681,6 +705,7 @@ fn apply(port: u16, evt: &EngineEvent) {    let slot = match evt {
                 entry.pp_cache = 0;
                 entry.pp_total = 0;
                 entry.pp_time_ms = 0.0;
+                entry.pp_anchor = None;
                 entry.gen_decoded = 0;
                 entry.gen_tps = 0.0;
                 entry.gen_samples.clear();
@@ -698,6 +723,10 @@ fn apply(port: u16, evt: &EngineEvent) {    let slot = match evt {
             entry.pp_cache = *cache;
             entry.pp_processed = *processed;
             entry.pp_time_ms = *time_ms;
+            let evaluated = (*processed - *cache).max(0);
+            if evaluated > 0 && *processed < *total && *time_ms > 0.0 && entry.pp_anchor.is_none() {
+                entry.pp_anchor = Some((evaluated, *time_ms));
+            }
             entry.seq = *seq;
         }
         EngineEvent::GenProgress {
@@ -952,12 +981,53 @@ mod tests {
     }
 
     #[test]
+    fn prefill_tps_cancels_async_pipeline_offset_mid_prefill_and_uses_exact_total_at_end() {
+        let port = 9002;
+        // Real shape from b=8192/ub=8192: first async frame returns early (~2x inflated),
+        // subsequent frames advance at true GPU cadence, final frame is synced.
+        let mut buf = String::from(concat!(
+            "data: {\"type\":\"state\",\"slot\":0,\"phase\":\"PP\",\"busy\":1,\"peak\":1,\"n_ctx\":32768,\"n_ctx_used\":0,\"seq\":1}\n\n",
+            "data: {\"type\":\"prompt_progress\",\"slot\":0,\"total\":26418,\"cache\":0,\"processed\":8192,\"time_ms\":514.6,\"seq\":2}\n\n"
+        ));
+        for evt in take_frames(&mut buf) {
+            apply(port, &evt);
+        }
+        assert_eq!(
+            slot_snapshot(port, 0).unwrap().prefill_tps(),
+            0.0,
+            "first async mid-prefill frame must not emit a 2x pipeline-priming spike"
+        );
+
+        let mut buf2 = String::from(
+            "data: {\"type\":\"prompt_progress\",\"slot\":0,\"total\":26418,\"cache\":0,\"processed\":16384,\"time_ms\":1484.6,\"seq\":3}\n\n",
+        );
+        for evt in take_frames(&mut buf2) {
+            apply(port, &evt);
+        }
+        // Delta: 8192 / (1484.6 - 514.6) * 1000 = 8445.36 t/s (instead of raw 11036 t/s).
+        let mid = slot_snapshot(port, 0).unwrap().prefill_tps();
+        assert!((mid - 8445.36).abs() < 1.0, "got {mid}");
+
+        let mut buf3 = String::from(
+            "data: {\"type\":\"prompt_progress\",\"slot\":0,\"total\":26418,\"cache\":0,\"processed\":26418,\"time_ms\":3543.3,\"seq\":4}\n\n",
+        );
+        for evt in take_frames(&mut buf3) {
+            apply(port, &evt);
+        }
+        // Final synced frame uses exact total/time_ms.
+        let synced = slot_snapshot(port, 0).unwrap().prefill_tps();
+        assert!((synced - (26418.0 / 3543.3 * 1000.0)).abs() < 1.0, "got {synced}");
+    }
+
+    #[test]
     fn aggregate_prefers_prefill_phase_and_sums_rate() {
         let mut buf = String::from(concat!(
             "data: {\"type\":\"state\",\"slot\":0,\"phase\":\"PP\",\"busy\":2,\"peak\":2,\"n_ctx\":4096,\"n_ctx_used\":0,\"seq\":1}\n\n",
-            "data: {\"type\":\"prompt_progress\",\"slot\":0,\"total\":2048,\"cache\":0,\"processed\":1024,\"time_ms\":200.0,\"seq\":2}\n\n",
-            "data: {\"type\":\"state\",\"slot\":1,\"phase\":\"PP\",\"busy\":2,\"peak\":2,\"n_ctx\":4096,\"n_ctx_used\":0,\"seq\":3}\n\n",
-            "data: {\"type\":\"prompt_progress\",\"slot\":1,\"total\":2048,\"cache\":0,\"processed\":1024,\"time_ms\":200.0,\"seq\":4}\n\n"
+            "data: {\"type\":\"prompt_progress\",\"slot\":0,\"total\":2048,\"cache\":0,\"processed\":512,\"time_ms\":100.0,\"seq\":2}\n\n",
+            "data: {\"type\":\"prompt_progress\",\"slot\":0,\"total\":2048,\"cache\":0,\"processed\":1024,\"time_ms\":200.0,\"seq\":3}\n\n",
+            "data: {\"type\":\"state\",\"slot\":1,\"phase\":\"PP\",\"busy\":2,\"peak\":2,\"n_ctx\":4096,\"n_ctx_used\":0,\"seq\":4}\n\n",
+            "data: {\"type\":\"prompt_progress\",\"slot\":1,\"total\":2048,\"cache\":0,\"processed\":512,\"time_ms\":100.0,\"seq\":5}\n\n",
+            "data: {\"type\":\"prompt_progress\",\"slot\":1,\"total\":2048,\"cache\":0,\"processed\":1024,\"time_ms\":200.0,\"seq\":6}\n\n"
         ));
         for evt in take_frames(&mut buf) {
             apply(9201, &evt);
@@ -1150,7 +1220,8 @@ mod tests {
             "data: {\"type\":\"state\",\"slot\":0,\"phase\":\"TG\",\"busy\":1,\"peak\":1,\"n_ctx\":4096,\"n_ctx_used\":50000,\"seq\":3}\n\n",
             "data: {\"type\":\"gen_progress\",\"slot\":0,\"decoded\":10,\"gen_ms\":100.0,\"tps\":100.0,\"seq\":4}\n\n",
             "data: {\"type\":\"state\",\"slot\":1,\"phase\":\"PP\",\"busy\":2,\"peak\":2,\"n_ctx\":4096,\"n_ctx_used\":0,\"seq\":5}\n\n",
-            "data: {\"type\":\"prompt_progress\",\"slot\":1,\"total\":4096,\"cache\":0,\"processed\":1024,\"time_ms\":500.0,\"seq\":6}\n\n"
+            "data: {\"type\":\"prompt_progress\",\"slot\":1,\"total\":4096,\"cache\":0,\"processed\":512,\"time_ms\":250.0,\"seq\":6}\n\n",
+            "data: {\"type\":\"prompt_progress\",\"slot\":1,\"total\":4096,\"cache\":0,\"processed\":1024,\"time_ms\":500.0,\"seq\":7}\n\n"
         ));
         for evt in take_frames(&mut buf) {
             apply(port, &evt);
