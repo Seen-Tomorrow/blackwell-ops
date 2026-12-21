@@ -353,9 +353,10 @@ pub fn apply_to_launch_args(args: &mut Vec<String>, config: &EngineConfig) {
         return;
     }
 
-    // Host weight/KV offload needs all cores. V-Cache pin starves CPU layers.
+    // Host weight/KV/Engram offload needs all cores + dual-CCD DDR5 bandwidth.
+    // Single-CCD V-Cache pin starves CPU layers and Engram lookups.
     if launch_looks_like_host_offload(args, config) {
-        let msg = "[cpu-affinity] skip V-Cache pin — host offload / partial ngl";
+        let msg = "[cpu-affinity] skip V-Cache pin — host offload / partial ngl / --ple Engram";
         log::info!("{msg}");
         crate::session_log::append_session_line(msg);
         return;
@@ -627,6 +628,14 @@ fn launch_looks_like_host_offload(args: &[String], config: &EngineConfig) -> boo
         if ngl_is_partial(Some(s.as_str())) {
             return true;
         }
+    }
+    // --ple attaches a host-resident Engram table (100–200 GB in RAM); single-CCD V-Cache
+    // pinning halves DDR5 Infinity Fabric bandwidth and oversubscribes cores on every step.
+    if read_flag_value(args, &["--ple"])
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false)
+    {
+        return true;
     }
     false
 }
@@ -1358,5 +1367,27 @@ mod tests {
 
         let args = vec!["--cpu-mask".into(), plan.cpu_mask_hex.clone()];
         assert_eq!(cpu_group_mask_from_args(&args), Some((1, 0xff00)));
+    }
+
+    #[test]
+    fn host_offload_detects_ple_engram_flag() {
+        let cfg = EngineConfig {
+            alias: String::new(),
+            model_path: String::new(),
+            port: 0,
+            backend_type: String::new(),
+            binary_profile: String::new(),
+            extra_params: HashMap::new(),
+        };
+        let without_ple = vec!["-m".into(), "model.gguf".into(), "--parallel".into(), "8".into()];
+        assert!(!launch_looks_like_host_offload(&without_ple, &cfg));
+
+        let with_ple = vec![
+            "-m".into(),
+            "model.gguf".into(),
+            "--ple".into(),
+            "engram-Q8_0.gguf".into(),
+        ];
+        assert!(launch_looks_like_host_offload(&with_ple, &cfg));
     }
 }

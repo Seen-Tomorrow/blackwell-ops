@@ -459,6 +459,25 @@
       ]
     },
     {
+      "default": "off",
+      "dock": "",
+      "flag": "--backend-sampling",
+      "flag_pair": [],
+      "hidden_default": false,
+      "key": "backend_sampling",
+      "label": "GPU Sampling",
+      "note": "Offload target sampling (top-k/top-p/min-p/temp) to GPU (--backend-sampling). Cuts GPU→CPU logit PCIe traffic across all CUDA architectures (single & multi-GPU, high concurrency, speculative decode).",
+      "pattern": "",
+      "ptype": "switch_onoff",
+      "step": null,
+      "sub_params": null,
+      "ui_group": "SAMPLER",
+      "values": [
+        "off",
+        "on"
+      ]
+    },
+    {
       "default": "on",
       "dock": "",
       "flag": "--spm-infill",
@@ -1059,6 +1078,6 @@
       "4"
     ]
   },
-  "templateVersion": 75,
+  "templateVersion": 76,
   "template_type": "ggml-llama"
 }
