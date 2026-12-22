@@ -746,6 +746,21 @@ interface DiskIoInfo {
   write_mib_per_s: number;
 }
 
+export interface NvmeDriveInfo {
+  index: number;
+  name: string;
+  letters: string;
+  bus: string;
+  size_gb: number;
+  read_mib_per_s: number;
+  write_mib_per_s: number;
+  active_percent: number;
+  temp_c?: number | null;
+  volume_used_gb: number;
+  volume_total_gb: number;
+  health_percent?: number | null;
+}
+
 export interface StackEntry {
   idx: number;
   alias: string;

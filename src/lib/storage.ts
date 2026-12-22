@@ -163,6 +163,10 @@ export const KEYS = {
 
   /** HW monitor — per-core CPU grid expanded under CPU header. */
   hwMonitorCpuCoresOpen: `${STORAGE_PREFIX}hw-monitor-cpu-cores-open`,
+  /** HW monitor — per-NVMe drive list expanded under NVMe header. */
+  hwMonitorNvmeOpen: `${STORAGE_PREFIX}hw-monitor-nvme-open`,
+  /** HW monitor — individual widget visibility toggles (totals / cpu / drive / gpus). */
+  hwMonitorWidgets: `${STORAGE_PREFIX}hw-monitor-widgets`,
   /** HW monitor widget dim (0.2–1); expanded OC full; launch block excluded. */
   hwMonitorDim: `${STORAGE_PREFIX}hw-monitor-dim`,
   /** Telemetry polling intervals (ms) — CONFIG → RUNTIME sliders. */
@@ -493,6 +497,48 @@ export function loadHwMonitorCpuCoresOpen(): boolean {
 
 export function saveHwMonitorCpuCoresOpen(open: boolean): void {
   writeStorage(KEYS.hwMonitorCpuCoresOpen, open ? "1" : "0");
+}
+
+export function loadHwMonitorNvmeOpen(): boolean {
+  return readStorage(KEYS.hwMonitorNvmeOpen) === "1";
+}
+
+export function saveHwMonitorNvmeOpen(open: boolean): void {
+  writeStorage(KEYS.hwMonitorNvmeOpen, open ? "1" : "0");
+}
+
+export interface HwMonitorWidgets {
+  totals: boolean;
+  cpu: boolean;
+  drive: boolean;
+  gpus: boolean;
+}
+
+const HW_MONITOR_WIDGETS_DEFAULT: HwMonitorWidgets = {
+  totals: true,
+  cpu: true,
+  drive: true,
+  gpus: true,
+};
+
+export function loadHwMonitorWidgets(): HwMonitorWidgets {
+  const raw = readStorage(KEYS.hwMonitorWidgets);
+  if (!raw) return { ...HW_MONITOR_WIDGETS_DEFAULT };
+  try {
+    const parsed = JSON.parse(raw) as Partial<HwMonitorWidgets>;
+    return {
+      totals: parsed.totals !== false,
+      cpu: parsed.cpu !== false,
+      drive: parsed.drive !== false,
+      gpus: parsed.gpus !== false,
+    };
+  } catch {
+    return { ...HW_MONITOR_WIDGETS_DEFAULT };
+  }
+}
+
+export function saveHwMonitorWidgets(widgets: HwMonitorWidgets): void {
+  writeStorage(KEYS.hwMonitorWidgets, JSON.stringify(widgets));
 }
 
 /** HW monitor body opacity (telemetry + OC). Range 0.2–1, default 1. */

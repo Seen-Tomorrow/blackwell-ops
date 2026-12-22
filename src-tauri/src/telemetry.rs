@@ -716,6 +716,10 @@ fn disk_io_poll_ms() -> u64 {
     }
 }
 
+pub fn current_disk_io_poll_ms() -> u64 {
+    disk_io_poll_ms()
+}
+
 /// Clamp defensively — the RUNTIME sliders hold the product bounds.
 pub fn set_disk_io_poll_ms(ms: u64) {
     DISK_IO_POLL_MS.store(ms.clamp(100, 2000), Ordering::Relaxed);

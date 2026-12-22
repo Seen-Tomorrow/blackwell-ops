@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import type { GpuInfo, CpuInfo, SystemInfo } from "../lib/types";
+import type { GpuInfo, CpuInfo, SystemInfo, NvmeDriveInfo } from "../lib/types";
 import { gpuScanSnapshotEqual } from "../lib/telemetryGpu";
 import { useTauriListen } from "../hooks/useTauriListen";
 import { frontendPollEnabled } from "../lib/debugFlags";
@@ -19,6 +19,7 @@ import {
 interface TelemetryState {
   gpus: GpuInfo[];
   cpu: CpuInfo | null;
+  nvmeDrives: NvmeDriveInfo[];
   systemInfo: SystemInfo | null;
   rescanGpus: () => Promise<void>;
 }
@@ -26,6 +27,7 @@ interface TelemetryState {
 const TelemetryContext = createContext<TelemetryState>({
   gpus: [],
   cpu: null,
+  nvmeDrives: [],
   systemInfo: null,
   rescanGpus: async () => {},
 });
@@ -122,6 +124,31 @@ function cpuSnapshotEqual(a: CpuInfo | null, b: CpuInfo): boolean {
   return true;
 }
 
+function nvmeSnapshotEqual(a: NvmeDriveInfo[], b: NvmeDriveInfo[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i];
+    const y = b[i];
+    if (
+      x.index !== y.index
+      || x.name !== y.name
+      || x.letters !== y.letters
+      || x.bus !== y.bus
+      || x.size_gb !== y.size_gb
+      || (x.temp_c ?? null) !== (y.temp_c ?? null)
+      || (x.health_percent ?? null) !== (y.health_percent ?? null)
+      || Math.round(x.volume_used_gb) !== Math.round(y.volume_used_gb)
+      || Math.round(x.volume_total_gb) !== Math.round(y.volume_total_gb)
+      || Math.round(x.read_mib_per_s * 10) !== Math.round(y.read_mib_per_s * 10)
+      || Math.round(x.write_mib_per_s * 10) !== Math.round(y.write_mib_per_s * 10)
+      || Math.round(x.active_percent) !== Math.round(y.active_percent)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function TelemetryProvider({
   children,
   pollingActive,
@@ -139,6 +166,7 @@ export function TelemetryProvider({
   /** Real NVML list only — fakes are merged for consumers in `value`. */
   const [realGpus, setRealGpus] = useState<GpuInfo[]>([]);
   const [cpu, setCpu] = useState<CpuInfo | null>(null);
+  const [nvmeDrives, setNvmeDrives] = useState<NvmeDriveInfo[]>([]);
   const [systemInfo, setSystemInfo] = useState<SystemInfo | null>(null);
   const [devFakeRev, setDevFakeRev] = useState(0);
   const gpusRef = useRef<GpuInfo[]>([]);
@@ -149,7 +177,12 @@ export function TelemetryProvider({
   const [pollMs, setPollMs] = useState(loadTelemetryPollIntervals);
   useEffect(() => {
     const refresh = () => setPollMs(loadTelemetryPollIntervals());
-    const offs = [TELEMETRY_POLL.gpu.key, TELEMETRY_POLL.cpu.key, TELEMETRY_POLL.ram.key].map(
+    const offs = [
+      TELEMETRY_POLL.gpu.key,
+      TELEMETRY_POLL.cpu.key,
+      TELEMETRY_POLL.ram.key,
+      TELEMETRY_POLL.disk.key,
+    ].map(
       (key) => subscribeStorage(key, refresh),
     );
     return () => offs.forEach((off) => off());
@@ -232,6 +265,23 @@ export function TelemetryProvider({
       /* keep last */
     } finally {
       cpuScanInFlight.current = false;
+    }
+  }, []);
+
+  const nvmeRef = useRef<NvmeDriveInfo[]>([]);
+  const nvmeScanInFlight = useRef(false);
+  const pollNvme = useCallback(async () => {
+    if (!frontendPollEnabled() || nvmeScanInFlight.current) return;
+    nvmeScanInFlight.current = true;
+    try {
+      const data = await invoke<NvmeDriveInfo[]>("scan_nvme_telemetry");
+      if (nvmeSnapshotEqual(nvmeRef.current, data)) return;
+      nvmeRef.current = data;
+      setNvmeDrives(data);
+    } catch {
+      /* keep last */
+    } finally {
+      nvmeScanInFlight.current = false;
     }
   }, []);
 
@@ -323,6 +373,7 @@ export function TelemetryProvider({
     const sources: Array<{ ms: number; acc: number; run: () => void }> = [];
     if (pollingActive) sources.push({ ms: gpuMs, acc: 0, run: () => void pollGpu() });
     if (cpuPollingActive) sources.push({ ms: pollMs.cpu, acc: 0, run: () => void pollCpu() });
+    if (cpuPollingActive) sources.push({ ms: pollMs.disk, acc: 0, run: () => void pollNvme() });
     if (pollingActive) sources.push({ ms: pollMs.ram, acc: 0, run: () => void pollRam() });
     if (sources.length === 0) return;
 
@@ -368,9 +419,11 @@ export function TelemetryProvider({
     gpuPollTier,
     pollMs.gpu,
     pollMs.cpu,
+    pollMs.disk,
     pollMs.ram,
     pollGpu,
     pollCpu,
+    pollNvme,
     pollRam,
   ]);
 
@@ -381,8 +434,8 @@ export function TelemetryProvider({
   }, [realGpus, devFakeRev]);
 
   const value = useMemo(
-    () => ({ gpus, cpu, systemInfo, rescanGpus }),
-    [gpus, cpu, systemInfo, rescanGpus],
+    () => ({ gpus, cpu, nvmeDrives, systemInfo, rescanGpus }),
+    [gpus, cpu, nvmeDrives, systemInfo, rescanGpus],
   );
 
   /** Fit-relevant fingerprint — 64 MiB buckets, so bar jitter cannot re-render the catalog. */

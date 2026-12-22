@@ -12,6 +12,7 @@ mod engine_props;
 mod engine_denials;
 mod engine_packs;
 mod disk_io_pdh;
+mod nvme_telemetry;
 mod cpu_topology;
 mod cpu_temp;
 mod telemetry;
@@ -504,6 +505,7 @@ async fn main() {
             telemetry::scan_system_info,
             telemetry::get_nvidia_driver_version,
             telemetry::scan_disk_io,
+            nvme_telemetry::scan_nvme_telemetry,
             telemetry::set_telemetry_timings,
             config::dev_reset_first_run,
             config::get_config_dir,

@@ -7,7 +7,7 @@
  * (clocks, PCIe) instead of computing it and hiding it with CSS.
  */
 
-import type { CpuInfo, GpuInfo, SystemInfo } from "./types";
+import type { CpuInfo, GpuInfo, NvmeDriveInfo, SystemInfo } from "./types";
 
 function pct(value: number, total: number): number {
   return total > 0 ? (value / total) * 100 : 0;
@@ -138,7 +138,7 @@ export function cpuTempTitle(cpu: CpuInfo): string {
   if (t != null && Number.isFinite(t) && t > 0) {
     return `CPU temperature ${t.toFixed(1)}°C`;
   }
-  return "CPU temperature unavailable — uses Windows ACPI thermal zones, HWiNFO (Shared Memory enabled), Core Temp, MSI Afterburner, or AIDA64";
+  return "CPU temperature unavailable — uses Windows ACPI thermal zones, HWiNFO (Shared Memory enabled), Core Temp, MSI Afterburner, AIDA64, or FanControl (same privilege level)";
 }
 
 /* ── NVML throttle reasons ──────────────────────────────────────── */
@@ -241,4 +241,122 @@ export function cpuClockTitle(cpu: CpuInfo): string {
   if (cur > 0) return `Live ~${cur} MHz`;
   if (base > 0) return `Base ${base} MHz (live PDH unavailable)`;
   return "CPU clock unavailable";
+}
+
+/* ── NVMe / storage ─────────────────────────────────────────────── */
+
+/** NVMe controllers begin thermal throttling around 70–80 °C. */
+export function nvmeTempTone(temp: number | null | undefined): TempTone | "none" {
+  if (temp == null || !Number.isFinite(temp) || temp <= 0) return "none";
+  if (temp > 70) return "hot";
+  if (temp > 55) return "warm";
+  return "cool";
+}
+
+export function formatNvmeTemp(temp: number | null | undefined): string {
+  if (temp == null || !Number.isFinite(temp) || temp <= 0) return "—°C";
+  return `${Math.round(temp)}°C`;
+}
+
+export function nvmeActiveFill(percent: number): string {
+  const level = fillLevel(percent, 70, 90);
+  return level === "normal" ? "nvme" : `nvme-${level}`;
+}
+
+export function nvmeCapacityFill(percent: number): string {
+  const level = fillLevel(percent, 80, 92);
+  return level === "normal" ? "nvme" : `nvme-${level}`;
+}
+
+export function formatDiskSize(sizeGb: number): string {
+  if (!Number.isFinite(sizeGb) || sizeGb <= 0) return "";
+  if (sizeGb >= 1000) return `${(sizeGb / 1024).toFixed(1)} TB`;
+  return `${Math.round(sizeGb)} GB`;
+}
+
+export interface NvmeSummary {
+  driveCount: number;
+  title: string;
+  meta: string;
+  totalReadMib: number;
+  totalWriteMib: number;
+  totalIoMib: number;
+  maxActivePct: number;
+  hottestTempC: number | null;
+  volumeUsedGb: number;
+  volumeTotalGb: number;
+  volumeUsedPct: number;
+  lowestHealthPct: number | null;
+}
+
+export function nvmeSummary(drives: NvmeDriveInfo[]): NvmeSummary {
+  let totalReadMib = 0;
+  let totalWriteMib = 0;
+  let maxActivePct = 0;
+  let totalGb = 0;
+  let volumeUsedGb = 0;
+  let volumeTotalGb = 0;
+  let hottestTempC: number | null = null;
+  let lowestHealthPct: number | null = null;
+  let busiest: NvmeDriveInfo | null = null;
+  let busiestIo = 0;
+  const letterList: string[] = [];
+
+  for (const d of drives) {
+    const r = Number.isFinite(d.read_mib_per_s) ? Math.max(0, d.read_mib_per_s) : 0;
+    const w = Number.isFinite(d.write_mib_per_s) ? Math.max(0, d.write_mib_per_s) : 0;
+    const io = r + w;
+    totalReadMib += r;
+    totalWriteMib += w;
+    maxActivePct = Math.max(maxActivePct, Number.isFinite(d.active_percent) ? d.active_percent : 0);
+    totalGb += Number.isFinite(d.size_gb) ? Math.max(0, d.size_gb) : 0;
+    volumeUsedGb += Number.isFinite(d.volume_used_gb) ? Math.max(0, d.volume_used_gb) : 0;
+    volumeTotalGb += Number.isFinite(d.volume_total_gb) ? Math.max(0, d.volume_total_gb) : 0;
+    if (d.temp_c != null && Number.isFinite(d.temp_c) && d.temp_c > 0) {
+      hottestTempC = hottestTempC == null ? d.temp_c : Math.max(hottestTempC, d.temp_c);
+    }
+    if (d.health_percent != null && Number.isFinite(d.health_percent)) {
+      lowestHealthPct =
+        lowestHealthPct == null ? d.health_percent : Math.min(lowestHealthPct, d.health_percent);
+    }
+    if (d.letters.trim()) letterList.push(d.letters.trim());
+    if (io > busiestIo) {
+      busiestIo = io;
+      busiest = d;
+    }
+  }
+
+  const single = drives.length === 1 ? drives[0] : null;
+  const title = single
+    ? single.name
+    : busiest && busiestIo >= 5
+      ? busiest.name
+      : `${drives[0]?.bus ?? "NVMe"} Storage`;
+
+  const lettersText = letterList.join(" ");
+  const sizeText = formatDiskSize(totalGb);
+  const metaParts: string[] = [];
+  if (single) {
+    metaParts.push(single.bus || "NVMe");
+  } else {
+    metaParts.push(`${drives.length}× ${drives[0]?.bus ?? "NVMe"}`);
+  }
+  if (lettersText) metaParts.push(lettersText);
+  if (sizeText) metaParts.push(sizeText);
+  if (lowestHealthPct != null) metaParts.push(`HLTH ${lowestHealthPct}%`);
+
+  return {
+    driveCount: drives.length,
+    title,
+    meta: metaParts.join(" · "),
+    totalReadMib,
+    totalWriteMib,
+    totalIoMib: totalReadMib + totalWriteMib,
+    maxActivePct: Math.min(100, Math.max(0, maxActivePct)),
+    hottestTempC,
+    volumeUsedGb,
+    volumeTotalGb,
+    volumeUsedPct: pct(volumeUsedGb, volumeTotalGb),
+    lowestHealthPct,
+  };
 }

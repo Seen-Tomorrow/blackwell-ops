@@ -60,6 +60,7 @@
   "ModelPathEntry": ["path", "label", "isDefault"],
   "ModelPathScan": ["label", "resolvedPath", "exists", "ggufCount", "error"],
   "MsvcSeriesOption": ["series", "full_version"],
+  "NvmeDriveInfo": ["index", "name", "letters", "bus", "size_gb", "read_mib_per_s", "write_mib_per_s", "active_percent", "temp_c", "volume_used_gb", "volume_total_gb", "health_percent"],
   "NvramDiffPayload": ["before_at", "after_at", "count", "rows"],
   "NvramDiffRow": ["scope", "field", "before", "after", "delta", "unit", "before_text", "after_text", "note"],
   "NvramMatrixCell": ["number", "text"],

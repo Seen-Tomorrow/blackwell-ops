@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { CpuInfo, GpuInfo, SystemInfo } from "./types";
+import type { CpuInfo, GpuInfo, NvmeDriveInfo, SystemInfo } from "./types";
 import {
   barStep,
   cpuAvgFill,
@@ -8,8 +8,14 @@ import {
   fillLevel,
   formatCpuClock,
   formatCpuTemp,
+  formatDiskSize,
+  formatNvmeTemp,
   formatPcieRate,
   hwTotals,
+  nvmeActiveFill,
+  nvmeCapacityFill,
+  nvmeSummary,
+  nvmeTempTone,
   pcieReadout,
   pcieLinkTone,
   powerFill,
@@ -279,5 +285,79 @@ describe("CPU clock", () => {
     expect(pcieLinkTone(4, 8)).toBe("warn");
     expect(pcieLinkTone(3, 4)).toBe("slow");
     expect(pcieLinkTone(undefined, 16)).toBe("neutral");
+  });
+});
+
+describe("NVMe telemetry readouts", () => {
+  const drive = (overrides: Partial<NvmeDriveInfo> = {}): NvmeDriveInfo => ({
+    index: 0,
+    name: "Samsung SSD 990 PRO 4TB",
+    letters: "C:",
+    bus: "NVMe",
+    size_gb: 3726,
+    volume_used_gb: 1200,
+    volume_total_gb: 3720,
+    read_mib_per_s: 0,
+    write_mib_per_s: 0,
+    active_percent: 0,
+    temp_c: 42,
+    health_percent: 100,
+    ...overrides,
+  });
+
+  it("classifies NVMe temperature thresholds around controller throttle limits", () => {
+    expect(nvmeTempTone(null)).toBe("none");
+    expect(nvmeTempTone(0)).toBe("none");
+    expect(nvmeTempTone(55)).toBe("cool");
+    expect(nvmeTempTone(56)).toBe("warm");
+    expect(nvmeTempTone(70)).toBe("warm");
+    expect(nvmeTempTone(71)).toBe("hot");
+    expect(formatNvmeTemp(null)).toBe("—°C");
+    expect(formatNvmeTemp(42.6)).toBe("43°C");
+  });
+
+  it("formats disk capacity and active fill tiers", () => {
+    expect(formatDiskSize(0)).toBe("");
+    expect(formatDiskSize(512)).toBe("512 GB");
+    expect(formatDiskSize(3726)).toBe("3.6 TB");
+    expect(nvmeActiveFill(20)).toBe("nvme");
+    expect(nvmeActiveFill(75)).toBe("nvme-high");
+    expect(nvmeActiveFill(95)).toBe("nvme-critical");
+    expect(nvmeCapacityFill(40)).toBe("nvme");
+    expect(nvmeCapacityFill(82)).toBe("nvme-high");
+    expect(nvmeCapacityFill(95)).toBe("nvme-critical");
+  });
+
+  it("summarizes single and multi-drive arrays with active-drive focus, space, and health", () => {
+    const one = nvmeSummary([
+      drive({ read_mib_per_s: 512, write_mib_per_s: 16, active_percent: 40, volume_used_gb: 1860, volume_total_gb: 3720, health_percent: 98 }),
+    ]);
+    expect(one.driveCount).toBe(1);
+    expect(one.title).toBe("Samsung SSD 990 PRO 4TB");
+    expect(one.totalReadMib).toBe(512);
+    expect(one.totalWriteMib).toBe(16);
+    expect(one.hottestTempC).toBe(42);
+    expect(one.volumeUsedGb).toBe(1860);
+    expect(one.volumeTotalGb).toBe(3720);
+    expect(one.volumeUsedPct).toBeCloseTo(50, 1);
+    expect(one.lowestHealthPct).toBe(98);
+    expect(one.meta).toContain("HLTH 98%");
+
+    const idle = nvmeSummary([
+      drive({ index: 0, name: "OS NVMe", letters: "C:", temp_c: 39, health_percent: 100 }),
+      drive({ index: 1, name: "Models NVMe", letters: "D:", temp_c: 48, health_percent: 94 }),
+    ]);
+    expect(idle.title).toBe("NVMe Storage");
+    expect(idle.hottestTempC).toBe(48);
+    expect(idle.lowestHealthPct).toBe(94);
+
+    const busy = nvmeSummary([
+      drive({ index: 0, name: "OS NVMe", letters: "C:", read_mib_per_s: 2, active_percent: 4 }),
+      drive({ index: 1, name: "Models NVMe", letters: "D:", read_mib_per_s: 4500, active_percent: 96, temp_c: 58 }),
+    ]);
+    expect(busy.title).toBe("Models NVMe");
+    expect(busy.totalReadMib).toBe(4502);
+    expect(busy.maxActivePct).toBe(96);
+    expect(busy.hottestTempC).toBe(58);
   });
 });

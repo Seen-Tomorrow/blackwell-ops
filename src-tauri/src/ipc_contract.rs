@@ -211,6 +211,7 @@ ipc_registry! {
     "GpuInfo" => crate::telemetry::GpuInfo,
     "CpuInfo" => crate::telemetry::CpuInfo,
     "SystemInfo" => crate::telemetry::SystemInfo,
+    "NvmeDriveInfo" => crate::nvme_telemetry::NvmeDriveInfo,
     "LogEntry" => crate::log_hub::LogEntry,
     "LogBatch" => crate::log_hub::LogBatch,
     "SystemEvent" => crate::log_hub::SystemEvent,

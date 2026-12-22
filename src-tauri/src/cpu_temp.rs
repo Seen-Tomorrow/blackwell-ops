@@ -5,11 +5,13 @@
 //! 2. Core Temp shared memory (`CoreTempMappingObjectEx` / `CoreTempMappingObject`)
 //! 3. MSI Afterburner shared memory (`MAHMSharedMemory`)
 //! 4. AIDA64 shared memory (`AIDA64_SensorValues`)
-//! 5. Windows PDH `\Thermal Zone Information(*)\Temperature` (native ACPI thermal zones)
+//! 5. FanControl `SensorsRPC` named pipe (`\\.\pipe\FanControl`, GrpcDotNetNamedPipes)
+//! 6. Windows PDH `\Thermal Zone Information(*)\Temperature` (native ACPI thermal zones)
 //!
 //! Desktop AMD/Intel boards that omit ACPI thermal zones simply return `None` until the
-//! user runs HWiNFO (Shared Memory enabled), Core Temp, MSI Afterburner, or AIDA64, at
-//! which point readings pick up automatically without restarting the app.
+//! user runs HWiNFO (Shared Memory enabled), Core Temp, MSI Afterburner, AIDA64, or
+//! FanControl (accessible when running at the same privilege level), at which point
+//! readings pick up automatically without restarting the app.
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -450,7 +452,601 @@ fn sample_shared_memory_windows() -> Option<f32> {
             return Some(temp);
         }
     }
+    if let Some(temp) = sample_fancontrol_cpu_temp() {
+        return Some(temp);
+    }
     None
+}
+
+// ── FanControl GrpcDotNetNamedPipes SensorsRPC client (pure Rust, zero DLLs) ──
+
+fn encode_varint(mut v: u64, out: &mut Vec<u8>) {
+    loop {
+        let mut b = (v & 0x7F) as u8;
+        v >>= 7;
+        if v != 0 {
+            b |= 0x80;
+        }
+        out.push(b);
+        if v == 0 {
+            break;
+        }
+    }
+}
+
+fn decode_varint(bytes: &[u8], pos: &mut usize) -> Option<u64> {
+    let mut val = 0u64;
+    let mut shift = 0u32;
+    while *pos < bytes.len() && shift < 64 {
+        let b = bytes[*pos];
+        *pos += 1;
+        val |= ((b & 0x7F) as u64) << shift;
+        if (b & 0x80) == 0 {
+            return Some(val);
+        }
+        shift += 7;
+    }
+    None
+}
+
+fn skip_proto_field(bytes: &[u8], pos: &mut usize, wire_type: u64) -> Option<()> {
+    match wire_type {
+        0 => {
+            decode_varint(bytes, pos)?;
+            Some(())
+        }
+        1 => {
+            *pos = pos.checked_add(8)?;
+            (*pos <= bytes.len()).then_some(())
+        }
+        2 => {
+            let len = decode_varint(bytes, pos)? as usize;
+            *pos = pos.checked_add(len)?;
+            (*pos <= bytes.len()).then_some(())
+        }
+        5 => {
+            *pos = pos.checked_add(4)?;
+            (*pos <= bytes.len()).then_some(())
+        }
+        _ => None,
+    }
+}
+
+fn push_delimited(msg: &[u8], out: &mut Vec<u8>) {
+    encode_varint(msg.len() as u64, out);
+    out.extend_from_slice(msg);
+}
+
+/// Builds a GrpcDotNetNamedPipes request packet (`RequestInit` + `PayloadInfo` + payload + `StreamEnd`).
+pub(crate) fn build_fancontrol_request_packet(method: &str, payload: &[u8]) -> Vec<u8> {
+    let mut pkt = Vec::with_capacity(method.len() + payload.len() + 32);
+
+    // TransportMessage #1: field 1 = RequestInit { field 1 = methodFullName }
+    let mut req_init = Vec::with_capacity(method.len() + 4);
+    req_init.push(0x0A); // field 1, len-delimited
+    encode_varint(method.len() as u64, &mut req_init);
+    req_init.extend_from_slice(method.as_bytes());
+    let mut tm1 = Vec::with_capacity(req_init.len() + 4);
+    tm1.push(0x0A); // field 1, len-delimited
+    encode_varint(req_init.len() as u64, &mut tm1);
+    tm1.extend_from_slice(&req_init);
+    push_delimited(&tm1, &mut pkt);
+
+    // TransportMessage #2: field 3 = PayloadInfo { field 1 = size, field 2 = in_same_packet (true) }
+    let mut pinfo = Vec::with_capacity(8);
+    if !payload.is_empty() {
+        pinfo.push(0x08); // field 1, varint
+        encode_varint(payload.len() as u64, &mut pinfo);
+    }
+    pinfo.push(0x10); // field 2, varint
+    pinfo.push(0x01); // true
+    let mut tm2 = Vec::with_capacity(pinfo.len() + 4);
+    tm2.push(0x1A); // field 3, len-delimited
+    encode_varint(pinfo.len() as u64, &mut tm2);
+    tm2.extend_from_slice(&pinfo);
+    push_delimited(&tm2, &mut pkt);
+    pkt.extend_from_slice(payload);
+
+    // TransportMessage #3: field 4 = RequestControl::StreamEnd (2)
+    push_delimited(&[0x20, 0x02], &mut pkt);
+    pkt
+}
+
+fn encode_read_sensor_values_req(id: &str) -> Vec<u8> {
+    let mut out = Vec::with_capacity(id.len() + 4);
+    out.push(0x0A); // field 1 (repeated string ids)
+    encode_varint(id.len() as u64, &mut out);
+    out.extend_from_slice(id.as_bytes());
+    out
+}
+
+#[derive(Debug, PartialEq)]
+pub(crate) struct FanControlSensor {
+    pub id: String,
+    pub sensor_type: u32,
+    pub name: String,
+    pub origin: String,
+    pub value: Option<f32>,
+}
+
+fn parse_sensor_message(bytes: &[u8]) -> Option<FanControlSensor> {
+    let mut pos = 0usize;
+    let mut id = String::new();
+    let mut sensor_type = 0u32;
+    let mut name = String::new();
+    let mut origin = String::new();
+    let mut value = None;
+    while pos < bytes.len() {
+        let tag = decode_varint(bytes, &mut pos)?;
+        let field = tag >> 3;
+        let wt = tag & 7;
+        match (field, wt) {
+            (1, 2) => {
+                let len = decode_varint(bytes, &mut pos)? as usize;
+                let s = bytes.get(pos..pos + len)?;
+                id = String::from_utf8_lossy(s).into_owned();
+                pos += len;
+            }
+            (2, 0) => {
+                sensor_type = decode_varint(bytes, &mut pos)? as u32;
+            }
+            (3, 2) => {
+                let len = decode_varint(bytes, &mut pos)? as usize;
+                let s = bytes.get(pos..pos + len)?;
+                name = String::from_utf8_lossy(s).into_owned();
+                pos += len;
+            }
+            (4, 2) => {
+                let len = decode_varint(bytes, &mut pos)? as usize;
+                let s = bytes.get(pos..pos + len)?;
+                origin = String::from_utf8_lossy(s).into_owned();
+                pos += len;
+            }
+            (5, 5) => {
+                let s = bytes.get(pos..pos + 4)?;
+                value = Some(f32::from_le_bytes(s.try_into().ok()?));
+                pos += 4;
+            }
+            _ => skip_proto_field(bytes, &mut pos, wt)?,
+        }
+    }
+    Some(FanControlSensor {
+        id,
+        sensor_type,
+        name,
+        origin,
+        value,
+    })
+}
+
+/// Parses repeated `SensorMessage` (field 1) from `GetAllSensorsReply` or `ReadSensorValuesReply`.
+pub(crate) fn parse_fancontrol_sensors_reply(payload: &[u8]) -> Vec<FanControlSensor> {
+    let mut pos = 0usize;
+    let mut out = Vec::new();
+    while pos < payload.len() {
+        let Some(tag) = decode_varint(payload, &mut pos) else {
+            break;
+        };
+        let field = tag >> 3;
+        let wt = tag & 7;
+        if field == 1 && wt == 2 {
+            let Some(len) = decode_varint(payload, &mut pos) else {
+                break;
+            };
+            let len = len as usize;
+            let Some(slice) = payload.get(pos..pos + len) else {
+                break;
+            };
+            pos += len;
+            if let Some(sensor) = parse_sensor_message(slice) {
+                out.push(sensor);
+            }
+        } else if skip_proto_field(payload, &mut pos, wt).is_none() {
+            break;
+        }
+    }
+    out
+}
+
+/// Picks the best CPU die/package temperature sensor from FanControl's sensor list.
+pub(crate) fn select_fancontrol_cpu_temp(sensors: &[FanControlSensor]) -> Option<(String, f32)> {
+    const SENSOR_TYPE_TEMPERATURE: u32 = 3;
+    let mut best: Option<(u8, &str, f64)> = None;
+
+    for s in sensors {
+        if s.sensor_type != SENSOR_TYPE_TEMPERATURE {
+            continue;
+        }
+        let Some(val) = s.value else {
+            continue;
+        };
+        let v = val as f64;
+        if !valid_temp_c(v) {
+            continue;
+        }
+        let name_l = s.name.to_ascii_lowercase();
+        let orig_l = s.origin.to_ascii_lowercase();
+        let id_l = s.id.to_ascii_lowercase();
+
+        // Skip obvious non-CPU devices (GPUs, NVMe drives, motherboard/VRM/RAM).
+        let is_non_cpu = orig_l.contains("nvidia")
+            || orig_l.contains("geforce")
+            || orig_l.contains("rtx")
+            || orig_l.contains("radeon")
+            || orig_l.contains("nvme")
+            || orig_l.contains("ssd")
+            || id_l.contains("/gpu")
+            || id_l.contains("/nvme")
+            || name_l.contains("gpu")
+            || name_l.contains("hotspot")
+            || name_l.contains("memory junction")
+            || name_l.contains("vrm")
+            || name_l.contains("chipset")
+            || name_l.contains("dimm");
+        if is_non_cpu {
+            continue;
+        }
+
+        let is_cpu_origin = orig_l.contains("cpu")
+            || orig_l.contains("ryzen")
+            || orig_l.contains("intel")
+            || orig_l.contains("amd")
+            || orig_l.contains("threadripper")
+            || orig_l.contains("xeon")
+            || id_l.contains("cpu");
+        if !is_cpu_origin && !name_l.contains("cpu") && !name_l.contains("tctl") && !name_l.contains("tdie") {
+            continue;
+        }
+
+        let priority = if name_l.contains("tctl/tdie") || name_l.contains("cpu package") || name_l == "package" {
+            1
+        } else if name_l.contains("tdie") || name_l.contains("tctl") {
+            2
+        } else if name_l.contains("ccd") || name_l.contains("core max") || name_l.contains("core average") {
+            3
+        } else if name_l.contains("core") || name_l.contains("cpu") {
+            4
+        } else {
+            5
+        };
+
+        let replace = match best {
+            None => true,
+            Some((bp, _, bv)) => priority < bp || (priority == bp && v > bv),
+        };
+        if replace {
+            best = Some((priority, s.id.as_str(), v));
+        }
+    }
+
+    best.map(|(_, id, v)| (id.to_string(), round_tenth(v)))
+}
+
+#[cfg(windows)]
+mod fancontrol_ipc {
+    use super::{
+        build_fancontrol_request_packet, decode_varint, encode_read_sensor_values_req,
+        parse_fancontrol_sensors_reply, round_tenth, select_fancontrol_cpu_temp, skip_proto_field,
+        to_wide_null, valid_temp_c,
+    };
+    use std::ffi::c_void;
+    use std::ptr;
+    use std::sync::Mutex;
+
+    const PIPE_PATH: &str = r"\\.\pipe\FanControl";
+    const INVALID_HANDLE_VALUE: *mut c_void = -1isize as *mut c_void;
+    const GENERIC_READ: u32 = 0x8000_0000;
+    const GENERIC_WRITE: u32 = 0x4000_0000;
+    const OPEN_EXISTING: u32 = 3;
+    const FILE_FLAG_OVERLAPPED: u32 = 0x4000_0000;
+    const PIPE_READMODE_MESSAGE: u32 = 0x0000_0002;
+    const ERROR_MORE_DATA: u32 = 234;
+    const ERROR_IO_PENDING: u32 = 997;
+    const WAIT_OBJECT_0: u32 = 0;
+    const PIPE_WAIT_MS: u32 = 50;
+    const IO_TIMEOUT_MS: u32 = 150;
+
+    static CACHED_SENSOR_ID: Mutex<Option<String>> = Mutex::new(None);
+
+    #[repr(C)]
+    struct Overlapped {
+        internal: usize,
+        internal_high: usize,
+        offset: u32,
+        offset_high: u32,
+        h_event: *mut c_void,
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn WaitNamedPipeW(lpNamedPipeName: *const u16, nTimeOut: u32) -> i32;
+        fn CreateFileW(
+            lpFileName: *const u16,
+            dwDesiredAccess: u32,
+            dwShareMode: u32,
+            lpSecurityAttributes: *const c_void,
+            dwCreationDisposition: u32,
+            dwFlagsAndAttributes: u32,
+            hTemplateFile: *mut c_void,
+        ) -> *mut c_void;
+        fn SetNamedPipeHandleState(
+            hNamedPipe: *mut c_void,
+            lpMode: *const u32,
+            lpMaxCollectionCount: *const u32,
+            lpCollectDataTimeout: *const u32,
+        ) -> i32;
+        fn CreateEventW(
+            lpEventAttributes: *const c_void,
+            bManualReset: i32,
+            bInitialState: i32,
+            lpName: *const u16,
+        ) -> *mut c_void;
+        fn ResetEvent(hEvent: *mut c_void) -> i32;
+        fn WaitForSingleObject(hHandle: *mut c_void, dwMilliseconds: u32) -> u32;
+        fn GetOverlappedResult(
+            hFile: *mut c_void,
+            lpOverlapped: *mut Overlapped,
+            lpNumberOfBytesTransferred: *mut u32,
+            bWait: i32,
+        ) -> i32;
+        fn CancelIoEx(hFile: *mut c_void, lpOverlapped: *mut Overlapped) -> i32;
+        fn WriteFile(
+            hFile: *mut c_void,
+            lpBuffer: *const u8,
+            nNumberOfBytesToWrite: u32,
+            lpNumberOfBytesWritten: *mut u32,
+            lpOverlapped: *mut Overlapped,
+        ) -> i32;
+        fn ReadFile(
+            hFile: *mut c_void,
+            lpBuffer: *mut u8,
+            nNumberOfBytesToRead: u32,
+            lpNumberOfBytesRead: *mut u32,
+            lpOverlapped: *mut Overlapped,
+        ) -> i32;
+        fn CloseHandle(hObject: *mut c_void) -> i32;
+        fn GetLastError() -> u32;
+    }
+
+    fn write_all_timed(handle: *mut c_void, event: *mut c_void, data: &[u8]) -> bool {
+        unsafe {
+            let _ = ResetEvent(event);
+        }
+        let mut ov = Overlapped {
+            internal: 0,
+            internal_high: 0,
+            offset: 0,
+            offset_high: 0,
+            h_event: event,
+        };
+        let mut written = 0u32;
+        let ok = unsafe {
+            WriteFile(
+                handle,
+                data.as_ptr(),
+                data.len() as u32,
+                &mut written,
+                &mut ov,
+            )
+        };
+        if ok != 0 {
+            return written as usize == data.len();
+        }
+        if unsafe { GetLastError() } != ERROR_IO_PENDING {
+            return false;
+        }
+        let wait = unsafe { WaitForSingleObject(event, IO_TIMEOUT_MS) };
+        if wait != WAIT_OBJECT_0 {
+            // Cancel and drain before `ov` leaves the stack so the kernel never writes freed stack memory.
+            unsafe {
+                let _ = CancelIoEx(handle, &mut ov);
+                let mut ignored = 0u32;
+                let _ = GetOverlappedResult(handle, &mut ov, &mut ignored, 1);
+            }
+            return false;
+        }
+        let ok2 = unsafe { GetOverlappedResult(handle, &mut ov, &mut written, 0) };
+        ok2 != 0 && written as usize == data.len()
+    }
+
+    fn read_pipe_message(handle: *mut c_void, event: *mut c_void) -> Option<Vec<u8>> {
+        let mut msg = Vec::new();
+        let mut chunk = [0u8; 16384];
+        for _ in 0..64 {
+            unsafe {
+                let _ = ResetEvent(event);
+            }
+            let mut ov = Overlapped {
+                internal: 0,
+                internal_high: 0,
+                offset: 0,
+                offset_high: 0,
+                h_event: event,
+            };
+            let mut n = 0u32;
+            let ok = unsafe {
+                ReadFile(
+                    handle,
+                    chunk.as_mut_ptr(),
+                    chunk.len() as u32,
+                    &mut n,
+                    &mut ov,
+                )
+            };
+            if ok != 0 {
+                msg.extend_from_slice(&chunk[..n as usize]);
+                return Some(msg);
+            }
+            let err = unsafe { GetLastError() };
+            if err == ERROR_MORE_DATA {
+                msg.extend_from_slice(&chunk[..n as usize]);
+                continue;
+            }
+            if err != ERROR_IO_PENDING {
+                return None;
+            }
+            let wait = unsafe { WaitForSingleObject(event, IO_TIMEOUT_MS) };
+            if wait != WAIT_OBJECT_0 {
+                unsafe {
+                    let _ = CancelIoEx(handle, &mut ov);
+                    let mut ignored = 0u32;
+                    let _ = GetOverlappedResult(handle, &mut ov, &mut ignored, 1);
+                }
+                return None;
+            }
+            let ok2 = unsafe { GetOverlappedResult(handle, &mut ov, &mut n, 0) };
+            msg.extend_from_slice(&chunk[..n as usize]);
+            if ok2 != 0 {
+                return Some(msg);
+            }
+            if unsafe { GetLastError() } != ERROR_MORE_DATA {
+                return None;
+            }
+        }
+        None
+    }
+
+    fn parse_payload_info(bytes: &[u8]) -> Option<(usize, bool)> {
+        let mut pos = 0usize;
+        let mut size = 0usize;
+        let mut in_same = false;
+        while pos < bytes.len() {
+            let tag = decode_varint(bytes, &mut pos)?;
+            match (tag >> 3, tag & 7) {
+                (1, 0) => size = decode_varint(bytes, &mut pos)? as usize,
+                (2, 0) => in_same = decode_varint(bytes, &mut pos)? != 0,
+                (_, wt) => skip_proto_field(bytes, &mut pos, wt)?,
+            }
+        }
+        Some((size, in_same))
+    }
+
+    fn call_rpc(method: &str, req_payload: &[u8]) -> Option<Vec<u8>> {
+        let wide = to_wide_null(PIPE_PATH);
+        if unsafe { WaitNamedPipeW(wide.as_ptr(), PIPE_WAIT_MS) } == 0 {
+            return None;
+        }
+        let handle = unsafe {
+            CreateFileW(
+                wide.as_ptr(),
+                GENERIC_READ | GENERIC_WRITE,
+                0,
+                ptr::null(),
+                OPEN_EXISTING,
+                FILE_FLAG_OVERLAPPED,
+                ptr::null_mut(),
+            )
+        };
+        if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+            return None;
+        }
+        let event = unsafe { CreateEventW(ptr::null(), 1, 0, ptr::null()) };
+        if event.is_null() {
+            unsafe {
+                CloseHandle(handle);
+            }
+            return None;
+        }
+
+        let result = (|| -> Option<Vec<u8>> {
+            let mode = PIPE_READMODE_MESSAGE;
+            let _ = unsafe { SetNamedPipeHandleState(handle, &mode, ptr::null(), ptr::null()) };
+
+            let packet = build_fancontrol_request_packet(method, req_payload);
+            if !write_all_timed(handle, event, &packet) {
+                return None;
+            }
+
+            let mut reply_payload: Option<Vec<u8>> = None;
+            for _ in 0..16 {
+                let pkt = read_pipe_message(handle, event)?;
+                let mut pos = 0usize;
+                let mut done = false;
+                while pos < pkt.len() {
+                    let tm_len = decode_varint(&pkt, &mut pos)? as usize;
+                    let tm = pkt.get(pos..pos + tm_len)?;
+                    pos += tm_len;
+
+                    let mut tpos = 0usize;
+                    while tpos < tm.len() {
+                        let tag = decode_varint(tm, &mut tpos)?;
+                        let field = tag >> 3;
+                        let wt = tag & 7;
+                        if field == 3 && wt == 2 {
+                            let plen = decode_varint(tm, &mut tpos)? as usize;
+                            let pinfo = tm.get(tpos..tpos + plen)?;
+                            tpos += plen;
+                            let (sz, in_same) = parse_payload_info(pinfo)?;
+                            if in_same {
+                                let slice = pkt.get(pos..pos + sz)?;
+                                pos += sz;
+                                reply_payload = Some(slice.to_vec());
+                            } else {
+                                let mut sep = read_pipe_message(handle, event)?;
+                                if sep.len() > sz {
+                                    // Separate packets may carry a 4-byte LE size prefix.
+                                    if sep.len() == sz + 4 {
+                                        sep.drain(0..4);
+                                    } else {
+                                        sep.truncate(sz);
+                                    }
+                                }
+                                reply_payload = Some(sep);
+                            }
+                        } else if field == 5 && wt == 2 {
+                            skip_proto_field(tm, &mut tpos, wt)?;
+                            done = true;
+                        } else {
+                            skip_proto_field(tm, &mut tpos, wt)?;
+                        }
+                    }
+                }
+                if done || reply_payload.is_some() {
+                    break;
+                }
+            }
+            reply_payload
+        })();
+
+        unsafe {
+            CloseHandle(event);
+            CloseHandle(handle);
+        }
+        result
+    }
+
+    pub fn sample() -> Option<f32> {
+        // Fast path: poll only the cached CPU sensor id.
+        let cached = CACHED_SENSOR_ID
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
+        if let Some(id) = cached {
+            let req = encode_read_sensor_values_req(&id);
+            if let Some(payload) = call_rpc("/SensorsRPC/ReadSensorValues", &req) {
+                let sensors = parse_fancontrol_sensors_reply(&payload);
+                if let Some(val) = sensors.first().and_then(|s| s.value) {
+                    let v = val as f64;
+                    if valid_temp_c(v) {
+                        return Some(round_tenth(v));
+                    }
+                }
+            }
+            // Cached id went stale or FanControl restarted — clear and re-discover below.
+            *CACHED_SENSOR_ID.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        }
+
+        let payload = call_rpc("/SensorsRPC/GetAllSensors", &[])?;
+        let sensors = parse_fancontrol_sensors_reply(&payload);
+        let (id, temp_c) = select_fancontrol_cpu_temp(&sensors)?;
+        *CACHED_SENSOR_ID.lock().unwrap_or_else(|p| p.into_inner()) = Some(id);
+        Some(temp_c)
+    }
+}
+
+#[cfg(windows)]
+fn sample_fancontrol_cpu_temp() -> Option<f32> {
+    fancontrol_ipc::sample()
 }
 
 #[cfg(windows)]
@@ -746,5 +1342,46 @@ mod tests {
 
         let xml = b"<temp><id>TGPU1</id><label>GPU</label><value>41</value></temp><temp><id>TCPUPKG</id><label>CPU Package</label><value>62.5</value></temp>\0";
         assert_eq!(parse_aida64_cpu_temp(xml), Some(62.5));
+    }
+
+    #[test]
+    fn fancontrol_wire_packet_matches_grpc_namedpipes_and_selects_tctl_tdie() {
+        let pkt = build_fancontrol_request_packet("/SensorsRPC/GetAllSensors", &[]);
+        // Exact 38-byte packet serialized by GrpcDotNetNamedPipes.WriteTransaction
+        assert_eq!(
+            pkt,
+            vec![
+                0x1D, 0x0A, 0x1B, 0x0A, 0x19, b'/', b'S', b'e', b'n', b's', b'o', b'r', b's',
+                b'R', b'P', b'C', b'/', b'G', b'e', b't', b'A', b'l', b'l', b'S', b'e', b'n',
+                b's', b'o', b'r', b's', 0x04, 0x1A, 0x02, 0x10, 0x01, 0x02, 0x20, 0x02,
+            ]
+        );
+
+        let sensors = vec![
+            FanControlSensor {
+                id: "/gpu-nvidia/0/temperature/0".into(),
+                sensor_type: 3,
+                name: "GPU Core".into(),
+                origin: "NVIDIA RTX PRO 6000".into(),
+                value: Some(32.0),
+            },
+            FanControlSensor {
+                id: "/amdcpu/0/temperature/2".into(),
+                sensor_type: 3,
+                name: "Core (Tctl/Tdie)".into(),
+                origin: "AMD Ryzen 9 9950X3D".into(),
+                value: Some(58.4),
+            },
+            FanControlSensor {
+                id: "/amdcpu/0/temperature/3".into(),
+                sensor_type: 3,
+                name: "CCD1 (Tdie)".into(),
+                origin: "AMD Ryzen 9 9950X3D".into(),
+                value: Some(52.1),
+            },
+        ];
+        let picked = select_fancontrol_cpu_temp(&sensors).unwrap();
+        assert_eq!(picked.0, "/amdcpu/0/temperature/2");
+        assert_eq!(picked.1, 58.4);
     }
 }
