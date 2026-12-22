@@ -74,6 +74,17 @@ All benchmarks ran via `tmp/spec_bench.py` with identical flags across baseline 
 | | **`×8`** | 347.3 | **540.8** | **+55.7%** | | | |
 | | **`×32`** | 494.7 | **579.5** | **+17.1%** | | | + multi-shape CUDA graph cache (`cap` halved `12,566 → 5,596`) |
 
+### 3.3 Real-World Long-Generation Fusion Code Bench (`DeepSeek-V4.1-Flash-1214` REAP 25% + Engram + DSpark, 1024 tok, 2× RTX PRO 6000 TCC + P2P)
+
+Once warmed past ~1k tokens on Rust code (where DSpark settles near `~99.6%` acceptance vs `~52%` on short 256-token `T=0.7` prompts), the patched `edge` build eliminates multi-slot GPU thrashing and reaches:
+
+| Split Mode | `×1` | `×4` | `×8` | `×16` | `×24` | Power / Notes |
+|---|---|---|---|---|---|---|
+| **`layer` + P2P ON** | **265 tok/s** | **558 tok/s** (`139/slot`) | **~800 tok/s** | — | **1,152.5 tok/s** (`48/slot`) | ~640–700W total, **12% CPU** at `×4`, GPU backend sampling active (`16–27` graph caps, `0 fb`) |
+| **`tensor` + P2P ON** | **285 tok/s** | — | **850 tok/s** | **1,050 tok/s** | **1,200+ tok/s** peak | ~800–850W total, higher CPU usage & graph count (relies heavily on P2P) |
+
+*(Note: DSpark clamps `--spec-draft-n-max` at startup to its trained `block_size`, so setting `n_max` 7–20 runs the same clamped draft block length.)*
+
 ---
 
 ## 4. Incremental A/B Attribution & Engineering Lessons
@@ -108,3 +119,7 @@ Two clean, self-contained, plainly-applying patches (`npm run check:patches`: **
    - Auto `SPLIT_MODE_NONE` for standalone MTP under `SPLIT_MODE_TENSOR` (unless `-devd` is specified).
    - Deferred post-verify `common_speculative_process()` with per-seq `keep_rows` filtering + single-head MTP `pos0` KV retention (`[TAG_SPEC_AVOID_DRAFT_REEVAL]`) & single-fetch `pending_h`.
    - Server hygiene: skip `common_sampler_clone` unless `use_ckpt_tgt`, skip `slot.spec_prompt` unless ngram, and CPU-gated parallel SPEC verification via `server_sample_pool::run_indexed()`.
+
+### Maintenance & Upstream-Convergence Note
+- **`ggml-master-cuda-shape-cache.patch`** is small and isolated to 3 functions in `ggml-cuda.cu` (low rebase cost, zero `.cuh` ABI changes).
+- **`ggml-master-spec-pipeline-opt.patch`** touches `common/speculative.cpp` and `tools/server/server-context.cpp`, which are actively evolving upstream — including upstream's own `TODO [TAG_SPEC_AVOID_DRAFT_REEVAL]` where our post-verify deferral hooks in. There is a **high chance upstream lands overlapping pieces** (batched DFlash inject, post-verify catch-up, or MTP `pos0` reuse) in upcoming releases. Leave the full patch intact while rebases stay easy; if an upstream bump causes heavy conflicts in `server-context.cpp` (or upstream lands their own version), drop the deep post-verify/`pos0` half first and retain only the ~120-line core (`kv_unified` on `ctx_dft`, batched `dflash::process()`, sampler-clone guard, auto single-GPU MTP), which captures ~85–90% of real-world multi-slot DSpark/DFlash gains.

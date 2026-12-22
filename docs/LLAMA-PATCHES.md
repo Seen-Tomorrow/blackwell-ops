@@ -2,25 +2,31 @@
 
 This document catalogs every patch in `foundry/patches/ggml-master-*.patch`, how they interact, why each exists, measured impact on real Blackwell hardware (2× RTX PRO 6000 96 GiB + Ryzen 9 9950X3D + 256 GiB DDR5), and which ones are ready to split into upstream `ggml-org/llama.cpp` PRs.
 
-> **Invariant (`AGENTS.md`):** Patches are applied in **alphabetical filename order** using plain `git apply` (no `--3way`). All 11 patches must pass `npm run check:patches` against clean `origin/master` with `CR_COUNT=0` (UTF-8 LF).
+> **Invariant (`AGENTS.md`):** Patches are applied in **alphabetical filename order** using plain `git apply` (no `--3way`). All 17 patches must pass `npm run check:patches` against clean `origin/master` with `CR_COUNT=0` (UTF-8 LF).
 
 ---
 
 ## Quick Inventory (Alphabetical Apply Order)
 
-| # | Patch File | Diff Size | Files | Category | Upstream PR Candidate? |
+| # | Patch File | Diff Size | Files | Category | Upstream PR / Maintenance Outlook |
 |---:|---|---:|---:|---|---|
-| 1 | `ggml-master-dsv4-hc-pre-mgpu.patch` | `+2 / -2` | 2 | Bugfix | **Tier 1 — Immediate bugfix PR** |
-| 2 | `ggml-master-lazy-load-progress.patch` | `+15 / -2` | 2 | Bugfix / UX | **Tier 1 — Immediate bugfix PR** |
-| 3 | `ggml-master-memory-endpoint.patch` | `+41 / -0` | 3 | Server API | App-specific (optional upstream) |
-| 4 | `ggml-master-memory-ledger.patch` | `+232 / -11` | 16 | Diagnostics | App-specific (or upstream `/memory` RFC) |
-| 5 | `ggml-master-meta-split-state-iterative.patch` | `+101 / -1` | 1 | Win32 Bugfix | **Tier 1 — Urgent crash bugfix PR (`0xC00000FD`)** |
-| 6 | `ggml-master-moe-cache-smart.patch` | `+1050 / -2` | 2 | MoE Perf | **Tier 2 — Feature PR (MoE cache)** |
-| 7 | `ggml-master-parallel-sampling.patch` | `+151 / -2` | 1 | Server Perf | **Tier 2 — Feature PR (parallel batching)** |
-| 8 | `ggml-master-telemetry-sse.patch` | `+359 / -0` | 4 | Server API | App-specific (SSE metrics stream) |
-| 9 | `ggml-master-tensor-split-fast-load.patch` | `+289 / -33` | 3 | Multi-GPU Perf | **Tier 1 — High-impact multi-GPU PR** |
-| 10 | `ggml-master-virtual-reap.patch` | `+1103 / -131` | 7 | MoE + CUDA | **Split into 2 PRs:** `topk-moe.cu` (**Tier 1**) + Virtual REAP (**Tier 3 flagship**) |
-| 11 | `ggml-master-win-large-pages.patch` | `+198 / -0` | 2 | Win32 Perf | **Tier 1 — High-impact Windows PR** |
+| 1 | `ggml-master-cuda-graph-ttl.patch` | `+28 / -13` | 1 | CUDA Perf | **Tier 1** — Idle-aware CUDA graph TTL eviction (default `300s`) |
+| 2 | `ggml-master-cuda-shape-cache.patch` | `+85 / -12` | 1 | CUDA Perf | **Tier 1** — O(1) multi-shape CUDA graph cache + VRAM-floor LRU (low rebase cost) |
+| 3 | `ggml-master-dsv4-hc-pre-mgpu.patch` | `+2 / -2` | 2 | Bugfix | **Tier 1 — Immediate bugfix PR** |
+| 4 | `ggml-master-lazy-load-progress.patch` | `+15 / -2` | 2 | Bugfix / UX | **Tier 1 — Immediate bugfix PR** |
+| 5 | `ggml-master-memory-endpoint.patch` | `+41 / -0` | 3 | Server API | App-specific (optional upstream) |
+| 6 | `ggml-master-memory-ledger.patch` | `+232 / -11` | 16 | Diagnostics | App-specific (or upstream `/memory` RFC) |
+| 7 | `ggml-master-meta-split-state-iterative.patch` | `+101 / -1` | 1 | Win32 Bugfix | **Tier 1 — Urgent crash bugfix PR (`0xC00000FD`)** |
+| 8 | `ggml-master-moe-cache-smart.patch` | `+1050 / -2` | 2 | MoE Perf | **Tier 2 — Feature PR (MoE cache)** |
+| 9 | `ggml-master-no-checkpoint-uncached.patch` | `+1 / -1` | 1 | Server Perf | **Tier 1** — Skip SWA/recurrent checkpoint creation when `cache_prompt=false` |
+| 10 | `ggml-master-no-prompt-save-uncached.patch` | `+3 / -1` | 1 | Server Perf | **Tier 1** — Skip RAM prompt cache save when `cache_prompt=false` |
+| 11 | `ggml-master-parallel-sampling.patch` | `+151 / -2` | 1 | Server Perf | **Tier 2 — Feature PR (parallel batching)** |
+| 12 | `ggml-master-spec-pipeline-opt.patch` | `+519 / -148` | 3 | SPEC Perf | **Tier 2 — High upstream-convergence watch** (see maintenance note below) |
+| 13 | `ggml-master-telemetry-sse.patch` | `+359 / -0` | 4 | Server API | App-specific (SSE metrics stream) |
+| 14 | `ggml-master-tensor-split-fast-load.patch` | `+274 / -19` | 3 | Multi-GPU Perf | **Tier 1 — High-impact multi-GPU PR** |
+| 15 | `ggml-master-virtual-reap.patch` | `+1156 / -92` | 7 | MoE + CUDA | **Split into 2 PRs:** `topk-moe.cu` (**Tier 1**) + Virtual REAP (**Tier 3 flagship**) |
+| 16 | `ggml-master-vitals-endpoint.patch` | `+408 / -5` | 4 | Diagnostics | App-specific (`GET /vitals` + CUDA graph/P2P/sampling counters) |
+| 17 | `ggml-master-win-large-pages.patch` | `+198 / -0` | 2 | Win32 Perf | **Tier 1 — High-impact Windows PR** |
 
 ---
 
@@ -84,9 +90,41 @@ This document catalogs every patch in `foundry/patches/ggml-master-*.patch`, how
   - `--split-mode tensor` + Virtual REAP (`-20%`): **`25.5 s` → `16.31 s`** (DMA phase `12.33 s` → `4.34 s`, **2.84× faster**).
 - **PR readiness:** **100% ready** — zero REAP/app dependencies, huge quality-of-life win for every multi-GPU `--split-mode tensor` user.
 
+#### PR #4c: `ggml-master-cuda-graph-ttl.patch` & `ggml-master-cuda-shape-cache.patch` — Idle-Aware CUDA Graph TTL & Multi-Shape CUDA Graph Cache
+- **File:** `ggml/src/ggml-cuda/ggml-cuda.cu` (`+28 / -13` and `+85 / -12`; zero `.cuh` header ABI changes)
+- **Problems:**
+  1. Default CUDA graph TTL evicted warm graphs on short idle windows; `cuda-graph-ttl.patch` raises default TTL to `300s` (`GGML_CUDA_GRAPH_TTL_S`) and shifts timestamps across idle pauses.
+  2. Upstream keyed `cuda_graphs` solely by `cgraph->nodes[0]`, so speculative decoding's variable batch/slot shapes constantly reset `warmup_complete` and dropped to ungraphed execution (`×32` MTP ran 83% ungraphed).
+- **Fix (`cuda-shape-cache.patch`):** Keys `cuda_graphs` by an O(1) 32-node shape signature encoded as `const void *` (preserving `common-context.cuh` ABI so incremental CUDA rebuilds stay ~15 s), adds a VRAM-headroom-aware LRU cap (`GGML_CUDA_GRAPH_CACHE_MAX`, default `4096`, evicts early if `cudaMemGetInfo` free VRAM drops below `4 GiB`), guards `cudaGraphExecDestroy` with `ggml_cuda_set_device(device)`, and returns early in `ggml_backend_cuda_graph_optimize` when `GGML_CUDA_GRAPH_OPT != 1`.
+- **Rebase cost:** **Low** — self-contained inside 3 functions in `ggml-cuda.cu`.
+
+#### PR #4d: `ggml-master-no-checkpoint-uncached.patch` & `ggml-master-no-prompt-save-uncached.patch` — Skip Checkpoint & Prompt-Cache Saves When `cache_prompt=false`
+- **File:** `tools/server/server-context.cpp` (`+1 / -1` and `+3 / -1`)
+- **Problem:** Requests with `cache_prompt: false` (e.g. Fusion PP/TG benchmarks) still created recurrent/SWA checkpoints and RAM prompt saves, causing micro-stutters and skewed PP measurements.
+- **Fix:** Gate both paths on `slot.task->params.cache_prompt`. Tiny 1–3 line fixes, trivial to rebase.
+
 ---
 
-### Tier 2 — MoE & Server Performance Feature PRs
+### Tier 2 — MoE, Speculative Decoding & Server Performance Feature PRs
+
+#### PR #6b: `ggml-master-spec-pipeline-opt.patch` — Speculative Decoding Pipeline Optimization (Batched DFlash/DSpark Inject, Unified Draft KV, Post-Verify Filtering, MTP `pos0` Retention & Auto Single-GPU Standalone MTP)
+- **Files:** `common/speculative.h`, `common/speculative.cpp`, `tools/server/server-context.cpp` (`+519 / -148`)
+- **Summary of changes** (full A/B data in `docs/SPEC-PIPELINE-OPTIMIZATION.md`):
+  1. **Core (~120 LOC — drives ~85% of multi-slot gains):**
+     - Force `result.kv_unified = true` on `ctx_dft` for block drafters (`DFlash`/`DFlash2`/`DSpark`/`LiliCorr`) and standalone `MTP`, preventing `causal_attn=false` (`embd_all=true`) from falling back to `split_seq()` (1 sequence per ubatch).
+     - Pack all active sequences into shared `batch_inject` ubatches in `dflash::process()` + batched Markov `store_context_features()` (`dspark`/`lilicorr`).
+     - Skip `common_sampler_clone` unless `use_ckpt_tgt` and skip `slot.spec_prompt` copy for non-ngram drafters.
+     - Auto-pin standalone `MTP` to `main_gpu` (`LLAMA_SPLIT_MODE_NONE`) when target uses `SPLIT_MODE_TENSOR` and user didn't pass `-devd`.
+  2. **Deep half (~400 LOC — `×1`, `MTP`, & low-acceptance tail filtering):**
+     - Defer `common_speculative_process()` into `post_decode()` with per-seq `keep_rows` (`1 + n_accepted`, `0` on rollback) so rejected draft tails are never injected/encoded.
+     - Single-head non-shared-memory `MTP` keeps `pos0` in `ctx_dft` KV (`seq_rm` from `pos_max + 2`), skips `pos0` re-eval (`[TAG_SPEC_AVOID_DRAFT_REEVAL]`), and fetches the exact accepted `pending_h` row once (`dur(accept)` `33.4 → 0.61 ms`).
+     - CPU-gated parallel SPEC verification via `server_sample_pool::run_indexed()` (engages only when target sampling runs on CPU, e.g. `SPLIT_MODE_TENSOR`).
+- **Measured Impact:**
+  - `DeepSeek-V4.1-Flash-1214 (REAP 25%) + DSpark` (1024-tok code, 2× RTX PRO 6000 TCC + P2P): `×1` **265–285 tok/s**, `×4` **558 tok/s** (139/slot @ 12% CPU), `×8` **800–850 tok/s**, `×16` **1,050 tok/s**, `×24` **1,152–1,200+ tok/s** (eliminated multi-slot GPU thrashing).
+  - `Qwen3.8-27B + DFlash2` (`1GPU`): `×4` **+21% to +46%**, `×8` **+36% to +37%** (`dur(draft)` **2.7× faster**).
+  - `Qwen3.8-Flash-Next + MTP`: `1GPU ×32` **+29% to +38%**; `2GPU TENSOR` **+18% `×1` / +56% `×4/×8` / +17% `×32`** (`dur(draft)` **3.2× faster**).
+- **Maintenance & Upstream-Convergence Note:**
+  > **High chance upstream lands overlapping parts soon.** Upstream `llama.cpp` is actively evolving `common/speculative.cpp` and `tools/server/server-context.cpp` (including an explicit `TODO [TAG_SPEC_AVOID_DRAFT_REEVAL]` right where our post-verify deferral hooks in). Keep the full patch as-is while it applies cleanly; if a future upstream bump introduces non-trivial conflicts in `server-context.cpp` or upstream ships their own post-verify / `pos0` retention, **drop the deep half first** (or take upstream's version) and retain only the ~120-line core (`kv_unified` on `ctx_dft`, batched `dflash::process()`, sampler-clone guard, auto single-GPU MTP) — which preserves ~85–90% of real-world multi-slot DSpark/DFlash gains at minimal rebase cost.
 
 #### PR #5: `ggml-master-moe-cache-smart.patch` — Persistent `MCP1` Routing Profiles, Lazy Boot Pre-Warm & Confidence-Gated Async Prefetch
 - **Files:** `src/llama-moe-cache-ext.h` (new, self-contained), `src/llama-moe-cache.cpp` (`+1050 / -2` — only 2-line hooks in upstream file for easy rebasing!)
@@ -142,11 +180,15 @@ This document catalogs every patch in `foundry/patches/ggml-master-*.patch`, how
 - **Files:** `tools/server/server-common.h`, `tools/server/server-context.cpp`, `tools/server/server-http.cpp`, `tools/server/server.cpp`
 - **Purpose:** Adds a real-time Server-Sent Events (`/telemetry/stream`) endpoint streaming active slot throughput (TG/PP tok/s, cache hit rates, speculative acceptance, slot state transitions) to Blackwell OPS's Fusion dashboard with zero polling overhead.
 
+### `ggml-master-vitals-endpoint.patch` (`+408 / -5`, 4 files)
+- **Files:** `ggml/src/ggml-cuda/ggml-cuda.cu`, `tools/server/server-context.{h,cpp}`, `tools/server/server.cpp`
+- **Purpose:** Exposes `GET /vitals` (with `?reset=1` delta support for per-benchmark resets) reporting live CUDA graph counters (`launch`, `cap`, `reused`, `ttl`, `reallocs`, `fallbacks`), CUDA device properties (`sm`, `SMs`, `VMM`), P2P / TCC vs WDDM driver mode, CPU sampling latency, SWA checkpoint count, RAM prompt cache saves, and large-page status for Blackwell OPS's Engine Vitals panel.
+
 ---
 
 ## Maintenance & Rebase Checklist
 
-1. Verify all 9 patches apply cleanly on fresh `origin/master`:
+1. Verify all 17 patches apply cleanly on fresh `origin/master`:
    ```powershell
    npm run check:patches
    ```
