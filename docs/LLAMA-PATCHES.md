@@ -2,7 +2,7 @@
 
 This document catalogs every patch in `foundry/patches/ggml-master-*.patch`, how they interact, why each exists, measured impact on real Blackwell hardware (2× RTX PRO 6000 96 GiB + Ryzen 9 9950X3D + 256 GiB DDR5), and which ones are ready to split into upstream `ggml-org/llama.cpp` PRs.
 
-> **Invariant (`AGENTS.md`):** Patches are applied in **alphabetical filename order** using plain `git apply` (no `--3way`). All 17 patches must pass `npm run check:patches` against clean `origin/master` with `CR_COUNT=0` (UTF-8 LF).
+> **Invariant (`AGENTS.md`):** Patches are applied in **alphabetical filename order** using plain `git apply` (no `--3way`). All 18 patches must pass `npm run check:patches` against clean `origin/master` with `CR_COUNT=0` (UTF-8 LF).
 
 ---
 
@@ -10,23 +10,24 @@ This document catalogs every patch in `foundry/patches/ggml-master-*.patch`, how
 
 | # | Patch File | Diff Size | Files | Category | Upstream PR / Maintenance Outlook |
 |---:|---|---:|---:|---|---|
-| 1 | `ggml-master-cuda-graph-ttl.patch` | `+28 / -13` | 1 | CUDA Perf | **Tier 1** — Idle-aware CUDA graph TTL eviction (default `300s`) |
-| 2 | `ggml-master-cuda-shape-cache.patch` | `+85 / -12` | 1 | CUDA Perf | **Tier 1** — O(1) multi-shape CUDA graph cache + VRAM-floor LRU (low rebase cost) |
-| 3 | `ggml-master-dsv4-hc-pre-mgpu.patch` | `+2 / -2` | 2 | Bugfix | **Tier 1 — Immediate bugfix PR** |
-| 4 | `ggml-master-lazy-load-progress.patch` | `+15 / -2` | 2 | Bugfix / UX | **Tier 1 — Immediate bugfix PR** |
-| 5 | `ggml-master-memory-endpoint.patch` | `+41 / -0` | 3 | Server API | App-specific (optional upstream) |
-| 6 | `ggml-master-memory-ledger.patch` | `+232 / -11` | 16 | Diagnostics | App-specific (or upstream `/memory` RFC) |
-| 7 | `ggml-master-meta-split-state-iterative.patch` | `+101 / -1` | 1 | Win32 Bugfix | **Tier 1 — Urgent crash bugfix PR (`0xC00000FD`)** |
-| 8 | `ggml-master-moe-cache-smart.patch` | `+1050 / -2` | 2 | MoE Perf | **Tier 2 — Feature PR (MoE cache)** |
-| 9 | `ggml-master-no-checkpoint-uncached.patch` | `+1 / -1` | 1 | Server Perf | **Tier 1** — Skip SWA/recurrent checkpoint creation when `cache_prompt=false` |
-| 10 | `ggml-master-no-prompt-save-uncached.patch` | `+3 / -1` | 1 | Server Perf | **Tier 1** — Skip RAM prompt cache save when `cache_prompt=false` |
-| 11 | `ggml-master-parallel-sampling.patch` | `+151 / -2` | 1 | Server Perf | **Tier 2 — Feature PR (parallel batching)** |
-| 12 | `ggml-master-spec-pipeline-opt.patch` | `+519 / -148` | 3 | SPEC Perf | **Tier 2 — High upstream-convergence watch** (see maintenance note below) |
-| 13 | `ggml-master-telemetry-sse.patch` | `+359 / -0` | 4 | Server API | App-specific (SSE metrics stream) |
-| 14 | `ggml-master-tensor-split-fast-load.patch` | `+274 / -19` | 3 | Multi-GPU Perf | **Tier 1 — High-impact multi-GPU PR** |
-| 15 | `ggml-master-virtual-reap.patch` | `+1156 / -92` | 7 | MoE + CUDA | **Split into 2 PRs:** `topk-moe.cu` (**Tier 1**) + Virtual REAP (**Tier 3 flagship**) |
-| 16 | `ggml-master-vitals-endpoint.patch` | `+408 / -5` | 4 | Diagnostics | App-specific (`GET /vitals` + CUDA graph/P2P/sampling counters) |
-| 17 | `ggml-master-win-large-pages.patch` | `+198 / -0` | 2 | Win32 Perf | **Tier 1 — High-impact Windows PR** |
+| 1 | `ggml-master-allreduce-p2p.patch` | `+185 / -33` | 1 | Multi-GPU Perf | **Tier 1 — High-impact Windows/PCIe P2P PR** (direct P2P AllReduce in `allreduce.cu`) |
+| 2 | `ggml-master-cuda-graph-ttl.patch` | `+28 / -13` | 1 | CUDA Perf | **Tier 1** — Idle-aware CUDA graph TTL eviction (default `300s`) |
+| 3 | `ggml-master-cuda-shape-cache.patch` | `+85 / -12` | 1 | CUDA Perf | **Tier 1** — O(1) multi-shape CUDA graph cache + VRAM-floor LRU (low rebase cost) |
+| 4 | `ggml-master-dsv4-hc-pre-mgpu.patch` | `+2 / -2` | 2 | Bugfix | **Tier 1 — Immediate bugfix PR** |
+| 5 | `ggml-master-lazy-load-progress.patch` | `+15 / -2` | 2 | Bugfix / UX | **Tier 1 — Immediate bugfix PR** |
+| 6 | `ggml-master-memory-endpoint.patch` | `+41 / -0` | 3 | Server API | App-specific (optional upstream) |
+| 7 | `ggml-master-memory-ledger.patch` | `+232 / -11` | 16 | Diagnostics | App-specific (or upstream `/memory` RFC) |
+| 8 | `ggml-master-meta-split-state-iterative.patch` | `+101 / -1` | 1 | Win32 Bugfix | **Tier 1 — Urgent crash bugfix PR (`0xC00000FD`)** |
+| 9 | `ggml-master-moe-cache-smart.patch` | `+1050 / -2` | 2 | MoE Perf | **Tier 2 — Feature PR (MoE cache)** |
+| 10 | `ggml-master-no-checkpoint-uncached.patch` | `+1 / -1` | 1 | Server Perf | **Tier 1** — Skip SWA/recurrent checkpoint creation when `cache_prompt=false` |
+| 11 | `ggml-master-no-prompt-save-uncached.patch` | `+3 / -1` | 1 | Server Perf | **Tier 1** — Skip RAM prompt cache save when `cache_prompt=false` |
+| 12 | `ggml-master-parallel-sampling.patch` | `+151 / -2` | 1 | Server Perf | **Tier 2 — Feature PR (parallel batching)** |
+| 13 | `ggml-master-spec-pipeline-opt.patch` | `+519 / -148` | 3 | SPEC Perf | **Tier 2 — High upstream-convergence watch** (see maintenance note below) |
+| 14 | `ggml-master-telemetry-sse.patch` | `+359 / -0` | 4 | Server API | App-specific (SSE metrics stream) |
+| 15 | `ggml-master-tensor-split-fast-load.patch` | `+274 / -19` | 3 | Multi-GPU Perf | **Tier 1 — High-impact multi-GPU PR** |
+| 16 | `ggml-master-virtual-reap.patch` | `+1156 / -92` | 7 | MoE + CUDA | **Split into 2 PRs:** `topk-moe.cu` (**Tier 1**) + Virtual REAP (**Tier 3 flagship**) |
+| 17 | `ggml-master-vitals-endpoint.patch` | `+408 / -5` | 4 | Diagnostics | App-specific (`GET /vitals` + CUDA graph/P2P/sampling counters) |
+| 18 | `ggml-master-win-large-pages.patch` | `+198 / -0` | 2 | Win32 Perf | **Tier 1 — High-impact Windows PR** |
 
 ---
 
@@ -102,6 +103,18 @@ This document catalogs every patch in `foundry/patches/ggml-master-*.patch`, how
 - **File:** `tools/server/server-context.cpp` (`+1 / -1` and `+3 / -1`)
 - **Problem:** Requests with `cache_prompt: false` (e.g. Fusion PP/TG benchmarks) still created recurrent/SWA checkpoints and RAM prompt saves, causing micro-stutters and skewed PP measurements.
 - **Fix:** Gate both paths on `slot.task->params.cache_prompt`. Tiny 1–3 line fixes, trivial to rebase.
+
+#### PR #4e: `ggml-master-allreduce-p2p.patch` — Direct GPU-to-GPU P2P Path in Internal 2-GPU AllReduce
+- **File:** `ggml/src/ggml-cuda/allreduce.cu` (`+185 / -33`)
+- **Problem:** On Windows (where NCCL is unavailable), `--split-mode tensor` defaults to `GGML_CUDA_ALLREDUCE=internal` (`allreduce.cu`), which always stages every reduction through pinned host DDR5 (`D2H → DDR5 → H2D` on the copy-engine path and mapped host memory on the small-tensor kernel path) even when TCC P2P (`GGML_CUDA_P2P=1`) is enabled. At `ubatch=2048`, prefill pushes 5–13 GiB of DDR5 round-trips per ubatch, making 2-GPU `--split-mode tensor` slower than 1 GPU on DDR5-limited boards.
+- **Fix:** When `GGML_CUDA_P2P=1` (override with `GGML_CUDA_AR_P2P=0|1`) and `cudaDeviceCanAccessPeer` + `cudaDeviceEnablePeerAccess` succeed bidirectionally:
+  1. **Copy-engine path (`>= 1 MiB`, prefill):** replaces the 2-hop host staging with a single full-duplex `cudaMemcpyPeerAsync` directly into peer's `dev_tmp` in BF16 (synchronizing the compute stream on both peer's push and its own outbound push before freeing `bf16_tmp`).
+  2. **Chunked-kernel path (`< 1 MiB`, decode TG):** allocates both the staging ring (`p2p_buf`) and per-block arrival flags (`p2p_arrival`) in peer-accessible VRAM on the same PCIe BAR1 endpoint (preserving strict PCIe posted-write ordering and keeping arrival polling local to VRAM).
+- **Measured Impact (2× RTX PRO 6000 Blackwell TCC + PCIe Gen5 x8 P2P, `--split-mode tensor -fa 1 -b 2048 -ub 2048`, 100% bit-exact vs host-staged `temperature=0, seed=42`):**
+  - `Muse-Glimmer-1.5-30B NVFP4` (dense): `pp2048` `5,609 → 8,845 t/s` (**+57.7%**), `pp8192` `5,204 → 8,034 t/s` (**+54.4%**), `tg128` `150.4 → 154.6 t/s` (**+2.8%**).
+  - `Ornith-1.0-35B Q4_K` (`qwen35moe 35B.A3B`): `pp2048` `14,619 → 18,740 t/s` (**+28.2%**), `pp8192` `13,008 → 16,076 t/s` (**+23.6%**), `tg128` `297.6 → 308.6 t/s` (**+3.7%**).
+  - `Qwen3.6-27B Q4_K_S` (dense): `pp2048` `4,606 → 6,306 t/s` (**+36.9%**), `pp8192` `4,393 → 5,894 t/s` (**+34.2%**).
+- **PR readiness:** **100% ready** — single file, clean P2P auto-detection with fallback to existing host-staged path when P2P is unavailable (e.g. WDDM).
 
 ---
 
@@ -188,7 +201,7 @@ This document catalogs every patch in `foundry/patches/ggml-master-*.patch`, how
 
 ## Maintenance & Rebase Checklist
 
-1. Verify all 17 patches apply cleanly on fresh `origin/master`:
+1. Verify all 18 patches apply cleanly on fresh `origin/master`:
    ```powershell
    npm run check:patches
    ```
