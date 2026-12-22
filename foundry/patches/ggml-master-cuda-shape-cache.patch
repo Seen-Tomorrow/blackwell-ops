@@ -132,22 +132,22 @@ index a47df7325..c7c99e129 100644
  
              if (!graph->warmup_complete) {
                  // Warmup: need at least 2 calls with no property change on the 2nd call
-@@ -3331,6 +3404,10 @@ static void ggml_backend_cuda_graph_optimize(ggml_backend_t backend, ggml_cgraph
+@@ -3054,6 +3127,10 @@ static void ggml_backend_cuda_graph_optimize(ggml_backend_t backend, ggml_cgraph
          }
      }
  
-+    if (!enable_graph_optimization) {
++    if (!ggml_cuda_graph_opt_enabled()) {
 +        return;
 +    }
 +
  #ifdef USE_CUDA_GRAPH
      const void * graph_key = ggml_cuda_graph_get_key(cgraph);
      const bool use_cuda_graph = ggml_cuda_graph_set_enabled(cuda_ctx, graph_key);
-@@ -3340,10 +3417,6 @@ static void ggml_backend_cuda_graph_optimize(ggml_backend_t backend, ggml_cgraph
+@@ -3063,10 +3140,6 @@ static void ggml_backend_cuda_graph_optimize(ggml_backend_t backend, ggml_cgraph
      GGML_UNUSED(cgraph);
  #endif
  
--    if (!enable_graph_optimization) {
+-    if (!ggml_cuda_graph_opt_enabled()) {
 -        return;
 -    }
 -
