@@ -50,6 +50,9 @@ pub struct RuntimeSettings {
     /// P2P AllReduce local-VRAM arrival poll sleep in ns (`GGML_CUDA_AR_P2P_SPIN_NS`: 0 | 20 | 100). Default 20.
     #[serde(default = "default_ar_p2p_spin_ns")]
     pub cuda_ar_p2p_spin_ns: u32,
+    /// Capture entire 2-GPU tensor-split decode pass + P2P AllReduces as 1 CUDA graph per GPU (`GGML_CUDA_AR_GRAPH=0` when false). Default true.
+    #[serde(default = "default_true")]
+    pub cuda_ar_graph: bool,
     /// Minimum batch N for Blackwell fast-path GEMM / MoE (`GGML_CUDA_BLACKWELL_FAST_MIN_N`: 16 | 24 | 32 | 64). Default 64.
     #[serde(default = "default_bw_min_n")]
     pub cuda_bw_min_n: u32,
@@ -100,6 +103,7 @@ impl Default for RuntimeSettings {
             cuda_ar_p2p_slots: default_ar_p2p_slots(),
             cuda_ar_p2p_blocks: 0,
             cuda_ar_p2p_spin_ns: default_ar_p2p_spin_ns(),
+            cuda_ar_graph: true,
             cuda_bw_min_n: default_bw_min_n(),
             cuda_bw_moe: true,
             cuda_bw_fattn: true,
@@ -127,6 +131,7 @@ pub struct RuntimeSettingsStatus {
     pub cuda_ar_p2p_slots: u32,
     pub cuda_ar_p2p_blocks: u32,
     pub cuda_ar_p2p_spin_ns: u32,
+    pub cuda_ar_graph: bool,
     pub cuda_bw_min_n: u32,
     pub cuda_bw_moe: bool,
     pub cuda_bw_fattn: bool,
@@ -259,6 +264,9 @@ pub fn cuda_launch_env_pairs_for(s: &RuntimeSettings) -> Vec<(&'static str, Stri
         let spin_ns = normalize_ar_p2p_spin_ns(s.cuda_ar_p2p_spin_ns);
         if spin_ns != default_ar_p2p_spin_ns() {
             out.push(("GGML_CUDA_AR_P2P_SPIN_NS", spin_ns.to_string()));
+        }
+        if !s.cuda_ar_graph {
+            out.push(("GGML_CUDA_AR_GRAPH", "0".to_string()));
         }
     }
     if s.cuda_blackwell_fast {
@@ -417,6 +425,7 @@ pub fn status() -> RuntimeSettingsStatus {
         cuda_ar_p2p_slots: settings.cuda_ar_p2p_slots,
         cuda_ar_p2p_blocks: settings.cuda_ar_p2p_blocks,
         cuda_ar_p2p_spin_ns: settings.cuda_ar_p2p_spin_ns,
+        cuda_ar_graph: settings.cuda_ar_graph,
         cuda_bw_min_n: settings.cuda_bw_min_n,
         cuda_bw_moe: settings.cuda_bw_moe,
         cuda_bw_fattn: settings.cuda_bw_fattn,
@@ -444,6 +453,7 @@ pub async fn set_runtime_settings(
     cuda_ar_p2p_slots: Option<u32>,
     cuda_ar_p2p_blocks: Option<u32>,
     cuda_ar_p2p_spin_ns: Option<u32>,
+    cuda_ar_graph: Option<bool>,
     cuda_bw_min_n: Option<u32>,
     cuda_bw_moe: Option<bool>,
     cuda_bw_fattn: Option<bool>,
@@ -472,6 +482,7 @@ pub async fn set_runtime_settings(
             cuda_ar_p2p_spin_ns: cuda_ar_p2p_spin_ns
                 .map(normalize_ar_p2p_spin_ns)
                 .unwrap_or(prev.cuda_ar_p2p_spin_ns),
+            cuda_ar_graph: cuda_ar_graph.unwrap_or(prev.cuda_ar_graph),
             cuda_bw_min_n: cuda_bw_min_n
                 .map(normalize_bw_min_n)
                 .unwrap_or(prev.cuda_bw_min_n),
@@ -547,6 +558,7 @@ mod tests {
         assert_eq!(s.cuda_ar_p2p_slots, 32);
         assert_eq!(s.cuda_ar_p2p_blocks, 0);
         assert_eq!(s.cuda_ar_p2p_spin_ns, 20);
+        assert!(s.cuda_ar_graph);
         assert_eq!(s.cuda_bw_min_n, 64);
         assert!(s.cuda_bw_moe);
         assert!(s.cuda_bw_fattn);
@@ -561,6 +573,7 @@ mod tests {
         s.cuda_ar_p2p_slots = 64;
         s.cuda_ar_p2p_blocks = 1;
         s.cuda_ar_p2p_spin_ns = 0;
+        s.cuda_ar_graph = false;
         s.cuda_blackwell_fast = true;
         s.cuda_bw_min_n = 24;
         s.cuda_bw_moe = false;
@@ -569,6 +582,7 @@ mod tests {
         assert!(pairs.contains(&("GGML_CUDA_AR_P2P_SLOTS", "64".to_string())));
         assert!(pairs.contains(&("GGML_CUDA_AR_P2P_BLOCKS", "1".to_string())));
         assert!(pairs.contains(&("GGML_CUDA_AR_P2P_SPIN_NS", "0".to_string())));
+        assert!(pairs.contains(&("GGML_CUDA_AR_GRAPH", "0".to_string())));
         assert!(pairs.contains(&("GGML_CUDA_BLACKWELL_FAST", "1".to_string())));
         assert!(pairs.contains(&("GGML_CUDA_BLACKWELL_FAST_MIN_N", "24".to_string())));
         assert!(pairs.contains(&("GGML_CUDA_BLACKWELL_FAST_MOE", "0".to_string())));

@@ -42,6 +42,7 @@ type RuntimeSettingsStatus = {
   cuda_ar_p2p_slots: number;
   cuda_ar_p2p_blocks: number;
   cuda_ar_p2p_spin_ns: number;
+  cuda_ar_graph: boolean;
   cuda_bw_min_n: number;
   cuda_bw_moe: boolean;
   cuda_bw_fattn: boolean;
@@ -159,6 +160,7 @@ export default function RuntimeConfig() {
     cuda_ar_p2p_slots?: number;
     cuda_ar_p2p_blocks?: number;
     cuda_ar_p2p_spin_ns?: number;
+    cuda_ar_graph?: boolean;
     cuda_bw_min_n?: number;
     cuda_bw_moe?: boolean;
     cuda_bw_fattn?: boolean;
@@ -180,6 +182,7 @@ export default function RuntimeConfig() {
         cudaArP2pSlots: patch.cuda_ar_p2p_slots ?? status.cuda_ar_p2p_slots,
         cudaArP2pBlocks: patch.cuda_ar_p2p_blocks ?? status.cuda_ar_p2p_blocks,
         cudaArP2pSpinNs: patch.cuda_ar_p2p_spin_ns ?? status.cuda_ar_p2p_spin_ns,
+        cudaArGraph: patch.cuda_ar_graph ?? status.cuda_ar_graph,
         cudaBwMinN: patch.cuda_bw_min_n ?? status.cuda_bw_min_n,
         cudaBwMoe: patch.cuda_bw_moe ?? status.cuda_bw_moe,
         cudaBwFattn: patch.cuda_bw_fattn ?? status.cuda_bw_fattn,
@@ -540,6 +543,7 @@ export default function RuntimeConfig() {
                       cuda_ar_p2p_slots: 32,
                       cuda_ar_p2p_blocks: 0,
                       cuda_ar_p2p_spin_ns: 20,
+                      cuda_ar_graph: true,
                       cuda_bw_min_n: 64,
                       cuda_bw_moe: true,
                       cuda_bw_fattn: true,
@@ -599,6 +603,25 @@ export default function RuntimeConfig() {
                       ))}
                     </div>
                   </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="type-tiny font-mono cfg-mut--a70">
+                      AR GRAPH (GGML_CUDA_AR_GRAPH — whole-model 1-graph/GPU over P2P AR)
+                    </span>
+                    <div className="flex items-center gap-1 flex-shrink-0">
+                      <Chip
+                        label="ON"
+                        active={status.cuda_ar_graph}
+                        disabled={busy}
+                        onClick={() => void save({ cuda_ar_graph: true })}
+                      />
+                      <Chip
+                        label="OFF"
+                        active={!status.cuda_ar_graph}
+                        disabled={busy}
+                        onClick={() => void save({ cuda_ar_graph: false })}
+                      />
+                    </div>
+                  </div>
                 </>
               )}
               {status.cuda_blackwell_fast && (
@@ -635,6 +658,25 @@ export default function RuntimeConfig() {
                         active={status.cuda_bw_fattn}
                         disabled={busy}
                         onClick={() => void save({ cuda_bw_fattn: !status.cuda_bw_fattn })}
+                      />
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="type-tiny font-mono cfg-mut--a70">
+                      AR GRAPH (GGML_CUDA_AR_GRAPH — whole-model 1-graph/GPU over P2P AR)
+                    </span>
+                    <div className="flex items-center gap-1 flex-shrink-0">
+                      <Chip
+                        label="ON"
+                        active={status.cuda_ar_graph}
+                        disabled={busy}
+                        onClick={() => void save({ cuda_ar_graph: true })}
+                      />
+                      <Chip
+                        label="OFF"
+                        active={!status.cuda_ar_graph}
+                        disabled={busy}
+                        onClick={() => void save({ cuda_ar_graph: false })}
                       />
                     </div>
                   </div>
