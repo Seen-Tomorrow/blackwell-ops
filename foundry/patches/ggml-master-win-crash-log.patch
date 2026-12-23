@@ -1,0 +1,148 @@
+diff --git a/tools/server/server.cpp b/tools/server/server.cpp
+index 1adf3a78e..0ac829e65 100644
+--- a/tools/server/server.cpp
++++ b/tools/server/server.cpp
+@@ -1234,12 +1234,142 @@ static int server_run(common_params & params, int argc, char ** argv, server_rol
+     GGML_ABORT("invalid server role");
+ }
+ 
++#if defined(_WIN32)
++static const char * bw_win_exception_name(DWORD code) {
++    switch (code) {
++        case EXCEPTION_ACCESS_VIOLATION:         return "ACCESS_VIOLATION";
++        case EXCEPTION_ARRAY_BOUNDS_EXCEEDED:    return "ARRAY_BOUNDS_EXCEEDED";
++        case EXCEPTION_DATATYPE_MISALIGNMENT:    return "DATATYPE_MISALIGNMENT";
++        case EXCEPTION_ILLEGAL_INSTRUCTION:      return "ILLEGAL_INSTRUCTION";
++        case EXCEPTION_IN_PAGE_ERROR:            return "IN_PAGE_ERROR";
++        case EXCEPTION_INT_DIVIDE_BY_ZERO:       return "INT_DIVIDE_BY_ZERO";
++        case EXCEPTION_PRIV_INSTRUCTION:         return "PRIV_INSTRUCTION";
++        case EXCEPTION_STACK_OVERFLOW:           return "STACK_OVERFLOW";
++        case 0xC0000374u:                        return "STATUS_HEAP_CORRUPTION";
++        case 0xC0000409u:                        return "STATUS_STACK_BUFFER_OVERRUN";
++        default:                                 return "UNKNOWN";
++    }
++}
++
++static void bw_win_write_stderr(const char * msg, int len) {
++    if (!msg || len <= 0) {
++        return;
++    }
++    HANDLE h = GetStdHandle(STD_ERROR_HANDLE);
++    if (h != nullptr && h != INVALID_HANDLE_VALUE) {
++        DWORD written = 0;
++        WriteFile(h, msg, (DWORD) len, &written, nullptr);
++    }
++}
++
++static void bw_win_format_addr(void * addr, char * out, size_t cap) {
++    HMODULE mod = nullptr;
++    if (addr != nullptr &&
++        GetModuleHandleExA(
++            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
++            (LPCSTR) addr, &mod) &&
++        mod != nullptr) {
++        char path[MAX_PATH] = {};
++        if (GetModuleFileNameA(mod, path, MAX_PATH) > 0) {
++            const char * base = path;
++            for (const char * p = path; *p != '\0'; ++p) {
++                if (*p == '\\' || *p == '/') {
++                    base = p + 1;
++                }
++            }
++            const uintptr_t rva = (uintptr_t) addr - (uintptr_t) mod;
++            std::snprintf(out, cap, "%s+0x%llX", base, (unsigned long long) rva);
++            return;
++        }
++    }
++    std::snprintf(out, cap, "0x%p", addr);
++}
++
++static void bw_win_log_stack_trace(const char * header) {
++    char buf[2048];
++    int n = std::snprintf(buf, sizeof(buf), "%s\n", header);
++    void * frames[16] = {};
++    const USHORT captured = CaptureStackBackTrace(0, 16, frames, nullptr);
++    for (USHORT i = 0; i < captured && n > 0 && (size_t) n < sizeof(buf) - 96; ++i) {
++        char loc[128] = {};
++        bw_win_format_addr(frames[i], loc, sizeof(loc));
++        n += std::snprintf(buf + n, sizeof(buf) - (size_t) n, "  #%02u %s\n", (unsigned) i, loc);
++    }
++    bw_win_write_stderr(buf, n);
++}
++
++static LONG WINAPI bw_win_unhandled_exception_filter(EXCEPTION_POINTERS * ep) {
++    static std::atomic_flag logged = ATOMIC_FLAG_INIT;
++    if (!logged.test_and_set() && ep && ep->ExceptionRecord) {
++        const EXCEPTION_RECORD * rec = ep->ExceptionRecord;
++        char loc[128] = {};
++        bw_win_format_addr(rec->ExceptionAddress, loc, sizeof(loc));
++        char hdr[512];
++        if (rec->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && rec->NumberParameters >= 2) {
++            const char * kind = rec->ExceptionInformation[0] == 0 ? "read"
++                              : rec->ExceptionInformation[0] == 1 ? "write"
++                              : rec->ExceptionInformation[0] == 8 ? "dep" : "access";
++            std::snprintf(hdr, sizeof(hdr),
++                "[CRASH] unhandled exception 0x%08lX (%s %s @ 0x%p) at %s tid=%lu",
++                (unsigned long) rec->ExceptionCode,
++                bw_win_exception_name(rec->ExceptionCode),
++                kind,
++                (void *) rec->ExceptionInformation[1],
++                loc,
++                (unsigned long) GetCurrentThreadId());
++        } else {
++            std::snprintf(hdr, sizeof(hdr),
++                "[CRASH] unhandled exception 0x%08lX (%s) at %s tid=%lu",
++                (unsigned long) rec->ExceptionCode,
++                bw_win_exception_name(rec->ExceptionCode),
++                loc,
++                (unsigned long) GetCurrentThreadId());
++        }
++        bw_win_log_stack_trace(hdr);
++    }
++    return EXCEPTION_CONTINUE_SEARCH;
++}
++
++static void bw_win_sigabrt_handler(int) {
++    char hdr[160];
++    std::snprintf(hdr, sizeof(hdr), "[CRASH] SIGABRT received tid=%lu", (unsigned long) GetCurrentThreadId());
++    bw_win_log_stack_trace(hdr);
++}
++
++static void bw_win_terminate_handler() {
++    char hdr[256];
++    const char * what_str = "unknown";
++    if (auto ex = std::current_exception()) {
++        try {
++            std::rethrow_exception(ex);
++        } catch (const std::exception & e) {
++            what_str = e.what();
++        } catch (...) {
++            what_str = "non-std exception";
++        }
++    }
++    std::snprintf(hdr, sizeof(hdr), "[CRASH] std::terminate (%s) tid=%lu",
++        what_str, (unsigned long) GetCurrentThreadId());
++    bw_win_log_stack_trace(hdr);
++    std::abort();
++}
++
++static void bw_win_install_crash_handler() {
++    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
++    SetUnhandledExceptionFilter(bw_win_unhandled_exception_filter);
++    std::set_terminate(bw_win_terminate_handler);
++    signal(SIGABRT, bw_win_sigabrt_handler);
++}
++#endif
++
+ int llama_server(int argc, char ** argv) {
+     server_role role;
+ 
+     std::setlocale(LC_NUMERIC, "C");
+ 
+-#ifndef _WIN32
++#if defined(_WIN32)
++    bw_win_install_crash_handler();
++#else
+     // Ignore SIGPIPE so the server does not crash if a child (MCP server, tools runtime) exits while we are writing to its stdin
+     signal(SIGPIPE, SIG_IGN);
+ #endif

@@ -95,7 +95,7 @@ index 1fca744ab..136e28e77 100644
  #else
          GGML_UNUSED(graph_key);
          graph_evaluated_or_captured = true;
-@@ -4274,6 +4312,98 @@ static ggml_backend_feature * ggml_backend_cuda_get_features(ggml_backend_reg_t
+@@ -4274,6 +4312,150 @@ static ggml_backend_feature * ggml_backend_cuda_get_features(ggml_backend_reg_t
      GGML_UNUSED(reg);
  }
  
@@ -139,16 +139,56 @@ index 1fca744ab..136e28e77 100644
 +    const int64_t graph_ttl_s = 0;
 +#endif
 +
++#ifdef GGML_CUDA_BW_COMMON_AVAILABLE
++#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA) && CUDART_VERSION >= 12080
++    const bool bw_fast_compiled = true;
++#else
++    const bool bw_fast_compiled = false;
++#endif
++    const bool bw_fast_mm    = bw_fast_compiled && bw_fast_mm_enabled();
++    const bool bw_fast_fattn = bw_fast_compiled && bw_fast_fattn_enabled() && bw_fast_fattn_mode() == BW_FATTN_MXFP8;
++    const bool bw_fast_on    = bw_fast_compiled && (bw_fast_enabled() || bw_fast_mm || bw_fast_fattn);
++    const bw_quant_mode bw_qmode = bw_fast_quant_mode();
++    const char * bw_quant_str = !bw_fast_mm                 ? "off"
++                              : bw_qmode == BW_QUANT_BF16   ? "bf16"
++                              : bw_qmode == BW_QUANT_MXFP8  ? "mxfp8"
++                                                            : "off";
++    bool bw_fast_supported = false;
++    size_t bw_repack_bytes_total = 0;
++    for (int i = 0; i < info.device_count; ++i) {
++        if (bw_is_sm120(info.devices[i].cc)) {
++            bw_fast_supported = true;
++        }
++        bw_repack_bytes_total += bw_repack_cached_bytes(i);
++    }
++    const double bw_repack_cache_mib = (double) bw_repack_bytes_total / (1024.0 * 1024.0);
++    const bw_vitals_counters bw_cnt  = bw_vitals_snapshot();
++#else
++    const bool   bw_fast_compiled    = false;
++    const bool   bw_fast_supported   = false;
++    const bool   bw_fast_on          = false;
++    const bool   bw_fast_mm          = false;
++    const bool   bw_fast_fattn       = false;
++    const char * bw_quant_str        = "off";
++    const double bw_repack_cache_mib = 0.0;
++    const struct { uint64_t mm_hits = 0, moe_hits = 0, fattn_hits = 0, fattn_fallbacks = 0; char fattn_last_skip[1] = {}; } bw_cnt;
++#endif
++
 +    std::string out;
-+    out.reserve(1024);
-+    char tmp[512];
++    out.reserve(1536);
++    char tmp[1024];
 +    std::snprintf(
 +        tmp, sizeof(tmp),
 +        "{\"device_count\":%d,\"physical_device_count\":%d,\"driver_version\":%d,\"runtime_version\":%d,"
 +        "\"p2p_env_enabled\":%s,\"pdl_compiled\":%s,\"pdl_enabled\":%s,"
 +        "\"graph_compiled\":%s,\"graph_debug\":%s,\"graph_ttl_s\":%lld,"
 +        "\"graph_captures\":%llu,\"graph_launches\":%llu,\"graph_fallbacks\":%llu,"
-+        "\"graph_last_fallback_op\":\"%s\",\"p2p_pairs\":[",
++        "\"graph_last_fallback_op\":\"%s\","
++        "\"bw_fast_compiled\":%s,\"bw_fast_supported\":%s,\"bw_fast_enabled\":%s,"
++        "\"bw_fast_mm\":%s,\"bw_fast_fattn\":%s,\"bw_fast_quant_mode\":\"%s\","
++        "\"bw_fast_repack_cache_mib\":%.1f,"
++        "\"bw_fast_mm_hits\":%llu,\"bw_fast_moe_hits\":%llu,\"bw_fast_fattn_hits\":%llu,"
++        "\"bw_fast_fattn_fallbacks\":%llu,\"bw_fast_fattn_last_skip\":\"%s\",\"p2p_pairs\":[",
 +        info.device_count,
 +        info.physical_device_count,
 +        info.driver_version,
@@ -162,7 +202,19 @@ index 1fca744ab..136e28e77 100644
 +        (unsigned long long) vitals.graph_captures.load(std::memory_order_relaxed),
 +        (unsigned long long) vitals.graph_launches.load(std::memory_order_relaxed),
 +        (unsigned long long) vitals.graph_fallbacks.load(std::memory_order_relaxed),
-+        last_fallback_op.c_str()
++        last_fallback_op.c_str(),
++        bw_fast_compiled ? "true" : "false",
++        bw_fast_supported ? "true" : "false",
++        bw_fast_on ? "true" : "false",
++        bw_fast_mm ? "true" : "false",
++        bw_fast_fattn ? "true" : "false",
++        bw_quant_str,
++        bw_repack_cache_mib,
++        (unsigned long long) bw_cnt.mm_hits,
++        (unsigned long long) bw_cnt.moe_hits,
++        (unsigned long long) bw_cnt.fattn_hits,
++        (unsigned long long) bw_cnt.fattn_fallbacks,
++        bw_cnt.fattn_last_skip
 +    );
 +    out += tmp;
 +    for (size_t i = 0; i < pairs.size(); ++i) {
@@ -194,7 +246,7 @@ index 1fca744ab..136e28e77 100644
  static void * ggml_backend_cuda_reg_get_proc_address(ggml_backend_reg_t reg, const char * name) {
      GGML_UNUSED(reg);
      if (strcmp(name, "ggml_backend_comm_init") == 0) {
-@@ -4299,6 +4429,9 @@ static void * ggml_backend_cuda_reg_get_proc_address(ggml_backend_reg_t reg, con
+@@ -4299,6 +4430,9 @@ static void * ggml_backend_cuda_reg_get_proc_address(ggml_backend_reg_t reg, con
      if (strcmp(name, "ggml_backend_get_features") == 0) {
          return (void *)ggml_backend_cuda_get_features;
      }
@@ -451,7 +503,7 @@ index dffebc953..92ec294fc 100644
      }
  
      // flush any queued prompt metrics if all slots are now idle
-@@ -6346,6 +6522,96 @@ void server_routes::init_routes() {
+@@ -6346,6 +6522,97 @@ void server_routes::init_routes() {
          return res;
      };
  
@@ -535,6 +587,7 @@ index dffebc953..92ec294fc 100644
 +            {"system_info", llama_print_system_info()},
 +            {"env", {
 +                {"GGML_CUDA_PDL",            env_str("GGML_CUDA_PDL")},
++                {"GGML_CUDA_BLACKWELL_FAST", env_str("GGML_CUDA_BLACKWELL_FAST")},
 +                {"GGML_CUDA_GRAPH_DEBUG",    env_str("GGML_CUDA_GRAPH_DEBUG")},
 +                {"GGML_CUDA_GRAPH_TTL_S",    env_str("GGML_CUDA_GRAPH_TTL_S")},
 +                {"GGML_NO_LARGE_PAGES",      env_str("GGML_NO_LARGE_PAGES")},
