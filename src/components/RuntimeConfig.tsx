@@ -540,7 +540,7 @@ export default function RuntimeConfig() {
                   disabled={busy}
                   onClick={() =>
                     void save({
-                      cuda_ar_p2p_slots: 32,
+                      cuda_ar_p2p_slots: 2,
                       cuda_ar_p2p_blocks: 0,
                       cuda_ar_p2p_spin_ns: 20,
                       cuda_ar_graph: true,
@@ -557,7 +557,7 @@ export default function RuntimeConfig() {
                 <>
                   <div className="flex items-center justify-between gap-2">
                     <span className="type-tiny font-mono cfg-mut--a70">
-                      AR RING (GGML_CUDA_AR_P2P_SLOTS — 2=upstream, 32/64=lock-free TG)
+                      AR RING (GGML_CUDA_AR_P2P_SLOTS — 2=L2-hot default; 16/32/64 for A/B)
                     </span>
                     <div className="flex items-center gap-1 flex-shrink-0">
                       {[2, 16, 32, 64].map((v) => (
@@ -573,7 +573,7 @@ export default function RuntimeConfig() {
                   </div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="type-tiny font-mono cfg-mut--a70">
-                      AR BLOCKS (GGML_CUDA_AR_P2P_BLOCKS — AUTO scales 1/2/4/8 by bytes)
+                      AR BLOCKS (GGML_CUDA_AR_P2P_BLOCKS — AUTO=8 CTAs; 1/2/4 for A/B)
                     </span>
                     <div className="flex items-center gap-1 flex-shrink-0">
                       {[0, 1, 2, 4, 8].map((v) => (
@@ -628,7 +628,7 @@ export default function RuntimeConfig() {
                 <>
                   <div className="flex items-center justify-between gap-2">
                     <span className="type-tiny font-mono cfg-mut--a70">
-                      BW MIN BATCH (GGML_CUDA_BLACKWELL_FAST_MIN_N — closes 25..63 TG gap)
+                      BW MIN BATCH (GGML_CUDA_BLACKWELL_FAST_MIN_N — 64=default; &lt;32 hurts x24 TG)
                     </span>
                     <div className="flex items-center gap-1 flex-shrink-0">
                       {[16, 24, 32, 64].map((v) => (
@@ -658,25 +658,6 @@ export default function RuntimeConfig() {
                         active={status.cuda_bw_fattn}
                         disabled={busy}
                         onClick={() => void save({ cuda_bw_fattn: !status.cuda_bw_fattn })}
-                      />
-                    </div>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="type-tiny font-mono cfg-mut--a70">
-                      AR GRAPH (GGML_CUDA_AR_GRAPH — whole-model 1-graph/GPU over P2P AR)
-                    </span>
-                    <div className="flex items-center gap-1 flex-shrink-0">
-                      <Chip
-                        label="ON"
-                        active={status.cuda_ar_graph}
-                        disabled={busy}
-                        onClick={() => void save({ cuda_ar_graph: true })}
-                      />
-                      <Chip
-                        label="OFF"
-                        active={!status.cuda_ar_graph}
-                        disabled={busy}
-                        onClick={() => void save({ cuda_ar_graph: false })}
                       />
                     </div>
                   </div>

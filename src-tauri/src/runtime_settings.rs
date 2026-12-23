@@ -41,10 +41,10 @@ pub struct RuntimeSettings {
     /// Enable Blackwell sm_120a prefill fast-path (`GGML_CUDA_BLACKWELL_FAST=1`). Opt-in; requires patched engine + sm_120a GPU.
     #[serde(default)]
     pub cuda_blackwell_fast: bool,
-    /// P2P AllReduce chunked-kernel ring depth (`GGML_CUDA_AR_P2P_SLOTS`: 2 | 16 | 32 | 64). Default 32.
+    /// P2P AllReduce chunked-kernel ring depth (`GGML_CUDA_AR_P2P_SLOTS`: 2 | 16 | 32 | 64). Default 2 (L2-resident).
     #[serde(default = "default_ar_p2p_slots")]
     pub cuda_ar_p2p_slots: u32,
-    /// P2P AllReduce chunked-kernel block count (`GGML_CUDA_AR_P2P_BLOCKS`: 0=auto | 1 | 2 | 4 | 8). Default 0 (auto).
+    /// P2P AllReduce chunked-kernel block count (`GGML_CUDA_AR_P2P_BLOCKS`: 0=auto(8) | 1 | 2 | 4 | 8). Default 0 (auto = 8).
     #[serde(default)]
     pub cuda_ar_p2p_blocks: u32,
     /// P2P AllReduce local-VRAM arrival poll sleep in ns (`GGML_CUDA_AR_P2P_SPIN_NS`: 0 | 20 | 100). Default 20.
@@ -77,7 +77,7 @@ fn default_prefetch() -> String {
 }
 
 fn default_ar_p2p_slots() -> u32 {
-    32
+    2
 }
 
 fn default_ar_p2p_spin_ns() -> u32 {
@@ -555,7 +555,7 @@ mod tests {
         assert!(s.cuda_pdl);
         assert!(!s.cuda_p2p);
         assert!(!s.cuda_blackwell_fast);
-        assert_eq!(s.cuda_ar_p2p_slots, 32);
+        assert_eq!(s.cuda_ar_p2p_slots, 2);
         assert_eq!(s.cuda_ar_p2p_blocks, 0);
         assert_eq!(s.cuda_ar_p2p_spin_ns, 20);
         assert!(s.cuda_ar_graph);
