@@ -31,6 +31,9 @@ type RuntimeSettingsStatus = {
   session_log_env: boolean | null;
   session_dir: string | null;
   cpu_affinity: string;
+  cpu_http_split_ccd: boolean;
+  cpu_has_dual_ccd: boolean;
+  cpu_fast_sampling: boolean;
   large_pages: boolean;
   large_pages_privilege: boolean;
   moe_cache_prewarm: boolean;
@@ -150,6 +153,8 @@ export default function RuntimeConfig() {
   const save = async (patch: {
     session_log?: boolean;
     cpu_affinity?: string;
+    cpu_http_split_ccd?: boolean;
+    cpu_fast_sampling?: boolean;
     large_pages?: boolean;
     moe_cache_prewarm?: boolean;
     moe_cache_prefetch?: string;
@@ -172,6 +177,8 @@ export default function RuntimeConfig() {
       const next = await invoke<RuntimeSettingsStatus>("set_runtime_settings", {
         sessionLog: patch.session_log ?? status.session_log,
         cpuAffinity: patch.cpu_affinity ?? status.cpu_affinity,
+        cpuHttpSplitCcd: patch.cpu_http_split_ccd ?? status.cpu_http_split_ccd,
+        cpuFastSampling: patch.cpu_fast_sampling ?? status.cpu_fast_sampling,
         largePages: patch.large_pages ?? status.large_pages,
         moeCachePrewarm: patch.moe_cache_prewarm ?? status.moe_cache_prewarm,
         moeCachePrefetch: patch.moe_cache_prefetch ?? status.moe_cache_prefetch,
@@ -220,7 +227,13 @@ export default function RuntimeConfig() {
             </span>
             <span className={`${configShellStyles.pill} ${affinityMode !== "off" ? configShellStyles.pillOk : ""}`}>
               AFFINITY {affinityLabel}
+              {affinityMode !== "off" && status.cpu_http_split_ccd && status.cpu_has_dual_ccd
+                ? " · SPLIT"
+                : ""}
             </span>
+            {!status.cpu_fast_sampling ? (
+              <span className={configShellStyles.pill}>FAST SAMPLING OFF</span>
+            ) : null}
             <span
               className={`${configShellStyles.pill} ${
                 status.large_pages && status.large_pages_privilege ? configShellStyles.pillOk : ""
@@ -308,37 +321,80 @@ export default function RuntimeConfig() {
         <div className="theme-surface-row rounded-sm p-3 flex flex-col gap-2">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <p className="type-body font-mono theme-accent-text tracking-wider">CPU AFFINITY</p>
+              <p className="type-body font-mono theme-accent-text tracking-wider">
+                CPU AFFINITY &amp; SAMPLING
+              </p>
               <p className="type-tiny font-mono cfg-mut mt-0.5 leading-relaxed">
                 PIN 8T pins the high half of the V-Cache CCD (8 threads). PIN 16T pins the full
-                V-Cache CCD (16 threads). Both apply decode + batch masks and OS process affinity.
-                OFF leaves llama on all cores. Boosts generation speed on asymmetric dual-CCD X3D
-                CPUs.
+                V-Cache CCD (16 threads). HTTP SPLIT (dual-CCD X3D only) keeps main loop + sampling
+                on V-Cache CCD0 while offloading HTTP/SSE streaming workers to compute CCD1
+                (LLAMA_SERVER_MAIN_CPU_MASK / LLAMA_SERVER_HTTP_CPU_MASK) to prevent CCD0
+                oversubscription at high concurrency (&times;48–&times;64). FAST SAMPLING enables
+                SSE2 read-only argmax / top-K pre-filtering to eliminate the 3 MiB/slot vocab copy
+                (OFF sets LLAMA_FAST_CPU_SAMPLING=0 for A/B).
               </p>
             </div>
-            <div className="flex gap-1 flex-shrink-0">
-              <Chip
-                label="PIN 8T"
-                active={affinityMode === "auto"}
-                disabled={busy}
-                onClick={() => void save({ cpu_affinity: "auto" })}
-              />
-              <Chip
-                label="PIN 16T"
-                active={affinityMode === "vcache16"}
-                disabled={busy}
-                onClick={() => void save({ cpu_affinity: "vcache16" })}
-              />
-              <Chip
-                label="OFF"
-                active={affinityMode === "off"}
-                disabled={busy}
-                onClick={() => void save({ cpu_affinity: "off" })}
-              />
+            <div className="flex flex-col items-end gap-1.5 flex-shrink-0">
+              <div className="flex items-center gap-1">
+                <span className="type-tiny font-mono cfg-mut--a70 mr-1">AFFINITY</span>
+                <Chip
+                  label="PIN 8T"
+                  active={affinityMode === "auto"}
+                  disabled={busy}
+                  onClick={() => void save({ cpu_affinity: "auto" })}
+                />
+                <Chip
+                  label="PIN 16T"
+                  active={affinityMode === "vcache16"}
+                  disabled={busy}
+                  onClick={() => void save({ cpu_affinity: "vcache16" })}
+                />
+                <Chip
+                  label="OFF"
+                  active={affinityMode === "off"}
+                  disabled={busy}
+                  onClick={() => void save({ cpu_affinity: "off" })}
+                />
+              </div>
+              {affinityMode !== "off" && (
+                <div className="flex items-center gap-1">
+                  <span className="type-tiny font-mono cfg-mut--a70 mr-1">HTTP SPLIT</span>
+                  <Chip
+                    label="CCD1"
+                    active={status.cpu_http_split_ccd}
+                    disabled={busy || !status.cpu_has_dual_ccd}
+                    onClick={() => void save({ cpu_http_split_ccd: true })}
+                  />
+                  <Chip
+                    label="SAME"
+                    active={!status.cpu_http_split_ccd}
+                    disabled={busy || !status.cpu_has_dual_ccd}
+                    onClick={() => void save({ cpu_http_split_ccd: false })}
+                  />
+                </div>
+              )}
+              <div className="flex items-center gap-1">
+                <span className="type-tiny font-mono cfg-mut--a70 mr-1">FAST SAMPLING</span>
+                <Chip
+                  label="ON"
+                  active={status.cpu_fast_sampling}
+                  disabled={busy}
+                  onClick={() => void save({ cpu_fast_sampling: true })}
+                />
+                <Chip
+                  label="OFF"
+                  active={!status.cpu_fast_sampling}
+                  disabled={busy}
+                  onClick={() => void save({ cpu_fast_sampling: false })}
+                />
+              </div>
             </div>
           </div>
           <p className="type-tiny font-mono cfg-mut--a70">
-            Engine needs restart (model reload) for this to take effect.
+            {status.cpu_has_dual_ccd
+              ? "Asymmetric dual-CCD X3D topology detected — HTTP SPLIT available."
+              : "Single-CCD or symmetric CPU detected — HTTP SPLIT inactive."}{" "}
+            Engine needs restart (model reload) for these settings to take effect.
           </p>
         </div>
 

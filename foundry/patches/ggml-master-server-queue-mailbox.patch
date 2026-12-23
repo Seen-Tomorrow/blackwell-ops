@@ -1,0 +1,372 @@
+diff --git a/tools/server/server-queue.cpp b/tools/server/server-queue.cpp
+index 1275b8ba9..ba5798a2c 100644
+--- a/tools/server/server-queue.cpp
++++ b/tools/server/server-queue.cpp
+@@ -386,42 +386,75 @@ void server_queue::cleanup_pending_task(int id_target) {
+ // server_response
+ //
+ 
+-void server_response::add_waiting_task_id(int id_task) {
+-    RES_DBG("add task %d to waiting list. current waiting = %d (before add)\n", id_task, (int) waiting_task_ids.size());
+-
++std::shared_ptr<server_response::task_mailbox> server_response::add_waiting_task_id(int id_task) {
+     std::unique_lock<std::mutex> lock(mutex_results);
+-    waiting_task_ids.insert(id_task);
++    RES_DBG("add task %d to waiting list. current waiting = %d (before add)\n", id_task, (int) mailboxes.size());
++
++    auto mb = std::make_shared<task_mailbox>();
++    mb->terminated = !running;
++    mailboxes[id_task] = mb;
++    return mb;
+ }
+ 
+-void server_response::add_waiting_task_ids(const std::unordered_set<int> & id_tasks) {
++std::shared_ptr<server_response::task_mailbox> server_response::add_waiting_task_ids(const std::unordered_set<int> & id_tasks) {
+     std::unique_lock<std::mutex> lock(mutex_results);
+ 
++    auto mb = std::make_shared<task_mailbox>();
++    mb->terminated = !running;
+     for (const auto & id_task : id_tasks) {
+-        RES_DBG("add task %d to waiting list. current waiting = %d (before add)\n", id_task, (int) waiting_task_ids.size());
+-        waiting_task_ids.insert(id_task);
++        RES_DBG("add task %d to waiting list. current waiting = %d (before add)\n", id_task, (int) mailboxes.size());
++        mailboxes[id_task] = mb;
+     }
++    return mb;
+ }
+ 
+ void server_response::remove_waiting_task_id(int id_task) {
+-    RES_DBG("remove task %d from waiting list. current waiting = %d (before remove)\n", id_task, (int) waiting_task_ids.size());
+-
+-    std::unique_lock<std::mutex> lock(mutex_results);
+-    waiting_task_ids.erase(id_task);
+-    // make sure to clean up all pending results
+-    queue_results.erase(
+-        std::remove_if(queue_results.begin(), queue_results.end(), [id_task](const server_task_result_ptr & res) {
+-            return res->id == id_task;
+-        }),
+-        queue_results.end());
++    std::shared_ptr<task_mailbox> mb;
++    {
++        std::unique_lock<std::mutex> lock(mutex_results);
++        RES_DBG("remove task %d from waiting list. current waiting = %d (before remove)\n", id_task, (int) mailboxes.size());
++        auto it = mailboxes.find(id_task);
++        if (it != mailboxes.end()) {
++            mb = std::move(it->second);
++            mailboxes.erase(it);
++        }
++    }
++    if (mb) {
++        // make sure to clean up all pending results for this id_task
++        std::lock_guard<std::mutex> lk(mb->mtx);
++        mb->queue.erase(
++            std::remove_if(mb->queue.begin(), mb->queue.end(), [id_task](const server_task_result_ptr & res) {
++                return res->id == id_task;
++            }),
++            mb->queue.end());
++    }
+ }
+ 
+ void server_response::remove_waiting_task_ids(const std::unordered_set<int> & id_tasks) {
+     std::unique_lock<std::mutex> lock(mutex_results);
+ 
+     for (const auto & id_task : id_tasks) {
+-        RES_DBG("remove task %d from waiting list. current waiting = %d (before remove)\n", id_task, (int) waiting_task_ids.size());
+-        waiting_task_ids.erase(id_task);
++        RES_DBG("remove task %d from waiting list. current waiting = %d (before remove)\n", id_task, (int) mailboxes.size());
++        mailboxes.erase(id_task);
++    }
++}
++
++std::shared_ptr<server_response::task_mailbox> server_response::get_or_create_mailbox(const std::unordered_set<int> & id_tasks) {
++    std::unique_lock<std::mutex> lock(mutex_results);
++    for (const auto & id_task : id_tasks) {
++        auto it = mailboxes.find(id_task);
++        if (it != mailboxes.end()) {
++            return it->second;
++        }
++    }
++    auto mb = std::make_shared<task_mailbox>();
++    mb->terminated = !running;
++    if (running) {
++        for (const auto & id_task : id_tasks) {
++            mailboxes[id_task] = mb;
++        }
+     }
++    return mb;
+ }
+ 
+ static server_task_result_ptr make_result_terminated(const std::unordered_set<int> & id_tasks) {
+@@ -434,54 +467,47 @@ static server_task_result_ptr make_result_terminated(const std::unordered_set<in
+ }
+ 
+ server_task_result_ptr server_response::recv(const std::unordered_set<int> & id_tasks) {
+-    while (true) {
+-        std::unique_lock<std::mutex> lock(mutex_results);
+-        condition_results.wait(lock, [&]{
+-            return !running || !queue_results.empty();
+-        });
+-
+-        for (size_t i = 0; i < queue_results.size(); i++) {
+-            if (id_tasks.find(queue_results[i]->id) != id_tasks.end()) {
+-                server_task_result_ptr res = std::move(queue_results[i]);
+-                queue_results.erase(queue_results.begin() + i);
+-                return res;
+-            }
+-        }
++    auto mb = get_or_create_mailbox(id_tasks);
++    std::unique_lock<std::mutex> lk(mb->mtx);
++    mb->cv.wait(lk, [&] {
++        return mb->terminated || !mb->queue.empty();
++    });
+ 
+-        if (!running) {
+-            RES_DBG("%s", "queue result stop\n");
+-            return make_result_terminated(id_tasks);
+-        }
++    if (!mb->queue.empty()) {
++        server_task_result_ptr res = std::move(mb->queue.front());
++        mb->queue.pop_front();
++        return res;
+     }
+ 
+-    // should never reach here
++    RES_DBG("%s", "queue result stop\n");
++    return make_result_terminated(id_tasks);
+ }
+ 
+-server_task_result_ptr server_response::recv_with_timeout(const std::unordered_set<int> & id_tasks, int timeout) {
++server_task_result_ptr server_response::recv_with_timeout(
++        const std::shared_ptr<task_mailbox> & mb,
++        const std::unordered_set<int> & id_tasks,
++        int timeout) {
+     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(timeout);
+-    while (true) {
+-        std::unique_lock<std::mutex> lock(mutex_results);
+-
+-        for (int i = 0; i < (int) queue_results.size(); i++) {
+-            if (id_tasks.find(queue_results[i]->id) != id_tasks.end()) {
+-                server_task_result_ptr res = std::move(queue_results[i]);
+-                queue_results.erase(queue_results.begin() + i);
+-                return res;
+-            }
+-        }
+-
+-        if (!running) {
+-            RES_DBG("%s", "queue result stop\n");
+-            return make_result_terminated(id_tasks);
+-        }
++    std::unique_lock<std::mutex> lk(mb->mtx);
++    if (!mb->cv.wait_until(lk, deadline, [&] {
++        return mb->terminated || !mb->queue.empty();
++    })) {
++        return nullptr;
++    }
+ 
+-        std::cv_status cr_res = condition_results.wait_until(lock, deadline);
+-        if (cr_res == std::cv_status::timeout) {
+-            return nullptr;
+-        }
++    if (!mb->queue.empty()) {
++        server_task_result_ptr res = std::move(mb->queue.front());
++        mb->queue.pop_front();
++        return res;
+     }
+ 
+-    // should never reach here
++    RES_DBG("%s", "queue result stop\n");
++    return make_result_terminated(id_tasks);
++}
++
++server_task_result_ptr server_response::recv_with_timeout(const std::unordered_set<int> & id_tasks, int timeout) {
++    auto mb = get_or_create_mailbox(id_tasks);
++    return recv_with_timeout(mb, id_tasks, timeout);
+ }
+ 
+ server_task_result_ptr server_response::recv(int id_task) {
+@@ -492,33 +518,61 @@ server_task_result_ptr server_response::recv(int id_task) {
+ void server_response::send(server_task_result_ptr && result) {
+     RES_DBG("sending result for task id = %d\n", result->id);
+ 
+-    std::unique_lock<std::mutex> lock(mutex_results);
+-    for (const auto & id_task : waiting_task_ids) {
+-        if (result->id == id_task) {
+-            RES_DBG("task id = %d pushed to result queue\n", result->id);
+-
+-            queue_results.emplace_back(std::move(result));
+-            condition_results.notify_all();
++    std::shared_ptr<task_mailbox> mb;
++    {
++        std::unique_lock<std::mutex> lock(mutex_results);
++        auto it = mailboxes.find(result->id);
++        if (it == mailboxes.end()) {
+             return;
+         }
++        mb = it->second;
++    }
++    {
++        std::lock_guard<std::mutex> lk(mb->mtx);
++        RES_DBG("task id = %d pushed to result queue\n", result->id);
++        mb->queue.emplace_back(std::move(result));
+     }
++    mb->cv.notify_one();
+ }
+ 
+ void server_response::broadcast(server_task_result_ptr && result) {
+-    std::unique_lock<std::mutex> lock(mutex_results);
+-    for (const auto & id_task : waiting_task_ids) {
++    std::vector<std::pair<int, std::shared_ptr<task_mailbox>>> targets;
++    {
++        std::unique_lock<std::mutex> lock(mutex_results);
++        targets.reserve(mailboxes.size());
++        for (const auto & kv : mailboxes) {
++            targets.emplace_back(kv.first, kv.second);
++        }
++    }
++    for (auto & [id_task, mb] : targets) {
+         RES_DBG("task id = %d pushed to result queue\n", id_task);
+         server_task_result_ptr res_copy(result->clone());
+         res_copy->id = id_task; // override id with target task id
+-        queue_results.emplace_back(std::move(res_copy));
++        {
++            std::lock_guard<std::mutex> lk(mb->mtx);
++            mb->queue.emplace_back(std::move(res_copy));
++        }
++        mb->cv.notify_one();
+     }
+-    condition_results.notify_all();
+ }
+ 
+ void server_response::terminate() {
+-    std::unique_lock<std::mutex> lock(mutex_results);
+-    running = false;
+-    condition_results.notify_all();
++    std::vector<std::shared_ptr<task_mailbox>> targets;
++    {
++        std::unique_lock<std::mutex> lock(mutex_results);
++        running = false;
++        targets.reserve(mailboxes.size());
++        for (const auto & kv : mailboxes) {
++            targets.push_back(kv.second);
++        }
++    }
++    for (auto & mb : targets) {
++        {
++            std::lock_guard<std::mutex> lk(mb->mtx);
++            mb->terminated = true;
++        }
++        mb->cv.notify_all();
++    }
+ }
+ 
+ //
+@@ -531,7 +585,7 @@ void server_response_reader::post_task(server_task && task, bool front) {
+     task.index = 0;
+     id_tasks.insert(task.id);
+     states.push_back(task_result_state());
+-    queue_results.add_waiting_task_id(task.id);
++    mailbox = queue_results.add_waiting_task_id(task.id);
+     queue_tasks.post(std::move(task), front);
+ }
+ 
+@@ -550,7 +604,7 @@ void server_response_reader::post_tasks(std::vector<server_task> && tasks, const
+         }
+     }
+     GGML_ASSERT(states.size() == id_tasks.size());
+-    queue_results.add_waiting_task_ids(id_tasks);
++    mailbox = queue_results.add_waiting_task_ids(id_tasks);
+     queue_tasks.post(std::move(tasks), front);
+ }
+ 
+@@ -562,7 +616,9 @@ bool server_response_reader::has_next() const {
+ // note: if one error is received, it will stop further processing and return error result
+ server_task_result_ptr server_response_reader::next(const std::function<bool()> & should_stop) {
+     while (true) {
+-        server_task_result_ptr result = queue_results.recv_with_timeout(id_tasks, polling_interval_seconds);
++        server_task_result_ptr result = mailbox
++            ? queue_results.recv_with_timeout(mailbox, id_tasks, polling_interval_seconds)
++            : queue_results.recv_with_timeout(id_tasks, polling_interval_seconds);
+         if (result == nullptr) {
+             // timeout, check stop condition
+             if (should_stop()) {
+@@ -614,6 +670,7 @@ server_response_reader::batch_response server_response_reader::wait_for_all(cons
+ 
+ void server_response_reader::stop() {
+     queue_results.remove_waiting_task_ids(id_tasks);
++    mailbox.reset();
+     if (has_next() && !cancelled) {
+         // if tasks is not finished yet, cancel them
+         cancelled = true;
+diff --git a/tools/server/server-queue.h b/tools/server/server-queue.h
+index 2e3f628b9..fca537da0 100644
+--- a/tools/server/server-queue.h
++++ b/tools/server/server-queue.h
+@@ -5,8 +5,10 @@
+ #include <condition_variable>
+ #include <deque>
+ #include <exception>
++#include <memory>
+ #include <mutex>
+ #include <thread>
++#include <unordered_map>
+ #include <vector>
+ #include <unordered_set>
+ 
+@@ -158,23 +160,31 @@ private:
+ // struct for managing server responses
+ // in most cases, use server_response_reader to retrieve results
+ struct server_response {
++public:
++    // Per-reader mailbox: eliminates O(N^2) notify_all() thundering herd across concurrent
++    // streaming HTTP threads and isolates each reader's mutex onto its own cache line.
++    struct alignas(64) task_mailbox {
++        std::mutex mtx;
++        std::condition_variable cv;
++        std::deque<server_task_result_ptr> queue;
++        bool terminated = false;
++    };
++
+ private:
+     bool running = true;
+ 
+-    // for keeping track of all tasks waiting for the result
+-    std::unordered_set<int> waiting_task_ids;
+-
+-    // the main result queue (using ptr for polymorphism)
+-    std::vector<server_task_result_ptr> queue_results;
++    // maps each waiting task_id -> shared mailbox for that reader
++    std::unordered_map<int, std::shared_ptr<task_mailbox>> mailboxes;
+ 
+     std::mutex mutex_results;
+-    std::condition_variable condition_results;
++
++    std::shared_ptr<task_mailbox> get_or_create_mailbox(const std::unordered_set<int> & id_tasks);
+ 
+ public:
+     // add the id_task to the list of tasks waiting for response
+-    void add_waiting_task_id(int id_task);
++    std::shared_ptr<task_mailbox> add_waiting_task_id(int id_task);
+ 
+-    void add_waiting_task_ids(const std::unordered_set<int> & id_tasks);
++    std::shared_ptr<task_mailbox> add_waiting_task_ids(const std::unordered_set<int> & id_tasks);
+ 
+     // when the request is finished, we can remove task associated with it
+     void remove_waiting_task_id(int id_task);
+@@ -190,6 +200,9 @@ public:
+     // if timeout is reached, nullptr is returned
+     server_task_result_ptr recv_with_timeout(const std::unordered_set<int> & id_tasks, int timeout);
+ 
++    // fast path for server_response_reader holding its cached mailbox (zero global mutex lock per token)
++    server_task_result_ptr recv_with_timeout(const std::shared_ptr<task_mailbox> & mb, const std::unordered_set<int> & id_tasks, int timeout);
++
+     // single-task version of recv()
+     server_task_result_ptr recv(int id_task);
+ 
+@@ -211,6 +224,7 @@ struct server_response_reader {
+     std::unordered_set<int> id_tasks;
+     server_queue & queue_tasks;
+     server_response & queue_results;
++    std::shared_ptr<server_response::task_mailbox> mailbox;
+     size_t received_count = 0;
+     bool cancelled = false;
+     int polling_interval_seconds;

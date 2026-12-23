@@ -1,0 +1,155 @@
+diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
+index 5128299b5..bd500f488 100644
+--- a/tools/server/server-context.cpp
++++ b/tools/server/server-context.cpp
+@@ -49,10 +49,38 @@
+ 
+ #include <atomic>
+ #include <condition_variable>
++#include <cstdlib>
+ #include <mutex>
+ #include <thread>
+ #include <vector>
+ 
++#if defined(_WIN32)
++static DWORD_PTR parse_cpu_mask_env(const char * env_name) {
++    const char * raw = std::getenv(env_name);
++    if (!raw || raw[0] == '\0') {
++        return 0;
++    }
++    char * end = nullptr;
++    const unsigned long long val = std::strtoull(raw, &end, 16);
++    if (end == raw || val == 0) {
++        return 0;
++    }
++    return static_cast<DWORD_PTR>(val);
++}
++
++static void pin_current_thread_from_env(const char * env_name, const char * role, std::atomic<bool> & logged) {
++    const DWORD_PTR mask = parse_cpu_mask_env(env_name);
++    if (mask == 0) {
++        return;
++    }
++    if (SetThreadAffinityMask(GetCurrentThread(), mask) != 0) {
++        if (!logged.exchange(true, std::memory_order_relaxed)) {
++            SRV_INF("pinned %s thread(s) via %s=0x%llx\n", role, env_name, static_cast<unsigned long long>(mask));
++        }
++    }
++}
++#endif
++
+ // Persistent worker pool for parallel per-slot CPU sampling when multiple slots
+ // generate concurrently (e.g. parallel=24 non-SPEC TG). Avoids serializing 24x
+ // full-vocab top_k/top_p/softmax passes on the single server main thread.
+@@ -142,6 +170,10 @@ private:
+     }
+ 
+     void worker_loop() {
++#if defined(_WIN32)
++        static std::atomic<bool> sample_pin_logged { false };
++        pin_current_thread_from_env("LLAMA_SERVER_MAIN_CPU_MASK", "sample-pool", sample_pin_logged);
++#endif
+         uint64_t seen = 0;
+         for (;;) {
+             size_t   cur_n   = 0;
+@@ -6199,6 +6231,10 @@ bool server_context::load_model(common_params & params) {
+ }
+ 
+ void server_context::start_loop() {
++#if defined(_WIN32)
++    static std::atomic<bool> main_pin_logged { false };
++    pin_current_thread_from_env("LLAMA_SERVER_MAIN_CPU_MASK", "server-main", main_pin_logged);
++#endif
+     auto & params = impl->params_base;
+     impl->queue_tasks.start_loop(params.sleep_idle_seconds * 1000);
+ }
+diff --git a/tools/server/server-http.cpp b/tools/server/server-http.cpp
+index b3f17debe..acc8b6400 100644
+--- a/tools/server/server-http.cpp
++++ b/tools/server/server-http.cpp
+@@ -7,8 +7,10 @@
+ #include <cpp-httplib/httplib.h>
+ 
+ #include <algorithm>
++#include <atomic>
+ #include <cctype>
+ #include <cstdio>
++#include <cstdlib>
+ #include <functional>
+ #include <future>
+ #include <memory>
+@@ -16,6 +18,32 @@
+ #include <thread>
+ #include <mutex>
+ 
++#if defined(_WIN32)
++#    ifndef WIN32_LEAN_AND_MEAN
++#        define WIN32_LEAN_AND_MEAN
++#    endif
++#    ifndef NOMINMAX
++#        define NOMINMAX
++#    endif
++#    include <windows.h>
++
++static DWORD_PTR server_http_cpu_mask() {
++    static const DWORD_PTR mask = []() -> DWORD_PTR {
++        const char * raw = std::getenv("LLAMA_SERVER_HTTP_CPU_MASK");
++        if (!raw || raw[0] == '\0') {
++            return 0;
++        }
++        char * end = nullptr;
++        const unsigned long long val = std::strtoull(raw, &end, 16);
++        if (end == raw || val == 0) {
++            return 0;
++        }
++        return static_cast<DWORD_PTR>(val);
++    }();
++    return mask;
++}
++#endif
++
+ //
+ // HTTP implementation using cpp-httplib
+ //
+@@ -33,7 +61,28 @@ class server_http_task_queue : public httplib::TaskQueue {
+     httplib::ThreadPool & pool;
+ public:
+     explicit server_http_task_queue(httplib::ThreadPool & pool) : pool(pool) {}
+-    bool enqueue(std::function<void()> fn) override { return pool.enqueue(std::move(fn)); }
++    bool enqueue(std::function<void()> fn) override {
++#if defined(_WIN32)
++        const DWORD_PTR mask = server_http_cpu_mask();
++        if (mask != 0) {
++            return pool.enqueue([fn = std::move(fn), mask]() {
++                thread_local DWORD_PTR pinned_mask = 0;
++                if (pinned_mask != mask) {
++                    if (SetThreadAffinityMask(GetCurrentThread(), mask) != 0) {
++                        static std::atomic<bool> logged { false };
++                        if (!logged.exchange(true, std::memory_order_relaxed)) {
++                            SRV_INF("pinned http-pool worker threads via LLAMA_SERVER_HTTP_CPU_MASK=0x%llx\n",
++                                static_cast<unsigned long long>(mask));
++                        }
++                    }
++                    pinned_mask = mask;
++                }
++                fn();
++            });
++        }
++#endif
++        return pool.enqueue(std::move(fn));
++    }
+     // note: must call join() to drain the pool
+     void shutdown() override { /* no-op */ }
+ };
+@@ -676,6 +725,11 @@ bool server_http_context::start() {
+     for (size_t i = 0; i < pimpl->servers.size(); ++i) {
+         const auto & srv = pimpl->servers[i];
+         pimpl->threads.emplace_back([srv = srv.get(), addr = listening_addresses[i]] {
++#if defined(_WIN32)
++            if (const DWORD_PTR mask = server_http_cpu_mask(); mask != 0) {
++                SetThreadAffinityMask(GetCurrentThread(), mask);
++            }
++#endif
+             if (!srv->listen_after_bind()) {
+                 SRV_ERR("listener on %s stopped unexpectedly\n", addr.c_str());
+             }

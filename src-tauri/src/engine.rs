@@ -1547,10 +1547,16 @@ fn write_nobsproof_batch(
     } else {
         ""
     };
-    let cuda_vitals_env: String = crate::runtime_settings::cuda_launch_env_pairs()
+    let mut cuda_vitals_env: String = crate::runtime_settings::cuda_launch_env_pairs()
         .into_iter()
         .map(|(k, v)| format!("set \"{k}={v}\"\r\n"))
         .collect();
+    if let Some(split) = crate::cpu_topology::split_ccd_masks_for_launch(&assembled.cmd_args, config) {
+        cuda_vitals_env.push_str(&format!(
+            "set \"LLAMA_SERVER_MAIN_CPU_MASK={}\"\r\nset \"LLAMA_SERVER_HTTP_CPU_MASK={}\"\r\n",
+            split.main_mask_hex, split.http_mask_hex
+        ));
+    }
     let model_path_arg = assembled
         .cmd_args
         .windows(2)

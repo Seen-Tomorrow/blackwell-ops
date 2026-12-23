@@ -393,6 +393,11 @@ impl EngineStack {
         for (k, v) in crate::runtime_settings::cuda_launch_env_pairs() {
             cmd.env(k, v);
         }
+        let split_ccd = crate::cpu_topology::split_ccd_masks_for_launch(&cmd_args, config);
+        if let Some(ref split) = split_ccd {
+            cmd.env("LLAMA_SERVER_MAIN_CPU_MASK", &split.main_mask_hex)
+                .env("LLAMA_SERVER_HTTP_CPU_MASK", &split.http_mask_hex);
+        }
         if !config.model_path.trim().is_empty() {
             let prof_path = crate::moe_profile::profile_path_for_model(&config.model_path);
             cmd.env("LLAMA_MOE_CACHE_PROFILE", &prof_path);
@@ -450,8 +455,20 @@ impl EngineStack {
         if !wrapping {
             // OS safety net: job close on app death kills this engine even if we skip explicit teardown.
             crate::engine_job::assign_engine_to_job(pid, &config.alias, slot_idx, config.port);
-            // OS process affinity via owned child handle (verified with GetProcessAffinityMask).
-            crate::cpu_topology::apply_process_affinity_for_child(&child, &cmd_args);
+            if let Some(ref split) = split_ccd {
+                // Split-CCD uses per-thread affinity (main/sampler on V-Cache, HTTP I/O on compute CCD);
+                // a whole-process mask on V-Cache would block HTTP threads from pinning to CCD1.
+                let msg = format!(
+                    "[cpu-affinity] split-CCD pid={pid} main=0x{} (V-Cache) http=0x{} (compute) — per-thread masks active",
+                    split.main_mask_hex, split.http_mask_hex
+                );
+                log::info!("{msg}");
+                crate::session_log::append_session_line(&msg);
+                crate::output_console::emit_blackwell_output_console_debug_line(&msg);
+            } else {
+                // OS process affinity via owned child handle (verified with GetProcessAffinityMask).
+                crate::cpu_topology::apply_process_affinity_for_child(&child, &cmd_args);
+            }
         } else {
             crate::engine_job::assign_engine_to_job(
                 spawned_pid,
@@ -650,7 +667,9 @@ impl EngineStack {
                     return Err(LAUNCH_CANCELLED.to_string());
                 }
                 pid = engine_pid;
-                crate::cpu_topology::apply_process_affinity_from_args(pid, &cmd_args);
+                if split_ccd.is_none() {
+                    crate::cpu_topology::apply_process_affinity_from_args(pid, &cmd_args);
+                }
                 crate::engine_job::assign_engine_to_job(pid, &config.alias, slot_idx, config.port);
             } else {
                 crate::output_console::emit_blackwell_output_console_debug_line(format!(

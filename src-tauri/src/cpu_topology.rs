@@ -116,6 +116,75 @@ pub struct AffinityPlan {
     pub l3_mib: u64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SplitCcdMasks {
+    /// Hex mask for llama-server main loop + sampling worker pool (V-Cache CCD).
+    pub main_mask_hex: String,
+    /// Hex mask for cpp-httplib listener + HTTP/SSE worker pool (compute CCD).
+    pub http_mask_hex: String,
+}
+
+/// True when this host has an asymmetric dual-CCD topology within processor group 0
+/// (e.g. Ryzen 9950X3D) where HTTP I/O threads can be offloaded to the non-V-Cache CCD.
+pub fn has_asymmetric_dual_ccd_with(topo: &CpuTopology) -> bool {
+    let (Some(v), Some(c)) = (topo.vcache_idx, topo.compute_idx) else {
+        return false;
+    };
+    let (Some(vc), Some(cc)) = (topo.ccd(v), topo.ccd(c)) else {
+        return false;
+    };
+    vc.group == 0 && cc.group == 0 && vc.lp_mask != 0 && cc.lp_mask != 0
+}
+
+pub fn has_asymmetric_dual_ccd() -> bool {
+    has_asymmetric_dual_ccd_with(topology())
+}
+
+/// Compute per-thread split-CCD masks (`LLAMA_SERVER_MAIN_CPU_MASK` / `LLAMA_SERVER_HTTP_CPU_MASK`)
+/// for an explicit topology snapshot. Returns `None` on single-CCD, symmetric, multi-group,
+/// or `AffinityMode::Off` hosts.
+pub fn split_ccd_masks_with(
+    topo: &CpuTopology,
+    mode: AffinityMode,
+    main_mask_override_hex: Option<&str>,
+) -> Option<SplitCcdMasks> {
+    if mode == AffinityMode::Off || !has_asymmetric_dual_ccd_with(topo) {
+        return None;
+    }
+    let compute = topo.ccd(topo.compute_idx?)?;
+    let main_mask_hex = match main_mask_override_hex {
+        Some(hex) if !hex.trim().is_empty() => hex.trim().to_string(),
+        _ => plan_affinity_with(topo, mode, None)?.cpu_mask_hex,
+    };
+    Some(SplitCcdMasks {
+        main_mask_hex,
+        http_mask_hex: format_group_mask_hex(compute.group, compute.lp_mask),
+    })
+}
+
+/// Resolve split-CCD per-thread masks for a concrete llama-server launch.
+/// Active only when the runtime toggle is enabled, CPU affinity is active (not OFF / host offload),
+/// the launch args carry a group-0 `--cpu-mask`, and the host has an asymmetric dual-CCD topology.
+pub fn split_ccd_masks_for_launch(
+    args: &[String],
+    config: &EngineConfig,
+) -> Option<SplitCcdMasks> {
+    if !crate::runtime_settings::cpu_http_split_ccd_enabled()
+        || crate::runtime_settings::affinity_bypassed()
+    {
+        return None;
+    }
+    let mode = affinity_mode_from_config(config);
+    if mode == AffinityMode::Off || launch_looks_like_host_offload(args, config) {
+        return None;
+    }
+    let (group, mask) = cpu_group_mask_from_args(args)?;
+    if group != 0 || mask == 0 {
+        return None;
+    }
+    split_ccd_masks_with(topology(), mode, Some(&format!("{mask:x}")))
+}
+
 static TOPOLOGY: OnceLock<CpuTopology> = OnceLock::new();
 
 /// Cached topology (Windows GLPIE). Empty / single-CCD on failure or non-Windows.
@@ -1389,5 +1458,26 @@ mod tests {
             "engram-Q8_0.gguf".into(),
         ];
         assert!(launch_looks_like_host_offload(&with_ple, &cfg));
+    }
+
+    #[test]
+    fn split_ccd_masks_on_x3d_and_absent_on_single_ccd() {
+        let t = x3d_topo();
+        assert!(has_asymmetric_dual_ccd_with(&t));
+        let m16 = split_ccd_masks_with(&t, AffinityMode::Vcache16, None).expect("vcache16 split");
+        assert_eq!(m16.main_mask_hex, "ffff");
+        assert_eq!(m16.http_mask_hex, "ffff0000");
+
+        let m8 = split_ccd_masks_with(&t, AffinityMode::Auto, None).expect("auto 8t split");
+        assert_eq!(m8.main_mask_hex, "ff00");
+        assert_eq!(m8.http_mask_hex, "ffff0000");
+
+        assert!(split_ccd_masks_with(&t, AffinityMode::Off, None).is_none());
+
+        // Single-CCD 7800X3D should never activate split-CCD.
+        let cores = (0..8u32).map(|i| 0b11u64 << (i * 2)).collect::<Vec<_>>();
+        let single = topology_from_l3_and_cores(&[(0xffff, 96 * 1024 * 1024)], &cores);
+        assert!(!has_asymmetric_dual_ccd_with(&single));
+        assert!(split_ccd_masks_with(&single, AffinityMode::Vcache16, None).is_none());
     }
 }

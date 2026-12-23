@@ -17,6 +17,15 @@ pub struct RuntimeSettings {
     /// `auto` = V-Cache pin. `off` = do not inject `--cpu-mask` / `--threads`.
     #[serde(default = "default_affinity")]
     pub cpu_affinity: String,
+    /// On asymmetric dual-CCD X3D CPUs, pin llama-server main + sampler threads to the V-Cache CCD
+    /// (`LLAMA_SERVER_MAIN_CPU_MASK`) and offload HTTP/SSE workers to the compute CCD
+    /// (`LLAMA_SERVER_HTTP_CPU_MASK`) instead of restricting the whole process mask. Default true.
+    #[serde(default = "default_true")]
+    pub cpu_http_split_ccd: bool,
+    /// Enable SSE2 read-only fast CPU sampling (`LLAMA_FAST_CPU_SAMPLING=0` when false).
+    /// Eliminates the 3 MB/slot `cur[n_vocab]` buffer write on 248K-vocab models. Default true.
+    #[serde(default = "default_true")]
+    pub cpu_fast_sampling: bool,
     /// Allow patched ggml-master to allocate >= 64 MiB host CPU buffers with 2 MiB
     /// Windows large pages when `SeLockMemoryPrivilege` is held. `false` sets
     /// `GGML_NO_LARGE_PAGES=1` on spawned engines.
@@ -93,6 +102,8 @@ impl Default for RuntimeSettings {
         Self {
             session_log: true,
             cpu_affinity: default_affinity(),
+            cpu_http_split_ccd: true,
+            cpu_fast_sampling: true,
             large_pages: true,
             moe_cache_prewarm: true,
             moe_cache_prefetch: default_prefetch(),
@@ -119,6 +130,9 @@ pub struct RuntimeSettingsStatus {
     pub session_log_env: Option<bool>,
     pub session_dir: Option<String>,
     pub cpu_affinity: String,
+    pub cpu_http_split_ccd: bool,
+    pub cpu_has_dual_ccd: bool,
+    pub cpu_fast_sampling: bool,
     pub large_pages: bool,
     /// True when the current Windows account token holds `SeLockMemoryPrivilege`.
     pub large_pages_privilege: bool,
@@ -227,6 +241,10 @@ pub fn affinity_bypassed() -> bool {
     normalize_affinity(&load().cpu_affinity) == "off"
 }
 
+pub fn cpu_http_split_ccd_enabled() -> bool {
+    load().cpu_http_split_ccd
+}
+
 pub fn large_pages_enabled() -> bool {
     load().large_pages
 }
@@ -245,6 +263,9 @@ pub fn moe_cache_prefetch_env() -> &'static str {
 
 pub fn cuda_launch_env_pairs_for(s: &RuntimeSettings) -> Vec<(&'static str, String)> {
     let mut out = Vec::new();
+    if !s.cpu_fast_sampling {
+        out.push(("LLAMA_FAST_CPU_SAMPLING", "0".to_string()));
+    }
     if s.cuda_graph_debug {
         out.push(("GGML_CUDA_GRAPH_DEBUG", "1".to_string()));
     }
@@ -414,6 +435,9 @@ pub fn status() -> RuntimeSettingsStatus {
         session_log_env: crate::session_log::env_lock(),
         session_dir: crate::session_log::current_dir().map(|p| p.to_string_lossy().to_string()),
         cpu_affinity: settings.cpu_affinity,
+        cpu_http_split_ccd: settings.cpu_http_split_ccd,
+        cpu_has_dual_ccd: crate::cpu_topology::has_asymmetric_dual_ccd(),
+        cpu_fast_sampling: settings.cpu_fast_sampling,
         large_pages: settings.large_pages,
         large_pages_privilege: has_lock_memory_privilege(),
         moe_cache_prewarm: settings.moe_cache_prewarm,
@@ -444,6 +468,8 @@ pub async fn set_runtime_settings(
     session_log: bool,
     cpu_affinity: String,
     large_pages: bool,
+    cpu_http_split_ccd: Option<bool>,
+    cpu_fast_sampling: Option<bool>,
     moe_cache_prewarm: Option<bool>,
     moe_cache_prefetch: Option<String>,
     cuda_graph_debug: Option<bool>,
@@ -463,6 +489,8 @@ pub async fn set_runtime_settings(
         let settings = RuntimeSettings {
             session_log,
             cpu_affinity: normalize_affinity(&cpu_affinity),
+            cpu_http_split_ccd: cpu_http_split_ccd.unwrap_or(prev.cpu_http_split_ccd),
+            cpu_fast_sampling: cpu_fast_sampling.unwrap_or(prev.cpu_fast_sampling),
             large_pages,
             moe_cache_prewarm: moe_cache_prewarm.unwrap_or(prev.moe_cache_prewarm),
             moe_cache_prefetch: moe_cache_prefetch
@@ -494,9 +522,11 @@ pub async fn set_runtime_settings(
             crate::session_log::set_runtime_enabled(settings.session_log);
         }
         log::info!(
-            "[runtime] session_log={} cpu_affinity={} large_pages={} moe_prewarm={} moe_prefetch={} cuda_graph_debug={} cuda_pdl={} cuda_p2p={} cuda_blackwell_fast={} ar_p2p=({}s/{}b/{}ns) bw_fast=(min_n={} moe={} fa={}) (env_lock={:?})",
+            "[runtime] session_log={} cpu_affinity={} cpu_http_split_ccd={} cpu_fast_sampling={} large_pages={} moe_prewarm={} moe_prefetch={} cuda_graph_debug={} cuda_pdl={} cuda_p2p={} cuda_blackwell_fast={} ar_p2p=({}s/{}b/{}ns) bw_fast=(min_n={} moe={} fa={}) (env_lock={:?})",
             settings.session_log,
             settings.cpu_affinity,
+            settings.cpu_http_split_ccd,
+            settings.cpu_fast_sampling,
             settings.large_pages,
             settings.moe_cache_prewarm,
             settings.moe_cache_prefetch,
@@ -548,6 +578,8 @@ mod tests {
         let s: RuntimeSettings = serde_json::from_str("{}").unwrap();
         assert!(s.session_log);
         assert_eq!(s.cpu_affinity, "auto");
+        assert!(s.cpu_http_split_ccd);
+        assert!(s.cpu_fast_sampling);
         assert!(s.large_pages);
         assert!(s.moe_cache_prewarm);
         assert_eq!(s.moe_cache_prefetch, "auto");
@@ -569,6 +601,7 @@ mod tests {
         let mut s = RuntimeSettings::default();
         assert!(cuda_launch_env_pairs_for(&s).is_empty());
 
+        s.cpu_fast_sampling = false;
         s.cuda_p2p = true;
         s.cuda_ar_p2p_slots = 64;
         s.cuda_ar_p2p_blocks = 1;
@@ -578,6 +611,7 @@ mod tests {
         s.cuda_bw_min_n = 24;
         s.cuda_bw_moe = false;
         let pairs = cuda_launch_env_pairs_for(&s);
+        assert!(pairs.contains(&("LLAMA_FAST_CPU_SAMPLING", "0".to_string())));
         assert!(pairs.contains(&("GGML_CUDA_P2P", "1".to_string())));
         assert!(pairs.contains(&("GGML_CUDA_AR_P2P_SLOTS", "64".to_string())));
         assert!(pairs.contains(&("GGML_CUDA_AR_P2P_BLOCKS", "1".to_string())));
