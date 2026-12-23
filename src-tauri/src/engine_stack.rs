@@ -1145,7 +1145,7 @@ impl EngineStack {
 
         let mut exit_code: Option<i32> = None;
         if let Some(proc) = proc_to_stop.as_mut() {
-            for _ in 0..5 {
+            for _ in 0..16 {
                 if let Ok(Some(status)) = proc.try_wait() {
                     exit_code = status.code();
                     break;

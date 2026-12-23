@@ -1,9 +1,9 @@
 diff --git a/ggml/src/ggml-cuda/bw-fattn.cu b/ggml/src/ggml-cuda/bw-fattn.cu
 new file mode 100644
-index 000000000..1ce93dc79
+index 000000000..7178cbcee
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/bw-fattn.cu
-@@ -0,0 +1,2352 @@
+@@ -0,0 +1,2335 @@
 +#include "bw-common.cuh"
 +#include "bw-fattn.cuh"
 +#include "common-math.cuh"
@@ -1131,7 +1131,7 @@ index 000000000..1ce93dc79
 +}
 +
 +template <int D, int BC, int MIN_BLKS>
-+static void bw_fattn_launch_mxfp8(
++static bool bw_fattn_launch_mxfp8(
 +        int device,
 +        const float * Q,
 +        const uint8_t * K_fp8,
@@ -1157,15 +1157,15 @@ index 000000000..1ce93dc79
 +    constexpr int V_STRIDE   = 48;
 +    constexpr size_t smem_bytes = 2 * ((size_t) BC * K_STRIDE + (size_t) K_STEPS_PV * D * V_STRIDE + (size_t) BC * K_STEPS_QK + (size_t) K_STEPS_PV * D);
 +
-+    static bool raised[GGML_CUDA_MAX_DEVICES] = { false };
-+    if (!raised[device] && smem_bytes > 48 * 1024) {
-+        cudaFuncSetAttribute(k_bw_fattn_mxfp8<D, BC, MIN_BLKS>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int) smem_bytes);
-+        raised[device] = true;
++    static std::atomic<bool> raised[GGML_CUDA_MAX_DEVICES] = {};
++    if (!bw_ensure_dynamic_smem(k_bw_fattn_mxfp8<D, BC, MIN_BLKS>, raised, device, smem_bytes)) {
++        return false;
 +    }
 +
 +    k_bw_fattn_mxfp8<D, BC, MIN_BLKS><<<grid, 128, smem_bytes, stream>>>(
 +        Q, K_fp8, K_sf, V_fp8, V_sf, mask, sinks, kv_bounds, dst, O_part, ML_part,
 +        scale, N_q, N_kv, N_kv_pad, H_q, H_kv, gqa_ratio, gqa_pack, gqa_groups, split_kv, sQ1, sQ2, sM1);
++    return true;
 +}
 +
 +// ============================================================================
@@ -1257,6 +1257,38 @@ index 000000000..1ce93dc79
 +//   - SPARSE == true:  gathers only compacted visible KV rows per query tile
 +//                      (cp.async K_fp8 overlapped with on-the-fly V transpose).
 +// ============================================================================
++
++#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 1200
++template <int NTHREADS>
++static __device__ __forceinline__ void bw_fattn_d512_issue_dense_stage(
++        uint8_t * smem_K, uint8_t * smem_V, uint8_t * smem_Ks, uint8_t * smem_Vs,
++        const uint8_t * K_h, const uint8_t * V_h, const uint8_t * Ks_h, const uint8_t * Vs_h,
++        int kb, int stage, int tid_blk) {
++    constexpr int D = 512, BC = 32, K_STEPS_QK = 16, K_STRIDE = D + 16, V_STRIDE = 48;
++    constexpr size_t K_BYTES = (size_t) BC * K_STRIDE;
++    constexpr size_t V_BYTES = (size_t) D * V_STRIDE;
++    constexpr size_t KS_BYTES = (size_t) BC * K_STEPS_QK;
++    constexpr size_t VS_BYTES = (size_t) D;
++
++    const uint8_t * gK = K_h + (int64_t) kb * BC * D;
++    uint8_t * sK = smem_K + stage * K_BYTES;
++    for (int i = tid_blk; i < BC * (D / 16); i += NTHREADS) {
++        bw_fa_cp_async_16(sK + (i >> 5) * K_STRIDE + (i & 31) * 16, gK + i * 16);
++    }
++    const uint8_t * gV = V_h + (int64_t) kb * D * 32;
++    uint8_t * sV = smem_V + stage * V_BYTES;
++    for (int i = tid_blk; i < D * 2; i += NTHREADS) {
++        bw_fa_cp_async_16(sV + (i >> 1) * V_STRIDE + (i & 1) * 16, gV + i * 16);
++    }
++    if (tid_blk < (int) (KS_BYTES / 16)) {
++        bw_fa_cp_async_16(smem_Ks + stage * KS_BYTES + tid_blk * 16, Ks_h + (int64_t) kb * BC * K_STEPS_QK + tid_blk * 16);
++    }
++    if (tid_blk < (int) (VS_BYTES / 16)) {
++        bw_fa_cp_async_16(smem_Vs + stage * VS_BYTES + tid_blk * 16, Vs_h + (int64_t) kb * D + tid_blk * 16);
++    }
++    bw_fa_cp_async_commit();
++}
++#endif
 +
 +template <int BR, bool SPARSE, int V_KIND>
 +static __global__ void __launch_bounds__((BR * 4), 1) k_bw_fattn_mxfp8_d512(
@@ -1481,23 +1513,8 @@ index 000000000..1ce93dc79
 +        const int n_kv_blk32 = N_kv_pad / 32;
 +        const uint8_t * V_h  = V_fp8 + (int64_t) h_kv * n_kv_blk32 * D * 32;
 +        const uint8_t * Vs_h = V_sf  + (int64_t) h_kv * n_kv_blk32 * D;
-+        const uint8_t * gK = K_h + (int64_t) kb_start * BC * D;
-+        uint8_t * sK0 = smem_K;
-+        for (int i = tid_blk; i < BC * (D / 16); i += NTHREADS) {
-+            bw_fa_cp_async_16(sK0 + (i >> 5) * K_STRIDE + (i & 31) * 16, gK + i * 16);
-+        }
-+        const uint8_t * gV = V_h + (int64_t) kb_start * D * 32;
-+        uint8_t * sV0 = smem_V;
-+        for (int i = tid_blk; i < D * 2; i += NTHREADS) {
-+            bw_fa_cp_async_16(sV0 + (i >> 1) * V_STRIDE + (i & 1) * 16, gV + i * 16);
-+        }
-+        if (tid_blk < (int) (KS_BYTES / 16)) {
-+            bw_fa_cp_async_16(smem_Ks + tid_blk * 16, Ks_h + (int64_t) kb_start * BC * K_STEPS_QK + tid_blk * 16);
-+        }
-+        if (tid_blk < (int) (VS_BYTES / 16)) {
-+            bw_fa_cp_async_16(smem_Vs + tid_blk * 16, Vs_h + (int64_t) kb_start * D + tid_blk * 16);
-+        }
-+        bw_fa_cp_async_commit();
++        bw_fattn_d512_issue_dense_stage<NTHREADS>(
++            smem_K, smem_V, smem_Ks, smem_Vs, K_h, V_h, Ks_h, Vs_h, kb_start, stage, tid_blk);
 +    }
 +
 +    for (int kb = kb_start; kb < kb_end; ++kb) {
@@ -1505,27 +1522,11 @@ index 000000000..1ce93dc79
 +        if constexpr (!SPARSE) {
 +            next_stage = stage ^ 1;
 +            if (kb + 1 < kb_end) {
-+                const int nkb = kb + 1;
 +                const int n_kv_blk32 = N_kv_pad / 32;
 +                const uint8_t * V_h  = V_fp8 + (int64_t) h_kv * n_kv_blk32 * D * 32;
 +                const uint8_t * Vs_h = V_sf  + (int64_t) h_kv * n_kv_blk32 * D;
-+                const uint8_t * gK = K_h + (int64_t) nkb * BC * D;
-+                uint8_t * sKn = smem_K + next_stage * K_BYTES;
-+                for (int i = tid_blk; i < BC * (D / 16); i += NTHREADS) {
-+                    bw_fa_cp_async_16(sKn + (i >> 5) * K_STRIDE + (i & 31) * 16, gK + i * 16);
-+                }
-+                const uint8_t * gV = V_h + (int64_t) nkb * D * 32;
-+                uint8_t * sVn = smem_V + next_stage * V_BYTES;
-+                for (int i = tid_blk; i < D * 2; i += NTHREADS) {
-+                    bw_fa_cp_async_16(sVn + (i >> 1) * V_STRIDE + (i & 1) * 16, gV + i * 16);
-+                }
-+                if (tid_blk < (int) (KS_BYTES / 16)) {
-+                    bw_fa_cp_async_16(smem_Ks + next_stage * KS_BYTES + tid_blk * 16, Ks_h + (int64_t) nkb * BC * K_STEPS_QK + tid_blk * 16);
-+                }
-+                if (tid_blk < (int) (VS_BYTES / 16)) {
-+                    bw_fa_cp_async_16(smem_Vs + next_stage * VS_BYTES + tid_blk * 16, Vs_h + (int64_t) nkb * D + tid_blk * 16);
-+                }
-+                bw_fa_cp_async_commit();
++                bw_fattn_d512_issue_dense_stage<NTHREADS>(
++                    smem_K, smem_V, smem_Ks, smem_Vs, K_h, V_h, Ks_h, Vs_h, kb + 1, next_stage, tid_blk);
 +                bw_fa_cp_async_wait<1>();
 +            } else {
 +                bw_fa_cp_async_wait<0>();
@@ -1959,7 +1960,7 @@ index 000000000..1ce93dc79
 +}
 +
 +template <int BR, bool SPARSE, int V_KIND>
-+static void bw_fattn_launch_mxfp8_d512(
++static bool bw_fattn_launch_mxfp8_d512(
 +        int device,
 +        const float * Q,
 +        const uint8_t * K_fp8,
@@ -1990,10 +1991,9 @@ index 000000000..1ce93dc79
 +        (size_t) BR * 32 * 4 +
 +        (SPARSE ? (size_t) 32 * sizeof(int32_t) : 0);
 +
-+    static bool raised[GGML_CUDA_MAX_DEVICES] = { false };
-+    if (!raised[device] && smem_bytes > 48 * 1024) {
-+        cudaFuncSetAttribute(k_bw_fattn_mxfp8_d512<BR, SPARSE, V_KIND>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int) smem_bytes);
-+        raised[device] = true;
++    static std::atomic<bool> raised[GGML_CUDA_MAX_DEVICES] = {};
++    if (!bw_ensure_dynamic_smem(k_bw_fattn_mxfp8_d512<BR, SPARSE, V_KIND>, raised, device, smem_bytes)) {
++        return false;
 +    }
 +
 +    k_bw_fattn_mxfp8_d512<BR, SPARSE, V_KIND><<<grid, NTHREADS, smem_bytes, stream>>>(
@@ -2001,6 +2001,7 @@ index 000000000..1ce93dc79
 +        mask, sinks, kv_bounds, dst, O_part, ML_part,
 +        scale, N_q, N_kv, N_kv_total, N_kv_pad, n_kv_max,
 +        H_q, H_kv, gqa_ratio, gqa_pack, gqa_groups, split_kv, sQ1, sQ2, sV1, sV2, sM1);
++    return true;
 +}
 +
 +bool bw_fattn_try(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
@@ -2273,62 +2274,44 @@ index 000000000..1ce93dc79
 +    // Stage 3: main FlashAttention kernel
 +    const dim3 grid_fa((unsigned) n_tiles_q, (unsigned) (gqa_groups * split_kv), (unsigned) H_kv);
 +    const half * mask_ptr = mask ? (const half *) mask->data : nullptr;
++    bool launched = false;
++#define BW_D512_SPARSE(BR_, VK_, SV1_, SV2_) \
++    bw_fattn_launch_mxfp8_d512<BR_, true, VK_>(ctx.device, (const float *) Q->data, K_fp8.ptr, K_sf.ptr, nullptr, nullptr, \
++        V->data, kv_rows_ptr, sparse_idx.ptr, sparse_cnt.ptr, mask_ptr, sinks_ptr, nullptr, \
++        (float *) dst->data, O_part.ptr, ML_part.ptr, scale, \
++        N_q, N_kv, N_kv_total, N_kv_pad, n_kv_max_tile, H_q, H_kv, gqa_ratio, gqa_pack, gqa_groups, split_kv, \
++        sQ1, sQ2, SV1_, SV2_, sM1, grid_fa, stream)
++
 +    if (D == 64) {
-+        bw_fattn_launch_mxfp8<64, 64, 2>(ctx.device, (const float *) Q->data, K_fp8.ptr, K_sf.ptr, V_fp8.ptr, V_sf.ptr,
++        launched = bw_fattn_launch_mxfp8<64, 64, 2>(ctx.device, (const float *) Q->data, K_fp8.ptr, K_sf.ptr, V_fp8.ptr, V_sf.ptr,
 +            mask_ptr, sinks_ptr, kv_bounds.ptr, (float *) dst->data, O_part.ptr, ML_part.ptr, scale,
 +            N_q, N_kv, N_kv_pad, H_q, H_kv, gqa_ratio, gqa_pack, gqa_groups, split_kv, sQ1, sQ2, sM1, grid_fa, stream);
 +    } else if (D == 128) {
-+        bw_fattn_launch_mxfp8<128, 64, 2>(ctx.device, (const float *) Q->data, K_fp8.ptr, K_sf.ptr, V_fp8.ptr, V_sf.ptr,
++        launched = bw_fattn_launch_mxfp8<128, 64, 2>(ctx.device, (const float *) Q->data, K_fp8.ptr, K_sf.ptr, V_fp8.ptr, V_sf.ptr,
 +            mask_ptr, sinks_ptr, kv_bounds.ptr, (float *) dst->data, O_part.ptr, ML_part.ptr, scale,
 +            N_q, N_kv, N_kv_pad, H_q, H_kv, gqa_ratio, gqa_pack, gqa_groups, split_kv, sQ1, sQ2, sM1, grid_fa, stream);
 +    } else if (D == 256) {
-+        bw_fattn_launch_mxfp8<256, 32, 1>(ctx.device, (const float *) Q->data, K_fp8.ptr, K_sf.ptr, V_fp8.ptr, V_sf.ptr,
++        launched = bw_fattn_launch_mxfp8<256, 32, 1>(ctx.device, (const float *) Q->data, K_fp8.ptr, K_sf.ptr, V_fp8.ptr, V_sf.ptr,
 +            mask_ptr, sinks_ptr, kv_bounds.ptr, (float *) dst->data, O_part.ptr, ML_part.ptr, scale,
 +            N_q, N_kv, N_kv_pad, H_q, H_kv, gqa_ratio, gqa_pack, gqa_groups, split_kv, sQ1, sQ2, sM1, grid_fa, stream);
 +    } else if (!use_sparse_d512) {
-+        bw_fattn_launch_mxfp8_d512<64, false, 0>(ctx.device, (const float *) Q->data, K_fp8.ptr, K_sf.ptr, V_fp8.ptr, V_sf.ptr,
++        launched = bw_fattn_launch_mxfp8_d512<64, false, 0>(ctx.device, (const float *) Q->data, K_fp8.ptr, K_sf.ptr, V_fp8.ptr, V_sf.ptr,
 +            nullptr, nullptr, nullptr, nullptr, mask_ptr, sinks_ptr, kv_bounds.ptr,
 +            (float *) dst->data, O_part.ptr, ML_part.ptr, scale,
 +            N_q, N_kv, N_kv_total, N_kv_pad, 0, H_q, H_kv, gqa_ratio, gqa_pack, gqa_groups, split_kv,
 +            sQ1, sQ2, 0, 0, sM1, grid_fa, stream);
 +    } else if (br_d512 == 32) {
-+        if (V->type == GGML_TYPE_Q8_0) {
-+            bw_fattn_launch_mxfp8_d512<32, true, 2>(ctx.device, (const float *) Q->data, K_fp8.ptr, K_sf.ptr, nullptr, nullptr,
-+                V->data, kv_rows_ptr, sparse_idx.ptr, sparse_cnt.ptr, mask_ptr, sinks_ptr, nullptr,
-+                (float *) dst->data, O_part.ptr, ML_part.ptr, scale,
-+                N_q, N_kv, N_kv_total, N_kv_pad, n_kv_max_tile, H_q, H_kv, gqa_ratio, gqa_pack, gqa_groups, split_kv,
-+                sQ1, sQ2, nbV1, nbV2, sM1, grid_fa, stream);
-+        } else if (V->type == GGML_TYPE_BF16) {
-+            bw_fattn_launch_mxfp8_d512<32, true, 1>(ctx.device, (const float *) Q->data, K_fp8.ptr, K_sf.ptr, nullptr, nullptr,
-+                V->data, kv_rows_ptr, sparse_idx.ptr, sparse_cnt.ptr, mask_ptr, sinks_ptr, nullptr,
-+                (float *) dst->data, O_part.ptr, ML_part.ptr, scale,
-+                N_q, N_kv, N_kv_total, N_kv_pad, n_kv_max_tile, H_q, H_kv, gqa_ratio, gqa_pack, gqa_groups, split_kv,
-+                sQ1, sQ2, sV1, sV2, sM1, grid_fa, stream);
-+        } else {
-+            bw_fattn_launch_mxfp8_d512<32, true, 0>(ctx.device, (const float *) Q->data, K_fp8.ptr, K_sf.ptr, nullptr, nullptr,
-+                V->data, kv_rows_ptr, sparse_idx.ptr, sparse_cnt.ptr, mask_ptr, sinks_ptr, nullptr,
-+                (float *) dst->data, O_part.ptr, ML_part.ptr, scale,
-+                N_q, N_kv, N_kv_total, N_kv_pad, n_kv_max_tile, H_q, H_kv, gqa_ratio, gqa_pack, gqa_groups, split_kv,
-+                sQ1, sQ2, sV1, sV2, sM1, grid_fa, stream);
-+        }
-+    } else if (V->type == GGML_TYPE_Q8_0) {
-+        bw_fattn_launch_mxfp8_d512<64, true, 2>(ctx.device, (const float *) Q->data, K_fp8.ptr, K_sf.ptr, nullptr, nullptr,
-+            V->data, kv_rows_ptr, sparse_idx.ptr, sparse_cnt.ptr, mask_ptr, sinks_ptr, nullptr,
-+            (float *) dst->data, O_part.ptr, ML_part.ptr, scale,
-+            N_q, N_kv, N_kv_total, N_kv_pad, n_kv_max_tile, H_q, H_kv, gqa_ratio, gqa_pack, gqa_groups, split_kv,
-+            sQ1, sQ2, nbV1, nbV2, sM1, grid_fa, stream);
-+    } else if (V->type == GGML_TYPE_BF16) {
-+        bw_fattn_launch_mxfp8_d512<64, true, 1>(ctx.device, (const float *) Q->data, K_fp8.ptr, K_sf.ptr, nullptr, nullptr,
-+            V->data, kv_rows_ptr, sparse_idx.ptr, sparse_cnt.ptr, mask_ptr, sinks_ptr, nullptr,
-+            (float *) dst->data, O_part.ptr, ML_part.ptr, scale,
-+            N_q, N_kv, N_kv_total, N_kv_pad, n_kv_max_tile, H_q, H_kv, gqa_ratio, gqa_pack, gqa_groups, split_kv,
-+            sQ1, sQ2, sV1, sV2, sM1, grid_fa, stream);
++        launched = (V->type == GGML_TYPE_Q8_0) ? BW_D512_SPARSE(32, 2, nbV1, nbV2)
++                 : (V->type == GGML_TYPE_BF16) ? BW_D512_SPARSE(32, 1, sV1,  sV2)
++                                               : BW_D512_SPARSE(32, 0, sV1,  sV2);
 +    } else {
-+        bw_fattn_launch_mxfp8_d512<64, true, 0>(ctx.device, (const float *) Q->data, K_fp8.ptr, K_sf.ptr, nullptr, nullptr,
-+            V->data, kv_rows_ptr, sparse_idx.ptr, sparse_cnt.ptr, mask_ptr, sinks_ptr, nullptr,
-+            (float *) dst->data, O_part.ptr, ML_part.ptr, scale,
-+            N_q, N_kv, N_kv_total, N_kv_pad, n_kv_max_tile, H_q, H_kv, gqa_ratio, gqa_pack, gqa_groups, split_kv,
-+            sQ1, sQ2, sV1, sV2, sM1, grid_fa, stream);
++        launched = (V->type == GGML_TYPE_Q8_0) ? BW_D512_SPARSE(64, 2, nbV1, nbV2)
++                 : (V->type == GGML_TYPE_BF16) ? BW_D512_SPARSE(64, 1, sV1,  sV2)
++                                               : BW_D512_SPARSE(64, 0, sV1,  sV2);
++    }
++#undef BW_D512_SPARSE
++    if (!launched) {
++        return skip("smem_limit");
 +    }
 +
 +    if (split_kv > 1) {

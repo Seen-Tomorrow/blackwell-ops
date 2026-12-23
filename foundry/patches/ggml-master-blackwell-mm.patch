@@ -2360,10 +2360,10 @@ index 000000000..b152964e5
 +#endif
 diff --git a/ggml/src/ggml-cuda/bw-moe.cuh b/ggml/src/ggml-cuda/bw-moe.cuh
 new file mode 100644
-index 000000000..db7c06906
+index 000000000..8533d7098
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/bw-moe.cuh
-@@ -0,0 +1,1071 @@
+@@ -0,0 +1,899 @@
 +#pragma once
 +
 +#include "bw-common.cuh"
@@ -2391,9 +2391,9 @@ index 000000000..db7c06906
 +//      32 with fused gate+up+GLU) -> zero spills, 2 CTAs/SM = 512 thr/SM:
 +//        * (BM=128, BN=32): 8x1 warps, 44.9 KB SMEM -> 2 CTAs/SM (avg <= 36)
 +//        * (BM= 64, BN=64): 4x2 warps, 36.1 KB SMEM -> 2 CTAs/SM (avg >  36)
-+//   3. Direct register-to-SMEM dequant with analytical per-subblock UE8M0 scale,
-+//      128-bit uint4 SMEM stores, branchless IQ sign-bit XOR, and single-load
-+//      64-weight nibble-pair unpacking for Q4_K / Q5_K (halves global reads!).
++//   3. Direct register-to-SMEM 1-thread-per-32-weights dequant with analytical
++//      per-subblock UE8M0 scale, 128-bit uint4 SMEM stores, and branchless IQ
++//      sign-bit XOR across the 9 verified-faster quant types.
 +// ============================================================================
 +
 +static inline bool bw_moe_type_supported(ggml_type t) {
@@ -2523,93 +2523,6 @@ index 000000000..db7c06906
 +}
 +
 +// ============================================================================
-+// Specialized 64-weight pair dequantizer for Q4_K / Q5_K:
-+//   Each thread reads each 32-byte qs slice ONCE and emits BOTH low-nibble
-+//   (sb = 2*il) and high-nibble (sb = 2*il + 1) sub-blocks -> 2x fewer GMEM reads!
-+// ============================================================================
-+
-+template <ggml_type QTYPE>
-+static __device__ __forceinline__ void bw_moe_dequant_pair64_direct(
-+        const void * row_ptr,
-+        const int kb256,
-+        const int il, // 0..3 -> sub-blocks (2*il, 2*il+1)
-+        uint8_t * __restrict__ dst_64b,
-+        uint8_t * __restrict__ dst_sf2) {
-+    uint32_t lo[8], hi[8];
-+    const int sb0 = 2 * il;
-+    const int sb1 = sb0 + 1;
-+
-+    if constexpr (QTYPE == GGML_TYPE_Q4_K) {
-+        const block_q4_K & blk = reinterpret_cast<const block_q4_K *>(row_ptr)[kb256];
-+        const float dall = __low2half(blk.dm);
-+        const float dmin = __high2half(blk.dm);
-+        uint8_t sc0, m0, sc1, m1;
-+        get_scale_min_k4(sb0, blk.scales, sc0, m0);
-+        get_scale_min_k4(sb1, blk.scales, sc1, m1);
-+        const float d0 = dall * (float) sc0, mn0 = dmin * (float) m0;
-+        const float d1 = dall * (float) sc1, mn1 = dmin * (float) m1;
-+        float inv0 = 0.0f, inv1 = 0.0f;
-+        dst_sf2[0] = bw_moe_amax_to_ue8m0(fmaxf(fabsf(mn0), fabsf(15.0f * d0 - mn0)), inv0);
-+        dst_sf2[1] = bw_moe_amax_to_ue8m0(fmaxf(fabsf(mn1), fabsf(15.0f * d1 - mn1)), inv1);
-+        const float ds0 = d0 * inv0, ms0 = -mn0 * inv0;
-+        const float ds1 = d1 * inv1, ms1 = -mn1 * inv1;
-+        const uint8_t * qp = blk.qs + 32 * il;
-+#pragma unroll
-+        for (int j = 0; j < 8; ++j) {
-+            const uint32_t q4 = bw_moe_load_u32_unaligned(qp + j * 4);
-+            lo[j] = bw_moe_pack4_e4m3(
-+                fmaf(ds0, (float) ((q4 >>  0) & 0xFu), ms0),
-+                fmaf(ds0, (float) ((q4 >>  8) & 0xFu), ms0),
-+                fmaf(ds0, (float) ((q4 >> 16) & 0xFu), ms0),
-+                fmaf(ds0, (float) ((q4 >> 24) & 0xFu), ms0));
-+            hi[j] = bw_moe_pack4_e4m3(
-+                fmaf(ds1, (float) ((q4 >>  4) & 0xFu), ms1),
-+                fmaf(ds1, (float) ((q4 >> 12) & 0xFu), ms1),
-+                fmaf(ds1, (float) ((q4 >> 20) & 0xFu), ms1),
-+                fmaf(ds1, (float) ((q4 >> 28) & 0xFu), ms1));
-+        }
-+    } else if constexpr (QTYPE == GGML_TYPE_Q5_K) {
-+        const block_q5_K & blk = reinterpret_cast<const block_q5_K *>(row_ptr)[kb256];
-+        const float dall = __low2half(blk.dm);
-+        const float dmin = __high2half(blk.dm);
-+        uint8_t sc0, m0, sc1, m1;
-+        get_scale_min_k4(sb0, blk.scales, sc0, m0);
-+        get_scale_min_k4(sb1, blk.scales, sc1, m1);
-+        const float d0 = dall * (float) sc0, mn0 = dmin * (float) m0;
-+        const float d1 = dall * (float) sc1, mn1 = dmin * (float) m1;
-+        float inv0 = 0.0f, inv1 = 0.0f;
-+        dst_sf2[0] = bw_moe_amax_to_ue8m0(fmaxf(fabsf(mn0), fabsf(31.0f * d0 - mn0)), inv0);
-+        dst_sf2[1] = bw_moe_amax_to_ue8m0(fmaxf(fabsf(mn1), fabsf(31.0f * d1 - mn1)), inv1);
-+        const float ds0 = d0 * inv0, ms0 = -mn0 * inv0;
-+        const float ds1 = d1 * inv1, ms1 = -mn1 * inv1;
-+        const uint8_t * ql = blk.qs + 32 * il;
-+        const uint8_t * qh = blk.qh;
-+        const uint32_t hm0 = 1u << sb0;
-+        const uint32_t hm1 = 1u << sb1;
-+#pragma unroll
-+        for (int j = 0; j < 8; ++j) {
-+            const uint32_t q4 = bw_moe_load_u32_unaligned(ql + j * 4);
-+            const uint32_t h4 = bw_moe_load_u32_unaligned(qh + j * 4);
-+            lo[j] = bw_moe_pack4_e4m3(
-+                fmaf(ds0, (float) (((q4 >>  0) & 0xFu) + (((h4 >>  0) & hm0) ? 16u : 0u)), ms0),
-+                fmaf(ds0, (float) (((q4 >>  8) & 0xFu) + (((h4 >>  8) & hm0) ? 16u : 0u)), ms0),
-+                fmaf(ds0, (float) (((q4 >> 16) & 0xFu) + (((h4 >> 16) & hm0) ? 16u : 0u)), ms0),
-+                fmaf(ds0, (float) (((q4 >> 24) & 0xFu) + (((h4 >> 24) & hm0) ? 16u : 0u)), ms0));
-+            hi[j] = bw_moe_pack4_e4m3(
-+                fmaf(ds1, (float) (((q4 >>  4) & 0xFu) + (((h4 >>  0) & hm1) ? 16u : 0u)), ms1),
-+                fmaf(ds1, (float) (((q4 >> 12) & 0xFu) + (((h4 >>  8) & hm1) ? 16u : 0u)), ms1),
-+                fmaf(ds1, (float) (((q4 >> 20) & 0xFu) + (((h4 >> 16) & hm1) ? 16u : 0u)), ms1),
-+                fmaf(ds1, (float) (((q4 >> 28) & 0xFu) + (((h4 >> 24) & hm1) ? 16u : 0u)), ms1));
-+        }
-+    }
-+
-+    *reinterpret_cast<uint4 *>(dst_64b +  0) = make_uint4(lo[0], lo[1], lo[2], lo[3]);
-+    *reinterpret_cast<uint4 *>(dst_64b + 16) = make_uint4(lo[4], lo[5], lo[6], lo[7]);
-+    *reinterpret_cast<uint4 *>(dst_64b + 32) = make_uint4(hi[0], hi[1], hi[2], hi[3]);
-+    *reinterpret_cast<uint4 *>(dst_64b + 48) = make_uint4(hi[4], hi[5], hi[6], hi[7]);
-+}
-+
-+// ============================================================================
 +// Direct 1-thread-per-32-weights dequantizers -> 2 x uint4 (32B) SMEM stores
 +// ============================================================================
 +
@@ -2679,39 +2592,6 @@ index 000000000..db7c06906
 +                fmaf(ds, (float) ((q4 >>  8) & 3u), ms),
 +                fmaf(ds, (float) ((q4 >> 16) & 3u), ms),
 +                fmaf(ds, (float) ((q4 >> 24) & 3u), ms));
-+        }
-+    } else if constexpr (QTYPE == GGML_TYPE_Q3_K) {
-+        const block_q3_K & blk = reinterpret_cast<const block_q3_K *>(row_ptr)[kb256];
-+        const int n = sb >> 2;
-+        const int j_sb = sb & 3;
-+        const int is0 = 8 * n + 2 * j_sb;
-+        auto q3_scale = [&](int is) -> int {
-+            return is <  4 ? (int) ((blk.scales[is]     & 0xF) | (((blk.scales[is + 8] >> 0) & 3) << 4)) :
-+                   is <  8 ? (int) ((blk.scales[is]     & 0xF) | (((blk.scales[is + 4] >> 2) & 3) << 4)) :
-+                   is < 12 ? (int) ((blk.scales[is - 8] >>  4) | (((blk.scales[is]     >> 4) & 3) << 4)) :
-+                             (int) ((blk.scales[is - 8] >>  4) | (((blk.scales[is - 4] >> 6) & 3) << 4));
-+        };
-+        const float d_all = __half2float(blk.d);
-+        const float dl0 = d_all * (float) (q3_scale(is0 + 0) - 32);
-+        const float dl1 = d_all * (float) (q3_scale(is0 + 1) - 32);
-+        float inv_s = 0.0f;
-+        dst_sf = bw_moe_amax_to_ue8m0(4.0f * fmaxf(fabsf(dl0), fabsf(dl1)), inv_s);
-+        const float ds0 = dl0 * inv_s;
-+        const float ds1 = dl1 * inv_s;
-+        const uint8_t * qp = blk.qs + 32 * n;
-+        const uint8_t * hm = blk.hmask;
-+        const int sh = 2 * j_sb;
-+        const uint32_t m_bit = 1u << sb;
-+#pragma unroll
-+        for (int j = 0; j < 8; ++j) {
-+            const float ds = (j < 4) ? ds0 : ds1;
-+            const uint32_t q4 = bw_moe_load_u32_unaligned(qp + j * 4) >> sh;
-+            const uint32_t h4 = bw_moe_load_u32_unaligned(hm + j * 4);
-+            const int v0 = (int) ((q4 >>  0) & 3u) - (((h4 >>  0) & m_bit) ? 0 : 4);
-+            const int v1 = (int) ((q4 >>  8) & 3u) - (((h4 >>  8) & m_bit) ? 0 : 4);
-+            const int v2 = (int) ((q4 >> 16) & 3u) - (((h4 >> 16) & m_bit) ? 0 : 4);
-+            const int v3 = (int) ((q4 >> 24) & 3u) - (((h4 >> 24) & m_bit) ? 0 : 4);
-+            out[j] = bw_moe_pack4_e4m3(ds * v0, ds * v1, ds * v2, ds * v3);
 +        }
 +    } else if constexpr (QTYPE == GGML_TYPE_Q8_0) {
 +        const block_q8_0 & blk = reinterpret_cast<const block_q8_0 *>(row_ptr)[kb256 * 8 + sb];
@@ -2827,28 +2707,6 @@ index 000000000..db7c06906
 +#pragma unroll
 +        for (int j = 0; j < 4; ++j) {
 +            const uint32_t q4 = bw_moe_load_u32_unaligned(blk.qs + j * 4);
-+            out[j + 0] = bw_moe_pack4_e4m3(
-+                ds * (float) kvalues_iq4nl[(q4 >>  0) & 0xFu],
-+                ds * (float) kvalues_iq4nl[(q4 >>  8) & 0xFu],
-+                ds * (float) kvalues_iq4nl[(q4 >> 16) & 0xFu],
-+                ds * (float) kvalues_iq4nl[(q4 >> 24) & 0xFu]);
-+            out[j + 4] = bw_moe_pack4_e4m3(
-+                ds * (float) kvalues_iq4nl[(q4 >>  4) & 0xFu],
-+                ds * (float) kvalues_iq4nl[(q4 >> 12) & 0xFu],
-+                ds * (float) kvalues_iq4nl[(q4 >> 20) & 0xFu],
-+                ds * (float) kvalues_iq4nl[(q4 >> 28) & 0xFu]);
-+        }
-+    } else if constexpr (QTYPE == GGML_TYPE_IQ4_XS) {
-+        const block_iq4_xs & blk = reinterpret_cast<const block_iq4_xs *>(row_ptr)[kb256];
-+        const int ls = ((blk.scales_l[sb >> 1] >> (4 * (sb & 1))) & 0xF) | (((blk.scales_h >> (2 * sb)) & 3) << 4);
-+        const float d_sb = __half2float(blk.d) * (float) (ls - 32);
-+        float inv_s = 0.0f;
-+        dst_sf = bw_moe_amax_to_ue8m0(127.0f * fabsf(d_sb), inv_s);
-+        const float ds = d_sb * inv_s;
-+        const uint8_t * qp = blk.qs + 16 * sb;
-+#pragma unroll
-+        for (int j = 0; j < 4; ++j) {
-+            const uint32_t q4 = bw_moe_load_u32_unaligned(qp + j * 4);
 +            out[j + 0] = bw_moe_pack4_e4m3(
 +                ds * (float) kvalues_iq4nl[(q4 >>  0) & 0xFu],
 +                ds * (float) kvalues_iq4nl[(q4 >>  8) & 0xFu],
@@ -3012,44 +2870,20 @@ index 000000000..db7c06906
 +    const int     n_k_steps = (int) (K >> 8); // K / 256
 +
 +    auto dequant_matrix_to_sA = [&](const uint8_t * exp_base, int kb256) {
-+        if constexpr (QTYPE == GGML_TYPE_Q4_K || QTYPE == GGML_TYPE_Q5_K) {
-+            // 1 thread per 64-weight nibble pair (4 pairs/row -> 256 pairs for BM=64 = 1 iter/thread!)
-+            constexpr int TOTAL_PAIRS = BM * 4;
++        constexpr int TOTAL_SB = BM * 8;
 +#pragma unroll
-+            for (int idx = tid_blk; idx < TOTAL_PAIRS; idx += 256) {
-+                const int r   = idx >> 2;
-+                const int il  = idx & 3;
-+                const int row = m0 + r;
-+                uint8_t * dst_64b = sA + (size_t) r * K_STRIDE + il * 64;
-+                uint8_t * dst_sf2 = sSA + (size_t) r * 8 + il * 2;
-+                if (row < M) {
-+                    bw_moe_dequant_pair64_direct<QTYPE>(
-+                        exp_base + (int64_t) row * nb01, kb256, il, dst_64b, dst_sf2);
-+                } else {
-+                    *reinterpret_cast<uint4 *>(dst_64b +  0) = make_uint4(0u, 0u, 0u, 0u);
-+                    *reinterpret_cast<uint4 *>(dst_64b + 16) = make_uint4(0u, 0u, 0u, 0u);
-+                    *reinterpret_cast<uint4 *>(dst_64b + 32) = make_uint4(0u, 0u, 0u, 0u);
-+                    *reinterpret_cast<uint4 *>(dst_64b + 48) = make_uint4(0u, 0u, 0u, 0u);
-+                    dst_sf2[0] = 127;
-+                    dst_sf2[1] = 127;
-+                }
-+            }
-+        } else {
-+            constexpr int TOTAL_SB = BM * 8;
-+#pragma unroll
-+            for (int idx = tid_blk; idx < TOTAL_SB; idx += 256) {
-+                const int r  = idx >> 3;
-+                const int sb = idx & 7;
-+                const int row = m0 + r;
-+                uint8_t * dst_32b = sA + (size_t) r * K_STRIDE + sb * 32;
-+                if (row < M) {
-+                    bw_moe_dequant_sb32_direct<QTYPE>(
-+                        exp_base + (int64_t) row * nb01, kb256, sb, dst_32b, sSA[(size_t) r * 8 + sb]);
-+                } else {
-+                    *reinterpret_cast<uint4 *>(dst_32b +  0) = make_uint4(0u, 0u, 0u, 0u);
-+                    *reinterpret_cast<uint4 *>(dst_32b + 16) = make_uint4(0u, 0u, 0u, 0u);
-+                    sSA[(size_t) r * 8 + sb] = 127;
-+                }
++        for (int idx = tid_blk; idx < TOTAL_SB; idx += 256) {
++            const int r   = idx >> 3;
++            const int sb  = idx & 7;
++            const int row = m0 + r;
++            uint8_t * dst_32b = sA + (size_t) r * K_STRIDE + sb * 32;
++            if (row < M) {
++                bw_moe_dequant_sb32_direct<QTYPE>(
++                    exp_base + (int64_t) row * nb01, kb256, sb, dst_32b, sSA[(size_t) r * 8 + sb]);
++            } else {
++                *reinterpret_cast<uint4 *>(dst_32b +  0) = make_uint4(0u, 0u, 0u, 0u);
++                *reinterpret_cast<uint4 *>(dst_32b + 16) = make_uint4(0u, 0u, 0u, 0u);
++                sSA[(size_t) r * 8 + sb] = 127;
 +            }
 +        }
 +    };
@@ -3196,7 +3030,7 @@ index 000000000..db7c06906
 +}
 +
 +template <ggml_type QTYPE, int BM, int BN, bool HAS_GATE, typename dst_t>
-+static void bw_moe_launch_typed(
++static bool bw_moe_launch_typed(
 +        int device,
 +        const uint8_t * src0_bytes,
 +        const uint8_t * gate_bytes,
@@ -3216,23 +3050,20 @@ index 000000000..db7c06906
 +        (size_t) BM * 8 + (size_t) BN * 8 +
 +        (size_t) BN * sizeof(int32_t);
 +
-+    static bool raised[GGML_CUDA_MAX_DEVICES] = { false };
-+    if (!raised[device] && smem_bytes > 48 * 1024) {
-+        cudaFuncSetAttribute(
-+            k_bw_moe_mxfp8<QTYPE, BM, BN, HAS_GATE, dst_t>,
-+            cudaFuncAttributeMaxDynamicSharedMemorySize,
-+            (int) smem_bytes);
-+        raised[device] = true;
++    static std::atomic<bool> raised[GGML_CUDA_MAX_DEVICES] = {};
++    if (!bw_ensure_dynamic_smem(k_bw_moe_mxfp8<QTYPE, BM, BN, HAS_GATE, dst_t>, raised, device, smem_bytes)) {
++        return false;
 +    }
 +
 +    const dim3 grid((unsigned) ((M + BM - 1) / BM), (unsigned) ntj);
 +    k_bw_moe_mxfp8<QTYPE, BM, BN, HAS_GATE, dst_t><<<grid, 256, smem_bytes, stream>>>(
 +        src0_bytes, gate_bytes, B_fp8, B_sf, ids_src1, ids_dst, tile_spec, dst,
 +        K, M, nb01, nb02, s1_dst, s2_dst, n_expert_used, b_row_div, glu_op, glu_limit);
++    return true;
 +}
 +
 +template <ggml_type QTYPE>
-+static void bw_moe_dispatch_shape(
++static bool bw_moe_dispatch_shape(
 +        int device, bool use_bn32, bool has_gate, bool dst_bf16,
 +        const uint8_t * src0_bytes, const uint8_t * gate_bytes,
 +        const uint8_t * B_fp8, const uint8_t * B_sf,
@@ -3243,7 +3074,7 @@ index 000000000..db7c06906
 +        ggml_glu_op glu_op, float glu_limit,
 +        int ntj, cudaStream_t stream) {
 +#define BW_MOE_CALL(BM_, BN_, HG_, DT_) \
-+    bw_moe_launch_typed<QTYPE, BM_, BN_, HG_, DT_>( \
++    return bw_moe_launch_typed<QTYPE, BM_, BN_, HG_, DT_>( \
 +        device, src0_bytes, gate_bytes, B_fp8, B_sf, ids_src1, ids_dst, tile_spec, (DT_ *) dst_d, \
 +        K, M, nb01, nb02, s1_dst, s2_dst, n_expert_used, b_row_div, glu_op, glu_limit, ntj, stream)
 +
@@ -3398,12 +3229,11 @@ index 000000000..db7c06906
 +    switch (src0->type) {
 +#define BW_MOE_CASE(T_) \
 +        case T_: \
-+            bw_moe_dispatch_shape<T_>( \
++            return bw_moe_dispatch_shape<T_>( \
 +                ctx.device, use_bn32, has_gate, dst_bf16, \
 +                src0_bytes, gate_bytes, B_fp8.ptr, B_sf.ptr, ids_src1.ptr, ids_dst.ptr, tile_spec.ptr, dst->data, \
 +                K, M, (int64_t) src0->nb[1], (int64_t) src0->nb[2], s1_dst, s2_dst, (int) n_expert_used, b_row_div, \
-+                glu_op, glu_limit, ntj, stream); \
-+            break
++                glu_op, glu_limit, ntj, stream)
 +        BW_MOE_CASE(GGML_TYPE_Q2_K);
 +        BW_MOE_CASE(GGML_TYPE_Q6_K);
 +        BW_MOE_CASE(GGML_TYPE_Q8_0);
@@ -3417,8 +3247,6 @@ index 000000000..db7c06906
 +        default:
 +            return false;
 +    }
-+
-+    return true;
 +}
 +
 +#else

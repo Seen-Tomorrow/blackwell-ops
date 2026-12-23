@@ -121,10 +121,10 @@ index 000000000..c500c84ba
 +#endif // !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA) && CUDART_VERSION >= 12080
 diff --git a/ggml/src/ggml-cuda/bw-common.cuh b/ggml/src/ggml-cuda/bw-common.cuh
 new file mode 100644
-index 000000000..309d433d8
+index 000000000..944b4d5ef
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/bw-common.cuh
-@@ -0,0 +1,577 @@
+@@ -0,0 +1,599 @@
 +#pragma once
 +
 +#define GGML_CUDA_BW_COMMON_AVAILABLE 1
@@ -314,6 +314,28 @@ index 000000000..309d433d8
 +    return st != cudaStreamCaptureStatusNone;
 +#else
 +    GGML_UNUSED(stream);
++    return false;
++#endif
++}
++
++template <typename KernelFn>
++static inline bool bw_ensure_dynamic_smem(
++        KernelFn fn,
++        std::atomic<bool> (&raised)[GGML_CUDA_MAX_DEVICES],
++        int device,
++        size_t smem_bytes) {
++#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
++    if (smem_bytes <= 48 * 1024 || raised[device].load(std::memory_order_acquire)) {
++        return true;
++    }
++    if (cudaFuncSetAttribute(fn, cudaFuncAttributeMaxDynamicSharedMemorySize, (int) smem_bytes) != cudaSuccess) {
++        (void) cudaGetLastError();
++        return false;
++    }
++    raised[device].store(true, std::memory_order_release);
++    return true;
++#else
++    GGML_UNUSED_VARS(fn, raised, device, smem_bytes);
 +    return false;
 +#endif
 +}

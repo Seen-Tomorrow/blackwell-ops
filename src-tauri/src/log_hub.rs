@@ -205,15 +205,47 @@ impl LogHub {
             return;
         }
         let mut tails = ctx.slot_stderr_tails.lock();
-        tails.insert(slot_idx, vec![cleaned]);
+        let ring = tails.entry(slot_idx).or_default();
+        if ring.len() >= 24 {
+            ring.remove(0);
+        }
+        ring.push(cleaned);
     }
 
     pub fn stderr_tail_line(&self, slot_idx: usize) -> Option<String> {
         let ctx = self.app_handle.try_state::<crate::engine::AppContext>()?;
         let tails = ctx.slot_stderr_tails.lock();
-        tails
-            .get(&slot_idx)
-            .and_then(|v| v.last())
+        let ring = tails.get(&slot_idx)?;
+        Self::select_stderr_tail_headline(ring)
+    }
+
+    pub(crate) fn select_stderr_tail_headline(lines: &[String]) -> Option<String> {
+        // Prefer the root-cause crash/CUDA/assert line over trailing stack frames (`#00 .. #15`).
+        let is_stack_frame = |s: &str| {
+            let t = s.trim_start();
+            t.starts_with('#')
+                && t.as_bytes()
+                    .get(1)
+                    .is_some_and(|b| b.is_ascii_digit())
+        };
+        if let Some(hit) = lines.iter().rev().find(|l| {
+            let lower = l.to_lowercase();
+            lower.contains("cuda error:")
+                || lower.contains("ggml_assert")
+                || lower.contains("[crash] unhandled exception")
+                || lower.contains("[crash] std::terminate")
+                || lower.contains("out of memory")
+        }) {
+            return Some(hit.clone());
+        }
+        if let Some(hit) = lines.iter().rev().find(|l| l.contains("[CRASH]")) {
+            return Some(hit.clone());
+        }
+        lines
+            .iter()
+            .rev()
+            .find(|l| !is_stack_frame(l))
+            .or_else(|| lines.last())
             .cloned()
     }
 
@@ -1596,6 +1628,26 @@ mod tests {
         let line = "common_fit_params: failed to fit params to free device memory: llama_params_fit is not implemented for SPLIT_MODE_TENSOR, abort";
         assert!(LogHub::is_fit_abort_warning(line));
         assert!(!LogHub::is_fatal_load_error(line));
+    }
+
+    #[test]
+    fn stderr_tail_headline_prefers_crash_root_over_stack_frames() {
+        let lines = vec![
+            "1.05.998.591 E CUDA error: an illegal memory access was encountered".to_string(),
+            "[CRASH] SIGABRT received tid=38296".to_string(),
+            "#00 llama-server-impl.dll+0x222F4".to_string(),
+            "#15 llama-server-impl.dll+0xF8822".to_string(),
+        ];
+        let picked = LogHub::select_stderr_tail_headline(&lines).unwrap();
+        assert!(picked.contains("CUDA error:"));
+
+        let av_lines = vec![
+            "normal info line".to_string(),
+            "[CRASH] unhandled exception 0xC0000005 (ACCESS_VIOLATION) at ggml-cuda.dll+0x1234".to_string(),
+            "#00 ggml-cuda.dll+0x1234".to_string(),
+        ];
+        let picked_av = LogHub::select_stderr_tail_headline(&av_lines).unwrap();
+        assert!(picked_av.contains("ACCESS_VIOLATION"));
     }
 
     #[test]
