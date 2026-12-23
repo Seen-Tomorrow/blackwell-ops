@@ -9,6 +9,7 @@ import FoundryEnginePicker from "./FoundryEnginePicker";
 import FoundryLogView from "./FoundryLogView";
 import { useFoundry } from "../hooks/useFoundry";
 import { ENV_META, ENV_ORDER, normalizeBinaryProfile, type Env } from "../lib/foundry_constants";
+import { loadFoundryMode, saveFoundryMode } from "../lib/storage";
 import { phaseKey, phaseLabel } from "../lib/foundryPhases";
 import "../styles/foundry-page.css";
 
@@ -36,12 +37,26 @@ export default function FoundryPage({
     buildProgress?.providerId ?? foundryTarget?.providerId ?? providers[0]?.id ?? "",
   );
   const [mode, setMode] = useState<FoundryMode>(() => {
-    const env = normalizeBinaryProfile(foundryTarget?.environment ?? buildProgress?.environment);
-    return env;
+    const target = foundryTarget?.environment ?? buildProgress?.environment;
+    if (target) return normalizeBinaryProfile(target);
+    return loadFoundryMode();
   });
-  const [cacheProfile, setCacheProfile] = useState<Env>(() =>
-    normalizeBinaryProfile(foundryTarget?.environment ?? buildProgress?.environment),
-  );
+  const [cacheProfile, setCacheProfile] = useState<Env>(() => {
+    const target = foundryTarget?.environment ?? buildProgress?.environment;
+    if (target) return normalizeBinaryProfile(target);
+    const saved = loadFoundryMode();
+    return normalizeBinaryProfile(saved === "both" ? "edge" : saved);
+  });
+
+  const handleModeChange = (next: FoundryMode) => {
+    setMode(next);
+    saveFoundryMode(next);
+  };
+
+  const handleCacheProfileChange = (next: Env) => {
+    setCacheProfile(next);
+    saveFoundryMode(next);
+  };
 
   // ENGINE shortcut: adopt its target once the event lands in the provider.
   useEffect(() => {
@@ -143,7 +158,7 @@ export default function FoundryPage({
                         type="button"
                         className={`fnd-mode__btn${cacheProfile === option ? " fnd-mode__btn--active" : ""}`}
                         aria-pressed={cacheProfile === option}
-                        onClick={() => setCacheProfile(option)}
+                        onClick={() => handleCacheProfileChange(option)}
                       >
                         {ENV_META[option].label}
                       </button>
@@ -180,7 +195,7 @@ export default function FoundryPage({
                 provider={provider}
                 mode={mode}
                 onProviderChange={setProviderId}
-                onModeChange={setMode}
+                onModeChange={handleModeChange}
                 onManageCache={() => {
                   setCacheProfile(primaryEnv);
                   onSubTabChange("cache");

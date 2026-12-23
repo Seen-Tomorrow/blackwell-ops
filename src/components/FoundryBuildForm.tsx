@@ -72,6 +72,26 @@ function sourceVerdict(
     return { tone: "muted", badge: "UNKNOWN", line: "Couldn’t check source right now." };
   }
   switch (preview.status) {
+    case "pinned": {
+      const pin = preview.pinned_commit ? preview.pinned_commit.slice(0, 8) : "";
+      const ahead =
+        preview.remote_commit && pin && preview.remote_commit.slice(0, 8) !== pin
+          ? ` Origin is at ${preview.remote_commit.slice(0, 8)} (ignored while frozen).`
+          : "";
+      return {
+        tone: "amber",
+        badge: pin ? `FROZEN · ${pin}` : "FROZEN",
+        line: `${envLabel} is pinned to ${pin || "this commit"} — builds skip origin pulls until unfrozen.${ahead}`,
+      };
+    }
+    case "pinned_stale": {
+      const pin = preview.pinned_commit ? preview.pinned_commit.slice(0, 8) : "";
+      return {
+        tone: "amber",
+        badge: pin ? `FROZEN · REBUILD` : "FROZEN",
+        line: `${envLabel} is pinned to ${pin || "this commit"} — rebuild to match the frozen commit.`,
+      };
+    }
     case "up_to_date":
       return {
         tone: "green",
@@ -268,6 +288,7 @@ export default function FoundryBuildForm({
 
   const [sourcePreview, setSourcePreview] = useState<FoundrySourcePreview | null>(null);
   const [sourceLoading, setSourceLoading] = useState(true);
+  const [freezeBusy, setFreezeBusy] = useState(false);
   const [changelogOpen, setChangelogOpen] = useState(false);
   const [changelog, setChangelog] = useState<FoundryChangelog | null>(null);
   const [changelogLoading, setChangelogLoading] = useState(false);
@@ -313,6 +334,21 @@ export default function FoundryBuildForm({
     setCommitLog(null);
     setCommitLogError(null);
   }, [commitRangeKey]);
+
+  const refreshSourcePreview = useCallback(async () => {
+    setSourceLoading(true);
+    try {
+      const preview = await invoke<FoundrySourcePreview>("foundry_preview_source", {
+        providerId: provider.id,
+        environment,
+      });
+      setSourcePreview(preview);
+    } catch {
+      setSourcePreview(null);
+    } finally {
+      setSourceLoading(false);
+    }
+  }, [provider.id, environment]);
 
   useEffect(() => {
     let cancelled = false;
@@ -372,7 +408,48 @@ export default function FoundryBuildForm({
 
   const releaseTag = changelog?.tag?.trim() || null;
   const verdict = sourceVerdict(sourcePreview, sourceLoading, environment, releaseTag);
+  const shortCommit = (value?: string | null) => (value ? value.slice(0, 8) : "—");
+  const pinnedRaw =
+    sourcePreview?.pinned_commit ??
+    profileEnvLookup(provider.pinnedCommitPerEnv, environment) ??
+    null;
+  const pinnedShort = pinnedRaw ? shortCommit(pinnedRaw) : null;
+  const isFrozen = Boolean(pinnedShort);
+  const freezeTargetShort = sourcePreview?.local_commit
+    ? shortCommit(sourcePreview.local_commit)
+    : sourcePreview?.remote_commit
+      ? shortCommit(sourcePreview.remote_commit)
+      : null;
+  const bothFrozenEnvs = useMemo(() => {
+    if (mode !== "both") return [] as string[];
+    const list: string[] = [];
+    for (const env of ["edge", "stable"] as const) {
+      const pin = profileEnvLookup(provider.pinnedCommitPerEnv, env);
+      if (pin?.trim()) list.push(`${ENV_META[env].label} ${pin.slice(0, 8)}`);
+    }
+    return list;
+  }, [mode, provider.pinnedCommitPerEnv]);
+
+  const toggleFreezeCommit = useCallback(async () => {
+    setFreezeBusy(true);
+    setStartError(null);
+    try {
+      await invoke<string | null>("foundry_set_pinned_commit", {
+        providerId: provider.id,
+        environment,
+        commit: isFrozen ? null : "HEAD",
+      });
+      dispatchAppEvent(EVENTS.reloadProviders);
+      await refreshSourcePreview();
+    } catch (err) {
+      setStartError(typeof err === "string" ? err : "Could not update commit freeze state.");
+    } finally {
+      setFreezeBusy(false);
+    }
+  }, [provider.id, environment, isFrozen, refreshSourcePreview]);
+
   const summaryLine = [
+    pinnedShort ? `pinned ${pinnedShort}` : null,
     sourcePreview?.local_commit ? `local ${sourcePreview.local_commit}` : null,
     sourcePreview?.remote_commit ? `remote ${sourcePreview.remote_commit}` : null,
     sourcePreview?.installed_commit
@@ -381,7 +458,6 @@ export default function FoundryBuildForm({
         ? `engine ${sourcePreview.installed_version}`
         : null,
   ].filter(Boolean).join(" · ");
-  const shortCommit = (value?: string | null) => (value ? value.slice(0, 8) : "—");
   const localShort = shortCommit(sourcePreview?.local_commit);
   const remoteShort = shortCommit(sourcePreview?.remote_commit);
   const installedInfo = profileEnvLookup(provider.buildInfoPerEnv, environment);
@@ -406,11 +482,13 @@ export default function FoundryBuildForm({
     : installedName
       ? "source revision not recorded"
       : "not built here yet";
-  const relation = !sourcePreview?.remote_commit
-    ? "?"
-    : sourcePreview.local_commit && sourcePreview.local_commit === sourcePreview.remote_commit
-      ? "="
-      : "→";
+  const relation = isFrozen
+    ? "//"
+    : !sourcePreview?.remote_commit
+      ? "?"
+      : sourcePreview.local_commit && sourcePreview.local_commit === sourcePreview.remote_commit
+        ? "="
+        : "→";
 
   const toggleChangelog = useCallback(async () => {
     if (changelogOpen) {
@@ -450,7 +528,7 @@ export default function FoundryBuildForm({
     try {
       const data = await invoke<FoundryCommitChangelog>("foundry_commit_changelog", {
         providerId: provider.id,
-        baseCommit: sourcePreview?.local_commit ?? null,
+        baseCommit: pinnedShort ?? sourcePreview?.local_commit ?? null,
         headCommit: headCommitForLog,
       });
       setCommitLog(data);
@@ -466,6 +544,7 @@ export default function FoundryBuildForm({
     commitLog,
     commitLogLoading,
     headCommitForLog,
+    pinnedShort,
     provider.id,
     sourcePreview?.local_commit,
   ]);
@@ -755,8 +834,15 @@ export default function FoundryBuildForm({
 
         <div className="fnd-source__commits">
           <div className="fnd-source__commit">
-            <span className="fnd-source__commit-label">LOCAL COMMIT</span>
-            <strong className="fnd-source__commit-value">{localShort}</strong>
+            <span className="fnd-source__commit-label">
+              {isFrozen ? "PINNED COMMIT" : "LOCAL COMMIT"}
+            </span>
+            <strong className="fnd-source__commit-value">
+              {isFrozen ? pinnedShort : localShort}
+            </strong>
+            {isFrozen && sourcePreview?.local_commit && localShort !== pinnedShort && (
+              <span className="fnd-source__commit-note">worktree {localShort}</span>
+            )}
           </div>
           <span className="fnd-source__relation" aria-hidden>{relation}</span>
           <div className="fnd-source__commit">
@@ -796,6 +882,38 @@ export default function FoundryBuildForm({
               {commitLogOpen ? "HIDE COMMIT CHANGELOG" : "CHANGELOG FOR THIS COMMIT"}
             </button>
           )}
+          {mode !== "both" ? (
+            <button
+              type="button"
+              className={`fnd-form__btn fnd-source__changelog-btn fnd-source__freeze-btn${
+                isFrozen ? " fnd-source__freeze-btn--frozen" : ""
+              }`}
+              aria-pressed={isFrozen}
+              disabled={freezeBusy || (!isFrozen && (sourceLoading || !freezeTargetShort))}
+              title={
+                isFrozen
+                  ? `Unfreeze ${envLabel} — next build will track origin/${sourcePreview?.branch || "master"} again`
+                  : freezeTargetShort
+                    ? `Freeze ${envLabel} at commit ${freezeTargetShort} — builds skip origin pulls until unfrozen`
+                    : `Waiting for commit info…`
+              }
+              onClick={() => void toggleFreezeCommit()}
+            >
+              {freezeBusy
+                ? isFrozen
+                  ? "UNFREEZING…"
+                  : "FREEZING…"
+                : isFrozen
+                  ? `UNFREEZE ${envLabel}`
+                  : freezeTargetShort
+                    ? `FREEZE ${envLabel} @ ${freezeTargetShort}`
+                    : `FREEZE ${envLabel}`}
+            </button>
+          ) : bothFrozenEnvs.length > 0 ? (
+            <span className="fnd-source__freeze-note">
+              FROZEN: {bothFrozenEnvs.join(" · ")}
+            </span>
+          ) : null}
         </div>
 
         {changelogOpen && (

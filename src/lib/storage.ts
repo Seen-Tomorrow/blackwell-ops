@@ -70,6 +70,7 @@ export const KEYS = {
   /** DEV only — when "user", CONFIG applies user restrictions for preview. */
   configDevPreviewAsUser: `${STORAGE_PREFIX}config-dev-preview-as-user`,
   lastProvider: `${STORAGE_PREFIX}last-provider`,
+  foundryMode: `${STORAGE_PREFIX}foundry-mode`,
   testFlags: `${STORAGE_PREFIX}test-flags`,
   testFlagsOn: `${STORAGE_PREFIX}test-flags-on`,
   testFlagsMode: `${STORAGE_PREFIX}test-flags-mode`,
@@ -1154,6 +1155,20 @@ export function loadFoundryLastRefresh(providerSignature: string): number {
 
 export function saveFoundryLastRefresh(providerSignature: string, timestamp: number): void {
   writeStorage(foundryLastRefreshKey(providerSignature), String(timestamp));
+}
+
+export type PersistedFoundryMode = "edge" | "stable" | "exp" | "both";
+
+export function loadFoundryMode(): PersistedFoundryMode {
+  const raw = readStorage(KEYS.foundryMode);
+  if (raw === "stable" || raw === "exp" || raw === "both") return raw;
+  return "edge";
+}
+
+export function saveFoundryMode(mode: string): void {
+  if (mode === "edge" || mode === "stable" || mode === "exp" || mode === "both") {
+    writeStorage(KEYS.foundryMode, mode);
+  }
 }
 
 type ParamCreatorMode = "simple" | "advanced";

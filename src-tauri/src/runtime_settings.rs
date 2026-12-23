@@ -38,6 +38,9 @@ pub struct RuntimeSettings {
     /// Enable CUDA Peer-to-Peer (`GGML_CUDA_P2P=1`) for direct GPU↔GPU transfers (requires TCC / P2P-capable topology).
     #[serde(default)]
     pub cuda_p2p: bool,
+    /// Enable Blackwell sm_120a prefill fast-path (`GGML_CUDA_BLACKWELL_FAST=1`). Opt-in; requires patched engine + sm_120a GPU.
+    #[serde(default)]
+    pub cuda_blackwell_fast: bool,
 }
 
 fn default_true() -> bool {
@@ -63,6 +66,7 @@ impl Default for RuntimeSettings {
             cuda_graph_debug: false,
             cuda_pdl: true,
             cuda_p2p: false,
+            cuda_blackwell_fast: false,
         }
     }
 }
@@ -83,6 +87,7 @@ pub struct RuntimeSettingsStatus {
     pub cuda_graph_debug: bool,
     pub cuda_pdl: bool,
     pub cuda_p2p: bool,
+    pub cuda_blackwell_fast: bool,
 }
 
 fn settings_path() -> std::path::PathBuf {
@@ -165,6 +170,10 @@ pub fn cuda_pdl_enabled() -> bool {
 
 pub fn cuda_p2p_enabled() -> bool {
     load().cuda_p2p
+}
+
+pub fn cuda_blackwell_fast_enabled() -> bool {
+    load().cuda_blackwell_fast
 }
 
 /// Read-only check: true when the current Windows process token carries
@@ -299,6 +308,7 @@ pub fn status() -> RuntimeSettingsStatus {
         cuda_graph_debug: settings.cuda_graph_debug,
         cuda_pdl: settings.cuda_pdl,
         cuda_p2p: settings.cuda_p2p,
+        cuda_blackwell_fast: settings.cuda_blackwell_fast,
     }
 }
 
@@ -319,6 +329,7 @@ pub async fn set_runtime_settings(
     cuda_graph_debug: Option<bool>,
     cuda_pdl: Option<bool>,
     cuda_p2p: Option<bool>,
+    cuda_blackwell_fast: Option<bool>,
 ) -> Result<RuntimeSettingsStatus, String> {
     tokio::task::spawn_blocking(move || {
         let prev = load();
@@ -334,13 +345,14 @@ pub async fn set_runtime_settings(
             cuda_graph_debug: cuda_graph_debug.unwrap_or(prev.cuda_graph_debug),
             cuda_pdl: cuda_pdl.unwrap_or(prev.cuda_pdl),
             cuda_p2p: cuda_p2p.unwrap_or(prev.cuda_p2p),
+            cuda_blackwell_fast: cuda_blackwell_fast.unwrap_or(prev.cuda_blackwell_fast),
         };
         save(&settings)?;
         if crate::session_log::env_lock().is_none() {
             crate::session_log::set_runtime_enabled(settings.session_log);
         }
         log::info!(
-            "[runtime] session_log={} cpu_affinity={} large_pages={} moe_prewarm={} moe_prefetch={} cuda_graph_debug={} cuda_pdl={} cuda_p2p={} (env_lock={:?})",
+            "[runtime] session_log={} cpu_affinity={} large_pages={} moe_prewarm={} moe_prefetch={} cuda_graph_debug={} cuda_pdl={} cuda_p2p={} cuda_blackwell_fast={} (env_lock={:?})",
             settings.session_log,
             settings.cpu_affinity,
             settings.large_pages,
@@ -349,6 +361,7 @@ pub async fn set_runtime_settings(
             settings.cuda_graph_debug,
             settings.cuda_pdl,
             settings.cuda_p2p,
+            settings.cuda_blackwell_fast,
             crate::session_log::env_lock()
         );
         Ok(status())
@@ -393,5 +406,6 @@ mod tests {
         assert!(!s.cuda_graph_debug);
         assert!(s.cuda_pdl);
         assert!(!s.cuda_p2p);
+        assert!(!s.cuda_blackwell_fast);
     }
 }

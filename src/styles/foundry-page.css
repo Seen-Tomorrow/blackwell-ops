@@ -892,6 +892,30 @@
   font-size: var(--type-micro);
 }
 
+.fnd-source__freeze-btn {
+  margin-left: auto;
+}
+
+.fnd-source__freeze-btn--frozen {
+  color: var(--theme-warn);
+  border-color: color-mix(in srgb, var(--theme-warn) 60%, transparent);
+  background: color-mix(in srgb, var(--theme-warn) 12%, transparent);
+}
+
+.fnd-source__freeze-btn--frozen:hover:not(:disabled) {
+  color: var(--theme-warn);
+  border-color: var(--theme-warn);
+  background: color-mix(in srgb, var(--theme-warn) 20%, transparent);
+}
+
+.fnd-source__freeze-note {
+  margin-left: auto;
+  color: var(--theme-warn);
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  letter-spacing: 0.08em;
+}
+
 .fnd-source__commit-label {
   color: var(--theme-text-muted);
   font-family: var(--font-mono);

@@ -68,6 +68,30 @@ pub struct EngineVitalsCuda {
     pub p2p_pairs: Vec<EngineVitalsP2pPair>,
     #[serde(default)]
     pub devices: Vec<EngineVitalsCudaDevice>,
+    #[serde(default)]
+    pub bw_fast_compiled: bool,
+    #[serde(default)]
+    pub bw_fast_supported: bool,
+    #[serde(default)]
+    pub bw_fast_enabled: bool,
+    #[serde(default)]
+    pub bw_fast_mm: bool,
+    #[serde(default)]
+    pub bw_fast_fattn: bool,
+    #[serde(default)]
+    pub bw_fast_quant_mode: String,
+    #[serde(default)]
+    pub bw_fast_repack_cache_mib: f64,
+    #[serde(default)]
+    pub bw_fast_mm_hits: u64,
+    #[serde(default)]
+    pub bw_fast_moe_hits: u64,
+    #[serde(default)]
+    pub bw_fast_fattn_hits: u64,
+    #[serde(default)]
+    pub bw_fast_fattn_fallbacks: u64,
+    #[serde(default)]
+    pub bw_fast_fattn_last_skip: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -154,6 +178,8 @@ pub struct EngineVitalsConfig {
 pub struct EngineVitalsEnv {
     #[serde(rename = "GGML_CUDA_PDL", default)]
     pub ggml_cuda_pdl: Option<String>,
+    #[serde(rename = "GGML_CUDA_BLACKWELL_FAST", default)]
+    pub ggml_cuda_blackwell_fast: Option<String>,
     #[serde(rename = "GGML_CUDA_GRAPH_DEBUG", default)]
     pub ggml_cuda_graph_debug: Option<String>,
     #[serde(rename = "GGML_CUDA_GRAPH_TTL_S", default)]
@@ -167,19 +193,19 @@ pub struct EngineVitalsEnv {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-struct RawVitalsResponse {
+pub struct EngineVitalsSnapshot {
     #[serde(default)]
-    cuda: Option<EngineVitalsCuda>,
+    pub cuda: Option<EngineVitalsCuda>,
     #[serde(default)]
-    perf: EngineVitalsPerf,
+    pub perf: EngineVitalsPerf,
     #[serde(default)]
-    server: EngineVitalsServer,
+    pub server: EngineVitalsServer,
     #[serde(default)]
-    config: EngineVitalsConfig,
+    pub config: EngineVitalsConfig,
     #[serde(default)]
-    system_info: String,
+    pub system_info: String,
     #[serde(default)]
-    env: EngineVitalsEnv,
+    pub env: EngineVitalsEnv,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -206,9 +232,111 @@ pub struct EngineVitalsEntry {
     pub gpu_drivers: Vec<EngineVitalsGpuDriver>,
 }
 
-fn parse_vitals_body(body: &str) -> Result<RawVitalsResponse, String> {
-    serde_json::from_str::<RawVitalsResponse>(body)
+fn parse_vitals_body(body: &str) -> Result<EngineVitalsSnapshot, String> {
+    serde_json::from_str::<EngineVitalsSnapshot>(body)
         .map_err(|e| format!("invalid /vitals JSON: {e}"))
+}
+
+/// Lightweight single-port `/vitals` fetch for session logging and benchmark archiving.
+/// Returns `None` silently if the engine is unreachable or predates `/vitals`.
+pub async fn fetch_port_vitals(port: u16) -> Option<EngineVitalsSnapshot> {
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_millis(1500))
+        .pool_max_idle_per_host(0)
+        .build()
+        .ok()?;
+    let url = format!("http://127.0.0.1:{port}/vitals");
+    let resp = client.get(&url).send().await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let body = resp.text().await.ok()?;
+    parse_vitals_body(&body).ok()
+}
+
+/// Compact single-line summary for `session.log` archaeology alongside `[BENCH_*] RESULT`.
+pub fn format_session_summary(tag: &str, port: u16, snap: &EngineVitalsSnapshot) -> String {
+    let cfg = &snap.config;
+    let perf = &snap.perf;
+    let srv = &snap.server;
+
+    let cuda_part = if let Some(c) = &snap.cuda {
+        let p2p = if c.p2p_pairs.is_empty() {
+            "1gpu".to_string()
+        } else if c.p2p_pairs.iter().all(|p| p.can_access) {
+            "on".to_string()
+        } else {
+            "off".to_string()
+        };
+        let pdl = if !c.pdl_compiled {
+            "n/a"
+        } else if c.pdl_enabled {
+            "on"
+        } else {
+            "off"
+        };
+        let fb_op = if c.graph_fallbacks > 0 && !c.graph_last_fallback_op.is_empty() {
+            format!("({})", c.graph_last_fallback_op)
+        } else {
+            String::new()
+        };
+        let bw = if !c.bw_fast_compiled {
+            "uncompiled".to_string()
+        } else if !c.bw_fast_enabled {
+            "off".to_string()
+        } else {
+            let skip = if c.bw_fast_fattn_fallbacks > 0 && !c.bw_fast_fattn_last_skip.is_empty() {
+                format!(":{}", c.bw_fast_fattn_last_skip)
+            } else {
+                String::new()
+            };
+            format!(
+                "on({} mm={} moe={} fa={} fb={}{} cache={:.1}MiB)",
+                if c.bw_fast_quant_mode.is_empty() {
+                    "mxfp8"
+                } else {
+                    &c.bw_fast_quant_mode
+                },
+                c.bw_fast_mm_hits,
+                c.bw_fast_moe_hits,
+                c.bw_fast_fattn_hits,
+                c.bw_fast_fattn_fallbacks,
+                skip,
+                c.bw_fast_repack_cache_mib
+            )
+        };
+        format!(
+            "graphs={}L/{}C/{}R realloc={}/{} fb={}{} | p2p={} pdl={} | bw_fast={}",
+            c.graph_launches,
+            c.graph_captures,
+            perf.graphs_reused,
+            perf.graph_reallocs_same,
+            perf.graph_reallocs_diff,
+            c.graph_fallbacks,
+            fb_op,
+            p2p,
+            pdl,
+            bw
+        )
+    } else {
+        "cuda=none".to_string()
+    };
+
+    format!(
+        "[VITALS] {tag} :{port} | split={} b={}/ub={} np={} fa={} | {cuda_part} | pp={:.1}ms/lib={:.1}ms sampl={:.2}ms({}t) | ckpt={} psave={} preempt={}",
+        cfg.split_mode,
+        cfg.n_batch,
+        cfg.n_ubatch,
+        cfg.n_parallel,
+        cfg.flash_attn,
+        srv.last_server_prompt_ms,
+        srv.last_lib_prompt_ms,
+        srv.avg_t_sampl_ms,
+        srv.n_sampl,
+        srv.n_checkpoints,
+        srv.n_prompt_saves,
+        srv.n_kv_preempted_tokens
+    )
 }
 
 async fn fetch_slot_vitals(
@@ -457,7 +585,19 @@ mod tests {
                 "graph_fallbacks": 0,
                 "graph_last_fallback_op": "",
                 "p2p_pairs": [{"a": 0, "b": 1, "can_access": false}],
-                "devices": [{"id": 0, "cc": 1200, "nsm": 188, "vmm": true, "total_vram_mib": 97859}]
+                "devices": [{"id": 0, "cc": 1200, "nsm": 188, "vmm": true, "total_vram_mib": 97859}],
+                "bw_fast_compiled": true,
+                "bw_fast_supported": true,
+                "bw_fast_enabled": true,
+                "bw_fast_mm": true,
+                "bw_fast_fattn": true,
+                "bw_fast_quant_mode": "mxfp8",
+                "bw_fast_repack_cache_mib": 15211.8,
+                "bw_fast_mm_hits": 2496,
+                "bw_fast_moe_hits": 640,
+                "bw_fast_fattn_hits": 256,
+                "bw_fast_fattn_fallbacks": 0,
+                "bw_fast_fattn_last_skip": ""
             },
             "perf": {
                 "graphs_reused": 1417,
@@ -502,6 +642,7 @@ mod tests {
             "system_info": "CUDA : ARCHS = 1200 | USE_GRAPHS = 1 | BLACKWELL_NATIVE_FP4 = 1",
             "env": {
                 "GGML_CUDA_PDL": null,
+                "GGML_CUDA_BLACKWELL_FAST": "1",
                 "GGML_CUDA_GRAPH_DEBUG": "1"
             }
         }"#;
@@ -510,8 +651,21 @@ mod tests {
         assert_eq!(cuda.graph_launches, 1420);
         assert_eq!(cuda.p2p_pairs.len(), 1);
         assert!(!cuda.p2p_pairs[0].can_access);
+        assert!(cuda.bw_fast_compiled);
+        assert!(cuda.bw_fast_supported);
+        assert!(cuda.bw_fast_enabled);
+        assert!(cuda.bw_fast_mm);
+        assert!(cuda.bw_fast_fattn);
+        assert_eq!(cuda.bw_fast_quant_mode, "mxfp8");
+        assert!((cuda.bw_fast_repack_cache_mib - 15211.8).abs() < 0.01);
+        assert_eq!(cuda.bw_fast_mm_hits, 2496);
+        assert_eq!(cuda.bw_fast_moe_hits, 640);
+        assert_eq!(cuda.bw_fast_fattn_hits, 256);
+        assert_eq!(cuda.bw_fast_fattn_fallbacks, 0);
+        assert_eq!(cuda.bw_fast_fattn_last_skip, "");
         assert_eq!(parsed.perf.graphs_reused, 1417);
         assert_eq!(parsed.config.n_ubatch, 1024);
         assert_eq!(parsed.env.ggml_cuda_graph_debug.as_deref(), Some("1"));
+        assert_eq!(parsed.env.ggml_cuda_blackwell_fast.as_deref(), Some("1"));
     }
 }

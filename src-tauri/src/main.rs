@@ -569,6 +569,7 @@ async fn main() {
             reactor_foundry::foundry_build,
             reactor_foundry::foundry_cancel,
             reactor_foundry::foundry_preview_source,
+            reactor_foundry::foundry_set_pinned_commit,
             reactor_foundry::foundry_flag_defaults,
             reactor_foundry::foundry_status,
             reactor_foundry::foundry_confirm_build,

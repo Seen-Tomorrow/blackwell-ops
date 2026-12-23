@@ -409,7 +409,10 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
   const [nsysProfileArmed, setNsysProfileArmed] = useState(false);
   const launchAckTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const [selectedBinaryProfile, setSelectedBinaryProfile] = useState<EnvProfile>(DEFAULT_BINARY_PROFILE);
+  const [selectedBinaryProfile, setSelectedBinaryProfile] = useState<EnvProfile>(() => {
+    const provId = readStorage(KEYS.lastProvider) || DEFAULT_PROVIDER_ID;
+    return normalizeBinaryProfile(readStorage(binaryProfileKey(provId)));
+  });
 
   // NVIDIA driver version for profile compatibility indicators (fetched once)
   const [driverVersion, setDriverVersion] = useState<string | null>(null);
@@ -697,25 +700,32 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
 
   const selectedProfileIsBuilding = isProfileBuilding(selectedBinaryProfile);
 
-  // Per-provider binary profile — re-resolve when provider or available builds change
+  // Per-provider binary profile — resolve from storage without ever clobbering it on mount
+  // or while provider inventory is still loading.
+  const handleSelectBinaryProfile = useCallback((profile: EnvProfile) => {
+    setSelectedBinaryProfile(profile);
+    if (effectiveBackendType) {
+      writeStorage(binaryProfileKey(effectiveBackendType), profile);
+    }
+  }, [effectiveBackendType]);
+
+  const lastProfileProviderRef = useRef<string | null>(null);
   useEffect(() => {
     if (!effectiveBackendType) return;
     const provider = resolvedProviders?.find((p) => p.id === effectiveBackendType);
     const built: EnvProfile[] = ENV_ORDER.filter((env) => isProfileBuilt(provider, env));
-    try {
-      const saved = normalizeBinaryProfile(readStorage(binaryProfileKey(effectiveBackendType)));
-      if (built.includes(saved)) {
-        setSelectedBinaryProfile(saved);
-        return;
+    const providerChanged = lastProfileProviderRef.current !== effectiveBackendType;
+    lastProfileProviderRef.current = effectiveBackendType;
+    setSelectedBinaryProfile((prev) => {
+      const candidate = providerChanged
+        ? normalizeBinaryProfile(readStorage(binaryProfileKey(effectiveBackendType)))
+        : prev;
+      if (!provider || built.length === 0 || built.includes(candidate)) {
+        return candidate;
       }
-    } catch { /* ignore */ }
-    setSelectedBinaryProfile(pickBestBinaryProfile(provider));
+      return pickBestBinaryProfile(provider);
+    });
   }, [effectiveBackendType, resolvedProviders]);
-
-  useEffect(() => {
-    if (!effectiveBackendType) return;
-    writeStorage(binaryProfileKey(effectiveBackendType), selectedBinaryProfile);
-  }, [selectedBinaryProfile, effectiveBackendType]);
 
   // Dynamic Device param — generated from GPU topology, docked to runtime block
   const deviceParam: UserEditedTemplateParam | null = useMemo(() => {
@@ -3410,7 +3420,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
           }}
           builtProfiles={builtProfiles}
           selectedBinaryProfile={selectedBinaryProfile}
-          onSelectProfile={setSelectedBinaryProfile}
+          onSelectProfile={handleSelectBinaryProfile}
           isProfileBuilding={isProfileBuilding}
         />
 

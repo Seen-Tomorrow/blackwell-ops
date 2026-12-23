@@ -169,6 +169,7 @@ fn discover_providers() -> Vec<crate::types::ProviderConfig> {
                     downloaded_version_per_env: std::collections::HashMap::new(),
                     last_pr_per_env: std::collections::HashMap::new(),
                     pr_history_per_env: std::collections::HashMap::new(),
+                    pinned_commit_per_env: std::collections::HashMap::new(),
                     display_order: providers.len() as i32,
                     factory_provided: true,
                     optional_download: identity.optional_download,
@@ -296,6 +297,9 @@ pub fn build_config_with_providers_full(mut config: AppConfig) -> AppConfig {
             if !meta.pr_history_per_env.is_empty() {
                 p.pr_history_per_env = meta.pr_history_per_env.clone();
             }
+            if !meta.pinned_commit_per_env.is_empty() {
+                p.pinned_commit_per_env = meta.pinned_commit_per_env.clone();
+            }
             // Always override — user's explicit choice survives restart
             p.enabled = meta.enabled;
             p.display_order = meta.display_order;
@@ -356,6 +360,7 @@ pub fn build_config_with_providers_full(mut config: AppConfig) -> AppConfig {
                 downloaded_version_per_env: meta.downloaded_version_per_env.clone(),
                 last_pr_per_env: meta.last_pr_per_env.clone(),
                 pr_history_per_env: meta.pr_history_per_env.clone(),
+                pinned_commit_per_env: meta.pinned_commit_per_env.clone(),
                 display_order: meta.display_order,
                 factory_provided: false,
                 optional_download: false,

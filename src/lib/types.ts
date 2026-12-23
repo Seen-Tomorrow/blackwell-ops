@@ -382,6 +382,8 @@ export interface ProviderConfig {
   downloadedVersionPerEnv?: Record<string, string>;
   lastPrPerEnv?: Record<string, string>; // env -> PR number (e.g. "stable" -> "21293")
   prHistoryPerEnv?: Record<string, string[]>; // env -> last 3 PR refs, newest first
+  /** Optional frozen git commit SHA per environment (e.g. "exp" -> "<40-char sha>"). */
+  pinnedCommitPerEnv?: Record<string, string>;
   factory_provided?: boolean; // true = bundled in runtime/ or downloaded from GitHub releases
   /** Optional fork — template via App update; engine via provider pack (not NSIS core). */
   optionalDownload?: boolean;
@@ -526,12 +528,15 @@ export interface FoundrySourcePreview {
     | "binary_stale"
     | "no_binary"
     | "offline"
+    | "pinned"
+    | "pinned_stale"
     | "unknown";
   branch: string;
   local_commit?: string | null;
   remote_commit?: string | null;
   installed_version?: string | null;
   installed_commit?: string | null;
+  pinned_commit?: string | null;
   message: string;
   banner_tone: "green" | "amber" | "cyan" | "muted";
 }
@@ -1085,6 +1090,18 @@ export interface EngineVitalsCuda {
   graph_last_fallback_op: string;
   p2p_pairs: EngineVitalsP2pPair[];
   devices: EngineVitalsCudaDevice[];
+  bw_fast_compiled: boolean;
+  bw_fast_supported: boolean;
+  bw_fast_enabled: boolean;
+  bw_fast_mm: boolean;
+  bw_fast_fattn: boolean;
+  bw_fast_quant_mode: string;
+  bw_fast_repack_cache_mib: number;
+  bw_fast_mm_hits: number;
+  bw_fast_moe_hits: number;
+  bw_fast_fattn_hits: number;
+  bw_fast_fattn_fallbacks: number;
+  bw_fast_fattn_last_skip: string;
 }
 
 export interface EngineVitalsPerf {
@@ -1132,6 +1149,7 @@ export interface EngineVitalsConfig {
 
 export interface EngineVitalsEnv {
   GGML_CUDA_PDL: string | null;
+  GGML_CUDA_BLACKWELL_FAST: string | null;
   GGML_CUDA_GRAPH_DEBUG: string | null;
   GGML_CUDA_GRAPH_TTL_S: string | null;
   GGML_NO_LARGE_PAGES: string | null;

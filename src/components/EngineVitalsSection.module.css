@@ -209,6 +209,10 @@
   padding: 1px 0;
 }
 
+.rowFull {
+  grid-column: 1 / -1;
+}
+
 .key {
   color: color-mix(in srgb, var(--display-face-text-muted) 85%, transparent);
   white-space: nowrap;

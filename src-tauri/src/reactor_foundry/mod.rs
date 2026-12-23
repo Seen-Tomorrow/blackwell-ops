@@ -39,8 +39,9 @@ pub use git::FoundrySourcePreview;
 pub(crate) use git::{
     apply_foundry_github_pr, apply_foundry_vendor_patches, backup_foundry_src_dirty_diff,
     commits_match, ensure_git_available, extract_commit_from_build_version, extract_github_owner_repo,
-    foundry_src_dir, git_hidden_output, git_hard_sync_branch, git_ls_remote_short,
-    git_rev_parse_short, parse_pr_list, push_pr_history,
+    foundry_src_dir, git_hard_sync_branch, git_hard_sync_commit, git_hidden_output,
+    git_ls_remote_full, git_ls_remote_short, git_rev_parse_short, git_rev_parse_upstream_full,
+    parse_pr_list, push_pr_history, short_commit_hash, validate_commit_sha,
 };
 
 use serde::{Deserialize, Serialize};
@@ -607,13 +608,27 @@ async fn stage_git_ops<'a>(ctx: &BuildCtx<'a>) -> Result<std::path::PathBuf, Str
         }
     };
 
-    let (git_url, branch) = {
+    let profile_key = profile_id.to_ascii_lowercase();
+    let (git_url, branch, pinned_commit) = {
         let cfg = ctx.worker.config.lock().map_err(|e| e.to_string())?;
         let p = cfg.providers.iter()
             .find(|p| p.id == provider_id);
+        let pinned = p.and_then(|p| {
+            p.pinned_commit_per_env
+                .get(&profile_key)
+                .or_else(|| {
+                    p.pinned_commit_per_env
+                        .iter()
+                        .find(|(k, _)| k.eq_ignore_ascii_case(&profile_key))
+                        .map(|(_, v)| v)
+                })
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+        });
         (
             p.map(|p| p.git_url.clone()).unwrap_or_default(),
             p.map(|p| p.branch.clone()).unwrap_or_else(|| "main".to_string()),
+            pinned,
         )
     };
 
@@ -705,6 +720,70 @@ async fn stage_git_ops<'a>(ctx: &BuildCtx<'a>) -> Result<std::path::PathBuf, Str
             profile_id,
             build_id,
             Some("[STAGE 1/4] REPOSITORY — Clone complete.".into()),
+        );
+
+        if let Some(ref pinned) = pinned_commit {
+            let pin_short = short_commit_hash(pinned);
+            emit_config_event(
+                app_handle,
+                provider_id,
+                profile_id,
+                build_id,
+                Some(format!(
+                    "[STAGE 1/4] REPOSITORY — Checking out frozen commit {}…",
+                    pin_short
+                )),
+            );
+            if let Err(e) = git_hard_sync_commit(&git_exe, &src_dir, &branch, pinned).await {
+                ctx.rollback().with_message(e.clone()).execute().await;
+                return Err(e);
+            }
+            emit_config_event(
+                app_handle,
+                provider_id,
+                profile_id,
+                build_id,
+                Some(format!(
+                    "[STAGE 1/4] REPOSITORY — Checked out frozen commit {}.",
+                    pin_short
+                )),
+            );
+        }
+    } else if let Some(ref pinned) = pinned_commit {
+        let pin_short = short_commit_hash(pinned);
+        set_build_phase(BuildPhase::GitPull).await;
+        if let Some(state) = snapshot_build_state().await {
+            emit_build_event(
+                app_handle,
+                &state,
+                Some(format!(
+                    "[STAGE 1/4] REPOSITORY — Frozen on commit {} (skipping origin/{} update)…",
+                    pin_short, branch
+                )),
+            );
+        }
+
+        let heartbeat =
+            spawn_repo_heartbeat(app_handle.clone(), "checking out frozen commit", BuildPhase::GitPull);
+        backup_foundry_src_dirty_diff(&git_exe, &src_dir, provider_id).await;
+        let sync_result = git_hard_sync_commit(&git_exe, &src_dir, &branch, pinned).await;
+        heartbeat.abort();
+
+        if let Err(e) = sync_result {
+            ctx.rollback().with_message(e.clone()).execute().await;
+            return Err(e);
+        }
+
+        set_build_phase(BuildPhase::Configuring).await;
+        emit_config_event(
+            app_handle,
+            provider_id,
+            profile_id,
+            build_id,
+            Some(format!(
+                "[STAGE 1/4] REPOSITORY — Checked out frozen commit {}.",
+                pin_short
+            )),
         );
     } else {
         set_build_phase(BuildPhase::GitPull).await;
@@ -2127,7 +2206,7 @@ pub async fn foundry_preview_source(
     environment: String,
 ) -> Result<FoundrySourcePreview, String> {
     let profile_key = environment.to_ascii_lowercase();
-    let (git_url, branch, installed_version, installed_commit, installed_build_date, has_foundry_binary) = {
+    let (git_url, branch, installed_version, installed_commit, installed_build_date, has_foundry_binary, pinned_commit_raw) = {
         let cfg = app.config.lock().map_err(|e| e.to_string())?;
         let provider = cfg
             .providers
@@ -2139,6 +2218,18 @@ pub async fn foundry_preview_source(
         } else {
             provider.branch.clone()
         };
+        let pinned_commit_raw = provider
+            .pinned_commit_per_env
+            .get(&profile_key)
+            .or_else(|| {
+                provider
+                    .pinned_commit_per_env
+                    .iter()
+                    .find(|(k, _)| k.eq_ignore_ascii_case(&profile_key))
+                    .map(|(_, v)| v)
+            })
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
         let inv = provider.inventory_per_env.get(&profile_key);
         let foundry_entry = inv.and_then(|i| i.foundry.as_ref());
         let build_info = foundry_entry
@@ -2175,8 +2266,10 @@ pub async fn foundry_preview_source(
             installed_commit,
             installed_build_date,
             has_foundry_binary,
+            pinned_commit_raw,
         )
     };
+    let pinned_commit = pinned_commit_raw.as_deref().map(short_commit_hash);
 
     // Inventory often keeps mtime placeholders ("foundry-artifact") after a successful build
     // when --version parse lagged the new llama.cpp format. Probe the sacred exe once so the
@@ -2269,6 +2362,7 @@ pub async fn foundry_preview_source(
             remote_commit: None,
             installed_version,
             installed_commit,
+            pinned_commit,
             message: "Provider has no git URL — cannot compare source revisions.".into(),
             banner_tone: "muted".into(),
         });
@@ -2308,7 +2402,37 @@ pub async fn foundry_preview_source(
     let local_s = local_commit.as_deref().unwrap_or("?");
     let remote_s = remote_commit.as_deref().unwrap_or("?");
 
-    let (status, message, banner_tone) = if !has_repo {
+    let (status, message, banner_tone) = if let Some(ref pin_short) = pinned_commit {
+        let remote_note = match remote_commit.as_deref() {
+            Some(r) if !commits_match(pin_short, r) => format!(" Origin is at {r} (ignored while frozen)."),
+            _ => String::new(),
+        };
+        if installed_commit
+            .as_deref()
+            .map(|ic| commits_match(ic, pin_short))
+            .unwrap_or(false)
+        {
+            (
+                "pinned",
+                format!(
+                    "{env_label} is frozen on commit {pin_short} — builds skip origin/{branch} pulls until unfrozen.{remote_note}"
+                ),
+                "amber",
+            )
+        } else {
+            let inst = installed_commit
+                .as_deref()
+                .or(installed_version.as_deref())
+                .unwrap_or("none");
+            (
+                "pinned_stale",
+                format!(
+                    "{env_label} is frozen on commit {pin_short} (installed: {inst}) — rebuild to match the pinned commit.{remote_note}"
+                ),
+                "amber",
+            )
+        }
+    } else if !has_repo {
         (
             "first_clone",
             format!(
@@ -2405,9 +2529,133 @@ pub async fn foundry_preview_source(
         remote_commit,
         installed_version,
         installed_commit,
+        pinned_commit,
         message,
         banner_tone: banner_tone.into(),
     })
+}
+
+/// Freeze or unfreeze a provider profile to a specific git commit SHA.
+/// - `commit: None` or empty → unfreezes the profile (future builds track `origin/<branch>`).
+/// - `commit: Some("HEAD")` → resolves the current local upstream base commit (or `origin/<branch>` if not cloned yet) and pins it.
+/// - `commit: Some("<sha>")` → validates the SHA (expanding to 40-char if present locally) and pins it.
+/// Returns the pinned 8-char short SHA, or `None` when unfrozen.
+#[tauri::command]
+pub async fn foundry_set_pinned_commit(
+    app: tauri::State<'_, crate::engine::AppContext>,
+    app_handle: tauri::AppHandle,
+    provider_id: String,
+    environment: String,
+    commit: Option<String>,
+) -> Result<Option<String>, String> {
+    let profile_key = environment.trim().to_ascii_lowercase();
+    if profile_key.is_empty() {
+        return Err("Profile environment is required".into());
+    }
+
+    let requested = commit
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+
+    let (git_url, branch) = {
+        let cfg = app.config.lock().map_err(|e| e.to_string())?;
+        let provider = cfg
+            .providers
+            .iter()
+            .find(|p| p.id == provider_id)
+            .ok_or_else(|| format!("Provider '{}' not found", provider_id))?;
+        let branch = if provider.branch.trim().is_empty() {
+            "main".to_string()
+        } else {
+            provider.branch.clone()
+        };
+        (provider.git_url.clone(), branch)
+    };
+
+    let resolved_full = match requested {
+        None => None,
+        Some(raw) => {
+            let src_dir = foundry_src_dir(&provider_id);
+            let has_repo = src_dir.join(".git").exists();
+            let git_exe = ensure_git_available(&app_handle).await?;
+
+            if raw.eq_ignore_ascii_case("HEAD") {
+                let from_local = if has_repo {
+                    git_rev_parse_upstream_full(&git_exe, &src_dir).await
+                } else {
+                    None
+                };
+                let full = match from_local {
+                    Some(sha) => sha,
+                    None if !git_url.trim().is_empty() => {
+                        git_ls_remote_full(&git_exe, git_url.trim(), branch.trim())
+                            .await
+                            .ok_or_else(|| {
+                                "Could not resolve current commit locally or from origin.".to_string()
+                            })?
+                    }
+                    None => {
+                        return Err(
+                            "No local checkout or git URL available to resolve a commit to freeze."
+                                .into(),
+                        );
+                    }
+                };
+                Some(full)
+            } else {
+                let validated = validate_commit_sha(&raw)?;
+                // Expand short SHA to full 40-char if the commit is already in the local repo.
+                let expanded = if has_repo {
+                    git_hidden_output(
+                        git_exe,
+                        src_dir,
+                        vec![
+                            "rev-parse".into(),
+                            "--verify".into(),
+                            "--quiet".into(),
+                            format!("{validated}^{{commit}}"),
+                        ],
+                    )
+                    .await
+                    .ok()
+                    .filter(|o| o.status.success())
+                    .and_then(|o| validate_commit_sha(&String::from_utf8_lossy(&o.stdout)).ok())
+                } else {
+                    None
+                };
+                Some(expanded.unwrap_or(validated))
+            }
+        }
+    };
+
+    {
+        let mut cfg = app.config.lock().map_err(|e| e.to_string())?;
+        let provider = cfg
+            .providers
+            .iter_mut()
+            .find(|p| p.id == provider_id)
+            .ok_or_else(|| format!("Provider '{}' not found", provider_id))?;
+        // Remove any case-variant key first so the map stays normalized lowercase.
+        provider
+            .pinned_commit_per_env
+            .retain(|k, _| !k.eq_ignore_ascii_case(&profile_key));
+        if let Some(ref full) = resolved_full {
+            provider
+                .pinned_commit_per_env
+                .insert(profile_key.clone(), full.clone());
+        }
+    }
+    persist_providers_atomic(&app.config)?;
+
+    let short = resolved_full.as_deref().map(short_commit_hash);
+    if let Some(ref s) = short {
+        log::info!("[foundry] Frozen {}/{} at commit {}", provider_id, profile_key, s);
+    } else {
+        log::info!("[foundry] Unfrozen {}/{} (tracking origin/{})", provider_id, profile_key, branch);
+    }
+    Ok(short)
 }
 
 #[derive(Serialize, Deserialize)]

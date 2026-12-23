@@ -1259,6 +1259,7 @@ pub async fn teardown_all_for_app_exit(app_handle: &tauri::AppHandle) {
     emit_blackwell_output_console_debug_line("[teardown] fusion brains stopped");
     crate::session_log::append_session_line("[teardown] fusion brains stopped");
 
+    crate::engine_stack::clear_live_seats_manifest();
     if let Some(hm) = app_handle.try_state::<crate::harness::HarnessManager>() {
         hm.shutdown().await;
         emit_blackwell_output_console_debug_line("[teardown] embedded harness stopped");
@@ -1547,7 +1548,7 @@ fn write_nobsproof_batch(
         ""
     };
     let cuda_vitals_env = format!(
-        "{}{}{}",
+        "{}{}{}{}",
         if crate::runtime_settings::cuda_graph_debug_enabled() {
             "set \"GGML_CUDA_GRAPH_DEBUG=1\"\r\n"
         } else {
@@ -1560,6 +1561,11 @@ fn write_nobsproof_batch(
         },
         if crate::runtime_settings::cuda_p2p_enabled() {
             "set \"GGML_CUDA_P2P=1\"\r\n"
+        } else {
+            ""
+        },
+        if crate::runtime_settings::cuda_blackwell_fast_enabled() {
+            "set \"GGML_CUDA_BLACKWELL_FAST=1\"\r\n"
         } else {
             ""
         },

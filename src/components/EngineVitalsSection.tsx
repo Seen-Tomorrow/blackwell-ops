@@ -17,6 +17,10 @@ function isStaleBaseline(cur: EngineVitalsEntry, base: EngineVitalsEntry): boole
     if (cur.cuda.graph_launches < base.cuda.graph_launches) return true;
     if (cur.cuda.graph_captures < base.cuda.graph_captures) return true;
     if (cur.cuda.graph_fallbacks < base.cuda.graph_fallbacks) return true;
+    if (cur.cuda.bw_fast_mm_hits < base.cuda.bw_fast_mm_hits) return true;
+    if (cur.cuda.bw_fast_moe_hits < base.cuda.bw_fast_moe_hits) return true;
+    if (cur.cuda.bw_fast_fattn_hits < base.cuda.bw_fast_fattn_hits) return true;
+    if (cur.cuda.bw_fast_fattn_fallbacks < base.cuda.bw_fast_fattn_fallbacks) return true;
   }
   if (cur.perf && base.perf) {
     if (cur.perf.graphs_reused < base.perf.graphs_reused) return true;
@@ -46,6 +50,20 @@ function applyBaseline(cur: EngineVitalsEntry, base?: EngineVitalsEntry): Engine
           graph_last_fallback_op:
             cur.cuda.graph_fallbacks > base.cuda.graph_fallbacks
               ? cur.cuda.graph_last_fallback_op
+              : "",
+          bw_fast_mm_hits: Math.max(0, cur.cuda.bw_fast_mm_hits - base.cuda.bw_fast_mm_hits),
+          bw_fast_moe_hits: Math.max(0, cur.cuda.bw_fast_moe_hits - base.cuda.bw_fast_moe_hits),
+          bw_fast_fattn_hits: Math.max(
+            0,
+            cur.cuda.bw_fast_fattn_hits - base.cuda.bw_fast_fattn_hits,
+          ),
+          bw_fast_fattn_fallbacks: Math.max(
+            0,
+            cur.cuda.bw_fast_fattn_fallbacks - base.cuda.bw_fast_fattn_fallbacks,
+          ),
+          bw_fast_fattn_last_skip:
+            cur.cuda.bw_fast_fattn_fallbacks > base.cuda.bw_fast_fattn_fallbacks
+              ? cur.cuda.bw_fast_fattn_last_skip
               : "",
         }
       : cur.cuda;
@@ -468,6 +486,22 @@ export default function EngineVitalsSection({
                           {p2p.tone === "ok" ? "P2P ON" : "P2P STAGED"}
                         </span>
                       ) : null}
+                      {cuda?.bw_fast_compiled && cuda.bw_fast_supported ? (
+                        <span
+                          className={`${styles.badge} ${cuda.bw_fast_enabled ? styles.badgeOk : ""}`}
+                          title={
+                            cuda.bw_fast_enabled
+                              ? `Blackwell fast path: MM ${cuda.bw_fast_mm ? `${cuda.bw_fast_mm_hits.toLocaleString("en-US")} hits` : "OFF"} (${cuda.bw_fast_quant_mode || "mxfp8"}) · MOE ${cuda.bw_fast_moe_hits.toLocaleString("en-US")} hits · FA ${cuda.bw_fast_fattn ? `${cuda.bw_fast_fattn_hits.toLocaleString("en-US")} hits, ${cuda.bw_fast_fattn_fallbacks.toLocaleString("en-US")} fb${cuda.bw_fast_fattn_last_skip ? ` (${cuda.bw_fast_fattn_last_skip})` : ""}` : "OFF"} · cache ${cuda.bw_fast_repack_cache_mib.toFixed(1)} MiB`
+                              : "Blackwell sm_120a prefill fast-path compiled and supported (enable in CONFIG → RUNTIME)"
+                          }
+                        >
+                          BW FAST {cuda.bw_fast_enabled ? "ON" : "OFF"}
+                        </span>
+                      ) : cuda?.bw_fast_enabled ? (
+                        <span className={`${styles.badge} ${styles.badgeWarn}`}>
+                          BW FAST UNSUP
+                        </span>
+                      ) : null}
                       {cuda?.graph_debug ? (
                         <span className={`${styles.badge} ${styles.badgeWarn}`}>GRAPH DEBUG</span>
                       ) : null}
@@ -574,6 +608,55 @@ export default function EngineVitalsSection({
                       >
                         {(srv?.n_kv_preempted_tokens ?? 0).toLocaleString("en-US")} tok · LP{" "}
                         {largePagesOff ? "OFF" : "ON"}
+                      </span>
+                    </div>
+
+                    <div className={`${styles.row} ${styles.rowFull}`}>
+                      <span className={styles.key}>Blackwell fast path</span>
+                      <span
+                        className={`${styles.val} ${
+                          (cuda?.bw_fast_enabled && !cuda.bw_fast_supported) ||
+                          (cuda?.bw_fast_enabled &&
+                            cuda.bw_fast_fattn_fallbacks > 0 &&
+                            cuda.bw_fast_fattn_hits === 0)
+                            ? styles.valWarn
+                            : ""
+                        }`}
+                        title={
+                          cuda?.bw_fast_enabled
+                            ? `quant: ${cuda.bw_fast_quant_mode || "mxfp8"} · MM hits: ${cuda.bw_fast_mm_hits.toLocaleString("en-US")} · MOE hits: ${cuda.bw_fast_moe_hits.toLocaleString("en-US")} · FA hits: ${cuda.bw_fast_fattn_hits.toLocaleString("en-US")} · FA fallbacks: ${cuda.bw_fast_fattn_fallbacks.toLocaleString("en-US")}${cuda.bw_fast_fattn_last_skip ? ` (last skip: ${cuda.bw_fast_fattn_last_skip})` : ""} · repack cache: ${cuda.bw_fast_repack_cache_mib.toFixed(1)} MiB`
+                            : undefined
+                        }
+                      >
+                        {!cuda?.bw_fast_compiled
+                          ? "not in binary"
+                          : !cuda.bw_fast_supported
+                            ? "sm_120a only"
+                            : !cuda.bw_fast_enabled
+                              ? "OFF"
+                              : (() => {
+                                  const mmStr = !cuda.bw_fast_mm
+                                    ? "MM OFF"
+                                    : cuda.bw_fast_mm_hits > 0
+                                      ? `MM ${cuda.bw_fast_mm_hits.toLocaleString("en-US")}`
+                                      : "MM ON";
+                                  const moeStr =
+                                    cuda.bw_fast_moe_hits > 0
+                                      ? ` · MOE ${cuda.bw_fast_moe_hits.toLocaleString("en-US")}`
+                                      : "";
+                                  const faStr = !cuda.bw_fast_fattn
+                                    ? "FA OFF"
+                                    : cuda.bw_fast_fattn_fallbacks > 0
+                                      ? `FA ${cuda.bw_fast_fattn_hits.toLocaleString("en-US")} (${cuda.bw_fast_fattn_fallbacks.toLocaleString("en-US")} fb${cuda.bw_fast_fattn_last_skip ? `: ${cuda.bw_fast_fattn_last_skip}` : ""})`
+                                      : cuda.bw_fast_fattn_hits > 0
+                                        ? `FA ${cuda.bw_fast_fattn_hits.toLocaleString("en-US")}`
+                                        : "FA ON";
+                                  const cacheStr =
+                                    cuda.bw_fast_repack_cache_mib >= 1024
+                                      ? `${(cuda.bw_fast_repack_cache_mib / 1024).toFixed(2)} GiB`
+                                      : `${cuda.bw_fast_repack_cache_mib.toFixed(1)} MiB`;
+                                  return `${mmStr}${moeStr} · ${faStr} · ${cacheStr}`;
+                                })()}
                       </span>
                     </div>
                   </div>

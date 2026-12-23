@@ -481,6 +481,10 @@ pub struct ProviderConfig {
     /// MRU of up to 3 normalized PR-stack strings per environment (newest first).
     #[serde(default, skip_serializing_if = "HashMap::is_empty", rename = "prHistoryPerEnv")]
     pub pr_history_per_env: HashMap<String, Vec<String>>,
+    /// Optional frozen git commit SHA per environment (e.g. "exp" -> "<40-char sha>").
+    /// When set for a profile, Foundry checks out that exact commit instead of pulling origin/<branch>.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty", rename = "pinnedCommitPerEnv")]
+    pub pinned_commit_per_env: HashMap<String, String>,
     /// Display order in provider list (0 = first). Auto-assigned on save if not set.
     #[serde(default)]
     pub display_order: i32,

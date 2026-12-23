@@ -86,6 +86,8 @@ pub struct BenchRun {
     pub hw: HardwareSnapshot,
     pub params: serde_json::Value,
     pub metrics: serde_json::Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vitals: Option<crate::engine_vitals::EngineVitalsSnapshot>,
     pub comparability: String,
     pub quality: Quality,
     pub quality_reasons: Vec<String>,
@@ -371,6 +373,12 @@ pub async fn capture(
 ) -> Result<PathBuf, String> {
     let (ts, day, stamp) = timestamp_parts();
     let engine = engine_snapshot(port).await;
+    let vitals = crate::engine_vitals::fetch_port_vitals(port).await;
+    if let Some(ref snap) = vitals {
+        let line = crate::engine_vitals::format_session_summary(source, port, snap);
+        log::debug!("{line}");
+        crate::session_log::append_session_line(&line);
+    }
 
     if !params.is_object() {
         params = serde_json::json!({});
@@ -409,6 +417,7 @@ pub async fn capture(
         hw: hardware_snapshot().await,
         params,
         metrics,
+        vitals,
         comparability,
         quality: quality.clone(),
         quality_reasons,

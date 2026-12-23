@@ -103,6 +103,8 @@ pub async fn save_provider(provider: crate::types::ProviderConfig, app: tauri::S
             .ok();
         save_provider.user_customized_template =
             if tpl_changed { true } else { existing.user_customized_template };
+        // Foundry owns per-profile commit pins exclusively via foundry_set_pinned_commit.
+        save_provider.pinned_commit_per_env = existing.pinned_commit_per_env.clone();
     }
 
     if save_provider.user_edited_template_params.is_empty() {

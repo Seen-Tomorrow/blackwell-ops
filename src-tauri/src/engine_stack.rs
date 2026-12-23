@@ -399,6 +399,9 @@ impl EngineStack {
         if crate::runtime_settings::cuda_p2p_enabled() {
             cmd.env("GGML_CUDA_P2P", "1");
         }
+        if crate::runtime_settings::cuda_blackwell_fast_enabled() {
+            cmd.env("GGML_CUDA_BLACKWELL_FAST", "1");
+        }
         if !config.model_path.trim().is_empty() {
             let prof_path = crate::moe_profile::profile_path_for_model(&config.model_path);
             cmd.env("LLAMA_MOE_CACHE_PROFILE", &prof_path);
@@ -1090,7 +1093,7 @@ impl EngineStack {
         }
     }
 
-    /// Running engine exited unexpectedly — clear slot, delete port lock, notify UI (not a launch error).
+    /// Running engine exited unexpectedly — capture exit code + stderr tail, clear slot, notify UI.
     async fn clear_crashed_running_slot(
         slot_idx: usize,
         reservation: u64,
@@ -1115,18 +1118,8 @@ impl EngineStack {
 
         crate::fusion::stop_brain(slot_idx).await;
 
-        log_hub
-            .emit_system_event(
-                slot_idx,
-                &alias,
-                "ENGINE_EXIT: Engine process exited unexpectedly",
-            )
-            .await;
-        log_hub.emit_console_line(
-            crate::output_console::BlackwellOutputConsoleCategory::Engines,
-            &format!("[{alias}] Engine exited unexpectedly — slot cleared"),
-            crate::output_console::BlackwellOutputConsoleLineStyle::Warning,
-        );
+        // Brief pause so pipe reader flushes any final [CRASH] / CUDA stderr lines before we sample tail.
+        tokio::time::sleep(std::time::Duration::from_millis(120)).await;
 
         let still_current = {
             let stack = stack_ref.lock().await;
@@ -1138,7 +1131,7 @@ impl EngineStack {
             return;
         }
 
-        let proc_to_stop = {
+        let mut proc_to_stop = {
             let stack = stack_ref.lock().await;
             stack
                 .slots
@@ -1149,6 +1142,53 @@ impl EngineStack {
                     slot.child_proc.take()
                 })
         };
+
+        let mut exit_code: Option<i32> = None;
+        if let Some(proc) = proc_to_stop.as_mut() {
+            for _ in 0..5 {
+                if let Ok(Some(status)) = proc.try_wait() {
+                    exit_code = status.code();
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+            }
+        }
+
+        let exit_desc = format_engine_exit_code(exit_code);
+        let stderr_tail = log_hub.stderr_tail_line(slot_idx);
+        log_hub.clear_stderr_tail(slot_idx);
+        let pid_str = pid.map(|p| p.to_string()).unwrap_or_else(|| "?".into());
+        let tail_suffix = stderr_tail
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| format!(" | last stderr: {}", s.trim()))
+            .unwrap_or_default();
+
+        let crash_line = format!(
+            "[{alias}] Engine crashed / exited unexpectedly (pid={pid_str}, exit={exit_desc}){tail_suffix}"
+        );
+        log::error!("[ENGINE_CRASH] slot={slot_idx} {crash_line}");
+        crate::session_log::append_session_line(&format!(
+            "[engine_crash] slot={slot_idx} alias={alias} pid={pid_str} exit={exit_desc}{tail_suffix}"
+        ));
+
+        log_hub
+            .emit_system_event(
+                slot_idx,
+                &alias,
+                &format!("ENGINE_EXIT: {crash_line}"),
+            )
+            .await;
+        log_hub.emit_console_line(
+            crate::output_console::BlackwellOutputConsoleCategory::Engines,
+            &crash_line,
+            crate::output_console::BlackwellOutputConsoleLineStyle::Error,
+        );
+        log_hub.emit_console_line(
+            crate::output_console::BlackwellOutputConsoleCategory::Error,
+            &crash_line,
+            crate::output_console::BlackwellOutputConsoleLineStyle::Error,
+        );
 
         {
             let stack = stack_ref.lock().await;
@@ -1385,6 +1425,7 @@ impl EngineStack {
             stack.log_hub.as_ref().map(|hub| (hub.clone(), stack.get_status()))
         };
         if let Some((hub, status)) = emitted {
+            publish_live_seats_manifest(&status);
             hub.emit("stack-changed", &status);
         }
     }
@@ -1697,6 +1738,119 @@ impl EngineStack {
     }
 }
 
+/// Projects running engine slots into the decoupled `{app_root}/config/live-seats.json`
+/// seat list consumed by external clients (such as standalone tools and local agents).
+pub fn live_seats_from_entries(entries: &[crate::types::StackEntry]) -> Vec<serde_json::Value> {
+    entries
+        .iter()
+        .filter(|e| e.status == "RUNNING" && e.port > 0)
+        .map(|e| {
+            let alias = if e.alias.trim().is_empty() {
+                format!("ENGINE-{}", e.idx)
+            } else {
+                e.alias.trim().to_string()
+            };
+            let model_name = if e.model_name.trim().is_empty() {
+                alias.clone()
+            } else {
+                e.model_name.trim().to_string()
+            };
+            let role = if alias.to_ascii_lowercase().contains("worker") {
+                "worker"
+            } else {
+                "brain"
+            };
+            serde_json::json!({
+                "seatId": format!("seat:{}", e.idx),
+                "slotIdx": e.idx,
+                "alias": alias,
+                "role": role,
+                "port": e.port,
+                "modelName": model_name,
+                "nCtx": e.n_ctx,
+                "parallel": e.parallel.max(1),
+                "vision": e.vision,
+            })
+        })
+        .collect()
+}
+
+fn write_live_seats_manifest(seats: Vec<serde_json::Value>) {
+    let dir = crate::config::app_root_dir().join("config");
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        log::warn!("[live-seats] create {}: {e}", dir.display());
+        return;
+    }
+    let path = dir.join("live-seats.json");
+    let tmp = dir.join(format!("live-seats.json.{}.tmp", std::process::id()));
+    let updated_at_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let payload = serde_json::json!({
+        "schemaVersion": 1,
+        "updatedAtMs": updated_at_ms,
+        "seats": seats,
+    });
+    let raw = match serde_json::to_string_pretty(&payload) {
+        Ok(s) => s,
+        Err(e) => {
+            log::warn!("[live-seats] serialize failed: {e}");
+            return;
+        }
+    };
+    if let Err(e) = std::fs::write(&tmp, raw) {
+        log::warn!("[live-seats] write {}: {e}", tmp.display());
+        return;
+    }
+    if let Err(e) = std::fs::rename(&tmp, &path) {
+        let _ = std::fs::remove_file(&tmp);
+        log::warn!("[live-seats] rename {} -> {}: {e}", tmp.display(), path.display());
+    }
+}
+
+pub fn publish_live_seats_manifest(entries: &[crate::types::StackEntry]) {
+    write_live_seats_manifest(live_seats_from_entries(entries));
+}
+
+pub fn clear_live_seats_manifest() {
+    write_live_seats_manifest(Vec::new());
+}
+
+fn format_engine_exit_code(code: Option<i32>) -> String {
+    let Some(raw) = code else {
+        return "unknown".to_string();
+    };
+    let u = raw as u32;
+    let label = match u {
+        0 => "OK",
+        3 => "SIGABRT / abort()",
+        0xC000_0005 => "STATUS_ACCESS_VIOLATION",
+        0xC000_0006 => "STATUS_IN_PAGE_ERROR",
+        0xC000_001D => "STATUS_ILLEGAL_INSTRUCTION",
+        0xC000_0094 => "STATUS_INTEGER_DIVIDE_BY_ZERO",
+        0xC000_00FD => "STATUS_STACK_OVERFLOW",
+        0xC000_0135 => "STATUS_DLL_NOT_FOUND",
+        0xC000_0139 => "STATUS_ENTRYPOINT_NOT_FOUND",
+        0xC000_0142 => "STATUS_DLL_INIT_FAILED",
+        0xC000_0374 => "STATUS_HEAP_CORRUPTION",
+        0xC000_0409 => "STATUS_STACK_BUFFER_OVERRUN",
+        0x4001_0004 => "DBG_TERMINATE_PROCESS",
+        _ => "",
+    };
+    if raw >= 0 && raw < 256 {
+        if label.is_empty() {
+            format!("{raw}")
+        } else {
+            format!("{raw} ({label})")
+        }
+    } else if label.is_empty() {
+        format!("0x{u:08X}")
+    } else {
+        format!("0x{u:08X} ({label})")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{format_load_failure_reason, EngineStack};
@@ -1773,5 +1927,45 @@ mod tests {
         let slot = stack.get_slot(0).unwrap();
         assert_eq!(slot.reservation, 0);
         assert!(matches!(slot.status, super::SlotStatus::Idle));
+    }
+
+    #[test]
+    fn live_seats_filters_running_and_derives_roles() {
+        let mk = |idx: usize, alias: &str, model: &str, status: &str, port: u16| crate::types::StackEntry {
+            idx,
+            alias: alias.to_string(),
+            model_name: model.to_string(),
+            port,
+            gpu: String::new(),
+            status: status.to_string(),
+            slot_id: idx as u32,
+            provider_type: String::new(),
+            binary_profile: String::new(),
+            model_path: String::new(),
+            vram_mib: 0.0,
+            gpu_breakdown_mib: None,
+            n_ctx: 65536,
+            provider_name: String::new(),
+            build_info: None,
+            supports_fusion: true,
+            split_mode: String::new(),
+            parallel: 2,
+            vision: idx == 0,
+        };
+        let entries = vec![
+            mk(0, "BRAIN-PRO", "qwen3-coder", "RUNNING", 8080),
+            mk(1, "fast-worker", "qwen3-small", "RUNNING", 8081),
+            mk(2, "LOADING-ONE", "m2", "LOADING", 8082),
+            mk(3, "ZERO-PORT", "m3", "RUNNING", 0),
+        ];
+        let seats = super::live_seats_from_entries(&entries);
+        assert_eq!(seats.len(), 2);
+        assert_eq!(seats[0]["seatId"], "seat:0");
+        assert_eq!(seats[0]["role"], "brain");
+        assert_eq!(seats[0]["port"], 8080);
+        assert_eq!(seats[0]["vision"], true);
+        assert_eq!(seats[1]["seatId"], "seat:1");
+        assert_eq!(seats[1]["role"], "worker");
+        assert_eq!(seats[1]["port"], 8081);
     }
 }
