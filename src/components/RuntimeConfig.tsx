@@ -39,6 +39,12 @@ type RuntimeSettingsStatus = {
   cuda_pdl: boolean;
   cuda_p2p: boolean;
   cuda_blackwell_fast: boolean;
+  cuda_ar_p2p_slots: number;
+  cuda_ar_p2p_blocks: number;
+  cuda_ar_p2p_spin_ns: number;
+  cuda_bw_min_n: number;
+  cuda_bw_moe: boolean;
+  cuda_bw_fattn: boolean;
 };
 
 function Chip({
@@ -150,6 +156,12 @@ export default function RuntimeConfig() {
     cuda_pdl?: boolean;
     cuda_p2p?: boolean;
     cuda_blackwell_fast?: boolean;
+    cuda_ar_p2p_slots?: number;
+    cuda_ar_p2p_blocks?: number;
+    cuda_ar_p2p_spin_ns?: number;
+    cuda_bw_min_n?: number;
+    cuda_bw_moe?: boolean;
+    cuda_bw_fattn?: boolean;
   }) => {
     if (!status) return;
     setBusy(true);
@@ -165,6 +177,12 @@ export default function RuntimeConfig() {
         cudaPdl: patch.cuda_pdl ?? status.cuda_pdl,
         cudaP2p: patch.cuda_p2p ?? status.cuda_p2p,
         cudaBlackwellFast: patch.cuda_blackwell_fast ?? status.cuda_blackwell_fast,
+        cudaArP2pSlots: patch.cuda_ar_p2p_slots ?? status.cuda_ar_p2p_slots,
+        cudaArP2pBlocks: patch.cuda_ar_p2p_blocks ?? status.cuda_ar_p2p_blocks,
+        cudaArP2pSpinNs: patch.cuda_ar_p2p_spin_ns ?? status.cuda_ar_p2p_spin_ns,
+        cudaBwMinN: patch.cuda_bw_min_n ?? status.cuda_bw_min_n,
+        cudaBwMoe: patch.cuda_bw_moe ?? status.cuda_bw_moe,
+        cudaBwFattn: patch.cuda_bw_fattn ?? status.cuda_bw_fattn,
       });
       setStatus(next);
     } catch (e) {
@@ -498,6 +516,136 @@ export default function RuntimeConfig() {
             Engine needs restart (model reload) for these switches to take effect.
           </p>
         </div>
+
+        {(status.cuda_p2p || status.cuda_blackwell_fast) && (
+          <div className="theme-surface-row rounded-sm p-3 flex flex-col gap-2">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="type-body font-mono theme-accent-text tracking-wider">
+                  P2P ALLREDUCE &amp; BLACKWELL A/B TUNING
+                </p>
+                <p className="type-tiny font-mono cfg-mut mt-0.5 leading-relaxed">
+                  Experimental launch knobs for A/B benchmarking P2P AllReduce decode overhead
+                  (AR RING slots, CTA BLOCKS, local-VRAM SPIN) and Blackwell fast-path batch cutoff
+                  (MIN BATCH + per-track MOE / FATTN gates). Only non-default values emit env vars.
+                </p>
+              </div>
+              <div className="flex gap-1 flex-shrink-0">
+                <Chip
+                  label="DEFAULTS"
+                  active={false}
+                  disabled={busy}
+                  onClick={() =>
+                    void save({
+                      cuda_ar_p2p_slots: 32,
+                      cuda_ar_p2p_blocks: 0,
+                      cuda_ar_p2p_spin_ns: 20,
+                      cuda_bw_min_n: 64,
+                      cuda_bw_moe: true,
+                      cuda_bw_fattn: true,
+                    })
+                  }
+                />
+              </div>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              {status.cuda_p2p && (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="type-tiny font-mono cfg-mut--a70">
+                      AR RING (GGML_CUDA_AR_P2P_SLOTS — 2=upstream, 32/64=lock-free TG)
+                    </span>
+                    <div className="flex items-center gap-1 flex-shrink-0">
+                      {[2, 16, 32, 64].map((v) => (
+                        <Chip
+                          key={v}
+                          label={String(v)}
+                          active={status.cuda_ar_p2p_slots === v}
+                          disabled={busy}
+                          onClick={() => void save({ cuda_ar_p2p_slots: v })}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="type-tiny font-mono cfg-mut--a70">
+                      AR BLOCKS (GGML_CUDA_AR_P2P_BLOCKS — AUTO scales 1/2/4/8 by bytes)
+                    </span>
+                    <div className="flex items-center gap-1 flex-shrink-0">
+                      {[0, 1, 2, 4, 8].map((v) => (
+                        <Chip
+                          key={v}
+                          label={v === 0 ? "AUTO" : String(v)}
+                          active={status.cuda_ar_p2p_blocks === v}
+                          disabled={busy}
+                          onClick={() => void save({ cuda_ar_p2p_blocks: v })}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="type-tiny font-mono cfg-mut--a70">
+                      AR SPIN (GGML_CUDA_AR_P2P_SPIN_NS — local VRAM arrival poll)
+                    </span>
+                    <div className="flex items-center gap-1 flex-shrink-0">
+                      {[0, 20, 100].map((v) => (
+                        <Chip
+                          key={v}
+                          label={`${v}ns`}
+                          active={status.cuda_ar_p2p_spin_ns === v}
+                          disabled={busy}
+                          onClick={() => void save({ cuda_ar_p2p_spin_ns: v })}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )}
+              {status.cuda_blackwell_fast && (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="type-tiny font-mono cfg-mut--a70">
+                      BW MIN BATCH (GGML_CUDA_BLACKWELL_FAST_MIN_N — closes 25..63 TG gap)
+                    </span>
+                    <div className="flex items-center gap-1 flex-shrink-0">
+                      {[16, 24, 32, 64].map((v) => (
+                        <Chip
+                          key={v}
+                          label={String(v)}
+                          active={status.cuda_bw_min_n === v}
+                          disabled={busy}
+                          onClick={() => void save({ cuda_bw_min_n: v })}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="type-tiny font-mono cfg-mut--a70">
+                      BW SUB-TRACKS (isolate MXFP8 MoE / FlashAttention for A/B)
+                    </span>
+                    <div className="flex items-center gap-1 flex-shrink-0">
+                      <Chip
+                        label={`MOE ${status.cuda_bw_moe ? "ON" : "OFF"}`}
+                        active={status.cuda_bw_moe}
+                        disabled={busy}
+                        onClick={() => void save({ cuda_bw_moe: !status.cuda_bw_moe })}
+                      />
+                      <Chip
+                        label={`FATTN ${status.cuda_bw_fattn ? "ON" : "OFF"}`}
+                        active={status.cuda_bw_fattn}
+                        disabled={busy}
+                        onClick={() => void save({ cuda_bw_fattn: !status.cuda_bw_fattn })}
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+            <p className="type-tiny font-mono cfg-mut--a70">
+              Engine needs restart (model reload) for tuning overrides to take effect.
+            </p>
+          </div>
+        )}
 
         <div className="theme-surface-row rounded-sm p-3 flex flex-col gap-2">
           <div className="flex items-start justify-between gap-3">

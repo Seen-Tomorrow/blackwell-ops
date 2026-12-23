@@ -41,6 +41,24 @@ pub struct RuntimeSettings {
     /// Enable Blackwell sm_120a prefill fast-path (`GGML_CUDA_BLACKWELL_FAST=1`). Opt-in; requires patched engine + sm_120a GPU.
     #[serde(default)]
     pub cuda_blackwell_fast: bool,
+    /// P2P AllReduce chunked-kernel ring depth (`GGML_CUDA_AR_P2P_SLOTS`: 2 | 16 | 32 | 64). Default 32.
+    #[serde(default = "default_ar_p2p_slots")]
+    pub cuda_ar_p2p_slots: u32,
+    /// P2P AllReduce chunked-kernel block count (`GGML_CUDA_AR_P2P_BLOCKS`: 0=auto | 1 | 2 | 4 | 8). Default 0 (auto).
+    #[serde(default)]
+    pub cuda_ar_p2p_blocks: u32,
+    /// P2P AllReduce local-VRAM arrival poll sleep in ns (`GGML_CUDA_AR_P2P_SPIN_NS`: 0 | 20 | 100). Default 20.
+    #[serde(default = "default_ar_p2p_spin_ns")]
+    pub cuda_ar_p2p_spin_ns: u32,
+    /// Minimum batch N for Blackwell fast-path GEMM / MoE (`GGML_CUDA_BLACKWELL_FAST_MIN_N`: 16 | 24 | 32 | 64). Default 64.
+    #[serde(default = "default_bw_min_n")]
+    pub cuda_bw_min_n: u32,
+    /// Enable Blackwell MXFP8 MoE grouped-GEMM (`GGML_CUDA_BLACKWELL_FAST_MOE=0` when false). Default true.
+    #[serde(default = "default_true")]
+    pub cuda_bw_moe: bool,
+    /// Enable Blackwell MXFP8 FlashAttention (`GGML_CUDA_BLACKWELL_FAST_FATTN=0` when false). Default true.
+    #[serde(default = "default_true")]
+    pub cuda_bw_fattn: bool,
 }
 
 fn default_true() -> bool {
@@ -55,6 +73,18 @@ fn default_prefetch() -> String {
     "auto".to_string()
 }
 
+fn default_ar_p2p_slots() -> u32 {
+    32
+}
+
+fn default_ar_p2p_spin_ns() -> u32 {
+    20
+}
+
+fn default_bw_min_n() -> u32 {
+    64
+}
+
 impl Default for RuntimeSettings {
     fn default() -> Self {
         Self {
@@ -67,6 +97,12 @@ impl Default for RuntimeSettings {
             cuda_pdl: true,
             cuda_p2p: false,
             cuda_blackwell_fast: false,
+            cuda_ar_p2p_slots: default_ar_p2p_slots(),
+            cuda_ar_p2p_blocks: 0,
+            cuda_ar_p2p_spin_ns: default_ar_p2p_spin_ns(),
+            cuda_bw_min_n: default_bw_min_n(),
+            cuda_bw_moe: true,
+            cuda_bw_fattn: true,
         }
     }
 }
@@ -88,6 +124,12 @@ pub struct RuntimeSettingsStatus {
     pub cuda_pdl: bool,
     pub cuda_p2p: bool,
     pub cuda_blackwell_fast: bool,
+    pub cuda_ar_p2p_slots: u32,
+    pub cuda_ar_p2p_blocks: u32,
+    pub cuda_ar_p2p_spin_ns: u32,
+    pub cuda_bw_min_n: u32,
+    pub cuda_bw_moe: bool,
+    pub cuda_bw_fattn: bool,
 }
 
 fn settings_path() -> std::path::PathBuf {
@@ -114,6 +156,34 @@ pub fn normalize_prefetch(raw: &str) -> String {
     }
 }
 
+pub fn normalize_ar_p2p_slots(raw: u32) -> u32 {
+    match raw {
+        2 | 16 | 32 | 64 => raw,
+        _ => default_ar_p2p_slots(),
+    }
+}
+
+pub fn normalize_ar_p2p_blocks(raw: u32) -> u32 {
+    match raw {
+        0 | 1 | 2 | 4 | 8 => raw,
+        _ => 0,
+    }
+}
+
+pub fn normalize_ar_p2p_spin_ns(raw: u32) -> u32 {
+    match raw {
+        0 | 20 | 100 => raw,
+        _ => default_ar_p2p_spin_ns(),
+    }
+}
+
+pub fn normalize_bw_min_n(raw: u32) -> u32 {
+    match raw {
+        16 | 24 | 32 | 64 => raw,
+        _ => default_bw_min_n(),
+    }
+}
+
 pub fn load() -> RuntimeSettings {
     let path = settings_path();
     let Ok(text) = std::fs::read_to_string(&path) else {
@@ -123,6 +193,10 @@ pub fn load() -> RuntimeSettings {
         Ok(mut s) => {
             s.cpu_affinity = normalize_affinity(&s.cpu_affinity);
             s.moe_cache_prefetch = normalize_prefetch(&s.moe_cache_prefetch);
+            s.cuda_ar_p2p_slots = normalize_ar_p2p_slots(s.cuda_ar_p2p_slots);
+            s.cuda_ar_p2p_blocks = normalize_ar_p2p_blocks(s.cuda_ar_p2p_blocks);
+            s.cuda_ar_p2p_spin_ns = normalize_ar_p2p_spin_ns(s.cuda_ar_p2p_spin_ns);
+            s.cuda_bw_min_n = normalize_bw_min_n(s.cuda_bw_min_n);
             s
         }
         Err(e) => {
@@ -136,6 +210,10 @@ pub fn save(settings: &RuntimeSettings) -> Result<(), String> {
     let mut stored = settings.clone();
     stored.cpu_affinity = normalize_affinity(&stored.cpu_affinity);
     stored.moe_cache_prefetch = normalize_prefetch(&stored.moe_cache_prefetch);
+    stored.cuda_ar_p2p_slots = normalize_ar_p2p_slots(stored.cuda_ar_p2p_slots);
+    stored.cuda_ar_p2p_blocks = normalize_ar_p2p_blocks(stored.cuda_ar_p2p_blocks);
+    stored.cuda_ar_p2p_spin_ns = normalize_ar_p2p_spin_ns(stored.cuda_ar_p2p_spin_ns);
+    stored.cuda_bw_min_n = normalize_bw_min_n(stored.cuda_bw_min_n);
     crate::fs_util::write_json_atomic(&settings_path(), &stored)
         .map_err(|e| format!("runtime settings write: {e}"))
 }
@@ -160,20 +238,47 @@ pub fn moe_cache_prefetch_env() -> &'static str {
     }
 }
 
-pub fn cuda_graph_debug_enabled() -> bool {
-    load().cuda_graph_debug
+pub fn cuda_launch_env_pairs_for(s: &RuntimeSettings) -> Vec<(&'static str, String)> {
+    let mut out = Vec::new();
+    if s.cuda_graph_debug {
+        out.push(("GGML_CUDA_GRAPH_DEBUG", "1".to_string()));
+    }
+    if !s.cuda_pdl {
+        out.push(("GGML_CUDA_PDL", "0".to_string()));
+    }
+    if s.cuda_p2p {
+        out.push(("GGML_CUDA_P2P", "1".to_string()));
+        let slots = normalize_ar_p2p_slots(s.cuda_ar_p2p_slots);
+        if slots != default_ar_p2p_slots() {
+            out.push(("GGML_CUDA_AR_P2P_SLOTS", slots.to_string()));
+        }
+        let blocks = normalize_ar_p2p_blocks(s.cuda_ar_p2p_blocks);
+        if blocks != 0 {
+            out.push(("GGML_CUDA_AR_P2P_BLOCKS", blocks.to_string()));
+        }
+        let spin_ns = normalize_ar_p2p_spin_ns(s.cuda_ar_p2p_spin_ns);
+        if spin_ns != default_ar_p2p_spin_ns() {
+            out.push(("GGML_CUDA_AR_P2P_SPIN_NS", spin_ns.to_string()));
+        }
+    }
+    if s.cuda_blackwell_fast {
+        out.push(("GGML_CUDA_BLACKWELL_FAST", "1".to_string()));
+        let min_n = normalize_bw_min_n(s.cuda_bw_min_n);
+        if min_n != default_bw_min_n() {
+            out.push(("GGML_CUDA_BLACKWELL_FAST_MIN_N", min_n.to_string()));
+        }
+        if !s.cuda_bw_moe {
+            out.push(("GGML_CUDA_BLACKWELL_FAST_MOE", "0".to_string()));
+        }
+        if !s.cuda_bw_fattn {
+            out.push(("GGML_CUDA_BLACKWELL_FAST_FATTN", "0".to_string()));
+        }
+    }
+    out
 }
 
-pub fn cuda_pdl_enabled() -> bool {
-    load().cuda_pdl
-}
-
-pub fn cuda_p2p_enabled() -> bool {
-    load().cuda_p2p
-}
-
-pub fn cuda_blackwell_fast_enabled() -> bool {
-    load().cuda_blackwell_fast
+pub fn cuda_launch_env_pairs() -> Vec<(&'static str, String)> {
+    cuda_launch_env_pairs_for(&load())
 }
 
 /// Read-only check: true when the current Windows process token carries
@@ -309,6 +414,12 @@ pub fn status() -> RuntimeSettingsStatus {
         cuda_pdl: settings.cuda_pdl,
         cuda_p2p: settings.cuda_p2p,
         cuda_blackwell_fast: settings.cuda_blackwell_fast,
+        cuda_ar_p2p_slots: settings.cuda_ar_p2p_slots,
+        cuda_ar_p2p_blocks: settings.cuda_ar_p2p_blocks,
+        cuda_ar_p2p_spin_ns: settings.cuda_ar_p2p_spin_ns,
+        cuda_bw_min_n: settings.cuda_bw_min_n,
+        cuda_bw_moe: settings.cuda_bw_moe,
+        cuda_bw_fattn: settings.cuda_bw_fattn,
     }
 }
 
@@ -330,6 +441,12 @@ pub async fn set_runtime_settings(
     cuda_pdl: Option<bool>,
     cuda_p2p: Option<bool>,
     cuda_blackwell_fast: Option<bool>,
+    cuda_ar_p2p_slots: Option<u32>,
+    cuda_ar_p2p_blocks: Option<u32>,
+    cuda_ar_p2p_spin_ns: Option<u32>,
+    cuda_bw_min_n: Option<u32>,
+    cuda_bw_moe: Option<bool>,
+    cuda_bw_fattn: Option<bool>,
 ) -> Result<RuntimeSettingsStatus, String> {
     tokio::task::spawn_blocking(move || {
         let prev = load();
@@ -346,13 +463,27 @@ pub async fn set_runtime_settings(
             cuda_pdl: cuda_pdl.unwrap_or(prev.cuda_pdl),
             cuda_p2p: cuda_p2p.unwrap_or(prev.cuda_p2p),
             cuda_blackwell_fast: cuda_blackwell_fast.unwrap_or(prev.cuda_blackwell_fast),
+            cuda_ar_p2p_slots: cuda_ar_p2p_slots
+                .map(normalize_ar_p2p_slots)
+                .unwrap_or(prev.cuda_ar_p2p_slots),
+            cuda_ar_p2p_blocks: cuda_ar_p2p_blocks
+                .map(normalize_ar_p2p_blocks)
+                .unwrap_or(prev.cuda_ar_p2p_blocks),
+            cuda_ar_p2p_spin_ns: cuda_ar_p2p_spin_ns
+                .map(normalize_ar_p2p_spin_ns)
+                .unwrap_or(prev.cuda_ar_p2p_spin_ns),
+            cuda_bw_min_n: cuda_bw_min_n
+                .map(normalize_bw_min_n)
+                .unwrap_or(prev.cuda_bw_min_n),
+            cuda_bw_moe: cuda_bw_moe.unwrap_or(prev.cuda_bw_moe),
+            cuda_bw_fattn: cuda_bw_fattn.unwrap_or(prev.cuda_bw_fattn),
         };
         save(&settings)?;
         if crate::session_log::env_lock().is_none() {
             crate::session_log::set_runtime_enabled(settings.session_log);
         }
         log::info!(
-            "[runtime] session_log={} cpu_affinity={} large_pages={} moe_prewarm={} moe_prefetch={} cuda_graph_debug={} cuda_pdl={} cuda_p2p={} cuda_blackwell_fast={} (env_lock={:?})",
+            "[runtime] session_log={} cpu_affinity={} large_pages={} moe_prewarm={} moe_prefetch={} cuda_graph_debug={} cuda_pdl={} cuda_p2p={} cuda_blackwell_fast={} ar_p2p=({}s/{}b/{}ns) bw_fast=(min_n={} moe={} fa={}) (env_lock={:?})",
             settings.session_log,
             settings.cpu_affinity,
             settings.large_pages,
@@ -362,6 +493,12 @@ pub async fn set_runtime_settings(
             settings.cuda_pdl,
             settings.cuda_p2p,
             settings.cuda_blackwell_fast,
+            settings.cuda_ar_p2p_slots,
+            settings.cuda_ar_p2p_blocks,
+            settings.cuda_ar_p2p_spin_ns,
+            settings.cuda_bw_min_n,
+            settings.cuda_bw_moe,
+            settings.cuda_bw_fattn,
             crate::session_log::env_lock()
         );
         Ok(status())
@@ -407,5 +544,34 @@ mod tests {
         assert!(s.cuda_pdl);
         assert!(!s.cuda_p2p);
         assert!(!s.cuda_blackwell_fast);
+        assert_eq!(s.cuda_ar_p2p_slots, 32);
+        assert_eq!(s.cuda_ar_p2p_blocks, 0);
+        assert_eq!(s.cuda_ar_p2p_spin_ns, 20);
+        assert_eq!(s.cuda_bw_min_n, 64);
+        assert!(s.cuda_bw_moe);
+        assert!(s.cuda_bw_fattn);
+    }
+
+    #[test]
+    fn cuda_launch_env_pairs_emits_only_active_overrides() {
+        let mut s = RuntimeSettings::default();
+        assert!(cuda_launch_env_pairs_for(&s).is_empty());
+
+        s.cuda_p2p = true;
+        s.cuda_ar_p2p_slots = 64;
+        s.cuda_ar_p2p_blocks = 1;
+        s.cuda_ar_p2p_spin_ns = 0;
+        s.cuda_blackwell_fast = true;
+        s.cuda_bw_min_n = 24;
+        s.cuda_bw_moe = false;
+        let pairs = cuda_launch_env_pairs_for(&s);
+        assert!(pairs.contains(&("GGML_CUDA_P2P", "1".to_string())));
+        assert!(pairs.contains(&("GGML_CUDA_AR_P2P_SLOTS", "64".to_string())));
+        assert!(pairs.contains(&("GGML_CUDA_AR_P2P_BLOCKS", "1".to_string())));
+        assert!(pairs.contains(&("GGML_CUDA_AR_P2P_SPIN_NS", "0".to_string())));
+        assert!(pairs.contains(&("GGML_CUDA_BLACKWELL_FAST", "1".to_string())));
+        assert!(pairs.contains(&("GGML_CUDA_BLACKWELL_FAST_MIN_N", "24".to_string())));
+        assert!(pairs.contains(&("GGML_CUDA_BLACKWELL_FAST_MOE", "0".to_string())));
+        assert!(!pairs.iter().any(|(k, _)| *k == "GGML_CUDA_BLACKWELL_FAST_FATTN"));
     }
 }

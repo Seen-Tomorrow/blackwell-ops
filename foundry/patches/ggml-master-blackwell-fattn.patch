@@ -1,9 +1,9 @@
 diff --git a/ggml/src/ggml-cuda/bw-fattn.cu b/ggml/src/ggml-cuda/bw-fattn.cu
 new file mode 100644
-index 000000000..7178cbcee
+index 000000000..85ffdd0e6
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/bw-fattn.cu
-@@ -0,0 +1,2335 @@
+@@ -0,0 +1,2507 @@
 +#include "bw-common.cuh"
 +#include "bw-fattn.cuh"
 +#include "common-math.cuh"
@@ -268,6 +268,48 @@ index 000000000..7178cbcee
 +#endif
 +}
 +
++template <int D>
++static __global__ void k_bw_fattn_quant_k_f8_e4m3(
++        const uint8_t * __restrict__ K_bytes,
++        uint32_t * __restrict__ K_fp8_u32,
++        uint8_t * __restrict__ K_sf,
++        const int32_t * __restrict__ kv_rows,
++        const int N_kv,
++        const int N_kv_total,
++        const int N_kv_pad,
++        const int H_kv,
++        const int64_t nbK1,
++        const int64_t nbK2) {
++#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 1200
++    constexpr int N_BLK32 = D / 32;
++    const int64_t gtid      = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
++    const int64_t blk_idx   = gtid >> 3;
++    const int     sub_lane  = (int) (gtid & 7);
++    const int64_t total_blk = (int64_t) H_kv * N_kv_pad * N_BLK32;
++    if (blk_idx >= total_blk) {
++        return;
++    }
++
++    const int kb32    = (int) (blk_idx % N_BLK32);
++    const int64_t tmp = blk_idx / N_BLK32;
++    const int kv      = (int) (tmp % N_kv_pad);
++    const int h_kv    = (int) (tmp / N_kv_pad);
++
++    const int kv_src = (kv < N_kv) ? (kv_rows ? kv_rows[kv] : kv) : -1;
++    if (kv_src < 0 || kv_src >= N_kv_total) {
++        K_fp8_u32[blk_idx * 8 + sub_lane] = 0u;
++    } else {
++        const uint8_t * p = K_bytes + (int64_t) h_kv * nbK2 + (int64_t) kv_src * nbK1 + kb32 * 32 + sub_lane * 4;
++        K_fp8_u32[blk_idx * 8 + sub_lane] = *reinterpret_cast<const uint32_t *>(p);
++    }
++    if (sub_lane == 0) {
++        K_sf[(int64_t) (h_kv * N_kv_pad + kv) * N_BLK32 + kb32] = 127;
++    }
++#else
++    GGML_UNUSED_VARS(K_bytes, K_fp8_u32, K_sf, kv_rows, N_kv, N_kv_total, N_kv_pad, H_kv, nbK1, nbK2);
++#endif
++}
++
 +// ============================================================================
 +// Stage 1B: Transpose & quantize V [H_kv, N_kv, D] (FP16 / BF16 / Q8_0) ->
 +//           V_fp8 [H_kv, N_kv_pad/32, D, 32] (uint8_t) + V_sf [H_kv, N_kv_pad/32, D]
@@ -427,6 +469,66 @@ index 000000000..7178cbcee
 +        V_fp8_u32[(blk_base + d_glob) * 8 + sl] = uint32_t(p01) | (uint32_t(p23) << 16);
 +        if (sl == 0) {
 +            V_sf[blk_base + d_glob] = e;
++        }
++    }
++#else
++    GGML_UNUSED_VARS(V_bytes, V_fp8_u32, V_sf, kv_rows, D, N_kv, N_kv_total, N_kv_pad, nbV1, nbV2);
++#endif
++}
++
++static __global__ void k_bw_fattn_quant_v_f8_e4m3(
++        const uint8_t * __restrict__ V_bytes,
++        uint32_t * __restrict__ V_fp8_u32,
++        uint8_t * __restrict__ V_sf,
++        const int32_t * __restrict__ kv_rows,
++        const int D,
++        const int N_kv,
++        const int N_kv_total,
++        const int N_kv_pad,
++        const int64_t nbV1,
++        const int64_t nbV2) {
++#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 1200
++    constexpr int D_TILE = 64;
++    const int kv_blk32   = blockIdx.x;
++    const int d_base     = blockIdx.y * D_TILE;
++    const int h_kv       = blockIdx.z;
++    const int n_kv_blk32 = N_kv_pad / 32;
++
++    __shared__ uint8_t smem[32][D_TILE + 8];
++
++    const int tid = threadIdx.x;
++    const int kv0 = kv_blk32 * 32;
++
++    {
++        const int r  = tid >> 3;
++        const int c8 = (tid & 7) * 8;
++        const int kv = kv0 + r;
++        const int kv_src = (kv < N_kv) ? (kv_rows ? kv_rows[kv] : kv) : -1;
++        if (kv_src >= 0 && kv_src < N_kv_total && (d_base + c8) < D) {
++            const uint2 raw = *reinterpret_cast<const uint2 *>(V_bytes + (int64_t) h_kv * nbV2 + (int64_t) kv_src * nbV1 + d_base + c8);
++            *reinterpret_cast<uint2 *>(&smem[r][c8]) = raw;
++        } else {
++            *reinterpret_cast<uint2 *>(&smem[r][c8]) = make_uint2(0u, 0u);
++        }
++    }
++    __syncthreads();
++
++    const int sw = tid >> 3;
++    const int sl = tid & 7;
++    const int64_t blk_base = ((int64_t) h_kv * n_kv_blk32 + kv_blk32) * D;
++
++#pragma unroll
++    for (int pass = 0; pass < 2; ++pass) {
++        const int d_loc  = pass * 32 + sw;
++        const int d_glob = d_base + d_loc;
++        const uint32_t packed =
++            ((uint32_t) smem[sl * 4 + 0][d_loc]) |
++            ((uint32_t) smem[sl * 4 + 1][d_loc] << 8) |
++            ((uint32_t) smem[sl * 4 + 2][d_loc] << 16) |
++            ((uint32_t) smem[sl * 4 + 3][d_loc] << 24);
++        V_fp8_u32[(blk_base + d_glob) * 8 + sl] = packed;
++        if (sl == 0) {
++            V_sf[blk_base + d_glob] = 127;
 +        }
 +    }
 +#else
@@ -1582,7 +1684,27 @@ index 000000000..7178cbcee
 +            const int32_t kv_src = (kv_l >= 0) ? (kv_rows ? kv_rows[kv_l] : kv_l) : -1;
 +            const bool v_ok = (kv_src >= 0 && kv_src < N_kv_total);
 +
-+            if constexpr (V_KIND == 2) {
++            if constexpr (V_KIND == 3) {
++                // F8_E4M3: raw FP8 bytes -> direct transpose into sV with unit scale 127.
++                const uint8_t * Vb = reinterpret_cast<const uint8_t *>(V_raw) + (int64_t) h_kv * sV2;
++                constexpr int FP8_ITERS = 32 / NWARPS; // 32 groups of 16 cols across NWARPS warps
++#pragma unroll
++                for (int it = 0; it < FP8_ITERS; ++it) {
++                    const int col_base = (warp + it * NWARPS) * 16;
++                    uint8_t raw_local[16] = {};
++                    if (v_ok) {
++                        const uint4 raw = *reinterpret_cast<const uint4 *>(Vb + (int64_t) kv_src * sV1 + col_base);
++                        memcpy(raw_local, &raw, sizeof(raw_local));
++                    }
++#pragma unroll
++                    for (int j = 0; j < 16; ++j) {
++                        sV[(col_base + j) * V_STRIDE + lane] = raw_local[j];
++                        if (lane == 0) {
++                            sVs[col_base + j] = 127;
++                        }
++                    }
++                }
++            } else if constexpr (V_KIND == 2) {
 +                // Q8_0: 16 blocks of 32 cols across NWARPS warps.
 +                const uint8_t * Vb = reinterpret_cast<const uint8_t *>(V_raw) + (int64_t) h_kv * sV2;
 +                constexpr int Q8_ITERS = 16 / NWARPS;
@@ -2051,7 +2173,7 @@ index 000000000..7178cbcee
 +        return skip("indexed_bias");
 +    }
 +    auto kv_type_ok = [](ggml_type t) {
-+        return t == GGML_TYPE_F16 || t == GGML_TYPE_BF16 || t == GGML_TYPE_Q8_0;
++        return t == GGML_TYPE_F16 || t == GGML_TYPE_BF16 || t == GGML_TYPE_Q8_0 || t == GGML_TYPE_F8_E4M3;
 +    };
 +    if (Q->type != GGML_TYPE_F32 || !kv_type_ok(K->type) || !kv_type_ok(V->type)) {
 +        char buf[64];
@@ -2061,10 +2183,14 @@ index 000000000..7178cbcee
 +    if (Q->nb[0] != sizeof(float)) {
 +        return skip("q_stride");
 +    }
-+    if (Q->ne[3] != 1 || K->ne[3] != 1 || V->ne[3] != 1) {
-+        return skip("batch>1");
++    const int N_batch = (int) Q->ne[3];
++    if (N_batch <= 0 || (int) dst->ne[3] != N_batch ||
++        (K->ne[3] != 1 && (int) K->ne[3] != N_batch) ||
++        (V->ne[3] != 1 && (int) V->ne[3] != N_batch)) {
++        return skip("batch_shape");
 +    }
-+    if (mask != nullptr && (mask->type != GGML_TYPE_F16 || mask->ne[2] != 1 || mask->ne[3] != 1 || mask->nb[0] != sizeof(half))) {
++    if (mask != nullptr && (mask->type != GGML_TYPE_F16 || mask->ne[2] != 1 ||
++        (mask->ne[3] != 1 && (int) mask->ne[3] != N_batch) || mask->nb[0] != sizeof(half))) {
 +        return skip("mask_layout");
 +    }
 +
@@ -2105,13 +2231,20 @@ index 000000000..7178cbcee
 +    const int64_t sQ2 = (int64_t) (Q->nb[2] / sizeof(float));
 +    const int64_t sM1 = mask ? (int64_t) (mask->nb[1] / sizeof(half)) : 0;
 +
-+    if ((sQ1 % 4) != 0 || (sQ2 % 4) != 0 || ((uintptr_t) Q->data & 15u) != 0u) {
++    if ((sQ1 % 4) != 0 || (sQ2 % 4) != 0 || ((uintptr_t) Q->data & 15u) != 0u ||
++        (N_batch > 1 && (Q->nb[3] & 15u) != 0u)) {
 +        return skip("q_align");
 +    }
 +
 +    int64_t sK1 = 0, sK2 = 0, nbK1 = (int64_t) K->nb[1], nbK2 = (int64_t) K->nb[2];
 +    if (K->type == GGML_TYPE_Q8_0) {
-+        if (K->nb[0] != sizeof(block_q8_0) || (nbK1 & 1) != 0 || (nbK2 & 1) != 0 || ((uintptr_t) K->data & 1u) != 0u) {
++        if (K->nb[0] != sizeof(block_q8_0) || (nbK1 & 1) != 0 || (nbK2 & 1) != 0 || ((uintptr_t) K->data & 1u) != 0u ||
++            (K->ne[3] > 1 && (K->nb[3] & 1u) != 0u)) {
++            return skip("k_align");
++        }
++    } else if (K->type == GGML_TYPE_F8_E4M3) {
++        if (K->nb[0] != 1 || (nbK1 & 3) != 0 || (nbK2 & 3) != 0 || ((uintptr_t) K->data & 3u) != 0u ||
++            (K->ne[3] > 1 && (K->nb[3] & 3u) != 0u)) {
 +            return skip("k_align");
 +        }
 +    } else {
@@ -2120,14 +2253,21 @@ index 000000000..7178cbcee
 +        }
 +        sK1 = nbK1 / (int64_t) sizeof(half);
 +        sK2 = nbK2 / (int64_t) sizeof(half);
-+        if ((sK1 % 4) != 0 || (sK2 % 4) != 0 || ((uintptr_t) K->data & 7u) != 0u) {
++        if ((sK1 % 4) != 0 || (sK2 % 4) != 0 || ((uintptr_t) K->data & 7u) != 0u ||
++            (K->ne[3] > 1 && (K->nb[3] & 7u) != 0u)) {
 +            return skip("k_align");
 +        }
 +    }
 +
 +    int64_t sV1 = 0, sV2 = 0, nbV1 = (int64_t) V->nb[1], nbV2 = (int64_t) V->nb[2];
 +    if (V->type == GGML_TYPE_Q8_0) {
-+        if (V->nb[0] != sizeof(block_q8_0) || (nbV1 & 1) != 0 || (nbV2 & 1) != 0 || ((uintptr_t) V->data & 1u) != 0u) {
++        if (V->nb[0] != sizeof(block_q8_0) || (nbV1 & 1) != 0 || (nbV2 & 1) != 0 || ((uintptr_t) V->data & 1u) != 0u ||
++            (V->ne[3] > 1 && (V->nb[3] & 1u) != 0u)) {
++            return skip("v_align");
++        }
++    } else if (V->type == GGML_TYPE_F8_E4M3) {
++        if (V->nb[0] != 1 || (nbV1 & 15) != 0 || (nbV2 & 15) != 0 || ((uintptr_t) V->data & 15u) != 0u ||
++            (V->ne[3] > 1 && (V->nb[3] & 15u) != 0u)) {
 +            return skip("v_align");
 +        }
 +    } else {
@@ -2136,7 +2276,8 @@ index 000000000..7178cbcee
 +        }
 +        sV1 = nbV1 / (int64_t) sizeof(half);
 +        sV2 = nbV2 / (int64_t) sizeof(half);
-+        if ((sV1 % 8) != 0 || (sV2 % 8) != 0 || ((uintptr_t) V->data & 15u) != 0u) {
++        if ((sV1 % 8) != 0 || (sV2 % 8) != 0 || ((uintptr_t) V->data & 15u) != 0u ||
++            (V->ne[3] > 1 && (V->nb[3] & 15u) != 0u)) {
 +            return skip("v_align");
 +        }
 +    }
@@ -2206,124 +2347,155 @@ index 000000000..7178cbcee
 +        ML_part.alloc((size_t) split_kv * N_q * H_q);
 +    }
 +
-+    // Stage 1A: quantize K (F16 / BF16 / Q8_0; supports kv_rows indirection)
-+    {
-+        const int64_t total_threads = (int64_t) H_kv * N_kv_pad * n_blk32_d * 8;
-+        const unsigned grid = (unsigned) ((total_threads + 255) / 256);
-+        if (K->type == GGML_TYPE_Q8_0) {
-+            if (D == 64) {
-+                k_bw_fattn_quant_k_q8_0<64><<<grid, 256, 0, stream>>>((const uint8_t *) K->data, (uint32_t *) K_fp8.ptr, K_sf.ptr, kv_rows_ptr, N_kv, N_kv_total, N_kv_pad, H_kv, nbK1, nbK2);
-+            } else if (D == 128) {
-+                k_bw_fattn_quant_k_q8_0<128><<<grid, 256, 0, stream>>>((const uint8_t *) K->data, (uint32_t *) K_fp8.ptr, K_sf.ptr, kv_rows_ptr, N_kv, N_kv_total, N_kv_pad, H_kv, nbK1, nbK2);
-+            } else if (D == 256) {
-+                k_bw_fattn_quant_k_q8_0<256><<<grid, 256, 0, stream>>>((const uint8_t *) K->data, (uint32_t *) K_fp8.ptr, K_sf.ptr, kv_rows_ptr, N_kv, N_kv_total, N_kv_pad, H_kv, nbK1, nbK2);
-+            } else {
-+                k_bw_fattn_quant_k_q8_0<512><<<grid, 256, 0, stream>>>((const uint8_t *) K->data, (uint32_t *) K_fp8.ptr, K_sf.ptr, kv_rows_ptr, N_kv, N_kv_total, N_kv_pad, H_kv, nbK1, nbK2);
-+            }
-+        } else if (K->type == GGML_TYPE_BF16) {
-+            if (D == 64) {
-+                k_bw_fattn_quant_k<64, nv_bfloat16><<<grid, 256, 0, stream>>>((const nv_bfloat16 *) K->data, (uint32_t *) K_fp8.ptr, K_sf.ptr, kv_rows_ptr, N_kv, N_kv_total, N_kv_pad, H_kv, sK1, sK2);
-+            } else if (D == 128) {
-+                k_bw_fattn_quant_k<128, nv_bfloat16><<<grid, 256, 0, stream>>>((const nv_bfloat16 *) K->data, (uint32_t *) K_fp8.ptr, K_sf.ptr, kv_rows_ptr, N_kv, N_kv_total, N_kv_pad, H_kv, sK1, sK2);
-+            } else if (D == 256) {
-+                k_bw_fattn_quant_k<256, nv_bfloat16><<<grid, 256, 0, stream>>>((const nv_bfloat16 *) K->data, (uint32_t *) K_fp8.ptr, K_sf.ptr, kv_rows_ptr, N_kv, N_kv_total, N_kv_pad, H_kv, sK1, sK2);
-+            } else {
-+                k_bw_fattn_quant_k<512, nv_bfloat16><<<grid, 256, 0, stream>>>((const nv_bfloat16 *) K->data, (uint32_t *) K_fp8.ptr, K_sf.ptr, kv_rows_ptr, N_kv, N_kv_total, N_kv_pad, H_kv, sK1, sK2);
-+            }
-+        } else {
-+            if (D == 64) {
-+                k_bw_fattn_quant_k<64, half><<<grid, 256, 0, stream>>>((const half *) K->data, (uint32_t *) K_fp8.ptr, K_sf.ptr, kv_rows_ptr, N_kv, N_kv_total, N_kv_pad, H_kv, sK1, sK2);
-+            } else if (D == 128) {
-+                k_bw_fattn_quant_k<128, half><<<grid, 256, 0, stream>>>((const half *) K->data, (uint32_t *) K_fp8.ptr, K_sf.ptr, kv_rows_ptr, N_kv, N_kv_total, N_kv_pad, H_kv, sK1, sK2);
-+            } else if (D == 256) {
-+                k_bw_fattn_quant_k<256, half><<<grid, 256, 0, stream>>>((const half *) K->data, (uint32_t *) K_fp8.ptr, K_sf.ptr, kv_rows_ptr, N_kv, N_kv_total, N_kv_pad, H_kv, sK1, sK2);
-+            } else {
-+                k_bw_fattn_quant_k<512, half><<<grid, 256, 0, stream>>>((const half *) K->data, (uint32_t *) K_fp8.ptr, K_sf.ptr, kv_rows_ptr, N_kv, N_kv_total, N_kv_pad, H_kv, sK1, sK2);
-+            }
-+        }
-+    }
-+
-+    // Stage 1B: transpose & quantize V (skipped for sparse D=512 which gathers V on the fly)
-+    if (!use_sparse_d512) {
-+        const dim3 grid_v((unsigned) n_kv_blk32, (unsigned) (D / 64), (unsigned) H_kv);
-+        if (V->type == GGML_TYPE_Q8_0) {
-+            k_bw_fattn_quant_v_q8_0<<<grid_v, 256, 0, stream>>>((const uint8_t *) V->data, (uint32_t *) V_fp8.ptr, V_sf.ptr, kv_rows_ptr, D, N_kv, N_kv_total, N_kv_pad, nbV1, nbV2);
-+        } else if (V->type == GGML_TYPE_BF16) {
-+            k_bw_fattn_quant_v<nv_bfloat16><<<grid_v, 256, 0, stream>>>((const nv_bfloat16 *) V->data, (uint32_t *) V_fp8.ptr, V_sf.ptr, kv_rows_ptr, D, N_kv, N_kv_total, N_kv_pad, sV1, sV2);
-+        } else {
-+            k_bw_fattn_quant_v<half><<<grid_v, 256, 0, stream>>>((const half *) V->data, (uint32_t *) V_fp8.ptr, V_sf.ptr, kv_rows_ptr, D, N_kv, N_kv_total, N_kv_pad, sV1, sV2);
-+        }
-+    }
-+
-+    // Stage 2: mask bounds (dense) OR mask compaction (sparse D=512)
 +    if (use_sparse_d512) {
 +        sparse_idx.alloc((size_t) n_tiles_q * (size_t) n_kv_max_tile);
 +        sparse_cnt.alloc((size_t) n_tiles_q);
-+        k_bw_fattn_compact_mask<<<(unsigned) n_tiles_q, 256, 0, stream>>>(
-+            (const half *) mask->data, sparse_idx.ptr, sparse_cnt.ptr,
-+            N_q, N_kv, sM1, q_per_cta, n_kv_max_tile);
 +    } else if (mask != nullptr) {
 +        kv_bounds.alloc((size_t) n_tiles_q);
-+        if (D == 256 || D == 512) {
-+            k_bw_fattn_mask_bounds<32><<<(unsigned) n_tiles_q, 256, 0, stream>>>((const half *) mask->data, kv_bounds.ptr, N_q, N_kv, sM1, q_per_cta);
-+        } else {
-+            k_bw_fattn_mask_bounds<64><<<(unsigned) n_tiles_q, 256, 0, stream>>>((const half *) mask->data, kv_bounds.ptr, N_q, N_kv, sM1, q_per_cta);
-+        }
 +    }
 +
-+    // Stage 3: main FlashAttention kernel
 +    const dim3 grid_fa((unsigned) n_tiles_q, (unsigned) (gqa_groups * split_kv), (unsigned) H_kv);
-+    const half * mask_ptr = mask ? (const half *) mask->data : nullptr;
-+    bool launched = false;
++    const size_t dst_batch_bytes = (size_t) D * (size_t) H_q * (size_t) N_q * sizeof(float);
++
++    for (int b = 0; b < N_batch; ++b) {
++        const uint8_t * Q_b_bytes = (const uint8_t *) Q->data + (size_t) b * Q->nb[3];
++        const uint8_t * K_b_bytes = (const uint8_t *) K->data + (K->ne[3] > 1 ? (size_t) b * K->nb[3] : 0u);
++        const uint8_t * V_b_bytes = (const uint8_t *) V->data + (V->ne[3] > 1 ? (size_t) b * V->nb[3] : 0u);
++        const half * mask_b_ptr = mask
++            ? reinterpret_cast<const half *>((const uint8_t *) mask->data + (mask->ne[3] > 1 ? (size_t) b * mask->nb[3] : 0u))
++            : nullptr;
++        float * dst_b = reinterpret_cast<float *>((uint8_t *) dst->data + (size_t) b * dst_batch_bytes);
++
++        // Stage 1A: quantize K (F16 / BF16 / Q8_0 / F8_E4M3; supports kv_rows indirection)
++        if (b == 0 || K->ne[3] > 1) {
++            const int64_t total_threads = (int64_t) H_kv * N_kv_pad * n_blk32_d * 8;
++            const unsigned grid = (unsigned) ((total_threads + 255) / 256);
++            if (K->type == GGML_TYPE_F8_E4M3) {
++                if (D == 64) {
++                    k_bw_fattn_quant_k_f8_e4m3<64><<<grid, 256, 0, stream>>>(K_b_bytes, (uint32_t *) K_fp8.ptr, K_sf.ptr, kv_rows_ptr, N_kv, N_kv_total, N_kv_pad, H_kv, nbK1, nbK2);
++                } else if (D == 128) {
++                    k_bw_fattn_quant_k_f8_e4m3<128><<<grid, 256, 0, stream>>>(K_b_bytes, (uint32_t *) K_fp8.ptr, K_sf.ptr, kv_rows_ptr, N_kv, N_kv_total, N_kv_pad, H_kv, nbK1, nbK2);
++                } else if (D == 256) {
++                    k_bw_fattn_quant_k_f8_e4m3<256><<<grid, 256, 0, stream>>>(K_b_bytes, (uint32_t *) K_fp8.ptr, K_sf.ptr, kv_rows_ptr, N_kv, N_kv_total, N_kv_pad, H_kv, nbK1, nbK2);
++                } else {
++                    k_bw_fattn_quant_k_f8_e4m3<512><<<grid, 256, 0, stream>>>(K_b_bytes, (uint32_t *) K_fp8.ptr, K_sf.ptr, kv_rows_ptr, N_kv, N_kv_total, N_kv_pad, H_kv, nbK1, nbK2);
++                }
++            } else if (K->type == GGML_TYPE_Q8_0) {
++                if (D == 64) {
++                    k_bw_fattn_quant_k_q8_0<64><<<grid, 256, 0, stream>>>(K_b_bytes, (uint32_t *) K_fp8.ptr, K_sf.ptr, kv_rows_ptr, N_kv, N_kv_total, N_kv_pad, H_kv, nbK1, nbK2);
++                } else if (D == 128) {
++                    k_bw_fattn_quant_k_q8_0<128><<<grid, 256, 0, stream>>>(K_b_bytes, (uint32_t *) K_fp8.ptr, K_sf.ptr, kv_rows_ptr, N_kv, N_kv_total, N_kv_pad, H_kv, nbK1, nbK2);
++                } else if (D == 256) {
++                    k_bw_fattn_quant_k_q8_0<256><<<grid, 256, 0, stream>>>(K_b_bytes, (uint32_t *) K_fp8.ptr, K_sf.ptr, kv_rows_ptr, N_kv, N_kv_total, N_kv_pad, H_kv, nbK1, nbK2);
++                } else {
++                    k_bw_fattn_quant_k_q8_0<512><<<grid, 256, 0, stream>>>(K_b_bytes, (uint32_t *) K_fp8.ptr, K_sf.ptr, kv_rows_ptr, N_kv, N_kv_total, N_kv_pad, H_kv, nbK1, nbK2);
++                }
++            } else if (K->type == GGML_TYPE_BF16) {
++                if (D == 64) {
++                    k_bw_fattn_quant_k<64, nv_bfloat16><<<grid, 256, 0, stream>>>((const nv_bfloat16 *) K_b_bytes, (uint32_t *) K_fp8.ptr, K_sf.ptr, kv_rows_ptr, N_kv, N_kv_total, N_kv_pad, H_kv, sK1, sK2);
++                } else if (D == 128) {
++                    k_bw_fattn_quant_k<128, nv_bfloat16><<<grid, 256, 0, stream>>>((const nv_bfloat16 *) K_b_bytes, (uint32_t *) K_fp8.ptr, K_sf.ptr, kv_rows_ptr, N_kv, N_kv_total, N_kv_pad, H_kv, sK1, sK2);
++                } else if (D == 256) {
++                    k_bw_fattn_quant_k<256, nv_bfloat16><<<grid, 256, 0, stream>>>((const nv_bfloat16 *) K_b_bytes, (uint32_t *) K_fp8.ptr, K_sf.ptr, kv_rows_ptr, N_kv, N_kv_total, N_kv_pad, H_kv, sK1, sK2);
++                } else {
++                    k_bw_fattn_quant_k<512, nv_bfloat16><<<grid, 256, 0, stream>>>((const nv_bfloat16 *) K_b_bytes, (uint32_t *) K_fp8.ptr, K_sf.ptr, kv_rows_ptr, N_kv, N_kv_total, N_kv_pad, H_kv, sK1, sK2);
++                }
++            } else {
++                if (D == 64) {
++                    k_bw_fattn_quant_k<64, half><<<grid, 256, 0, stream>>>((const half *) K_b_bytes, (uint32_t *) K_fp8.ptr, K_sf.ptr, kv_rows_ptr, N_kv, N_kv_total, N_kv_pad, H_kv, sK1, sK2);
++                } else if (D == 128) {
++                    k_bw_fattn_quant_k<128, half><<<grid, 256, 0, stream>>>((const half *) K_b_bytes, (uint32_t *) K_fp8.ptr, K_sf.ptr, kv_rows_ptr, N_kv, N_kv_total, N_kv_pad, H_kv, sK1, sK2);
++                } else if (D == 256) {
++                    k_bw_fattn_quant_k<256, half><<<grid, 256, 0, stream>>>((const half *) K_b_bytes, (uint32_t *) K_fp8.ptr, K_sf.ptr, kv_rows_ptr, N_kv, N_kv_total, N_kv_pad, H_kv, sK1, sK2);
++                } else {
++                    k_bw_fattn_quant_k<512, half><<<grid, 256, 0, stream>>>((const half *) K_b_bytes, (uint32_t *) K_fp8.ptr, K_sf.ptr, kv_rows_ptr, N_kv, N_kv_total, N_kv_pad, H_kv, sK1, sK2);
++                }
++            }
++        }
++
++        // Stage 1B: transpose & quantize V (skipped for sparse D=512 which gathers V on the fly)
++        if (!use_sparse_d512 && (b == 0 || V->ne[3] > 1)) {
++            const dim3 grid_v((unsigned) n_kv_blk32, (unsigned) (D / 64), (unsigned) H_kv);
++            if (V->type == GGML_TYPE_F8_E4M3) {
++                k_bw_fattn_quant_v_f8_e4m3<<<grid_v, 256, 0, stream>>>(V_b_bytes, (uint32_t *) V_fp8.ptr, V_sf.ptr, kv_rows_ptr, D, N_kv, N_kv_total, N_kv_pad, nbV1, nbV2);
++            } else if (V->type == GGML_TYPE_Q8_0) {
++                k_bw_fattn_quant_v_q8_0<<<grid_v, 256, 0, stream>>>(V_b_bytes, (uint32_t *) V_fp8.ptr, V_sf.ptr, kv_rows_ptr, D, N_kv, N_kv_total, N_kv_pad, nbV1, nbV2);
++            } else if (V->type == GGML_TYPE_BF16) {
++                k_bw_fattn_quant_v<nv_bfloat16><<<grid_v, 256, 0, stream>>>((const nv_bfloat16 *) V_b_bytes, (uint32_t *) V_fp8.ptr, V_sf.ptr, kv_rows_ptr, D, N_kv, N_kv_total, N_kv_pad, sV1, sV2);
++            } else {
++                k_bw_fattn_quant_v<half><<<grid_v, 256, 0, stream>>>((const half *) V_b_bytes, (uint32_t *) V_fp8.ptr, V_sf.ptr, kv_rows_ptr, D, N_kv, N_kv_total, N_kv_pad, sV1, sV2);
++            }
++        }
++
++        // Stage 2: mask bounds (dense) OR mask compaction (sparse D=512)
++        if (b == 0 || (mask != nullptr && mask->ne[3] > 1)) {
++            if (use_sparse_d512) {
++                k_bw_fattn_compact_mask<<<(unsigned) n_tiles_q, 256, 0, stream>>>(
++                    mask_b_ptr, sparse_idx.ptr, sparse_cnt.ptr,
++                    N_q, N_kv, sM1, q_per_cta, n_kv_max_tile);
++            } else if (mask_b_ptr != nullptr) {
++                if (D == 256 || D == 512) {
++                    k_bw_fattn_mask_bounds<32><<<(unsigned) n_tiles_q, 256, 0, stream>>>(mask_b_ptr, kv_bounds.ptr, N_q, N_kv, sM1, q_per_cta);
++                } else {
++                    k_bw_fattn_mask_bounds<64><<<(unsigned) n_tiles_q, 256, 0, stream>>>(mask_b_ptr, kv_bounds.ptr, N_q, N_kv, sM1, q_per_cta);
++                }
++            }
++        }
++
++        // Stage 3: main FlashAttention kernel
++        bool launched = false;
 +#define BW_D512_SPARSE(BR_, VK_, SV1_, SV2_) \
-+    bw_fattn_launch_mxfp8_d512<BR_, true, VK_>(ctx.device, (const float *) Q->data, K_fp8.ptr, K_sf.ptr, nullptr, nullptr, \
-+        V->data, kv_rows_ptr, sparse_idx.ptr, sparse_cnt.ptr, mask_ptr, sinks_ptr, nullptr, \
-+        (float *) dst->data, O_part.ptr, ML_part.ptr, scale, \
-+        N_q, N_kv, N_kv_total, N_kv_pad, n_kv_max_tile, H_q, H_kv, gqa_ratio, gqa_pack, gqa_groups, split_kv, \
-+        sQ1, sQ2, SV1_, SV2_, sM1, grid_fa, stream)
++        bw_fattn_launch_mxfp8_d512<BR_, true, VK_>(ctx.device, (const float *) Q_b_bytes, K_fp8.ptr, K_sf.ptr, nullptr, nullptr, \
++            V_b_bytes, kv_rows_ptr, sparse_idx.ptr, sparse_cnt.ptr, mask_b_ptr, sinks_ptr, nullptr, \
++            dst_b, O_part.ptr, ML_part.ptr, scale, \
++            N_q, N_kv, N_kv_total, N_kv_pad, n_kv_max_tile, H_q, H_kv, gqa_ratio, gqa_pack, gqa_groups, split_kv, \
++            sQ1, sQ2, SV1_, SV2_, sM1, grid_fa, stream)
 +
-+    if (D == 64) {
-+        launched = bw_fattn_launch_mxfp8<64, 64, 2>(ctx.device, (const float *) Q->data, K_fp8.ptr, K_sf.ptr, V_fp8.ptr, V_sf.ptr,
-+            mask_ptr, sinks_ptr, kv_bounds.ptr, (float *) dst->data, O_part.ptr, ML_part.ptr, scale,
-+            N_q, N_kv, N_kv_pad, H_q, H_kv, gqa_ratio, gqa_pack, gqa_groups, split_kv, sQ1, sQ2, sM1, grid_fa, stream);
-+    } else if (D == 128) {
-+        launched = bw_fattn_launch_mxfp8<128, 64, 2>(ctx.device, (const float *) Q->data, K_fp8.ptr, K_sf.ptr, V_fp8.ptr, V_sf.ptr,
-+            mask_ptr, sinks_ptr, kv_bounds.ptr, (float *) dst->data, O_part.ptr, ML_part.ptr, scale,
-+            N_q, N_kv, N_kv_pad, H_q, H_kv, gqa_ratio, gqa_pack, gqa_groups, split_kv, sQ1, sQ2, sM1, grid_fa, stream);
-+    } else if (D == 256) {
-+        launched = bw_fattn_launch_mxfp8<256, 32, 1>(ctx.device, (const float *) Q->data, K_fp8.ptr, K_sf.ptr, V_fp8.ptr, V_sf.ptr,
-+            mask_ptr, sinks_ptr, kv_bounds.ptr, (float *) dst->data, O_part.ptr, ML_part.ptr, scale,
-+            N_q, N_kv, N_kv_pad, H_q, H_kv, gqa_ratio, gqa_pack, gqa_groups, split_kv, sQ1, sQ2, sM1, grid_fa, stream);
-+    } else if (!use_sparse_d512) {
-+        launched = bw_fattn_launch_mxfp8_d512<64, false, 0>(ctx.device, (const float *) Q->data, K_fp8.ptr, K_sf.ptr, V_fp8.ptr, V_sf.ptr,
-+            nullptr, nullptr, nullptr, nullptr, mask_ptr, sinks_ptr, kv_bounds.ptr,
-+            (float *) dst->data, O_part.ptr, ML_part.ptr, scale,
-+            N_q, N_kv, N_kv_total, N_kv_pad, 0, H_q, H_kv, gqa_ratio, gqa_pack, gqa_groups, split_kv,
-+            sQ1, sQ2, 0, 0, sM1, grid_fa, stream);
-+    } else if (br_d512 == 32) {
-+        launched = (V->type == GGML_TYPE_Q8_0) ? BW_D512_SPARSE(32, 2, nbV1, nbV2)
-+                 : (V->type == GGML_TYPE_BF16) ? BW_D512_SPARSE(32, 1, sV1,  sV2)
-+                                               : BW_D512_SPARSE(32, 0, sV1,  sV2);
-+    } else {
-+        launched = (V->type == GGML_TYPE_Q8_0) ? BW_D512_SPARSE(64, 2, nbV1, nbV2)
-+                 : (V->type == GGML_TYPE_BF16) ? BW_D512_SPARSE(64, 1, sV1,  sV2)
-+                                               : BW_D512_SPARSE(64, 0, sV1,  sV2);
-+    }
-+#undef BW_D512_SPARSE
-+    if (!launched) {
-+        return skip("smem_limit");
-+    }
-+
-+    if (split_kv > 1) {
-+        const dim3 grid_c((unsigned) N_q, (unsigned) H_q);
 +        if (D == 64) {
-+            k_bw_fattn_split_combine<64><<<grid_c, 64, 0, stream>>>(O_part.ptr, ML_part.ptr, sinks_ptr, (float *) dst->data, N_q, H_q, split_kv);
++            launched = bw_fattn_launch_mxfp8<64, 64, 2>(ctx.device, (const float *) Q_b_bytes, K_fp8.ptr, K_sf.ptr, V_fp8.ptr, V_sf.ptr,
++                mask_b_ptr, sinks_ptr, kv_bounds.ptr, dst_b, O_part.ptr, ML_part.ptr, scale,
++                N_q, N_kv, N_kv_pad, H_q, H_kv, gqa_ratio, gqa_pack, gqa_groups, split_kv, sQ1, sQ2, sM1, grid_fa, stream);
 +        } else if (D == 128) {
-+            k_bw_fattn_split_combine<128><<<grid_c, 128, 0, stream>>>(O_part.ptr, ML_part.ptr, sinks_ptr, (float *) dst->data, N_q, H_q, split_kv);
++            launched = bw_fattn_launch_mxfp8<128, 64, 2>(ctx.device, (const float *) Q_b_bytes, K_fp8.ptr, K_sf.ptr, V_fp8.ptr, V_sf.ptr,
++                mask_b_ptr, sinks_ptr, kv_bounds.ptr, dst_b, O_part.ptr, ML_part.ptr, scale,
++                N_q, N_kv, N_kv_pad, H_q, H_kv, gqa_ratio, gqa_pack, gqa_groups, split_kv, sQ1, sQ2, sM1, grid_fa, stream);
 +        } else if (D == 256) {
-+            k_bw_fattn_split_combine<256><<<grid_c, 256, 0, stream>>>(O_part.ptr, ML_part.ptr, sinks_ptr, (float *) dst->data, N_q, H_q, split_kv);
++            launched = bw_fattn_launch_mxfp8<256, 32, 1>(ctx.device, (const float *) Q_b_bytes, K_fp8.ptr, K_sf.ptr, V_fp8.ptr, V_sf.ptr,
++                mask_b_ptr, sinks_ptr, kv_bounds.ptr, dst_b, O_part.ptr, ML_part.ptr, scale,
++                N_q, N_kv, N_kv_pad, H_q, H_kv, gqa_ratio, gqa_pack, gqa_groups, split_kv, sQ1, sQ2, sM1, grid_fa, stream);
++        } else if (!use_sparse_d512) {
++            launched = bw_fattn_launch_mxfp8_d512<64, false, 0>(ctx.device, (const float *) Q_b_bytes, K_fp8.ptr, K_sf.ptr, V_fp8.ptr, V_sf.ptr,
++                nullptr, nullptr, nullptr, nullptr, mask_b_ptr, sinks_ptr, kv_bounds.ptr,
++                dst_b, O_part.ptr, ML_part.ptr, scale,
++                N_q, N_kv, N_kv_total, N_kv_pad, 0, H_q, H_kv, gqa_ratio, gqa_pack, gqa_groups, split_kv,
++                sQ1, sQ2, 0, 0, sM1, grid_fa, stream);
++        } else if (br_d512 == 32) {
++            launched = (V->type == GGML_TYPE_F8_E4M3) ? BW_D512_SPARSE(32, 3, nbV1, nbV2)
++                     : (V->type == GGML_TYPE_Q8_0)    ? BW_D512_SPARSE(32, 2, nbV1, nbV2)
++                     : (V->type == GGML_TYPE_BF16)    ? BW_D512_SPARSE(32, 1, sV1,  sV2)
++                                                      : BW_D512_SPARSE(32, 0, sV1,  sV2);
 +        } else {
-+            k_bw_fattn_split_combine<512><<<grid_c, 512, 0, stream>>>(O_part.ptr, ML_part.ptr, sinks_ptr, (float *) dst->data, N_q, H_q, split_kv);
++            launched = (V->type == GGML_TYPE_F8_E4M3) ? BW_D512_SPARSE(64, 3, nbV1, nbV2)
++                     : (V->type == GGML_TYPE_Q8_0)    ? BW_D512_SPARSE(64, 2, nbV1, nbV2)
++                     : (V->type == GGML_TYPE_BF16)    ? BW_D512_SPARSE(64, 1, sV1,  sV2)
++                                                      : BW_D512_SPARSE(64, 0, sV1,  sV2);
++        }
++#undef BW_D512_SPARSE
++        if (!launched) {
++            return skip("smem_limit");
++        }
++
++        if (split_kv > 1) {
++            const dim3 grid_c((unsigned) N_q, (unsigned) H_q);
++            if (D == 64) {
++                k_bw_fattn_split_combine<64><<<grid_c, 64, 0, stream>>>(O_part.ptr, ML_part.ptr, sinks_ptr, dst_b, N_q, H_q, split_kv);
++            } else if (D == 128) {
++                k_bw_fattn_split_combine<128><<<grid_c, 128, 0, stream>>>(O_part.ptr, ML_part.ptr, sinks_ptr, dst_b, N_q, H_q, split_kv);
++            } else if (D == 256) {
++                k_bw_fattn_split_combine<256><<<grid_c, 256, 0, stream>>>(O_part.ptr, ML_part.ptr, sinks_ptr, dst_b, N_q, H_q, split_kv);
++            } else {
++                k_bw_fattn_split_combine<512><<<grid_c, 512, 0, stream>>>(O_part.ptr, ML_part.ptr, sinks_ptr, dst_b, N_q, H_q, split_kv);
++            }
 +        }
 +    }
 +

@@ -1547,29 +1547,10 @@ fn write_nobsproof_batch(
     } else {
         ""
     };
-    let cuda_vitals_env = format!(
-        "{}{}{}{}",
-        if crate::runtime_settings::cuda_graph_debug_enabled() {
-            "set \"GGML_CUDA_GRAPH_DEBUG=1\"\r\n"
-        } else {
-            ""
-        },
-        if !crate::runtime_settings::cuda_pdl_enabled() {
-            "set \"GGML_CUDA_PDL=0\"\r\n"
-        } else {
-            ""
-        },
-        if crate::runtime_settings::cuda_p2p_enabled() {
-            "set \"GGML_CUDA_P2P=1\"\r\n"
-        } else {
-            ""
-        },
-        if crate::runtime_settings::cuda_blackwell_fast_enabled() {
-            "set \"GGML_CUDA_BLACKWELL_FAST=1\"\r\n"
-        } else {
-            ""
-        },
-    );
+    let cuda_vitals_env: String = crate::runtime_settings::cuda_launch_env_pairs()
+        .into_iter()
+        .map(|(k, v)| format!("set \"{k}={v}\"\r\n"))
+        .collect();
     let model_path_arg = assembled
         .cmd_args
         .windows(2)

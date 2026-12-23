@@ -2360,10 +2360,10 @@ index 000000000..b152964e5
 +#endif
 diff --git a/ggml/src/ggml-cuda/bw-moe.cuh b/ggml/src/ggml-cuda/bw-moe.cuh
 new file mode 100644
-index 000000000..8533d7098
+index 000000000..fc713f26b
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/bw-moe.cuh
-@@ -0,0 +1,899 @@
+@@ -0,0 +1,911 @@
 +#pragma once
 +
 +#include "bw-common.cuh"
@@ -2780,9 +2780,10 @@ index 000000000..8533d7098
 +
 +// ============================================================================
 +// Stage 2: Single-launch 256-thread BK=256 WM_TILES=1 sm_120a MXFP8 MoE v4
-+//   Both tile configs use 8 warps (256 thr), 16x32/warp (ONLY 16 acc/thr):
-+//     - (BM=128, BN=32): 8x1 warps, 44.9 KB SMEM -> 2 CTAs/SM (512 thr/SM)
-+//     - (BM= 64, BN=64): 4x2 warps, 36.1 KB SMEM -> 2 CTAs/SM (512 thr/SM)
++//   All tile configs use 8 warps (256 thr):
++//     - (BM=128, BN=16): 8x1 warps, 16x16/warp ( 8 acc/thr), 40.3 KB SMEM -> mid-batch decode
++//     - (BM=128, BN=32): 8x1 warps, 16x32/warp (16 acc/thr), 44.9 KB SMEM -> 2 CTAs/SM
++//     - (BM= 64, BN=64): 4x2 warps, 16x32/warp (16 acc/thr), 36.1 KB SMEM -> 2 CTAs/SM
 +// ============================================================================
 +
 +template <ggml_type QTYPE, int BM, int BN, bool HAS_GATE, typename dst_t>
@@ -2813,7 +2814,9 @@ index 000000000..8533d7098
 +
 +    constexpr int BK       = 256;
 +    constexpr int K_STRIDE = BK + 16; // 272 bytes (16B aligned, bank-conflict-free)
-+    constexpr int WARPS_N  = BN / 32; // 1 for BN=32, 2 for BN=64
++    constexpr int WARPS_N  = (BN >= 32) ? (BN / 32) : 1; // 1 for BN=16/32, 2 for BN=64
++    constexpr int WN_TILES = (BN / WARPS_N) / 8;         // 2 for BN=16, 4 for BN=32/64
++    constexpr int WN_COLS  = WN_TILES * 8;               // 16 for BN=16, 32 for BN=32/64
 +
 +    const int m0      = (int) blockIdx.x * BM;
 +    const int col_low = spec.col_low;
@@ -2850,10 +2853,10 @@ index 000000000..8533d7098
 +    }
 +    __syncthreads();
 +
-+    float acc_up[4][4];
-+    float acc_gate[4][4];
++    float acc_up[WN_TILES][4];
++    float acc_gate[WN_TILES][4];
 +#pragma unroll
-+    for (int ni = 0; ni < 4; ++ni) {
++    for (int ni = 0; ni < WN_TILES; ++ni) {
 +        acc_up[ni][0] = 0.0f; acc_up[ni][1] = 0.0f;
 +        acc_up[ni][2] = 0.0f; acc_up[ni][3] = 0.0f;
 +        if constexpr (HAS_GATE) {
@@ -2888,18 +2891,18 @@ index 000000000..8533d7098
 +        }
 +    };
 +
-+    auto mma_accumulate = [&](float (&acc)[4][4]) {
++    auto mma_accumulate = [&](float (&acc)[WN_TILES][4]) {
 +        const int wm_base = warp_m * 16;
-+        const int wn_base = warp_n * 32;
++        const int wn_base = warp_n * WN_COLS;
 +        const int a_row   = wm_base + gid + (tid == 1 ? 8 : 0);
 +#pragma unroll
 +        for (int kg = 0; kg < 2; ++kg) {
 +            const uint32_t sfa = (tid < 2)
 +                ? *reinterpret_cast<const uint32_t *>(sSA + a_row * 8 + kg * 4)
 +                : 0x7F7F7F7Fu;
-+            uint32_t sfb[4];
++            uint32_t sfb[WN_TILES];
 +#pragma unroll
-+            for (int ni = 0; ni < 4; ++ni) {
++            for (int ni = 0; ni < WN_TILES; ++ni) {
 +                sfb[ni] = *reinterpret_cast<const uint32_t *>(sSB + (wn_base + ni * 8 + gid) * 8 + kg * 4);
 +            }
 +
@@ -2909,12 +2912,14 @@ index 000000000..8533d7098
 +                uint32_t a0, a1, a2, a3;
 +                bw_moe_ldmatrix_x4_a(a0, a1, a2, a3, sA + k_off, wm_base, K_STRIDE, lane);
 +
-+                uint32_t b0[4], b1[4];
-+                bw_moe_ldmatrix_x4_b(b0[0], b1[0], b0[1], b1[1], sB + k_off, wn_base +  0, K_STRIDE, lane);
-+                bw_moe_ldmatrix_x4_b(b0[2], b1[2], b0[3], b1[3], sB + k_off, wn_base + 16, K_STRIDE, lane);
++                uint32_t b0[WN_TILES], b1[WN_TILES];
++                bw_moe_ldmatrix_x4_b(b0[0], b1[0], b0[1], b1[1], sB + k_off, wn_base + 0, K_STRIDE, lane);
++                if constexpr (WN_TILES == 4) {
++                    bw_moe_ldmatrix_x4_b(b0[2], b1[2], b0[3], b1[3], sB + k_off, wn_base + 16, K_STRIDE, lane);
++                }
 +
 +#pragma unroll
-+                for (int ni = 0; ni < 4; ++ni) {
++                for (int ni = 0; ni < WN_TILES; ++ni) {
 +                    if (ks_in == 0) {
 +                        bw_moe_mma_mxf8_m16n8k32<0, 0>(acc[ni][0], acc[ni][1], acc[ni][2], acc[ni][3],
 +                            a0, a1, a2, a3, b0[ni], b1[ni], sfa, sfb[ni]);
@@ -2985,9 +2990,9 @@ index 000000000..8533d7098
 +    // 4. Epilogue: optional fused GLU + scatter-store to dst[it*s2 + iex*s1 + row].
 +    const int r0      = m0 + warp_m * 16 + gid;
 +    const int r1      = r0 + 8;
-+    const int wn_base = warp_n * 32;
++    const int wn_base = warp_n * WN_COLS;
 +#pragma unroll
-+    for (int ni = 0; ni < 4; ++ni) {
++    for (int ni = 0; ni < WN_TILES; ++ni) {
 +        const int c0 = wn_base + ni * 8 + tid * 2;
 +        const int c1 = c0 + 1;
 +        dst_t * dst_col0 = nullptr;
@@ -3064,7 +3069,7 @@ index 000000000..8533d7098
 +
 +template <ggml_type QTYPE>
 +static bool bw_moe_dispatch_shape(
-+        int device, bool use_bn32, bool has_gate, bool dst_bf16,
++        int device, int bn, bool has_gate, bool dst_bf16,
 +        const uint8_t * src0_bytes, const uint8_t * gate_bytes,
 +        const uint8_t * B_fp8, const uint8_t * B_sf,
 +        const int32_t * ids_src1, const int32_t * ids_dst, const ggml_cuda_mm_id_tile_spec * tile_spec,
@@ -3078,7 +3083,15 @@ index 000000000..8533d7098
 +        device, src0_bytes, gate_bytes, B_fp8, B_sf, ids_src1, ids_dst, tile_spec, (DT_ *) dst_d, \
 +        K, M, nb01, nb02, s1_dst, s2_dst, n_expert_used, b_row_div, glu_op, glu_limit, ntj, stream)
 +
-+    if (use_bn32) {
++    if (bn == 16) {
++        if (has_gate) {
++            if (dst_bf16) { BW_MOE_CALL(128, 16, true,  nv_bfloat16); }
++            else          { BW_MOE_CALL(128, 16, true,  float);       }
++        } else {
++            if (dst_bf16) { BW_MOE_CALL(128, 16, false, nv_bfloat16); }
++            else          { BW_MOE_CALL(128, 16, false, float);       }
++        }
++    } else if (bn == 32) {
 +        if (has_gate) {
 +            if (dst_bf16) { BW_MOE_CALL(128, 32, true,  nv_bfloat16); }
 +            else          { BW_MOE_CALL(128, 32, true,  float);       }
@@ -3175,8 +3188,7 @@ index 000000000..8533d7098
 +
 +    const int64_t ne_get_rows = n_tokens * n_expert_used;
 +    const int64_t avg_cols    = (ne_get_rows + n_experts - 1) / n_experts;
-+    const bool    use_bn32    = (avg_cols <= 36);
-+    const int     BN          = use_bn32 ? 32 : 64;
++    const int     BN          = (avg_cols <= 18) ? 16 : (avg_cols <= 36) ? 32 : 64;
 +
 +    const int64_t s1_dst = (int64_t) (dst->nb[1] / ts_dst);
 +    const int64_t s2_dst = (int64_t) (dst->nb[2] / ts_dst);
@@ -3230,7 +3242,7 @@ index 000000000..8533d7098
 +#define BW_MOE_CASE(T_) \
 +        case T_: \
 +            return bw_moe_dispatch_shape<T_>( \
-+                ctx.device, use_bn32, has_gate, dst_bf16, \
++                ctx.device, BN, has_gate, dst_bf16, \
 +                src0_bytes, gate_bytes, B_fp8.ptr, B_sf.ptr, ids_src1.ptr, ids_dst.ptr, tile_spec.ptr, dst->data, \
 +                K, M, (int64_t) src0->nb[1], (int64_t) src0->nb[2], s1_dst, s2_dst, (int) n_expert_used, b_row_div, \
 +                glu_op, glu_limit, ntj, stream)
