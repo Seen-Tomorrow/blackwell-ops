@@ -20,9 +20,11 @@ import {
   loadExcludedAutoSplitGpus,
   saveExcludedAutoSplitGpus,
   loadFullAutoGoal,
+  loadFullAutoSpecOverride,
   loadUiDensity,
   normalizeUiGroup,
   saveFullAutoGoal,
+  saveFullAutoSpecOverride,
   saveLaunchDockCollapsed,
   paramUiGroup,
   readJsonStorage,
@@ -371,7 +373,13 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
 
   // ── State ───────────────────────────────────────────────────────────────
 
-  const [userEditedParams, setUserEditedParams] = useState<UserEditedTemplateParam[]>([]);
+  const [userEditedParams, setUserEditedParams] = useState<UserEditedTemplateParam[]>(() => {
+    if (!model || !externalProviders?.length) return [];
+    const backendType =
+      readStorage(KEYS.lastProvider) || model.backend_type || DEFAULT_PROVIDER_ID;
+    const prov = externalProviders.find((p) => p.id === backendType);
+    return prov?.userEditedTemplateParams ?? [];
+  });
   const [selectedProvider, setSelectedProvider] = useState<string | null>(() => {
     return readStorage(KEYS.lastProvider);
   });
@@ -481,6 +489,10 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
   }, [fusionDisplay.monitorFocus, hwMonitorOpen, hwMonitorDock, applyHwPlacement]);
   const hasRunningEnginesForEject = useMemo(
     () => stack.some((s) => s.status === "RUNNING" || s.status === "LOADING"),
+    [stack],
+  );
+  const hasLoadingEngine = useMemo(
+    () => stack.some((s) => s.status === "LOADING"),
     [stack],
   );
   const showEjectBelowVram =
@@ -928,7 +940,19 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
       : "balanced";
   });
   const [autoWorkload, setAutoWorkload] = useState<FullAutoWorkload>("chat");
-  const [autoSpecOverride, setAutoSpecOverride] = useState<SpeedBoostId | null>(null);
+  const [autoSpecOverride, setAutoSpecOverride] = useState<SpeedBoostId | null>(() => {
+    const stored = loadFullAutoSpecOverride();
+    if (
+      stored === "off"
+      || stored === "smart"
+      || stored === "ngram"
+      || stored === "mtp"
+      || stored === "dflash"
+    ) {
+      return stored;
+    }
+    return null;
+  });
 
   // Keep the AUTOPILOT task row aligned with the sampler bag edited in ASSISTED.
   // A custom bag keeps the last named task; clicking a task re-applies it.
@@ -984,15 +1008,8 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
   // VRAM forecast must see Boost method as CLI spec_type (template row is only set at launch).
   const scenarioConfig = useMemo(() => {
     const autoSpec = fullAutoFixed ? (autoDecision?.plan.specType ?? "none") : null;
-    const boostSpec = autoSpec ?? (
-      speedBoost === "ngram"
-        ? "ngram-mod"
-        : speedBoost === "mtp"
-          ? "draft-mtp"
-          : speedBoost === "dflash"
-            ? (cliTypeForMethod("dflash", activeDflashVariant) ?? "draft-dflash")
-            : ""
-    );
+    const boostSpec =
+      autoSpec ?? (cliTypeForMethod(specBoostMethod, activeDflashVariant) ?? "");
     return {
       ...config,
       backend_type: effectiveBackendType,
@@ -1018,7 +1035,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
             ? { cpu_moe: "off" }
             : {}),
     };
-  }, [activeDflashVariant, autoDecision?.plan.specType, autoTrimAllActive, config, effectiveBackendType, fullAutoFixed, fullAutoMode, gpus.length, modelIsMoe, speedBoost]);
+  }, [activeDflashVariant, autoDecision?.plan.specType, autoTrimAllActive, config, effectiveBackendType, fullAutoFixed, fullAutoMode, gpus.length, modelIsMoe, specBoostMethod]);
 
   // One plan for the glass, the bars and the launch: computing it here (instead of inside
   // VramBadge) lets the manifest take its per-card split from the same numbers the plan
@@ -1327,6 +1344,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
       setAutoGoal(goal);
       setAutoSpecOverride(null);
       saveFullAutoGoal(goal);
+      saveFullAutoSpecOverride(null);
       if (allParamsResolved.some((param) => param.key === "flash_attn")) {
         // FULL AUTO always runs flash attention; the hero no longer offers the toggle.
         updateParam("flash_attn", "on");
@@ -1441,6 +1459,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
   const handleAutoGoal = applyAutoPlan;
   const handleAutoSpec = useCallback((speed: SpeedBoostId) => {
     setAutoSpecOverride(speed);
+    saveFullAutoSpecOverride(speed);
     void applyFullAutoCockpit(codingMode, speed, brains, think, cockpitOpts);
   }, [applyFullAutoCockpit, brains, codingMode, cockpitOpts, think]);
   const handleAutoWorkload = applyAutoWorkload;
@@ -1452,6 +1471,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     setAutoGoal(null);
     setAutoSpecOverride(null);
     saveFullAutoGoal(null);
+    saveFullAutoSpecOverride(null);
     setFullAuto(false);
   }, [copyActiveProfileTo, setFullAuto, setSpeedForMode, speedBoost]);
 
@@ -3464,7 +3484,9 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
           } else {
             setFullAuto(false);
             setAutoGoal(null);
+            setAutoSpecOverride(null);
             saveFullAutoGoal(null);
+            saveFullAutoSpecOverride(null);
           }
         }}
         showFitOrDeviceChrome={!modelIsDraftOnly && !modelIsAttachment && (fitLaunchSupported || Boolean(model && gpus.length > 0))}
@@ -3611,7 +3633,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
 
       {hwBelowDisplay && (
         <div className="config-hw-below-display min-h-0 flex-shrink-0">
-          <HwMonitor placement="below" />
+          <HwMonitor placement="below" modelLoading={hasLoadingEngine} />
         </div>
       )}
 
@@ -3980,7 +4002,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
             <div className="launch-rail-body flex flex-col flex-1 min-h-0 min-w-0">
             {hwInRail && (
               <div className="hw-mon-slot flex-1 min-h-0">
-                <HwMonitor placement="rail" />
+                <HwMonitor placement="rail" modelLoading={hasLoadingEngine} />
               </div>
             )}
             {showLaunchRail && !hwMonitorOpen && launchRailDisplayHeight > 0 ? (

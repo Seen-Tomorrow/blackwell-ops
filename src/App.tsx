@@ -41,6 +41,7 @@ import { useLibrarySchedule } from "./hooks/useLibrarySchedule";
 import type { ModelScanPatch } from "./lib/libraryJobs";
 
 import { isActiveEngineSlot, stopAllEngines } from "./lib/engineStack";
+import { syncPciePeakLoadState } from "./components/hw/usePciePeaks";
 import type { ModelEntry, ExtraFileEntry, StackEntry, LogBatch, SystemEvent, ProviderConfig, CatalogUpdateEntry, CatalogScanReport, ModelPathScan } from "./lib/types";
 import {
   appendLogBatch,
@@ -511,6 +512,7 @@ function App() {
   });
 
   useTauriListen<StackEntry[]>("stack-changed", (payload) => {
+    syncPciePeakLoadState(payload.some((s) => s.status === "LOADING"));
     stackRef.current = payload;
     setStack(payload);
   });
@@ -518,6 +520,7 @@ function App() {
   useEffect(() => {
     invoke<StackEntry[]>("get_stack_status")
       .then((data) => {
+        syncPciePeakLoadState(data.some((s) => s.status === "LOADING"));
         stackRef.current = data;
         setStack(data);
       })

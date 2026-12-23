@@ -23,6 +23,7 @@ interface HwGpuProps {
   /** Compact drops the clocks and PCIe rows, and the power bar goes thin. */
   compact: boolean;
   peak?: { rx: number; tx: number };
+  peakPaused?: boolean;
   onSelect: () => void;
 }
 
@@ -48,6 +49,7 @@ export default function HwGpu({
   busy,
   compact,
   peak,
+  peakPaused = false,
   onSelect,
 }: HwGpuProps) {
   const usedVramGb = gpu.memory_used / 1024;
@@ -225,11 +227,25 @@ export default function HwGpu({
               <span className="hw-gpu__io-reads">
                 <span className="hw-gpu__io-rate">
                   RX {pcie.rx}
-                  <span className="hw-gpu__peak"> // {pcie.peakRx}</span>
+                  <span
+                    className="hw-gpu__peak"
+                    data-paused={peakPaused ? "true" : undefined}
+                    title={peakPaused ? "Peak paused during model load" : "Session RX peak (excludes model loads)"}
+                  >
+                    {" // "}
+                    {pcie.peakRx}
+                  </span>
                 </span>
                 <span className="hw-gpu__io-rate">
                   TX {pcie.tx}
-                  <span className="hw-gpu__peak"> // {pcie.peakTx}</span>
+                  <span
+                    className="hw-gpu__peak"
+                    data-paused={peakPaused ? "true" : undefined}
+                    title={peakPaused ? "Peak paused during model load" : "Session TX peak (excludes model loads)"}
+                  >
+                    {" // "}
+                    {pcie.peakTx}
+                  </span>
                 </span>
               </span>
             </div>

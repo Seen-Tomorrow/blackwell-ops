@@ -38,7 +38,13 @@ const DIM_MIN = 0.2;
  * The OC panel is an overlay owned by this header chip in both placements, so no
  * part of the monitor is reserved for it and the rail keeps its full height.
  */
-function HwMonitor({ placement }: { placement: HwMonitorPlacement }) {
+function HwMonitor({
+  placement,
+  modelLoading = false,
+}: {
+  placement: HwMonitorPlacement;
+  modelLoading?: boolean;
+}) {
   const { gpus, cpu, nvmeDrives, systemInfo } = useTelemetry();
   const [density, setDensity] = useState<HwMonitorDensity>(loadHwMonitorDensity);
   const [dim, setDim] = useState(loadHwMonitorDim);
@@ -48,7 +54,7 @@ function HwMonitor({ placement }: { placement: HwMonitorPlacement }) {
   const [ocOpen, setOcOpen] = useState(false);
   const compact = density === "compact";
   const hasGpus = gpus.length > 0;
-  const peaks = usePciePeaks(gpus);
+  const { peaks, paused: pciePeakPaused } = usePciePeaks(gpus, modelLoading);
   const nvmePeaks = useNvmePeaks(nvmeDrives);
   const {
     ocMode,
@@ -337,6 +343,7 @@ function HwMonitor({ placement }: { placement: HwMonitorPlacement }) {
               busy={busy}
               compact={compact}
               peak={peaks[gpu.index]}
+              peakPaused={pciePeakPaused}
               onSelect={() => handleSelectGpu(gpu.index)}
             />
           ))}

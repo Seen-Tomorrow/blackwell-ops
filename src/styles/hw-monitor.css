@@ -1215,6 +1215,10 @@
   opacity: 0.55;
 }
 
+.hw-gpu__peak[data-paused="true"] {
+  opacity: 0.3;
+}
+
 /* Compact GPU tile — fewer rows (dropped in JSX) and a hairline power bar. */
 .hw-mon[data-density="compact"] .hw-gpu__head {
   padding: 3px 9px;
