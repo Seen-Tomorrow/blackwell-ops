@@ -58,6 +58,9 @@ pub struct GpuInfo {
     /// `nvmlClocksThrottleReason_t` bitmask (thermal/power/idle reasons).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub throttle_reasons: Option<u64>,
+    /// GPU L2 cache capacity in MiB (queried once from `nvcuda.dll`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub l2_cache_mib: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -75,6 +78,15 @@ pub struct CpuInfo {
     /// Live CPU temperature (°C) from HWiNFO / Core Temp shared memory or PDH thermal zones.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub temp_c: Option<f32>,
+    /// Per-CCD L3 cache sizes in MiB in logical-processor order (e.g. `[96, 32]` on 9950X3D).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub l3_cache_mib: Vec<u32>,
+    /// Index into `l3_cache_mib` of the larger 3D V-Cache CCD on asymmetric dual-CCD X3D CPUs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vcache_ccd_idx: Option<usize>,
+    /// Logical processor count per CCD in LP order (e.g. `[16, 16]` on 9950X3D) for core-grid grouping.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ccd_thread_counts: Vec<usize>,
 }
 
 /// Cached WMI MaxClockSpeed — base advertised MHz (not turbo peak).
@@ -411,6 +423,7 @@ fn nvml_gpus() -> Option<Vec<GpuInfo>> {
                     core_clock_mhz: s.metrics.core_clock_mhz,
                     mem_clock_mhz: s.metrics.mem_clock_mhz,
                     throttle_reasons: s.metrics.throttle_reasons,
+                    l2_cache_mib: s.l2_cache_mib,
                 }
             })
             .collect(),
@@ -520,6 +533,7 @@ async fn run_nvidia_smi() -> Result<Vec<GpuInfo>, String> {
             core_clock_mhz: metrics.core_clock_mhz,
             mem_clock_mhz: metrics.mem_clock_mhz,
             throttle_reasons: metrics.throttle_reasons,
+            l2_cache_mib: crate::nvml_metrics::gpu_l2_cache_mib(Some(pci_bus_id), index),
         });
     }
 
@@ -572,6 +586,9 @@ fn scan_cpu_blocking() -> CpuInfo {
                 avg_usage_percent: 0.0,
                 core_usages: vec![0.0; 32],
                 temp_c: None,
+                l3_cache_mib: Vec::new(),
+                vcache_ccd_idx: None,
+                ccd_thread_counts: Vec::new(),
             };
         }
 
@@ -606,6 +623,13 @@ fn scan_cpu_blocking() -> CpuInfo {
         .unwrap_or(0);
 
     let temp_c = crate::cpu_temp::sample_cpu_temp_c();
+    let topo = crate::cpu_topology::topology();
+    let l3_cache_mib: Vec<u32> = topo.ccds.iter().map(|c| c.l3_mib() as u32).collect();
+    let ccd_thread_counts: Vec<usize> = topo
+        .ccds
+        .iter()
+        .map(|c| c.lp_mask.count_ones() as usize)
+        .collect();
 
     CpuInfo {
         name,
@@ -616,6 +640,9 @@ fn scan_cpu_blocking() -> CpuInfo {
         avg_usage_percent: avg_usage,
         core_usages,
         temp_c,
+        l3_cache_mib,
+        vcache_ccd_idx: topo.vcache_idx,
+        ccd_thread_counts,
     }
 }
 
@@ -930,6 +957,7 @@ mod tests {
             core_clock_mhz: None,
             mem_clock_mhz: None,
             throttle_reasons: None,
+            l2_cache_mib: None,
         }
     }
 

@@ -38,6 +38,18 @@ export default function HwCpu({ cpu, coresOpen, onToggleCores }: HwCpuProps) {
   const hasTemp = cpu.temp_c != null && Number.isFinite(cpu.temp_c) && cpu.temp_c > 0;
   const tempToneVal = hasTemp ? cpuTempTone(cpu.temp_c!) : "none";
 
+  const l3List = cpu.l3_cache_mib ?? [];
+  const l3Label = l3List.length > 0 ? `L3 ${l3List.join("+")}M` : "";
+  const l3Title =
+    l3List.length > 0
+      ? l3List
+          .map(
+            (mib, idx) =>
+              `CCD${idx}: ${mib} MiB${cpu.vcache_ccd_idx === idx ? " (3D V-Cache)" : ""}`,
+          )
+          .join(" · ")
+      : "";
+
   const onHeadKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
@@ -51,9 +63,13 @@ export default function HwCpu({ cpu, coresOpen, onToggleCores }: HwCpuProps) {
         <p className="hw-cpu__name" title={cpu.name}>
           {cpu.name}
         </p>
-        <p className="hw-cpu__meta" title={cpuClockTitle(cpu)}>
+        <p
+          className="hw-cpu__meta"
+          title={l3Title ? `${cpuClockTitle(cpu)} · ${l3Title}` : cpuClockTitle(cpu)}
+        >
           {cpu.cores}C/{cpu.threads}T
           {showCores ? ` · ${avg}%` : ` · ${formatCpuClock(cpu)}`}
+          {l3Label ? ` · ${l3Label}` : ""}
         </p>
       </div>
       <div className="hw-cpu__head-right">

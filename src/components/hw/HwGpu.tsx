@@ -108,9 +108,13 @@ export default function HwGpu({
               {throttle ?? "—"}
             </span>
           </span>
-          <span className="hw-gpu__meta-text">
+          <span
+            className="hw-gpu__meta-text"
+            title={gpu.l2_cache_mib ? `L2 cache: ${gpu.l2_cache_mib} MiB` : undefined}
+          >
             GPU-{gpu.index}
             {driverVer ? ` · drv ${driverVer}` : ""}
+            {gpu.l2_cache_mib ? ` · L2 ${gpu.l2_cache_mib}M` : ""}
           </span>
           {selected ? (
             <span

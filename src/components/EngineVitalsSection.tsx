@@ -451,11 +451,75 @@ export default function EngineVitalsSection({
               const devicesSummary =
                 cuda && cuda.devices.length > 0
                   ? cuda.devices
-                      .map((d) => `D${d.id} ${fmtSm(d.cc)} ${d.nsm}SM${d.vmm ? " VMM" : ""}`)
+                      .map(
+                        (d) =>
+                          `D${d.id} ${fmtSm(d.cc)} ${d.nsm}SM${
+                            d.l2_cache_mib > 0 ? ` ${Math.round(d.l2_cache_mib)}M L2` : ""
+                          }${d.vmm ? " VMM" : ""}`,
+                      )
                       .join(" · ")
                   : "—";
 
               const largePagesOff = env?.GGML_NO_LARGE_PAGES === "1";
+
+              // Live CPU L3 working-set pressure (logits + cur[] sampling buffer vs pinned CCD L3).
+              const hostL3 = entry.host_cpu_l3_mib ?? [];
+              const vcacheIdx = entry.host_cpu_vcache_idx;
+              const l3BudgetMib =
+                vcacheIdx != null && hostL3[vcacheIdx] != null
+                  ? hostL3[vcacheIdx]
+                  : hostL3.length > 0
+                    ? hostL3[0]
+                    : 0;
+              const fastSamplingOn = env?.LLAMA_FAST_CPU_SAMPLING !== "0";
+              const splitCcdOn = Boolean(
+                env?.LLAMA_SERVER_MAIN_CPU_MASK && env?.LLAMA_SERVER_HTTP_CPU_MASK,
+              );
+              const nVocab = cfg?.n_vocab ?? 0;
+              const maxSlots = Math.max(1, cfg?.n_parallel ?? 1);
+              const activeSlots = srv?.n_slots_active ?? 0;
+              const bytesPerSlot = nVocab * (fastSamplingOn ? 4 : 16);
+              const l3MaxMib = (maxSlots * bytesPerSlot) / (1024 * 1024);
+              const l3LiveMib =
+                activeSlots > 0 ? (activeSlots * bytesPerSlot) / (1024 * 1024) : l3MaxMib;
+              const l3Pct = l3BudgetMib > 0 ? (l3LiveMib / l3BudgetMib) * 100 : 0;
+              const l3MaxPct = l3BudgetMib > 0 ? (l3MaxMib / l3BudgetMib) * 100 : 0;
+              const l3Overfill = l3BudgetMib > 0 && nVocab > 0 && l3MaxPct > 100;
+              const l3Tone =
+                l3Pct > 100
+                  ? "bad"
+                  : l3Pct >= 80
+                    ? "warn"
+                    : "ok";
+
+              // Live GPU L2 working-set pressure (active per-GPU KV read + P2P AR ring vs GPU L2).
+              const gpuL2Mib = cuda?.devices?.[0]?.l2_cache_mib ?? 0;
+              const nDev = Math.max(1, cuda?.device_count ?? 1);
+              const arRingMib =
+                cuda &&
+                cuda.physical_device_count > 1 &&
+                cfg?.split_mode === "tensor" &&
+                p2p.tone === "ok"
+                  ? Math.max(1, cuda.ar_p2p_slots || 2)
+                  : 0;
+              const kvTotalPerGpuMib = (cfg?.kv_vram_total_mib ?? 0) / nDev;
+              const nCtxTotal = cfg?.n_ctx_total ?? 0;
+              const liveKvTokens =
+                (srv?.n_kv_tokens_active ?? 0) > 0
+                  ? (srv?.n_kv_tokens_active ?? 0)
+                  : (srv?.n_kv_tokens_cached ?? 0);
+              const kvActivePerGpuMib =
+                nCtxTotal > 0 && kvTotalPerGpuMib > 0
+                  ? kvTotalPerGpuMib * (liveKvTokens / nCtxTotal)
+                  : 0;
+              const gpuHotMib = kvActivePerGpuMib + arRingMib;
+              const gpuL2Pct = gpuL2Mib > 0 ? (gpuHotMib / gpuL2Mib) * 100 : 0;
+              const gpuL2Tone =
+                arRingMib >= 16 || gpuL2Pct > 100
+                  ? "warn"
+                  : gpuL2Pct >= 80
+                    ? "warn"
+                    : "ok";
 
               return (
                 <div key={`${entry.slot}-${entry.port}`} className={cardClass}>
@@ -504,6 +568,22 @@ export default function EngineVitalsSection({
                       ) : null}
                       {cuda?.graph_debug ? (
                         <span className={`${styles.badge} ${styles.badgeWarn}`}>GRAPH DEBUG</span>
+                      ) : null}
+                      {splitCcdOn ? (
+                        <span
+                          className={`${styles.badge} ${styles.badgeOk}`}
+                          title={`Main/sampler mask 0x${env?.LLAMA_SERVER_MAIN_CPU_MASK} · HTTP I/O mask 0x${env?.LLAMA_SERVER_HTTP_CPU_MASK}`}
+                        >
+                          SPLIT CCD
+                        </span>
+                      ) : null}
+                      {l3Overfill ? (
+                        <span
+                          className={`${styles.badge} ${styles.badgeBad}`}
+                          title={`Sampling working set (${l3MaxMib.toFixed(1)} MiB at ×${maxSlots}) exceeds ${l3BudgetMib} MiB L3 cache and spills to RAM — enable FAST SAMPLING in CONFIG → RUNTIME`}
+                        >
+                          L3 OVERFILL
+                        </span>
                       ) : null}
                     </div>
                   </div>
@@ -610,6 +690,88 @@ export default function EngineVitalsSection({
                         {largePagesOff ? "OFF" : "ON"}
                       </span>
                     </div>
+
+                    {l3BudgetMib > 0 && nVocab > 0 ? (
+                      <div className={styles.row}>
+                        <span className={styles.key}>
+                          CPU L3 ({vcacheIdx != null ? `CCD${vcacheIdx} ` : ""}
+                          {l3BudgetMib}M)
+                        </span>
+                        <span
+                          className={`${styles.val} ${styles.valWithBar} ${
+                            l3Tone === "bad"
+                              ? styles.valBad
+                              : l3Tone === "warn"
+                                ? styles.valWarn
+                                : ""
+                          }`}
+                          title={`Vocab ${nVocab.toLocaleString("en-US")} · ${
+                            fastSamplingOn
+                              ? "Fast SSE2 sampling (4 B/tok, read-only)"
+                              : "Full-vocab cur[] copy (16 B/tok R/W)"
+                          } · ${
+                            activeSlots > 0
+                              ? `Live ×${activeSlots}: ${l3LiveMib.toFixed(1)} MiB (${Math.round(l3Pct)}%) · `
+                              : ""
+                          }Full ×${maxSlots}: ${l3MaxMib.toFixed(1)} MiB / ${l3BudgetMib} MiB (${Math.round(l3MaxPct)}%)${
+                            splitCcdOn
+                              ? ` · Split-CCD (main 0x${env?.LLAMA_SERVER_MAIN_CPU_MASK} / http 0x${env?.LLAMA_SERVER_HTTP_CPU_MASK})`
+                              : ""
+                          }`}
+                        >
+                          <span className={styles.cacheTrack} aria-hidden>
+                            <span
+                              className={`${styles.cacheFill} ${
+                                l3Tone === "bad"
+                                  ? styles.cacheFillBad
+                                  : l3Tone === "warn"
+                                    ? styles.cacheFillWarn
+                                    : ""
+                              }`}
+                              style={{ width: `${Math.min(100, Math.max(2, Math.round(l3Pct)))}%` }}
+                            />
+                          </span>
+                          <span>
+                            {l3LiveMib.toFixed(1)} / {l3BudgetMib}M ({Math.round(l3Pct)}%
+                            {l3Pct > 100 ? " OVERFILL" : ""} @ ×
+                            {activeSlots > 0 ? activeSlots : maxSlots}) ·{" "}
+                            {fastSamplingOn ? "FAST" : "FULL"}
+                          </span>
+                        </span>
+                      </div>
+                    ) : null}
+
+                    {gpuL2Mib > 0 ? (
+                      <div className={styles.row}>
+                        <span className={styles.key}>GPU L2 ({Math.round(gpuL2Mib)}M/GPU)</span>
+                        <span
+                          className={`${styles.val} ${styles.valWithBar} ${
+                            gpuL2Tone === "warn" ? styles.valWarn : ""
+                          }`}
+                          title={`Per-GPU L2: ${gpuL2Mib.toFixed(0)} MiB · Active KV read/step: ${kvActivePerGpuMib.toFixed(1)} MiB/GPU (${liveKvTokens.toLocaleString("en-US")} tok / ${nCtxTotal.toLocaleString("en-US")} ctx, total KV pool ${kvTotalPerGpuMib.toFixed(0)} MiB/GPU)${
+                            arRingMib > 0
+                              ? ` · P2P AR ring: ${arRingMib} MiB (${cuda?.ar_p2p_slots || 2} slots)`
+                              : ""
+                          }`}
+                        >
+                          <span className={styles.cacheTrack} aria-hidden>
+                            <span
+                              className={`${styles.cacheFill} ${
+                                gpuL2Tone === "warn" ? styles.cacheFillWarn : ""
+                              }`}
+                              style={{
+                                width: `${Math.min(100, Math.max(gpuHotMib > 0 ? 2 : 0, Math.round(gpuL2Pct)))}%`,
+                              }}
+                            />
+                          </span>
+                          <span>
+                            KV {kvActivePerGpuMib.toFixed(1)}M
+                            {arRingMib > 0 ? ` + AR ${arRingMib}M` : ""} (
+                            {Math.round(gpuL2Pct)}%{gpuL2Pct > 100 ? " VRAM" : " L2"})
+                          </span>
+                        </span>
+                      </div>
+                    ) : null}
 
                     <div className={`${styles.row} ${styles.rowFull}`}>
                       <span className={styles.key}>Blackwell fast path</span>

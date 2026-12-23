@@ -5,7 +5,7 @@
 .well {
   display: flex;
   flex-direction: column;
-  max-height: min(38vh, 340px);
+  max-height: min(44vh, 390px);
   background: var(--display-face-recap-bg);
   color: var(--display-face-text);
   font-family: var(--font-mono);
@@ -233,6 +233,37 @@
 
 .valBad {
   color: var(--theme-danger);
+}
+
+.valWithBar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cacheTrack {
+  width: 42px;
+  height: 5px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--display-face-text) 14%, transparent);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.cacheFill {
+  height: 100%;
+  border-radius: 2px;
+  background: var(--theme-accent);
+}
+
+.cacheFillWarn {
+  background: var(--theme-tel-amber);
+}
+
+.cacheFillBad {
+  background: var(--theme-danger);
 }
 
 .note {

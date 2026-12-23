@@ -725,6 +725,8 @@ export interface GpuInfo {
   mem_clock_mhz?: number;
   /** NVML clock-throttle reasons bitmask (0x40 HW thermal, 0x20 SW thermal, 0x80 power brake, 0x8 HW slowdown, 0x4 power cap, 0x200 board limit). */
   throttle_reasons?: number;
+  /** GPU L2 cache capacity in MiB (queried once from nvcuda.dll). */
+  l2_cache_mib?: number;
 }
 export interface CpuInfo {
   name: string;
@@ -738,6 +740,12 @@ export interface CpuInfo {
   core_usages: number[]; // per-core usage percentage (0-100)
   /** Live CPU temperature (°C) from HWiNFO, Core Temp, or ACPI thermal zones. */
   temp_c?: number;
+  /** Per-CCD L3 cache sizes in MiB in LP order (e.g. [96, 32] on 9950X3D). */
+  l3_cache_mib?: number[];
+  /** Index into l3_cache_mib of the larger 3D V-Cache CCD on asymmetric X3D CPUs. */
+  vcache_ccd_idx?: number | null;
+  /** Logical processor count per CCD in LP order (e.g. [16, 16] on 9950X3D). */
+  ccd_thread_counts?: number[];
 }
 
 export interface SystemInfo {
@@ -1071,6 +1079,7 @@ export interface EngineVitalsCudaDevice {
   nsm: number;
   vmm: boolean;
   total_vram_mib: number;
+  l2_cache_mib: number;
 }
 
 export interface EngineVitalsCuda {
@@ -1079,6 +1088,7 @@ export interface EngineVitalsCuda {
   driver_version: number;
   runtime_version: number;
   p2p_env_enabled: boolean;
+  ar_p2p_slots: number;
   pdl_compiled: boolean;
   pdl_enabled: boolean;
   graph_compiled: boolean;
@@ -1134,6 +1144,9 @@ export interface EngineVitalsServer {
   last_prompt_tokens: number;
   last_server_prompt_ms: number;
   last_lib_prompt_ms: number;
+  n_slots_active: number;
+  n_kv_tokens_active: number;
+  n_kv_tokens_cached: number;
 }
 
 export interface EngineVitalsConfig {
@@ -1145,6 +1158,9 @@ export interface EngineVitalsConfig {
   kv_unified: boolean;
   flash_attn: string;
   split_mode: string;
+  n_vocab: number;
+  n_ctx_total: number;
+  kv_vram_total_mib: number;
 }
 
 export interface EngineVitalsEnv {
@@ -1155,6 +1171,9 @@ export interface EngineVitalsEnv {
   GGML_NO_LARGE_PAGES: string | null;
   LLAMA_MOE_CACHE_PREWARM: string | null;
   LLAMA_MOE_CACHE_PREFETCH: string | null;
+  LLAMA_FAST_CPU_SAMPLING: string | null;
+  LLAMA_SERVER_MAIN_CPU_MASK: string | null;
+  LLAMA_SERVER_HTTP_CPU_MASK: string | null;
 }
 
 export interface EngineVitalsGpuDriver {
@@ -1177,6 +1196,8 @@ export interface EngineVitalsEntry {
   system_info: string | null;
   env: EngineVitalsEnv | null;
   gpu_drivers: EngineVitalsGpuDriver[];
+  host_cpu_l3_mib: number[];
+  host_cpu_vcache_idx: number | null;
 }
 export interface VramManifest {
   scenario: Scenario;

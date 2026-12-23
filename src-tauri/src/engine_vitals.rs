@@ -32,6 +32,8 @@ pub struct EngineVitalsCudaDevice {
     pub nsm: i32,
     pub vmm: bool,
     pub total_vram_mib: u64,
+    #[serde(default)]
+    pub l2_cache_mib: f64,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -46,6 +48,8 @@ pub struct EngineVitalsCuda {
     pub runtime_version: i32,
     #[serde(default)]
     pub p2p_env_enabled: bool,
+    #[serde(default)]
+    pub ar_p2p_slots: i32,
     #[serde(default)]
     pub pdl_compiled: bool,
     #[serde(default)]
@@ -152,6 +156,12 @@ pub struct EngineVitalsServer {
     pub last_server_prompt_ms: f64,
     #[serde(default)]
     pub last_lib_prompt_ms: f64,
+    #[serde(default)]
+    pub n_slots_active: i32,
+    #[serde(default)]
+    pub n_kv_tokens_active: u64,
+    #[serde(default)]
+    pub n_kv_tokens_cached: u64,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -172,6 +182,12 @@ pub struct EngineVitalsConfig {
     pub flash_attn: String,
     #[serde(default)]
     pub split_mode: String,
+    #[serde(default)]
+    pub n_vocab: i32,
+    #[serde(default)]
+    pub n_ctx_total: u32,
+    #[serde(default)]
+    pub kv_vram_total_mib: f64,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -190,6 +206,12 @@ pub struct EngineVitalsEnv {
     pub llama_moe_cache_prewarm: Option<String>,
     #[serde(rename = "LLAMA_MOE_CACHE_PREFETCH", default)]
     pub llama_moe_cache_prefetch: Option<String>,
+    #[serde(rename = "LLAMA_FAST_CPU_SAMPLING", default)]
+    pub llama_fast_cpu_sampling: Option<String>,
+    #[serde(rename = "LLAMA_SERVER_MAIN_CPU_MASK", default)]
+    pub llama_server_main_cpu_mask: Option<String>,
+    #[serde(rename = "LLAMA_SERVER_HTTP_CPU_MASK", default)]
+    pub llama_server_http_cpu_mask: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -230,6 +252,12 @@ pub struct EngineVitalsEntry {
     pub system_info: Option<String>,
     pub env: Option<EngineVitalsEnv>,
     pub gpu_drivers: Vec<EngineVitalsGpuDriver>,
+    /// Host per-CCD L3 cache sizes in MiB (e.g. `[96, 32]` on 9950X3D) for live L3 working-set pressure.
+    #[serde(default)]
+    pub host_cpu_l3_mib: Vec<u32>,
+    /// Index of the larger 3D V-Cache CCD on asymmetric dual-CCD X3D hosts.
+    #[serde(default)]
+    pub host_cpu_vcache_idx: Option<usize>,
 }
 
 fn parse_vitals_body(body: &str) -> Result<EngineVitalsSnapshot, String> {
@@ -346,6 +374,8 @@ async fn fetch_slot_vitals(
     port: u16,
     status: String,
     gpu_drivers: Vec<EngineVitalsGpuDriver>,
+    host_cpu_l3_mib: Vec<u32>,
+    host_cpu_vcache_idx: Option<usize>,
 ) -> EngineVitalsEntry {
     let url = format!("http://127.0.0.1:{port}/vitals");
     let resp = match client.get(&url).send().await {
@@ -365,6 +395,8 @@ async fn fetch_slot_vitals(
                 system_info: None,
                 env: None,
                 gpu_drivers,
+                host_cpu_l3_mib,
+                host_cpu_vcache_idx,
             };
         }
     };
@@ -384,6 +416,8 @@ async fn fetch_slot_vitals(
             system_info: None,
             env: None,
             gpu_drivers,
+            host_cpu_l3_mib,
+            host_cpu_vcache_idx,
         };
     }
 
@@ -402,6 +436,8 @@ async fn fetch_slot_vitals(
             system_info: None,
             env: None,
             gpu_drivers,
+            host_cpu_l3_mib,
+            host_cpu_vcache_idx,
         };
     }
 
@@ -420,6 +456,8 @@ async fn fetch_slot_vitals(
             system_info: None,
             env: None,
             gpu_drivers,
+            host_cpu_l3_mib,
+            host_cpu_vcache_idx,
         };
     }
 
@@ -440,6 +478,8 @@ async fn fetch_slot_vitals(
                 system_info: None,
                 env: None,
                 gpu_drivers,
+                host_cpu_l3_mib,
+                host_cpu_vcache_idx,
             };
         }
     };
@@ -459,6 +499,8 @@ async fn fetch_slot_vitals(
             system_info: Some(raw.system_info),
             env: Some(raw.env),
             gpu_drivers,
+            host_cpu_l3_mib,
+            host_cpu_vcache_idx,
         },
         Err(e) => EngineVitalsEntry {
             slot,
@@ -474,6 +516,8 @@ async fn fetch_slot_vitals(
             system_info: None,
             env: None,
             gpu_drivers,
+            host_cpu_l3_mib,
+            host_cpu_vcache_idx,
         },
     }
 }
@@ -553,10 +597,18 @@ pub async fn get_engine_vitals(app: AppHandle) -> Result<Vec<EngineVitalsEntry>,
         .build()
         .map_err(|e| format!("vitals http client: {e}"))?;
 
+    let topo = crate::cpu_topology::topology();
+    let host_cpu_l3_mib: Vec<u32> = topo.ccds.iter().map(|c| c.l3_mib() as u32).collect();
+    let host_cpu_vcache_idx = topo.vcache_idx;
+
     let futs = active_slots.into_iter().map(|(idx, alias, port, status)| {
         let client = client.clone();
         let drivers = gpu_drivers.clone();
-        async move { fetch_slot_vitals(&client, idx, alias, port, status, drivers).await }
+        let l3 = host_cpu_l3_mib.clone();
+        async move {
+            fetch_slot_vitals(&client, idx, alias, port, status, drivers, l3, host_cpu_vcache_idx)
+                .await
+        }
     });
 
     Ok(futures_util::future::join_all(futs).await)

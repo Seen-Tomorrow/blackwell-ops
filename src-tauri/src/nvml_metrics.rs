@@ -17,7 +17,7 @@
 use libloading::{Library, Symbol};
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 /// `nvmlPcieUtilCounter_t`: transaction bytes into the device.
@@ -111,7 +111,95 @@ pub struct GpuSample {
     pub power_limit_w: f32,
     pub utilization_gpu: u32,
     pub utilization_memory: u32,
+    /// GPU L2 cache size in MiB (queried once from `nvcuda.dll`).
+    pub l2_cache_mib: Option<u32>,
     pub metrics: GpuMetrics,
+}
+
+static CUDA_L2_CACHE_TABLE: OnceLock<Vec<(Option<String>, u32, u32)>> = OnceLock::new();
+
+/// One-shot query of GPU L2 cache size (MiB) via `nvcuda.dll` (`CU_DEVICE_ATTRIBUTE_L2_CACHE_SIZE = 38`).
+/// NVML does not expose L2 cache capacity; CUDA driver API answers in <1 ms and is cached for the process.
+fn cuda_l2_cache_table() -> &'static Vec<(Option<String>, u32, u32)> {
+    CUDA_L2_CACHE_TABLE.get_or_init(|| {
+        const CU_DEVICE_ATTRIBUTE_L2_CACHE_SIZE: i32 = 38;
+        let Ok(lib) = (unsafe { Library::new("nvcuda.dll") }) else {
+            return Vec::new();
+        };
+        unsafe {
+            let Ok(cu_init) = lib.get::<unsafe extern "C" fn(u32) -> i32>(b"cuInit\0") else {
+                return Vec::new();
+            };
+            if cu_init(0) != 0 {
+                return Vec::new();
+            }
+            let Ok(cu_count) = lib.get::<unsafe extern "C" fn(*mut i32) -> i32>(b"cuDeviceGetCount\0") else {
+                return Vec::new();
+            };
+            let Ok(cu_get) = lib.get::<unsafe extern "C" fn(*mut i32, i32) -> i32>(b"cuDeviceGet\0") else {
+                return Vec::new();
+            };
+            let Ok(cu_attr) = lib.get::<unsafe extern "C" fn(*mut i32, i32, i32) -> i32>(b"cuDeviceGetAttribute\0") else {
+                return Vec::new();
+            };
+            let cu_bus = lib
+                .get::<unsafe extern "C" fn(*mut c_char, i32, i32) -> i32>(b"cuDeviceGetPCIBusId\0")
+                .ok();
+            let mut count = 0i32;
+            if cu_count(&mut count) != 0 || count <= 0 {
+                return Vec::new();
+            }
+            let mut out = Vec::with_capacity(count as usize);
+            for idx in 0..count {
+                let mut dev = 0i32;
+                if cu_get(&mut dev, idx) != 0 {
+                    continue;
+                }
+                let mut l2_bytes = 0i32;
+                if cu_attr(&mut l2_bytes, CU_DEVICE_ATTRIBUTE_L2_CACHE_SIZE, dev) != 0 || l2_bytes <= 0 {
+                    continue;
+                }
+                let l2_mib = ((l2_bytes as u64) + (512 * 1024)) / (1024 * 1024);
+                let bus = cu_bus.as_ref().and_then(|f| {
+                    let mut buf = [0 as c_char; 64];
+                    (f(buf.as_mut_ptr(), buf.len() as i32, dev) == 0).then(|| {
+                        CStr::from_ptr(buf.as_ptr())
+                            .to_string_lossy()
+                            .trim()
+                            .to_ascii_lowercase()
+                    })
+                });
+                out.push((bus, idx as u32, l2_mib as u32));
+            }
+            out
+        }
+    })
+}
+
+fn normalize_pci_bus_tail(raw: &str) -> &str {
+    // NVML / nvidia-smi emit 8-digit domain ("00000000:01:00.0") while CUDA emits 4-digit ("0000:01:00.0").
+    // Compare the trailing "bb:dd.f" (or last 12 chars if present) after stripping leading zeros.
+    raw.trim().trim_start_matches('0')
+}
+
+/// Look up cached GPU L2 cache size (MiB) by PCI bus ID (when available) or device ordinal.
+pub fn gpu_l2_cache_mib(pci_bus_id: Option<&str>, index: u32) -> Option<u32> {
+    let table = cuda_l2_cache_table();
+    if table.is_empty() {
+        return None;
+    }
+    if let Some(raw_bus) = pci_bus_id.map(str::trim).filter(|s| !s.is_empty()) {
+        let want = raw_bus.to_ascii_lowercase();
+        let want_tail = normalize_pci_bus_tail(&want);
+        if let Some((_, _, mib)) = table.iter().find(|(bus, _, _)| {
+            bus.as_deref()
+                .map(|b| normalize_pci_bus_tail(b) == want_tail)
+                .unwrap_or(false)
+        }) {
+            return Some(*mib);
+        }
+    }
+    table.iter().find(|(_, ord, _)| *ord == index).map(|(_, _, mib)| *mib)
 }
 
 #[repr(C)]
@@ -488,6 +576,7 @@ pub fn scan() -> Option<Vec<GpuSample>> {
                     .unwrap_or(0.0),
                 utilization_gpu: utilization.gpu,
                 utilization_memory: utilization.memory,
+                l2_cache_mib: gpu_l2_cache_mib(None, index),
                 metrics: GpuMetrics {
                     rx_mib_per_s,
                     tx_mib_per_s,

@@ -1,0 +1,53 @@
+.ccdStack {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0 7px 7px;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.ccdGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.ccdGroup + .ccdGroup {
+  padding-top: 2px;
+  border-top: 1px dashed color-mix(in srgb, var(--theme-border) 48%, transparent);
+}
+
+.ccdHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  letter-spacing: 0.08em;
+  line-height: 1.1;
+  color: color-mix(in srgb, var(--theme-text-muted) 78%, transparent);
+  text-transform: uppercase;
+}
+
+.ccdTagVcache {
+  color: var(--tel-cyan);
+  font-weight: 700;
+}
+
+.ccdAvg {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+
+.ccdGrid {
+  display: grid;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-height: 0;
+  align-content: stretch;
+  grid-auto-rows: minmax(0.85rem, 1fr);
+}

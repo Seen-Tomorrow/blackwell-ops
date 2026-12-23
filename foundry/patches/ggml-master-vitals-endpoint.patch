@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index 1fca744ab..136e28e77 100644
+index b1720c20e..da189d39d 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
-@@ -168,6 +168,27 @@ static bool ggml_cuda_pinned_memory_disabled() {
+@@ -169,6 +169,27 @@ static bool ggml_cuda_pinned_memory_disabled() {
      return disabled;
  }
  
@@ -30,7 +30,7 @@ index 1fca744ab..136e28e77 100644
  static void * ggml_cuda_host_malloc(size_t size) {
      if (ggml_cuda_pinned_memory_disabled()) {
          return nullptr;
-@@ -530,20 +551,29 @@ static ggml_cuda_device_info ggml_cuda_init() {
+@@ -531,20 +552,29 @@ static ggml_cuda_device_info ggml_cuda_init() {
      // configure logging to stdout
      // CUBLAS_CHECK(cublasLoggerConfigure(1, 1, 0, nullptr));
  
@@ -63,7 +63,7 @@ index 1fca744ab..136e28e77 100644
      }
  
      return info;
-@@ -2491,8 +2521,14 @@ static bool ggml_cuda_graph_check_compability(ggml_cgraph * cgraph) {
+@@ -2740,8 +2770,14 @@ static bool ggml_cuda_graph_check_compability(ggml_cgraph * cgraph) {
                  // the mul_mat_id fallback path synchronizes the stream, so we cannot use CUDA graphs
                  // ref: https://github.com/ggml-org/llama.cpp/pull/18958
                  use_cuda_graph = false;
@@ -79,7 +79,7 @@ index 1fca744ab..136e28e77 100644
                  }
              }
          }
-@@ -2874,6 +2910,7 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
+@@ -3159,6 +3195,7 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
                  CUDA_CHECK(cudaGraphExecDestroy(graph->instances[i]));
              }
              graph->instances.resize(n_chunks);
@@ -87,7 +87,7 @@ index 1fca744ab..136e28e77 100644
              graph_evaluated_or_captured = true; // CUDA graph has been captured
  
              std::lock_guard<std::mutex> lock(ggml_cuda_lock);
-@@ -2890,6 +2927,7 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
+@@ -3175,6 +3212,7 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
          for (cudaGraphExec_t instance : graph->instances) {
              CUDA_CHECK(cudaGraphLaunch(instance, cuda_ctx->stream()));
          }
@@ -95,7 +95,7 @@ index 1fca744ab..136e28e77 100644
  #else
          GGML_UNUSED(graph_key);
          graph_evaluated_or_captured = true;
-@@ -4274,6 +4312,150 @@ static ggml_backend_feature * ggml_backend_cuda_get_features(ggml_backend_reg_t
+@@ -4576,6 +4614,165 @@ static ggml_backend_feature * ggml_backend_cuda_get_features(ggml_backend_reg_t
      GGML_UNUSED(reg);
  }
  
@@ -174,13 +174,21 @@ index 1fca744ab..136e28e77 100644
 +    const struct { uint64_t mm_hits = 0, moe_hits = 0, fattn_hits = 0, fattn_fallbacks = 0; char fattn_last_skip[1] = {}; } bw_cnt;
 +#endif
 +
++    int ar_p2p_slots = 2;
++    if (const char * slots_env = getenv("GGML_CUDA_AR_P2P_SLOTS"); slots_env && slots_env[0] != '\0') {
++        const int v = std::atoi(slots_env);
++        if (v > 0 && v <= 256) {
++            ar_p2p_slots = v;
++        }
++    }
++
 +    std::string out;
-+    out.reserve(1536);
++    out.reserve(1792);
 +    char tmp[1024];
 +    std::snprintf(
 +        tmp, sizeof(tmp),
 +        "{\"device_count\":%d,\"physical_device_count\":%d,\"driver_version\":%d,\"runtime_version\":%d,"
-+        "\"p2p_env_enabled\":%s,\"pdl_compiled\":%s,\"pdl_enabled\":%s,"
++        "\"p2p_env_enabled\":%s,\"ar_p2p_slots\":%d,\"pdl_compiled\":%s,\"pdl_enabled\":%s,"
 +        "\"graph_compiled\":%s,\"graph_debug\":%s,\"graph_ttl_s\":%lld,"
 +        "\"graph_captures\":%llu,\"graph_launches\":%llu,\"graph_fallbacks\":%llu,"
 +        "\"graph_last_fallback_op\":\"%s\","
@@ -194,6 +202,7 @@ index 1fca744ab..136e28e77 100644
 +        info.driver_version,
 +        info.runtime_version,
 +        p2p_env_enabled ? "true" : "false",
++        ar_p2p_slots,
 +        pdl_compiled ? "true" : "false",
 +        pdl_enabled ? "true" : "false",
 +        graph_compiled ? "true" : "false",
@@ -227,11 +236,17 @@ index 1fca744ab..136e28e77 100644
 +    out += "],\"devices\":[";
 +    for (int i = 0; i < info.device_count; ++i) {
 +        const auto & d = info.devices[i];
++        int l2_bytes = 0;
++#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
++        (void) cudaDeviceGetAttribute(&l2_bytes, cudaDevAttrL2CacheSize, d.physical_device);
++#endif
++        const double l2_mib = l2_bytes > 0 ? (double) l2_bytes / (1024.0 * 1024.0) : 0.0;
 +        std::snprintf(
 +            tmp, sizeof(tmp),
-+            "%s{\"id\":%d,\"cc\":%d,\"nsm\":%d,\"vmm\":%s,\"total_vram_mib\":%llu}",
++            "%s{\"id\":%d,\"cc\":%d,\"nsm\":%d,\"vmm\":%s,\"total_vram_mib\":%llu,\"l2_cache_mib\":%.1f}",
 +            i > 0 ? "," : "", i, d.cc, d.nsm, d.vmm ? "true" : "false",
-+            (unsigned long long) (d.total_vram / (1024ULL * 1024ULL))
++            (unsigned long long) (d.total_vram / (1024ULL * 1024ULL)),
++            l2_mib
 +        );
 +        out += tmp;
 +    }
@@ -246,7 +261,7 @@ index 1fca744ab..136e28e77 100644
  static void * ggml_backend_cuda_reg_get_proc_address(ggml_backend_reg_t reg, const char * name) {
      GGML_UNUSED(reg);
      if (strcmp(name, "ggml_backend_comm_init") == 0) {
-@@ -4299,6 +4430,9 @@ static void * ggml_backend_cuda_reg_get_proc_address(ggml_backend_reg_t reg, con
+@@ -4601,6 +4798,9 @@ static void * ggml_backend_cuda_reg_get_proc_address(ggml_backend_reg_t reg, con
      if (strcmp(name, "ggml_backend_get_features") == 0) {
          return (void *)ggml_backend_cuda_get_features;
      }
@@ -257,10 +272,10 @@ index 1fca744ab..136e28e77 100644
  }
  
 diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
-index dffebc953..92ec294fc 100644
+index d3e067a52..8d761c93d 100644
 --- a/tools/server/server-context.cpp
 +++ b/tools/server/server-context.cpp
-@@ -277,6 +277,160 @@ struct server_batch {
+@@ -405,6 +405,194 @@ struct server_batch {
      }
  };
  
@@ -317,6 +332,14 @@ index dffebc953..92ec294fc 100644
 +    std::string flash_attn;
 +    std::string split_mode;
 +
++    // cache working-set sizing (model vocab + KV pool + live slot occupancy)
++    int32_t  n_vocab             = 0;
++    uint32_t n_ctx_total         = 0;
++    double   kv_vram_total_mib   = 0.0;
++    int32_t  n_slots_active      = 0;
++    uint64_t n_kv_tokens_active  = 0;
++    uint64_t n_kv_tokens_cached  = 0;
++
 +    void apply_perf_metrics_locked(const llama_perf_context_data & perf, const server_metrics & m) {
 +        graphs_reused             = perf.n_reused;
 +        graph_reallocs_same       = perf.n_reallocs_same;
@@ -349,7 +372,7 @@ index dffebc953..92ec294fc 100644
 +        last_prompt_save_mib = mib;
 +    }
 +
-+    void record_init(const common_params & p, const llama_perf_context_data & perf) {
++    void record_init(const common_params & p, const llama_perf_context_data & perf, const llama_vocab * vocab, uint32_t n_ctx) {
 +        std::lock_guard<std::mutex> lk(mtx);
 +        n_batch               = p.n_batch;
 +        n_ubatch              = p.n_ubatch;
@@ -363,6 +386,17 @@ index dffebc953..92ec294fc 100644
 +                              : p.split_mode == LLAMA_SPLIT_MODE_TENSOR ? "tensor"
 +                              : p.split_mode == LLAMA_SPLIT_MODE_ROW    ? "row"
 +                                                                        : "other";
++        n_vocab               = vocab ? llama_vocab_n_tokens(vocab) : 0;
++        n_ctx_total           = n_ctx;
++        kv_vram_total_mib     = 0.0;
++        for (const auto & e : server_memory_ledger_entries()) {
++            if (e.kind == "kv" && e.device.rfind("CUDA", 0) == 0) {
++                kv_vram_total_mib += e.mib;
++            }
++        }
++        n_slots_active        = 0;
++        n_kv_tokens_active    = 0;
++        n_kv_tokens_cached    = 0;
 +        t_load_ms             = perf.t_load_ms;
 +        req_start_t_p_eval_ms = perf.t_p_eval_ms;
 +        req_prompt_recorded   = false;
@@ -384,7 +418,13 @@ index dffebc953..92ec294fc 100644
 +        req_prompt_recorded   = true;
 +    }
 +
-+    void record_tick(int64_t t_now_us, const llama_perf_context_data & perf, const server_metrics & m) {
++    void record_tick(
++            int64_t t_now_us,
++            const llama_perf_context_data & perf,
++            const server_metrics & m,
++            int32_t active_slots,
++            uint64_t active_kv_tokens,
++            uint64_t cached_kv_tokens) {
 +        const int64_t prev = last_tick_us.load(std::memory_order_relaxed);
 +        if (t_now_us - prev < 250000) {
 +            return;
@@ -392,6 +432,9 @@ index dffebc953..92ec294fc 100644
 +        last_tick_us.store(t_now_us, std::memory_order_relaxed);
 +        std::lock_guard<std::mutex> lk(mtx);
 +        apply_perf_metrics_locked(perf, m);
++        n_slots_active     = active_slots;
++        n_kv_tokens_active = active_kv_tokens;
++        n_kv_tokens_cached = cached_kv_tokens;
 +    }
 +
 +    void record_request_end(
@@ -399,9 +442,15 @@ index dffebc953..92ec294fc 100644
 +            const server_metrics & m,
 +            const llama_perf_sampler_data & smpl_perf,
 +            uint64_t prompt_tokens,
-+            double server_prompt_ms) {
++            double server_prompt_ms,
++            int32_t active_slots,
++            uint64_t active_kv_tokens,
++            uint64_t cached_kv_tokens) {
 +        std::lock_guard<std::mutex> lk(mtx);
 +        apply_perf_metrics_locked(perf, m);
++        n_slots_active     = active_slots;
++        n_kv_tokens_active = active_kv_tokens;
++        n_kv_tokens_cached = cached_kv_tokens;
 +        if (smpl_perf.n_sample > 0) {
 +            n_sampl        += (uint64_t) smpl_perf.n_sample;
 +            total_sampl_ms += smpl_perf.t_sample_ms;
@@ -421,7 +470,7 @@ index dffebc953..92ec294fc 100644
  struct server_slot {
      int id;
  
-@@ -407,7 +559,9 @@ struct server_slot {
+@@ -536,7 +724,9 @@ struct server_slot {
              return false;
          }
  
@@ -432,15 +481,15 @@ index dffebc953..92ec294fc 100644
  
          return true;
      }
-@@ -1613,6 +1767,7 @@ private:
+@@ -1747,6 +1937,7 @@ private:
          }
  
          // setup slots
-+        g_server_vitals.record_init(params_base, llama_perf_context(ctx_tgt));
++        g_server_vitals.record_init(params_base, llama_perf_context(ctx_tgt), vocab, n_ctx);
          SRV_INF("initializing, n_slots = %d, n_ctx_slot = %d, kv_unified = '%s'\n",
                  params_base.n_parallel, n_ctx_slot(), params_base.kv_unified ? "true" : "false");
  
-@@ -2393,6 +2548,7 @@ private:
+@@ -2530,6 +2721,7 @@ private:
  
          // reset server kill-switch counter
          n_empty_consecutive = 0;
@@ -448,7 +497,7 @@ index dffebc953..92ec294fc 100644
  
          SLT_INF(slot, "processing task, is_child = %d\n", slot.task->is_child());
          return true;
-@@ -2702,6 +2858,17 @@ private:
+@@ -2851,6 +3043,31 @@ private:
          res->stopping_word         = slot.stopping_word;
          res->stop                  = slot.stop;
          res->post_sampling_probs   = slot.task->params.post_sampling_probs;
@@ -456,17 +505,31 @@ index dffebc953..92ec294fc 100644
 +            const llama_perf_sampler_data smpl_perf = slot.smpl
 +                ? llama_perf_sampler(common_sampler_get(slot.smpl.get()))
 +                : llama_perf_sampler_data{0.0, 0};
++            int32_t active_slots = 0;
++            uint64_t active_kv_toks = 0;
++            uint64_t cached_kv_toks = 0;
++            for (const auto & s : slots) {
++                const uint64_t n_tok = (uint64_t) s.prompt.n_tokens();
++                cached_kv_toks += n_tok;
++                if (s.is_processing() && s.id != slot.id) {
++                    ++active_slots;
++                    active_kv_toks += n_tok;
++                }
++            }
 +            g_server_vitals.record_request_end(
 +                llama_perf_context(ctx_tgt),
 +                metrics,
 +                smpl_perf,
 +                slot.stats.n_prompt_processed,
-+                slot.stats.t_prompt_ms());
++                slot.stats.t_prompt_ms(),
++                active_slots,
++                active_kv_toks,
++                cached_kv_toks);
 +        }
  
          res->verbose           = slot.task->params.verbose;
          res->stream            = slot.task->params.stream;
-@@ -2981,6 +3148,7 @@ private:
+@@ -3130,6 +3347,7 @@ private:
  
      // n_tokens_cur: the number of tokens added to the batch for the current slot
      void create_checkpoint(server_slot & slot, const int64_t n_tokens_cur, llama_pos pos_min, llama_pos pos_max) {
@@ -474,7 +537,7 @@ index dffebc953..92ec294fc 100644
          const int id_task = slot.task->id;
  
          // the checkpoints of the current task, of the last min-step tokens and the oldest one are kept
-@@ -3049,6 +3217,9 @@ private:
+@@ -3198,6 +3416,9 @@ private:
          // stash the draft's speculative state with the checkpoint
          common_speculative_get_state(spec.get(), slot.id, cur.data_spec);
  
@@ -484,7 +547,7 @@ index dffebc953..92ec294fc 100644
          slot.prompt.checkpoints.push_back(std::move(ckpt));
  
          SLT_TRC(slot,
-@@ -5305,6 +5476,10 @@ private:
+@@ -5651,6 +5872,10 @@ private:
  
              if (slot.stats.n_gen == 1) {
                  slot.stats.update_prompt_last();
@@ -495,15 +558,28 @@ index dffebc953..92ec294fc 100644
                  slot.t_print_last = t_now;
                  slot.n_gen_last = 0;
              }
-@@ -5571,6 +5746,7 @@ private:
+@@ -5901,6 +6126,20 @@ private:
                  slot.stats.set_prompt_last(t_now);
              }
          }
-+        g_server_vitals.record_tick(t_now, llama_perf_context(ctx_tgt), metrics);
++        {
++            int32_t active_slots = 0;
++            uint64_t active_kv_toks = 0;
++            uint64_t cached_kv_toks = 0;
++            for (const auto & s : slots) {
++                const uint64_t n_tok = (uint64_t) s.prompt.n_tokens();
++                cached_kv_toks += n_tok;
++                if (s.is_processing()) {
++                    ++active_slots;
++                    active_kv_toks += n_tok;
++                }
++            }
++            g_server_vitals.record_tick(t_now, llama_perf_context(ctx_tgt), metrics, active_slots, active_kv_toks, cached_kv_toks);
++        }
      }
  
      // flush any queued prompt metrics if all slots are now idle
-@@ -6346,6 +6522,97 @@ void server_routes::init_routes() {
+@@ -6861,6 +7100,106 @@ void server_routes::init_routes() {
          return res;
      };
  
@@ -566,6 +642,9 @@ index dffebc953..92ec294fc 100644
 +                {"last_prompt_tokens",        g_server_vitals.last_prompt_tokens},
 +                {"last_server_prompt_ms",     g_server_vitals.last_server_prompt_ms},
 +                {"last_lib_prompt_ms",        g_server_vitals.last_lib_prompt_ms},
++                {"n_slots_active",            g_server_vitals.n_slots_active},
++                {"n_kv_tokens_active",        g_server_vitals.n_kv_tokens_active},
++                {"n_kv_tokens_cached",        g_server_vitals.n_kv_tokens_cached},
 +            };
 +            config_j = {
 +                {"n_batch",           g_server_vitals.n_batch},
@@ -576,6 +655,9 @@ index dffebc953..92ec294fc 100644
 +                {"kv_unified",        g_server_vitals.kv_unified},
 +                {"flash_attn",        g_server_vitals.flash_attn},
 +                {"split_mode",        g_server_vitals.split_mode},
++                {"n_vocab",           g_server_vitals.n_vocab},
++                {"n_ctx_total",       g_server_vitals.n_ctx_total},
++                {"kv_vram_total_mib", g_server_vitals.kv_vram_total_mib},
 +            };
 +        }
 +
@@ -586,13 +668,16 @@ index dffebc953..92ec294fc 100644
 +            {"config",      config_j},
 +            {"system_info", llama_print_system_info()},
 +            {"env", {
-+                {"GGML_CUDA_PDL",            env_str("GGML_CUDA_PDL")},
-+                {"GGML_CUDA_BLACKWELL_FAST", env_str("GGML_CUDA_BLACKWELL_FAST")},
-+                {"GGML_CUDA_GRAPH_DEBUG",    env_str("GGML_CUDA_GRAPH_DEBUG")},
-+                {"GGML_CUDA_GRAPH_TTL_S",    env_str("GGML_CUDA_GRAPH_TTL_S")},
-+                {"GGML_NO_LARGE_PAGES",      env_str("GGML_NO_LARGE_PAGES")},
-+                {"LLAMA_MOE_CACHE_PREWARM",  env_str("LLAMA_MOE_CACHE_PREWARM")},
-+                {"LLAMA_MOE_CACHE_PREFETCH", env_str("LLAMA_MOE_CACHE_PREFETCH")},
++                {"GGML_CUDA_PDL",              env_str("GGML_CUDA_PDL")},
++                {"GGML_CUDA_BLACKWELL_FAST",   env_str("GGML_CUDA_BLACKWELL_FAST")},
++                {"GGML_CUDA_GRAPH_DEBUG",      env_str("GGML_CUDA_GRAPH_DEBUG")},
++                {"GGML_CUDA_GRAPH_TTL_S",      env_str("GGML_CUDA_GRAPH_TTL_S")},
++                {"GGML_NO_LARGE_PAGES",        env_str("GGML_NO_LARGE_PAGES")},
++                {"LLAMA_MOE_CACHE_PREWARM",    env_str("LLAMA_MOE_CACHE_PREWARM")},
++                {"LLAMA_MOE_CACHE_PREFETCH",   env_str("LLAMA_MOE_CACHE_PREFETCH")},
++                {"LLAMA_FAST_CPU_SAMPLING",    env_str("LLAMA_FAST_CPU_SAMPLING")},
++                {"LLAMA_SERVER_MAIN_CPU_MASK", env_str("LLAMA_SERVER_MAIN_CPU_MASK")},
++                {"LLAMA_SERVER_HTTP_CPU_MASK", env_str("LLAMA_SERVER_HTTP_CPU_MASK")},
 +            }},
 +        });
 +        return res;
@@ -602,10 +687,10 @@ index dffebc953..92ec294fc 100644
          auto res = create_response();
          if (!params.endpoint_props) {
 diff --git a/tools/server/server-context.h b/tools/server/server-context.h
-index 4bd8cf30a..78eb44a60 100644
+index cc941905d..8e68a5fdf 100644
 --- a/tools/server/server-context.h
 +++ b/tools/server/server-context.h
-@@ -119,6 +119,7 @@ struct server_routes {
+@@ -120,6 +120,7 @@ struct server_routes {
      server_http_context::handler_t get_slots;
      server_http_context::handler_t post_slots;
      server_http_context::handler_t get_props;
@@ -614,10 +699,10 @@ index 4bd8cf30a..78eb44a60 100644
      server_http_context::handler_t post_infill;
      server_http_context::handler_t post_completions;
 diff --git a/tools/server/server.cpp b/tools/server/server.cpp
-index 2c112c2e0..508269ad7 100644
+index 5fe72c041..1adf3a78e 100644
 --- a/tools/server/server.cpp
 +++ b/tools/server/server.cpp
-@@ -239,6 +239,7 @@ static void server_register_routes(server_http_context & ctx_http, server_routes
+@@ -463,6 +463,7 @@ static void server_register_routes(server_http_context & ctx_http, server_routes
      ctx_http.post("/v1/messages/count_tokens",         ex_wrapper(routes.post_anthropic_count_tokens)); // anthropic token counting
      // LoRA adapters hotswap
      ctx_http.get ("/lora-adapters",            ex_wrapper(routes.get_lora_adapters));
