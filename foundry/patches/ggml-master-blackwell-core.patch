@@ -121,10 +121,10 @@ index 000000000..c500c84ba
 +#endif // !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA) && CUDART_VERSION >= 12080
 diff --git a/ggml/src/ggml-cuda/bw-common.cuh b/ggml/src/ggml-cuda/bw-common.cuh
 new file mode 100644
-index 000000000..944b4d5ef
+index 000000000..b2cceb9e9
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/bw-common.cuh
-@@ -0,0 +1,599 @@
+@@ -0,0 +1,614 @@
 +#pragma once
 +
 +#define GGML_CUDA_BW_COMMON_AVAILABLE 1
@@ -325,6 +325,9 @@ index 000000000..944b4d5ef
 +        int device,
 +        size_t smem_bytes) {
 +#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
++    if (device < 0 || device >= GGML_CUDA_MAX_DEVICES) {
++        return false;
++    }
 +    if (smem_bytes <= 48 * 1024 || raised[device].load(std::memory_order_acquire)) {
 +        return true;
 +    }
@@ -627,7 +630,19 @@ index 000000000..944b4d5ef
 +        return false;
 +    }
 +
-+    int best_idx = 0;
++    int best_idx = -1;
++    for (int i = 0; i < ret; ++i) {
++        if (heur[i].workspaceSize <= ws_size) {
++            best_idx = i;
++            break;
++        }
++    }
++    if (best_idx < 0) {
++        std::lock_guard<std::mutex> lock(st.mutex);
++        st.algo_cache[key] = bw_lt_algo_entry{ false, {}, 0 };
++        return false;
++    }
++
 +    const bool capturing = bw_stream_is_capturing(stream);
 +    if (!capturing && bw_fast_autotune_enabled() && ret > 1) {
 +        cudaEvent_t ev0 = nullptr, ev1 = nullptr;
@@ -668,7 +683,7 @@ index 000000000..944b4d5ef
 +                }
 +                n_ok++;
 +            }
-+            if (bw_fast_trace_enabled()) {
++            if (bw_fast_trace_enabled() && n_ok > 0) {
 +                fprintf(stderr, "[BW-MM] tune M=%lld N=%lld K=%lld typeA=%d typeD=%d sm=%d -> best=%d/%d (%.4f ms, ws=%zu KB)\n",
 +                    (long long) key.M, (long long) key.N, (long long) key.K,
 +                    key.typeA, key.typeD, key.scaleMode, best_idx, ret,

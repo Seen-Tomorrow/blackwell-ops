@@ -2107,7 +2107,7 @@ index 000000000..de4da8572
 +#endif // !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA) && CUDART_VERSION >= 12080
 diff --git a/ggml/src/ggml-cuda/bw-mm.cu b/ggml/src/ggml-cuda/bw-mm.cu
 new file mode 100644
-index 000000000..7c81d262a
+index 000000000..a1e086738
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/bw-mm.cu
 @@ -0,0 +1,142 @@
@@ -2124,7 +2124,7 @@ index 000000000..7c81d262a
 +    if (!bw_is_sm120(cc)) {
 +        return false;
 +    }
-+    // Wave 1: dense GGML_OP_MUL_MAT only; MoE MUL_MAT_ID falls back to upstream.
++    // Dense GGML_OP_MUL_MAT only (MoE MUL_MAT_ID is dispatched separately via bw-moe.cuh).
 +    if (dst->op != GGML_OP_MUL_MAT) {
 +        return false;
 +    }

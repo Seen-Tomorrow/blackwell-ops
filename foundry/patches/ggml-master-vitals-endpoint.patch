@@ -1,5 +1,5 @@
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index b1720c20e..da189d39d 100644
+index b1720c20e..5bfb959d8 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
 @@ -169,6 +169,27 @@ static bool ggml_cuda_pinned_memory_disabled() {
@@ -147,7 +147,7 @@ index b1720c20e..da189d39d 100644
 +#endif
 +    const bool bw_fast_mm    = bw_fast_compiled && bw_fast_mm_enabled();
 +    const bool bw_fast_fattn = bw_fast_compiled && bw_fast_fattn_enabled() && bw_fast_fattn_mode() == BW_FATTN_MXFP8;
-+    const bool bw_fast_on    = bw_fast_compiled && (bw_fast_enabled() || bw_fast_mm || bw_fast_fattn);
++    const bool bw_fast_on    = bw_fast_compiled && (bw_fast_enabled() || bw_fast_mm || bw_fast_moe_enabled() || bw_fast_fattn);
 +    const bw_quant_mode bw_qmode = bw_fast_quant_mode();
 +    const char * bw_quant_str = !bw_fast_mm                 ? "off"
 +                              : bw_qmode == BW_QUANT_BF16   ? "bf16"
@@ -272,7 +272,7 @@ index b1720c20e..da189d39d 100644
  }
  
 diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
-index d3e067a52..8d761c93d 100644
+index 40aa64279..a557e9794 100644
 --- a/tools/server/server-context.cpp
 +++ b/tools/server/server-context.cpp
 @@ -405,6 +405,194 @@ struct server_batch {
@@ -481,7 +481,7 @@ index d3e067a52..8d761c93d 100644
  
          return true;
      }
-@@ -1747,6 +1937,7 @@ private:
+@@ -1751,6 +1941,7 @@ private:
          }
  
          // setup slots
@@ -489,7 +489,7 @@ index d3e067a52..8d761c93d 100644
          SRV_INF("initializing, n_slots = %d, n_ctx_slot = %d, kv_unified = '%s'\n",
                  params_base.n_parallel, n_ctx_slot(), params_base.kv_unified ? "true" : "false");
  
-@@ -2530,6 +2721,7 @@ private:
+@@ -2534,6 +2725,7 @@ private:
  
          // reset server kill-switch counter
          n_empty_consecutive = 0;
@@ -497,7 +497,7 @@ index d3e067a52..8d761c93d 100644
  
          SLT_INF(slot, "processing task, is_child = %d\n", slot.task->is_child());
          return true;
-@@ -2851,6 +3043,31 @@ private:
+@@ -2855,6 +3047,31 @@ private:
          res->stopping_word         = slot.stopping_word;
          res->stop                  = slot.stop;
          res->post_sampling_probs   = slot.task->params.post_sampling_probs;
@@ -529,7 +529,7 @@ index d3e067a52..8d761c93d 100644
  
          res->verbose           = slot.task->params.verbose;
          res->stream            = slot.task->params.stream;
-@@ -3130,6 +3347,7 @@ private:
+@@ -3134,6 +3351,7 @@ private:
  
      // n_tokens_cur: the number of tokens added to the batch for the current slot
      void create_checkpoint(server_slot & slot, const int64_t n_tokens_cur, llama_pos pos_min, llama_pos pos_max) {
@@ -537,7 +537,7 @@ index d3e067a52..8d761c93d 100644
          const int id_task = slot.task->id;
  
          // the checkpoints of the current task, of the last min-step tokens and the oldest one are kept
-@@ -3198,6 +3416,9 @@ private:
+@@ -3202,6 +3420,9 @@ private:
          // stash the draft's speculative state with the checkpoint
          common_speculative_get_state(spec.get(), slot.id, cur.data_spec);
  
@@ -547,7 +547,7 @@ index d3e067a52..8d761c93d 100644
          slot.prompt.checkpoints.push_back(std::move(ckpt));
  
          SLT_TRC(slot,
-@@ -5651,6 +5872,10 @@ private:
+@@ -5665,6 +5886,10 @@ private:
  
              if (slot.stats.n_gen == 1) {
                  slot.stats.update_prompt_last();
@@ -558,7 +558,7 @@ index d3e067a52..8d761c93d 100644
                  slot.t_print_last = t_now;
                  slot.n_gen_last = 0;
              }
-@@ -5901,6 +6126,20 @@ private:
+@@ -5915,6 +6140,20 @@ private:
                  slot.stats.set_prompt_last(t_now);
              }
          }
@@ -579,7 +579,7 @@ index d3e067a52..8d761c93d 100644
      }
  
      // flush any queued prompt metrics if all slots are now idle
-@@ -6861,6 +7100,106 @@ void server_routes::init_routes() {
+@@ -6875,6 +7114,106 @@ void server_routes::init_routes() {
          return res;
      };
  

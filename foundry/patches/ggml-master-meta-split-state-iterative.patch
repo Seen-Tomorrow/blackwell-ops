@@ -1,5 +1,5 @@
 diff --git a/ggml/src/ggml-backend-meta.cpp b/ggml/src/ggml-backend-meta.cpp
-index d220c9d02..ebd019593 100644
+index 207f1b889..5a6af69de 100644
 --- a/ggml/src/ggml-backend-meta.cpp
 +++ b/ggml/src/ggml-backend-meta.cpp
 @@ -521,8 +521,10 @@ static int ggml_backend_meta_view_slab_dim(const struct ggml_tensor * view, cons
@@ -14,7 +14,7 @@ index d220c9d02..ebd019593 100644
          ggml_backend_meta_simple_tensor_container & stc, const struct ggml_tensor * tensor, bool assume_sync) {
      // FIXME Currently this function preserves/erases the information in n_segments and nr in an inconsistent way.
      // Since the operations in question are developed specifically for llama.cpp this currently does not manifest as a bug there.
-@@ -1323,6 +1325,104 @@ static struct ggml_backend_meta_split_state ggml_backend_meta_get_split_state(
+@@ -1323,6 +1325,112 @@ static struct ggml_backend_meta_split_state ggml_backend_meta_get_split_state(
      return ret;
  }
  
@@ -39,13 +39,12 @@ index d220c9d02..ebd019593 100644
 +        bool expanded;
 +    };
 +
-+    for (int pass = 0; pass < 4; pass++) {
++    for (int pass = 0; pass < 16; pass++) {
 +        bool cleared = false;
 +        std::vector<frame> stack;
-+        std::set<std::pair<const ggml_tensor *, bool>> queued;
++        std::set<std::pair<const ggml_tensor *, bool>> done;
 +        stack.reserve(256);
 +        stack.push_back({ tensor, assume_sync, false });
-+        queued.insert(root_key);
 +
 +        while (!stack.empty()) {
 +            const frame f = stack.back();
@@ -57,10 +56,15 @@ index d220c9d02..ebd019593 100644
 +            ggml_backend_meta_buffer_context * bctx = (ggml_backend_meta_buffer_context *) f.t->buffer->context;
 +            const std::pair<const ggml_tensor *, bool> k = std::make_pair(f.t, f.sync);
 +
++            if (done.count(k)) {
++                continue;
++            }
++
 +            if (!f.expanded) {
 +                auto it = bctx->split_state_cache.find(k);
 +                if (it != bctx->split_state_cache.end()) {
 +                    if (memcmp(it->second.second, (const char *) f.t, sizeof(it->second.second)) == 0) {
++                        done.insert(k);
 +                        continue;
 +                    }
 +                    bctx->split_state_cache.clear();
@@ -77,12 +81,16 @@ index d220c9d02..ebd019593 100644
 +                    continue;
 +                }
 +
++                // Track completion (`done`) rather than push-time `queued` so diamond DAGs
++                // (e.g. residual ADD(x, ffn(x))) always evaluate shared ancestors strictly
++                // before consumers; top-of-stack copy finishes and marks `done`, skipping any
++                // earlier duplicate below it in O(1) while preserving zero-recursion post-order.
 +                auto push_dep = [&](const ggml_tensor * dep, bool dep_sync) {
 +                    if (!dep || dep == f.t || !dep->buffer || !ggml_backend_buffer_is_meta(dep->buffer)) {
 +                        return;
 +                    }
 +                    const std::pair<const ggml_tensor *, bool> dk = std::make_pair(dep, dep_sync);
-+                    if (queued.insert(dk).second) {
++                    if (!done.count(dk)) {
 +                        stack.push_back({ dep, dep_sync, false });
 +                    }
 +                };
@@ -100,11 +108,11 @@ index d220c9d02..ebd019593 100644
 +                }
 +            } else {
 +                auto it = bctx->split_state_cache.find(k);
-+                if (it != bctx->split_state_cache.end() &&
-+                        memcmp(it->second.second, (const char *) f.t, sizeof(it->second.second)) == 0) {
-+                    continue;
++                if (it == bctx->split_state_cache.end() ||
++                        memcmp(it->second.second, (const char *) f.t, sizeof(it->second.second)) != 0) {
++                    (void) ggml_backend_meta_get_split_state_impl(stc, f.t, f.sync);
 +                }
-+                (void) ggml_backend_meta_get_split_state_impl(stc, f.t, f.sync);
++                done.insert(k);
 +            }
 +        }
 +
