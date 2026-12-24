@@ -24,7 +24,7 @@ and failure invariants.
 
 ---
 
-## 2. Alphabetical Apply-Order Master Index (27 Patches)
+## 2. Alphabetical Apply-Order Master Index (28 Patches)
 
 | # | Patch (`ggml-master-*.patch`) | Domain | Upstream Files Touched | Shared-File Order / Deps |
 |---:|---|---|---|---|
@@ -34,27 +34,28 @@ and failure invariants.
 | 4 | `blackwell-mm` | Blackwell Fast Path | `bw-mm*.{cu,cuh}`, `bw-moe.cuh`, `mm.cu`, `mmq.cu` | Uses `blackwell-core` |
 | 5 | `cuda-graph-ttl` | CUDA Graphs | `ggml-cuda.cu` | Before `cuda-shape-cache` (edits `cuda_graph()`) |
 | 6 | `cuda-shape-cache` | CUDA Graphs | `ggml-cuda.cu` | After `cuda-graph-ttl` |
-| 7 | `dsv4-hc-pre-mgpu` | Multi-GPU Fix | `deepseek41.cpp`, `dspark.cpp` | Standalone |
-| 8 | `fast-cpu-sampling` | CPU / Concurrency | `common/sampling.cpp` | Standalone (read by `vitals-endpoint` env view) |
-| 9 | `lazy-load-progress` | Model Loader | `llama-model-loader.{h,cpp}` | Before `tensor-split-fast-load`, `virtual-reap` |
-| 10 | `memory-endpoint` | Observability | `server-context.{h,cpp}`, `server.cpp` | Before `memory-ledger` |
-| 11 | `memory-ledger` | Observability | `fit.cpp`, `llama.h`, `llama-{context,kv-cache*,memory-*,model,moe-cache}.cpp`, `server-memory-ledger.*`, `server*.cpp`, `CMakeLists.txt` | After `memory-endpoint`; before `vitals-endpoint` |
-| 12 | `meta-split-state-iterative` | Multi-GPU Stability | `ggml-backend-meta.cpp` | Before `tensor-split-fast-load`, `whole-graph-p2p` |
-| 13 | `moe-cache-smart` | MoE Offload | `llama-moe-cache-ext.h`, `llama-moe-cache.cpp` | After `memory-ledger` (`llama-moe-cache.cpp`) |
-| 14 | `no-checkpoint-uncached` | Cache Hygiene | `server-context.cpp` | Independent hunk |
-| 15 | `no-prompt-save-uncached` | Cache Hygiene | `server-context.cpp` | Independent hunk |
-| 16 | `parallel-sampling` | CPU / Concurrency | `server-context.cpp` | Before `win-thread-affinity` (pins worker pool) |
-| 17 | `server-queue-mailbox` | CPU / Concurrency | `server-queue.{h,cpp}` | Standalone |
-| 18 | `spec-pipeline-opt` | Speculative Decoding | `speculative.{h,cpp}`, `server-context.cpp` | Pairs with `spec-scale-opt` |
-| 19 | `spec-scale-opt` | Speculative Decoding | `common.h`, `argmax.cu`, `llama-{batch,context,graph,kv-cache,memory-*}.*` | Pairs with `spec-pipeline-opt` |
-| 20 | `telemetry-sse` | Observability | `server-common.h`, `server-context.cpp`, `server-http.cpp`, `server.cpp` | Before `vitals-endpoint`, `win-thread-affinity` |
-| 21 | `tensor-split-fast-load` | Model Loader | `ggml-backend-meta.cpp`, `ggml-cuda.cu`, `llama-model-loader.cpp` | After `meta-split-state-iterative`, `lazy-load-progress` |
-| 22 | `virtual-reap` | MoE Pruning | `topk-moe.cu`, `llama-{context,model,model-loader}.*`, `llama-reap.h` | After `spec-scale-opt`, `tensor-split-fast-load` |
-| 23 | `vitals-endpoint` | Observability | `ggml-cuda.cu`, `server-context.{h,cpp}`, `server.cpp` | After `blackwell-core`, `memory-ledger`, `telemetry-sse` |
-| 24 | `whole-graph-p2p` | Multi-GPU P2P | `ggml-backend-meta.cpp`, `allreduce.{cu,cuh}`, `ggml-cuda.cu` | After `allreduce-p2p`, `meta-split-state-iterative`, `vitals-endpoint` |
-| 25 | `win-crash-log` | Windows Forensics | `server.cpp` | After `vitals-endpoint` |
-| 26 | `win-large-pages` | Windows Memory | `ggml-backend.cpp`, `ggml-cuda.cu` | After `whole-graph-p2p` |
-| 27 | `win-thread-affinity` | CPU / Concurrency | `server-context.cpp`, `server-http.cpp` | After `parallel-sampling`, `telemetry-sse` |
+| 7 | `dsv4-hc-pre-mgpu` | Multi-GPU Fix | `deepseek41.cpp`, `dspark.cpp` | Before `dsv4-unified-kv` |
+| 8 | `dsv4-unified-kv` | DSV4.1 Unified KV | `llama-kv-cache-dsv4.{h,cpp}`, `llama-graph.cpp`, `models.h`, `deepseek41.cpp` | After `dsv4-hc-pre-mgpu`; before `memory-ledger`, `spec-scale-opt` |
+| 9 | `fast-cpu-sampling` | CPU / Concurrency | `common/sampling.cpp` | Standalone (read by `vitals-endpoint` env view) |
+| 10 | `lazy-load-progress` | Model Loader | `llama-model-loader.{h,cpp}` | Before `tensor-split-fast-load`, `virtual-reap` |
+| 11 | `memory-endpoint` | Observability | `server-context.{h,cpp}`, `server.cpp` | Before `memory-ledger` |
+| 12 | `memory-ledger` | Observability | `fit.cpp`, `llama.h`, `llama-{context,kv-cache*,memory-*,model,moe-cache}.cpp`, `server-memory-ledger.*`, `server*.cpp`, `CMakeLists.txt` | After `memory-endpoint`, `dsv4-unified-kv`; before `vitals-endpoint` |
+| 13 | `meta-split-state-iterative` | Multi-GPU Stability | `ggml-backend-meta.cpp` | Before `tensor-split-fast-load`, `whole-graph-p2p` |
+| 14 | `moe-cache-smart` | MoE Offload | `llama-moe-cache-ext.h`, `llama-moe-cache.cpp` | After `memory-ledger` (`llama-moe-cache.cpp`) |
+| 15 | `no-checkpoint-uncached` | Cache Hygiene | `server-context.cpp` | Independent hunk |
+| 16 | `no-prompt-save-uncached` | Cache Hygiene | `server-context.cpp` | Independent hunk |
+| 17 | `parallel-sampling` | CPU / Concurrency | `server-context.cpp` | Before `win-thread-affinity` (pins worker pool) |
+| 18 | `server-queue-mailbox` | CPU / Concurrency | `server-queue.{h,cpp}` | Standalone |
+| 19 | `spec-pipeline-opt` | Speculative Decoding | `speculative.{h,cpp}`, `server-context.cpp` | Pairs with `spec-scale-opt` |
+| 20 | `spec-scale-opt` | Speculative Decoding | `common.h`, `argmax.cu`, `llama-{batch,context,graph,kv-cache,memory-*}.*` | After `dsv4-unified-kv`; pairs with `spec-pipeline-opt` |
+| 21 | `telemetry-sse` | Observability | `server-common.h`, `server-context.cpp`, `server-http.cpp`, `server.cpp` | Before `vitals-endpoint`, `win-thread-affinity` |
+| 22 | `tensor-split-fast-load` | Model Loader | `ggml-backend-meta.cpp`, `ggml-cuda.cu`, `llama-model-loader.cpp` | After `meta-split-state-iterative`, `lazy-load-progress` |
+| 23 | `virtual-reap` | MoE Pruning | `topk-moe.cu`, `llama-{context,model,model-loader}.*`, `llama-reap.h` | After `spec-scale-opt`, `tensor-split-fast-load` |
+| 24 | `vitals-endpoint` | Observability | `ggml-cuda.cu`, `server-context.{h,cpp}`, `server.cpp` | After `blackwell-core`, `memory-ledger`, `telemetry-sse` |
+| 25 | `whole-graph-p2p` | Multi-GPU P2P | `ggml-backend-meta.cpp`, `allreduce.{cu,cuh}`, `ggml-cuda.cu` | After `allreduce-p2p`, `meta-split-state-iterative`, `vitals-endpoint` |
+| 26 | `win-crash-log` | Windows Forensics | `server.cpp` | After `vitals-endpoint` |
+| 27 | `win-large-pages` | Windows Memory | `ggml-backend.cpp`, `ggml-cuda.cu` | After `whole-graph-p2p` |
+| 28 | `win-thread-affinity` | CPU / Concurrency | `server-context.cpp`, `server-http.cpp` | After `parallel-sampling`, `telemetry-sse` |
 
 ---
 
@@ -134,6 +135,29 @@ CUDA 13.4 (`edge`) and CUDA 13.5+ (`exp`).
   - **Purpose:** Fixes off-by-one layer index (`il` → `il - 1`) in `build_hc_pre(inpL, pre_prev, ...)`
     in `deepseek41.cpp` and `dspark.cpp` so hyper-connection pre-mix tensors align with the previous
     layer's split/device mapping under multi-GPU tensor split.
+
+- **`ggml-master-dsv4-unified-kv.patch`**
+  - **Purpose:** Implements true page-aligned unified KV (`--kv-unified`) for DeepSeek-V4.1 in
+    `llama-kv-cache-dsv4.{h,cpp}`, `llama-graph.cpp`, `models.h`, and `deepseek41.cpp`:
+    - Shares 1 unified SWA `kv_raw` stream + 1 unified `kv_csa` / `kv_hca` stream backed by
+      `dsv4_unified_comp_pool` (page-aligned to `dsv41_cand_block_size` so `ggml_pool_1d` candidate
+      block selection has zero cross-sequence mixing, with O(1) free-page cursor, zero-copy O(k)
+      transactional prepare/undo, per-cell refcounting for O(1) `seq_cp`, per-ubatch `padded_n_kv`,
+      and `dspark` rollback cleanup), while keeping rolling `csa_state` / `hca_state` per-sequence
+      (~1.3 MiB total) for collision-free concurrent state & speculative rollback.
+    - Enables non-contiguous active-slot batching (`split_equal(..., sequential=false)`), eliminating
+      split-KV batch shattering when slots finish at staggered times or land on non-adjacent LRU IDs.
+    - Caches dense rotated compressed K once per storage layer (`dense_k_of[rd]`, 38 → 4 Hadamard
+      rotations) and top-k selection masks once per `(rd, topk_src)` (`dense_sel_mask_of`), caps
+      unified `gather` `raw_k` repeats (`nt * n_raw <= 8192`), and passes sparse `n_kv_max` on both
+      `gather` and `dense` FA paths.
+  - **Measured wins (`DSV4.1-1214`, `-c 262144 -np 48`, 2× RTX PRO 6000 Blackwell):**
+    - **KV VRAM:** ~575 MiB total (down from >24 GiB upstream OOM / ~2.2 GiB split) — unlocks full
+      262K single-slot prompts under `-np 48` (`PP 8K = 5,586 t/s`, `PP 16K = 4,268 t/s`).
+    - **Throughput (bit-exact `temp=0` `0b2f068d13d8186d`, 0 hangs / 0 fallbacks):** 3.9×–5.4× faster
+      SPEC-OFF staggered/JSON waves (`×8/×16/×24`: `446/642/797` vs `101/136/197 t/s`) and 2.0×–3.0×
+      faster `dspark` multi-slot (`×16`: `1,037` vs `419 t/s`; `×24`: **`1,240 t/s`** decode /
+      **`1,006 t/s`** wall vs `483 t/s` split).
 
 - **`ggml-master-meta-split-state-iterative.patch`**
   - **Purpose:** Adds an iterative post-order pre-warmer in `ggml_backend_meta_get_split_state`
@@ -293,10 +317,10 @@ CUDA 13.4 (`edge`) and CUDA 13.5+ (`exp`).
 | `LLAMA_MOE_CACHE_PREFETCH` | `auto` | `moe_cache_prefetch` | MoE NVMe Prefetch | `moe-cache-smart` |
 
 > **CLI Note on `--kv-unified`:** Enabled by default in the factory template (`unified_kv = "on"`,
-> emitting `--kv-unified` or `--no-kv-unified`). On very tight 256K-context DSV4.1 launches at high
-> concurrency (e.g. `-c 262144 -np 48`), `--kv-unified` sets `n_ctx_seq = 262144`, causing the
-> `lightning_indexer` compute reserve to grow by ~22.5 GiB on GPU 0. Toggle **KV-Unified OFF**
-> (`--no-kv-unified`) for tight-headroom 256K DSV4.1 high-concurrency setups.
+> emitting `--kv-unified` or `--no-kv-unified`). With `ggml-master-dsv4-unified-kv.patch`, DeepSeek-V4.1
+> natively runs true unified KV even at `-c 262144 -np 48` (~575 MiB KV + ~3.1 GiB compute buffer,
+> down from >24 GiB upstream OOM). Only disable (`--no-kv-unified`) if a 256K DSV4.1 launch is within
+> ~2 GiB of total VRAM exhaustion (where split's smaller per-slot compute reserve saves ~2.3 GiB).
 
 ---
 

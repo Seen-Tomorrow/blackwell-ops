@@ -144,7 +144,7 @@ MODEL_PRESETS: dict[str, ModelPreset] = {
         batch=4096,
         ubatch=1024,
         split_mode="tensor",
-        kv_unified=False,  # 256K unified indexer reserve needs +22.5 GiB on GPU 0 at np=48
+        kv_unified=True,  # true unified DSV4.1 KV (~575 MiB @ 256K np=48 via dsv4-unified-kv.patch)
         draft_path=r"C:\AI-MASTER\models\unsloth\DeepSeek-V4.1-Flash-1017-GGUF\dspark\dspark-DeepSeek-V4.1-Flash-1017-BF16.gguf",
         spec_type="draft-dspark",
         spec_n_max=8,
@@ -162,7 +162,7 @@ MODEL_PRESETS: dict[str, ModelPreset] = {
         batch=2048,
         ubatch=1024,
         split_mode="tensor",
-        kv_unified=False,
+        kv_unified=True,
         cache_type_k="q8_0",
         cache_type_v="q8_0",
         draft_path=r"C:\AI-MASTER\models\model_EXTRAS\draft\unsloth__DeepSeek-V4.1-Flash-1214-GGUF__dspark-DeepSeek-V4.1-Flash-1214-BF16.gguf",
