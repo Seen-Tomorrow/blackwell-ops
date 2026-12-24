@@ -467,8 +467,9 @@ describe("buildLaunchConfig policy metadata", () => {
     const templateWithUnifiedKv: UserEditedTemplateParam[] = [
       ...template,
       param("unified_kv", ["on", "off"], {
-        flag: "--no-kv-unified",
-        ptype: "switch_inverted",
+        flag: "--kv-unified",
+        flag_pair: ["--kv-unified", "--no-kv-unified"],
+        ptype: "switch_onoff",
         ui_group: "PERFORMANCE",
         defaultValue: "on",
         factoryDefault: "on",

@@ -5180,7 +5180,7 @@ html[data-side-bezel="brush"] {
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  gap: 3px;
+  gap: 2px;
   width: 100%;
   min-width: 0;
   margin-top: 3px;
@@ -5194,7 +5194,7 @@ html[data-side-bezel="brush"] {
   align-items: center;
   gap: 1px;
   min-width: 0;
-  flex-shrink: 0;
+  flex: 0 1 auto;
 }
 
 .fusion-micro-cell__label {
@@ -5224,26 +5224,27 @@ html[data-side-bezel="brush"] {
   user-select: none;
 }
 
-/* Tighten existing fixed cell widths for stacked label layout */
+/* Tighten existing fixed cell widths for stacked label layout so 5-digit TOK + ACC fits unclipped */
 .fusion-micro-readout--instrument .fusion-micro-tokens {
-  min-width: 7.5ch;
+  min-width: 0;
+  text-align: center;
 }
 
 .fusion-micro-readout--instrument .fusion-micro-pp {
-  min-width: 5.5ch;
+  min-width: 4.5ch;
 }
 
 .fusion-micro-readout--instrument .fusion-micro-decode {
-  min-width: 5.5ch;
+  min-width: 4ch;
 }
 
 .fusion-micro-readout--instrument .fusion-micro-elapsed {
-  min-width: 6.5ch;
+  min-width: 4.5ch;
 }
 
 .fusion-micro-readout--instrument .fusion-micro-mtp {
-  /* Sized by the "ACC <MODE>" label; no fixed floor so it doesn't push the row left. */
-  min-width: 6ch;
+  /* Sized by the "ACC <MODE>" label; compact floor so 5-digit TOK never clips left. */
+  min-width: 5ch;
 }
 
 .fusion-micro-readout--instrument .fusion-micro-mtp .fusion-micro-cell__value {

@@ -689,14 +689,30 @@ fn launch_looks_like_host_offload(args: &[String], config: &EngineConfig) -> boo
             return true;
         }
     }
-    if ngl_is_partial(read_flag_value(args, &["-ngl", "--n-gpu-layers"])) {
+    let model_layers = config
+        .extra_params
+        .get("__n_layers")
+        .and_then(|v| {
+            v.as_i64()
+                .or_else(|| v.as_str().and_then(|s| s.trim().parse::<i64>().ok()))
+        })
+        .and_then(|n| i32::try_from(n).ok())
+        .filter(|&n| n > 0);
+    if ngl_is_partial(read_flag_value(args, &["-ngl", "--n-gpu-layers"]), model_layers) {
         return true;
     }
     if let Some(v) = config.extra_params.get("__ngl") {
         let s = v.as_str().map(String::from).unwrap_or_else(|| v.to_string());
-        if ngl_is_partial(Some(s.as_str())) {
+        if ngl_is_partial(Some(s.as_str()), model_layers) {
             return true;
         }
+    }
+    // Explicit CPU expert / FFN offload keeps hot layer tensors in host DDR5.
+    if read_flag_value(args, &["--n-cpu-moe", "-ncmoe", "--n-cpu-ffn"])
+        .and_then(|s| s.trim().parse::<i32>().ok())
+        .is_some_and(|n| n > 0)
+    {
+        return true;
     }
     // --ple attaches a host-resident Engram table (100–200 GB in RAM); single-CCD V-Cache
     // pinning halves DDR5 Infinity Fabric bandwidth and oversubscribes cores on every step.
@@ -709,14 +725,18 @@ fn launch_looks_like_host_offload(args: &[String], config: &EngineConfig) -> boo
     false
 }
 
-fn ngl_is_partial(raw: Option<&str>) -> bool {
+fn ngl_is_partial(raw: Option<&str>, model_layers: Option<i32>) -> bool {
     let Some(s) = raw else {
         return false;
     };
     let Ok(n) = s.trim().parse::<i32>() else {
         return false;
     };
-    (0..900).contains(&n)
+    if let Some(layers) = model_layers {
+        (0..layers).contains(&n)
+    } else {
+        (0..900).contains(&n)
+    }
 }
 
 fn read_flag_value<'a>(args: &'a [String], flags: &[&str]) -> Option<&'a str> {
@@ -1458,6 +1478,22 @@ mod tests {
             "engram-Q8_0.gguf".into(),
         ];
         assert!(launch_looks_like_host_offload(&with_ple, &cfg));
+
+        // Numeric -ngl >= model_layers (e.g. -ngl 99 on a 42-layer model) is full GPU, not partial.
+        let mut cfg_42 = cfg.clone();
+        cfg_42.extra_params.insert("__n_layers".into(), serde_json::json!(42));
+        let full_99 = vec!["-m".into(), "model.gguf".into(), "-ngl".into(), "99".into()];
+        assert!(!launch_looks_like_host_offload(&full_99, &cfg_42));
+
+        let partial_20 = vec!["-m".into(), "model.gguf".into(), "-ngl".into(), "20".into()];
+        assert!(launch_looks_like_host_offload(&partial_20, &cfg_42));
+
+        // Without __n_layers metadata, keep conservative fallback (< 900 treated as partial).
+        assert!(launch_looks_like_host_offload(&full_99, &cfg));
+
+        // Explicit --n-cpu-moe > 0 is host offload.
+        let cpu_moe = vec!["-m".into(), "model.gguf".into(), "--n-cpu-moe".into(), "8".into()];
+        assert!(launch_looks_like_host_offload(&cpu_moe, &cfg_42));
     }
 
     #[test]

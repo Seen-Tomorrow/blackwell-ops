@@ -25,11 +25,14 @@ impl EngineConfig {
             .unwrap_or(1)
     }
 
-    /// Extract unified_kv from extra_params, default false.
+    /// Extract unified_kv from extra_params, default true (matches ggml-master template default).
     pub fn get_unified_kv(&self) -> bool {
         self.get_param_str("unified_kv")
-            .map(|v| v.to_lowercase() != "off" && v.to_lowercase() != "false")
-            .unwrap_or(false)
+            .map(|v| {
+                let low = v.trim().to_ascii_lowercase();
+                low != "off" && low != "false" && low != "0"
+            })
+            .unwrap_or(true)
     }
 
     /// Get a string value from extra_params by key (case-insensitive).

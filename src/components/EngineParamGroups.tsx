@@ -115,7 +115,8 @@ function configFlagEnabled(config: Record<string, unknown>, key: string): boolea
   const v = config[key];
   if (v === true || v === 1 || v === "1") return true;
   if (v === false || v === 0 || v === "0") return false;
-  return String(v ?? "").trim().toLowerCase() === "true";
+  const s = String(v ?? "").trim().toLowerCase();
+  return s === "true" || s === "on";
 }
 
 function resolveParallelSlots(
@@ -138,7 +139,14 @@ function resolveCtxSlotCount(
   config: Record<string, unknown>,
   params: UserEditedTemplateParam[],
 ): number {
-  if (configFlagEnabled(config, "unified_kv")) return 1;
+  const unifiedVal = config.unified_kv;
+  if (unifiedVal !== undefined && unifiedVal !== null && unifiedVal !== "") {
+    if (configFlagEnabled(config, "unified_kv")) return 1;
+    return resolveParallelSlots(config, params);
+  }
+  const unifiedDef = params.find((p) => p.key === "unified_kv");
+  const defVal = String(unifiedDef?.defaultValue ?? "on").trim().toLowerCase();
+  if (unifiedDef && defVal !== "off" && defVal !== "false" && defVal !== "0") return 1;
   return resolveParallelSlots(config, params);
 }
 

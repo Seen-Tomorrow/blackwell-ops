@@ -269,14 +269,17 @@
     {
       "default": "on",
       "dock": "",
-      "flag": "--no-kv-unified",
-      "flag_pair": [],
+      "flag": "--kv-unified",
+      "flag_pair": [
+        "--kv-unified",
+        "--no-kv-unified"
+      ],
       "hidden_default": false,
       "key": "unified_kv",
       "label": "UNIFIED-KV",
-      "note": "When off and Parallel > 1, each sequence gets its own KV cache (VRAM multiplied by np).",
+      "note": "Share one KV pool across parallel slots (--kv-unified). When off (--no-kv-unified) and Parallel > 1, each slot gets its own fixed KV slice.",
       "pattern": "",
-      "ptype": "switch_inverted",
+      "ptype": "switch_onoff",
       "step": null,
       "sub_params": null,
       "ui_group": "PERFORMANCE",
@@ -1078,6 +1081,6 @@
       "4"
     ]
   },
-  "templateVersion": 76,
+  "templateVersion": 77,
   "template_type": "ggml-llama"
 }

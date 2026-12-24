@@ -1109,9 +1109,11 @@ impl ProviderTemplate {
 
         // In unified KV mode with parallel >= 2, llama-server eagerly clears every idle
         // slot on each new request unless `--no-cache-idle-slots` is passed. Keep idle
-        // slots warm in VRAM unless `--no-kv-unified` or an explicit idle-slot flag is set.
+        // slots warm in VRAM only when unified KV is actually active (`--kv-unified` /
+        // `-kvu` passed, since llama-server defaults `kv_unified` to false whenever
+        // `--parallel` is explicit) and no explicit idle-slot flag is set.
         let mut effective_parallel = config.get_parallel();
-        let mut kv_split = false;
+        let mut kv_unified_active = false;
         let mut idx = 0;
         while idx < args.len() {
             let a = args[idx].as_str();
@@ -1127,14 +1129,14 @@ impl ProviderTemplate {
             {
                 effective_parallel = val;
             } else if a == "--no-kv-unified" || a == "-no-kvu" {
-                kv_split = true;
+                kv_unified_active = false;
             } else if a == "--kv-unified" || a == "-kvu" {
-                kv_split = false;
+                kv_unified_active = true;
             }
             idx += 1;
         }
         if effective_parallel >= 2
-            && !kv_split
+            && kv_unified_active
             && !args
                 .iter()
                 .any(|a| a == "--cache-idle-slots" || a == "--no-cache-idle-slots")
@@ -1222,8 +1224,15 @@ impl ProviderTemplate {
     }
 
     fn inject_switch_onoff_user(args: &mut Vec<String>, param: &crate::types::UserEditedTemplateParam, value: &str) {
-        if value.to_lowercase() == "on" {
-            if let Some(flag) = &param.flag { args.push(flag.clone()); }
+        let low = value.trim().to_ascii_lowercase();
+        if low == "on" || low == "true" || low == "1" {
+            if let Some(flag) = &param.flag {
+                args.push(flag.clone());
+            } else if let Some(flag) = param.flag_pair.first() {
+                args.push(flag.clone());
+            }
+        } else if (low == "off" || low == "false" || low == "0") && param.flag_pair.len() == 2 {
+            args.push(param.flag_pair[1].clone());
         }
     }
 
@@ -1645,13 +1654,14 @@ mod build_cmd_tests {
     fn unified_multi_slot_keeps_idle_slots_in_vram_unless_split_or_overridden() {
         let mut parallel = arg_param("parallel", "--parallel", "3");
         parallel.order = 0;
-        let mut unified = arg_param("unified_kv", "--no-kv-unified", "on");
-        unified.ptype = "switch_inverted".to_string();
+        let mut unified = arg_param("unified_kv", "--kv-unified", "on");
+        unified.ptype = "switch_onoff".to_string();
+        unified.flag_pair = vec!["--kv-unified".to_string(), "--no-kv-unified".to_string()];
         unified.values = vec![serde_json::json!("on"), serde_json::json!("off")];
         unified.order = 1;
         let params = vec![parallel, unified];
 
-        // parallel >= 2 with unified KV ON -> injects --no-cache-idle-slots once.
+        // parallel >= 2 with unified KV ON -> emits --kv-unified and injects --no-cache-idle-slots once.
         let mut extra = HashMap::new();
         extra.insert("parallel".to_string(), serde_json::json!("3"));
         extra.insert("unified_kv".to_string(), serde_json::json!("on"));
@@ -1664,13 +1674,15 @@ mod build_cmd_tests {
             extra_params: extra,
         };
         let args = sample_template().build_command(&config, "", &params);
+        assert!(args.iter().any(|a| a == "--kv-unified"), "{args:?}");
+        assert!(!args.iter().any(|a| a == "--no-kv-unified"), "{args:?}");
         assert_eq!(
             args.iter().filter(|a| *a == "--no-cache-idle-slots").count(),
             1,
             "{args:?}"
         );
 
-        // parallel == 1 -> omitted.
+        // parallel == 1 -> --kv-unified still emitted, --no-cache-idle-slots omitted.
         let mut single_extra = HashMap::new();
         single_extra.insert("parallel".to_string(), serde_json::json!("1"));
         single_extra.insert("unified_kv".to_string(), serde_json::json!("on"));
@@ -1679,12 +1691,13 @@ mod build_cmd_tests {
             ..config.clone()
         };
         let single_args = sample_template().build_command(&single_cfg, "", &params);
+        assert!(single_args.iter().any(|a| a == "--kv-unified"), "{single_args:?}");
         assert!(
             !single_args.iter().any(|a| a == "--no-cache-idle-slots"),
             "{single_args:?}"
         );
 
-        // Split KV (--no-kv-unified) -> omitted.
+        // Split KV (--no-kv-unified) -> emits --no-kv-unified, omits --no-cache-idle-slots.
         let mut split_extra = HashMap::new();
         split_extra.insert("parallel".to_string(), serde_json::json!("3"));
         split_extra.insert("unified_kv".to_string(), serde_json::json!("off"));
@@ -1694,6 +1707,7 @@ mod build_cmd_tests {
         };
         let split_args = sample_template().build_command(&split_cfg, "", &params);
         assert!(split_args.iter().any(|a| a == "--no-kv-unified"), "{split_args:?}");
+        assert!(!split_args.iter().any(|a| a == "--kv-unified"), "{split_args:?}");
         assert!(
             !split_args.iter().any(|a| a == "--no-cache-idle-slots"),
             "{split_args:?}"

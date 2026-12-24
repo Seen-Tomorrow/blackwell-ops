@@ -522,7 +522,7 @@ pub async fn set_runtime_settings(
             crate::session_log::set_runtime_enabled(settings.session_log);
         }
         log::info!(
-            "[runtime] session_log={} cpu_affinity={} cpu_http_split_ccd={} cpu_fast_sampling={} large_pages={} moe_prewarm={} moe_prefetch={} cuda_graph_debug={} cuda_pdl={} cuda_p2p={} cuda_blackwell_fast={} ar_p2p=({}s/{}b/{}ns) bw_fast=(min_n={} moe={} fa={}) (env_lock={:?})",
+            "[runtime] session_log={} cpu_affinity={} cpu_http_split_ccd={} cpu_fast_sampling={} large_pages={} moe_prewarm={} moe_prefetch={} cuda_graph_debug={} cuda_pdl={} cuda_p2p={} cuda_blackwell_fast={} ar_p2p=({}s/{}b/{}ns) ar_graph={} bw_fast=(min_n={} moe={} fa={}) (env_lock={:?})",
             settings.session_log,
             settings.cpu_affinity,
             settings.cpu_http_split_ccd,
@@ -537,6 +537,7 @@ pub async fn set_runtime_settings(
             settings.cuda_ar_p2p_slots,
             settings.cuda_ar_p2p_blocks,
             settings.cuda_ar_p2p_spin_ns,
+            settings.cuda_ar_graph,
             settings.cuda_bw_min_n,
             settings.cuda_bw_moe,
             settings.cuda_bw_fattn,

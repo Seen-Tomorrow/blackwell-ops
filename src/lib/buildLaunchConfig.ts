@@ -328,6 +328,7 @@ export function buildLaunchConfig(input: BuildLaunchConfigInput): EngineConfig {
       __memory_mode: fullAutoMode ? "full_auto" : "assisted",
       __launch_policy: policy.id,
       __vram_topo: vramTopo || undefined,
+      ...(model.metadata?.n_layer ? { __n_layers: model.metadata.n_layer } : {}),
       ...(hostOffload ? { __host_offload: "1", __cpu_affinity: "off" } : {}),
       __forecast: forecastSnapshotFromManifest(vramManifest, model, {
         ...merged,
