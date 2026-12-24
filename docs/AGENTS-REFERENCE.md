@@ -460,7 +460,9 @@ reintroduce a frontend copy of the default string — the old `DEFAULT_FOUNDRY_C
 textarea placeholder and the seeded config each carried one, which is how a dead
 `-DGGML_AVX512=ON` stayed visible in the UI after the backend had moved on.
 
-**Vendor patches track upstream HEAD.** Check origin for the feature before adding or rebasing
+**Vendor patches track upstream HEAD.** Complete 27-patch registry, apply-order dependencies, env
+vars, UI runtime knobs, and `scripts/bw-bench-suite.py` usage live in **`docs/FOUNDRY-PATCHES.md`**.
+Check origin for the feature before adding or rebasing
 a patch — upstream may already provide it (upstream PR #32398 added single-model `/models/sse`, so
 `ggml-master-single-model-load-sse.patch` is retired; `/events/sse` via `telemetry-sse` and
 `/memory` via `memory-endpoint` + `memory-ledger` are ours). After a server entrypoint refactor,
