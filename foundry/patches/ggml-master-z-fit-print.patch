@@ -1,0 +1,1364 @@
+diff --git a/common/arg.cpp b/common/arg.cpp
+index d2be50b65..93f24d879 100644
+--- a/common/arg.cpp
++++ b/common/arg.cpp
+@@ -1801,7 +1801,7 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
+         [](common_params & params, bool value) {
+             params.kv_unified = value;
+         }
+-    ).set_env("LLAMA_ARG_KV_UNIFIED").set_examples({LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_PERPLEXITY, LLAMA_EXAMPLE_BATCHED, LLAMA_EXAMPLE_BENCH, LLAMA_EXAMPLE_PARALLEL, LLAMA_EXAMPLE_SPECULATIVE}));
++    ).set_env("LLAMA_ARG_KV_UNIFIED").set_examples({LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_PERPLEXITY, LLAMA_EXAMPLE_BATCHED, LLAMA_EXAMPLE_BENCH, LLAMA_EXAMPLE_PARALLEL, LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_FIT_PARAMS}));
+     add_opt(common_arg(
+         {"--kv-offload-dir"}, "DIR",
+         "keep the K/V of sparse attention layers in a file in DIR, mapped to host memory (errors on unsupported models; Linux and macOS only, default: off)",
+@@ -2993,13 +2993,18 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
+         }
+     ).set_env("LLAMA_ARG_FIT"));
+     add_opt(common_arg(
+-        { "-fitp", "--fit-print" }, "[on|off]",
+-        string_format("print the estimated required memory ('on' or 'off', default: '%s')", params.fit_params_print ? "on" : "off"),
++        { "-fitp", "--fit-print" }, "[on|off|json]",
++        string_format("print the estimated required memory ('on', 'off', or 'json', default: '%s')", params.fit_params_print ? (params.fit_params_print_json ? "json" : "on") : "off"),
+         [](common_params & params, const std::string & value) {
+-            if (is_truthy(value)) {
+-                params.fit_params_print = true;
++            if (value == "json" || value == "JSON") {
++                params.fit_params_print      = true;
++                params.fit_params_print_json = true;
++            } else if (is_truthy(value)) {
++                params.fit_params_print      = true;
++                params.fit_params_print_json = false;
+             } else if (is_falsey(value)) {
+-                params.fit_params_print = false;
++                params.fit_params_print      = false;
++                params.fit_params_print_json = false;
+             } else {
+                 throw std::runtime_error(
+                     string_format("error: unknown value for --fit-print: '%s'\n", value.c_str()));
+@@ -4352,14 +4357,14 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
+         "override tensor buffer type for draft model", [](common_params & params, const std::string & value) {
+             parse_tensor_buffer_overrides(value, params.speculative.draft.tensor_buft_overrides);
+         }
+-    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}));
++    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI, LLAMA_EXAMPLE_FIT_PARAMS}));
+     add_opt(common_arg(
+         {"--spec-draft-cpu-moe", "-cmoed", "--cpu-moe-draft"},
+         "keep all Mixture of Experts (MoE) weights in the CPU for the draft model",
+         [](common_params & params) {
+             params.speculative.draft.tensor_buft_overrides.push_back(llm_ffn_exps_cpu_override());
+         }
+-    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}).set_env("LLAMA_ARG_SPEC_DRAFT_CPU_MOE"));
++    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI, LLAMA_EXAMPLE_FIT_PARAMS}).set_env("LLAMA_ARG_SPEC_DRAFT_CPU_MOE"));
+     add_opt(common_arg(
+         {"--spec-draft-n-cpu-moe", "--spec-draft-ncmoe", "-ncmoed", "--n-cpu-moe-draft"}, "N",
+         "keep the Mixture of Experts (MoE) weights of the first N layers in the CPU for the draft model",
+@@ -4369,7 +4374,7 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
+             }
+             llm_add_n_cpu_ffn_overrides(value, LLM_FFN_EXPS_REGEX, params.speculative.draft.tensor_buft_overrides);
+         }
+-    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}).set_env("LLAMA_ARG_SPEC_DRAFT_N_CPU_MOE"));
++    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI, LLAMA_EXAMPLE_FIT_PARAMS}).set_env("LLAMA_ARG_SPEC_DRAFT_N_CPU_MOE"));
+ 
+     add_opt(common_arg(
+         {"--spec-draft-n-max"}, "N",
+@@ -4380,14 +4385,14 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
+             }
+             params.speculative.draft.n_max = value;
+         }
+-    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_LOOKUP, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}).set_env("LLAMA_ARG_SPEC_DRAFT_N_MAX"));
++    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_LOOKUP, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI, LLAMA_EXAMPLE_FIT_PARAMS}).set_env("LLAMA_ARG_SPEC_DRAFT_N_MAX"));
+     add_opt(common_arg(
+         {"--spec-draft-n-min"}, "N",
+         string_format("minimum number of draft tokens to use for speculative decoding (default: %d)", params.speculative.draft.n_min),
+         [](common_params & params, int value) {
+             params.speculative.draft.n_min = value;
+         }
+-    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_LOOKUP, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}).set_env("LLAMA_ARG_SPEC_DRAFT_N_MIN"));
++    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_LOOKUP, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI, LLAMA_EXAMPLE_FIT_PARAMS}).set_env("LLAMA_ARG_SPEC_DRAFT_N_MIN"));
+     add_opt(common_arg(
+         {"--spec-draft-n-ubatch"}, "N",
+         string_format("physical maximum batch size of the draft context, use a smaller value to spare VRAM (default: %d - same as --n-ubatch)", params.speculative.draft.n_ubatch),
+@@ -4397,7 +4402,7 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
+             }
+             params.speculative.draft.n_ubatch = value;
+         }
+-    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}).set_env("LLAMA_ARG_SPEC_DRAFT_N_UBATCH"));
++    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI, LLAMA_EXAMPLE_FIT_PARAMS}).set_env("LLAMA_ARG_SPEC_DRAFT_N_UBATCH"));
+     add_opt(common_arg(
+         {"--spec-synth-len"}, "L",
+         "target mean synthetic acceptance length, including the target token (benchmarking only)",
+@@ -4437,14 +4442,14 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
+         [](common_params & params, const std::string & value) {
+             params.speculative.draft.p_split = std::stof(value);
+         }
+-    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}).set_env("LLAMA_ARG_SPEC_DRAFT_P_SPLIT"));
++    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI, LLAMA_EXAMPLE_FIT_PARAMS}).set_env("LLAMA_ARG_SPEC_DRAFT_P_SPLIT"));
+     add_opt(common_arg(
+         {"--spec-draft-p-min", "--draft-p-min"}, "P",
+         string_format("minimum speculative decoding probability (greedy) (default: %.2f)", (double)params.speculative.draft.p_min),
+         [](common_params & params, const std::string & value) {
+             params.speculative.draft.p_min = std::stof(value);
+         }
+-    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}).set_env("LLAMA_ARG_SPEC_DRAFT_P_MIN"));
++    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI, LLAMA_EXAMPLE_FIT_PARAMS}).set_env("LLAMA_ARG_SPEC_DRAFT_P_MIN"));
+     add_opt(common_arg(
+         {"--spec-draft-backend-sampling"},
+         {"--no-spec-draft-backend-sampling"},
+@@ -4453,7 +4458,7 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
+         [](common_params & params, bool value) {
+             params.speculative.draft.backend_sampling = value;
+         }
+-    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}).set_env("LLAMA_ARG_SPEC_DRAFT_BACKEND_SAMPLING"));
++    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI, LLAMA_EXAMPLE_FIT_PARAMS}).set_env("LLAMA_ARG_SPEC_DRAFT_BACKEND_SAMPLING"));
+     add_opt(common_arg(
+         {"--spec-draft-sampling"}, "{greedy,probabilistic}",
+         string_format("how the draft is sampled: greedy takes its argmax, probabilistic samples it and has "
+@@ -4468,7 +4473,7 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
+                 throw std::invalid_argument("invalid value, must be one of: greedy, probabilistic");
+             }
+         }
+-    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}).set_env("LLAMA_ARG_SPEC_DRAFT_SAMPLING"));
++    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI, LLAMA_EXAMPLE_FIT_PARAMS}).set_env("LLAMA_ARG_SPEC_DRAFT_SAMPLING"));
+     add_opt(common_arg(
+         {"--spec-draft-device", "-devd", "--device-draft"}, "<dev1,dev2,..>",
+         "comma-separated list of devices to use for offloading the draft model (none = don't offload, default: follows --device)\n"
+@@ -4476,7 +4481,7 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
+         [](common_params & params, const std::string & value) {
+             params.speculative.draft.devices = parse_device_list(value);
+         }
+-    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}));
++    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI, LLAMA_EXAMPLE_FIT_PARAMS}));
+     GGML_ASSERT(params.speculative.draft.n_gpu_layers < 0); // string_format would need to be extended for a default >= 0
+     add_opt(common_arg(
+         {"--spec-draft-ngl", "-ngld", "--gpu-layers-draft", "--n-gpu-layers-draft"}, "N",
+@@ -4496,7 +4501,7 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
+                 fprintf(stderr, "warning: consult docs/build.md for compilation instructions\n");
+             }
+         }
+-    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}).set_env("LLAMA_ARG_N_GPU_LAYERS_DRAFT"));
++    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI, LLAMA_EXAMPLE_FIT_PARAMS}).set_env("LLAMA_ARG_N_GPU_LAYERS_DRAFT"));
+     add_opt(common_arg(
+         {"--spec-draft-model", "-md", "--model-draft"}, "FNAME",
+         "draft model for speculative decoding (default: unused)",
+@@ -4504,7 +4509,7 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
+             params.speculative.draft.mparams.path = value;
+             params.speculative.draft.mparams.hf_file = value; // will be used if --spec-draft-hf is set
+         }
+-    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI, LLAMA_EXAMPLE_IMATRIX}).set_env("LLAMA_ARG_SPEC_DRAFT_MODEL"));
++    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI, LLAMA_EXAMPLE_IMATRIX, LLAMA_EXAMPLE_FIT_PARAMS}).set_env("LLAMA_ARG_SPEC_DRAFT_MODEL"));
+     add_opt(common_arg(
+         {"--spec-type"}, common_speculative_all_types_str(),
+         string_format("comma-separated list of types of speculative decoding to use (default: %s)\n",
+@@ -4514,7 +4519,7 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
+             auto types = common_speculative_types_from_names(types_str);
+             params.speculative.types.insert(params.speculative.types.end(), types.begin(), types.end());
+         }
+-    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}).set_env("LLAMA_ARG_SPEC_TYPE"));
++    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI, LLAMA_EXAMPLE_FIT_PARAMS}).set_env("LLAMA_ARG_SPEC_TYPE"));
+     add_opt(common_arg(
+         {"--spec-ngram-mod-n-min"}, "N",
+         string_format("minimum number of ngram tokens to use for ngram-based speculative decoding (default: %d)", params.speculative.ngram_mod.n_min),
+diff --git a/common/common.h b/common/common.h
+index b42fcfcb8..0bbbfbec9 100644
+--- a/common/common.h
++++ b/common/common.h
+@@ -540,6 +540,7 @@ struct common_params {
+     float   tensor_split[128]  = {0};   // how split tensors should be distributed across GPUs
+     bool    fit_params         = true;  // whether to fit unset model/context parameters to free device memory
+     bool    fit_params_print   = false; // print the estimated required memory to run the model
++    bool    fit_params_print_json = false; // print estimated required memory as structured JSON
+     int32_t fit_params_min_ctx = 4096;  // minimum context size to set when trying to reduce memory use
+ 
+     // margin per device in bytes for fitting parameters to free memory:
+diff --git a/common/fit.cpp b/common/fit.cpp
+index 09ef43122..744c86cd3 100644
+--- a/common/fit.cpp
++++ b/common/fit.cpp
+@@ -4,17 +4,45 @@
+ #include "json.h"
+ #include "llama-cpp.h"
+ #include "log.h"
++#include "speculative.h"
+ 
+ #include "../src/llama-ext.h"
+ 
++#include <algorithm>
+ #include <array>
+ #include <cassert>
+-#include <stdexcept>
+ #include <cinttypes>
++#include <cmath>
++#include <cstdlib>
++#include <map>
+ #include <set>
++#include <stdexcept>
+ #include <string>
+ #include <vector>
+ 
++static std::vector<ggml_backend_dev_t> common_model_simple_devices(const llama_model * model) {
++    std::vector<ggml_backend_dev_t> out;
++    const int n_raw = llama_model_n_devices(model);
++    for (int i = 0; i < n_raw; i++) {
++        ggml_backend_dev_t dev = llama_model_get_device(model, i);
++        if (dev == nullptr) {
++            continue;
++        }
++        if (ggml_backend_dev_is_meta(dev)) {
++            const size_t n_sub = ggml_backend_meta_dev_n_devs(dev);
++            for (size_t j = 0; j < n_sub; j++) {
++                ggml_backend_dev_t sdev = ggml_backend_meta_dev_simple_dev(dev, j);
++                if (sdev != nullptr && std::find(out.begin(), out.end(), sdev) == out.end()) {
++                    out.push_back(sdev);
++                }
++            }
++        } else if (std::find(out.begin(), out.end(), dev) == out.end()) {
++            out.push_back(dev);
++        }
++    }
++    return out;
++}
++
+ // this enum is only used in llama_params_fit_impl but needs to be defined outside of it to fix a Windows compilation issue
+ // enum to identify part of a layer for distributing its tensors:
+ enum common_layer_fraction_t {
+@@ -83,12 +111,13 @@ static std::vector<llama_device_memory_data> common_get_device_memory_data_impl(
+         throw std::runtime_error("failed to create llama_context from model");
+     }
+ 
+-    const size_t nd = llama_model_n_devices(model);
++    const std::vector<ggml_backend_dev_t> simple_devs = common_model_simple_devices(model);
++    const size_t nd = simple_devs.size();
+     std::vector<llama_device_memory_data> ret(nd + 1);
+     ret.back().model_lazy = llama_model_lazy_size(model);
+     for (size_t i = 0; i < nd; i++) {
+-        ret[i].moe_borrow_n_tokens = llama_model_moe_cache_borrow_n_tokens(model, llama_model_get_device(model, i));
+-        ret[i].moe_borrow          = llama_get_moe_cache_borrow_size(ctx, llama_model_get_device(model, i));
++        ret[i].moe_borrow_n_tokens = llama_model_moe_cache_borrow_n_tokens(model, simple_devs[i]);
++        ret[i].moe_borrow          = llama_get_moe_cache_borrow_size(ctx, simple_devs[i]);
+     }
+     for (llama_device_memory_data & dmd : ret) {
+         dmd.compute_shareable = llama_get_compute_shareable(ctx);
+@@ -109,7 +138,7 @@ static std::vector<llama_device_memory_data> common_get_device_memory_data_impl(
+             continue;
+         }
+         for (size_t i = 0; i < nd; i++) {
+-            if (dev == llama_model_get_device(model, i)) {
++            if (dev == simple_devs[i]) {
+                 ret[i].mb.model   += mb.model;
+                 ret[i].mb.context += mb.context;
+                 ret[i].mb.compute += mb.compute;
+@@ -130,7 +159,7 @@ static std::vector<llama_device_memory_data> common_get_device_memory_data_impl(
+         ret.back().total = total;
+     }
+     for (size_t i = 0; i < nd; i++) {
+-        ggml_backend_dev_t dev = llama_model_get_device(model, i);
++        ggml_backend_dev_t dev = simple_devs[i];
+ 
+         size_t free;
+         size_t total;
+@@ -153,10 +182,7 @@ static std::vector<llama_device_memory_data> common_get_device_memory_data_impl(
+         ret[i].total = total;
+     }
+ 
+-    devs.clear();
+-    for (int i = 0; i < llama_model_n_devices(model); i++) {
+-        devs.push_back(llama_model_get_device(model, i));
+-    }
++    devs = simple_devs;
+ 
+     hp_ngl         = llama_model_n_layer(model);
+     if (mparams->load_mtp) {
+@@ -1046,10 +1072,7 @@ enum common_params_fit_status common_fit_params(
+ std::vector<common_memory_breakdown_row> common_memory_breakdown_rows(const struct llama_context * ctx) {
+     const auto * model = llama_get_model(ctx);
+ 
+-    std::vector<ggml_backend_dev_t> devices;
+-    for (int i = 0; i < llama_model_n_devices(model); i++) {
+-        devices.push_back(llama_model_get_device(model, i));
+-    }
++    const std::vector<ggml_backend_dev_t> devices = common_model_simple_devices(model);
+ 
+     llama_memory_breakdown memory_breakdown = llama_get_memory_breakdown(ctx);
+ 
+@@ -1274,3 +1297,272 @@ void common_fit_print(
+     }
+     printf("\n");
+ }
++
++void common_fit_print_json(common_params & params) {
++    const ggml_log_level log_level = params.verbosity >= LOG_LEVEL_DEBUG ? GGML_LOG_LEVEL_DEBUG : GGML_LOG_LEVEL_ERROR;
++
++    params.speculative.draft.ctx_paired = true;
++
++    const bool has_draft = params.speculative.has_dft();
++    const bool spec_mtp  = std::find(params.speculative.types.begin(),
++                                     params.speculative.types.end(),
++                                     COMMON_SPECULATIVE_TYPE_DRAFT_MTP) != params.speculative.types.end();
++    const bool has_block_draft = std::any_of(
++            params.speculative.types.begin(), params.speculative.types.end(),
++            [](common_speculative_type t) {
++                return t == COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH  ||
++                       t == COMMON_SPECULATIVE_TYPE_DRAFT_DSPARK  ||
++                       t == COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH2 ||
++                       t == COMMON_SPECULATIVE_TYPE_DRAFT_LILICORR;
++            });
++
++    auto mparams = common_model_params_to_llama(params);
++    auto cparams = common_context_params_to_llama(params);
++
++    std::vector<ggml_backend_dev_t> devs;
++    uint32_t hp_ngl = 0;
++    uint32_t hp_nsk = 0;
++    uint32_t hp_nct = 0;
++    uint32_t hp_nex = 0;
++
++    common_fit_loaded loaded_main;
++    auto dmd_main = common_get_device_memory_data_impl(
++            params.model.get_paths(), &mparams, &cparams,
++            devs, hp_ngl, hp_nsk, hp_nct, hp_nex, &loaded_main, log_level);
++    GGML_ASSERT(dmd_main.size() == devs.size() + 1);
++
++    struct dev_accum {
++        ggml_backend_dev_t dev = nullptr;
++        size_t   model_bytes         = 0;
++        size_t   context_bytes       = 0;
++        size_t   compute_bytes       = 0;
++        size_t   draft_model_bytes   = 0;
++        size_t   draft_context_bytes = 0;
++        size_t   draft_compute_bytes = 0;
++        size_t   extra_compute_bytes = 0;
++        size_t   repack_bytes        = 0;
++        size_t   moe_borrow_bytes    = 0;
++        uint32_t moe_borrow_n_tokens = 0;
++    };
++
++    std::vector<dev_accum> acc(devs.size());
++    for (size_t i = 0; i < devs.size(); ++i) {
++        acc[i].dev                 = devs[i];
++        acc[i].model_bytes         = dmd_main[i].mb.model;
++        acc[i].context_bytes       = dmd_main[i].mb.context;
++        acc[i].compute_bytes       = dmd_main[i].mb.compute;
++        acc[i].moe_borrow_bytes    = dmd_main[i].moe_borrow;
++        acc[i].moe_borrow_n_tokens = dmd_main[i].moe_borrow_n_tokens;
++    }
++
++    auto find_or_add_dev = [&](ggml_backend_dev_t dev) -> size_t {
++        for (size_t i = 0; i < acc.size(); ++i) {
++            if (acc[i].dev == dev) {
++                return i;
++            }
++        }
++        dev_accum item;
++        item.dev = dev;
++        acc.push_back(item);
++        return acc.size() - 1;
++    };
++
++    size_t host_model   = dmd_main.back().mb.model;
++    size_t host_context = dmd_main.back().mb.context;
++    size_t host_compute = dmd_main.back().mb.compute;
++    size_t host_lazy    = dmd_main.back().model_lazy;
++
++    bool     bw_fast_active = llama_get_bw_fast_repack_active(loaded_main.ctx.get());
++    uint32_t bw_floor_gib   = llama_get_bw_fast_repack_floor_gib(loaded_main.ctx.get());
++    for (const auto & [dev, bytes] : llama_get_bw_fast_repack_breakdown(loaded_main.ctx.get())) {
++        if (dev != nullptr && bytes > 0) {
++            acc[find_or_add_dev(dev)].repack_bytes += bytes;
++        }
++    }
++
++    const uint32_t n_ctx_actual = llama_n_ctx(loaded_main.ctx.get());
++    bool draft_included = false;
++
++    if (has_draft || spec_mtp) {
++        try {
++            common_fit_log_scope log_scope(log_level);
++
++            common_params params_dft = common_base_params_to_speculative(params);
++            auto mparams_dft = common_model_params_to_llama(params_dft);
++            auto cparams_dft = common_context_params_to_llama(params_dft);
++
++            if (spec_mtp) {
++                cparams_dft.ctx_type = LLAMA_CONTEXT_TYPE_MTP;
++            }
++            cparams_dft.n_rs_seq  = 0;
++            cparams_dft.n_ctx     = n_ctx_actual;
++            cparams_dft.ctx_other = loaded_main.ctx.get();
++
++            mparams_dft.no_alloc  = true;
++            mparams_dft.load_mode = LLAMA_LOAD_MODE_NONE;
++
++            llama_model_ptr   owned_dft_model;
++            llama_model     * model_dft = nullptr;
++            if (has_draft) {
++                owned_dft_model.reset(common_model_load(params_dft.model.get_paths(), mparams_dft));
++                if (!owned_dft_model) {
++                    throw std::runtime_error("failed to load draft model");
++                }
++                model_dft = owned_dft_model.get();
++            } else {
++                model_dft = loaded_main.model.get();
++            }
++
++            llama_context_ptr ctx_dft(llama_init_from_model(model_dft, cparams_dft));
++            if (!ctx_dft) {
++                throw std::runtime_error("failed to create draft context");
++            }
++
++            const bool shared_compute = llama_get_sched_is_child(ctx_dft.get());
++            const llama_memory_breakdown mb_dft = llama_get_memory_breakdown(ctx_dft.get());
++
++            std::map<size_t, size_t> dft_compute_raw;
++            for (const auto & [buft, mb] : mb_dft) {
++                if (ggml_backend_buft_is_host(buft)) {
++                    if (has_draft) {
++                        host_model += mb.model;
++                    }
++                    host_context += mb.context;
++                    if (!shared_compute) {
++                        host_compute += mb.compute;
++                    } else if (mb.compute > host_compute) {
++                        host_compute = mb.compute;
++                    }
++                    continue;
++                }
++                ggml_backend_dev_t dev = ggml_backend_buft_get_device(buft);
++                if (dev == nullptr) {
++                    continue;
++                }
++                const size_t idx = find_or_add_dev(dev);
++                if (has_draft) {
++                    acc[idx].draft_model_bytes += mb.model;
++                }
++                acc[idx].draft_context_bytes += mb.context;
++                dft_compute_raw[idx]         += mb.compute;
++            }
++            for (const auto & [idx, raw_comp] : dft_compute_raw) {
++                if (shared_compute) {
++                    if (raw_comp > acc[idx].compute_bytes) {
++                        acc[idx].draft_compute_bytes += raw_comp - acc[idx].compute_bytes;
++                    }
++                } else {
++                    acc[idx].draft_compute_bytes += raw_comp;
++                }
++            }
++
++            bw_fast_active = bw_fast_active || llama_get_bw_fast_repack_active(ctx_dft.get());
++            for (const auto & [dev, bytes] : llama_get_bw_fast_repack_breakdown(ctx_dft.get())) {
++                if (dev != nullptr && bytes > 0) {
++                    acc[find_or_add_dev(dev)].repack_bytes += bytes;
++                }
++            }
++
++            // Account for DFlash/DSpark target layer-input device buffer (layer_inp_dev_alloc).
++            if (has_block_draft && has_draft && model_dft != nullptr) {
++                const uint32_t  n_extract = llama_model_target_layer_ids_n(model_dft);
++                const int32_t * ids       = llama_model_target_layer_ids(model_dft);
++                const char    * env       = getenv("LLAMA_DFLASH_DEV");
++                const bool      env_ok    = (env == nullptr || std::atoi(env) != 0);
++                const bool      ascending = n_extract > 0 && ids != nullptr &&
++                        std::adjacent_find(ids, ids + n_extract,
++                                [](int32_t a, int32_t b) { return a >= b; }) == ids + n_extract;
++                if (n_extract > 0 && ascending && env_ok) {
++                    const size_t n_embd_tgt = (size_t) llama_model_n_embd(loaded_main.model.get());
++                    const size_t bytes      = (size_t) n_extract * n_embd_tgt * (size_t) cparams.n_batch * sizeof(float);
++                    ggml_backend_dev_t dev_out = llama_model_dev_output(loaded_main.model.get());
++                    if (dev_out != nullptr) {
++                        if (ggml_backend_dev_is_meta(dev_out)) {
++                            const size_t n_sub = ggml_backend_meta_dev_n_devs(dev_out);
++                            for (size_t j = 0; j < n_sub; ++j) {
++                                ggml_backend_dev_t sdev = ggml_backend_meta_dev_simple_dev(dev_out, j);
++                                if (sdev != nullptr) {
++                                    acc[find_or_add_dev(sdev)].extra_compute_bytes += bytes;
++                                }
++                            }
++                        } else if (!ggml_backend_buft_is_host(ggml_backend_dev_buffer_type(dev_out))) {
++                            acc[find_or_add_dev(dev_out)].extra_compute_bytes += bytes;
++                        }
++                    }
++                }
++            }
++
++            // Account for MTP h_nextn device buffer (h_nextn_dev_alloc, only when dev_output supports events).
++            if (spec_mtp) {
++                ggml_backend_dev_t dev_out = llama_model_dev_output(loaded_main.model.get());
++                if (dev_out != nullptr && !ggml_backend_dev_is_meta(dev_out)) {
++                    ggml_backend_dev_props props;
++                    ggml_backend_dev_get_props(dev_out, &props);
++                    if (props.caps.events && !ggml_backend_buft_is_host(ggml_backend_dev_buffer_type(dev_out))) {
++                        const size_t n_embd_nextn = (size_t) llama_model_n_embd_nextn(loaded_main.model.get());
++                        const size_t bytes        = n_embd_nextn * (size_t) (cparams.n_batch + cparams.n_seq_max) * sizeof(float);
++                        acc[find_or_add_dev(dev_out)].extra_compute_bytes += bytes;
++                    }
++                }
++            }
++
++            draft_included = true;
++        } catch (const std::exception & e) {
++            LOG_WRN("%s: draft probe failed, reporting target only: %s\n", __func__, e.what());
++        }
++    }
++
++    auto to_mib = [](size_t bytes) -> double {
++        return std::round((double) bytes / (1024.0 * 1024.0) * 100.0) / 100.0;
++    };
++
++    const char * split_str = "layer";
++    switch (mparams.split_mode) {
++        case LLAMA_SPLIT_MODE_NONE:   split_str = "none";   break;
++        case LLAMA_SPLIT_MODE_LAYER:  split_str = "layer";  break;
++        case LLAMA_SPLIT_MODE_ROW:    split_str = "row";    break;
++        case LLAMA_SPLIT_MODE_TENSOR: split_str = "tensor"; break;
++    }
++
++    const char * reap_env = getenv("LLAMA_REAP_PROFILE");
++    const bool reap_active = (reap_env != nullptr && reap_env[0] != '\0');
++
++    common_json j_devs = common_json::array();
++    for (const auto & d : acc) {
++        j_devs.push_back({
++            {"name",                ggml_backend_dev_name(d.dev)},
++            {"model_mib",           to_mib(d.model_bytes)},
++            {"context_mib",         to_mib(d.context_bytes)},
++            {"compute_mib",         to_mib(d.compute_bytes)},
++            {"draft_model_mib",     to_mib(d.draft_model_bytes)},
++            {"draft_context_mib",   to_mib(d.draft_context_bytes)},
++            {"draft_compute_mib",   to_mib(d.draft_compute_bytes)},
++            {"extra_compute_mib",   to_mib(d.extra_compute_bytes)},
++            {"repack_mib",          to_mib(d.repack_bytes)},
++            {"moe_borrow_mib",      to_mib(d.moe_borrow_bytes)},
++            {"moe_borrow_n_tokens", d.moe_borrow_n_tokens},
++        });
++    }
++
++    common_json out = {
++        {"schema",              1},
++        {"split_mode",          split_str},
++        {"n_ctx",               n_ctx_actual},
++        {"n_parallel",          cparams.n_seq_max},
++        {"kv_unified",          cparams.kv_unified},
++        {"draft_included",      draft_included},
++        {"reap_active",         reap_active},
++        {"bw_fast_enabled",     bw_fast_active},
++        {"bw_repack_floor_gib", bw_floor_gib},
++        {"devices",             j_devs},
++        {"host", {
++            {"model_mib",   to_mib(host_model)},
++            {"context_mib", to_mib(host_context)},
++            {"compute_mib", to_mib(host_compute)},
++            {"lazy_mib",    to_mib(host_lazy)},
++        }},
++    };
++
++    printf("%s\n", out.dump().c_str());
++    fflush(stdout);
++}
+diff --git a/common/fit.h b/common/fit.h
+index 914a3c006..b3579ba96 100644
+--- a/common/fit.h
++++ b/common/fit.h
+@@ -42,12 +42,17 @@ common_params_fit_status common_fit_params(
+        const common_fit_extra_model * extra,                  // model to fit alongside the main one, nullptr if there is none
+                      ggml_log_level   log_level);            // minimum log level to print during fitting, lower levels go to debug log
+ 
++struct common_params;
++
+ // print estimated memory to stdout
+ void common_fit_print(
+      const std::vector<std::string> & paths_model,
+                  llama_model_params * mparams,
+                llama_context_params * cparams);
+ 
++// print structured JSON estimated memory needs (main + draft/MTP + BW_FAST repack) to stdout
++void common_fit_print_json(common_params & params);
++
+ void common_memory_breakdown_print(const llama_context * ctx);
+ 
+ // one row of the memory breakdown: a device, the host or another buffer type
+diff --git a/ggml/include/ggml-backend.h b/ggml/include/ggml-backend.h
+index 2c8434b8c..1d629f4fa 100644
+--- a/ggml/include/ggml-backend.h
++++ b/ggml/include/ggml-backend.h
+@@ -463,6 +463,21 @@ extern "C" {
+     GGML_API ggml_backend_dev_t ggml_backend_meta_device(
+         ggml_backend_dev_t * devs, size_t n_devs, ggml_backend_meta_get_split_state_t get_split_state, void * get_split_state_ud);
+ 
++    // meta device / buffer type / buffer inspection and no-alloc per-device sizing
++    GGML_API bool                       ggml_backend_dev_is_meta                 (ggml_backend_dev_t dev);
++    GGML_API size_t                     ggml_backend_meta_dev_n_devs             (ggml_backend_dev_t meta_dev);
++    GGML_API ggml_backend_dev_t         ggml_backend_meta_dev_simple_dev         (ggml_backend_dev_t meta_dev, size_t index);
++    GGML_API bool                       ggml_backend_buft_is_meta                (ggml_backend_buffer_type_t buft);
++    GGML_API size_t                     ggml_backend_meta_buft_n_bufts           (ggml_backend_buffer_type_t meta_buft);
++    GGML_API ggml_backend_buffer_type_t ggml_backend_meta_buft_simple_buft       (ggml_backend_buffer_type_t meta_buft, size_t index);
++    GGML_API bool                       ggml_backend_buffer_is_meta              (ggml_backend_buffer_t buf);
++    GGML_API size_t                     ggml_backend_meta_buffer_n_bufs          (ggml_backend_buffer_t meta_buf);
++    GGML_API ggml_backend_buffer_t      ggml_backend_meta_buffer_simple_buffer   (ggml_backend_buffer_t meta_buf, size_t index);
++    GGML_API struct ggml_backend_meta_split_state ggml_backend_meta_buft_get_tensor_split_state(
++        ggml_backend_buffer_type_t meta_buft, const struct ggml_tensor * tensor);
++    GGML_API void                       ggml_backend_meta_buft_get_ctx_alloc_sizes(
++        ggml_backend_buffer_type_t meta_buft, struct ggml_context * ctx, size_t * sizes_out);
++
+     //
+     // Utils
+     //
+diff --git a/ggml/src/ggml-backend-meta.cpp b/ggml/src/ggml-backend-meta.cpp
+index b7c41cb65..d6624274a 100644
+--- a/ggml/src/ggml-backend-meta.cpp
++++ b/ggml/src/ggml-backend-meta.cpp
+@@ -83,7 +83,7 @@ struct ggml_backend_meta_device_context {
+     }
+ };
+ 
+-static bool ggml_backend_dev_is_meta(ggml_backend_dev_t dev);
++bool ggml_backend_dev_is_meta(ggml_backend_dev_t dev);
+ 
+ static const char * ggml_backend_meta_device_get_name(ggml_backend_dev_t dev) {
+     GGML_ASSERT(ggml_backend_dev_is_meta(dev));
+@@ -201,17 +201,17 @@ static const ggml_backend_device_i ggml_backend_meta_device_iface = {
+     /* .event_synchronize    = */ nullptr,
+ };
+ 
+-static bool ggml_backend_dev_is_meta(ggml_backend_dev_t dev) {
++bool ggml_backend_dev_is_meta(ggml_backend_dev_t dev) {
+     return dev != nullptr && dev->iface.get_name == ggml_backend_meta_device_iface.get_name;
+ }
+ 
+-static size_t ggml_backend_meta_dev_n_devs(ggml_backend_dev_t meta_dev) {
++size_t ggml_backend_meta_dev_n_devs(ggml_backend_dev_t meta_dev) {
+     GGML_ASSERT(ggml_backend_dev_is_meta(meta_dev));
+     const ggml_backend_meta_device_context * meta_dev_ctx = (const ggml_backend_meta_device_context *) meta_dev->context;
+     return meta_dev_ctx->simple_devs.size();
+ }
+ 
+-static ggml_backend_dev_t ggml_backend_meta_dev_simple_dev(ggml_backend_dev_t meta_dev, size_t index) {
++ggml_backend_dev_t ggml_backend_meta_dev_simple_dev(ggml_backend_dev_t meta_dev, size_t index) {
+     GGML_ASSERT(ggml_backend_dev_is_meta(meta_dev));
+     const ggml_backend_meta_device_context * meta_dev_ctx = (const ggml_backend_meta_device_context *) meta_dev->context;
+     GGML_ASSERT(index < meta_dev_ctx->simple_devs.size());
+@@ -275,7 +275,7 @@ struct ggml_backend_meta_buffer_type_context {
+     }
+ };
+ 
+-static size_t ggml_backend_meta_buft_n_bufts(ggml_backend_buffer_type_t meta_buft) {
++size_t ggml_backend_meta_buft_n_bufts(ggml_backend_buffer_type_t meta_buft) {
+     GGML_ASSERT(ggml_backend_buft_is_meta(meta_buft));
+     const ggml_backend_meta_buffer_type_context * meta_buft_ctx = (const ggml_backend_meta_buffer_type_context *) meta_buft->context;
+     return meta_buft_ctx->simple_bufts.size();
+@@ -287,7 +287,7 @@ static const char * ggml_backend_meta_buffer_type_get_name(ggml_backend_buffer_t
+     return meta_buft_ctx->name.c_str();
+ }
+ 
+-static ggml_backend_buffer_type_t ggml_backend_meta_buft_simple_buft(ggml_backend_buffer_type_t meta_buft, size_t index) {
++ggml_backend_buffer_type_t ggml_backend_meta_buft_simple_buft(ggml_backend_buffer_type_t meta_buft, size_t index) {
+     GGML_ASSERT(ggml_backend_buft_is_meta(meta_buft));
+     const ggml_backend_meta_buffer_type_context * meta_buft_ctx = (const ggml_backend_meta_buffer_type_context *) meta_buft->context;
+     GGML_ASSERT(index < meta_buft_ctx->simple_bufts.size());
+@@ -469,19 +469,140 @@ static void ggml_backend_meta_buffer_free_buffer(ggml_backend_buffer_t buffer) {
+     delete buf_ctx;
+ }
+ 
+-static size_t ggml_backend_meta_buffer_n_bufs(ggml_backend_buffer_t meta_buf) {
++size_t ggml_backend_meta_buffer_n_bufs(ggml_backend_buffer_t meta_buf) {
+     GGML_ASSERT(ggml_backend_buffer_is_meta(meta_buf));
+     ggml_backend_meta_buffer_context * buf_ctx = (ggml_backend_meta_buffer_context *) meta_buf->context;
+     return buf_ctx->bufs.size();
+ }
+ 
+-static ggml_backend_buffer_t ggml_backend_meta_buffer_simple_buffer(ggml_backend_buffer_t meta_buf, size_t index) {
++ggml_backend_buffer_t ggml_backend_meta_buffer_simple_buffer(ggml_backend_buffer_t meta_buf, size_t index) {
+     GGML_ASSERT(ggml_backend_buffer_is_meta(meta_buf));
+     ggml_backend_meta_buffer_context * buf_ctx = (ggml_backend_meta_buffer_context *) meta_buf->context;
+     GGML_ASSERT(index < buf_ctx->bufs.size());
+     return buf_ctx->bufs[index].get();
+ }
+ 
++struct ggml_backend_meta_split_state ggml_backend_meta_buft_get_tensor_split_state(
++        ggml_backend_buffer_type_t meta_buft, const struct ggml_tensor * tensor) {
++    GGML_ASSERT(ggml_backend_buft_is_meta(meta_buft));
++    if (tensor == nullptr || ggml_nelements(tensor) == 0) {
++        return {GGML_BACKEND_SPLIT_AXIS_UNKNOWN, {0}, {1}, 1};
++    }
++    const size_t n_bufts = ggml_backend_meta_buft_n_bufts(meta_buft);
++    ggml_backend_dev_t dev = ggml_backend_buft_get_device(meta_buft);
++    const ggml_backend_meta_device_context * dev_ctx = (const ggml_backend_meta_device_context *) dev->context;
++    ggml_backend_meta_split_state ret = dev_ctx->get_split_state(tensor, dev_ctx->get_split_state_ud);
++    if (ret.axis >= 0 && ret.axis < GGML_MAX_DIMS) {
++        const int64_t granularity = ret.axis == GGML_BACKEND_SPLIT_AXIS_0 ? ggml_blck_size(tensor->type) : 1;
++        int64_t ne_sum = 0;
++        int64_t ne_dev[GGML_BACKEND_META_MAX_DEVICES] = {0};
++        for (size_t s = 0; s < ret.n_segments; s++) {
++            for (size_t j = 0; j < n_bufts; j++) {
++                GGML_ASSERT(ret.ne[s*n_bufts + j] % granularity == 0);
++                const int64_t ne_sj = ret.ne[s*n_bufts + j] * ret.nr[s];
++                ne_sum += ne_sj;
++                ne_dev[j] += ne_sj;
++            }
++        }
++        GGML_ASSERT(ne_sum == tensor->ne[ret.axis]);
++        if (n_bufts > 1) {
++            size_t n_active_devs = 0;
++            size_t j_single = 0;
++            for (size_t j = 0; j < n_bufts; j++) {
++                if (ne_dev[j] > 0) {
++                    n_active_devs++;
++                    j_single = j;
++                }
++            }
++            if (n_active_devs == 1) {
++                ret.axis = GGML_BACKEND_SPLIT_AXIS_NONE;
++                memset(ret.ne, 0, sizeof(ret.ne));
++                ret.ne[j_single] = 1;
++                ret.nr[0] = 1;
++                ret.n_segments = 1;
++            }
++        }
++    } else if (ret.axis == GGML_BACKEND_SPLIT_AXIS_MIRRORED || ret.axis == GGML_BACKEND_SPLIT_AXIS_PARTIAL || ret.axis == GGML_BACKEND_SPLIT_AXIS_NONE) {
++        GGML_ASSERT(ret.n_segments == 1);
++        GGML_ASSERT(ret.nr[0] == 1);
++    }
++    return ret;
++}
++
++void ggml_backend_meta_buft_get_ctx_alloc_sizes(
++        ggml_backend_buffer_type_t meta_buft, struct ggml_context * ctx, size_t * sizes_out) {
++    GGML_ASSERT(ggml_backend_buft_is_meta(meta_buft));
++    GGML_ASSERT(ctx != nullptr && sizes_out != nullptr);
++    const size_t n_simple = ggml_backend_meta_buft_n_bufts(meta_buft);
++    for (size_t j = 0; j < n_simple; j++) {
++        sizes_out[j] = 0;
++    }
++
++    int n_tensors = 0;
++    for (ggml_tensor * t = ggml_get_first_tensor(ctx); t != nullptr; t = ggml_get_next_tensor(ctx, t)) {
++        if (t->data == nullptr && t->view_src == nullptr) {
++            n_tensors++;
++        }
++    }
++    if (n_tensors == 0) {
++        return;
++    }
++
++    const ggml_init_params params = {
++        /*.mem_size   =*/ (size_t) n_tensors * ggml_tensor_overhead(),
++        /*.mem_buffer =*/ nullptr,
++        /*.no_alloc   =*/ true,
++    };
++    std::vector<ggml_context_ptr> simple_ctxs;
++    simple_ctxs.reserve(n_simple);
++    for (size_t j = 0; j < n_simple; j++) {
++        simple_ctxs.emplace_back(ggml_init(params));
++    }
++
++    for (ggml_tensor * t = ggml_get_first_tensor(ctx); t != nullptr; t = ggml_get_next_tensor(ctx, t)) {
++        if (t->data != nullptr || t->view_src != nullptr) {
++            continue;
++        }
++        const ggml_backend_meta_split_state ss = ggml_backend_meta_buft_get_tensor_split_state(meta_buft, t);
++        if (ss.axis == GGML_BACKEND_SPLIT_AXIS_UNKNOWN) {
++            continue;
++        }
++        const int split_dim = ss.axis;
++        for (size_t j = 0; j < n_simple; j++) {
++            int64_t ne[GGML_MAX_DIMS];
++            for (int k = 0; k < GGML_MAX_DIMS; k++) {
++                ne[k] = t->ne[k];
++            }
++            if (split_dim >= 0 && split_dim < GGML_MAX_DIMS) {
++                ne[split_dim] = 0;
++                for (size_t s = 0; s < ss.n_segments; s++) {
++                    ne[split_dim] += ss.ne[s*n_simple + j] * ss.nr[s];
++                }
++            } else if (split_dim == GGML_BACKEND_SPLIT_AXIS_NONE && ss.ne[j] == 0) {
++                for (int k = 0; k < GGML_MAX_DIMS; k++) {
++                    ne[k] = 0;
++                }
++            }
++            bool any_zero = false;
++            for (int k = 0; k < GGML_MAX_DIMS; k++) {
++                if (ne[k] == 0) {
++                    any_zero = true;
++                    break;
++                }
++            }
++            if (!any_zero) {
++                ggml_tensor * t_ij = ggml_new_tensor(simple_ctxs[j].get(), t->type, GGML_MAX_DIMS, ne);
++                ggml_set_name(t_ij, t->name);
++            }
++        }
++    }
++
++    for (size_t j = 0; j < n_simple; j++) {
++        ggml_backend_buffer_type_t simple_buft = ggml_backend_meta_buft_simple_buft(meta_buft, j);
++        sizes_out[j] = ggml_backend_alloc_ctx_tensors_from_buft_size(simple_ctxs[j].get(), simple_buft);
++    }
++}
++
+ static struct ggml_tensor * ggml_backend_meta_buffer_simple_tensor(const struct ggml_tensor * tensor, size_t index) {
+     GGML_ASSERT(ggml_backend_buffer_is_meta(tensor->buffer));
+     ggml_backend_meta_buffer_context * buf_ctx = (ggml_backend_meta_buffer_context *) tensor->buffer->context;
+diff --git a/src/llama-context.cpp b/src/llama-context.cpp
+index 7c18bab07..8776ef1c6 100644
+--- a/src/llama-context.cpp
++++ b/src/llama-context.cpp
+@@ -16,13 +16,17 @@
+ #include "llama.h"
+ 
+ #include <algorithm>
++#include <cctype>
+ #include <cinttypes>
+ #include <cmath>
++#include <cstdlib>
+ #include <cstring>
+ #include <limits>
++#include <set>
+ #include <stdexcept>
+ #include <string>
+ #include <unordered_map>
++#include <unordered_set>
+ 
+ //
+ // llama_context
+@@ -1209,6 +1213,9 @@ void llama_context::sched_reserve() {
+         if (!gf) {
+             throw std::runtime_error("failed to allocate compute pp buffers");
+         }
++        if (model.no_alloc()) {
++            estimate_bw_fast_repack(gf);
++        }
+     }
+ 
+     for (size_t i = 0; i < backend_ptrs.size(); ++i) {
+@@ -4686,19 +4693,325 @@ llama_memory_breakdown llama_context::memory_breakdown() const {
+         for (size_t i = 0; i < backends.size(); ++i) {
+             ggml_backend_t             backend = backends[i].get();
+             ggml_backend_buffer_type_t buft    = ggml_backend_sched_get_buffer_type(sched.get(), backend);
+-            ret[buft].compute += backend_buf_exp_size[i];
++            if (ggml_backend_buft_is_meta(buft)) {
++                const size_t n_sub = ggml_backend_meta_buft_n_bufts(buft);
++                for (size_t j = 0; j < n_sub; ++j) {
++                    ret[ggml_backend_meta_buft_simple_buft(buft, j)].compute += backend_buf_exp_size[i];
++                }
++            } else {
++                ret[buft].compute += backend_buf_exp_size[i];
++            }
+         }
+     } else if (!sched_child) {
+         // the compute buffers shared with the parent context are counted by the parent
+         for (const auto & backend_ptr : backends) {
+             ggml_backend_t             backend = backend_ptr.get();
+             ggml_backend_buffer_type_t buft    = ggml_backend_sched_get_buffer_type(sched.get(), backend);
+-            ret[buft].compute += ggml_backend_sched_get_buffer_size(sched.get(), backend);
++            const size_t               sz      = ggml_backend_sched_get_buffer_size(sched.get(), backend);
++            if (ggml_backend_buft_is_meta(buft)) {
++                const size_t n_sub = ggml_backend_meta_buft_n_bufts(buft);
++                for (size_t j = 0; j < n_sub; ++j) {
++                    ret[ggml_backend_meta_buft_simple_buft(buft, j)].compute += sz;
++                }
++            } else {
++                ret[buft].compute += sz;
++            }
+         }
+     }
+     return ret;
+ }
+ 
++void llama_context::estimate_bw_fast_repack(ggml_cgraph * gf) {
++    bw_repack_bytes.clear();
++    bw_repack_active    = false;
++    bw_repack_floor_gib = 12;
++
++    if (gf == nullptr || cparams.ctx_type == LLAMA_CONTEXT_TYPE_MTP) {
++        return;
++    }
++
++    auto env_flag = [](const char * name, bool default_val) -> bool {
++        const char * v = getenv(name);
++        if (v == nullptr || v[0] == '\0') {
++            return default_val;
++        }
++        return std::strcmp(v, "0") != 0;
++    };
++
++    if (const char * fv = getenv("GGML_CUDA_BLACKWELL_FAST_REPACK_FLOOR_GB"); fv != nullptr && fv[0] != '\0') {
++        const long long gb = std::atoll(fv);
++        bw_repack_floor_gib = gb >= 0 ? (uint32_t) gb : 12u;
++    }
++
++    const bool bw_fast_on      = env_flag("GGML_CUDA_BLACKWELL_FAST", false);
++    const bool bw_fast_mm      = env_flag("GGML_CUDA_BLACKWELL_FAST_MM", bw_fast_on);
++    const bool bw_repack_cache = env_flag("GGML_CUDA_BLACKWELL_FAST_REPACK_CACHE", true);
++    if (!bw_fast_mm || !bw_repack_cache) {
++        return;
++    }
++
++    // Query CUDA backend vitals to verify Blackwell fast-path compilation and sm_120 devices.
++    std::set<int> sm120_ids;
++    bool bw_compiled  = false;
++    bool bw_supported = false;
++    if (ggml_backend_reg_t cuda_reg = ggml_backend_reg_by_name("CUDA")) {
++        typedef int (*cuda_get_vitals_t)(char *, size_t);
++        auto get_vitals = (cuda_get_vitals_t) ggml_backend_reg_get_proc_address(cuda_reg, "ggml_backend_cuda_get_vitals");
++        if (get_vitals != nullptr) {
++            std::vector<char> buf(4096, '\0');
++            const int n = get_vitals(buf.data(), buf.size());
++            if (n > 0) {
++                const std::string s(buf.data(), (size_t) n);
++                bw_compiled  = s.find("\"bw_fast_compiled\":true") != std::string::npos;
++                bw_supported = s.find("\"bw_fast_supported\":true") != std::string::npos;
++                const size_t devs_pos = s.find("\"devices\":[");
++                if (devs_pos != std::string::npos) {
++                    size_t pos = devs_pos;
++                    while ((pos = s.find("\"id\":", pos)) != std::string::npos) {
++                        const int dev_id = std::atoi(s.c_str() + pos + 5);
++                        const size_t cc_pos = s.find("\"cc\":", pos);
++                        if (cc_pos == std::string::npos) {
++                            break;
++                        }
++                        const int cc = std::atoi(s.c_str() + cc_pos + 5);
++                        if (cc >= 1200 && cc < 1300) {
++                            sm120_ids.insert(dev_id);
++                        }
++                        pos = cc_pos + 5;
++                    }
++                }
++            }
++        }
++    }
++
++    if (!bw_compiled || !bw_supported || sm120_ids.empty()) {
++        return;
++    }
++
++    bw_repack_active = true;
++
++    int64_t bw_min_n = 64;
++    if (const char * v = getenv("GGML_CUDA_BLACKWELL_FAST_MIN_N"); v != nullptr && v[0] != '\0') {
++        const long long parsed = std::atoll(v);
++        if (parsed > 0) {
++            bw_min_n = (int64_t) parsed;
++        }
++    }
++
++    enum { QMODE_OFF = 0, QMODE_MXFP8 = 1, QMODE_BF16 = 2 };
++    int qmode = QMODE_MXFP8;
++    if (const char * v = getenv("GGML_CUDA_BLACKWELL_FAST_QUANT_MODE"); v != nullptr && v[0] != '\0') {
++        if (std::strcmp(v, "0") == 0 || std::strcmp(v, "off") == 0 || std::strcmp(v, "OFF") == 0 || std::strcmp(v, "none") == 0) {
++            qmode = QMODE_OFF;
++        } else if (std::strcmp(v, "2") == 0 || std::strcmp(v, "bf16") == 0 || std::strcmp(v, "BF16") == 0) {
++            qmode = QMODE_BF16;
++        }
++    }
++
++    const bool nvfp4_w4a8 = env_flag("GGML_CUDA_BLACKWELL_FAST_NVFP4_W4A8", bw_fast_mm);
++
++    ggml_prec mmq_prec_env = GGML_PREC_UNDEFINED;
++    if (const char * v = getenv("GGML_CUDA_MMQ_PREC"); v != nullptr && v[0] != '\0') {
++        std::string s(v);
++        for (char & c : s) {
++            c = (char) std::tolower((unsigned char) c);
++        }
++        if (s == "q4") {
++            mmq_prec_env = GGML_PREC_Q4;
++        } else if (s == "q8") {
++            mmq_prec_env = GGML_PREC_Q8;
++        }
++    }
++
++    auto round_up = [](size_t x, size_t a) -> size_t {
++        return ((x + a - 1) / a) * a;
++    };
++
++    auto quant_supported = [](ggml_type t) -> bool {
++        switch (t) {
++            case GGML_TYPE_Q4_K:
++            case GGML_TYPE_Q5_K:
++            case GGML_TYPE_Q6_K:
++            case GGML_TYPE_Q8_0:
++            case GGML_TYPE_Q2_K:
++            case GGML_TYPE_Q3_K:
++            case GGML_TYPE_Q4_0:
++            case GGML_TYPE_Q4_1:
++            case GGML_TYPE_Q5_0:
++            case GGML_TYPE_Q5_1:
++            case GGML_TYPE_IQ2_XXS:
++            case GGML_TYPE_IQ2_XS:
++            case GGML_TYPE_IQ2_S:
++            case GGML_TYPE_IQ3_XXS:
++            case GGML_TYPE_IQ3_S:
++            case GGML_TYPE_IQ4_XS:
++            case GGML_TYPE_IQ4_NL:
++                return true;
++            default:
++                return false;
++        }
++    };
++
++    auto dev_is_sm120 = [&](ggml_backend_dev_t dev) -> bool {
++        if (dev == nullptr) {
++            return false;
++        }
++        const char * name = ggml_backend_dev_name(dev);
++        if (name == nullptr || std::strncmp(name, "CUDA", 4) != 0) {
++            return false;
++        }
++        if (name[4] < '0' || name[4] > '9') {
++            return false;
++        }
++        return sm120_ids.count(std::atoi(name + 4)) > 0;
++    };
++
++    std::unordered_set<const ggml_tensor *> seen_weights;
++    const int n_nodes = ggml_graph_n_nodes(gf);
++    for (int i = 0; i < n_nodes; ++i) {
++        const ggml_tensor * node = ggml_graph_node(gf, i);
++        if (node == nullptr || node->op != GGML_OP_MUL_MAT) {
++            continue;
++        }
++        const ggml_tensor * src0 = node->src[0];
++        const ggml_tensor * src1 = node->src[1];
++        if (src0 == nullptr || src1 == nullptr) {
++            continue;
++        }
++        // Skip FWHT Hadamard matmuls.
++        if (node->op_params[1] == GGML_HINT_SRC0_IS_HADAMARD &&
++                src0->type == GGML_TYPE_F32 && node->type == GGML_TYPE_F32) {
++            continue;
++        }
++        if (src1->ne[1] < bw_min_n) {
++            continue;
++        }
++        if (src0->ne[2] != 1 || src0->ne[3] != 1 || src1->ne[2] != 1 || src1->ne[3] != 1) {
++            continue;
++        }
++        if ((src1->type != GGML_TYPE_F32 && src1->type != GGML_TYPE_BF16) ||
++            (node->type != GGML_TYPE_F32 && node->type != GGML_TYPE_BF16) ||
++            !ggml_is_contiguous(node)) {
++            continue;
++        }
++        if (src1->nb[0] != ggml_type_size(src1->type)) {
++            continue;
++        }
++        if (src0->op != GGML_OP_NONE || src0->view_src != nullptr || !ggml_is_contiguous(src0)) {
++            continue;
++        }
++        if (src0->buffer == nullptr || ggml_backend_buffer_get_usage(src0->buffer) != GGML_BACKEND_BUFFER_USAGE_WEIGHTS) {
++            continue;
++        }
++        ggml_backend_buffer_type_t buft = ggml_backend_buffer_get_type(src0->buffer);
++        if (ggml_backend_buft_is_host(buft)) {
++            continue;
++        }
++
++        const ggml_tensor * scale = node->src[2];
++        if (scale != nullptr && (scale->type != GGML_TYPE_F32 || !ggml_is_contiguous(scale) || ggml_nelements(scale) != 1)) {
++            continue;
++        }
++        // `output.weight` (lm_head) only evaluates 1 row per sequence during prompt prefill;
++        // it does not hit `bw_min_n` unless per-sequence outputs alone reach `bw_min_n`.
++        if (src0 == model.output && (int64_t) cparams.n_outputs_max_per_seq < bw_min_n) {
++            continue;
++        }
++        // DFlash/DSpark draft contexts can reference `ctx_other`'s `output.weight` (already handled by target).
++        if (cparams.ctx_other != nullptr && src0 == cparams.ctx_other->get_model().output) {
++            continue;
++        }
++        if (!seen_weights.insert(src0).second) {
++            continue;
++        }
++
++        auto calc_repack = [&](int64_t K, int64_t M) -> size_t {
++            if (K <= 0 || M <= 0) {
++                return 0;
++            }
++            if (src0->type == GGML_TYPE_NVFP4) {
++                const ggml_prec prec_req = ggml_prec_get_src(node, 1);
++                const ggml_prec prec_eff = mmq_prec_env != GGML_PREC_UNDEFINED ? mmq_prec_env : prec_req;
++                if (prec_eff != GGML_PREC_UNDEFINED && prec_eff != GGML_PREC_Q8 && prec_eff != GGML_PREC_Q4) {
++                    return 0;
++                }
++                const ggml_prec prec_src1 = (prec_eff == GGML_PREC_Q8) ? GGML_PREC_Q8 : GGML_PREC_Q4;
++                if (prec_src1 == GGML_PREC_Q4) {
++                    if (K % 64 != 0 || M % 32 != 0) {
++                        return 0;
++                    }
++                    const size_t data_bytes = (size_t) M * (size_t) (K / 2);
++                    const size_t sf_bytes   = round_up((size_t) M, 128) * round_up((size_t) (K / 16), 4);
++                    return data_bytes + sf_bytes;
++                }
++                if (!nvfp4_w4a8 || K % 128 != 0 || M % 32 != 0) {
++                    return 0;
++                }
++                const size_t data_bytes = (size_t) M * (size_t) K;
++                const size_t sf_bytes   = round_up((size_t) M, 128) * round_up((size_t) (K / 32), 4);
++                return data_bytes + sf_bytes;
++            }
++            if (src0->type == GGML_TYPE_F8_E4M3) {
++                return 0;
++            }
++            if (scale == nullptr && qmode != QMODE_OFF && quant_supported(src0->type)) {
++                if (K % 128 != 0 || M % 32 != 0) {
++                    return 0;
++                }
++                if (qmode == QMODE_BF16) {
++                    return (size_t) M * (size_t) K * 2;
++                }
++                const size_t data_bytes = (size_t) M * (size_t) K;
++                const size_t sf_bytes   = round_up((size_t) M, 128) * round_up((size_t) (K / 32), 4);
++                return data_bytes + sf_bytes;
++            }
++            return 0;
++        };
++
++        if (ggml_backend_buft_is_meta(buft)) {
++            const size_t n_sub = ggml_backend_meta_buft_n_bufts(buft);
++            const ggml_backend_meta_split_state ss = ggml_backend_meta_buft_get_tensor_split_state(buft, src0);
++            if (ss.axis == GGML_BACKEND_SPLIT_AXIS_UNKNOWN) {
++                continue;
++            }
++            for (size_t j = 0; j < n_sub; ++j) {
++                ggml_backend_dev_t dev_j = ggml_backend_buft_get_device(ggml_backend_meta_buft_simple_buft(buft, j));
++                if (!dev_is_sm120(dev_j)) {
++                    continue;
++                }
++                int64_t K_j = src0->ne[0];
++                int64_t M_j = src0->ne[1];
++                if (ss.axis == GGML_BACKEND_SPLIT_AXIS_0) {
++                    K_j = 0;
++                    for (size_t s = 0; s < ss.n_segments; ++s) {
++                        K_j += ss.ne[s*n_sub + j] * ss.nr[s];
++                    }
++                } else if (ss.axis == GGML_BACKEND_SPLIT_AXIS_1) {
++                    M_j = 0;
++                    for (size_t s = 0; s < ss.n_segments; ++s) {
++                        M_j += ss.ne[s*n_sub + j] * ss.nr[s];
++                    }
++                } else if (ss.axis == GGML_BACKEND_SPLIT_AXIS_NONE && ss.ne[j] == 0) {
++                    K_j = 0;
++                    M_j = 0;
++                }
++                const size_t bytes = calc_repack(K_j, M_j);
++                if (bytes > 0) {
++                    bw_repack_bytes[dev_j] += bytes;
++                }
++            }
++        } else {
++            ggml_backend_dev_t dev = ggml_backend_buft_get_device(buft);
++            if (dev_is_sm120(dev)) {
++                const size_t bytes = calc_repack(src0->ne[0], src0->ne[1]);
++                if (bytes > 0) {
++                    bw_repack_bytes[dev] += bytes;
++                }
++            }
++        }
++    }
++}
++
+ llama_test_moe_cache_borrow_info llama_context::moe_cache_borrow_info(ggml_backend_dev_t dev) const {
+     return moe_cache ? moe_cache->borrow_info(dev) : llama_test_moe_cache_borrow_info{};
+ }
+@@ -5736,6 +6049,22 @@ llama_memory_breakdown llama_get_memory_breakdown(const struct llama_context * c
+     return ctx->memory_breakdown();
+ }
+ 
++bool llama_get_sched_is_child(const struct llama_context * ctx) {
++    return ctx->sched_is_child();
++}
++
++std::map<ggml_backend_dev_t, size_t> llama_get_bw_fast_repack_breakdown(const struct llama_context * ctx) {
++    return ctx->bw_fast_repack_breakdown();
++}
++
++bool llama_get_bw_fast_repack_active(const struct llama_context * ctx) {
++    return ctx->bw_fast_repack_active();
++}
++
++uint32_t llama_get_bw_fast_repack_floor_gib(const struct llama_context * ctx) {
++    return ctx->bw_fast_repack_floor_gib();
++}
++
+ llama_test_moe_cache_borrow_info llama_test_get_moe_cache_borrow_info(const struct llama_context * ctx, ggml_backend_dev_t dev) {
+     return ctx->moe_cache_borrow_info(dev);
+ }
+diff --git a/src/llama-context.h b/src/llama-context.h
+index 9f54752c0..ca2df7ae7 100644
+--- a/src/llama-context.h
++++ b/src/llama-context.h
+@@ -59,6 +59,8 @@ struct llama_context {
+     //   - etc.
+     void sched_reserve();
+ 
++    void estimate_bw_fast_repack(ggml_cgraph * gf);
++
+     void synchronize();
+ 
+     const llama_model   & get_model()   const;
+@@ -225,6 +227,12 @@ struct llama_context {
+     // whether this context allows sched_shared_parent, as the parent or as the child
+     bool sched_shareable() const;
+ 
++    bool sched_is_child() const { return sched_child; }
++
++    const std::map<ggml_backend_dev_t, size_t> & bw_fast_repack_breakdown() const { return bw_repack_bytes; }
++    bool     bw_fast_repack_active()    const { return bw_repack_active; }
++    uint32_t bw_fast_repack_floor_gib() const { return bw_repack_floor_gib; }
++
+     //
+     // training
+     //
+@@ -551,4 +559,9 @@ private:
+     mutable int32_t n_reused = 0; // number of times the previous graph was reused
+ 
+     std::unique_ptr<llama_reap_collector> reap_collector;
++
++    // deterministic no_alloc estimate of Blackwell BW_FAST dense weight repack cache
++    std::map<ggml_backend_dev_t, size_t> bw_repack_bytes;
++    bool     bw_repack_active    = false;
++    uint32_t bw_repack_floor_gib = 12;
+ };
+diff --git a/src/llama-ext.h b/src/llama-ext.h
+index 112d06134..35ee3907e 100644
+--- a/src/llama-ext.h
++++ b/src/llama-ext.h
+@@ -142,8 +142,17 @@ LLAMA_API size_t llama_model_lazy_size(const struct llama_model * model);
+ 
+ LLAMA_API ggml_backend_dev_t llama_model_get_device(const struct llama_model * model, int i);
+ 
++LLAMA_API ggml_backend_dev_t llama_model_dev_output(const struct llama_model * model);
++
+ LLAMA_API llama_memory_breakdown llama_get_memory_breakdown(const struct llama_context * ctx);
+ 
++LLAMA_API bool llama_get_sched_is_child(const struct llama_context * ctx);
++
++// deterministic no_alloc estimate of Blackwell BW_FAST dense weight repack cache bytes per device
++LLAMA_API std::map<ggml_backend_dev_t, size_t> llama_get_bw_fast_repack_breakdown(const struct llama_context * ctx);
++LLAMA_API bool     llama_get_bw_fast_repack_active   (const struct llama_context * ctx);
++LLAMA_API uint32_t llama_get_bw_fast_repack_floor_gib(const struct llama_context * ctx);
++
+ // RAM that the system can give without swapping: MemAvailable, or less under a cgroup memory limit, 0 if unknown
+ LLAMA_API size_t llama_get_memory_available();
+ 
+diff --git a/src/llama-memory.cpp b/src/llama-memory.cpp
+index 80099e76a..8f7c17458 100644
+--- a/src/llama-memory.cpp
++++ b/src/llama-memory.cpp
+@@ -104,9 +104,26 @@ std::map<ggml_backend_buffer_type_t, size_t> llama_memory_bufs::memory_breakdown
+ 
+         if (no_alloc) {
+             GGML_ASSERT(ggml_backend_buffer_get_base(buf.get()) == nullptr);
+-            ret[buft] += ggml_backend_alloc_ctx_tensors_from_buft_size(ctx.get(), buft);
++            if (ggml_backend_buft_is_meta(buft)) {
++                const size_t n_sub = ggml_backend_meta_buft_n_bufts(buft);
++                std::vector<size_t> sub_sizes(n_sub, 0);
++                ggml_backend_meta_buft_get_ctx_alloc_sizes(buft, ctx.get(), sub_sizes.data());
++                for (size_t j = 0; j < n_sub; ++j) {
++                    ret[ggml_backend_meta_buft_simple_buft(buft, j)] += sub_sizes[j];
++                }
++            } else {
++                ret[buft] += ggml_backend_alloc_ctx_tensors_from_buft_size(ctx.get(), buft);
++            }
+         } else {
+-            ret[buft] += ggml_backend_buffer_get_size(buf.get());
++            if (ggml_backend_buffer_is_meta(buf.get())) {
++                const size_t n_sub = ggml_backend_meta_buffer_n_bufs(buf.get());
++                for (size_t j = 0; j < n_sub; ++j) {
++                    ggml_backend_buffer_t sbuf = ggml_backend_meta_buffer_simple_buffer(buf.get(), j);
++                    ret[ggml_backend_buffer_get_type(sbuf)] += ggml_backend_buffer_get_size(sbuf);
++                }
++            } else {
++                ret[buft] += ggml_backend_buffer_get_size(buf.get());
++            }
+         }
+     }
+     return ret;
+diff --git a/src/llama-model.cpp b/src/llama-model.cpp
+index c1f9f66a9..40a2f53dc 100644
+--- a/src/llama-model.cpp
++++ b/src/llama-model.cpp
+@@ -2721,11 +2721,28 @@ std::map<ggml_backend_buffer_type_t, size_t> llama_model::memory_breakdown() con
+             ggml_backend_buffer_t buf = bufs[0].get();
+             GGML_ASSERT(ggml_backend_buffer_get_base(buf) == nullptr);
+             ggml_backend_buffer_type_t buft = ggml_backend_buffer_get_type(buf);
+-            ret[buft] += ggml_backend_alloc_ctx_tensors_from_buft_size(ctx.get(), buft);
++            if (ggml_backend_buft_is_meta(buft)) {
++                const size_t n_sub = ggml_backend_meta_buft_n_bufts(buft);
++                std::vector<size_t> sub_sizes(n_sub, 0);
++                ggml_backend_meta_buft_get_ctx_alloc_sizes(buft, ctx.get(), sub_sizes.data());
++                for (size_t j = 0; j < n_sub; ++j) {
++                    ret[ggml_backend_meta_buft_simple_buft(buft, j)] += sub_sizes[j];
++                }
++            } else {
++                ret[buft] += ggml_backend_alloc_ctx_tensors_from_buft_size(ctx.get(), buft);
++            }
+         } else {
+             for (const auto & buf : bufs) {
+                 // GGML_ASSERT(ggml_backend_buffer_get_base(buf.get()) != nullptr); // multi_buffer does not have a defined base
+-                ret[ggml_backend_buffer_get_type(buf.get())] += ggml_backend_buffer_get_size(buf.get());
++                if (ggml_backend_buffer_is_meta(buf.get())) {
++                    const size_t n_sub = ggml_backend_meta_buffer_n_bufs(buf.get());
++                    for (size_t j = 0; j < n_sub; ++j) {
++                        ggml_backend_buffer_t sbuf = ggml_backend_meta_buffer_simple_buffer(buf.get(), j);
++                        ret[ggml_backend_buffer_get_type(sbuf)] += ggml_backend_buffer_get_size(sbuf);
++                    }
++                } else {
++                    ret[ggml_backend_buffer_get_type(buf.get())] += ggml_backend_buffer_get_size(buf.get());
++                }
+             }
+         }
+     }
+@@ -3851,6 +3868,10 @@ ggml_backend_dev_t llama_model_get_device(const struct llama_model * model, int
+     return model->devices[i].dev;
+ }
+ 
++ggml_backend_dev_t llama_model_dev_output(const struct llama_model * model) {
++    return model->dev_output();
++}
++
+ void llama_model_set_attn_rot(struct llama_model * model, bool value) {
+     model->attn_rot = value;
+ }
+diff --git a/tools/fit-params/fit-params.cpp b/tools/fit-params/fit-params.cpp
+index 99082e51b..c44375aab 100644
+--- a/tools/fit-params/fit-params.cpp
++++ b/tools/fit-params/fit-params.cpp
+@@ -4,7 +4,9 @@
+ #include "common.h"
+ #include "fit.h"
+ #include "log.h"
++#include "speculative.h"
+ 
++#include <algorithm>
+ #include <cinttypes>
+ 
+ #if defined(_MSC_VER)
+@@ -26,6 +28,19 @@ int llama_fit_params(int argc, char ** argv) {
+     llama_backend_init();
+     llama_numa_init(params.numa);
+ 
++    if (params.fit_params_print) {
++        if (params.embedding ||
++                (params.pooling_type != LLAMA_POOLING_TYPE_UNSPECIFIED && params.pooling_type != LLAMA_POOLING_TYPE_NONE)) {
++            params.n_outputs_max         = params.n_batch;
++            params.n_outputs_max_per_seq = 1;
++        } else {
++            const auto limits = common_speculative_get_output_limits(
++                    params.n_batch, params.n_parallel, common_speculative_n_max(&params.speculative));
++            params.n_outputs_max         = std::max<int32_t>(1, limits.total);
++            params.n_outputs_max_per_seq = std::max<int32_t>(1, limits.per_seq);
++        }
++    }
++
+     auto mparams = common_model_params_to_llama(params);
+     auto cparams = common_context_params_to_llama(params);
+ 
+@@ -66,6 +81,11 @@ int llama_fit_params(int argc, char ** argv) {
+             any_tbo = true;
+         }
+         printf("%s\n", any_tbo ? "\"" : "");
++    } else if (params.fit_params_print_json) {
++        LOG_INF("%s: printing estimated memory JSON to stdout...\n", __func__);
++        common_log_flush(common_log_main());
++
++        common_fit_print_json(params);
+     } else {
+         LOG_INF("%s: printing estimated memory in MiB to stdout (device, model, context, compute) ...\n", __func__);
+         common_log_flush(common_log_main());
