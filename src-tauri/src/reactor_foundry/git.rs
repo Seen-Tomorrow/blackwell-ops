@@ -48,12 +48,40 @@ pub(crate) async fn ensure_git_available(app: &tauri::AppHandle) -> Result<std::
 pub(crate) fn foundry_src_dir(provider_id: &str) -> PathBuf {
     crate::config::foundry_dir(provider_id).join("llama.cpp")
 }
-/// Resolve product vendor patches for a provider (`foundry/patches/<id>-*.patch`).
-pub(crate) fn foundry_vendor_patch_files(provider_id: &str) -> Vec<PathBuf> {
-    let dir = crate::config::foundry_patches_dir();
-    let mut out = Vec::new();
-    let Ok(rd) = std::fs::read_dir(&dir) else {
-        return out;
+#[derive(Debug, serde::Deserialize)]
+struct FoundryPatchProfilesManifest {
+    #[serde(default)]
+    providers: std::collections::HashMap<String, FoundryProviderPatchPolicy>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct FoundryProviderPatchPolicy {
+    #[serde(default)]
+    default: Option<FoundryPatchSelector>,
+    #[serde(default)]
+    tiers: std::collections::HashMap<String, Vec<String>>,
+    #[serde(default)]
+    profiles: std::collections::HashMap<String, FoundryPatchSelector>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(untagged)]
+enum FoundryPatchSelector {
+    Single(String),
+    List(Vec<String>),
+}
+
+/// Resolve product vendor patches for a provider & profile inside `dir`.
+/// Reads optional `profiles.json` to filter per-profile tiers (`edge` = clean core baseline,
+/// `exp` = `"all"`, etc.) while preserving alphabetical apply order.
+pub(crate) fn resolve_vendor_patch_files_in_dir(
+    dir: &std::path::Path,
+    provider_id: &str,
+    profile_id: &str,
+) -> Vec<PathBuf> {
+    let mut all = Vec::new();
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return all;
     };
     let prefix = format!("{provider_id}-");
     for ent in rd.flatten() {
@@ -66,11 +94,67 @@ pub(crate) fn foundry_vendor_patch_files(provider_id: &str) -> Vec<PathBuf> {
             .and_then(|n| n.to_str())
             .unwrap_or_default();
         if name.starts_with(&prefix) || name.starts_with("all-") {
-            out.push(path);
+            all.push(path);
         }
     }
-    out.sort();
-    out
+    all.sort();
+
+    let manifest_path = dir.join("profiles.json");
+    let Ok(raw) = std::fs::read_to_string(&manifest_path) else {
+        return all;
+    };
+    let manifest: FoundryPatchProfilesManifest = match serde_json::from_str(&raw) {
+        Ok(m) => m,
+        Err(e) => {
+            log::warn!("[foundry] failed to parse {}: {e} — applying all patches", manifest_path.display());
+            return all;
+        }
+    };
+    let Some(policy) = manifest.providers.get(provider_id) else {
+        return all;
+    };
+    let profile_key = profile_id.trim().to_ascii_lowercase();
+    let selector = policy
+        .profiles
+        .get(&profile_key)
+        .or(policy.default.as_ref());
+    let Some(selector) = selector else {
+        return all;
+    };
+
+    let tier_names: Vec<&str> = match selector {
+        FoundryPatchSelector::Single(s) => vec![s.as_str()],
+        FoundryPatchSelector::List(v) => v.iter().map(String::as_str).collect(),
+    };
+    if tier_names.iter().any(|t| t.eq_ignore_ascii_case("all")) {
+        return all;
+    }
+
+    let mut allowed: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    for tier in tier_names {
+        if let Some(files) = policy.tiers.get(tier) {
+            for f in files {
+                allowed.insert(f.as_str());
+            }
+        } else {
+            log::warn!(
+                "[foundry] unknown patch tier '{tier}' for provider '{provider_id}' profile '{profile_id}'"
+            );
+        }
+    }
+
+    all.into_iter()
+        .filter(|p| {
+            let name = p.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+            name.starts_with("all-") || allowed.contains(name)
+        })
+        .collect()
+}
+
+/// Resolve product vendor patches for a provider & profile (`foundry/patches/<id>-*.patch`).
+pub(crate) fn foundry_vendor_patch_files(provider_id: &str, profile_id: &str) -> Vec<PathBuf> {
+    let dir = crate::config::foundry_patches_dir();
+    resolve_vendor_patch_files_in_dir(&dir, provider_id, profile_id)
 }
 pub(crate) fn git_output_text(output: &std::process::Output) -> String {
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -193,6 +277,15 @@ pub(crate) async fn git_hard_sync_branch(
     if !reset.status.success() {
         return Err(format!("Git reset failed: {}", git_output_text(&reset)));
     }
+
+    // Remove untracked files created by previous profile builds (e.g. EXP-only `bw-*.cu`
+    // files that CMake globbing would otherwise compile into a clean EDGE build).
+    let _ = git_hidden_output(
+        git_exe.to_path_buf(),
+        src_dir.to_path_buf(),
+        vec!["clean".into(), "-fd".into()],
+    )
+    .await;
 
     let _ = git_hidden_output(
         git_exe.to_path_buf(),
@@ -397,6 +490,14 @@ pub(crate) async fn git_hard_sync_commit(
         ));
     }
 
+    // Remove untracked files created by previous profile builds (e.g. EXP-only `bw-*.cu`).
+    let _ = git_hidden_output(
+        git_exe.to_path_buf(),
+        src_dir.to_path_buf(),
+        vec!["clean".into(), "-fd".into()],
+    )
+    .await;
+
     let _ = git_hidden_output(
         git_exe.to_path_buf(),
         src_dir.to_path_buf(),
@@ -417,8 +518,9 @@ pub(crate) async fn apply_foundry_vendor_patches(
     git_exe: &std::path::Path,
     src_dir: &std::path::Path,
     provider_id: &str,
+    profile_id: &str,
 ) -> (Vec<String>, Vec<String>) {
-    let patches = foundry_vendor_patch_files(provider_id);
+    let patches = foundry_vendor_patch_files(provider_id, profile_id);
     if patches.is_empty() {
         return (vec![], vec![]);
     }
@@ -1459,5 +1561,69 @@ mod tests {
         ));
         assert!(!is_foundry_pr_merge_subject("Merge pull request #12345 from foo/bar"));
         assert!(!is_foundry_pr_merge_subject("cuda : optimize flash attention"));
+    }
+
+    #[test]
+    fn resolve_vendor_patch_files_filters_by_profile_manifest() {
+        let dir = std::env::temp_dir().join(format!("bw-patch-prof-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        for name in [
+            "ggml-master-a-core.patch",
+            "ggml-master-b-exp.patch",
+            "ggml-master-c-promoted.patch",
+            "other-prov-x.patch",
+        ] {
+            std::fs::write(dir.join(name), "").unwrap();
+        }
+        std::fs::write(
+            dir.join("profiles.json"),
+            r#"{
+                "schema": 1,
+                "providers": {
+                    "ggml-master": {
+                        "default": "core",
+                        "tiers": {
+                            "core": ["ggml-master-a-core.patch"],
+                            "promoted": ["ggml-master-c-promoted.patch"]
+                        },
+                        "profiles": {
+                            "stable": "core",
+                            "edge": ["core", "promoted"],
+                            "exp": "all"
+                        }
+                    }
+                }
+            }"#,
+        )
+        .unwrap();
+
+        let names = |prov: &str, prof: &str| -> Vec<String> {
+            resolve_vendor_patch_files_in_dir(&dir, prov, prof)
+                .into_iter()
+                .map(|p| p.file_name().unwrap().to_string_lossy().to_string())
+                .collect()
+        };
+
+        assert_eq!(names("ggml-master", "stable"), vec!["ggml-master-a-core.patch"]);
+        assert_eq!(
+            names("ggml-master", "edge"),
+            vec!["ggml-master-a-core.patch", "ggml-master-c-promoted.patch"]
+        );
+        assert_eq!(
+            names("ggml-master", "exp"),
+            vec![
+                "ggml-master-a-core.patch",
+                "ggml-master-b-exp.patch",
+                "ggml-master-c-promoted.patch"
+            ]
+        );
+        // Unknown profile falls back to provider's default ("core").
+        assert_eq!(names("ggml-master", "custom"), vec!["ggml-master-a-core.patch"]);
+        // Unlisted provider gets all of its patches.
+        assert_eq!(names("other-prov", "edge"), vec!["other-prov-x.patch"]);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

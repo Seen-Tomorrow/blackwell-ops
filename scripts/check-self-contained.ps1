@@ -219,6 +219,10 @@ function Stage-RehearsalDir {
         $patchesDst = Join-Path $stageRoot 'foundry\patches'
         New-Item -ItemType Directory -Path $patchesDst -Force | Out-Null
         Copy-Item -Path (Join-Path $repoRoot 'foundry\patches\*.patch') -Destination $patchesDst -Force -ErrorAction SilentlyContinue
+        $profilesManifest = Join-Path $repoRoot 'foundry\patches\profiles.json'
+        if (Test-Path -LiteralPath $profilesManifest) {
+            Copy-Item -LiteralPath $profilesManifest -Destination (Join-Path $patchesDst 'profiles.json') -Force
+        }
         Write-Pass 'Staged release exe + bin/ + foundry/patches/ from local build.'
     } elseif ($InstallerPath -and (Test-Path -LiteralPath $InstallerPath)) {
         & $sevenZip x $InstallerPath "-o$stageRoot" -y -bso0 -bsp0

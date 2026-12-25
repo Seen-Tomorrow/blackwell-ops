@@ -950,7 +950,7 @@ async fn stage_git_ops<'a>(ctx: &BuildCtx<'a>) -> Result<std::path::PathBuf, Str
     // to polling and every SSE regression looks like a ghost. A drifted upstream must be
     // rebased — do not silently ship an unpatched engine.
     let (applied_patches, failed_patches) =
-        apply_foundry_vendor_patches(&git_exe, &src_dir, provider_id).await;
+        apply_foundry_vendor_patches(&git_exe, &src_dir, provider_id, profile_id).await;
     if !applied_patches.is_empty() {
         emit_config_event(
             app_handle,
@@ -958,7 +958,9 @@ async fn stage_git_ops<'a>(ctx: &BuildCtx<'a>) -> Result<std::path::PathBuf, Str
             profile_id,
             build_id,
             Some(format!(
-                "[STAGE 1/4] REPOSITORY — Applied vendor patch(es): {}",
+                "[STAGE 1/4] REPOSITORY — Applied {} vendor patch(es) for profile '{}': {}",
+                applied_patches.len(),
+                profile_id,
                 applied_patches.join(", ")
             )),
         );

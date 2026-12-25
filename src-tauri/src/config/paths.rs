@@ -297,6 +297,13 @@ pub fn ensure_portable_structure(app_handle: &tauri::AppHandle) {
 /// Sync `*.patch` files from `sources` (first-hit wins per filename) into `dest`,
 /// pruning any stale `*.patch` files in `dest` that are no longer in `sources`.
 ///
+fn is_foundry_patch_asset(path: &std::path::Path) -> bool {
+    if path.extension().and_then(|e| e.to_str()) == Some("patch") {
+        return true;
+    }
+    path.file_name().and_then(|n| n.to_str()) == Some("profiles.json")
+}
+
 /// Sources that resolve to `dest` itself are skipped (on Windows REL, `BaseDirectory::Resource`
 /// resolves to `app_root`, so `res == dest`). Returns `(copied, removed)`.
 pub fn sync_foundry_patches_from_sources(
@@ -319,7 +326,7 @@ pub fn sync_foundry_patches_from_sources(
         };
         for ent in rd.flatten() {
             let path = ent.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("patch") {
+            if !is_foundry_patch_asset(&path) {
                 continue;
             }
             let Some(name) = path.file_name() else { continue };
@@ -358,7 +365,7 @@ pub fn sync_foundry_patches_from_sources(
     if let Ok(rd) = std::fs::read_dir(dest) {
         for ent in rd.flatten() {
             let path = ent.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("patch") {
+            if !is_foundry_patch_asset(&path) {
                 continue;
             }
             let Some(name) = path.file_name() else { continue };

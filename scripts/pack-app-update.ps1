@@ -134,6 +134,10 @@ New-Item -ItemType Directory -Path $patches_dst -Force | Out-Null
 foreach ($pf in $patch_files) {
     Copy-Item -LiteralPath $pf.FullName -Destination (Join-Path $patches_dst $pf.Name) -Force
 }
+$profiles_manifest = Join-Path $patches_src 'profiles.json'
+if (Test-Path -LiteralPath $profiles_manifest) {
+    Copy-Item -LiteralPath $profiles_manifest -Destination (Join-Path $patches_dst 'profiles.json') -Force
+}
 Write-Host ("[pack-app-update] Included {0} foundry patch file(s)" -f $patch_files.Count) -ForegroundColor DarkGray
 
 

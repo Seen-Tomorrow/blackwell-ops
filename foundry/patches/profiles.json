@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "providers": {
+    "ggml-master": {
+      "default": "core",
+      "tiers": {
+        "core": [
+          "ggml-master-dsv4-hc-pre-mgpu.patch",
+          "ggml-master-lazy-load-progress.patch",
+          "ggml-master-memory-endpoint.patch",
+          "ggml-master-memory-ledger.patch",
+          "ggml-master-meta-split-state-iterative.patch",
+          "ggml-master-moe-cache-smart.patch",
+          "ggml-master-no-checkpoint-uncached.patch",
+          "ggml-master-no-prompt-save-uncached.patch",
+          "ggml-master-telemetry-sse.patch",
+          "ggml-master-virtual-reap.patch",
+          "ggml-master-vitals-endpoint.patch",
+          "ggml-master-win-crash-log.patch",
+          "ggml-master-z-fit-print.patch"
+        ]
+      },
+      "profiles": {
+        "stable": "core",
+        "edge": "core",
+        "exp": "all"
+      }
+    }
+  }
+}
