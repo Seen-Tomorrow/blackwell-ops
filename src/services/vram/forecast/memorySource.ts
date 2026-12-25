@@ -184,7 +184,12 @@ function resolveMemorySource(
     activeSplit,
     weightFileBytes,
   );
-  const tipBits = [bd.breakdown, bd.breakdownSecondary, "via llama-fit-params"].filter(
+  const repackRawGb =
+    input.fitProbeBwFastActive && input.fitProbeBwRepackMib?.length
+      ? input.fitProbeBwRepackMib.reduce((s, m) => s + Math.max(0, m), 0) / 1024
+      : 0;
+  const repackNote = repackRawGb > 0.1 ? `BW repack ~${repackRawGb.toFixed(1)} GB` : undefined;
+  const tipBits = [bd.breakdown, bd.breakdownSecondary, repackNote, "via llama-fit-params"].filter(
     Boolean,
   );
   return {

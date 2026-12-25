@@ -891,4 +891,113 @@ describe("forecast resolver states", () => {
     expect(withBorrow.moeOverdrive?.coveragePct).toBe(50);
     expect(withoutBorrow.moeOverdrive?.coveragePct).toBe(40);
   });
+
+  it("native probe with draftIncluded / reapIncluded does not double-count draft or double-subtract REAP", () => {
+    const dual96 = [
+      { ...gpu(), index: 0, memory_total: 97_280, memory_free: 96_000, memory_total_manufactured: 98_304 },
+      { ...gpu(), index: 1, memory_total: 97_280, memory_free: 96_000, memory_total_manufactured: 98_304 },
+    ];
+    const baseCfg = {
+      ...input({}).engineConfig,
+      extra_params: {
+        ctx: "65536",
+        kv_quant: "q8_0",
+        split: "tensor",
+        device: "GPU-0,GPU-1",
+        spec_type: "draft-dspark",
+        dflash_draft_model: "C:/models/dspark.gguf",
+        reap_prune_pct: 20,
+      },
+    };
+    const nativeProbe = evaluate(
+      input({
+        gpus: dual96,
+        gpuCalibration: [
+          { index: 0, median_residual_mib: 512, samples: 1 },
+          { index: 1, median_residual_mib: 512, samples: 1 },
+        ],
+        engineConfig: baseCfg,
+        draftSizeMib: 8 * GIB,
+        reapPrunePct: 20,
+        reapSavedGb: 15,
+        fitProbeVramMib: 80 * GIB,
+        fitProbeGpuBreakdownMib: [40 * GIB, 40 * GIB],
+        fitProbeAnchorCtx: 65_536,
+        fitProbeDraftIncluded: true,
+        fitProbeReapIncluded: true,
+      }),
+    )!;
+    // 80 GiB probed + 2 * 0.5 GiB calibration = 81.0 GiB (no +8 GiB draft addon, no -15 GiB REAP double-sub)
+    expect(nativeProbe.vramTotalGb).toBeCloseTo(81.0, 1);
+
+    const legacyProbe = evaluate(
+      input({
+        gpus: dual96,
+        gpuCalibration: [
+          { index: 0, median_residual_mib: 512, samples: 1 },
+          { index: 1, median_residual_mib: 512, samples: 1 },
+        ],
+        engineConfig: baseCfg,
+        draftSizeMib: 8 * GIB,
+        reapPrunePct: 20,
+        reapSavedGb: 15,
+        fitProbeVramMib: 80 * GIB,
+        fitProbeGpuBreakdownMib: [40 * GIB, 40 * GIB],
+        fitProbeAnchorCtx: 65_536,
+        fitProbeDraftIncluded: false,
+        fitProbeReapIncluded: false,
+      }),
+    )!;
+    // Legacy probe still applies draft addon (+9.25 GiB) and REAP delta (-15 GiB)
+    expect(legacyProbe.vramTotalGb).toBeLessThan(nativeProbe.vramTotalGb - 4.0);
+  });
+
+  it("BW_FAST repack caps against NVML physical free VRAM minus floor and never causes OOM", () => {
+    // Ample headroom: 90 GiB free, 20 GiB base + 0.5 GiB OH + 0.375 GiB BW pool = 20.875 GiB;
+    // headroom above 12 GiB floor = 57.125 GiB > 23 GiB repack -> adds full 23 GiB.
+    const ample = evaluate(
+      input({
+        fitProbeVramMib: 20 * GIB,
+        fitProbeGpuBreakdownMib: [20 * GIB],
+        fitProbeAnchorCtx: 65_536,
+        fitProbeBwFastActive: true,
+        fitProbeBwRepackMib: [23 * GIB],
+        fitProbeBwRepackFloorGib: 12,
+      }),
+    )!;
+    expect(ample.vramTotalGb).toBeCloseTo(43.88, 1);
+    expect(ample.fits).toBe(true);
+    expect(ample.style.launchPaint).toBe("fit");
+
+    // Tight headroom: 90 GiB free, 80 GiB base -> free after base (~9.1 GiB) < 12 GiB floor -> 0 repack, still FITS!
+    const tight = evaluate(
+      input({
+        fitProbeVramMib: 80 * GIB,
+        fitProbeGpuBreakdownMib: [80 * GIB],
+        fitProbeAnchorCtx: 65_536,
+        fitProbeBwFastActive: true,
+        fitProbeBwRepackMib: [10 * GIB],
+        fitProbeBwRepackFloorGib: 12,
+      }),
+    )!;
+    expect(tight.vramTotalGb).toBeCloseTo(80.88, 1);
+    expect(tight.fits).toBe(true);
+    expect(tight.style.launchPaint).toBe("fit");
+  });
+
+  it("fitProbeKey invalidates on binary_profile, unified_kv, swa_full, and reap_prune_pct", () => {
+    const base = {
+      backend_type: "ggml-master",
+      binary_profile: "edge",
+      kv_quant: "q8_0",
+      split: "tensor",
+      unified_kv: "on",
+      swa_full: "off",
+      reap_prune_pct: 0,
+    };
+    expect(fitProbeKey({ ...base, binary_profile: "exp" }, false)).not.toBe(fitProbeKey(base, false));
+    expect(fitProbeKey({ ...base, unified_kv: "off" }, false)).not.toBe(fitProbeKey(base, false));
+    expect(fitProbeKey({ ...base, swa_full: "on" }, false)).not.toBe(fitProbeKey(base, false));
+    expect(fitProbeKey({ ...base, reap_prune_pct: 20, reap_profile: "p.reap" }, false)).not.toBe(fitProbeKey(base, false));
+  });
 });

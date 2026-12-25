@@ -19,12 +19,12 @@ pub fn normalized_binary_profile(profile: &str) -> &str {
     }
 }
 
-/// Infer profile from `runtime/.../edge/llama-server.exe` or foundry artifact paths.
+/// Infer profile from `runtime/.../edge/llama-server.exe` or foundry artifact paths (`exp`/`edge`/`stable`).
 pub fn binary_profile_from_path(path: &Path) -> Option<String> {
     for comp in path.components() {
         if let std::path::Component::Normal(os) = comp {
             let s = os.to_string_lossy().to_lowercase();
-            if s == "edge" || s == "stable" {
+            if s == "exp" || s == "edge" || s == "stable" {
                 return Some(s);
             }
         }

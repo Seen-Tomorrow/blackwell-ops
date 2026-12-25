@@ -124,12 +124,15 @@ pub fn snapshot_from_memory_payload(body: &serde_json::Value) -> Option<LaunchMe
         .max(1);
 
     let mut per_gpu = vec![GpuComponentMib { model_mib: 0.0, ctx_mib: 0.0, compute_mib: 0.0 }; device_count];
+    let mut per_gpu_target_sched = vec![0.0_f64; device_count];
     let mut host = GpuComponentMib { model_mib: 0.0, ctx_mib: 0.0, compute_mib: 0.0 };
+    let mut host_target_sched = 0.0_f64;
     let mut lazy_mib = 0.0_f64;
     let mut moe_borrow_mib = 0.0_f64;
 
     for item in ledger {
         let device = item.get("device").and_then(|v| v.as_str()).unwrap_or("");
+        let tag = item.get("tag").and_then(|v| v.as_str()).unwrap_or("");
         let kind = item.get("kind").and_then(|v| v.as_str()).unwrap_or("");
         let mib = item.get("mib").and_then(|v| v.as_f64()).unwrap_or(0.0);
 
@@ -152,34 +155,52 @@ pub fn snapshot_from_memory_payload(body: &serde_json::Value) -> Option<LaunchMe
             _ => {}
         }
 
+        // `sched_reserve` can fire a second time after `layer_inp_dev_alloc` (replacing the target
+        // compute buffer rather than adding a second one). Keep the latest target `sched_reserve`
+        // per device while accumulating draft compute + `layer_input` / `h_nextn` additively.
+        let is_target_sched_reserve =
+            kind == "compute" && (tag == "target:sched_reserve" || tag == "sched_reserve");
+
         let is_host = device == "CUDA_Host"
             || device == "CPU"
             || device == "CPU_Mapped"
             || device == "Host";
+        let is_meta = device == "Meta()" || device.starts_with("Meta(");
         let index = device
             .strip_prefix("CUDA")
             .and_then(|rest| rest.parse::<usize>().ok());
 
-        let target = if is_host {
-            Some(&mut host)
-        } else {
-            index.and_then(|i| per_gpu.get_mut(i))
-        };
-        let Some(target) = target else {
-            continue;
-        };
-
-        match kind {
+        let apply = |target: &mut GpuComponentMib, target_sched: &mut f64| match kind {
             "model" => target.model_mib += mib,
             "kv" | "rs" | "dsv4_state" => target.ctx_mib += mib,
             // MoE cache VRAM (`--moe-cache-mib`) is accounted in `/memory` (`self_mib` /
             // `unaccounted_mib`) and Memory Log, but excluded from `LaunchMemorySnapshot` so
             // `vram_learn` keeps the additive base VRAM matching `launch_memory_parse`.
             "moe_cache" => {}
-            // layer input and h_nextn are graph buffers the sched_reserve line does not fold in.
+            _ if is_target_sched_reserve => {
+                *target_sched = mib;
+            }
+            // layer input, h_nextn, and draft compute are additive to target sched_reserve.
             _ => target.compute_mib += mib,
+        };
+
+        if is_host {
+            apply(&mut host, &mut host_target_sched);
+        } else if is_meta {
+            for i in 0..device_count {
+                apply(&mut per_gpu[i], &mut per_gpu_target_sched[i]);
+            }
+        } else if let Some(i) = index {
+            if i < device_count {
+                apply(&mut per_gpu[i], &mut per_gpu_target_sched[i]);
+            }
         }
     }
+
+    for i in 0..device_count {
+        per_gpu[i].compute_mib += per_gpu_target_sched[i];
+    }
+    host.compute_mib += host_target_sched;
 
     let gpu_breakdown_mib: Vec<f64> = per_gpu
         .iter()
@@ -507,5 +528,36 @@ mod tests {
         assert!((snapshot.host_mib - 279347.0).abs() < 0.01);
         assert_eq!(snapshot.engram_mib, Some(128921.0));
         assert_eq!(snapshot.moe_borrow_mib, Some(1024.0));
+    }
+
+    #[test]
+    fn ledger_expands_meta_and_deduplicates_target_sched_reserve() {
+        let body = serde_json::json!({
+            "devices": [
+                { "index": 0, "name": "CUDA0", "type": "GPU", "total_mib": 97444, "free_mib": 10000 },
+                { "index": 1, "name": "CUDA1", "type": "GPU", "total_mib": 97444, "free_mib": 10000 },
+            ],
+            "params": { "n_ctx": 262144 },
+            "ledger": [
+                { "device": "Meta()", "tag": "target:load_tensors", "kind": "model", "mib": 77474.9 },
+                { "device": "Meta()", "tag": "target:llama_kv_cache", "kind": "kv", "mib": 170.0 },
+                { "device": "Meta()", "tag": "target:sched_reserve", "kind": "compute", "mib": 3289.6 },
+                { "device": "Meta()", "tag": "draft:load_tensors", "kind": "model", "mib": 4227.5 },
+                { "device": "Meta()", "tag": "draft:llama_kv_cache", "kind": "kv", "mib": 37.5 },
+                { "device": "Meta()", "tag": "draft:sched_reserve", "kind": "compute", "mib": 226.5 },
+                { "device": "Meta()", "tag": "layer_inp_dev_alloc", "kind": "layer_input", "mib": 120.0 },
+                { "device": "Meta()", "tag": "sched_reserve", "kind": "compute", "mib": 3300.0 },
+            ],
+        });
+        let snapshot = snapshot_from_memory_payload(&body).expect("ledger present");
+        let gpus = snapshot.gpu_components_mib.as_ref().unwrap();
+        assert_eq!(gpus.len(), 2);
+        for g in gpus {
+            assert!((g.model_mib - 81702.4).abs() < 0.05);
+            assert!((g.ctx_mib - 207.5).abs() < 0.05);
+            // Target sched_reserve replaced (3300.0, not 3289.6 + 3300.0), plus draft (226.5) + layer_input (120.0).
+            assert!((g.compute_mib - 3646.5).abs() < 0.05);
+        }
+        assert!((snapshot.vram_mib - 2.0 * (81702.4 + 207.5 + 3646.5)).abs() < 0.1);
     }
 }

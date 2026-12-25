@@ -438,11 +438,12 @@ function evaluateGgmlMaster(input: ForecastInput): VramManifest | null {
     ?? (adapter ? adapter.memory.learnedIncludesDraft(draftPathConfigured) : false);
   const needsDraftAdd = draftAddon > 0 && !learnedHasDraft;
 
-  // FIT never loads the draft head or the vision projector, so a pure probe needs them on
-  // top. An anchored curve already carries the launch's level (which included both) and its
-  // delta comes from two probes that excluded both — adding either would double-count.
+  // Legacy probes (without `--fit-print json`) never load the draft head, so they need the TS
+  // heuristic addon. Native `--fit-print json` probes (`fitProbeDraftIncluded`) already measured
+  // exact per-GPU draft weights, KV, compute, and layer_inp/h_nextn buffers — never double-count.
+  const probeHasDraft = isProbeSource && input.fitProbeDraftIncluded === true;
   const addDraft =
-    needsDraftAdd || source === "probe_exact" || source === "probe_curve";
+    !probeHasDraft && (needsDraftAdd || source === "probe_exact" || source === "probe_curve");
   const withDraft = (gb: number | null): number | null =>
     gb == null ? null : addDraft ? gb + draftAddon : gb;
   // The vision projector is a separate model load that the engine's buffer inventory does not
@@ -462,10 +463,11 @@ function evaluateGgmlMaster(input: ForecastInput): VramManifest | null {
   const ncmoeActive = ncmoeLayers > 0 && ncmoeOffloadedGb > 0.05;
   const reapPct = Math.max(0, Math.min(50, Math.round(input.reapPrunePct ?? 0)));
   const reapSavedGb = !cpuExperts && reapPct > 0 ? Math.max(0, input.reapSavedGb ?? 0) : 0;
-  // Learned launches keyed on `ncmoe = N` / `reap = P` already reflect the trimmed/compacted
-  // VRAM split; only adjust full-model FIT probe baselines by those exact deltas.
+  // Learned launches keyed on `ncmoe = N` / `reap = P` and native REAP probes already reflect
+  // trimmed/compacted weights; only adjust unpruned FIT probe baselines by those exact deltas.
+  const probeHasReap = isProbeSource && input.fitProbeReapIncluded === true;
   const ncmoeAdjustBase = ncmoeActive && isProbeSource;
-  const reapAdjustBase = reapSavedGb > 0.05 && isProbeSource;
+  const reapAdjustBase = reapSavedGb > 0.05 && isProbeSource && !probeHasReap;
   const estimateGb = Math.max(
     0.1,
     baseWithDraft
@@ -617,7 +619,14 @@ function evaluateGgmlMaster(input: ForecastInput): VramManifest | null {
     || specTypeForPlacement.includes("lilicorr");
   const draftOnLastGpu =
     isDflashFamilyDraft && activePositions.length >= 2 && (autoSplit || userSplitMultiGpu);
-  if (input.layerSplitMib?.length === input.gpus.length && estimateGb > 0) {
+  const probeHasExactPerGpuSplit =
+    probeHasDraft
+    && probePlacementMatches
+    && input.fitProbeGpuBreakdownMib != null
+    && input.fitProbeGpuBreakdownMib.length === input.gpus.length
+    && !ncmoeAdjustBase
+    && !reapAdjustBase;
+  if (!probeHasExactPerGpuSplit && input.layerSplitMib?.length === input.gpus.length && estimateGb > 0) {
     const splitSum = input.layerSplitMib.reduce((sum, mib) => sum + Math.max(0, mib), 0);
     if (splitSum > 0) {
       const placeDraftSeparately = addDraft && draftAddon > 0 && estimateGb > draftAddon + 0.5;
@@ -644,10 +653,15 @@ function evaluateGgmlMaster(input: ForecastInput): VramManifest | null {
   }
 
   // What the card actually loses, not what the engine prints: every touched device also
-  // carries the CUDA context, graph pools and allocator slack.
+  // carries the CUDA context, graph pools and allocator slack. When Blackwell `BW_FAST` is
+  // active, cuBLASLt workspaces + MXFP8/BF16 repack scratch pools add ~384 MiB/GPU post-prefill.
+  const bwFastPoolOverheadGb =
+    isProbeSource && input.fitProbeBwFastActive === true ? 384 / 1024 : 0;
   const perGpuBaseGb = perGpuLoad.map((gb, i) =>
     gb > 0.1
-      ? gb + runtimeOverheadMibForDevice(input.gpus[i].index, input.gpuCalibration) / 1024
+      ? gb
+        + runtimeOverheadMibForDevice(input.gpus[i].index, input.gpuCalibration) / 1024
+        + bwFastPoolOverheadGb
       : gb,
   );
   const baseVramGb = perGpuBaseGb.reduce((sum, gb) => sum + gb, 0);
@@ -737,12 +751,32 @@ function evaluateGgmlMaster(input: ForecastInput): VramManifest | null {
     effectiveCacheGb = Math.max(0, input.moeCacheMib ?? 0) / 1024;
     perGpuLoad = addWeightedCache(perGpuBaseGb, effectiveCacheGb);
   }
+  // Blackwell `BW_FAST` persistent repack cache (`bw_repack_insert`): deterministic per-GPU
+  // need capped against Blackwell OPS's NVML physical free VRAM minus `REPACK_FLOOR_GB` (12 GiB).
+  // Repack stops inserting once free VRAM hits the floor, so it contributes to projected VRAM
+  // occupancy without ever causing a card OOM / spill verdict.
+  const bwRepackFloorGb = Math.max(0, input.fitProbeBwRepackFloorGib ?? 12);
+  const bwRepackPerGpuGb = perGpuLoad.map((usedGb, i) => {
+    if (!isProbeSource || input.fitProbeBwFastActive !== true || !probePlacementMatches) {
+      return 0;
+    }
+    const rawMib = input.fitProbeBwRepackMib?.[i] ?? 0;
+    if (!(rawMib > 0.1)) return 0;
+    const availGb = Math.max(0, gpuAvailable[i] ?? 0);
+    const headroomAboveFloor = Math.max(0, availGb - usedGb - bwRepackFloorGb);
+    return Math.min(rawMib / 1024, headroomAboveFloor);
+  });
+  const effectiveBwRepackGb = bwRepackPerGpuGb.reduce((sum, gb) => sum + gb, 0);
+  if (effectiveBwRepackGb > 0.01) {
+    perGpuLoad = perGpuLoad.map((gb, i) => gb + bwRepackPerGpuGb[i]);
+  }
   const gpuProjectionGb = perGpuLoad.reduce((sum, gb) => sum + gb, 0);
 
   // Per-CARD gate. In AUTO cache mode, base must fit (cache fills remaining headroom intentionally).
+  // Exclude NVML-capped `BW_FAST` repack cache from the OOM gate since it stops above the floor.
   const anyAutoCache = autoCache || directAutoCache;
   const cardFits = perGpuLoad.map((gb, i) => {
-    const checkGb = anyAutoCache ? perGpuBaseGb[i] : gb;
+    const checkGb = anyAutoCache ? perGpuBaseGb[i] : Math.max(0, gb - bwRepackPerGpuGb[i]);
     if (!(checkGb > 0.1)) return true;
     const free = gpuAvailable[i] ?? 0;
     return checkGb <= free - freePoolHeadroomGb(free);
@@ -808,7 +842,7 @@ function evaluateGgmlMaster(input: ForecastInput): VramManifest | null {
       : "spill";
   // Soft tone bands follow the worst CARD, not the pool.
   const vramFreeUtil = perGpuLoad.reduce((worst, gb, i) => {
-    const checkGb = anyAutoCache ? perGpuBaseGb[i] : gb;
+    const checkGb = anyAutoCache ? perGpuBaseGb[i] : Math.max(0, gb - bwRepackPerGpuGb[i]);
     if (!(checkGb > 0.1)) return worst;
     const free = gpuAvailable[i] ?? 0;
     return Math.max(worst, freePoolUtil(checkGb, free));
@@ -817,7 +851,7 @@ function evaluateGgmlMaster(input: ForecastInput): VramManifest | null {
   const realSpill =
     !cpuExperts &&
     ((!ncmoeActive && hostOffloadGb > 2.5)
-      || (targetAvail > 0 && gpuProjectionGb > targetAvail - freePoolHeadroomGb(targetAvail)));
+      || (targetAvail > 0 && (gpuProjectionGb - effectiveBwRepackGb) > targetAvail - freePoolHeadroomGb(targetAvail)));
   const useOffloadPalette = !cpuExperts && ((trustFitAtLoad && exceedsGpuPool) || realSpill);
   const multiGpuLoad = perGpuLoad.filter((gb) => gb > 0.1).length > 1;
 

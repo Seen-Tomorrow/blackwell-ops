@@ -107,6 +107,16 @@ export interface ForecastInput {
   fitProbeAnchorCtx?: number;
   /** Display clock when probe completed (session). */
   fitProbeMeasuredAt?: string;
+  /** True when `llama-fit-params --fit-print json` probed the draft/MTP context natively. */
+  fitProbeDraftIncluded?: boolean;
+  /** True when `llama-fit-params --fit-print json` ran with `LLAMA_REAP_PROFILE` active. */
+  fitProbeReapIncluded?: boolean;
+  /** True when Blackwell `BW_FAST` dense repack cache was active during the probe. */
+  fitProbeBwFastActive?: boolean;
+  /** Per-GPU unconstrained `BW_FAST` repack cache potential in MiB (capped against NVML free). */
+  fitProbeBwRepackMib?: number[];
+  /** Free-VRAM floor in GiB preserved by `bw_repack_insert` (default 12 GiB). */
+  fitProbeBwRepackFloorGib?: number;
 }
 
 export interface ForecastAdapter {

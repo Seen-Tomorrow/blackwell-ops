@@ -44,12 +44,12 @@ impl FitAdapterId {
         kv_quant: &str,
         batch: u32,
         ubatch: u32,
-        parallel: u32,
         split_mode: &str,
+        opts: &crate::fit_scanner::FitScanOptions,
     ) -> Vec<String> {
         match self {
             Self::GgmlMaster => ggml_master::build_scan_args(
-                model_path, ctx_tokens, kv_quant, batch, ubatch, parallel, split_mode,
+                model_path, ctx_tokens, kv_quant, batch, ubatch, split_mode, opts,
             ),
         }
     }

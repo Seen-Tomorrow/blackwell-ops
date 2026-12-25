@@ -1,8 +1,9 @@
 //! ggml-org master — `--fit-print on` stdout table + stderr breakdown belt.
 
 use crate::fit_scanner::{
-    parse_all_memory_breakdown_tables, parse_fit_breakdown, parse_fit_output, parse_fit_print_stdout,
-    parse_gpu_components, parse_projected_vram, FitScanRaw, MemoryBreakdownTable,
+    parse_all_memory_breakdown_tables, parse_fit_breakdown, parse_fit_output, parse_fit_print_json,
+    parse_fit_print_stdout, parse_gpu_components, parse_projected_vram, FitScanRaw,
+    MemoryBreakdownTable,
 };
 
 pub fn build_scan_args(
@@ -11,22 +12,25 @@ pub fn build_scan_args(
     kv_quant: &str,
     batch: u32,
     ubatch: u32,
-    parallel: u32,
     split_mode: &str,
+    opts: &crate::fit_scanner::FitScanOptions,
 ) -> Vec<String> {
-    crate::fit_scanner::build_fit_command_base(
+    crate::fit_scanner::build_fit_command_with_options(
         model_path,
         ctx_tokens,
         kv_quant,
         batch,
         ubatch,
-        parallel,
         split_mode,
         true,
+        opts,
     )
 }
 
 pub fn parse_scan_output(stdout: &str, stderr: &str) -> Option<FitScanRaw> {
+    if let Some(raw) = parse_fit_print_json(stdout) {
+        return Some(raw);
+    }
     if let Some(raw) = parse_fit_print_stdout(stdout) {
         return Some(raw);
     }
@@ -55,6 +59,11 @@ pub fn parse_scan_output(stdout: &str, stderr: &str) -> Option<FitScanRaw> {
         moe_borrow_mib: None,
         moe_borrow_n_tokens: None,
         fitted_ngl: None,
+        draft_included: false,
+        reap_included: false,
+        bw_fast_active: false,
+        bw_repack_mib: None,
+        bw_repack_floor_gib: None,
     })
 }
 

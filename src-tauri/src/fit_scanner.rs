@@ -18,13 +18,33 @@ use std::time::Duration;
 
 const SCAN_TIMEOUT_SECS: u64 = 30;
 
-/// FIT binary has no tensor fit. Map tensor → layer for all llama-fit-params argv.
+/// Pass split mode verbatim to `llama-fit-params --fit-print` (including `tensor`).
 pub fn fit_cli_split_mode(split_mode: &str) -> String {
     match split_mode.trim().to_lowercase().as_str() {
-        "tensor" => "layer".into(),
         s if !s.is_empty() && s != "none" => s.into(),
         _ => String::new(),
     }
+}
+
+/// Full launch-parity options forwarded to `llama-fit-params --fit-print`.
+#[derive(Debug, Clone, Default)]
+pub struct FitScanOptions {
+    pub parallel: u32,
+    pub kv_unified: Option<bool>,
+    pub swa_full: Option<bool>,
+    pub flash_attn: bool,
+    pub cpu_moe: bool,
+    pub n_cpu_moe: u32,
+    pub ncmoe_ot: Option<String>,
+    pub tensor_split: Option<String>,
+    pub override_kv_expert_used: Option<String>,
+    pub spec_type: Option<String>,
+    pub spec_draft_model: Option<String>,
+    pub spec_draft_n_max: Option<u32>,
+    pub spec_draft_n_ubatch: Option<u32>,
+    pub spec_draft_device: Option<String>,
+    pub active_gpu_count: usize,
+    pub use_json: bool,
 }
 
 
@@ -62,6 +82,21 @@ pub struct FitScanResult {
     /// Min max-tokens threshold for compute-buffer borrowing across active GPUs (`borrow_tok=N`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub moe_borrow_n_tokens: Option<u32>,
+    /// True when `llama-fit-params --fit-print json` probed the draft/MTP context natively.
+    #[serde(default)]
+    pub draft_included: bool,
+    /// True when `llama-fit-params --fit-print json` ran with `LLAMA_REAP_PROFILE` active.
+    #[serde(default)]
+    pub reap_included: bool,
+    /// True when Blackwell `BW_FAST` dense repack cache was active during the probe.
+    #[serde(default)]
+    pub bw_fast_active: bool,
+    /// Per-GPU unconstrained `BW_FAST` repack cache potential in MiB (capped against NVML free in TS).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bw_repack_mib: Option<Vec<f64>>,
+    /// Free-VRAM floor in GiB preserved by `bw_repack_insert` (`GGML_CUDA_BLACKWELL_FAST_REPACK_FLOOR_GB`, default 12).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bw_repack_floor_gib: Option<f64>,
 }
 
 /// Per-GPU component breakdown parsed from llama's memory table.
@@ -216,21 +251,6 @@ pub fn apply_default_fit_target(args: &mut Vec<String>) {
     args.push(FIT_TARGET_HEADROOM_MIB.to_string());
 }
 
-/// Build CLI args for llama-fit-params.exe — provider adapter selects `--fit-print` vs `--fit on`.
-pub fn build_fit_command(
-    provider_id: &str,
-    model_path: &str,
-    ctx_tokens: usize,
-    kv_quant: &str,
-    batch: u32,
-    ubatch: u32,
-    parallel: u32,
-    split_mode: &str,
-) -> Vec<String> {
-    let adapter = resolve_fit_adapter(provider_id);
-    adapter.build_scan_args(model_path, ctx_tokens, kv_quant, batch, ubatch, parallel, split_mode)
-}
-
 pub fn resolve_fit_adapter(provider_id: &str) -> crate::fit_adapters::FitAdapterId {
     let spawn = crate::templates::load_provider_defaults(provider_id)
         .map(|t| t.spawn_profile.fit_adapter)
@@ -243,16 +263,16 @@ pub fn model_fit_skip_note(provider_id: &str, model_path: &str) -> Option<&'stat
     resolve_fit_adapter(provider_id).model_skip_note(model_path)
 }
 
-/// Shared scan arg builder — `use_fit_print` false for Tom (uses `--fit on` + projected MiB line).
-pub fn build_fit_command_base(
+/// Launch-parity scan arg builder for `llama-fit-params`.
+pub fn build_fit_command_with_options(
     model_path: &str,
     ctx_tokens: usize,
     kv_quant: &str,
     batch: u32,
     ubatch: u32,
-    parallel: u32,
     split_mode: &str,
     use_fit_print: bool,
+    opts: &FitScanOptions,
 ) -> Vec<String> {
     let mut args = vec![
         "-m".into(),
@@ -268,9 +288,8 @@ pub fn build_fit_command_base(
     }
 
     if use_fit_print {
-        // Direct memory estimate to stdout — avoids the fitting path that can exit 1
-        // (e.g. tensor split) before any breakdown is printed.
-        args.extend(["--fit-print".into(), "on".into(), "--fit".into(), "off".into()]);
+        let mode = if opts.use_json { "json" } else { "on" };
+        args.extend(["--fit-print".into(), mode.into(), "--fit".into(), "off".into()]);
     } else {
         args.extend([
             "--fit".into(),
@@ -295,23 +314,284 @@ pub fn build_fit_command_base(
         "--ubatch-size".into(), ubatch.to_string(),
     ]);
 
-    // Parallel (only if > 1)
-    if parallel > 1 {
-        args.extend(["--parallel".into(), parallel.to_string()]);
+    if opts.parallel > 1 {
+        args.extend(["--parallel".into(), opts.parallel.to_string()]);
+    }
+
+    match opts.kv_unified {
+        Some(true) => args.push("--kv-unified".into()),
+        Some(false) => args.push("--no-kv-unified".into()),
+        None => {}
+    }
+
+    if opts.swa_full == Some(true) {
+        args.push("--swa-full".into());
     }
 
     let cli_split = fit_cli_split_mode(split_mode);
     if !cli_split.is_empty() {
-        args.extend(["--split-mode".into(), cli_split]);
+        args.extend(["--split-mode".into(), cli_split.clone()]);
     }
 
-    // Flash attention — always ON (required for non-f16 KV quant on modern architectures)
-    args.extend(["--flash-attn".into(), "on".into()]);
+    if let Some(ts) = opts.tensor_split.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        args.extend(["--tensor-split".into(), ts.to_string()]);
+    }
+
+    args.extend([
+        "--flash-attn".into(),
+        if opts.flash_attn { "on".into() } else { "off".into() },
+    ]);
+
+    if opts.cpu_moe {
+        args.push("-cmoe".into());
+    } else if let Some(ot) = opts.ncmoe_ot.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        args.extend(["-ot".into(), ot.to_string()]);
+    } else if opts.n_cpu_moe > 0 {
+        args.extend(["-ncmoe".into(), opts.n_cpu_moe.to_string()]);
+    }
+
+    if let Some(kv) = opts
+        .override_kv_expert_used
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        args.extend(["--override-kv".into(), kv.to_string()]);
+    }
+
+    // Speculative decoding parity with `templates.rs`: resolve DFlash variant, cap
+    // `--spec-draft-n-ubatch 128`, and pin `--spec-draft-device CUDA<last>` on multi-GPU layer split.
+    if let Some(raw_spec) = opts.spec_type.as_deref().map(str::trim).filter(|s| {
+        !s.is_empty()
+            && !s.eq_ignore_ascii_case("none")
+            && !s.eq_ignore_ascii_case("off")
+            && !s.to_ascii_lowercase().contains("ngram")
+    }) {
+        let draft_path = opts
+            .spec_draft_model
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && Path::new(s).exists());
+
+        let resolved_spec = if raw_spec.eq_ignore_ascii_case("draft-dflash") {
+            if let Some(dp) = draft_path {
+                let shape = crate::gguf_shape::read_shape_for_path(dp).ok();
+                crate::spec_draft::dflash_cli_type_for_draft(shape.as_ref(), dp).to_string()
+            } else {
+                raw_spec.to_string()
+            }
+        } else {
+            raw_spec.to_string()
+        };
+
+        let needs_external_draft = !resolved_spec.eq_ignore_ascii_case("draft-mtp");
+        if !needs_external_draft || draft_path.is_some() {
+            args.extend(["--spec-type".into(), resolved_spec.clone()]);
+            if let Some(dp) = draft_path {
+                args.extend(["--spec-draft-model".into(), dp.to_string()]);
+            }
+            if let Some(n_max) = opts.spec_draft_n_max.filter(|&n| n > 0) {
+                args.extend(["--spec-draft-n-max".into(), n_max.to_string()]);
+            }
+
+            let is_dflash_family = matches!(
+                resolved_spec.to_ascii_lowercase().as_str(),
+                "draft-dflash" | "draft-dflash2" | "draft-dspark" | "draft-lilicorr"
+            );
+            if let Some(du) = opts.spec_draft_n_ubatch.filter(|&u| u > 0) {
+                args.extend(["--spec-draft-n-ubatch".into(), du.to_string()]);
+            } else if is_dflash_family && draft_path.is_some() && ubatch > 128 {
+                args.extend(["--spec-draft-n-ubatch".into(), "128".into()]);
+            }
+
+            if let Some(dev) = opts
+                .spec_draft_device
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                args.extend(["--spec-draft-device".into(), dev.to_string()]);
+            } else if is_dflash_family
+                && draft_path.is_some()
+                && cli_split.eq_ignore_ascii_case("layer")
+                && opts.active_gpu_count >= 2
+            {
+                args.extend([
+                    "--spec-draft-device".into(),
+                    format!("CUDA{}", opts.active_gpu_count - 1),
+                ]);
+            }
+        }
+    }
 
     args
 }
 
+/// Strip `--fit-print json` + flags added by `ggml-master-z-fit-print.patch` when falling back to
+/// an older unpatched `llama-fit-params.exe` (e.g. `stable`).
+fn downgrade_args_for_legacy_fit_print(args: &[String]) -> Vec<String> {
+    let mut out = Vec::with_capacity(args.len());
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i].as_str();
+        if a == "--fit-print" && args.get(i + 1).map(String::as_str) == Some("json") {
+            out.push("--fit-print".into());
+            out.push("on".into());
+            i += 2;
+            continue;
+        }
+        if a == "--kv-unified" || a == "--no-kv-unified" || a == "-kvu" || a == "-no-kvu" {
+            i += 1;
+            continue;
+        }
+        if a.starts_with("--spec-") || a == "-md" || a == "-devd" {
+            i += 2;
+            continue;
+        }
+        out.push(args[i].clone());
+        i += 1;
+    }
+    out
+}
+
 // ── Output Parsing ────────────────────────────────────────────────
+
+#[derive(Debug, Deserialize)]
+struct FitPrintJsonDevice {
+    #[serde(default)]
+    model_mib: f64,
+    #[serde(default)]
+    context_mib: f64,
+    #[serde(default)]
+    compute_mib: f64,
+    #[serde(default)]
+    draft_model_mib: f64,
+    #[serde(default)]
+    draft_context_mib: f64,
+    #[serde(default)]
+    draft_compute_mib: f64,
+    #[serde(default)]
+    extra_compute_mib: f64,
+    #[serde(default)]
+    repack_mib: f64,
+    #[serde(default)]
+    moe_borrow_mib: f64,
+    #[serde(default)]
+    moe_borrow_n_tokens: u32,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct FitPrintJsonHost {
+    #[serde(default)]
+    model_mib: f64,
+    #[serde(default)]
+    context_mib: f64,
+    #[serde(default)]
+    compute_mib: f64,
+    #[serde(default)]
+    lazy_mib: f64,
+}
+
+#[derive(Debug, Deserialize)]
+struct FitPrintJsonPayload {
+    #[serde(default)]
+    draft_included: bool,
+    #[serde(default)]
+    reap_active: bool,
+    #[serde(default)]
+    bw_fast_enabled: bool,
+    #[serde(default)]
+    bw_repack_floor_gib: f64,
+    #[serde(default)]
+    devices: Vec<FitPrintJsonDevice>,
+    #[serde(default)]
+    host: FitPrintJsonHost,
+}
+
+/// Parse structured JSON emitted by `llama-fit-params --fit-print json`.
+pub fn parse_fit_print_json(stdout: &str) -> Option<FitScanRaw> {
+    let json_line = stdout.lines().rev().find_map(|line| {
+        let cleaned = strip_ansi(line);
+        let trimmed = cleaned.trim();
+        (trimmed.starts_with('{') && trimmed.ends_with('}') && trimmed.contains("\"devices\""))
+            .then(|| trimmed.to_string())
+    })?;
+
+    let payload: FitPrintJsonPayload = serde_json::from_str(&json_line).ok()?;
+    if payload.devices.is_empty() {
+        return None;
+    }
+
+    let mut gpu_self = Vec::with_capacity(payload.devices.len());
+    let mut gpu_components = Vec::with_capacity(payload.devices.len());
+    let mut bw_repack = Vec::with_capacity(payload.devices.len());
+    let mut moe_borrow_sum = 0.0_f64;
+    let mut moe_borrow_n_tokens: Option<u32> = None;
+    let mut any_gpu_without_borrow_tok = false;
+
+    for d in &payload.devices {
+        let model_mib = d.model_mib + d.draft_model_mib;
+        let ctx_mib = d.context_mib + d.draft_context_mib;
+        let compute_mib = d.compute_mib + d.draft_compute_mib + d.extra_compute_mib;
+        let self_mib = model_mib + ctx_mib + compute_mib;
+        gpu_self.push(self_mib);
+        gpu_components.push(GpuComponentMib {
+            model_mib,
+            ctx_mib,
+            compute_mib,
+        });
+        bw_repack.push(d.repack_mib.max(0.0));
+        if d.moe_borrow_mib > 0.0 {
+            moe_borrow_sum += d.moe_borrow_mib;
+        }
+        if d.moe_borrow_n_tokens > 0 {
+            moe_borrow_n_tokens = Some(match moe_borrow_n_tokens {
+                Some(prev) => prev.min(d.moe_borrow_n_tokens),
+                None => d.moe_borrow_n_tokens,
+            });
+        } else {
+            any_gpu_without_borrow_tok = true;
+        }
+    }
+
+    let vram_mib: f64 = gpu_self.iter().sum();
+    if vram_mib <= 0.0 {
+        return None;
+    }
+
+    let host_self = payload.host.model_mib + payload.host.context_mib + payload.host.compute_mib;
+    let has_repack = payload.bw_fast_enabled && bw_repack.iter().any(|&v| v > 0.0);
+    let floor_gib = if payload.bw_repack_floor_gib > 0.0 {
+        payload.bw_repack_floor_gib
+    } else {
+        12.0
+    };
+
+    Some(FitScanRaw {
+        vram_mib,
+        gpu_breakdown_mib: Some(gpu_self),
+        host_mib: Some(host_self),
+        gpu_components_mib: Some(gpu_components),
+        host_components_mib: Some(GpuComponentMib {
+            model_mib: payload.host.model_mib,
+            ctx_mib: payload.host.context_mib,
+            compute_mib: payload.host.compute_mib,
+        }),
+        engram_mib: (payload.host.lazy_mib > 0.0).then_some(payload.host.lazy_mib),
+        moe_borrow_mib: (moe_borrow_sum > 0.0).then_some(moe_borrow_sum),
+        moe_borrow_n_tokens: if any_gpu_without_borrow_tok {
+            None
+        } else {
+            moe_borrow_n_tokens
+        },
+        fitted_ngl: None,
+        draft_included: payload.draft_included,
+        reap_included: payload.reap_active,
+        bw_fast_active: payload.bw_fast_enabled,
+        bw_repack_mib: has_repack.then_some(bw_repack),
+        bw_repack_floor_gib: payload.bw_fast_enabled.then_some(floor_gib),
+    })
+}
 
 /// Parse stdout from `--fit-print on` / `common_fit_print`.
 /// Lines: "<device> <model_mib> <ctx_mib> <compute_mib>" (Host row uses same layout).
@@ -423,6 +703,11 @@ pub fn parse_fit_print_stdout(stdout: &str) -> Option<FitScanRaw> {
             moe_borrow_n_tokens
         },
         fitted_ngl: None,
+        draft_included: false,
+        reap_included: false,
+        bw_fast_active: false,
+        bw_repack_mib: None,
+        bw_repack_floor_gib: None,
     })
 }
 
@@ -543,6 +828,16 @@ pub struct FitScanRaw {
     pub moe_borrow_n_tokens: Option<u32>,
     /// Optional fitted ngl from free-aware fit logs.
     pub fitted_ngl: Option<i32>,
+    /// True when `--fit-print json` probed the draft/MTP natively.
+    pub draft_included: bool,
+    /// True when `--fit-print json` ran with `LLAMA_REAP_PROFILE` active.
+    pub reap_included: bool,
+    /// True when Blackwell `BW_FAST` dense repack cache was active during the probe.
+    pub bw_fast_active: bool,
+    /// Per-GPU unconstrained `BW_FAST` repack cache potential in MiB.
+    pub bw_repack_mib: Option<Vec<f64>>,
+    /// Free-VRAM floor in GiB preserved by `bw_repack_insert`.
+    pub bw_repack_floor_gib: Option<f64>,
 }
 
 #[derive(Debug, Clone)]
@@ -561,6 +856,8 @@ pub fn run_fit_process_blocking(
     fit_binary: &str,
     args: &[String],
     cuda_visible_devices: &str,
+    binary_profile: &str,
+    extra_env: &[(String, String)],
     timeout: Duration,
 ) -> Result<FitProcessOutput, String> {
     let binary_path = Path::new(fit_binary);
@@ -578,10 +875,12 @@ pub fn run_fit_process_blocking(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .creation_flags(0x08000000); // CREATE_NO_WINDOW — prevents CMD flash in release builds
-    crate::engine_utils::apply_cuda_toolchain_for_profile(
-        &mut child_cmd,
-        crate::config::FIT_SCAN_BINARY_PROFILE,
-    )?;
+    for (k, v) in extra_env {
+        child_cmd.env(k, v);
+    }
+    let resolved_profile = crate::engine_utils::binary_profile_from_path(binary_path)
+        .unwrap_or_else(|| fit_scan_profile(binary_profile).to_string());
+    crate::engine_utils::apply_cuda_toolchain_for_profile(&mut child_cmd, &resolved_profile)?;
     let mut child = child_cmd
         .spawn()
         .map_err(|e| format!("Failed to spawn {}: {}", fit_binary, e))?;
@@ -697,6 +996,7 @@ fn fit_process_error_message(
     model_path: &str,
     adapter: crate::fit_adapters::FitAdapterId,
     fit_binary: &str,
+    binary_profile: &str,
     exit_code: Option<i32>,
     stderr: &str,
 ) -> String {
@@ -710,11 +1010,13 @@ fn fit_process_error_message(
     );
     // Loader death leaves stderr empty, so the static dependency walk is the only evidence.
     if exit_code == Some(crate::engine_utils::EXIT_DLL_NOT_FOUND) {
+        let resolved_profile = crate::engine_utils::binary_profile_from_path(Path::new(fit_binary))
+            .unwrap_or_else(|| fit_scan_profile(binary_profile).to_string());
         msg.push_str(&format!(
             "; {}",
             crate::engine_deps::describe_missing_dlls(
                 std::path::Path::new(fit_binary),
-                crate::config::FIT_SCAN_BINARY_PROFILE,
+                &resolved_profile,
             )
         ));
     }
@@ -728,6 +1030,8 @@ pub async fn scan_single_anchor(
     fit_binary: &str,
     args: &[String],
     cuda_visible_devices: &str,
+    binary_profile: &str,
+    extra_env: &[(String, String)],
     adapter: crate::fit_adapters::FitAdapterId,
 ) -> Result<FitScanRaw, String> {
     let model_path = args
@@ -770,32 +1074,51 @@ pub async fn scan_single_anchor(
         }
     }
 
-    let fit_binary = fit_binary.to_string();
-    let fit_binary_log = fit_binary.clone();
-    let args = args.to_vec();
-    let cuda_visible_devices = cuda_visible_devices.to_string();
-    let model_path_owned = model_path.to_string();
+    let run_once = |run_args: Vec<String>| {
+        let fb = fit_binary.to_string();
+        let mask = cuda_visible_devices.to_string();
+        let prof = binary_profile.to_string();
+        let env = extra_env.to_vec();
+        let mp = model_path.to_string();
+        async move {
+            tokio::task::spawn_blocking(move || {
+                run_fit_process_blocking(
+                    &fb,
+                    &run_args,
+                    &mask,
+                    &prof,
+                    &env,
+                    Duration::from_secs(SCAN_TIMEOUT_SECS),
+                )
+            })
+            .await
+            .map_err(|e| format!("Fit scan task failed for {}: {}", mp, e))?
+            .map_err(|e| format!("Fit scan IO error for {}: {}", mp, e))
+        }
+    };
 
-    let output = tokio::task::spawn_blocking(move || {
-        run_fit_process_blocking(
-            &fit_binary,
-            &args,
-            &cuda_visible_devices,
-            Duration::from_secs(SCAN_TIMEOUT_SECS),
-        )
-    })
-    .await
-    .map_err(|e| format!("Fit scan task failed for {}: {}", model_path_owned, e))?
-    .map_err(|e| format!("Fit scan IO error for {}: {}", model_path_owned, e))?;
+    let fit_binary_log = fit_binary.to_string();
+    let mut output = run_once(args.to_vec()).await?;
+    let mut stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    let mut stderr = String::from_utf8_lossy(&output.stderr).into_owned();
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
+    // Unpatched older builds (e.g. `stable`) don't recognize `--fit-print json` or `--spec-*`.
+    if !output.status.success()
+        && args.windows(2).any(|w| w[0] == "--fit-print" && w[1] == "json")
+        && (stderr.contains("unknown value for --fit-print") || stderr.contains("invalid argument"))
+    {
+        let fallback_args = downgrade_args_for_legacy_fit_print(args);
+        output = run_once(fallback_args).await?;
+        stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+        stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    }
 
     if !output.status.success() {
         return Err(fit_process_error_message(
             model_path,
             adapter,
             &fit_binary_log,
+            binary_profile,
             output.status.code(),
             &stderr,
         ));
@@ -1092,15 +1415,30 @@ fn parse_host_components_from_breakdown_line(line: &str) -> Option<GpuComponentM
 pub async fn fit_scan_model(
     model_path: String,
     _provider_id: Option<String>,
+    binary_profile: Option<String>,
     ctx_size: serde_json::Value,
     kv_quant: String,
     device: String,
     split_mode: String,
     batch: u32,
-    _ubatch: u32,
-    _flash_attn: bool,
-    // full (default) | low_vram — free-aware spill probe (manual RE-PROBE LOW VRAM).
+    ubatch: u32,
+    flash_attn: bool,
     cpu_moe: Option<bool>,
+    parallel: Option<u32>,
+    kv_unified: Option<bool>,
+    swa_full: Option<bool>,
+    spec_type: Option<String>,
+    spec_draft_model: Option<String>,
+    spec_draft_n_max: Option<u32>,
+    spec_draft_n_ubatch: Option<u32>,
+    spec_draft_device: Option<String>,
+    n_cpu_moe: Option<u32>,
+    ncmoe_ot: Option<String>,
+    tensor_split: Option<String>,
+    override_kv_expert_used: Option<String>,
+    reap_profile: Option<String>,
+    reap_prune_pct: Option<u32>,
+    reap_collect: Option<bool>,
     app: tauri::State<'_, AppContext>,
 ) -> Result<FitScanResult, BlackwellError> {
     let cfg = {
@@ -1122,14 +1460,48 @@ pub async fn fit_scan_model(
         return Err(BlackwellError::FitProbeSkipped { message: note.to_string() });
     }
 
-    let fit_profile = if crate::foundry_toolchain::ensure_driver_supports_profile("edge").await.is_ok() {
-        "edge"
-    } else {
-        "stable"
+    // Prefer the selected launch profile (`exp` / `edge` / `stable`) so probe matches launch
+    // patches (e.g. `exp` DSV4.1 unified KV & BW_FAST). Fall back through supported profiles.
+    let mut candidate_profiles: Vec<String> = Vec::new();
+    if let Some(req) = binary_profile
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        candidate_profiles.push(req.to_ascii_lowercase());
+    }
+    for fallback in ["edge", "stable"] {
+        if !candidate_profiles.iter().any(|p| p == fallback) {
+            candidate_profiles.push(fallback.to_string());
+        }
+    }
+
+    let mut chosen_binary: Option<(String, String)> = None;
+    let mut last_err = String::new();
+    for prof in &candidate_profiles {
+        if crate::foundry_toolchain::ensure_driver_supports_profile(prof).await.is_err() {
+            continue;
+        }
+        match resolve_fit_binary(&cfg, &backend_type, prof) {
+            Ok(bin) => {
+                let actual_prof = crate::engine_utils::binary_profile_from_path(Path::new(&bin))
+                    .unwrap_or_else(|| prof.clone());
+                chosen_binary = Some((bin, actual_prof));
+                break;
+            }
+            Err(e) => last_err = e,
+        }
+    }
+    let (fit_binary, resolved_profile) = match chosen_binary {
+        Some(pair) => pair,
+        None => {
+            let bin = resolve_fit_binary(&cfg, &backend_type, "")
+                .map_err(|e| crate::errors::classify_fit_probe(if last_err.is_empty() { e } else { last_err }))?;
+            let actual_prof = crate::engine_utils::binary_profile_from_path(Path::new(&bin))
+                .unwrap_or_else(|| crate::config::FIT_SCAN_BINARY_PROFILE.to_string());
+            (bin, actual_prof)
+        }
     };
-    let fit_binary = resolve_fit_binary(&cfg, &backend_type, fit_profile)
-        .or_else(|_| resolve_fit_binary(&cfg, &backend_type, ""))
-        .map_err(crate::errors::classify_fit_probe)?;
 
     let ctx_int: usize = match &ctx_size {
         serde_json::Value::Number(n) => n.as_u64().map(|v| v as usize).unwrap_or(32768),
@@ -1138,25 +1510,68 @@ pub async fn fit_scan_model(
 
     let gpu_count = detect_gpu_count();
     let gpu_mask = crate::engine_utils::compute_gpu_mask_from_params(&device, &split_mode, gpu_count, false);
+    let active_gpu_count = gpu_mask
+        .split(',')
+        .filter(|s| !s.trim().is_empty())
+        .count()
+        .max(1);
 
     let fit_adapter = resolve_fit_adapter(&backend_type);
 
-    let mut args = build_fit_command(
-        &backend_type,
+    let opts = FitScanOptions {
+        parallel: parallel.unwrap_or(1).max(1),
+        kv_unified,
+        swa_full,
+        flash_attn,
+        cpu_moe: cpu_moe.unwrap_or(false),
+        n_cpu_moe: n_cpu_moe.unwrap_or(0),
+        ncmoe_ot,
+        tensor_split,
+        override_kv_expert_used,
+        spec_type,
+        spec_draft_model,
+        spec_draft_n_max,
+        spec_draft_n_ubatch,
+        spec_draft_device,
+        active_gpu_count,
+        use_json: true,
+    };
+    let args = fit_adapter.build_scan_args(
         &model_path,
         ctx_int,
         &kv_quant,
         batch,
-        _ubatch,
-        1,
+        ubatch,
         &split_mode,
+        &opts,
     );
-    if cpu_moe.unwrap_or(false) {
-        args.push("-cmoe".into());
+
+    // Launch-parity environment: Blackwell/CUDA runtime settings + Virtual REAP pruning profile.
+    let mut extra_env: Vec<(String, String)> = crate::runtime_settings::cuda_launch_env_pairs()
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v))
+        .collect();
+    if let crate::reap_profile::ReapLaunchEnv::Prune { path, pct } =
+        crate::reap_profile::resolve_launch_env(
+            &model_path,
+            reap_profile.as_deref(),
+            reap_prune_pct.unwrap_or(0),
+            reap_collect.unwrap_or(false),
+        )
+    {
+        extra_env.push(("LLAMA_REAP_PROFILE".into(), path.to_string_lossy().into_owned()));
+        extra_env.push(("LLAMA_REAP_PRUNE_PCT".into(), pct.to_string()));
     }
 
-    let fit_result =
-        scan_single_anchor(&fit_binary, &args, &gpu_mask, fit_adapter).await;
+    let fit_result = scan_single_anchor(
+        &fit_binary,
+        &args,
+        &gpu_mask,
+        &resolved_profile,
+        &extra_env,
+        fit_adapter,
+    )
+    .await;
     match &fit_result {
         Ok(raw) => {
             let model_name = std::path::Path::new(&model_path)
@@ -1184,11 +1599,24 @@ pub async fn fit_scan_model(
                 .filter(|v| *v > 0.0)
                 .map(|v| format!(" lazy={v:.0}"))
                 .unwrap_or_default();
+            let repack_tag = raw
+                .bw_repack_mib
+                .as_ref()
+                .map(|v| v.iter().sum::<f64>())
+                .filter(|v| *v > 0.0)
+                .map(|v| format!(" repack={v:.0}"))
+                .unwrap_or_default();
+            let flags_tag = format!(
+                " [{}]{}{}",
+                resolved_profile,
+                if raw.draft_included { " +draft" } else { "" },
+                if raw.reap_included { " +reap" } else { "" },
+            );
             let style = BlackwellOutputConsoleLineStyle::Normal;
             app.log_hub.emit_console_line(
                 BlackwellOutputConsoleCategory::Utils,
                 &format!(
-                    "[FIT] {tag}  ngl={ngl}  GPU={:.0}{host_split}{lazy_tag}  {model_name}",
+                    "[FIT] {tag}  ngl={ngl}  GPU={:.0}{host_split}{lazy_tag}{repack_tag}{flags_tag}  {model_name}",
                     raw.vram_mib
                 ),
                 style,
@@ -1203,8 +1631,6 @@ pub async fn fit_scan_model(
             let cli_split = fit_cli_split_mode(&split_mode);
             let split_note = if cli_split.is_empty() {
                 "split=none".to_string()
-            } else if cli_split != split_mode.trim().to_lowercase() {
-                format!("split={split_mode}→{cli_split}")
             } else {
                 format!("split={cli_split}")
             };
@@ -1222,13 +1648,10 @@ pub async fn fit_scan_model(
             } else {
                 "fail"
             };
-            // One line, Warning - not two Error lines. A model the fit tool cannot express
-            // (tensor split is mapped to layer before the probe) is a finding about that
-            // model, not an app failure; the caller still receives the Err.
             app.log_hub.emit_console_line(
                 BlackwellOutputConsoleCategory::Utils,
                 &format!(
-                    "[FIT] {tag}  failed  {decode}  {split_note}  ctx={ctx_int}  kv={kv_quant}  gpus={gpu_count}  mask={gpu_mask}  {model_name}  ·  {why}"
+                    "[FIT] {tag}  failed  {decode}  [{resolved_profile}]  {split_note}  ctx={ctx_int}  kv={kv_quant}  gpus={gpu_count}  mask={gpu_mask}  {model_name}  ·  {why}"
                 ),
                 BlackwellOutputConsoleLineStyle::Warning,
             );
@@ -1237,6 +1660,7 @@ pub async fn fit_scan_model(
     let raw = fit_result.map_err(crate::errors::classify_fit_probe)?;
     let vram_mib = raw.vram_mib;
 
+    // Compare against NVML physical VRAM (never CUDA/WDDM budget).
     let gpus = crate::telemetry::scan_gpus().await.unwrap_or_default();
     let total_gpu_mib: f64 = gpus.iter().map(|g| g.memory_total as f64).sum();
 
@@ -1253,7 +1677,43 @@ pub async fn fit_scan_model(
         engram_mib: raw.engram_mib,
         moe_borrow_mib: raw.moe_borrow_mib,
         moe_borrow_n_tokens: raw.moe_borrow_n_tokens,
+        draft_included: raw.draft_included,
+        reap_included: raw.reap_included,
+        bw_fast_active: raw.bw_fast_active,
+        bw_repack_mib: raw.bw_repack_mib,
+        bw_repack_floor_gib: raw.bw_repack_floor_gib,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fit_cli_split_mode_preserves_tensor() {
+        assert_eq!(fit_cli_split_mode("tensor"), "tensor");
+        assert_eq!(fit_cli_split_mode("layer"), "layer");
+        assert_eq!(fit_cli_split_mode("none"), "");
+    }
+
+    #[test]
+    fn parse_fit_print_json_combines_draft_and_emits_repack() {
+        const OUT: &str = r#"{"schema":1,"split_mode":"tensor","n_ctx":262144,"n_parallel":48,"kv_unified":true,"draft_included":true,"reap_active":true,"bw_fast_enabled":true,"bw_repack_floor_gib":12,"devices":[{"name":"CUDA0","model_mib":77474.9,"context_mib":171.2,"compute_mib":3289.6,"draft_model_mib":4227.5,"draft_context_mib":37.5,"draft_compute_mib":226.5,"extra_compute_mib":120.0,"repack_mib":11815.5,"moe_borrow_mib":0.0,"moe_borrow_n_tokens":0},{"name":"CUDA1","model_mib":77474.9,"context_mib":171.2,"compute_mib":3289.6,"draft_model_mib":4227.5,"draft_context_mib":37.5,"draft_compute_mib":226.5,"extra_compute_mib":120.0,"repack_mib":11815.5,"moe_borrow_mib":0.0,"moe_borrow_n_tokens":0}],"host":{"model_mib":106142.6,"context_mib":0.0,"compute_mib":1057.7,"lazy_mib":105471.9}}"#;
+        let raw = parse_fit_print_json(OUT).expect("json parsed");
+        assert!(raw.draft_included);
+        assert!(raw.reap_included);
+        assert!(raw.bw_fast_active);
+        assert_eq!(raw.bw_repack_floor_gib, Some(12.0));
+        let repack = raw.bw_repack_mib.as_ref().expect("repack");
+        assert_eq!(repack.len(), 2);
+        assert!((repack[0] - 11815.5).abs() < 0.01);
+        let comps = raw.gpu_components_mib.as_ref().expect("comps");
+        assert_eq!(comps.len(), 2);
+        assert!((comps[0].model_mib - 81702.4).abs() < 0.05);
+        assert!((comps[0].ctx_mib - 208.7).abs() < 0.05);
+        assert!((comps[0].compute_mib - 3636.1).abs() < 0.05);
+        assert_eq!(raw.engram_mib, Some(105471.9));
+    }
 }
 
 

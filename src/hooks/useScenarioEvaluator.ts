@@ -38,6 +38,11 @@ type ProbeSession = {
   validatedMoeBorrowNTokens?: number;
   validatedComponentsMib?: VramManifest["validatedComponentsMib"];
   fitProbeMeasuredAt: string;
+  draftIncluded?: boolean;
+  reapIncluded?: boolean;
+  bwFastActive?: boolean;
+  bwRepackMib?: number[];
+  bwRepackFloorGib?: number;
   /** On-demand probe pair at two CTXs — makes the incomplete curve affine. */
   curve?: Array<{ ctx: number; vramMib: number; hostMib?: number; kvMib?: number }>;
 };
@@ -137,19 +142,25 @@ export function fitProbeKey(config: Record<string, unknown>, autoVramLaunch: boo
   const draftBase = specDraft
     ? (specDraft.split(/[/\\]/).pop()?.trim().toLowerCase() || specDraft.toLowerCase())
     : "";
+  const unifiedKv = String(config.unified_kv ?? "").trim().toLowerCase();
+  const swaFull = String(config.swa_full ?? "").trim().toLowerCase();
+  const binaryProfile = String(config.binary_profile ?? "").trim().toLowerCase();
+  const reapPct = reapPrunePctFor(config);
+  const reapProfile = reapPct > 0 ? String(config.reap_profile ?? "").trim().toLowerCase() : "";
   return [
     config.backend_type || "",
+    binaryProfile,
     config["kv_quant"] || "",
     String(config.ubatch ?? ""),
     config["flash_attn"] || "",
     split,
-    // Slot count moves the compute buffers, so a probe taken at one count must not be presented
-    // as current for another. (llama-fit-params itself is parallel-blind, so a probe can never
-    // measure the delta — only a launch's learned row can.)
     String(config.parallel ?? 1),
+    unifiedKv,
+    swaFull,
     spec,
     draftBase,
     cpuMoeFlag(config),
+    reapPct > 0 ? `reap=${reapPct}:${reapProfile}` : "",
     autoVramLaunch ? "1" : "0",
   ].join("|");
 }
@@ -227,6 +238,11 @@ function probeScenarioFields(
     fitProbePlacementKey: session.placementKey,
     fitProbeAnchorCtx: session.anchorCtx,
     fitProbeMeasuredAt: session.fitProbeMeasuredAt,
+    fitProbeDraftIncluded: session.draftIncluded,
+    fitProbeReapIncluded: session.reapIncluded,
+    fitProbeBwFastActive: session.bwFastActive,
+    fitProbeBwRepackMib: session.bwRepackMib,
+    fitProbeBwRepackFloorGib: session.bwRepackFloorGib,
   };
 }
 
@@ -1159,9 +1175,33 @@ export function useScenarioEvaluator({
     try {
       const runningSlots = committedSlotsFromStack(stackRef.current);
 
+      const specType = effectiveSpecTypeFromConfig(curConfig);
+      const draftModel = validDraftForForecast(curConfig, model, catalogModelsRef.current) || null;
+      const unifiedRaw = String(curConfig.unified_kv ?? "").trim().toLowerCase();
+      const kvUnified =
+        unifiedRaw === "on" || unifiedRaw === "true" || unifiedRaw === "1"
+          ? true
+          : unifiedRaw === "off" || unifiedRaw === "false" || unifiedRaw === "0"
+            ? false
+            : null;
+      const swaRaw = String(curConfig.swa_full ?? "").trim().toLowerCase();
+      const swaFull =
+        swaRaw === "on" || swaRaw === "true" || swaRaw === "1" ? true : null;
+      const specNMaxRaw = Number(curConfig.spec_draft_n_max ?? curConfig.draft_max ?? 0);
+      const specDraftNMax = Number.isFinite(specNMaxRaw) && specNMaxRaw > 0 ? Math.round(specNMaxRaw) : null;
+      const specUbatchRaw = Number(curConfig.spec_draft_n_ubatch ?? 0);
+      const specDraftNUbatch = Number.isFinite(specUbatchRaw) && specUbatchRaw > 0 ? Math.round(specUbatchRaw) : null;
+      const specDraftDevice = String(curConfig.spec_draft_device ?? "").trim() || null;
+      const tensorSplit = String(curConfig.tensor_split ?? "").trim() || null;
+      const reapPct = reapPrunePctFor(curConfig);
+      const reapCollect = String(curConfig.reap_collect ?? "off").trim().toLowerCase() === "on";
+      const reapProfile = reapPct > 0 ? (String(curConfig.reap_profile ?? "").trim() || null) : null;
+      const binaryProfile = String(curConfig.binary_profile ?? "").trim() || null;
+
       const probeArgs = (ctxSize: number) => ({
         modelPath: model.path,
         providerId: curConfig.backend_type || null,
+        binaryProfile,
         ctxSize,
         kvQuant: curConfig["kv_quant"] || "f16",
         device: curConfig.device || "GPU-0",
@@ -1170,6 +1210,21 @@ export function useScenarioEvaluator({
         ubatch: typeof curConfig.ubatch === "number" ? curConfig.ubatch : parseInt(String(curConfig.ubatch), 10) || 512,
         flashAttn: curConfig["flash_attn"]?.toLowerCase() !== "off",
         cpuMoe: cpuMoeFlag(curConfig) === "1",
+        parallel: Math.max(1, Number(curConfig.parallel ?? 1) || 1),
+        kvUnified,
+        swaFull,
+        specType: specType !== "none" ? specType : null,
+        specDraftModel: draftModel,
+        specDraftNMax,
+        specDraftNUbatch,
+        specDraftDevice,
+        nCpuMoe: null as number | null,
+        ncmoeOt: null as string | null,
+        tensorSplit,
+        overrideKvExpertUsed: String(curConfig.__override_kv_expert_used ?? "").trim() || null,
+        reapProfile,
+        reapPrunePct: reapPct > 0 ? reapPct : null,
+        reapCollect,
       });
 
       const anchorCtx = parseCtx(curConfig.ctx ?? "32768");
@@ -1314,6 +1369,11 @@ export function useScenarioEvaluator({
         fitProbePlacementKey: curPlacementKey,
         fitProbeAnchorCtx: anchorCtx,
         fitProbeMeasuredAt: probeMeasuredAt,
+        fitProbeDraftIncluded: result.draft_included,
+        fitProbeReapIncluded: result.reap_included,
+        fitProbeBwFastActive: result.bw_fast_active,
+        fitProbeBwRepackMib: result.bw_repack_mib,
+        fitProbeBwRepackFloorGib: result.bw_repack_floor_gib,
       };
 
       const session: ProbeSession = {
@@ -1330,6 +1390,11 @@ export function useScenarioEvaluator({
         validatedMoeBorrowNTokens: result.moe_borrow_n_tokens,
         validatedComponentsMib: result.gpu_components_mib ?? null,
         fitProbeMeasuredAt: probeMeasuredAt,
+        draftIncluded: result.draft_included,
+        reapIncluded: result.reap_included,
+        bwFastActive: result.bw_fast_active,
+        bwRepackMib: result.bw_repack_mib,
+        bwRepackFloorGib: result.bw_repack_floor_gib,
         curve: probeCurve,
       };
 

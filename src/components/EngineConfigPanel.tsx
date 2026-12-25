@@ -1232,9 +1232,18 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     return gpus.map((g) => byGpuIdx.get(g.index) ?? 0);
   }, [layerPlan, assistedLayerSplit, tensorSplitSupported, planGpus, gpus]);
 
+  const evalScenarioConfig = useMemo(
+    () => ({
+      ...scenarioConfig,
+      binary_profile: selectedBinaryProfile,
+      ...(reapState.profileRef ? { reap_profile: reapState.profileRef } : {}),
+    }),
+    [scenarioConfig, selectedBinaryProfile, reapState.profileRef],
+  );
+
   const vramCalc = useScenarioEvaluator({
     model,
-    config: scenarioConfig,
+    config: evalScenarioConfig,
     gpus,
     stack,
     systemInfo,

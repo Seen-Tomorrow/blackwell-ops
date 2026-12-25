@@ -1314,6 +1314,16 @@ export interface FitScanResult {
   moe_borrow_mib?: number;
   /** Min max-tokens threshold for compute-buffer borrowing across active GPUs (`borrow_tok=N`). */
   moe_borrow_n_tokens?: number;
+  /** True when `llama-fit-params --fit-print json` probed the draft/MTP context natively. */
+  draft_included?: boolean;
+  /** True when `llama-fit-params --fit-print json` ran with `LLAMA_REAP_PROFILE` active. */
+  reap_included?: boolean;
+  /** True when Blackwell `BW_FAST` dense repack cache was active during the probe. */
+  bw_fast_active?: boolean;
+  /** Per-GPU unconstrained `BW_FAST` repack cache potential in MiB (capped against NVML free in TS). */
+  bw_repack_mib?: number[];
+  /** Free-VRAM floor in GiB preserved by `bw_repack_insert` (`GGML_CUDA_BLACKWELL_FAST_REPACK_FLOOR_GB`). */
+  bw_repack_floor_gib?: number;
 }
 
 export interface LogEntry {

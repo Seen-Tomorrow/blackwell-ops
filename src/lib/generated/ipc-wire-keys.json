@@ -27,7 +27,7 @@
   "ExpVersionCatalog": ["cuda_versions", "msvc_series", "installed_exp_cuda", "installed_exp_msvc", "edge_floor"],
   "ExportFactoryTemplateResult": ["templateVersion", "paths"],
   "ExtraFileEntry": ["path", "fileName", "role", "roleEvidence", "sizeBytes", "sizeStr", "lookupDims", "splitNo", "splitCount", "tensorsDeclared", "rootLabel"],
-  "FitScanResult": ["model_path", "vram_mib", "ctx", "kv_quant", "fits", "gpu_breakdown_mib", "host_mib", "gpu_components_mib", "host_components_mib", "engram_mib", "moe_borrow_mib", "moe_borrow_n_tokens"],
+  "FitScanResult": ["model_path", "vram_mib", "ctx", "kv_quant", "fits", "gpu_breakdown_mib", "host_mib", "gpu_components_mib", "host_components_mib", "engram_mib", "moe_borrow_mib", "moe_borrow_n_tokens", "draft_included", "reap_included", "bw_fast_active", "bw_repack_mib", "bw_repack_floor_gib"],
   "FoundryChangelog": ["repo", "tag", "name", "htmlUrl", "body", "publishedAt"],
   "FoundryCommitChangelog": ["repo", "baseCommit", "headCommit", "totalCommits", "compareUrl", "commits"],
   "FoundryCommitEntry": ["sha", "shortSha", "subject", "body", "author", "date", "htmlUrl"],
