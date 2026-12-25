@@ -1,28 +1,29 @@
-# Foundry Patch & Runtime-Knob Registry (`ggml-master`)
+# Foundry Patch & Kernel Optimization Registry (`ggml-master`)
 
-Authoritative glossary of every vendor patch under `foundry/patches/ggml-master-*.patch`, its upstream
-hooks, apply-order dependencies, environment variables, `CONFIG → RUNTIME` UI toggles, measured wins,
-and failure invariants.
+Single authoritative reference for every vendor patch under `foundry/patches/ggml-master-*.patch`:
+apply order, per-profile build policy (`EDGE` vs `EXP`), architecture notes, environment variables,
+`CONFIG → RUNTIME` UI toggles, empirical Blackwell benchmarks, failure invariants, and upstream PR
+readiness.
 
 ---
 
-## 1. Apply-Order & Maintenance Invariants
+## 1. Apply-Order, Profile Policy & Maintenance Invariants
 
 1. **Alphabetical plain apply only.** Foundry configure applies `foundry/patches/ggml-master-*.patch`
    in lexicographical filename order onto a single `llama.cpp` worktree. Every patch **must** apply
    via plain `git apply` (never rely on `--3way`: once an earlier patch modifies a file, 3-way merge
    against the base index fails).
-2. **Line endings & encoding.** All `.patch` files are **UTF-8 LF (`CR=0`)**. Never commit CRLF.
-3. **Per-profile patch policy (`foundry/patches/profiles.json`).** Foundry reads `profiles.json`
-   when resolving patches for a build profile:
+2. **Line endings & encoding.** All `.patch` files and `profiles.json` are **UTF-8 LF (`CR=0`)**.
+   Never commit CRLF.
+3. **Per-profile patch policy ([`foundry/patches/profiles.json`](../foundry/patches/profiles.json)):**
    - **`stable` / `edge` (`"core"` — 13 patches):** App-mandatory contract (Fusion SSE, `/memory`,
      memory ledger, `/vitals`, lazy load progress, uncached checkpoint/prompt-save guards, Windows
      crash log, DSV4 multi-GPU HC fix, iterative meta split-state fix, structured `--fit-print json`)
-     + `moe-cache-smart` + `virtual-reap`. Keeps `EDGE` a clean, comparable vanilla-kernel baseline!
+     + `moe-cache-smart` + `virtual-reap`. Keeps `EDGE` a clean, comparable vanilla-kernel baseline.
    - **`exp` (`"all"` — all 29 patches):** Automatically includes every `ggml-master-*.patch` file
-     (Blackwell fast path, P2P AllReduce, whole-graph P2P, DSV4.1 unified KV, CPU/SPEC scaling,
-     CUDA graph caching, large pages, fast tensor load). Promoting a proven patch `EXP → EDGE` is a
-     1-line addition to `tiers.core` in `profiles.json`.
+     (Blackwell `sm_120a` fast path, P2P AllReduce, whole-graph P2P, DSV4.1 unified KV, CPU/SPEC
+     scaling, CUDA graph caching, large pages, fast tensor load). Promoting a proven patch `EXP → EDGE`
+     is a 1-line addition to `tiers.core` in `profiles.json`.
    - `git_hard_sync_branch` / `git_hard_sync_commit` run `git clean -fd` after `git reset --hard`
      so untracked `EXP`-only files (`bw-*.cu`, etc.) never leak into an `EDGE` build.
 4. **Health gate.** Run `npm run check:patches` after any patch edit, `profiles.json` change, or
@@ -38,37 +39,37 @@ and failure invariants.
 
 ## 2. Alphabetical Apply-Order Master Index (29 Patches)
 
-| # | Patch (`ggml-master-*.patch`) | Domain | Upstream Files Touched | Shared-File Order / Deps |
-|---:|---|---|---|---|
-| 1 | `allreduce-p2p` | Multi-GPU P2P | `allreduce.cu` | Base for `whole-graph-p2p` |
-| 2 | `blackwell-core` | Blackwell Fast Path | `bw-common.{cu,cuh}`, `ggml-cuda.cu` | Base for `blackwell-fattn`, `blackwell-mm`, `vitals-endpoint` |
-| 3 | `blackwell-fattn` | Blackwell Fast Path | `bw-fattn.{cu,cuh}`, `fattn.cu` | Uses `blackwell-core` |
-| 4 | `blackwell-mm` | Blackwell Fast Path | `bw-mm*.{cu,cuh}`, `bw-moe.cuh`, `mm.cu`, `mmq.cu` | Uses `blackwell-core` |
-| 5 | `cuda-graph-ttl` | CUDA Graphs | `ggml-cuda.cu` | Before `cuda-shape-cache` (edits `cuda_graph()`) |
-| 6 | `cuda-shape-cache` | CUDA Graphs | `ggml-cuda.cu` | After `cuda-graph-ttl` |
-| 7 | `dsv4-hc-pre-mgpu` | Multi-GPU Fix | `deepseek41.cpp`, `dspark.cpp` | Before `dsv4-unified-kv` |
-| 8 | `dsv4-unified-kv` | DSV4.1 Unified KV | `llama-kv-cache-dsv4.{h,cpp}`, `llama-graph.cpp`, `models.h`, `deepseek41.cpp` | After `dsv4-hc-pre-mgpu`; before `memory-ledger`, `spec-scale-opt` |
-| 9 | `fast-cpu-sampling` | CPU / Concurrency | `common/sampling.cpp` | Standalone (read by `vitals-endpoint` env view) |
-| 10 | `lazy-load-progress` | Model Loader | `llama-model-loader.{h,cpp}` | Before `tensor-split-fast-load`, `virtual-reap` |
-| 11 | `memory-endpoint` | Observability | `server-context.{h,cpp}`, `server.cpp` | Before `memory-ledger` |
-| 12 | `memory-ledger` | Observability | `fit.cpp`, `llama.h`, `llama-{context,kv-cache*,memory-*,model,moe-cache}.cpp`, `server-memory-ledger.*`, `server*.cpp`, `CMakeLists.txt` | After `memory-endpoint`, `dsv4-unified-kv`; before `vitals-endpoint` |
-| 13 | `meta-split-state-iterative` | Multi-GPU Stability | `ggml-backend-meta.cpp` | Before `tensor-split-fast-load`, `whole-graph-p2p` |
-| 14 | `moe-cache-smart` | MoE Offload | `llama-moe-cache-ext.h`, `llama-moe-cache.cpp` | After `memory-ledger` (`llama-moe-cache.cpp`) |
-| 15 | `no-checkpoint-uncached` | Cache Hygiene | `server-context.cpp` | Independent hunk |
-| 16 | `no-prompt-save-uncached` | Cache Hygiene | `server-context.cpp` | Independent hunk |
-| 17 | `parallel-sampling` | CPU / Concurrency | `server-context.cpp` | Before `win-thread-affinity` (pins worker pool) |
-| 18 | `server-queue-mailbox` | CPU / Concurrency | `server-queue.{h,cpp}` | Standalone |
-| 19 | `spec-pipeline-opt` | Speculative Decoding | `speculative.{h,cpp}`, `server-context.cpp` | Pairs with `spec-scale-opt` |
-| 20 | `spec-scale-opt` | Speculative Decoding | `common.h`, `argmax.cu`, `llama-{batch,context,graph,kv-cache,memory-*}.*` | After `dsv4-unified-kv`; pairs with `spec-pipeline-opt` |
-| 21 | `telemetry-sse` | Observability | `server-common.h`, `server-context.cpp`, `server-http.cpp`, `server.cpp` | Before `vitals-endpoint`, `win-thread-affinity` |
-| 22 | `tensor-split-fast-load` | Model Loader | `ggml-backend-meta.cpp`, `ggml-cuda.cu`, `llama-model-loader.cpp` | After `meta-split-state-iterative`, `lazy-load-progress` |
-| 23 | `virtual-reap` | MoE Pruning | `topk-moe.cu`, `llama-{context,model,model-loader}.*`, `llama-reap.h` | After `spec-scale-opt`, `tensor-split-fast-load` |
-| 24 | `vitals-endpoint` | Observability | `ggml-cuda.cu`, `server-context.{h,cpp}`, `server.cpp` | After `blackwell-core`, `memory-ledger`, `telemetry-sse` |
-| 25 | `whole-graph-p2p` | Multi-GPU P2P | `ggml-backend-meta.cpp`, `allreduce.{cu,cuh}`, `ggml-cuda.cu` | After `allreduce-p2p`, `meta-split-state-iterative`, `vitals-endpoint` |
-| 26 | `win-crash-log` | Windows Forensics | `server.cpp` | After `vitals-endpoint` |
-| 27 | `win-large-pages` | Windows Memory | `ggml-backend.cpp`, `ggml-cuda.cu` | After `whole-graph-p2p` |
-| 28 | `win-thread-affinity` | CPU / Concurrency | `server-context.cpp`, `server-http.cpp` | After `parallel-sampling`, `telemetry-sse` |
-| 29 | `z-fit-print` | Pre-Launch VRAM Probe | `ggml-backend.h`, `ggml-backend-meta.cpp`, `llama-{model,memory,context,ext}.*`, `common/{arg,common,fit}.*`, `tools/fit-params/fit-params.cpp` | Last (`z-*`); expands Meta per-GPU breakdown, `--fit-print json`, draft/MTP + `layer_inp_dev`/`h_nextn_dev`, `BW_FAST` repack estimator, CLI parity |
+| # | Patch (`ggml-master-*.patch`) | Profile | Diff Size (Files) | Domain | Upstream Files Touched | Shared-File Order / Deps | PR Tier |
+|---:|---|---|---:|---|---|---|---|
+| 1 | `allreduce-p2p` | `EXP` | `+356/-48` (1) | Multi-GPU P2P | `allreduce.cu` | Base for `whole-graph-p2p` | Tier 1 |
+| 2 | `blackwell-core` | `EXP` | `+776/-0` (3) | Blackwell Fast Path | `bw-common.{cu,cuh}`, `ggml-cuda.cu` | Base for `blackwell-fattn`, `blackwell-mm`, `vitals-endpoint` | Tier 2 |
+| 3 | `blackwell-fattn` | `EXP` | `+2518/-0` (3) | Blackwell Fast Path | `bw-fattn.{cu,cuh}`, `fattn.cu` | Uses `blackwell-core` | Tier 2 |
+| 4 | `blackwell-mm` | `EXP` | `+3572/-0` (7) | Blackwell Fast Path | `bw-mm*.{cu,cuh}`, `bw-moe.cuh`, `mm.cu`, `mmq.cu` | Uses `blackwell-core` | Tier 2 |
+| 5 | `cuda-graph-ttl` | `EXP` | `+28/-13` (1) | CUDA Graphs | `ggml-cuda.cu` | Before `cuda-shape-cache` | Tier 1 |
+| 6 | `cuda-shape-cache` | `EXP` | `+85/-12` (1) | CUDA Graphs | `ggml-cuda.cu` | After `cuda-graph-ttl` | Tier 1 |
+| 7 | `dsv4-hc-pre-mgpu` | `core` | `+2/-2` (2) | Multi-GPU Fix | `deepseek41.cpp`, `dspark.cpp` | Before `dsv4-unified-kv` | Tier 1 |
+| 8 | `dsv4-unified-kv` | `EXP` | `+1000/-147` (5) | DSV4.1 Unified KV | `llama-kv-cache-dsv4.{h,cpp}`, `llama-graph.cpp`, `models.h`, `deepseek41.cpp` | After `dsv4-hc-pre-mgpu`; before `memory-ledger`, `spec-scale-opt` | Tier 2 |
+| 9 | `fast-cpu-sampling` | `EXP` | `+483/-48` (1) | CPU / Concurrency | `common/sampling.cpp` | Standalone (read by `vitals-endpoint`) | Tier 2 |
+| 10 | `lazy-load-progress` | `core` | `+15/-2` (2) | Model Loader | `llama-model-loader.{h,cpp}` | Before `tensor-split-fast-load`, `virtual-reap` | Tier 1 |
+| 11 | `memory-endpoint` | `core` | `+41/-0` (3) | Observability | `server-context.{h,cpp}`, `server.cpp` | Before `memory-ledger` | App |
+| 12 | `memory-ledger` | `core` | `+232/-11` (16) | Observability | `fit.cpp`, `llama.h`, `llama-{context,kv-cache*,memory-*,model,moe-cache}.cpp`, `server-memory-ledger.*`, `server*.cpp`, `CMakeLists.txt` | After `memory-endpoint`, `dsv4-unified-kv`; before `vitals-endpoint` | App |
+| 13 | `meta-split-state-iterative` | `core` | `+109/-1` (1) | Win32 Stability | `ggml-backend-meta.cpp` | Before `tensor-split-fast-load`, `whole-graph-p2p` | Tier 1 |
+| 14 | `moe-cache-smart` | `core` | `+1050/-2` (2) | MoE Offload | `llama-moe-cache-ext.h`, `llama-moe-cache.cpp` | After `memory-ledger` | Tier 2 |
+| 15 | `no-checkpoint-uncached` | `core` | `+1/-1` (1) | Cache Hygiene | `server-context.cpp` | Independent hunk | Tier 1 |
+| 16 | `no-prompt-save-uncached` | `core` | `+3/-1` (1) | Cache Hygiene | `server-context.cpp` | Independent hunk | Tier 1 |
+| 17 | `parallel-sampling` | `EXP` | `+151/-2` (1) | CPU / Concurrency | `server-context.cpp` | Before `win-thread-affinity` | Tier 2 |
+| 18 | `server-queue-mailbox` | `EXP` | `+154/-83` (2) | CPU / Concurrency | `server-queue.{h,cpp}` | Standalone | Tier 2 |
+| 19 | `spec-pipeline-opt` | `EXP` | `+566/-160` (3) | Speculative Decoding | `speculative.{h,cpp}`, `server-context.cpp` | Pairs with `spec-scale-opt` | Tier 2 |
+| 20 | `spec-scale-opt` | `EXP` | `+279/-68` (11) | Speculative Decoding | `common.h`, `argmax.cu`, `llama-{batch,context,graph,kv-cache,memory-*}.*` | After `dsv4-unified-kv`; pairs with `spec-pipeline-opt` | Tier 2 |
+| 21 | `telemetry-sse` | `core` | `+359/-0` (4) | Observability | `server-common.h`, `server-context.cpp`, `server-http.cpp`, `server.cpp` | Before `vitals-endpoint`, `win-thread-affinity` | App |
+| 22 | `tensor-split-fast-load` | `EXP` | `+274/-19` (3) | Model Loader | `ggml-backend-meta.cpp`, `ggml-cuda.cu`, `llama-model-loader.cpp` | After `meta-split-state-iterative`, `lazy-load-progress` | Tier 1 |
+| 23 | `virtual-reap` | `core` | `+1156/-92` (7) | MoE Pruning | `topk-moe.cu`, `llama-{context,model,model-loader}.*`, `llama-reap.h` | After `spec-scale-opt`, `tensor-split-fast-load` | Tier 1 (`topk-moe`) + Tier 3 |
+| 24 | `vitals-endpoint` | `core` | `+546/-5` (4) | Observability | `ggml-cuda.cu`, `server-context.{h,cpp}`, `server.cpp` | After `blackwell-core`, `memory-ledger`, `telemetry-sse` | App |
+| 25 | `whole-graph-p2p` | `EXP` | `+768/-5` (4) | Multi-GPU P2P | `ggml-backend-meta.cpp`, `allreduce.{cu,cuh}`, `ggml-cuda.cu` | After `allreduce-p2p`, `meta-split-state-iterative`, `vitals-endpoint` | Tier 2 |
+| 26 | `win-crash-log` | `core` | `+131/-1` (1) | Windows Forensics | `server.cpp` | After `vitals-endpoint` | App / Tier 1 |
+| 27 | `win-large-pages` | `EXP` | `+198/-0` (2) | Windows Memory | `ggml-backend.cpp`, `ggml-cuda.cu` | After `whole-graph-p2p` | Tier 1 |
+| 28 | `win-thread-affinity` | `EXP` | `+91/-1` (1) | CPU / Concurrency | `server-context.cpp`, `server-http.cpp` | After `parallel-sampling`, `telemetry-sse` | Tier 2 |
+| 29 | `z-fit-print` | `core` | `+896/-48` (12) | Pre-Launch VRAM Probe | `ggml-backend.h`, `ggml-backend-meta.cpp`, `llama-{model,memory,context,ext}.*`, `common/{arg,common,fit}.*`, `tools/fit-params/fit-params.cpp` | Last (`z-*`); Meta per-GPU breakdown, `--fit-print json`, draft/MTP, `BW_FAST` repack estimator | App |
 
 ---
 
@@ -77,60 +78,111 @@ and failure invariants.
 ### A. Blackwell `sm_120a` Prefill & Compute Fast Path
 
 All fast-path code lives in isolated `ggml/src/ggml-cuda/bw-*.{cu,cuh}` files with minimal hooks
-(≤ 5 lines) in upstream files, strictly opt-in via `GGML_CUDA_BLACKWELL_FAST=1`, compatible with both
-CUDA 13.4 (`edge`) and CUDA 13.5+ (`exp`).
+(≤ 5 lines) in upstream files, strictly opt-in via `GGML_CUDA_BLACKWELL_FAST=1`, zero extra DLLs,
+and compatible with both CUDA 13.4 (`edge`, multi-arch `sm_86;sm_89;sm_120a`) and CUDA 13.5+ (`exp`).
 
-- **`ggml-master-blackwell-core.patch`**
+- **`ggml-master-blackwell-core.patch`** (`EXP`, 3 files: `bw-common.{cu,cuh}`, `ggml-cuda.cu +2`)
   - **Purpose:** Shared Blackwell `sm_120a` feature flags, CUDA-graph capture checks, per-device
     persistent cuBLASLt 32 MiB workspace & heuristic autotuner cache (`bw_lt_select_algo`), immutable
-    weight VRAM repack cache (`bw_repack_*`, evicted on buffer free via `ggml-cuda.cu` hook), dynamic
-    SMEM helper (`bw_ensure_dynamic_smem`), and atomic `/vitals` hit counters.
-  - **Env vars:** `GGML_CUDA_BLACKWELL_FAST` (default `0`), `GGML_CUDA_BLACKWELL_FAST_MM`,
-    `GGML_CUDA_BLACKWELL_FAST_MOE`, `GGML_CUDA_BLACKWELL_FAST_FATTN`,
-    `GGML_CUDA_BLACKWELL_FAST_MIN_N` (default `64`; app sets `32` or `64`),
-    `GGML_CUDA_BLACKWELL_FAST_QUANT_MODE` (`mxfp8`|`bf16`|`off`),
-    `GGML_CUDA_BLACKWELL_FAST_FATTN_MODE` (`mxfp8`|`fp16`|`off`),
-    `GGML_CUDA_BLACKWELL_FAST_FATTN_MIN_Q` (`64`), `GGML_CUDA_BLACKWELL_FAST_FATTN_MIN_KV` (`512`),
-    `GGML_CUDA_BLACKWELL_FAST_NVFP4_W4A8`, `GGML_CUDA_BLACKWELL_FAST_FP4_FASTQ`,
-    `GGML_CUDA_BLACKWELL_FAST_REPACK_CACHE` (`1`), `GGML_CUDA_BLACKWELL_FAST_REPACK_ASYNC` (`0`),
-    `GGML_CUDA_BLACKWELL_FAST_REPACK_FLOOR_GB` (`12`),
-    `GGML_CUDA_BLACKWELL_FAST_AUTOTUNE` (`1`), `GGML_CUDA_BLACKWELL_FAST_TRACE` (`0`).
-  - **Invariants / gotchas:** Never `cudaMalloc` or `cudaStreamSynchronize` while
-    `bw_stream_is_capturing(stream)` is true. `bw_lt_select_algo` enforces `heur[i].workspaceSize <= ws_size`
-    on both autotune and non-autotune/capture paths. Repack cache keeps ≥ `REPACK_FLOOR_GB` VRAM free.
+    weight VRAM repack cache (`bw_repack_*`, zero-leak eviction on buffer free via `ggml-cuda.cu`),
+    non-blocking per-device `repack_stream` + event pair (`bw_ensure_repack_stream`), dynamic SMEM
+    helper (`bw_ensure_dynamic_smem`), and atomic `/vitals` hit counters.
+  - **Env vars:** `GGML_CUDA_BLACKWELL_FAST` (default `0`), `_MM`, `_MOE`, `_FATTN`, `_MIN_N` (`64`),
+    `_QUANT_MODE` (`mxfp8`|`bf16`|`off`), `_FATTN_MODE` (`mxfp8`|`fp16`|`off`), `_FATTN_MIN_Q` (`64`),
+    `_FATTN_MIN_KV` (`512`), `_NVFP4_W4A8`, `_FP4_FASTQ` (`0`), `_REPACK_CACHE` (`1`),
+    `_REPACK_ASYNC` (`0`), `_REPACK_FLOOR_GB` (`12`), `_AUTOTUNE` (`1`), `_TRACE` (`0`).
+  - **Invariants / gotchas:** Never `cudaMalloc`, `cudaStreamCreate`, or `cudaStreamSynchronize`
+    while `bw_stream_is_capturing(stream)` is true. `bw_lt_select_algo` enforces
+    `heur[i].workspaceSize <= ws_size` on both autotune and capture paths. Repack cache preserves
+    ≥ `REPACK_FLOOR_GB` free VRAM per GPU automatically.
 
-- **`ggml-master-blackwell-mm.patch`**
-  - **Purpose:** `sm_120a` dense GEMM (`bw-mm.cu`, `bw-mm-fp4.cu`, `bw-mm-quant.cu` via cuBLASLt
-    block-scaled NVFP4/MXFP8 with persistent repacked weight cache or zero-VRAM streaming via
-    1-pass fused `Q8_0`/`Q4_K`/`Q6_K` → MXFP8 kernels + optional `REPACK_ASYNC=1` side-stream
-    overlap) and fused-dequant MXFP8 MoE grouped-GEMM v4 (`bw-moe.cuh` for `Q2_K`, `Q6_K`, `Q8_0`,
-    `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ3_XXS`, `IQ3_S`, `IQ4_NL`, with `Q4_K`/`Q5_K` staying on
-    upstream MMQ where INT8 MMQ is faster).
-  - **Hooks:** `mm.cu` (dense `MUL_MAT`) and `mmq.cu` (MoE `MUL_MAT_ID` + fused GLU).
-  - **Measured wins:** +40–100% prefill on Q4_K / Q8_0 / IQ2 / IQ3 / Q2_K dense & MoE models on
-    RTX PRO 6000 Blackwell; 1.77× gap vs NVFP4 largely closed on `Qwen3.8-27B`.
+- **`ggml-master-blackwell-mm.patch`** (`EXP`, 7 files: `bw-mm.{cu,cuh}`, `bw-mm-fp4.cu`, `bw-mm-quant.cu`, `bw-moe.cuh`, `mm.cu +4`, `mmq.cu +4`)
+  - **Dense GEMM (`bw-mm.cu`, `bw-mm-fp4.cu`, `bw-mm-quant.cu`):** Handles dense `MUL_MAT` and
+    `ids==nullptr` `ggml_cuda_mul_mat_q` (catching fused `up+gate+SwiGLU` with zero edits to
+    `fusion.cu`) via `cuBLASLt` NVFP4 W4A4 (`CUDA_R_4F_E2M1` + `VEC16_UE4M3`), NVFP4 W4A8 (`MXFP8`),
+    `F8_E4M3`, and K/I/Q-quants (`MXFP8` default, `BF16` optional).
+  - **Dense Repack Modes (`BW REPACK` in `CONFIG → RUNTIME`: `CACHE` | `STREAM` | `ASYNC`):**
+    - *Why `CACHE` uses extra VRAM:* Low-batch decode (`N < MIN_N`) still runs bandwidth-bound on the
+      original quantized weights (`Q4_K` = 0.56 B/param), while high-batch prefill (`N >= MIN_N`)
+      needs Blackwell MXFP8 weights (1.03 B/param). `CACHE` persists repacked dense matrices in VRAM
+      alongside the original weights (~23.1 GiB on a 27B dense model vs only 1.5–4.7 GiB on MoE
+      models, since MoE experts never cache).
+    - *1-Pass Fused Unpack Kernels (`Q8_0`, `Q4_K`, `Q6_K` → `MXFP8`):* `k_dequant_q8_0_to_mxfp8`,
+      `k_dequant_q4_k_to_mxfp8`, and `k_dequant_q6_k_to_mxfp8` dequantize directly from registers
+      into `E4M3` + swizzled `UE8M0` scales in one pass — eliminating the intermediate BF16 VRAM
+      round-trip (~3.5× less HBM traffic, sustaining ~94% of HBM3E roofline on RTX PRO 6000). Other
+      quants (`Q2_K`, `Q3_K`, `Q5_K`, `IQ*`) cleanly fall back to `to_bf16 + k_quantize_bf16`.
+    - *`STREAM` (`REPACK_CACHE=0`):* 0 MiB extra VRAM; unpacks into transient pool scratch on the
+      compute stream per GEMM. Automatically reflected in pre-launch `PROBED` VRAM forecasts via
+      `z-fit-print`.
+    - *`ASYNC` (`REPACK_CACHE=0`, `REPACK_ASYNC=1`):* 0 MiB extra VRAM; uses a capture-safe
+      non-blocking side stream to overlap `src0` unpack with `src1` quantize, and in fused `up+gate`,
+      launches `up` GEMM first on `main_stream` while unpacking `gate` on `repack_stream` to backfill
+      idle SMs / tail waves.
+  - **MoE Grouped-GEMM (`bw-moe.cuh`):** Single-launch CUDA-graph-safe fused-dequant MXFP8 MoE
+    kernel (`GGML_OP_MUL_MAT_ID`, 0 bytes repack cache). Direct silicon MMA probe measured
+    `s8.s8.s32` (`m16n8k32`) at **1,163.1 TOPS** vs `mxf8.e4m3.f32` (**1,129.2 TFLOPS**), so
+    `Q4_K`/`Q5_K`/`Q3_K`/`IQ4_XS` stay on upstream INT8 MMQ (zero regressions), while `bw-moe.cuh`
+    accelerates 9 wider/heavier-dequant formats: `IQ3_XXS` (+46.6%), `IQ3_S` (+35.1%), `IQ2_S`
+    (+28.4%), `IQ2_XS` (+25.8%), `Q8_0` (+23.3%), `Q2_K` (+17.9%), `IQ2_XXS` (+16.1%), `IQ4_NL`
+    (+15.0%), `Q6_K` (+11.7%) (18/18 accuracy checks `rel_l2 = 0.0020–0.0097`). Covers 113/120 routed
+    expert tensors on `DSV4.1-1214 UD-Q2_K_XL`.
 
-- **`ggml-master-blackwell-fattn.patch`**
-  - **Purpose:** `sm_120a` MXFP8 FlashAttention prefill kernel (`bw-fattn.cu`, `bw-fattn.cuh`) hooked
-    into `fattn.cu`, supporting standard MHA/GQA (`D=64/128/256`) and split-D MLA attention
-    (DeepSeek-V4.1 `DKQ=576, DV=512` / `DKQ=192, DV=128`) for long-context prefill (`Q >= 64`, `KV >= 512`).
-  - **Measured wins:** Accelerates long-context prefill (`8K–100K`) across quantized & unquantized KV caches.
+- **`ggml-master-blackwell-fattn.patch`** (`EXP`, 3 files: `bw-fattn.{cu,cuh}`, `fattn.cu +4`)
+  - **Purpose:** Self-contained `sm_120a` MXFP8 FlashAttention prefill kernel (`Q >= 64`, `KV >= 512`)
+    supporting `D ∈ {64, 128, 256, 512}`, `F16`/`BF16`/`Q8_0` KV, attention `sinks` (`dst->src[4]`),
+    `kv_rows` indirection (`dst->src[5]`), 2-stage `cp.async.cg.16`, `ldmatrix.m8n8.x4`, `nsm`-adaptive
+    `split_kv`, and a dedicated zero-spill 2-D-warp split-D `D=512` MLA kernel (`DKQ=576, DV=512` /
+    `DKQ=192, DV=128`) with per-query sparse compaction (`n_kv_max`, `BR=64`/`BR=32`) for DeepSeek-V4.1
+    (+40–108% vs upstream `fattn-mma-f16`).
+
+- **Verified Blackwell Fast-Path Benchmarks (`EXP`, 2× RTX PRO 6000 Blackwell TCC + PCIe Gen5 x8 P2P):**
+
+  *End-to-end Prefill (`FAST=0` → **`FAST=1`**, `-fa 1 -b 2048 -ub 2048`, t/s; all coherent + `needle_8k` HIT):*
+
+  | Model | Config | `pp2048` | `pp8192` | `pp32768` | `pp65536` | `tg128` |
+  |---|---|---:|---:|---:|---:|---:|
+  | `Muse-Glimmer-1.5-30B-NVFP4` | 1G `FAST=0` → **`1`** | `9,770` → **`14,518`** (+48.6%) | `9,444` → **`13,993`** (+48.2%) | `8,551` → **`12,502`** (+46.2%) | `7,547` → **`11,025`** (+46.1%) | `107.6` → **`109.2`** |
+  | `Muse-Glimmer-1.5-30B-NVFP4` | 2G P2P `0` → **`1`** | `8,889` → **`10,517`** (+18.3%) | `8,060` → **`9,384`** (+16.4%) | **`8,883`** | — | `154.7` → `150.2` |
+  | `Qwen3.6-27B-Q4_K_S` | 1G `FAST=0` → **`1`** | `5,416` → **`9,238`** (+70.6%) | `5,252` → **`8,994`** (+71.3%) | `4,610` → **`7,948`** (+72.4%) | `3,938` → **`6,853`** (+74.0%) | `103.9` → **`104.9`** |
+  | `Qwen3.5-4B-UD-Q4_K_XL` | 1G `FAST=0` → **`1`** | `27,102` → **`37,800`** (+39.5%) | `28,189` → **`41,073`** (+45.7%) | `24,155` → **`35,038`** (+45.1%) | `18,957` → **`28,823`** (+52.0%) | `418.8` → **`429.2`** |
+  | `Ornith-1.0-35B-UD-Q4_K_XL` | 1G `FAST=0` → **`1`** | `23,632` → **`27,151`** (+14.9%) | `23,951` → **`28,068`** (+17.2%) | `20,217` → **`24,974`** (+23.5%) | `16,880` → **`21,178`** (+25.5%) | `333.9` → **`354.3`** |
+
+  *Dense `BW REPACK` A/B (`-sm tensor`, `np=24`, `-kvu`, `-b 2048 -ub 1024`, warm steady-state, 100% bit-exact `temp=0` `8c548af4467f96b1` on Qwen3.8-27B):*
+
+  | Model | Mode | Repack VRAM | Warm PP 2K | Warm PP 8K (9.5K tok) | TG ×1 | TG ×24 |
+  |---|---|---:|---:|---:|---:|---:|
+  | `Qwen3.8-27B Q4_K_M` (dense) | `BW_FAST=0` | `0.0 MiB` | `4,970` t/s | `5,339` t/s | `149` | `1,704` |
+  | | `CACHE` | `23,631 MiB` | **`6,334`** (+27.4%) | **`6,669`** (+24.9%) | `150` | `1,702` |
+  | | `STREAM` | **`0.0 MiB`** | **`5,694`** (+14.6%) | **`6,119`** (+14.6%) | `149` | `1,694` |
+  | | `ASYNC` | **`0.0 MiB`** | `5,297` (+6.6%) | `6,049` (+13.3%) | `149` | `1,692` |
+  | `Qwen3.8-27B Q6_K` (dense) | `BW_FAST=0` | `0.0 MiB` | `4,687` t/s | `4,917` t/s | `126` | `1,521` |
+  | | `CACHE` | `23,631 MiB` | **`6,184`** (+31.9%) | **`6,545`** (+33.1%) | `125` | `1,530` |
+  | | `STREAM` | **`0.0 MiB`** | **`5,716`** (+22.0%) | **`6,128`** (+24.6%) | `125` | `1,519` |
+  | | `ASYNC` | **`0.0 MiB`** | **`5,736`** (+22.4%) | **`6,105`** (+24.1%) | `126` | **`1,532`** |
+  | `Ornith-1.0-35B` (`UD-Q4_K_XL` MoE) | `CACHE` | `1,491 MiB` | — | **`13,372`** t/s | `351` | `3,286` |
+  | | `STREAM` | **`0.0 MiB`** | — | **`13,338`** (-0.3%) | `350` | `3,165` |
+  | | `ASYNC` | **`0.0 MiB`** | — | `13,118` (-1.9%) | `349` | `3,263` |
 
 ---
 
-### B. Multi-GPU P2P AllReduce & Whole-Model CUDA Graphs
+### B. Multi-GPU P2P AllReduce, Whole-Model CUDA Graphs & DeepSeek-V4.1
 
-- **`ggml-master-allreduce-p2p.patch`**
-  - **Purpose:** Direct BAR1 PCIe P2P AllReduce in `allreduce.cu` replacing host-pinned bounce staging
-    on 2-GPU P2P-capable TCC topologies. Places staging + arrival flags in peer VRAM so posted PCIe
-    writes arrive strictly ordered in L2 (`__ldcg` L2-coherent receive loads, `st.release.sys` /
-    `ld.acquire.sys` signaling, P2P copy-engine path for >1 MiB prefill tensors).
+- **`ggml-master-allreduce-p2p.patch`** (`EXP`, Tier 1 PR)
+  - **Purpose:** Direct BAR1 PCIe P2P AllReduce in `allreduce.cu` replacing host-pinned DDR5 bounce
+    staging on 2-GPU P2P-capable TCC topologies (automatic fallback to host-staged on WDDM). Places
+    staging + arrival flags in peer VRAM so posted PCIe writes arrive strictly ordered in L2 (`__ldcg`
+    L2-coherent receive loads, `st.release.sys` / `ld.acquire.sys`, direct `cudaMemcpyPeerAsync` for
+    ≥ 1 MiB prefill tensors).
   - **Env vars:** `GGML_CUDA_P2P=1`, `GGML_CUDA_AR_P2P` (inherits `GGML_CUDA_P2P`),
-    `GGML_CUDA_AR_P2P_SLOTS` (default `2`, L2-resident), `GGML_CUDA_AR_P2P_BLOCKS` (default `0` = auto/8),
-    `GGML_CUDA_AR_P2P_SPIN_NS` (default `20`).
-  - **Measured wins:** +24–58% `-sm tensor` prefill and major decode latency drop, bit-exact.
+    `GGML_CUDA_AR_P2P_SLOTS` (`2`, L2-resident), `GGML_CUDA_AR_P2P_BLOCKS` (`0` = auto/8),
+    `GGML_CUDA_AR_P2P_SPIN_NS` (`20`).
+  - **Measured wins (bit-exact `temp=0`, `-sm tensor -fa 1 -b 2048 -ub 2048`):**
+    `Muse-NVFP4` `pp2048` `5,609 → 8,845 t/s` (**+57.7%**), `pp8192` `5,204 → 8,034 t/s` (**+54.4%**);
+    `Ornith-35B` `pp2048` `14,619 → 18,740 t/s` (**+28.2%**);
+    `Qwen3.6-27B` `pp2048` `4,606 → 6,306 t/s` (**+36.9%**).
 
-- **`ggml-master-whole-graph-p2p.patch`**
+- **`ggml-master-whole-graph-p2p.patch`** (`EXP`, Tier 2 PR)
   - **Purpose:** Captures multi-layer 2-GPU `-sm tensor` decode passes including inter-subgraph P2P
     AllReduces into chunked lockstep `cudaGraphExec_t` pipelines via `ggml_backend_comm_graph_compute`
     and `ggml_cuda_ar_kernel_graph` (2-slot contiguous 4 MiB BAR1 ring + per-block device-side
@@ -147,12 +199,12 @@ CUDA 13.4 (`edge`) and CUDA 13.5+ (`exp`).
   - **Measured wins:** Eliminates ~120 host-synced subgraph breaks per token step; enables tensor-split
     decode to beat single-GPU across dense & MoE models.
 
-- **`ggml-master-dsv4-hc-pre-mgpu.patch`**
+- **`ggml-master-dsv4-hc-pre-mgpu.patch`** (`core`, Tier 1 PR)
   - **Purpose:** Fixes off-by-one layer index (`il` → `il - 1`) in `build_hc_pre(inpL, pre_prev, ...)`
     in `deepseek41.cpp` and `dspark.cpp` so hyper-connection pre-mix tensors align with the previous
     layer's split/device mapping under multi-GPU tensor split.
 
-- **`ggml-master-dsv4-unified-kv.patch`**
+- **`ggml-master-dsv4-unified-kv.patch`** (`EXP`, Tier 2 PR)
   - **Purpose:** Implements true page-aligned unified KV (`--kv-unified`) for DeepSeek-V4.1 in
     `llama-kv-cache-dsv4.{h,cpp}`, `llama-graph.cpp`, `models.h`, and `deepseek41.cpp`:
     - Shares 1 unified SWA `kv_raw` stream + 1 unified `kv_csa` / `kv_hca` stream backed by
@@ -172,73 +224,79 @@ CUDA 13.4 (`edge`) and CUDA 13.5+ (`exp`).
       262K single-slot prompts under `-np 48` (`PP 8K = 5,586 t/s`, `PP 16K = 4,268 t/s`).
     - **Throughput (bit-exact `temp=0` `0b2f068d13d8186d`, 0 hangs / 0 fallbacks):** 3.9×–5.4× faster
       SPEC-OFF staggered/JSON waves (`×8/×16/×24`: `446/642/797` vs `101/136/197 t/s`) and 2.0×–3.0×
-      faster `dspark` multi-slot (`×16`: `1,037` vs `419 t/s`; `×24`: **`1,240 t/s`** decode /
-      **`1,006 t/s`** wall vs `483 t/s` split).
+      faster `dspark` multi-slot (`×16`: `1,037` vs `419 t/s`; `×24`: **`1,240–1,357.7 t/s`** decode
+      vs `483 t/s` split).
 
-- **`ggml-master-meta-split-state-iterative.patch`**
+- **`ggml-master-meta-split-state-iterative.patch`** (`core`, Tier 1 PR)
   - **Purpose:** Adds an iterative post-order pre-warmer in `ggml_backend_meta_get_split_state`
     (`ggml-backend-meta.cpp`) so deep 48–60+ layer compute graphs do not overflow the 1 MiB Windows
-    thread stack (`0xC00000FD STACK_OVERFLOW`, since each recursive frame uses ~11–16 KiB).
+    thread stack (`0xC00000FD STACK_OVERFLOW`, since each MSVC recursive frame consumes ~11.5 KiB).
   - **Critical invariant (Diamond-DAG Post-Order):** The pre-warmer **must** track completion (`done`
     set inserted only when `f.expanded` finishes), **never** push-time `queued`. On residual diamonds
     `ADD(x, ffn(x))`, skipping `x` when `ffn` depends on `x` evaluates `ffn` before `x` is cached,
     causing `_impl` to recurse across all 60 layers and hit `STACK_OVERFLOW` (especially visible when
     `GGML_CUDA_AR_GRAPH=0`).
 
-- **`ggml-master-tensor-split-fast-load.patch`**
-  - **Purpose:** Parallelizes multi-GPU meta-buffer `set_tensor` splits across worker threads and adds
-    a 2×4 MiB pinned ring buffer on `cudaStreamPerThread` for strided 2D H2D uploads in `ggml-cuda.cu`,
-    avoiding Windows WDDM/TCC pageable `cudaMemcpy2DAsync` single-thread bounce stalls during
-    `--split-mode tensor` loads.
+- **`ggml-master-tensor-split-fast-load.patch`** (`EXP`, Tier 1 PR)
+  - **Purpose:** Parallelizes multi-GPU meta-buffer `set_tensor` splits (`>= 1 MiB`) across worker
+    threads, adds a 2×4 MiB pinned staging ring in `ggml-cuda.cu` for strided 2D H2D uploads (avoiding
+    WDDM/TCC pageable `cudaMemcpy2DAsync` stalls), and double-buffers NVMe reads with GPU uploads in
+    `llama-model-loader.cpp`.
+  - **Measured wins (`Qwen3.8-Flash-Next Q2_0`, 55 GiB, `--load-mode dio`):** `--split-mode tensor`
+    load **`24.14 s → 10.26 s`** (**2.35× faster**; REAP `-20%` DMA phase `12.33 s → 4.34 s`, **2.84×**).
 
 ---
 
 ### C. CUDA Graph Lifecycle & Stability
 
-- **`ggml-master-cuda-graph-ttl.patch`**
+- **`ggml-master-cuda-graph-ttl.patch`** (`EXP`, Tier 1 PR)
   - **Purpose:** Raises CUDA graph cache eviction TTL from upstream's 10 s (which evicted graphs across
     normal agent tool-call pauses) to **300 s** (5 min), configurable via `GGML_CUDA_GRAPH_TTL_S`
-    (`0` disables eviction).
+    (`0` disables eviction), and shifts timestamps across idle pauses.
 
-- **`ggml-master-cuda-shape-cache.patch`**
-  - **Purpose:** Keys `cuda_graphs` by an O(1) FNV-1a shape signature (arena ptr + `n_nodes` + strided
-    op/dim samples) instead of raw `cgraph->nodes[0]` alone, caps entries via
-    `GGML_CUDA_GRAPH_CACHE_MAX` (default `4096`), and LRU-evicts when free VRAM drops below 4 GiB.
-    Prevents constant graph re-capture/thrashing when concurrent batch sizes vary across decode steps.
+- **`ggml-master-cuda-shape-cache.patch`** (`EXP`, Tier 1 PR)
+  - **Purpose:** Keys `cuda_graphs` by an O(1) 32-node FNV-1a shape signature encoded as `const void *`
+    (preserving `common-context.cuh` ABI) instead of raw `cgraph->nodes[0]`, caps entries via
+    `GGML_CUDA_GRAPH_CACHE_MAX` (`4096`), and LRU-evicts when free VRAM drops below 4 GiB. Eliminates
+    graph thrashing under variable-batch / speculative decode (`×32` MTP dropped from 83% ungraphed).
 
 ---
 
 ### D. Speculative Decoding & Concurrency Scaling
 
-- **`ggml-master-fast-cpu-sampling.patch`**
+- **`ggml-master-fast-cpu-sampling.patch`** (`EXP`, Tier 2 PR)
   - **Purpose:** SSE2 read-only fast CPU sampling path in `common/sampling.cpp` (enabled by default;
     disable via `LLAMA_FAST_CPU_SAMPLING=0`). Eliminates the ~3 MiB/slot `cur[n_vocab]` candidate array
     allocation/write on 248K-vocab models, slashing L3 thrash on consumer dual-CCD CPUs (e.g. Ryzen 9
     9950X3D with 3600 MT/s 4×64 GB DDR5).
 
-- **`ggml-master-parallel-sampling.patch`**
+- **`ggml-master-parallel-sampling.patch`** (`EXP`, Tier 2 PR)
   - **Purpose:** Persistent worker thread pool in `server-context.cpp` that parallelizes per-slot CPU
     sampling across active slots when `parallel > 1`, preventing the main server thread from
     serializing 24–64× full-vocab sampling passes.
 
-- **`ggml-master-server-queue-mailbox.patch`**
+- **`ggml-master-server-queue-mailbox.patch`** (`EXP`, Tier 2 PR)
   - **Purpose:** Replaces the single contended `queue_results` vector + linear scan in `server-queue`
     with per-task lock-scoped `task_mailbox` queues, eliminating O(N²) mutex contention across 24–64
     concurrent HTTP/SSE clients.
 
-- **`ggml-master-spec-pipeline-opt.patch`**
+- **`ggml-master-spec-pipeline-opt.patch`** (`EXP`, Tier 2 PR — full A/B in [`SPEC-PIPELINE-OPTIMIZATION.md`](./SPEC-PIPELINE-OPTIMIZATION.md))
   - **Purpose:** Optimizes multi-slot speculative decoding (`DFlash`/`DFlash2`/`DSpark`/`Eagle3`/`MTP`)
-    in `common/speculative.cpp` and `server-context.cpp`: uses greedy draft sampler when `p_min <= 0`,
-    packs multiple sequences into shared `batch_inject` decodes bounded by `n_ubatch` instead of
-    issuing per-slot micro-batches, and supports `process_keep_rows` / `can_keep_draft_pos0` to trim
-    redundant draft recomputation.
+    in `common/speculative.{h,cpp}` and `server-context.cpp`:
+    - *Core (~120 LOC, ~85–90% of multi-slot wins):* Forces `kv_unified=true` on `ctx_dft`, packs all
+      active sequences into shared `batch_inject` ubatches bounded by `n_ubatch`, skips redundant
+      `common_sampler_clone` / `spec_prompt` copies, and auto-pins standalone MTP to `main_gpu`.
+    - *Deep half (~400 LOC):* Post-verify `keep_rows` filtering, `MTP` `pos0` KV retention
+      (`dur(accept)` `33.4 → 0.61 ms`), and CPU-gated parallel SPEC verification.
+  - **Upstream-convergence note:** If a future upstream bump conflicts with the deep half (e.g.
+    `[TAG_SPEC_AVOID_DRAFT_REEVAL]`), drop the deep half first and retain the ~120-line core.
 
-- **`ggml-master-spec-scale-opt.patch`**
+- **`ggml-master-spec-scale-opt.patch`** (`EXP`, Tier 2 PR)
   - **Purpose:** Fixes high-concurrency speculative scaling bottlenecks across `argmax.cu` (deterministic
     lowest-index tie-breaking), `llama-batch.cpp` (`split_equal` balanced multi-sequence packing),
     `common.h` (`need_n_rs_seq` coverage for n-gram + draft modes), and KV/hybrid/recurrent memory cells.
 
-- **`ggml-master-win-thread-affinity.patch`**
+- **`ggml-master-win-thread-affinity.patch`** (`EXP`, Tier 2 PR)
   - **Purpose:** Per-role Windows thread affinity pinning: pins server main loop and parallel sampling
     workers to `LLAMA_SERVER_MAIN_CPU_MASK` (V-Cache CCD0 on 9950X3D) while offloading HTTP/SSE I/O
     worker threads to `LLAMA_SERVER_HTTP_CPU_MASK` (compute CCD1), keeping sampling hot in 96 MiB 3D
@@ -246,64 +304,80 @@ CUDA 13.4 (`edge`) and CUDA 13.5+ (`exp`).
 
 ---
 
-### E. Memory, MoE Offload & Pruning
+### E. Memory, MoE Offload & Virtual REAP
 
-- **`ggml-master-moe-cache-smart.patch`**
-  - **Purpose:** Smart VRAM MoE expert cache (`src/llama-moe-cache.cpp`, `llama-moe-cache-ext.h`):
-    persists per-model hot-expert routing profiles (`MCP1`), bulk-DMA pre-warms hot experts on boot
-    (`LLAMA_MOE_CACHE_PREWARM`), and performs async Direct-I/O NVMe cross-layer prefetching
+- **`ggml-master-moe-cache-smart.patch`** (`core`, Tier 2 PR)
+  - **Purpose:** Smart VRAM MoE expert cache (`src/llama-moe-cache-ext.h`, `src/llama-moe-cache.cpp`
+    with 2-line hooks): persists per-model hot-expert routing profiles (`MCP1`, ~100 KB), bulk-DMA
+    pre-warms hot experts on boot at ~22–27 GiB/s (`LLAMA_MOE_CACHE_PREWARM`), supplies per-layer
+    Shannon entropy for SMART trim selection, and runs confidence-gated async Direct-I/O NVMe prefetching
     (`LLAMA_MOE_CACHE_PREFETCH`, `LLAMA_MOE_CACHE_PREFETCH_K`, `LLAMA_MOE_CACHE_PROFILE`).
 
-- **`ggml-master-virtual-reap.patch`**
-  - **Purpose:** Virtual REAP expert pruning (`llama-reap.h`, `topk-moe.cu`, loader/context/model):
-    collects expert activation statistics (`LLAMA_REAP_COLLECT`, `LLAMA_REAP_METRIC`) and virtually
-    prunes cold MoE experts (`LLAMA_REAP_PROFILE`, `LLAMA_REAP_PRUNE_PCT`, `LLAMA_REAP_DEBUG`) without
-    rewriting GGUF files on disk.
+- **`ggml-master-virtual-reap.patch`** (`core`, split PR: `topk-moe.cu` Tier 1 + Virtual REAP Tier 3 flagship)
+  - **Purpose:** On-the-fly load-time router-weighted Expert Activation Pruning (`llama-reap.h`,
+    `topk-moe.cu`, loader/context/model) from stock GGUFs without rewriting files on disk:
+    - *`topk-moe.cu` (standalone Tier 1 PR, `-31 LOC`):* Generic 7-bucket (`32..576`) fused CUDA router
+      supporting arbitrary `n_expert <= 576` (restores full fused TG on pruned/non-pow2 expert counts).
+    - *Collector (`LLAMA_REAP_COLLECT`):* Associative `REAP1` (~350 KB) accumulation of
+      $\sum |g_{l,e}(x)| \cdot \|f_{l,e}(x)\|_2$ via `cb_eval`.
+    - *Load Compactor (`LLAMA_REAP_PROFILE`, `LLAMA_REAP_PRUNE_PCT`):* Compacts expert tensors along
+      outermost `nb[edim]` using coalesced async DMA while preserving 0-copy lazy SSD Engram mapping.
+  - **Empirical wins (held-out Code PPL / tasks):**
+    - `DSV4.1-1214 UD-Q2_K_XL + Engram + DSPARK`: `20%` REAP fits 100% VRAM (`0 GiB` spill vs `38.1 GiB`,
+      `41.7 s` load vs `51.9 s`), `93.5 / 159.0 / 222.9 t/s` TG, **`1.8137` Code PPL (`-0.25%`)**, `6/7` tasks.
+    - `Qwen3.8-Flash-Next IQ3_S`: `30%` REAP saves `14.1 GiB` VRAM, **`151.7 t/s` TG** (vs `148.7`),
+      `1.9919` Code PPL (`+0.35%`), `6/7` tasks.
 
-- **`ggml-master-win-large-pages.patch`**
-  - **Purpose:** Allocates ≥ 64 MiB host CPU buffers (and CUDA pinned host buffers) using 2 MiB Windows
-    large pages when `SeLockMemoryPrivilege` is held, reducing TLB misses on large CPU-offloaded tensors.
-    Disabled by `GGML_NO_LARGE_PAGES=1` (or `LLAMA_NO_LARGE_PAGES=1`).
+- **`ggml-master-win-large-pages.patch`** (`EXP`, Tier 1 PR)
+  - **Purpose:** Allocates ≥ 64 MiB `CPU` host arenas (in 4 GiB incremental chunks to avoid
+    fragmentation failures) and `CUDA_Host` pinned arenas using 2 MiB Windows large pages when
+    `SeLockMemoryPrivilege` is held, eliminating 10+ s PTE teardown freezes on 180–210 GiB offloads.
+    Disabled by `GGML_NO_LARGE_PAGES=1` / `LLAMA_NO_LARGE_PAGES=1`.
 
-- **`ggml-master-lazy-load-progress.patch`**
-  - **Purpose:** Excludes lazy-mapped (zero-I/O) tensors from intermediate load progress calculation in
-    `llama-model-loader.cpp` so loading progress bars reflect real I/O instead of jumping prematurely.
+- **`ggml-master-lazy-load-progress.patch`** (`core`, Tier 1 PR)
+  - **Purpose:** Excludes lazy-mapped (zero-I/O) Engram/PLE tensors from intermediate load progress
+    calculation in `llama-model-loader.cpp` so loading progress bars climb smoothly 0 → 100% on eager I/O.
 
 ---
 
-### F. Server Observability, Cache Hygiene & Crash Forensics
+### F. Server Observability, Pre-Launch VRAM Probe, Cache Hygiene & Crash Forensics
 
-- **`ggml-master-memory-endpoint.patch`**
-  - **Purpose:** Adds `GET /memory` endpoint exposing structured VRAM/RAM breakdown to the app's Memory
-    Log and VRAM forecast calibration.
+- **`ggml-master-memory-endpoint.patch`** (`core`, App)
+  - **Purpose:** Adds `GET /memory` exposing structured per-device VRAM/RAM breakdown to the app's
+    Memory Log and VRAM forecast calibration.
 
-- **`ggml-master-memory-ledger.patch`**
+- **`ggml-master-memory-ledger.patch`** (`core`, App)
   - **Purpose:** Tracks exact per-subsystem buffer allocations (`weights`, `kv`, `compute`, `moe_cache`,
     `recurrent`, `dsv4`) inside `llama-memory-record` and `server-memory-ledger`, feeding `/memory`,
     `/vitals` (`kv_vram_total_mib`), and `llama-fit-params`.
 
-- **`ggml-master-telemetry-sse.patch`**
+- **`ggml-master-telemetry-sse.patch`** (`core`, App)
   - **Purpose:** Adds `GET /events/sse` streaming live per-slot decode/prefill/speculative telemetry to
     Blackwell OPS's single `SseBrain` per engine (replacing legacy `/slots` + `/metrics` polling).
 
-- **`ggml-master-vitals-endpoint.patch`**
-  - **Purpose:** Adds lock-free/non-blocking `GET /vitals` returning CUDA device/L2/P2P/PDL/graph
-    counters, Blackwell Fast Path status & hit counters (`MM`/`MOE`/`FA`/repack cache MiB), sampling
-    cost, checkpoint/prompt-save stats, server-vs-library prefill delta, and live KV occupancy.
+- **`ggml-master-vitals-endpoint.patch`** (`core`, App)
+  - **Purpose:** Adds lock-free `GET /vitals` (with `?reset=1` delta support) returning CUDA device /
+    L2 / P2P / PDL / graph counters, Blackwell Fast Path status & hit counters (`MM`/`MOE`/`FA`/repack
+    cache MiB — `#ifdef GGML_CUDA_BW_COMMON_AVAILABLE`-guarded so `core`/`EDGE` compiles cleanly without
+    `blackwell-*`), sampling cost, checkpoint/prompt-save stats, server-vs-lib prefill delta, and live
+    KV occupancy.
 
-- **`ggml-master-no-checkpoint-uncached.patch`**
-  - **Purpose:** Skips SWA/context checkpoint creation when a request passes `cache_prompt: false`
-    (prevents benchmarks and ephemeral requests from paying checkpoint copy overhead).
+- **`ggml-master-no-checkpoint-uncached.patch`** & **`ggml-master-no-prompt-save-uncached.patch`** (`core`, Tier 1 PRs)
+  - **Purpose:** Gate SWA/context checkpoint creation and RAM `prompt_save()` on `cache_prompt == true`,
+    preventing benchmarks and ephemeral requests from paying checkpoint/serialization overhead.
 
-- **`ggml-master-no-prompt-save-uncached.patch`**
-  - **Purpose:** Tracks `slot.last_cache_prompt` so `prompt_save()` skips serializing uncached prompts
-    into RAM prompt cache.
+- **`ggml-master-win-crash-log.patch`** (`core`, App / Tier 1)
+  - **Purpose:** Installs a zero-allocation Windows `SetUnhandledExceptionFilter` + `std::set_terminate`
+    + `SIGABRT` handler in `server.cpp` that writes a 16-frame module+RVA stack trace (`module.dll+0xRVA`)
+    directly to stderr via `WriteFile` on fatal exceptions (`ACCESS_VIOLATION`, `STACK_OVERFLOW`,
+    `0xC0000409`, `0xC0000374`), ensuring engine crashes are never silent in BOC or session logs.
 
-- **`ggml-master-win-crash-log.patch`**
-  - **Purpose:** Installs a Windows `SetUnhandledExceptionFilter` + abort handler in `server.cpp` that
-    captures a 16-frame module+RVA stack trace (`module.dll+0xRVA`) directly to stderr via `WriteFile`
-    on fatal exceptions (`ACCESS_VIOLATION`, `STACK_OVERFLOW`, `0xC0000409`, `0xC0000374`), ensuring
-    engine crashes are never silent in BOC or session logs.
+- **`ggml-master-z-fit-print.patch`** (`core`, App — ordered last `z-*`)
+  - **Purpose:** Extends `llama-fit-params` with `--fit-print json`, full Meta multi-GPU per-device
+    memory breakdown, draft/MTP + `layer_inp_dev` / `h_nextn_dev` accounting, launch-flag CLI parity,
+    and an NVML-floor-capped `BW_FAST` dense repack estimator (honoring `GGML_CUDA_BLACKWELL_FAST`,
+    `GGML_CUDA_BLACKWELL_FAST_REPACK_CACHE=0`, and `GGML_CUDA_BLACKWELL_FAST_REPACK_FLOOR_GB`) so
+    pre-launch `PROBED` VRAM forecasts land within ~0.01–0.9 GiB of real post-prefill NVML usage.
 
 ---
 
@@ -355,17 +429,14 @@ python scripts/bw-bench-suite.py --list-models
 # A/B Whole-Model AR Graph (bit-exact determinism + PP/TG speedup)
 python scripts/bw-bench-suite.py --models qwen38-27b,ornith-35b --sweep ab-graph --out tmp/ab-graph
 
-# Full 4-way matrix (BW_FAST x AR_GRAPH)
-python scripts/bw-bench-suite.py --models qwen38-27b --sweep ab-all --concurrencies 1,24 --out tmp/ab-all
+# Dense BW REPACK A/B (CACHE vs STREAM vs ASYNC vs BW_FAST=0, warm PP 2K/8K)
+python scripts/bw-bench-suite.py --models qwen38-27b --sweep custom `
+  --variants "cache:BW_FAST=1,GGML_CUDA_BLACKWELL_FAST_REPACK_CACHE=1;stream:BW_FAST=1,GGML_CUDA_BLACKWELL_FAST_REPACK_CACHE=0;async:BW_FAST=1,GGML_CUDA_BLACKWELL_FAST_REPACK_CACHE=0,GGML_CUDA_BLACKWELL_FAST_REPACK_ASYNC=1;bw_off:BW_FAST=0" `
+  --concurrencies 1,24 --pp-tokens 2048,2048,8192 --out tmp/bw-repack-ab
 
 # DSV4.1 multi-wave deadlock stress test (SPEC OFF & DSpark, code & json, x8..x48)
 python scripts/bw-bench-suite.py --models dsv4-1017,dsv4-1214 --sweep dsv4-stress `
   --concurrencies 8,16,24,32,48 --styles code,json --waves 2 --timeout 120 --out tmp/dsv4-stress
-
-# Custom knob sweep (arbitrary env vars, KVU, SPEC, chunk size)
-python scripts/bw-bench-suite.py --models dsv4-1017 --sweep custom `
-  --variants "chunk128:BW_FAST=1,AR_GRAPH=1,AR_CHUNK=128;chunk256:BW_FAST=1,AR_GRAPH=1,AR_CHUNK=256" `
-  --concurrencies 24,48 --waves 2 --out tmp/chunk-sweep
 
 # Full 6-model validation suite (writes .json + .md report)
 python scripts/bw-bench-suite.py --models all --sweep ab-graph --out tmp/full-suite
@@ -374,3 +445,15 @@ python scripts/bw-bench-suite.py --models all --sweep ab-graph --out tmp/full-su
 Built-in sweeps: `quick`, `ab-graph`, `ab-all`, `ab-p2p`, `ab-kv`, `ab-spec`, `dsv4-stress`, `custom`.
 On any stall past `--timeout`, the watchdog records `HANG`, dumps live `nvidia-smi` + `/vitals` +
 stderr tail, terminates the server cleanly, and exits non-zero.
+
+---
+
+## 6. Upstream PR Submission Checklist
+
+When extracting a **Tier 1 / Tier 2 / Tier 3** patch for an upstream `ggml-org/llama.cpp` PR:
+1. Cut a clean branch off upstream `origin/master` and apply **only** that single patch (for
+   `topk-moe.cu`, extract only the `ggml/src/ggml-cuda/topk-moe.cu` hunk from `virtual-reap.patch`).
+2. Verify `npm run check:patches` passes (`0 failure(s)` across both `stable/edge` and `exp`) and
+   all `.patch` files stay UTF-8 LF (`CR=0`).
+3. Run upstream `ctest` + deterministic `temp=0` smoke check and attach the empirical benchmark table
+   from Section 3 above.
