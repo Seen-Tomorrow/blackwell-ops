@@ -49,6 +49,7 @@ type RuntimeSettingsStatus = {
   cuda_bw_min_n: number;
   cuda_bw_moe: boolean;
   cuda_bw_fattn: boolean;
+  cuda_bw_repack: "cache" | "stream" | "async";
 };
 
 function Chip({
@@ -169,6 +170,7 @@ export default function RuntimeConfig() {
     cuda_bw_min_n?: number;
     cuda_bw_moe?: boolean;
     cuda_bw_fattn?: boolean;
+    cuda_bw_repack?: "cache" | "stream" | "async";
   }) => {
     if (!status) return;
     setBusy(true);
@@ -193,6 +195,7 @@ export default function RuntimeConfig() {
         cudaBwMinN: patch.cuda_bw_min_n ?? status.cuda_bw_min_n,
         cudaBwMoe: patch.cuda_bw_moe ?? status.cuda_bw_moe,
         cudaBwFattn: patch.cuda_bw_fattn ?? status.cuda_bw_fattn,
+        cudaBwRepack: patch.cuda_bw_repack ?? status.cuda_bw_repack,
       });
       setStatus(next);
     } catch (e) {
@@ -262,6 +265,9 @@ export default function RuntimeConfig() {
             {status.cuda_blackwell_fast ? (
               <span className={`${configShellStyles.pill} ${configShellStyles.pillOk}`}>
                 BW FAST ON
+                {status.cuda_bw_repack !== "cache"
+                  ? ` · ${status.cuda_bw_repack.toUpperCase()}`
+                  : ""}
               </span>
             ) : null}
             {status.cuda_graph_debug ? (
@@ -603,6 +609,7 @@ export default function RuntimeConfig() {
                       cuda_bw_min_n: 64,
                       cuda_bw_moe: true,
                       cuda_bw_fattn: true,
+                      cuda_bw_repack: "cache",
                     })
                   }
                 />
@@ -715,6 +722,28 @@ export default function RuntimeConfig() {
                         disabled={busy}
                         onClick={() => void save({ cuda_bw_fattn: !status.cuda_bw_fattn })}
                       />
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="type-tiny font-mono cfg-mut--a70">
+                      BW REPACK (CACHE=persistent MXFP8 · STREAM/ASYNC=0 GiB on-the-fly)
+                    </span>
+                    <div className="flex items-center gap-1 flex-shrink-0">
+                      {(
+                        [
+                          { id: "cache", label: "CACHE" },
+                          { id: "stream", label: "STREAM" },
+                          { id: "async", label: "ASYNC" },
+                        ] as const
+                      ).map((opt) => (
+                        <Chip
+                          key={opt.id}
+                          label={opt.label}
+                          active={status.cuda_bw_repack === opt.id}
+                          disabled={busy}
+                          onClick={() => void save({ cuda_bw_repack: opt.id })}
+                        />
+                      ))}
                     </div>
                   </div>
                 </>

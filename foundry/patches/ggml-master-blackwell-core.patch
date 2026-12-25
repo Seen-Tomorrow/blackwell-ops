@@ -121,10 +121,10 @@ index 000000000..c500c84ba
 +#endif // !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA) && CUDART_VERSION >= 12080
 diff --git a/ggml/src/ggml-cuda/bw-common.cuh b/ggml/src/ggml-cuda/bw-common.cuh
 new file mode 100644
-index 000000000..b2cceb9e9
+index 000000000..4567f8963
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/bw-common.cuh
-@@ -0,0 +1,614 @@
+@@ -0,0 +1,659 @@
 +#pragma once
 +
 +#define GGML_CUDA_BW_COMMON_AVAILABLE 1
@@ -181,6 +181,11 @@ index 000000000..b2cceb9e9
 +
 +static inline bool bw_fast_repack_cache_enabled() {
 +    static const bool enabled = bw_env_flag("GGML_CUDA_BLACKWELL_FAST_REPACK_CACHE", true);
++    return enabled;
++}
++
++static inline bool bw_fast_repack_async_enabled() {
++    static const bool enabled = bw_env_flag("GGML_CUDA_BLACKWELL_FAST_REPACK_ASYNC", false);
 +    return enabled;
 +}
 +
@@ -447,14 +452,54 @@ index 000000000..b2cceb9e9
 +};
 +
 +struct bw_cublaslt_state {
-+    std::mutex mutex;
-+    void *     ws           = nullptr;
-+    size_t     ws_size      = 0;
-+    float *    d_zero       = nullptr;
-+    size_t     repack_bytes = 0;
++    std::mutex   mutex;
++    void *       ws             = nullptr;
++    size_t       ws_size        = 0;
++    float *      d_zero         = nullptr;
++    size_t       repack_bytes   = 0;
++    cudaStream_t repack_stream  = nullptr;
++    cudaEvent_t  repack_done_ev = nullptr;
++    cudaEvent_t  repack_go_ev   = nullptr;
 +    std::unordered_map<bw_lt_algo_key, bw_lt_algo_entry, bw_lt_algo_key_hash> algo_cache;
 +    std::unordered_map<bw_repack_key, bw_repack_entry, bw_repack_key_hash>    repack_cache;
 +};
++
++static inline bool bw_ensure_repack_stream(
++        bw_cublaslt_state & st,
++        cudaStream_t main_stream,
++        cudaStream_t & repack_stream_out,
++        cudaEvent_t  & done_ev_out,
++        cudaEvent_t  & go_ev_out) {
++    if (!bw_fast_repack_async_enabled() || bw_stream_is_capturing(main_stream)) {
++        return false;
++    }
++    std::lock_guard<std::mutex> lock(st.mutex);
++    if (st.repack_stream == nullptr) {
++        if (cudaStreamCreateWithFlags(&st.repack_stream, cudaStreamNonBlocking) != cudaSuccess) {
++            (void) cudaGetLastError();
++            st.repack_stream = nullptr;
++            return false;
++        }
++    }
++    if (st.repack_done_ev == nullptr) {
++        if (cudaEventCreateWithFlags(&st.repack_done_ev, cudaEventDisableTiming) != cudaSuccess) {
++            (void) cudaGetLastError();
++            st.repack_done_ev = nullptr;
++            return false;
++        }
++    }
++    if (st.repack_go_ev == nullptr) {
++        if (cudaEventCreateWithFlags(&st.repack_go_ev, cudaEventDisableTiming) != cudaSuccess) {
++            (void) cudaGetLastError();
++            st.repack_go_ev = nullptr;
++            return false;
++        }
++    }
++    repack_stream_out = st.repack_stream;
++    done_ev_out       = st.repack_done_ev;
++    go_ev_out         = st.repack_go_ev;
++    return true;
++}
 +
 +static inline bool bw_repack_eligible(const ggml_tensor * t) {
 +    if (!bw_fast_repack_cache_enabled() || t == nullptr || t->buffer == nullptr) {

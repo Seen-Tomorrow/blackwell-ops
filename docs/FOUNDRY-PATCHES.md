@@ -13,18 +13,30 @@ and failure invariants.
    via plain `git apply` (never rely on `--3way`: once an earlier patch modifies a file, 3-way merge
    against the base index fails).
 2. **Line endings & encoding.** All `.patch` files are **UTF-8 LF (`CR=0`)**. Never commit CRLF.
-3. **Health gate.** Run `npm run check:patches` after any patch edit or upstream bump — it replays
-   all patches in order inside a throwaway `origin/master` worktree and requires `0 failure(s)` with
-   no `PASS 3WAY` entries.
-4. **DEV sync.** Copy updated patches into `src-tauri/target/debug/foundry/patches/` (or rebuild via
-   Foundry) so DEV configures see the latest patch set.
-5. **Upstream check first.** Before rebasing a failing patch, check `origin/master` — retire patches
+3. **Per-profile patch policy (`foundry/patches/profiles.json`).** Foundry reads `profiles.json`
+   when resolving patches for a build profile:
+   - **`stable` / `edge` (`"core"` — 13 patches):** App-mandatory contract (Fusion SSE, `/memory`,
+     memory ledger, `/vitals`, lazy load progress, uncached checkpoint/prompt-save guards, Windows
+     crash log, DSV4 multi-GPU HC fix, iterative meta split-state fix, structured `--fit-print json`)
+     + `moe-cache-smart` + `virtual-reap`. Keeps `EDGE` a clean, comparable vanilla-kernel baseline!
+   - **`exp` (`"all"` — all 29 patches):** Automatically includes every `ggml-master-*.patch` file
+     (Blackwell fast path, P2P AllReduce, whole-graph P2P, DSV4.1 unified KV, CPU/SPEC scaling,
+     CUDA graph caching, large pages, fast tensor load). Promoting a proven patch `EXP → EDGE` is a
+     1-line addition to `tiers.core` in `profiles.json`.
+   - `git_hard_sync_branch` / `git_hard_sync_commit` run `git clean -fd` after `git reset --hard`
+     so untracked `EXP`-only files (`bw-*.cu`, etc.) never leak into an `EDGE` build.
+4. **Health gate.** Run `npm run check:patches` after any patch edit, `profiles.json` change, or
+   upstream bump — it replays **each unique profile patch set** (`stable/edge` and `exp`) in clean
+   throwaway `origin/master` worktrees and requires `0 failure(s)` with no `PASS 3WAY` entries.
+5. **DEV sync.** Copy updated patches and `profiles.json` into
+   `src-tauri/target/debug/foundry/patches/` (or rebuild via Foundry, which auto-materializes them).
+6. **Upstream check first.** Before rebasing a failing patch, check `origin/master` — retire patches
    whose functionality landed upstream (e.g. `single-model-load-sse` retired after PR #32398;
    `cuda-graph-instance` retired after PR #30804).
 
 ---
 
-## 2. Alphabetical Apply-Order Master Index (28 Patches)
+## 2. Alphabetical Apply-Order Master Index (29 Patches)
 
 | # | Patch (`ggml-master-*.patch`) | Domain | Upstream Files Touched | Shared-File Order / Deps |
 |---:|---|---|---|---|
@@ -56,6 +68,7 @@ and failure invariants.
 | 26 | `win-crash-log` | Windows Forensics | `server.cpp` | After `vitals-endpoint` |
 | 27 | `win-large-pages` | Windows Memory | `ggml-backend.cpp`, `ggml-cuda.cu` | After `whole-graph-p2p` |
 | 28 | `win-thread-affinity` | CPU / Concurrency | `server-context.cpp`, `server-http.cpp` | After `parallel-sampling`, `telemetry-sse` |
+| 29 | `z-fit-print` | Pre-Launch VRAM Probe | `ggml-backend.h`, `ggml-backend-meta.cpp`, `llama-{model,memory,context,ext}.*`, `common/{arg,common,fit}.*`, `tools/fit-params/fit-params.cpp` | Last (`z-*`); expands Meta per-GPU breakdown, `--fit-print json`, draft/MTP + `layer_inp_dev`/`h_nextn_dev`, `BW_FAST` repack estimator, CLI parity |
 
 ---
 
@@ -79,7 +92,8 @@ CUDA 13.4 (`edge`) and CUDA 13.5+ (`exp`).
     `GGML_CUDA_BLACKWELL_FAST_FATTN_MODE` (`mxfp8`|`fp16`|`off`),
     `GGML_CUDA_BLACKWELL_FAST_FATTN_MIN_Q` (`64`), `GGML_CUDA_BLACKWELL_FAST_FATTN_MIN_KV` (`512`),
     `GGML_CUDA_BLACKWELL_FAST_NVFP4_W4A8`, `GGML_CUDA_BLACKWELL_FAST_FP4_FASTQ`,
-    `GGML_CUDA_BLACKWELL_FAST_REPACK_CACHE` (`1`), `GGML_CUDA_BLACKWELL_FAST_REPACK_FLOOR_GB` (`12`),
+    `GGML_CUDA_BLACKWELL_FAST_REPACK_CACHE` (`1`), `GGML_CUDA_BLACKWELL_FAST_REPACK_ASYNC` (`0`),
+    `GGML_CUDA_BLACKWELL_FAST_REPACK_FLOOR_GB` (`12`),
     `GGML_CUDA_BLACKWELL_FAST_AUTOTUNE` (`1`), `GGML_CUDA_BLACKWELL_FAST_TRACE` (`0`).
   - **Invariants / gotchas:** Never `cudaMalloc` or `cudaStreamSynchronize` while
     `bw_stream_is_capturing(stream)` is true. `bw_lt_select_algo` enforces `heur[i].workspaceSize <= ws_size`
@@ -87,9 +101,11 @@ CUDA 13.4 (`edge`) and CUDA 13.5+ (`exp`).
 
 - **`ggml-master-blackwell-mm.patch`**
   - **Purpose:** `sm_120a` dense GEMM (`bw-mm.cu`, `bw-mm-fp4.cu`, `bw-mm-quant.cu` via cuBLASLt
-    block-scaled NVFP4/MXFP8 + persistent repacked weight cache) and fused-dequant MXFP8 MoE
-    grouped-GEMM v4 (`bw-moe.cuh` for `Q2_K`, `Q6_K`, `Q8_0`, `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ3_XXS`,
-    `IQ3_S`, `IQ4_NL`, with `Q4_K`/`Q5_K` staying on upstream MMQ where INT8 MMQ is faster).
+    block-scaled NVFP4/MXFP8 with persistent repacked weight cache or zero-VRAM streaming via
+    1-pass fused `Q8_0`/`Q4_K`/`Q6_K` → MXFP8 kernels + optional `REPACK_ASYNC=1` side-stream
+    overlap) and fused-dequant MXFP8 MoE grouped-GEMM v4 (`bw-moe.cuh` for `Q2_K`, `Q6_K`, `Q8_0`,
+    `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ3_XXS`, `IQ3_S`, `IQ4_NL`, with `Q4_K`/`Q5_K` staying on
+    upstream MMQ where INT8 MMQ is faster).
   - **Hooks:** `mm.cu` (dense `MUL_MAT`) and `mmq.cu` (MoE `MUL_MAT_ID` + fused GLU).
   - **Measured wins:** +40–100% prefill on Q4_K / Q8_0 / IQ2 / IQ3 / Q2_K dense & MoE models on
     RTX PRO 6000 Blackwell; 1.77× gap vs NVFP4 largely closed on `Qwen3.8-27B`.
@@ -299,6 +315,8 @@ CUDA 13.4 (`edge`) and CUDA 13.5+ (`exp`).
 | `GGML_CUDA_BLACKWELL_FAST_MIN_N` | `64` | `cuda_bw_min_n` | BW Min Batch N (`16/24/32/64`) | `blackwell-core` |
 | `GGML_CUDA_BLACKWELL_FAST_MOE` | inherits `FAST` | `cuda_bw_moe` | BW MXFP8 MoE | `blackwell-core` / `blackwell-mm` |
 | `GGML_CUDA_BLACKWELL_FAST_FATTN` | inherits `FAST` | `cuda_bw_fattn` | BW MXFP8 FlashAttn | `blackwell-core` / `blackwell-fattn` |
+| `GGML_CUDA_BLACKWELL_FAST_REPACK_CACHE` | `1` (`0` for `stream`/`async`) | `cuda_bw_repack` | BW Repack (`CACHE`/`STREAM`/`ASYNC`) | `blackwell-core` / `blackwell-mm` |
+| `GGML_CUDA_BLACKWELL_FAST_REPACK_ASYNC` | `0` (`1` for `async`) | `cuda_bw_repack` | BW Repack (`ASYNC`) | `blackwell-core` / `blackwell-mm` |
 | `GGML_CUDA_BLACKWELL_FAST_REPACK_FLOOR_GB` | `12` | — (env) | — | `blackwell-core` |
 | `GGML_CUDA_P2P` / `GGML_CUDA_AR_P2P` | `0` / inherits | `cuda_p2p` | CUDA P2P | `allreduce-p2p` |
 | `GGML_CUDA_AR_P2P_SLOTS` | `2` | `cuda_ar_p2p_slots` | AR P2P Ring Slots (`2/16/32/64`) | `allreduce-p2p` |

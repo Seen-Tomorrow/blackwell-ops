@@ -71,10 +71,19 @@ pub struct RuntimeSettings {
     /// Enable Blackwell MXFP8 FlashAttention (`GGML_CUDA_BLACKWELL_FAST_FATTN=0` when false). Default true.
     #[serde(default = "default_true")]
     pub cuda_bw_fattn: bool,
+    /// Blackwell dense weight repack policy (`cache` | `stream` | `async`).
+    /// `cache` (default): persistent MXFP8 VRAM cache up to floor; `stream`: 0 GiB on-the-fly;
+    /// `async`: 0 GiB on-the-fly overlapped on a side CUDA stream.
+    #[serde(default = "default_bw_repack")]
+    pub cuda_bw_repack: String,
 }
 
 fn default_true() -> bool {
     true
+}
+
+fn default_bw_repack() -> String {
+    "cache".to_string()
 }
 
 fn default_affinity() -> String {
@@ -118,6 +127,7 @@ impl Default for RuntimeSettings {
             cuda_bw_min_n: default_bw_min_n(),
             cuda_bw_moe: true,
             cuda_bw_fattn: true,
+            cuda_bw_repack: default_bw_repack(),
         }
     }
 }
@@ -149,6 +159,7 @@ pub struct RuntimeSettingsStatus {
     pub cuda_bw_min_n: u32,
     pub cuda_bw_moe: bool,
     pub cuda_bw_fattn: bool,
+    pub cuda_bw_repack: String,
 }
 
 fn settings_path() -> std::path::PathBuf {
@@ -203,6 +214,14 @@ pub fn normalize_bw_min_n(raw: u32) -> u32 {
     }
 }
 
+pub fn normalize_bw_repack(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "stream" | "0" | "off" => "stream".to_string(),
+        "async" | "overlap" => "async".to_string(),
+        _ => default_bw_repack(),
+    }
+}
+
 pub fn load() -> RuntimeSettings {
     let path = settings_path();
     let Ok(text) = std::fs::read_to_string(&path) else {
@@ -216,6 +235,7 @@ pub fn load() -> RuntimeSettings {
             s.cuda_ar_p2p_blocks = normalize_ar_p2p_blocks(s.cuda_ar_p2p_blocks);
             s.cuda_ar_p2p_spin_ns = normalize_ar_p2p_spin_ns(s.cuda_ar_p2p_spin_ns);
             s.cuda_bw_min_n = normalize_bw_min_n(s.cuda_bw_min_n);
+            s.cuda_bw_repack = normalize_bw_repack(&s.cuda_bw_repack);
             s
         }
         Err(e) => {
@@ -233,6 +253,7 @@ pub fn save(settings: &RuntimeSettings) -> Result<(), String> {
     stored.cuda_ar_p2p_blocks = normalize_ar_p2p_blocks(stored.cuda_ar_p2p_blocks);
     stored.cuda_ar_p2p_spin_ns = normalize_ar_p2p_spin_ns(stored.cuda_ar_p2p_spin_ns);
     stored.cuda_bw_min_n = normalize_bw_min_n(stored.cuda_bw_min_n);
+    stored.cuda_bw_repack = normalize_bw_repack(&stored.cuda_bw_repack);
     crate::fs_util::write_json_atomic(&settings_path(), &stored)
         .map_err(|e| format!("runtime settings write: {e}"))
 }
@@ -301,6 +322,16 @@ pub fn cuda_launch_env_pairs_for(s: &RuntimeSettings) -> Vec<(&'static str, Stri
         }
         if !s.cuda_bw_fattn {
             out.push(("GGML_CUDA_BLACKWELL_FAST_FATTN", "0".to_string()));
+        }
+        match normalize_bw_repack(&s.cuda_bw_repack).as_str() {
+            "stream" => {
+                out.push(("GGML_CUDA_BLACKWELL_FAST_REPACK_CACHE", "0".to_string()));
+            }
+            "async" => {
+                out.push(("GGML_CUDA_BLACKWELL_FAST_REPACK_CACHE", "0".to_string()));
+                out.push(("GGML_CUDA_BLACKWELL_FAST_REPACK_ASYNC", "1".to_string()));
+            }
+            _ => {}
         }
     }
     out
@@ -453,6 +484,7 @@ pub fn status() -> RuntimeSettingsStatus {
         cuda_bw_min_n: settings.cuda_bw_min_n,
         cuda_bw_moe: settings.cuda_bw_moe,
         cuda_bw_fattn: settings.cuda_bw_fattn,
+        cuda_bw_repack: settings.cuda_bw_repack,
     }
 }
 
@@ -483,6 +515,7 @@ pub async fn set_runtime_settings(
     cuda_bw_min_n: Option<u32>,
     cuda_bw_moe: Option<bool>,
     cuda_bw_fattn: Option<bool>,
+    cuda_bw_repack: Option<String>,
 ) -> Result<RuntimeSettingsStatus, String> {
     tokio::task::spawn_blocking(move || {
         let prev = load();
@@ -516,13 +549,17 @@ pub async fn set_runtime_settings(
                 .unwrap_or(prev.cuda_bw_min_n),
             cuda_bw_moe: cuda_bw_moe.unwrap_or(prev.cuda_bw_moe),
             cuda_bw_fattn: cuda_bw_fattn.unwrap_or(prev.cuda_bw_fattn),
+            cuda_bw_repack: cuda_bw_repack
+                .as_deref()
+                .map(normalize_bw_repack)
+                .unwrap_or(prev.cuda_bw_repack),
         };
         save(&settings)?;
         if crate::session_log::env_lock().is_none() {
             crate::session_log::set_runtime_enabled(settings.session_log);
         }
         log::info!(
-            "[runtime] session_log={} cpu_affinity={} cpu_http_split_ccd={} cpu_fast_sampling={} large_pages={} moe_prewarm={} moe_prefetch={} cuda_graph_debug={} cuda_pdl={} cuda_p2p={} cuda_blackwell_fast={} ar_p2p=({}s/{}b/{}ns) ar_graph={} bw_fast=(min_n={} moe={} fa={}) (env_lock={:?})",
+            "[runtime] session_log={} cpu_affinity={} cpu_http_split_ccd={} cpu_fast_sampling={} large_pages={} moe_prewarm={} moe_prefetch={} cuda_graph_debug={} cuda_pdl={} cuda_p2p={} cuda_blackwell_fast={} ar_p2p=({}s/{}b/{}ns) ar_graph={} bw_fast=(min_n={} moe={} fa={} repack={}) (env_lock={:?})",
             settings.session_log,
             settings.cpu_affinity,
             settings.cpu_http_split_ccd,
@@ -541,6 +578,7 @@ pub async fn set_runtime_settings(
             settings.cuda_bw_min_n,
             settings.cuda_bw_moe,
             settings.cuda_bw_fattn,
+            settings.cuda_bw_repack,
             crate::session_log::env_lock()
         );
         Ok(status())
@@ -595,6 +633,17 @@ mod tests {
         assert_eq!(s.cuda_bw_min_n, 64);
         assert!(s.cuda_bw_moe);
         assert!(s.cuda_bw_fattn);
+        assert_eq!(s.cuda_bw_repack, "cache");
+    }
+
+    #[test]
+    fn bw_repack_aliases_normalize() {
+        assert_eq!(normalize_bw_repack("cache"), "cache");
+        assert_eq!(normalize_bw_repack("stream"), "stream");
+        assert_eq!(normalize_bw_repack("off"), "stream");
+        assert_eq!(normalize_bw_repack("async"), "async");
+        assert_eq!(normalize_bw_repack("ASYNC"), "async");
+        assert_eq!(normalize_bw_repack("bogus"), "cache");
     }
 
     #[test]
@@ -611,6 +660,7 @@ mod tests {
         s.cuda_blackwell_fast = true;
         s.cuda_bw_min_n = 24;
         s.cuda_bw_moe = false;
+        s.cuda_bw_repack = "stream".to_string();
         let pairs = cuda_launch_env_pairs_for(&s);
         assert!(pairs.contains(&("LLAMA_FAST_CPU_SAMPLING", "0".to_string())));
         assert!(pairs.contains(&("GGML_CUDA_P2P", "1".to_string())));
@@ -621,6 +671,18 @@ mod tests {
         assert!(pairs.contains(&("GGML_CUDA_BLACKWELL_FAST", "1".to_string())));
         assert!(pairs.contains(&("GGML_CUDA_BLACKWELL_FAST_MIN_N", "24".to_string())));
         assert!(pairs.contains(&("GGML_CUDA_BLACKWELL_FAST_MOE", "0".to_string())));
+        assert!(pairs.contains(&("GGML_CUDA_BLACKWELL_FAST_REPACK_CACHE", "0".to_string())));
+        assert!(!pairs.iter().any(|(k, _)| *k == "GGML_CUDA_BLACKWELL_FAST_REPACK_ASYNC"));
         assert!(!pairs.iter().any(|(k, _)| *k == "GGML_CUDA_BLACKWELL_FAST_FATTN"));
+
+        s.cuda_bw_repack = "async".to_string();
+        let pairs_async = cuda_launch_env_pairs_for(&s);
+        assert!(pairs_async.contains(&("GGML_CUDA_BLACKWELL_FAST_REPACK_CACHE", "0".to_string())));
+        assert!(pairs_async.contains(&("GGML_CUDA_BLACKWELL_FAST_REPACK_ASYNC", "1".to_string())));
+
+        s.cuda_blackwell_fast = false;
+        let pairs_bw_off = cuda_launch_env_pairs_for(&s);
+        assert!(!pairs_bw_off.iter().any(|(k, _)| *k == "GGML_CUDA_BLACKWELL_FAST_REPACK_CACHE"));
+        assert!(!pairs_bw_off.iter().any(|(k, _)| *k == "GGML_CUDA_BLACKWELL_FAST_REPACK_ASYNC"));
     }
 }
