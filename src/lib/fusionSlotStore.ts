@@ -47,6 +47,9 @@ function fusionPayloadEqual(a: FusionUpdate, b: FusionUpdate): boolean {
     && (a.specDraftAcceptRate ?? 0) === (b.specDraftAcceptRate ?? 0)
     && (a.specDraftAccepted ?? 0) === (b.specDraftAccepted ?? 0)
     && (a.specDraftGenerated ?? 0) === (b.specDraftGenerated ?? 0)
+    && (a.specDraftAcceptRateLast ?? null) === (b.specDraftAcceptRateLast ?? null)
+    && (a.specDraftAcceptedLast ?? null) === (b.specDraftAcceptedLast ?? null)
+    && (a.specDraftGeneratedLast ?? null) === (b.specDraftGeneratedLast ?? null)
     && a.slotCtx.length === b.slotCtx.length
     && a.slotCtx.every((s, i) => {
       const t = b.slotCtx[i];

@@ -4,9 +4,9 @@ interface FusionMicroReadoutProps {
   prefillMs: string | null;
   decodeTtftMs: string | null;
   elapsedMs: string;
-  mtpAcceptPct: string | null;
-  mtpAcceptTitle?: string;
-  mtpAcceptLabel?: string;
+  specAcceptText: string | null;
+  specAcceptTitle?: string;
+  specAcceptLabel?: string;
 }
 
 function Cell({
@@ -46,9 +46,9 @@ export default function FusionMicroReadout({
   prefillMs,
   decodeTtftMs,
   elapsedMs,
-  mtpAcceptPct,
-  mtpAcceptTitle,
-  mtpAcceptLabel,
+  specAcceptText,
+  specAcceptTitle,
+  specAcceptLabel,
 }: FusionMicroReadoutProps) {
   const ruleClass = live ? "fusion-readout-divider" : "fusion-readout-divider-idle";
   return (
@@ -84,17 +84,17 @@ export default function FusionMicroReadout({
         className="fusion-micro-elapsed"
         title="Generation elapsed time (starts once all active slots finish prefill)"
       />
-      {mtpAcceptPct != null && (
+      {specAcceptText != null && (
         <>
           <span className={`fusion-micro-rule ${ruleClass}`} aria-hidden>
             |
           </span>
           <Cell
-            value={`${mtpAcceptPct}%`}
+            value={specAcceptText}
             live={live}
-            label={mtpAcceptLabel ?? "ACC"}
+            label={specAcceptLabel ?? "SPEC ACC"}
             className="fusion-micro-mtp"
-            title={mtpAcceptTitle}
+            title={specAcceptTitle}
           />
         </>
       )}

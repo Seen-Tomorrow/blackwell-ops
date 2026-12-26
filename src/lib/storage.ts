@@ -180,6 +180,8 @@ export const KEYS = {
   telemetryDiskIoMs: `${STORAGE_PREFIX}telemetry-disk-io-ms`,
   /** GPU tile PCIe link counters — expensive NVML reads (~32 ms per card). */
   telemetryPcieThroughput: `${STORAGE_PREFIX}telemetry-pcie-throughput`,
+  /** Engine `/events/sse?gen_ms=` decode-progress cadence (`0` = MIN / end-of-run only). */
+  telemetrySseGenMs: `${STORAGE_PREFIX}telemetry-sse-gen-ms`,
   /** Running engine / fusion switcher in launch rail instead of below VRAM display. */
   enginesInRail: `${STORAGE_PREFIX}engines-in-rail`,
   /** CTX strip: docked inside cockpit vs standalone above cockpit. */
@@ -587,9 +589,37 @@ export const TELEMETRY_POLL: Record<
   gpu: { key: KEYS.telemetryPollGpu, minMs: 100, maxMs: 1000, stepMs: 25, defaultMs: 250 },
   cpu: { key: KEYS.telemetryPollCpu, minMs: 100, maxMs: 2000, stepMs: 50, defaultMs: 250 },
   ram: { key: KEYS.telemetryPollRam, minMs: 1000, maxMs: 10000, stepMs: 250, defaultMs: 2000 },
-  fusion: { key: KEYS.telemetryTickMs, minMs: 10, maxMs: 250, stepMs: 5, defaultMs: 25 },
+  fusion: { key: KEYS.telemetryTickMs, minMs: 10, maxMs: 250, stepMs: 5, defaultMs: 50 },
   disk: { key: KEYS.telemetryDiskIoMs, minMs: 100, maxMs: 2000, stepMs: 50, defaultMs: 300 },
 };
+
+/**
+ * Engine `/events/sse?gen_ms=<N>` decode-progress cadence presets.
+ * `0` (MIN) suppresses mid-run `gen_progress` completely while keeping `state`,
+ * `prompt_progress`, and `request_end` exact with zero decode hot-path overhead.
+ */
+export const SSE_GEN_CADENCE_OPTIONS = [
+  { ms: 0, label: "MIN", note: "End-of-run only (0 mid-decode SSE frames)" },
+  { ms: 200, label: "5 Hz", note: "200 ms per slot — lightest live meters" },
+  { ms: 100, label: "10 Hz", note: "100 ms per slot — balanced default" },
+  { ms: 50, label: "20 Hz", note: "50 ms per slot — fastest live updates" },
+] as const;
+
+export const DEFAULT_SSE_GEN_MS = 100;
+
+export function loadSseGenIntervalMs(): number {
+  const raw = readStorage(KEYS.telemetrySseGenMs);
+  if (raw == null) return DEFAULT_SSE_GEN_MS;
+  const n = Number.parseInt(raw, 10);
+  if (n === 0) return 0;
+  if (!Number.isFinite(n)) return DEFAULT_SSE_GEN_MS;
+  return Math.min(1000, Math.max(20, Math.round(n)));
+}
+
+export function saveSseGenIntervalMs(ms: number): void {
+  const clamped = ms <= 0 ? 0 : Math.min(1000, Math.max(20, Math.round(ms)));
+  writeStorage(KEYS.telemetrySseGenMs, String(clamped));
+}
 
 export function clampTelemetryPollMs(source: TelemetryPollSource, ms: number): number {
   const spec = TELEMETRY_POLL[source];

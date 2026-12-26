@@ -200,6 +200,9 @@ pub struct FusionEmitFingerprint {
     pub spec_draft_accept_rate_milli: u32,
     pub spec_draft_accepted: u64,
     pub spec_draft_generated: u64,
+    pub spec_draft_accept_rate_last_milli: Option<u32>,
+    pub spec_draft_accepted_last: Option<usize>,
+    pub spec_draft_generated_last: Option<usize>,
     pub meter_seq: u64,
     pub concurrent_slots: u32,
     pub gen_tps_per_slot_deci: u32,
@@ -246,6 +249,11 @@ impl FusionEmitFingerprint {
                 .unwrap_or(0),
             spec_draft_accepted: u.spec_draft_accepted,
             spec_draft_generated: u.spec_draft_generated,
+            spec_draft_accept_rate_last_milli: u
+                .spec_draft_accept_rate_last
+                .map(|r| (r * 1000.0).round() as u32),
+            spec_draft_accepted_last: u.spec_draft_accepted_last,
+            spec_draft_generated_last: u.spec_draft_generated_last,
             meter_seq: u.meter_seq,
             concurrent_slots: u.concurrent_slots.min(u32::MAX as usize) as u32,
             gen_tps_per_slot_deci: (u.gen_tps_per_slot * 10.0).round() as u32,

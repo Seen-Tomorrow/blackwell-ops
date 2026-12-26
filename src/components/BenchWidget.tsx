@@ -327,7 +327,6 @@ const BenchWidget = memo(function BenchWidget({
     const state = getBenchPortState(port);
     if (!state.showResults) {
       onBenchSessionChange?.("idle");
-      onHeroPatch?.({ tg: null, pp: null });
     } else {
       onBenchSessionChange?.(state.sessionMode);
       const heroPatch: BenchHeroPatch = {};
@@ -565,16 +564,6 @@ const BenchWidget = memo(function BenchWidget({
     }
     patchHero(heroPatch);
     bump();
-  };
-
-  const cyclePromptMode = () => {
-    ps.promptMode =
-      ps.promptMode === "prose"
-        ? "code"
-        : ps.promptMode === "code"
-          ? "json"
-          : "prose";
-    bumpControls();
   };
 
   const isEngineMax = ps.tgParallel === BENCH_TG_PARALLEL_ENGINE_MAX;
@@ -858,6 +847,8 @@ const BenchWidget = memo(function BenchWidget({
                   {parallelChipOptions.map((n) => {
                     const overEngine =
                       engineParallel != null && engineParallel > 0 && n > engineParallel;
+                    const isEngineMatch =
+                      isEngineMax && engineParallel != null && engineParallel > 0 && n === engineParallel;
                     return (
                       <button
                         key={`par-${n}`}
@@ -866,11 +857,15 @@ const BenchWidget = memo(function BenchWidget({
                         title={
                           overEngine
                             ? `×${n} needs engine --parallel ≥ ${n} (live ×${engineParallel}). Bench will cap to ×${engineParallel}. Hot-swap the engine card (HS) to raise slots.`
-                            : benchConcurrencyChipTitle(n)
+                            : isEngineMatch
+                              ? `×${n}: active live engine --parallel (followed by ENGINE MAX). Click to pin ×${n} explicitly.`
+                              : benchConcurrencyChipTitle(n)
                         }
                         className={`font-mono rounded-sm ${chipPadClass} ${concurrencyChipClass(ps.tgParallel === n, isAnyRunning)}${
                           overEngine && ps.tgParallel !== n ? " fusion-bench-chip--over-engine" : ""
-                        }${overEngine && ps.tgParallel === n ? " fusion-bench-chip--over-engine-active" : ""}`}
+                        }${overEngine && ps.tgParallel === n ? " fusion-bench-chip--over-engine-active" : ""}${
+                          isEngineMatch ? " fusion-bench-chip--engine-match" : ""
+                        }`}
                       >
                         ×{n}
                       </button>
@@ -885,7 +880,9 @@ const BenchWidget = memo(function BenchWidget({
                         ? `ENGINE MAX: follows the live engine's --parallel slot count (currently ×${engineParallel})`
                         : "ENGINE MAX: follows whatever --parallel slot count the live engine started with"
                     }
-                    className={`font-mono rounded-sm whitespace-nowrap ${chipPadClass} ${concurrencyChipClass(isEngineMax, isAnyRunning)}`}
+                    className={`font-mono rounded-sm whitespace-nowrap ${chipPadClass} ${concurrencyChipClass(isEngineMax, isAnyRunning)}${
+                      isEngineMax ? " fusion-bench-chip--engine-max-active" : ""
+                    }`}
                   >
                     ENGINE MAX
                   </button>
@@ -929,20 +926,42 @@ const BenchWidget = memo(function BenchWidget({
                   </div>
                   <div className="fusion-bench-field">
                     <span className="fusion-bench-field__lab" title="Prompt & continuation style (Prose · Code · JSON)">CONTENT style</span>
-                    <button
-                      onClick={cyclePromptMode}
-                      disabled={isAnyRunning}
-                      className={`bench-muted-btn fusion-bench-toggle font-mono rounded-sm focus:outline-none cursor-pointer select-none disabled:opacity-30 ${chipPadClass}`}
-                      title={
-                        ps.promptMode === "prose"
-                          ? "Prose: natural multi-domain English paragraphs — honest natural-language baseline."
-                          : ps.promptMode === "code"
-                            ? "Code: distinct idiomatic Rust systems modules — realistic coding-agent workload."
-                            : "JSON: typed structured JSON Lines stream — high-predictability schema workload showcasing peak speculative decoding."
-                      }
-                    >
-                      {ps.promptMode === "prose" ? "Prose" : ps.promptMode === "code" ? "Code" : "JSON"}
-                    </button>
+                    <span className="inline-flex items-center gap-0.5" role="group" aria-label="Content style">
+                      {(
+                        [
+                          {
+                            id: "prose" as const,
+                            label: "PROSE",
+                            title: "Prose: natural multi-domain English paragraphs — honest natural-language baseline.",
+                          },
+                          {
+                            id: "code" as const,
+                            label: "CODE",
+                            title: "Code: distinct idiomatic Rust systems modules — realistic coding-agent workload.",
+                          },
+                          {
+                            id: "json" as const,
+                            label: "JSON",
+                            title: "JSON: typed structured JSON Lines stream — high-predictability schema workload showcasing peak speculative decoding.",
+                          },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            ps.promptMode = opt.id;
+                            bumpControls();
+                          }}
+                          disabled={isAnyRunning}
+                          aria-pressed={ps.promptMode === opt.id}
+                          className={`font-mono rounded-sm ${chipPadClass} ${chipBtnClass(ps.promptMode === opt.id, isAnyRunning)}`}
+                          title={opt.title}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </span>
                   </div>
                   <div className="fusion-bench-field">
                     <span className="fusion-bench-field__lab" title="PP measured runs; median is reported. x1 = fastest, x3/x5 = publishable spread">

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { FusionUpdate } from "../lib/types";
 import { FUSION_HERO_ROW_PX } from "../lib/benchPanelLayout";import {
@@ -15,11 +15,19 @@ import { aliasRole } from "../lib/harnessBinding";
 import { useHarnessRunning } from "../lib/harnessRunningStore";
 import FusionHeroSparkline from "./FusionHeroSparkline";
 import FusionMicroReadout from "./FusionMicroReadout";
+import SmoothHeroValue from "./SmoothHeroValue";
 import type { GpuInfo } from "../lib/types";
 import { useFusionBenchTray } from "../hooks/useFusionBenchTray";
 import { useFusionHeroTpsMode } from "../hooks/useFusionHeroTpsMode";
 import { useEngineReasoning } from "../hooks/useEngineReasoning";
 import { useTauriListen } from "../hooks/useTauriListen";
+import {
+  createPpInterpState,
+  samplePpInterp,
+  syncPpInterpAnchor,
+  type PpInterpState,
+} from "../lib/ppInterpolation";
+import { subscribeUiTicker } from "../lib/uiTicker";
 
 interface FusionOverlayProps {
   alias?: string;
@@ -57,6 +65,10 @@ function formatMs(ms: number): string {
   return `${(ms / 1000).toFixed(1)}s`;
 }
 
+const formatTgHero = (v: number): string => v.toFixed(1);
+const formatPpHero = (v: number): string => v.toFixed(0);
+const formatPerSlotHero = (v: number): string => (v >= 100 ? v.toFixed(0) : v.toFixed(1));
+
 function formatK(n: number): string {
   if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M`;
   if (n >= 1000) return `${Math.floor(n / 1000)}K`;
@@ -69,19 +81,6 @@ function shortEffort(level: string): string {
     case "medium": return "MED";
     default: return level.toUpperCase();
   }
-}
-
-/** SSE carries acceptance totals but no draft family; fall back to the launch spec type. */
-function specModeLabelFor(launchSpecType: string | undefined): string {
-  const raw = (launchSpecType ?? "mtp").toLowerCase();
-  if (raw.includes("ngram")) return "NGRAM";
-  if (raw.includes("dflash2")) return "DFLASH2";
-  if (raw.includes("dspark")) return "DSPARK";
-  if (raw.includes("lilicorr")) return "LILICORR";
-  if (raw.includes("dflash")) return "DFLASH";
-  if (raw.includes("mtp")) return "MTP";
-  const bare = raw.replace(/^draft-/, "").trim();
-  return bare ? bare.toUpperCase() : "MTP";
 }
 
 interface LastRequestStats {
@@ -272,6 +271,9 @@ export default function FusionOverlay({
     tg: null,
     pp: null,
   });
+  const benchHeroMeterSeqRef = useRef<number | null>(null);
+  const meterSeqRef = useRef(0);
+  meterSeqRef.current = fusion?.meterSeq ?? 0;
   const [benchSessionMode, setBenchSessionMode] = useState<BenchSessionMode>("idle");
   const [, setBenchPortTick] = useState(0);
   useEffect(() => subscribeBenchPortStore(displayPort, () => setBenchPortTick((n) => n + 1)), [displayPort]);
@@ -280,13 +282,35 @@ export default function FusionOverlay({
   const harnessRunning = useHarnessRunning();
   const { open: benchTrayOpen, toggle: toggleBenchTray } = useFusionBenchTray();
 
+  useEffect(() => {
+    benchHeroMeterSeqRef.current = null;
+    setBenchHero({ tg: null, pp: null });
+    setBenchSessionMode("idle");
+  }, [displayPort]);
+
+  const currentMeterSeq = fusion?.meterSeq ?? 0;
+  useEffect(() => {
+    const pinnedSeq = benchHeroMeterSeqRef.current;
+    if (
+      pinnedSeq != null &&
+      currentMeterSeq > 0 &&
+      currentMeterSeq !== pinnedSeq &&
+      !benchPort.tgRunning &&
+      !benchPort.ppRunning
+    ) {
+      benchHeroMeterSeqRef.current = null;
+      setBenchHero({ tg: null, pp: null });
+    }
+  }, [currentMeterSeq, benchPort.tgRunning, benchPort.ppRunning]);
+
   const handleCloseBenchResults = useCallback(() => {
     const ps = getBenchPortState(displayPort);
     ps.showResults = false;
     ps.tgResult = null;
     ps.ppResult = null;
     setBenchSessionMode("idle");
-    setBenchHero({ tg: null, pp: null });
+    // Keep benchHero pinned until a new request/bench starts so hiding results
+    // never jumps the hero back to the slightly different SSE wave figure.
     notifyBenchPortStore(displayPort);
   }, [displayPort]);
 
@@ -329,10 +353,15 @@ export default function FusionOverlay({
     fusion != null && fusion.phase !== "IDLE" && fusion.requestClosed !== true;
 
   const handleBenchHeroPatch = useCallback((patch: BenchHeroPatch) => {
-    setBenchHero((prev) => ({
-      tg: patch.tg !== undefined ? patch.tg : prev.tg,
-      pp: patch.pp !== undefined ? patch.pp : prev.pp,
-    }));
+    setBenchHero((prev) => {
+      const next = {
+        tg: patch.tg !== undefined ? patch.tg : prev.tg,
+        pp: patch.pp !== undefined ? patch.pp : prev.pp,
+      };
+      benchHeroMeterSeqRef.current =
+        next.tg != null || next.pp != null ? meterSeqRef.current : null;
+      return next;
+    });
   }, []);
 
   const [isBenchWarmup, setIsBenchWarmup] = useState(false);
@@ -387,6 +416,137 @@ export default function FusionOverlay({
       shareTgTps,
     ],
   );
+
+  // ── Smooth UI interpolation for prefill bar & token readout (0 engine overhead, 0 React re-renders) ──
+  // "both" sequence: hide PP hero only during TG; show live PP bar once PP bench starts.
+  const suppressPrefillHero =
+    benchSessionMode === "tg" ||
+    (benchSessionMode === "both" && benchHero.pp == null && !benchPort.ppRunning);
+  const prefillTotal = fusion?.prefillTokensTotal ?? 0;
+  const primaryPrefillProgress = fusion?.prefillProgress ?? 0;
+  const primaryPrefillTokens = fusion?.prefillTokens ?? 0;
+  const ppSlots = fusion ? (fusion.slotCtx ?? []).filter((s) => s.phase === "PP") : [];
+  // Belt: ACTIVE without TG = still prefill (fixes /slots lag during bench + WebUI text)
+  const isPrefillPhase =
+    fusion != null &&
+    (ppSlots.length > 0 ||
+      fusion.phase === "PP" ||
+      (fusion.engine_state === "ACTIVE" && fusion.phase !== "TG"));
+  const dashboardMounted =
+    Boolean(supportsFusion) &&
+    fusion != null &&
+    !(holdBoot || fusion.engine_state === "LOADING");
+  const showPrefillProgress =
+    dashboardMounted &&
+    !suppressPrefillHero &&
+    isPrefillPhase &&
+    (prefillTotal > 0 || primaryPrefillProgress > 0);
+  const ppInterpRef = useRef<PpInterpState | null>(null);
+  if (!ppInterpRef.current) {
+    ppInterpRef.current = createPpInterpState();
+  }
+  const ppPortRef = useRef(displayPort);
+  const ppRateRef = useRef(0);
+  const rawPpRate =
+    (fusion?.prefillTpsSession ?? 0) > 0
+      ? (fusion?.prefillTpsSession ?? 0)
+      : (fusion?.prefillTpsInstant ?? 0);
+  ppRateRef.current = rawPpRate > 0 && rawPpRate < 200_000 ? rawPpRate : 0;
+  const ppBarFillRef = useRef<HTMLDivElement | null>(null);
+  const ppPctRef = useRef<HTMLSpanElement | null>(null);
+  const ppTokRef = useRef<HTMLSpanElement | null>(null);
+  const ppDomCacheRef = useRef({
+    progress: -1,
+    pctText: "",
+    tokText: "",
+    tokVisible: false,
+  });
+
+  useLayoutEffect(() => {
+    const state = ppInterpRef.current;
+    if (!state) return;
+    const now = performance.now();
+    if (ppPortRef.current !== displayPort) {
+      ppPortRef.current = displayPort;
+      syncPpInterpAnchor(state, { active: false, processed: 0, total: 0, nowMs: now });
+      ppDomCacheRef.current = { progress: -1, pctText: "", tokText: "", tokVisible: false };
+    }
+    syncPpInterpAnchor(state, {
+      active: showPrefillProgress && prefillTotal > 0,
+      processed: primaryPrefillTokens,
+      total: prefillTotal,
+      nowMs: now,
+    });
+
+    const applyPpDom = (tokens: number, progress: number, force: boolean) => {
+      const cache = ppDomCacheRef.current;
+      const clampedProgress = Math.max(0, Math.min(1, progress));
+      const barEl = ppBarFillRef.current;
+      if (barEl && (force || Math.abs(clampedProgress - cache.progress) >= 0.0005)) {
+        barEl.style.transform = `scaleX(${clampedProgress.toFixed(4)})`;
+        cache.progress = clampedProgress;
+      }
+      const pctEl = ppPctRef.current;
+      if (pctEl) {
+        const pctText = `${(clampedProgress * 100).toFixed(0)}%`;
+        if (force || pctText !== cache.pctText || pctEl.textContent === "") {
+          pctEl.textContent = pctText;
+          cache.pctText = pctText;
+        }
+      }
+      const tokEl = ppTokRef.current;
+      if (tokEl) {
+        const tokVisible = !suppressPrefillHero && isPrefillPhase && tokens > 0;
+        if (force || tokVisible !== cache.tokVisible) {
+          tokEl.style.visibility = tokVisible ? "visible" : "hidden";
+          tokEl.setAttribute("aria-hidden", tokVisible ? "false" : "true");
+          cache.tokVisible = tokVisible;
+        }
+        const tokText = tokVisible
+          ? prefillTotal > 0 && tokens < prefillTotal
+            ? `${tokens.toLocaleString()} / ${prefillTotal.toLocaleString()} prompt tok`
+            : `${tokens.toLocaleString()} prompt tok`
+          : "--";
+        if (force || tokText !== cache.tokText || tokEl.textContent === "") {
+          tokEl.textContent = tokText;
+          cache.tokText = tokText;
+        }
+      }
+    };
+
+    if (!dashboardMounted) {
+      ppDomCacheRef.current = { progress: -1, pctText: "", tokText: "", tokVisible: false };
+      return;
+    }
+
+    if (!showPrefillProgress) {
+      applyPpDom(primaryPrefillTokens, 0, true);
+      return;
+    }
+
+    if (prefillTotal <= 0) {
+      applyPpDom(primaryPrefillTokens, primaryPrefillProgress, true);
+      return;
+    }
+
+    const immediate = samplePpInterp(state, ppRateRef.current, now);
+    applyPpDom(immediate.tokens, immediate.progress, true);
+    if (primaryPrefillTokens >= prefillTotal) return;
+
+    return subscribeUiTicker((tickMs) => {
+      const next = samplePpInterp(state, ppRateRef.current, tickMs);
+      applyPpDom(next.tokens, next.progress, false);
+    });
+  }, [
+    dashboardMounted,
+    displayPort,
+    showPrefillProgress,
+    suppressPrefillHero,
+    isPrefillPhase,
+    primaryPrefillTokens,
+    primaryPrefillProgress,
+    prefillTotal,
+  ]);
 
   // ── Engine `-lv` lives in CONFIG → RUNTIME now (CLI; restart to apply) ──
 
@@ -478,26 +638,23 @@ export default function FusionOverlay({
 
   const ppTpsAvg = clampHeroTps(fusion.prefillTpsSession ?? 0);
   const ppTpsLive = clampHeroTps(fusion.prefillTpsInstant ?? 0);
-  const ppTpsPick = heroTpsMode === "live" && ppTpsAvg > 0 ? ppTpsAvg : ppTpsLive;
-  const ppTpsValue = ppTpsPick > 0 ? ppTpsPick.toFixed(0) : "--";
+  const ppTpsPick =
+    heroTpsMode === "live"
+      ? (ppTpsLive > 0 ? ppTpsLive : ppTpsAvg)
+      : (ppTpsAvg > 0 ? ppTpsAvg : ppTpsLive);
 
-  // "both" sequence: hide PP hero only during TG; show live PP bar once PP bench starts.
-  const suppressPrefillHero =
-    benchSessionMode === "tg" ||
-    (benchSessionMode === "both" && benchHero.pp == null && !benchPort.ppRunning);
   const suppressTgHero = benchSessionMode === "pp";
   const ppHeroTps = benchHero.pp;
-  const ppHeroDisplay = suppressPrefillHero
-    ? "--"
+  const ppHeroNum = suppressPrefillHero
+    ? null
     : ppHeroTps != null
-      ? ppHeroTps.toFixed(0)
-      : ppTpsValue;
-  const ppHeroActive = !suppressPrefillHero && (ppHeroTps != null ? ppHeroTps > 0 : ppTpsValue !== "--");
+      ? (ppHeroTps > 0 ? ppHeroTps : null)
+      : (ppTpsPick > 0 ? ppTpsPick : null);
+  const ppHeroActive = ppHeroNum != null;
 
   const benchActive =
     benchSessionMode !== "idle" || benchPort.ppRunning || benchPort.tgRunning;
   const tgSlots = (fusion.slotCtx ?? []).filter((s) => s.phase === "TG");
-  const ppSlots = (fusion.slotCtx ?? []).filter((s) => s.phase === "PP");
   const slotSumTgTps = clampHeroTps(
     tgSlots.reduce((sum, s) => sum + (s.genTps ?? 0), 0),
   );
@@ -513,8 +670,12 @@ export default function FusionOverlay({
       ? (fusion.genTpsSession ?? fusion.genTps ?? 0)
       : ((fusion.genTpsSession ?? 0) > 0 ? (fusion.genTpsSession ?? 0) : (fusion.genTps ?? 0));
   const fusionTgAvg = clampHeroTps(fusionTgAvgRaw);
+  // LIVE = instantaneous windowed per-chunk rate (falls back to AVG once idle/closed).
+  // AVG  = steady cumulative run/session average (falls back to LIVE during first 500 ms).
   const fusionTgPick = clampHeroTps(
-    heroTpsMode === "live" ? fusionTgAvg : fusionTgLive,
+    heroTpsMode === "live"
+      ? (fusionTgLive > 0 ? fusionTgLive : fusionTgAvg)
+      : (fusionTgAvg > 0 ? fusionTgAvg : fusionTgLive),
   );
 
   const parallelSlotFallbackTg =
@@ -527,14 +688,13 @@ export default function FusionOverlay({
 
   const tgTpsLive = clampHeroTps(liveSlotTgActive ? slotSumTgTps : fusionTgLive);
   const tgTpsPick = clampHeroTps(liveSlotTgActive ? slotSumTgTps : fusionTgPick);
-  const tgTpsValue = tgTpsPick > 0 ? tgTpsPick.toFixed(1) : "--";
   const tgHeroTps = benchHero.tg;
-  const tgHeroDisplay = suppressTgHero
-    ? "--"
+  const tgHeroNum = suppressTgHero
+    ? null
     : tgHeroTps != null
-      ? tgHeroTps.toFixed(1)
-      : tgTpsValue;
-  const tgHeroActive = !suppressTgHero && (tgHeroTps != null ? tgHeroTps > 0 : tgTpsPick > 0);
+      ? (tgHeroTps > 0 ? tgHeroTps : null)
+      : (tgTpsPick > 0 ? tgTpsPick : null);
+  const tgHeroActive = tgHeroNum != null;
 
   // Parallel “per agent” meter — system tok/s ÷ concurrent slots (LIVE vs AVG follows hero toggle).
   const concurrentSlots = liveSlotTgActive
@@ -551,21 +711,20 @@ export default function FusionOverlay({
   const perSlotFromFusion = clampHeroTps(
     liveSlotTgActive
       ? (tgSlots.length > 0 ? slotSumTgTps / tgSlots.length : 0)
-      : heroTpsMode === "avg"
-        ? (fusion.genTpsPerSlotInstant ?? fusion.genTpsPerSlot ?? 0)
-        : (fusion.genTpsPerSlot ?? fusion.genTpsPerSlotInstant ?? 0),
+      : heroTpsMode === "live"
+        ? ((fusion.genTpsPerSlotInstant ?? 0) > 0 ? (fusion.genTpsPerSlotInstant ?? 0) : (fusion.genTpsPerSlot ?? 0))
+        : ((fusion.genTpsPerSlot ?? 0) > 0 ? (fusion.genTpsPerSlot ?? 0) : (fusion.genTpsPerSlotInstant ?? 0)),
   );
+  // LIVE glides snappily; AVG damps calmly during runs and settles crisply once finished.
+  const tgSettling = tgHeroTps != null || fusion.requestClosed === true;
+  const heroTauMs = heroTpsMode === "avg" ? (tgSettling ? 160 : 650) : 95;
   // If hero is bench-patched, derive per-slot from that system number.
   const perSlotTps =
     tgHeroTps != null && concurrentSlots > 1
       ? clampHeroTps(tgHeroTps / concurrentSlots)
       : perSlotFromFusion;
-  const perSlotLabel =
-    showPerSlotMeter && perSlotTps > 0
-      ? perSlotTps >= 100
-        ? perSlotTps.toFixed(0)
-        : perSlotTps.toFixed(1)
-      : null;
+  const perSlotNum = showPerSlotMeter && perSlotTps > 0 ? perSlotTps : null;
+  const perSlotLabel = perSlotNum != null ? formatPerSlotHero(perSlotNum) : null;
 
   // Micro-stats latch, updated during render.
   //
@@ -589,33 +748,25 @@ export default function FusionOverlay({
   const microTokenText = microLatch.genTokens > 0 ? `${microLatch.genTokens} tok` : "--";
 
   const specSlotActive = fusion.slotCtx?.some((s) => s.speculative) ?? false;
-  const mtpAcceptPct =
-    fusion.specDraftAcceptRate != null && fusion.specDraftAcceptRate > 0
-      ? (fusion.specDraftAcceptRate * 100).toFixed(1)
-      : null;
-  // Draft family suffix — from `common_specu` log line; MTP is the fallback when only
-  // the `print_timing draft acceptance` rate is seen (baked-in nextn emits no spec line).
-  const specModeLabel = specModeLabelFor(launchConfig?.specType);
-  const mtpAcceptLabel = `ACC ${specModeLabel}`;
-  const mtpAcceptTitle =
+  const hasSpecTelemetry =
+    specSlotActive
+    || (fusion.specDraftGenerated ?? 0) > 0
+    || Boolean(launchConfig?.specType);
+  const specAcceptText =
+    fusion.specDraftAcceptRateLast != null && (fusion.specDraftGeneratedLast ?? 0) > 0
+      ? `${(fusion.specDraftAcceptRateLast * 100).toFixed(1)}%`
+      : hasSpecTelemetry
+        ? "--"
+        : null;
+  const specAcceptLabel = "SPEC ACC";
+  const specAcceptTitle =
     fusion.specDraftAcceptedLast != null && fusion.specDraftGeneratedLast != null
-      ? `Last: ${fusion.specDraftAcceptedLast}/${fusion.specDraftGeneratedLast} accepted · Session: ${fusion.specDraftAccepted ?? 0}/${fusion.specDraftGenerated ?? 0}`
+      ? `Run: ${fusion.specDraftAcceptedLast}/${fusion.specDraftGeneratedLast} accepted · Session: ${fusion.specDraftAccepted ?? 0}/${fusion.specDraftGenerated ?? 0}`
       : fusion.specDraftGenerated
-        ? `Session: ${fusion.specDraftAccepted ?? 0}/${fusion.specDraftGenerated} draft tokens accepted`
-        : `${specModeLabel} draft acceptance (updates when a request completes)`;
+        ? `SPEC acceptance resets each run · Session: ${fusion.specDraftAccepted ?? 0}/${fusion.specDraftGenerated} accepted`
+        : "SPEC draft acceptance for the current/last run (updates live during decode)";
 
-  // Primary prefill progress/tokens from /slots poll (reliable); LP log is red comparison fallback
-  const prefillTotal = fusion.prefillTokensTotal ?? 0;
-  // Belt: ACTIVE without TG = still prefill (fixes /slots lag during bench + WebUI text)
-  const isPrefillPhase =
-    ppSlots.length > 0 ||
-    fusion.phase === "PP" ||
-    (fusion.engine_state === "ACTIVE" && fusion.phase !== "TG");
   const tgPhaseLive = fusion.phase === "TG" || liveSlotTgActive;
-  const primaryPrefillProgress = fusion.prefillProgress ?? 0;
-  const primaryPrefillTokens = fusion.prefillTokens ?? 0;
-  const showPrefillProgress =
-    !suppressPrefillHero && isPrefillPhase && (prefillTotal > 0 || primaryPrefillProgress > 0);
   const slotCol = fusionSlotColumnLayout(fusion.parallel);
 
   return (
@@ -752,13 +903,16 @@ export default function FusionOverlay({
                     className="fusion-per-slot-meter absolute top-1 right-1.5 z-[1] flex flex-col items-end leading-none select-none pointer-events-none"
                     title={`Per-agent TG ≈ ${perSlotLabel ?? "—"} tok/s (system ÷ concurrent slots). Big number = total system throughput.`}
                   >
-                    <span
+                    <SmoothHeroValue
+                      value={perSlotNum}
+                      format={formatPerSlotHero}
+                      snapEps={0.04}
+                      tauMs={heroTauMs}
+                      resetKey={displayPort}
                       className={`fusion-per-slot-meter__value font-mono font-bold tracking-tight ${
-                        perSlotLabel ? "is-hot" : "is-ghost"
+                        perSlotNum != null ? "is-hot" : "is-ghost"
                       }`}
-                    >
-                      {perSlotLabel ?? "--"}
-                    </span>
+                    />
                     <span className="fusion-per-slot-meter__unit">/slot</span>
                   </div>
                 )}
@@ -810,13 +964,16 @@ export default function FusionOverlay({
                 </div>
 
                 <div className="fusion-instrument__figure">
-                  <span
+                  <SmoothHeroValue
+                    value={tgHeroNum}
+                    format={formatTgHero}
+                    snapEps={0.04}
+                    tauMs={heroTauMs}
+                    resetKey={displayPort}
                     className={`fusion-tg-hero-value fusion-instrument__value ${
                       tgHeroActive ? "is-hot" : "is-ghost"
                     }`}
-                  >
-                    {tgHeroDisplay}
-                  </span>
+                  />
                   <span className="fusion-instrument__unit">tok/s</span>
                 </div>
 
@@ -833,13 +990,9 @@ export default function FusionOverlay({
                   prefillMs={microLatch.prefillMs}
                   decodeTtftMs={microLatch.decodeTtftMs}
                   elapsedMs={microLatch.elapsedMs}
-                  mtpAcceptPct={
-                    (specSlotActive || mtpAcceptPct != null) && mtpAcceptPct != null
-                      ? mtpAcceptPct
-                      : null
-                  }
-                  mtpAcceptTitle={mtpAcceptTitle}
-                  mtpAcceptLabel={mtpAcceptLabel}
+                  specAcceptText={specAcceptText}
+                  specAcceptTitle={specAcceptTitle}
+                  specAcceptLabel={specAcceptLabel}
                 />
               </div>
 
@@ -856,22 +1009,26 @@ export default function FusionOverlay({
                     PREFILL
                   </span>
                   {showPrefillProgress && (
-                    <span className="fusion-instrument__pct fusion-readout-emphasis">
-                      {(primaryPrefillProgress * 100).toFixed(0)}%
-                    </span>
+                    <span
+                      ref={ppPctRef}
+                      className="fusion-instrument__pct fusion-readout-emphasis"
+                    />
                   )}
                 </div>
 
                 <div className="fusion-instrument__figure">
-                  <span
+                  <SmoothHeroValue
+                    value={ppHeroNum}
+                    format={formatPpHero}
+                    snapEps={0.4}
+                    tauMs={115}
+                    resetKey={displayPort}
                     className={`fusion-prefill-hero-value fusion-instrument__value ${
                       ppHeroActive
                         ? "fusion-prefill-hero-value--active is-hot"
                         : "fusion-prefill-hero-value--idle is-ghost"
                     }`}
-                  >
-                    {ppHeroDisplay}
-                  </span>
+                  />
                   <span className="fusion-instrument__unit">tok/s</span>
                 </div>
 
@@ -883,30 +1040,16 @@ export default function FusionOverlay({
                   >
                     <div className="fusion-pp-progress__track">
                       <div
+                        ref={ppBarFillRef}
                         className={`fusion-pp-progress__fill${isPrefillPhase ? " is-active" : ""}`}
-                        style={{ transform: `scaleX(${primaryPrefillProgress ?? 0})` }}
                       />
                     </div>
                   </div>
                   <span
+                    ref={ppTokRef}
                     className="fusion-instrument__prompt-meta"
                     title="Prompt tokens processed / estimated task size"
-                    style={{
-                      visibility:
-                        !suppressPrefillHero && isPrefillPhase && primaryPrefillTokens > 0
-                          ? "visible"
-                          : "hidden",
-                    }}
-                    aria-hidden={
-                      suppressPrefillHero || !isPrefillPhase || primaryPrefillTokens <= 0
-                    }
-                  >
-                    {primaryPrefillTokens > 0
-                      ? prefillTotal > 0 && primaryPrefillTokens < prefillTotal
-                        ? `${primaryPrefillTokens.toLocaleString()} / ${prefillTotal.toLocaleString()} prompt tok`
-                        : `${primaryPrefillTokens.toLocaleString()} prompt tok`
-                      : "--"}
-                  </span>
+                  />
                 </div>
               </div>
             </div>

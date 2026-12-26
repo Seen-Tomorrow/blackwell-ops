@@ -8,6 +8,7 @@ import {
   KEYS,
   TELEMETRY_POLL,
   loadPcieThroughputEnabled,
+  loadSseGenIntervalMs,
   loadTelemetryPollIntervals,
   subscribeStorage,
 } from "../lib/storage";
@@ -188,7 +189,7 @@ export function TelemetryProvider({
     return () => offs.forEach((off) => off());
   }, []);
 
-  // App-wide Rust ticks (fusion render/poll, disk I/O, PCIe counters) follow the same sliders.
+  // App-wide Rust ticks (fusion render/poll, engine SSE cadence, disk I/O, PCIe counters) follow the same controls.
   useEffect(() => {
     const push = () => {
       const { fusion, disk } = loadTelemetryPollIntervals();
@@ -196,6 +197,7 @@ export function TelemetryProvider({
         tickMs: fusion,
         diskIoMs: disk,
         pcieThroughput: loadPcieThroughputEnabled(),
+        sseGenMs: loadSseGenIntervalMs(),
       }).catch(() => {});
     };
     push();
@@ -203,6 +205,7 @@ export function TelemetryProvider({
       TELEMETRY_POLL.fusion.key,
       TELEMETRY_POLL.disk.key,
       KEYS.telemetryPcieThroughput,
+      KEYS.telemetrySseGenMs,
     ].map((key) => subscribeStorage(key, push));
     return () => offs.forEach((off) => off());
   }, []);

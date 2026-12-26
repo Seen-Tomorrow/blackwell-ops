@@ -63,6 +63,8 @@ pub struct SseBrain {
     /// Generated tokens in the current request (latched max — lanes reset their counters when
     /// they release, so the live sum would fall near the end of a parallel wave).
     request_tokens: u64,
+    /// Timestamp when `request_tokens` last advanced (avoids sawtoothing `avg_tps` between ticks).
+    last_token_at: Option<Instant>,
     /// Peak system TG rate seen this request (the freeze's parallel fallback).
     request_peak_tps: f64,
     /// Peak concurrent lanes this request (per-slot denominator + freeze).
@@ -93,6 +95,14 @@ pub struct SseBrain {
     last_port_version: u64,
     /// Last `EngineState` actually emitted to frontend listeners.
     last_emitted_state: Option<EngineState>,
+    /// Cumulative SSE spec totals seen on the previous `observe` tick.
+    prev_spec_acc_total: u64,
+    prev_spec_draft_total: u64,
+    /// Baseline snapshot of `spec_*_total` when the current/last request wave opened.
+    wave_spec_acc_base: u64,
+    wave_spec_draft_base: u64,
+    /// SSE `seq` watermark when the current wave opened (for MIN-mode `request_end` fallback).
+    wave_start_seq: u64,
 }
 
 impl SseBrain {
@@ -116,6 +126,7 @@ impl SseBrain {
             meter_seq: 0,
             last_emit_fp: None,
             request_tokens: 0,
+            last_token_at: None,
             request_peak_tps: 0.0,
             peak_wave: 0,
             wave_start: None,
@@ -130,6 +141,11 @@ impl SseBrain {
             last_folded_req: HashMap::new(),
             last_port_version: u64::MAX,
             last_emitted_state: None,
+            prev_spec_acc_total: 0,
+            prev_spec_draft_total: 0,
+            wave_spec_acc_base: 0,
+            wave_spec_draft_base: 0,
+            wave_start_seq: 0,
         }
     }
 
@@ -139,6 +155,7 @@ impl SseBrain {
         }
         self.req.phase = InferencePhase::PP;
         self.request_tokens = 0;
+        self.last_token_at = None;
         self.request_peak_tps = 0.0;
         self.peak_wave = 0;
         self.wave_start = None;
@@ -149,7 +166,48 @@ impl SseBrain {
         self.engine_state = EngineState::Active;
     }
 
-    fn close_request(&mut self) {
+    fn close_request_with_lanes(&mut self, lanes: &[crate::engine_events::SlotTelemetry]) {
+        // MIN SSE mode (`gen_ms=0`) or sub-interval requests emit no `gen_progress` frames;
+        // recover exact final tokens, TG rate, and decode elapsed from `request_end`.
+        let mut fallback_tps = 0.0_f64;
+        let mut fallback_elapsed_ms = 0_u64;
+        let mut fallback_lanes = 0_usize;
+        if self.request_tokens == 0 && !lanes.is_empty() {
+            let mut total_pred = 0_u64;
+            let mut sum_tps = 0.0_f64;
+            let mut max_pred_ms = 0.0_f64;
+            for lane in lanes {
+                if lane.last_request_seq > self.wave_start_seq {
+                    if let Some(r) = &lane.last_request {
+                        if r.tokens_predicted > 0 && r.predicted_ms > 0.0 {
+                            total_pred += r.tokens_predicted;
+                            sum_tps += meter::clamp_display_tps(
+                                r.tokens_predicted as f64 / (r.predicted_ms / 1000.0),
+                            );
+                            if r.predicted_ms > max_pred_ms {
+                                max_pred_ms = r.predicted_ms;
+                            }
+                            fallback_lanes += 1;
+                        }
+                    }
+                }
+            }
+            if total_pred > 0 {
+                self.request_tokens = total_pred;
+                fallback_tps = meter::clamp_display_tps(sum_tps);
+                fallback_elapsed_ms = max_pred_ms.round() as u64;
+                if fallback_lanes > self.peak_wave {
+                    self.peak_wave = fallback_lanes;
+                }
+                if self.req.last_gen_tps <= 0.0 {
+                    self.req.last_gen_tps = fallback_tps;
+                }
+                if fallback_tps > self.request_peak_tps {
+                    self.request_peak_tps = fallback_tps;
+                }
+            }
+        }
+
         // Feed the shared freeze policy the numbers this brain owns; it decides peak vs last.
         self.req.sticky_wave_peak = self.peak_wave;
         if self.request_peak_tps > self.req.peak_gen_tps_request {
@@ -164,14 +222,21 @@ impl SseBrain {
             decode_wall_at: self.wave_start,
             tg_burst_started_at: self.wave_start,
         });
+        if self.req.frozen_request_gen_tps <= 0.0 && fallback_tps > 0.0 {
+            self.req.frozen_request_gen_tps = fallback_tps;
+            self.req.frozen_concurrent_slots = fallback_lanes.max(1);
+            self.req.frozen_gen_tps_per_slot =
+                meter::per_slot_tps(fallback_tps, fallback_lanes.max(1));
+        }
         let gen_elapsed_ms = self
             .wave_start
             .map(|s| s.elapsed().as_millis() as u64)
-            .unwrap_or(0);
+            .unwrap_or(fallback_elapsed_ms);
         self.session_tokens = self.session_tokens.saturating_add(self.request_tokens);
         self.req.close();
         self.req.request_elapsed_frozen_ms = gen_elapsed_ms;
         self.request_tokens = 0;
+        self.last_token_at = None;
         self.request_peak_tps = 0.0;
         self.peak_wave = 0;
         self.wave_start = None;
@@ -184,13 +249,19 @@ impl SseBrain {
         self.engine_state = EngineState::Ready;
     }
 
+    #[cfg(test)]
+    fn close_request(&mut self) {
+        self.close_request_with_lanes(&[]);
+    }
+
     /// Tokens ÷ wall since the wave clock started. Zero until the whole wave has decoded and the
     /// 500 ms floor has passed — the row-4 rule ("AVG starts when the last lane decodes").
     fn avg_tps(&self, now: Instant) -> f64 {
         let Some(start) = self.wave_start else {
             return 0.0;
         };
-        let elapsed_ms = now.saturating_duration_since(start).as_millis() as u64;
+        let sample_at = self.last_token_at.unwrap_or(now);
+        let elapsed_ms = sample_at.saturating_duration_since(start).as_millis() as u64;
         let wave_tokens = self.request_tokens.saturating_sub(self.wave_token_base);
         if elapsed_ms < MIN_TG_PER_REQUEST_AVG_MS || wave_tokens == 0 {
             return 0.0;
@@ -261,22 +332,44 @@ impl SseBrain {
             self.peak_wave = busy;
         }
 
+        let (spec_acc_total, spec_draft_total) = (t.spec_accepted_total, t.spec_draft_total);
+        if spec_acc_total < self.wave_spec_acc_base || spec_draft_total < self.wave_spec_draft_base {
+            self.wave_spec_acc_base = 0;
+            self.wave_spec_draft_base = 0;
+        }
+        if spec_acc_total < self.prev_spec_acc_total || spec_draft_total < self.prev_spec_draft_total {
+            self.prev_spec_acc_total = 0;
+            self.prev_spec_draft_total = 0;
+        }
+
         // Hard request boundary: a `state: PP` transition bumps the port's epoch. This catches
         // back-to-back requests whose IDLE state can fall between two 25 ms render ticks.
         let epoch = crate::engine_events::request_epoch(self.port);
-        if epoch != self.request_epoch {
+        let epoch_advanced = epoch != self.request_epoch;
+        if epoch_advanced {
             self.request_epoch = epoch;
             if self.req.request_start.is_some() && !self.req.request_closed {
-                self.close_request();
+                self.close_request_with_lanes(lanes);
             }
         }
 
         let open = self.req.request_start.is_some() && !self.req.request_closed;
         if !open {
             if phase == InferencePhase::Idle {
+                if epoch_advanced {
+                    // A complete wave started and finished between two ticks — anchor its delta
+                    // to the previous tick's totals so it never blends with the prior run.
+                    self.wave_spec_acc_base = self.prev_spec_acc_total;
+                    self.wave_spec_draft_base = self.prev_spec_draft_total;
+                }
+                self.prev_spec_acc_total = spec_acc_total;
+                self.prev_spec_draft_total = spec_draft_total;
                 return;
             }
             self.begin_request();
+            self.wave_spec_acc_base = self.prev_spec_acc_total;
+            self.wave_spec_draft_base = self.prev_spec_draft_total;
+            self.wave_start_seq = t.seq;
         }
 
         self.req.phase = phase;
@@ -304,6 +397,7 @@ impl SseBrain {
             // are excluded from the steady-state wave average.
             if t.gen_decoded > self.request_tokens {
                 self.request_tokens = t.gen_decoded;
+                self.last_token_at = Some(now);
             }
 
             // Latch the wave clock: solo starts at its first token, parallel only when every busy
@@ -366,8 +460,10 @@ impl SseBrain {
             .map(|t| now.saturating_duration_since(t).as_millis() >= INTER_REQUEST_GAP_HOLD_MS as u128)
             .unwrap_or(false);
         if still_open && phase == InferencePhase::Idle && (any_closed || idle_long) {
-            self.close_request();
+            self.close_request_with_lanes(lanes);
         }
+        self.prev_spec_acc_total = spec_acc_total;
+        self.prev_spec_draft_total = spec_draft_total;
     }
 
     fn build_update(
@@ -510,24 +606,27 @@ impl SseBrain {
             .map(|s| s.session_n_decoded as f64 / s.n_ctx_slot as f64 * 100.0)
             .fold(0.0_f64, f64::max);
 
-        let (spec_acc, spec_draft) = t
-            .map(|t| (t.spec_accepted_total, t.spec_draft_total))
-            .unwrap_or((0, 0));
-        let (spec_rate, spec_acc_last, spec_gen_last) = t
-            .and_then(|t| t.last_request.as_ref())
-            .map(|r| {
-                let rate = if r.spec_draft > 0 {
-                    Some(r.spec_accepted as f64 / r.spec_draft as f64)
-                } else {
-                    None
-                };
+        let (spec_acc, spec_draft, live_spec_acc, live_spec_draft) = t
+            .map(|t| {
                 (
-                    rate,
-                    Some(r.spec_accepted as usize),
-                    Some(r.spec_draft as usize),
+                    t.spec_accepted_total,
+                    t.spec_draft_total,
+                    t.live_spec_accepted,
+                    t.live_spec_draft,
                 )
             })
-            .unwrap_or((None, None, None));
+            .unwrap_or((0, 0, 0, 0));
+        let wave_spec_acc = spec_acc.saturating_sub(self.wave_spec_acc_base) + live_spec_acc;
+        let wave_spec_draft = spec_draft.saturating_sub(self.wave_spec_draft_base) + live_spec_draft;
+        let (spec_rate, spec_acc_last, spec_gen_last) = if wave_spec_draft > 0 {
+            (
+                Some(wave_spec_acc as f64 / wave_spec_draft as f64),
+                Some(wave_spec_acc as usize),
+                Some(wave_spec_draft as usize),
+            )
+        } else {
+            (None, None, None)
+        };
 
         let concurrent = if self.req.request_closed && self.req.frozen_concurrent_slots > 1 {
             self.req.frozen_concurrent_slots
@@ -705,7 +804,8 @@ impl SseBrain {
         let init = brain.build_update(snapshot.as_ref(), &lanes, Instant::now());
         brain.emit(&log_hub, init);
 
-        let mut tick = tokio::time::interval(Duration::from_millis(render_tick_ms()));
+        let mut current_tick_ms = render_tick_ms();
+        let mut tick = tokio::time::interval(Duration::from_millis(current_tick_ms));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tokio::select! {
@@ -718,7 +818,15 @@ impl SseBrain {
                     }
                     return;
                 }
-                _ = tick.tick() => brain.tick(&log_hub),
+                _ = tick.tick() => {
+                    brain.tick(&log_hub);
+                    let next_ms = render_tick_ms();
+                    if next_ms != current_tick_ms {
+                        current_tick_ms = next_ms;
+                        tick = tokio::time::interval(Duration::from_millis(current_tick_ms));
+                        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                    }
+                }
             }
         }
     }
@@ -1022,5 +1130,190 @@ mod tests {
 
         // Any subsequent port_version bump immediately wakes the brain.
         assert!(!brain.should_skip_idle_tick(port_ver.wrapping_add(1)));
+    }
+
+    #[test]
+    fn spec_accept_resets_per_wave_and_sums_parallel_lanes_without_bleeding_prior_runs() {
+        let port = 9991;
+        let mut brain = SseBrain::new(&FusionConfig {
+            port,
+            parallel: 2,
+            ..config(2)
+        });
+        let now = Instant::now();
+
+        // Run 1 (JSON): 90% acceptance (900/1000) across 2 parallel lanes.
+        crate::engine_events::ingest_for_test(
+            port,
+            concat!(
+                "data: {\"type\":\"state\",\"slot\":0,\"phase\":\"PP\",\"busy\":1,\"peak\":1,\"n_ctx\":32768,\"n_ctx_used\":0,\"seq\":1}\n\n",
+                "data: {\"type\":\"state\",\"slot\":1,\"phase\":\"PP\",\"busy\":2,\"peak\":2,\"n_ctx\":32768,\"n_ctx_used\":0,\"seq\":2}\n\n"
+            ),
+        );
+        let (snap, lanes) = brain.stream_view();
+        brain.observe(snap.as_ref(), &lanes, now);
+        let during_r1 = brain.build_update(snap.as_ref(), &lanes, now);
+        assert_eq!(during_r1.spec_draft_accept_rate_last, None);
+
+        crate::engine_events::ingest_for_test(
+            port,
+            concat!(
+                "data: {\"type\":\"request_end\",\"slot\":0,\"task\":1,\"prompt_ms\":100.0,\"predicted_ms\":500.0,\"tokens_evaluated\":512,\"tokens_predicted\":512,\"cache_hit_tokens\":0,\"spec_accepted\":450,\"spec_draft\":500,\"lib_prompt_ms\":90.0,\"lib_tokens_evaluated\":512,\"seq\":3}\n\n",
+                "data: {\"type\":\"state\",\"slot\":0,\"phase\":\"IDLE\",\"busy\":1,\"peak\":2,\"n_ctx\":32768,\"n_ctx_used\":1024,\"seq\":4}\n\n",
+                "data: {\"type\":\"request_end\",\"slot\":1,\"task\":2,\"prompt_ms\":100.0,\"predicted_ms\":500.0,\"tokens_evaluated\":512,\"tokens_predicted\":512,\"cache_hit_tokens\":0,\"spec_accepted\":450,\"spec_draft\":500,\"lib_prompt_ms\":90.0,\"lib_tokens_evaluated\":512,\"seq\":5}\n\n",
+                "data: {\"type\":\"state\",\"slot\":1,\"phase\":\"IDLE\",\"busy\":0,\"peak\":2,\"n_ctx\":32768,\"n_ctx_used\":1024,\"seq\":6}\n\n"
+            ),
+        );
+        let (snap, lanes) = brain.stream_view();
+        brain.observe(snap.as_ref(), &lanes, now + Duration::from_secs(1));
+        let after_r1 = brain.build_update(snap.as_ref(), &lanes, now + Duration::from_secs(1));
+        assert!((after_r1.spec_draft_accept_rate_last.unwrap() - 0.9).abs() < 1e-9);
+        assert_eq!(after_r1.spec_draft_accepted_last, Some(900));
+        assert_eq!(after_r1.spec_draft_generated_last, Some(1000));
+
+        // Run 2 (Prose) starts: per-run acceptance resets immediately instead of holding 90%.
+        crate::engine_events::ingest_for_test(
+            port,
+            "data: {\"type\":\"state\",\"slot\":0,\"phase\":\"PP\",\"busy\":1,\"peak\":1,\"n_ctx\":32768,\"n_ctx_used\":0,\"seq\":7}\n\n",
+        );
+        let (snap, lanes) = brain.stream_view();
+        brain.observe(snap.as_ref(), &lanes, now + Duration::from_secs(2));
+        let during_r2 = brain.build_update(snap.as_ref(), &lanes, now + Duration::from_secs(2));
+        assert_eq!(during_r2.spec_draft_accept_rate_last, None);
+        assert_eq!(during_r2.spec_draft_accepted_last, None);
+        assert_eq!(during_r2.spec_draft_generated_last, None);
+
+        // Run 2 finishes at 40% (400/1000): must report 40%, never blended 65%.
+        crate::engine_events::ingest_for_test(
+            port,
+            concat!(
+                "data: {\"type\":\"request_end\",\"slot\":0,\"task\":3,\"prompt_ms\":100.0,\"predicted_ms\":500.0,\"tokens_evaluated\":512,\"tokens_predicted\":512,\"cache_hit_tokens\":0,\"spec_accepted\":400,\"spec_draft\":1000,\"lib_prompt_ms\":90.0,\"lib_tokens_evaluated\":512,\"seq\":8}\n\n",
+                "data: {\"type\":\"state\",\"slot\":0,\"phase\":\"IDLE\",\"busy\":0,\"peak\":1,\"n_ctx\":32768,\"n_ctx_used\":1024,\"seq\":9}\n\n"
+            ),
+        );
+        let (snap, lanes) = brain.stream_view();
+        brain.observe(snap.as_ref(), &lanes, now + Duration::from_secs(3));
+        let after_r2 = brain.build_update(snap.as_ref(), &lanes, now + Duration::from_secs(3));
+        assert!((after_r2.spec_draft_accept_rate_last.unwrap() - 0.4).abs() < 1e-9);
+        assert_eq!(after_r2.spec_draft_accepted_last, Some(400));
+        assert_eq!(after_r2.spec_draft_generated_last, Some(1000));
+        // Session totals remain intact for tooltip/archive inspection.
+        assert_eq!(after_r2.spec_draft_accepted, 1300);
+        assert_eq!(after_r2.spec_draft_generated, 2000);
+
+        // Fast Run 3 starts and finishes between two ticks at 25% (100/400): must still isolate.
+        crate::engine_events::ingest_for_test(
+            port,
+            concat!(
+                "data: {\"type\":\"state\",\"slot\":0,\"phase\":\"PP\",\"busy\":1,\"peak\":1,\"n_ctx\":32768,\"n_ctx_used\":0,\"seq\":10}\n\n",
+                "data: {\"type\":\"request_end\",\"slot\":0,\"task\":4,\"prompt_ms\":10.0,\"predicted_ms\":20.0,\"tokens_evaluated\":64,\"tokens_predicted\":128,\"cache_hit_tokens\":0,\"spec_accepted\":100,\"spec_draft\":400,\"lib_prompt_ms\":10.0,\"lib_tokens_evaluated\":64,\"seq\":11}\n\n",
+                "data: {\"type\":\"state\",\"slot\":0,\"phase\":\"IDLE\",\"busy\":0,\"peak\":1,\"n_ctx\":32768,\"n_ctx_used\":192,\"seq\":12}\n\n"
+            ),
+        );
+        let (snap, lanes) = brain.stream_view();
+        brain.observe(snap.as_ref(), &lanes, now + Duration::from_secs(4));
+        let after_r3 = brain.build_update(snap.as_ref(), &lanes, now + Duration::from_secs(4));
+        assert!((after_r3.spec_draft_accept_rate_last.unwrap() - 0.25).abs() < 1e-9);
+        assert_eq!(after_r3.spec_draft_accepted_last, Some(100));
+        assert_eq!(after_r3.spec_draft_generated_last, Some(400));
+    }
+
+    #[test]
+    fn spec_accept_streams_live_from_gen_progress_and_avoids_double_count_on_parallel_drain() {
+        let port = 9990;
+        let mut brain = SseBrain::new(&FusionConfig {
+            port,
+            parallel: 2,
+            ..config(2)
+        });
+        let now = Instant::now();
+
+        // Both lanes enter TG and report live speculative counters via gen_progress.
+        crate::engine_events::ingest_for_test(
+            port,
+            concat!(
+                "data: {\"type\":\"state\",\"slot\":0,\"phase\":\"PP\",\"busy\":1,\"peak\":1,\"n_ctx\":32768,\"n_ctx_used\":0,\"seq\":1}\n\n",
+                "data: {\"type\":\"state\",\"slot\":1,\"phase\":\"PP\",\"busy\":2,\"peak\":2,\"n_ctx\":32768,\"n_ctx_used\":0,\"seq\":2}\n\n",
+                "data: {\"type\":\"state\",\"slot\":0,\"phase\":\"TG\",\"busy\":2,\"peak\":2,\"n_ctx\":32768,\"n_ctx_used\":512,\"seq\":3}\n\n",
+                "data: {\"type\":\"state\",\"slot\":1,\"phase\":\"TG\",\"busy\":2,\"peak\":2,\"n_ctx\":32768,\"n_ctx_used\":512,\"seq\":4}\n\n",
+                "data: {\"type\":\"gen_progress\",\"slot\":0,\"decoded\":64,\"gen_ms\":100.0,\"tps\":640.0,\"spec_accepted\":40,\"spec_draft\":50,\"seq\":5}\n\n",
+                "data: {\"type\":\"gen_progress\",\"slot\":1,\"decoded\":64,\"gen_ms\":100.0,\"tps\":640.0,\"spec_accepted\":30,\"spec_draft\":50,\"seq\":6}\n\n"
+            ),
+        );
+        let (snap, lanes) = brain.stream_view();
+        brain.observe(snap.as_ref(), &lanes, now);
+        let live = brain.build_update(snap.as_ref(), &lanes, now);
+        assert!((live.spec_draft_accept_rate_last.unwrap() - 0.7).abs() < 1e-9);
+        assert_eq!(live.spec_draft_accepted_last, Some(70));
+        assert_eq!(live.spec_draft_generated_last, Some(100));
+
+        // Slot 0 finishes (request_end: 80/100) while Slot 1 is still decoding (live: 60/100).
+        // Combined wave must be exact 140/200 (0.70) with zero double-counting of slot 0.
+        crate::engine_events::ingest_for_test(
+            port,
+            concat!(
+                "data: {\"type\":\"request_end\",\"slot\":0,\"task\":1,\"prompt_ms\":50.0,\"predicted_ms\":200.0,\"tokens_evaluated\":512,\"tokens_predicted\":128,\"cache_hit_tokens\":0,\"spec_accepted\":80,\"spec_draft\":100,\"lib_prompt_ms\":45.0,\"lib_tokens_evaluated\":512,\"seq\":7}\n\n",
+                "data: {\"type\":\"state\",\"slot\":0,\"phase\":\"IDLE\",\"busy\":1,\"peak\":2,\"n_ctx\":32768,\"n_ctx_used\":640,\"seq\":8}\n\n",
+                "data: {\"type\":\"gen_progress\",\"slot\":1,\"decoded\":100,\"gen_ms\":180.0,\"tps\":555.0,\"spec_accepted\":60,\"spec_draft\":100,\"seq\":9}\n\n"
+            ),
+        );
+        let (snap, lanes) = brain.stream_view();
+        brain.observe(snap.as_ref(), &lanes, now + Duration::from_millis(200));
+        let mid_drain = brain.build_update(snap.as_ref(), &lanes, now + Duration::from_millis(200));
+        assert!((mid_drain.spec_draft_accept_rate_last.unwrap() - 0.7).abs() < 1e-9);
+        assert_eq!(mid_drain.spec_draft_accepted_last, Some(140));
+        assert_eq!(mid_drain.spec_draft_generated_last, Some(200));
+
+        // Slot 1 finishes (request_end: 70/100) -> final wave is 150/200 (0.75).
+        crate::engine_events::ingest_for_test(
+            port,
+            concat!(
+                "data: {\"type\":\"request_end\",\"slot\":1,\"task\":2,\"prompt_ms\":50.0,\"predicted_ms\":220.0,\"tokens_evaluated\":512,\"tokens_predicted\":128,\"cache_hit_tokens\":0,\"spec_accepted\":70,\"spec_draft\":100,\"lib_prompt_ms\":45.0,\"lib_tokens_evaluated\":512,\"seq\":10}\n\n",
+                "data: {\"type\":\"state\",\"slot\":1,\"phase\":\"IDLE\",\"busy\":0,\"peak\":2,\"n_ctx\":32768,\"n_ctx_used\":640,\"seq\":11}\n\n"
+            ),
+        );
+        let (snap, lanes) = brain.stream_view();
+        brain.observe(snap.as_ref(), &lanes, now + Duration::from_millis(400));
+        let done = brain.build_update(snap.as_ref(), &lanes, now + Duration::from_millis(400));
+        assert!((done.spec_draft_accept_rate_last.unwrap() - 0.75).abs() < 1e-9);
+        assert_eq!(done.spec_draft_accepted_last, Some(150));
+        assert_eq!(done.spec_draft_generated_last, Some(200));
+    }
+
+    #[test]
+    fn min_mode_without_gen_progress_recovers_exact_final_tg_and_spec_from_request_end() {
+        let port = 9989;
+        let mut brain = SseBrain::new(&FusionConfig {
+            port,
+            parallel: 1,
+            ..config(1)
+        });
+        let now = Instant::now();
+
+        // MIN mode: PP -> TG -> request_end -> IDLE with zero gen_progress frames in between.
+        crate::engine_events::ingest_for_test(
+            port,
+            concat!(
+                "data: {\"type\":\"state\",\"slot\":0,\"phase\":\"PP\",\"busy\":1,\"peak\":1,\"n_ctx\":32768,\"n_ctx_used\":0,\"seq\":1}\n\n",
+                "data: {\"type\":\"state\",\"slot\":0,\"phase\":\"TG\",\"busy\":1,\"peak\":1,\"n_ctx\":32768,\"n_ctx_used\":512,\"seq\":2}\n\n"
+            ),
+        );
+        let (snap, lanes) = brain.stream_view();
+        brain.observe(snap.as_ref(), &lanes, now);
+
+        crate::engine_events::ingest_for_test(
+            port,
+            concat!(
+                "data: {\"type\":\"request_end\",\"slot\":0,\"task\":1,\"prompt_ms\":50.0,\"predicted_ms\":2000.0,\"tokens_evaluated\":512,\"tokens_predicted\":512,\"cache_hit_tokens\":0,\"spec_accepted\":320,\"spec_draft\":400,\"lib_prompt_ms\":45.0,\"lib_tokens_evaluated\":512,\"seq\":3}\n\n",
+                "data: {\"type\":\"state\",\"slot\":0,\"phase\":\"IDLE\",\"busy\":0,\"peak\":1,\"n_ctx\":32768,\"n_ctx_used\":1024,\"seq\":4}\n\n"
+            ),
+        );
+        let (snap, lanes) = brain.stream_view();
+        brain.observe(snap.as_ref(), &lanes, now + Duration::from_secs(2));
+        let done = brain.build_update(snap.as_ref(), &lanes, now + Duration::from_secs(2));
+        assert!((done.gen_tps - 256.0).abs() < 1e-6, "got {}", done.gen_tps);
+        assert_eq!(done.request_elapsed_ms, 2000);
+        assert_eq!(done.gen_tokens_per_session, 512);
+        assert!((done.spec_draft_accept_rate_last.unwrap() - 0.8).abs() < 1e-9);
     }
 }

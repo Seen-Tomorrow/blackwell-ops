@@ -2,11 +2,15 @@ import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { gpuTierIntervalsMs } from "../context/TelemetryContext";
 import {
+  DEFAULT_SSE_GEN_MS,
+  SSE_GEN_CADENCE_OPTIONS,
   TELEMETRY_POLL,
   clampTelemetryPollMs,
   loadPcieThroughputEnabled,
+  loadSseGenIntervalMs,
   loadTelemetryPollIntervals,
   savePcieThroughputEnabled,
+  saveSseGenIntervalMs,
   saveTelemetryPollMs,
   type TelemetryPollSource,
 } from "../lib/storage";
@@ -85,6 +89,7 @@ export default function RuntimeConfig() {
   // Telemetry cadences — persisted, and TelemetryContext re-arms on the storage notify.
   const [pollMs, setPollMs] = useState(loadTelemetryPollIntervals);
   const [pcieOn, setPcieOn] = useState(loadPcieThroughputEnabled);
+  const [sseGenMs, setSseGenMs] = useState(loadSseGenIntervalMs);
 
   const setPoll = (source: TelemetryPollSource, ms: number) => {
     saveTelemetryPollMs(source, ms);
@@ -96,13 +101,20 @@ export default function RuntimeConfig() {
     savePcieThroughputEnabled(on);
   };
 
+  const setSseGen = (ms: number) => {
+    saveSseGenIntervalMs(ms);
+    setSseGenMs(loadSseGenIntervalMs());
+  };
+
   const resetPoll = () => {
     for (const { source } of POLL_ROWS) {
       saveTelemetryPollMs(source, TELEMETRY_POLL[source].defaultMs);
     }
     savePcieThroughputEnabled(true);
+    saveSseGenIntervalMs(DEFAULT_SSE_GEN_MS);
     setPollMs(loadTelemetryPollIntervals());
     setPcieOn(true);
+    setSseGenMs(DEFAULT_SSE_GEN_MS);
   };
 
   const gpuTiers = gpuTierIntervalsMs(pollMs.gpu);
@@ -788,12 +800,32 @@ export default function RuntimeConfig() {
               </div>
             </div>
             <div className="cfg-poll-divider" aria-hidden="true" />
+            <div className="cfg-poll-row cfg-poll-row--toggle">
+              <span className="cfg-poll-row__label">ENGINE SSE</span>
+              <span
+                className="cfg-poll-row__note"
+                title="Live /events/sse decode-progress cadence on llama-server (auto-scales up to 500 ms/slot above 8 busy slots). MIN suppresses mid-decode frames completely while keeping exact end-of-run TG / PP / SPEC ACC."
+              >
+                Live decode stream (auto-scales at 9+ slots; MIN = end-of-run only)
+              </span>
+              <div className="flex items-center gap-1 flex-shrink-0">
+                {SSE_GEN_CADENCE_OPTIONS.map((opt) => (
+                  <Chip
+                    key={opt.ms}
+                    label={opt.label}
+                    active={sseGenMs === opt.ms}
+                    onClick={() => setSseGen(opt.ms)}
+                  />
+                ))}
+              </div>
+            </div>
             {ENGINE_ROWS.map(renderPollRow)}
           </div>
           <p className="type-tiny font-mono cfg-mut--a70">
-            GPU background {gpuTiers.normal} ms · idle {gpuTiers.idle} ms. FUSION is the shared
-            engine tick (stderr batching + SSE fusion meters). DISK I/O only samples while a model
-            boots — the sampler stops itself when idle. All changes apply immediately.
+            GPU background {gpuTiers.normal} ms · idle {gpuTiers.idle} ms. ENGINE SSE controls
+            llama-server&apos;s live decode push rate (reconnects live, no engine restart). FUSION
+            is the app render/stderr tick. DISK I/O only samples while a model boots. All changes
+            apply immediately.
           </p>
         </div>
       </div>

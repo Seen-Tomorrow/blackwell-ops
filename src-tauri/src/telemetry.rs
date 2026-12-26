@@ -754,10 +754,18 @@ pub fn set_disk_io_poll_ms(ms: u64) {
 
 /// Apply the user's polling cadences (CONFIG → RUNTIME → TELEMETRY POLLING).
 #[tauri::command]
-pub fn set_telemetry_timings(tick_ms: u64, disk_io_ms: u64, pcie_throughput: bool) {
+pub fn set_telemetry_timings(
+    tick_ms: u64,
+    disk_io_ms: u64,
+    pcie_throughput: bool,
+    sse_gen_ms: Option<u64>,
+) {
     crate::log_hub::set_telemetry_tick_ms(tick_ms);
     set_disk_io_poll_ms(disk_io_ms);
     crate::nvml_metrics::set_pcie_throughput_enabled(pcie_throughput);
+    if let Some(ms) = sse_gen_ms {
+        crate::engine_events::set_sse_gen_interval_ms(ms);
+    }
 }
 
 fn disk_io_poller_disabled() -> bool {

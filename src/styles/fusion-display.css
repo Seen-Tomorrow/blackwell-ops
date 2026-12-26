@@ -4961,6 +4961,7 @@ html[data-side-bezel="brush"] {
     border-color 200ms ease,
     box-shadow 220ms ease,
     background 220ms ease;
+  contain: layout style;
   overflow: hidden;
 }
 
@@ -5030,6 +5031,8 @@ html[data-side-bezel="brush"] {
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
   line-height: 1;
+  contain: layout style;
+  transform: translateZ(0);
 }
 
 /* LIVE | AVG segment */
@@ -5069,7 +5072,7 @@ html[data-side-bezel="brush"] {
   color: var(--display-face-text);
 }
 
-/* Hero figure */
+/* Hero figure — static ambient bloom painted once so live digits stay on Skia's fast glyph-atlas path */
 .fusion-instrument__figure {
   display: flex;
   align-items: baseline;
@@ -5079,6 +5082,22 @@ html[data-side-bezel="brush"] {
   line-height: 1;
 }
 
+.fusion-instrument--tg.fusion-instrument--hot .fusion-instrument__figure {
+  background: radial-gradient(
+    ellipse 58% 82% at 46% 52%,
+    color-mix(in srgb, var(--display-face-text) 16%, transparent) 0%,
+    transparent 72%
+  );
+}
+
+.fusion-instrument--pp.fusion-instrument--hot .fusion-instrument__figure {
+  background: radial-gradient(
+    ellipse 58% 82% at 46% 52%,
+    color-mix(in srgb, var(--display-face-text) 10%, transparent) 0%,
+    transparent 72%
+  );
+}
+
 .fusion-instrument__value {
   font-family: var(--font-mono);
   font-weight: 700;
@@ -5086,15 +5105,15 @@ html[data-side-bezel="brush"] {
   letter-spacing: -0.03em;
   line-height: 0.92;
   font-size: clamp(1.85rem, 5.6vh, 3.35rem);
-  transition: color 180ms ease, text-shadow 220ms ease, opacity 180ms ease;
+  contain: layout style;
+  transform: translateZ(0);
+  transition: color 180ms ease, opacity 180ms ease;
 }
 
 .fusion-tg-hero-value.is-hot,
 .fusion-instrument--tg .fusion-instrument__value.is-hot {
   color: var(--display-face-text);
-  text-shadow:
-    0 0 12px color-mix(in srgb, var(--display-face-text) 42%, transparent),
-    0 0 28px color-mix(in srgb, var(--display-face-text) 18%, transparent);
+  text-shadow: none;
 }
 
 .fusion-tg-hero-value.is-ghost,
@@ -5106,7 +5125,7 @@ html[data-side-bezel="brush"] {
 .fusion-prefill-hero-value--active,
 .fusion-prefill-hero-value.is-hot {
   color: color-mix(in srgb, var(--display-face-text) 72%, var(--fixed-slate-400));
-  text-shadow: 0 0 10px color-mix(in srgb, var(--display-face-text) 22%, transparent);
+  text-shadow: none;
 }
 
 .fusion-prefill-hero-value--idle,
@@ -5128,12 +5147,14 @@ html[data-side-bezel="brush"] {
 .fusion-per-slot-meter__value {
   font-size: clamp(0.9rem, 2.4vh, 1.45rem);
   font-variant-numeric: tabular-nums;
+  contain: layout style;
+  transform: translateZ(0);
   transition: color 160ms ease;
 }
 
 .fusion-per-slot-meter__value.is-hot {
   color: color-mix(in srgb, var(--display-face-text) 92%, transparent);
-  text-shadow: 0 0 8px color-mix(in srgb, var(--display-face-text) 30%, transparent);
+  text-shadow: none;
 }
 
 .fusion-per-slot-meter__value.is-ghost {
@@ -5153,6 +5174,8 @@ html[data-side-bezel="brush"] {
   height: 16px;
   margin-top: 2px;
   opacity: 0.9;
+  contain: strict;
+  transform: translateZ(0);
 }
 
 .fusion-hero-spark {
@@ -5186,6 +5209,8 @@ html[data-side-bezel="brush"] {
   margin-top: 3px;
   overflow: hidden;
   flex-wrap: nowrap;
+  contain: layout style;
+  transform: translateZ(0);
 }
 
 .fusion-micro-cell {
@@ -5243,7 +5268,7 @@ html[data-side-bezel="brush"] {
 }
 
 .fusion-micro-readout--instrument .fusion-micro-mtp {
-  /* Sized by the "ACC <MODE>" label; compact floor so 5-digit TOK never clips left. */
+  /* Sized by the "SPEC ACC" label; compact floor so 5-digit TOK never clips left. */
   min-width: 5ch;
 }
 
@@ -5283,7 +5308,7 @@ html[data-side-bezel="brush"] {
   border-radius: inherit;
   background: color-mix(in srgb, var(--display-face-text) 55%, var(--fixed-slate-400));
   transform-origin: left center;
-  transition: transform 120ms linear;
+  will-change: transform;
 }
 
 .fusion-pp-progress__fill.is-active {
@@ -5292,7 +5317,6 @@ html[data-side-bezel="brush"] {
     color-mix(in srgb, var(--fixed-amber-500) 70%, var(--display-face-text)),
     color-mix(in srgb, var(--fixed-amber-400) 55%, var(--display-face-text))
   );
-  box-shadow: 0 0 8px var(--fixed-amber-500-a35);
 }
 
 .fusion-instrument__prompt-meta {
@@ -5305,6 +5329,8 @@ html[data-side-bezel="brush"] {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  contain: layout style;
+  transform: translateZ(0);
 }
 
 @keyframes fusion-instrument-pulse {
@@ -5972,6 +5998,32 @@ html[data-side-bezel="brush"] {
 
 .fusion-bench-chip--over-engine-active {
   box-shadow: 0 0 0 1px var(--fixed-amber-500-a55);
+}
+
+/* ENGINE MAX selected: crisp double outline contained inside the chip (never clips on 16–18px rows).
+   (0,4,0) out-specifies config.css's [data-config-panel] .value-chip* rules cleanly. */
+.bench-widget-panel .bench-concurrency-chip.value-chip-active.fusion-bench-chip--engine-max-active {
+  border-color: var(--display-face-control-active-border);
+  box-shadow:
+    inset 0 0 0 1px var(--display-face-bg),
+    inset 0 0 0 2px color-mix(in srgb, var(--display-face-control-active-border) 90%, transparent);
+  padding-left: 7px;
+  padding-right: 7px;
+}
+
+/* Live engine parallel chip mirrored by ENGINE MAX: highlight the number only, no outline. */
+.bench-widget-panel .bench-concurrency-chip.value-chip.fusion-bench-chip--engine-match {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--display-face-control-active-text);
+  font-weight: 700;
+  text-shadow: 0 0 8px color-mix(in srgb, var(--display-face-control-active-border) 55%, transparent);
+}
+
+.bench-widget-panel .bench-concurrency-chip.value-chip.fusion-bench-chip--engine-match:hover:not(:disabled) {
+  border-color: var(--display-face-control-border);
+  background: color-mix(in srgb, var(--display-face-control-text) 7%, transparent);
 }
 
 .fusion-bench-par-hint {

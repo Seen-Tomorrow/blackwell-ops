@@ -12,11 +12,35 @@
 //! Event shapes are defined by the engine patch `foundry/patches/ggml-master-telemetry-sse.patch`.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
 use futures_util::StreamExt;
 use serde::Deserialize;
+use tokio::sync::Notify;
+
+/// Desired engine `gen_progress` throttle in ms (`0` = MIN / end-of-run only; default `100` ms = 10 Hz).
+static SSE_GEN_INTERVAL_MS: AtomicU64 = AtomicU64::new(100);
+
+fn cadence_notify() -> &'static Notify {
+    static N: OnceLock<Notify> = OnceLock::new();
+    N.get_or_init(Notify::new)
+}
+
+pub fn sse_gen_interval_ms() -> u64 {
+    SSE_GEN_INTERVAL_MS.load(Ordering::Relaxed)
+}
+
+/// Update the engine-side `/events/sse?gen_ms=` cadence and reconnect active readers live
+/// without dropping accumulated slot snapshots or requiring an engine restart.
+pub fn set_sse_gen_interval_ms(ms: u64) {
+    let clamped = if ms == 0 { 0 } else { ms.clamp(20, 1000) };
+    let prev = SSE_GEN_INTERVAL_MS.swap(clamped, Ordering::Relaxed);
+    if prev != clamped {
+        cadence_notify().notify_waiters();
+    }
+}
 
 /// One frame of `/events/sse`, tagged by the SSE `type` field.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -44,6 +68,10 @@ pub enum EngineEvent {
         decoded: u64,
         gen_ms: f64,
         tps: f64,
+        #[serde(default)]
+        spec_accepted: u64,
+        #[serde(default)]
+        spec_draft: u64,
         seq: u64,
     },
     RequestEnd {
@@ -98,6 +126,8 @@ pub struct SlotTelemetry {
     pub last_request: Option<RequestSummary>,
     /// Monotonic frame counter, useful to detect a stalled stream.
     pub seq: u64,
+    /// SSE `seq` of the latest `request_end` frame recorded on this lane.
+    pub last_request_seq: u64,
     /// Wall clock at the PP transition of the current request.
     pub t_request_start: Option<std::time::Instant>,
     /// Wall clock at the PP -> TG transition (prompt finished).
@@ -107,6 +137,10 @@ pub struct SlotTelemetry {
     /// Session totals accumulated from `request_end`, since the stream attached.
     pub spec_accepted_total: u64,
     pub spec_draft_total: u64,
+    /// Live speculative counters for the currently in-flight request on this lane
+    /// (from `gen_progress`; cleared on `PP`, `IDLE`, and `request_end` to avoid double-counting).
+    pub live_spec_accepted: u64,
+    pub live_spec_draft: u64,
     /// True between `request_end` and the next request's PP transition.
     pub request_closed: bool,
     /// Aggregate-only: summed lane prefill rate (not derivable from summed counters).
@@ -397,6 +431,8 @@ pub fn aggregate(port: u16) -> Option<SlotTelemetry> {
         }
         out.spec_accepted_total += lane.spec_accepted_total;
         out.spec_draft_total += lane.spec_draft_total;
+        out.live_spec_accepted += lane.live_spec_accepted;
+        out.live_spec_draft += lane.live_spec_draft;
         out.seq = out.seq.max(lane.seq);
         if let Some(t) = lane.ttft_ms() {
             ttft = Some(ttft.map_or(t, |cur: f64| cur.min(t)));
@@ -513,21 +549,30 @@ pub fn stop_all() {
 
 enum StreamOutcome {
     Closed,
+    CadenceChanged,
     NotFound,
     Retryable(String),
 }
 
 async fn run(port: u16) {
-    let url = format!("http://127.0.0.1:{port}/events/sse");
     let mut connected_once = false;
+    let mut preserve_state = false;
     let mut failures: u32 = 0;
     loop {
         if !enabled() {
             return;
         }
-        match stream_once(port, &url, &mut connected_once).await {
+        let gen_ms = sse_gen_interval_ms();
+        let url = format!("http://127.0.0.1:{port}/events/sse?gen_ms={gen_ms}");
+        match stream_once(port, &url, &mut connected_once, preserve_state).await {
+            StreamOutcome::CadenceChanged => {
+                failures = 0;
+                preserve_state = true;
+                log::debug!("[engine-events] reconnecting port={port} with gen_ms={}", sse_gen_interval_ms());
+            }
             StreamOutcome::Closed => {
                 failures = 0;
+                preserve_state = false;
                 // clean close = engine gone; its numbers must not outlive it
                 forget_port(port);
                 log::debug!("[engine-events] stream closed port={port}");
@@ -545,6 +590,7 @@ async fn run(port: u16) {
             }
             StreamOutcome::Retryable(e) => {
                 failures = failures.saturating_add(1);
+                preserve_state = false;
                 forget_port(port);
                 log::debug!("[engine-events] port={port} disconnected: {e}");
                 let delay = if !connected_once && failures <= 20 {
@@ -571,7 +617,16 @@ fn forget_port(port: u16) {
 
 const MAX_SSE_BUF_BYTES: usize = 256 * 1024;
 
-async fn stream_once(port: u16, url: &str, connected_once: &mut bool) -> StreamOutcome {
+async fn stream_once(
+    port: u16,
+    url: &str,
+    connected_once: &mut bool,
+    preserve_state: bool,
+) -> StreamOutcome {
+    let notify = cadence_notify();
+    let cadence_fut = notify.notified();
+    tokio::pin!(cadence_fut);
+
     let resp = match sse_http_client().get(url).send().await {
         Ok(r) => r,
         Err(e) => return StreamOutcome::Retryable(e.to_string()),
@@ -583,40 +638,49 @@ async fn stream_once(port: u16, url: &str, connected_once: &mut bool) -> StreamO
         return StreamOutcome::Retryable(format!("HTTP {}", resp.status()));
     }
     *connected_once = true;
-    log::debug!("[engine-events] attached port={port}");
+    log::debug!("[engine-events] attached port={port} ({url})");
     if let Ok(mut live) = live_ports().lock() {
         live.insert(port);
     }
     // A fresh connection means a fresh engine (or a restarted one): drop stale slot state so
-    // accumulated session counters do not carry across processes.
-    if let Ok(mut map) = snapshots().lock() {
-        map.retain(|(p, _), _| *p != port);
+    // accumulated session counters do not carry across processes. Cadence-only reconnects keep
+    // the same engine's live counters intact.
+    if !preserve_state {
+        if let Ok(mut map) = snapshots().lock() {
+            map.retain(|(p, _), _| *p != port);
+        }
     }
     bump_port_version(port);
 
     let mut buf = String::new();
     let mut stream = resp.bytes_stream();
-    while let Some(chunk) = stream.next().await {
-        match chunk {
-            Ok(chunk) => {
-                buf.push_str(&String::from_utf8_lossy(&chunk));
-                for evt in take_frames(&mut buf) {
-                    apply(port, &evt);
-                }
-                if buf.len() > MAX_SSE_BUF_BYTES {
-                    log::warn!(
-                        "[engine-events] port={port} SSE buffer exceeded {} bytes without delimiter; resetting buffer",
-                        MAX_SSE_BUF_BYTES
-                    );
-                    buf.clear();
-                    buf.shrink_to(4096);
-                }
+    loop {
+        tokio::select! {
+            _ = &mut cadence_fut => {
+                return StreamOutcome::CadenceChanged;
             }
-            Err(e) => {
-                if let Ok(mut live) = live_ports().lock() {
-                    live.remove(&port);
+            next = stream.next() => match next {
+                Some(Ok(chunk)) => {
+                    buf.push_str(&String::from_utf8_lossy(&chunk));
+                    for evt in take_frames(&mut buf) {
+                        apply(port, &evt);
+                    }
+                    if buf.len() > MAX_SSE_BUF_BYTES {
+                        log::warn!(
+                            "[engine-events] port={port} SSE buffer exceeded {} bytes without delimiter; resetting buffer",
+                            MAX_SSE_BUF_BYTES
+                        );
+                        buf.clear();
+                        buf.shrink_to(4096);
+                    }
                 }
-                return StreamOutcome::Retryable(e.to_string());
+                Some(Err(e)) => {
+                    if let Ok(mut live) = live_ports().lock() {
+                        live.remove(&port);
+                    }
+                    return StreamOutcome::Retryable(e.to_string());
+                }
+                None => break,
             }
         }
     }
@@ -694,6 +758,8 @@ fn apply(port: u16, evt: &EngineEvent) {    let slot = match evt {
                 entry.pp_anchor = None;
                 entry.gen_decoded = 0;
                 entry.gen_tps = 0.0;
+                entry.live_spec_accepted = 0;
+                entry.live_spec_draft = 0;
                 // a two-request-old decode sample must not leak into this request's window
                 entry.gen_samples.clear();
                 opened_wave = true;
@@ -708,6 +774,8 @@ fn apply(port: u16, evt: &EngineEvent) {    let slot = match evt {
                 entry.pp_anchor = None;
                 entry.gen_decoded = 0;
                 entry.gen_tps = 0.0;
+                entry.live_spec_accepted = 0;
+                entry.live_spec_draft = 0;
                 entry.gen_samples.clear();
             }
         }
@@ -730,13 +798,22 @@ fn apply(port: u16, evt: &EngineEvent) {    let slot = match evt {
             entry.seq = *seq;
         }
         EngineEvent::GenProgress {
-            decoded, tps, seq, ..
+            decoded,
+            tps,
+            spec_accepted,
+            spec_draft,
+            seq,
+            ..
         } => {
             if *decoded > 0 && entry.t_first_token.is_none() {
                 entry.t_first_token = Some(now);
             }
             entry.gen_decoded = *decoded;
             entry.gen_tps = *tps;
+            if *spec_draft > 0 {
+                entry.live_spec_accepted = *spec_accepted;
+                entry.live_spec_draft = *spec_draft;
+            }
             entry.seq = *seq;
             entry.gen_samples.push((now, *decoded));
             const KEEP: std::time::Duration = std::time::Duration::from_secs(4);
@@ -775,10 +852,13 @@ fn apply(port: u16, evt: &EngineEvent) {    let slot = match evt {
                 spec_draft: *spec_draft,
             });
             entry.seq = *seq;
+            entry.last_request_seq = *seq;
             // Session totals: `request_end` carries per-request counters, the update wants
             // cumulative ones, so accumulate here (reset when the stream reconnects).
             entry.spec_accepted_total += *spec_accepted;
             entry.spec_draft_total += *spec_draft;
+            entry.live_spec_accepted = 0;
+            entry.live_spec_draft = 0;
             entry.request_closed = true;
         }
     }
@@ -840,6 +920,7 @@ mod tests {
             port_404,
             &format!("http://127.0.0.1:{port_404}/events/sse"),
             &mut connected,
+            false,
         )
         .await;
         assert!(matches!(out, StreamOutcome::NotFound));
@@ -852,6 +933,7 @@ mod tests {
             closed_port,
             &format!("http://127.0.0.1:{closed_port}/events/sse"),
             &mut connected,
+            false,
         )
         .await;
         assert!(matches!(out, StreamOutcome::Retryable(_)));

@@ -2,7 +2,7 @@ diff --git a/tools/server/server-common.h b/tools/server/server-common.h
 index 3fc319a7d..0c943a794 100644
 --- a/tools/server/server-common.h
 +++ b/tools/server/server-common.h
-@@ -547,6 +547,35 @@ struct server_prompt_cache_disk_stats {
+@@ -547,6 +547,39 @@ struct server_prompt_cache_disk_stats {
      uint64_t size    = 0; // in bytes
  };
  
@@ -17,9 +17,12 @@ index 3fc319a7d..0c943a794 100644
 +//
 +namespace server_events {
 +
-+// true when at least one /events/sse connection is attached, emitters check
-+// this to skip building a payload on the hot path
++// true when at least one /events/sse connection is attached (lock-free atomic load
++// so emitters skip building payloads on the decode hot path with zero mutex cost)
 +bool enabled();
++
++// per-slot gen_progress throttle in microseconds (0 = suppress mid-run gen_progress)
++int64_t gen_interval_us();
 +
 +void publish_prompt_progress(int id_slot, int n_total, int n_cache, int n_processed, double time_ms);
 +
@@ -29,7 +32,8 @@ index 3fc319a7d..0c943a794 100644
 +        double lib_prompt_ms, int64_t lib_tokens_evaluated);
 +
 +// throttled decode progress, so a live TG meter does not have to poll /slots
-+void publish_gen_progress(int id_slot, uint64_t n_decoded, double gen_ms, double tps);
++void publish_gen_progress(int id_slot, uint64_t n_decoded, double gen_ms, double tps,
++        uint64_t spec_accepted, uint64_t spec_draft);
 +
 +void publish_state(int id_slot, const char * phase, int busy, int peak, int n_ctx, int n_ctx_used);
 +
@@ -118,16 +122,16 @@ index e08456cba..e1ba0177c 100644
              completion_token_output result;
              result.tok          = id;
              result.text_to_send = common_token_to_piece(slot.ctx_tgt, result.tok, accept_special_token(slot, result.tok));
-@@ -5584,6 +5609,8 @@ private:
- 
-             slot.stats.update_gen_last();
- 
-+            emit_gen_progress(slot, ggml_time_us());
-+
+@@ -5587,6 +5612,8 @@ private:
              // update how many tokens out of those tested were accepted
              slot.stats.n_draft_accepted += n_accepted;
              slot.stats.n_draft_verif_steps += 1;
-@@ -5759,6 +5786,78 @@ private:
++
++            emit_gen_progress(slot, ggml_time_us());
+ 
+             auto & n_accepted_per_pos = slot.n_accepted_per_pos;
+             if (n_accepted_per_pos.empty()) {
+@@ -5759,6 +5786,96 @@ private:
              dst[i] += src[i];
          }
      }
@@ -174,20 +178,38 @@ index e08456cba..e1ba0177c 100644
 +                (int) slot.n_ctx, (int) slot.prompt.n_tokens());
 +    }
 +
-+    // one event per 50 ms per slot, so a live TG meter gets ~20 updates/s
++    // throttled decode progress (lock-free fast-path reject; auto-scales at >8 busy slots)
 +    void emit_gen_progress(const server_slot & slot, int64_t t_now) {
 +        if (!server_events::enabled() || !slot.stats.is_set()) {
 +            return;
 +        }
 +
++        const int64_t base_us = server_events::gen_interval_us();
++        if (base_us <= 0) {
++            return;
++        }
++
 +        const auto it = t_gen_emit_last.find(slot.id);
-+        if (it != t_gen_emit_last.end() && t_now - it->second < 50 * 1000) {
++        if (it != t_gen_emit_last.end() && t_now - it->second < base_us) {
++            return;
++        }
++
++        int busy = 0;
++        for (const auto & s : slots) {
++            if (s.is_processing()) {
++                busy++;
++            }
++        }
++        const int64_t scale = busy <= 8 ? 1 : (busy + 7) / 8;
++        const int64_t interval_us = std::min<int64_t>(500 * 1000, base_us * scale);
++        if (it != t_gen_emit_last.end() && t_now - it->second < interval_us) {
 +            return;
 +        }
 +        t_gen_emit_last[slot.id] = t_now;
 +
 +        server_events::publish_gen_progress(slot.id, slot.stats.n_gen,
-+                slot.stats.t_gen_ms(), slot.stats.n_gen_tps());
++                slot.stats.t_gen_ms(), slot.stats.n_gen_tps(),
++                slot.stats.n_draft_accepted, slot.stats.n_draft_tokens);
 +    }
 +
 +    void emit_prompt_progress(const server_slot & slot) {
@@ -239,7 +261,7 @@ index 8d4bda80c..dbe1365c8 100644
  #include <mutex>
  #include <signal.h>
  #include <thread> // for std::thread::hardware_concurrency
-@@ -59,6 +63,223 @@ struct server_run_opts {
+@@ -59,6 +63,247 @@ struct server_run_opts {
      bool resolve_model           = true; // download / resolve -hf and docker models; off when the caller did it already
  };
  
@@ -258,6 +280,10 @@ index 8d4bda80c..dbe1365c8 100644
 +//
 +static constexpr size_t ENGINE_EVENTS_MAX_QUEUE_BYTES = 1u << 20; // per subscriber
 +static constexpr int64_t ENGINE_EVENTS_KEEPALIVE_MS    = 15000;
++
++// Lock-free hot-path guards: read on every decode step without touching hub mutex.
++static std::atomic<uint32_t> g_engine_events_subs{0};
++static std::atomic<int64_t>  g_engine_events_gen_interval_us{100 * 1000};
 +
 +static struct engine_events_hub {
 +    struct subscriber {
@@ -296,6 +322,7 @@ index 8d4bda80c..dbe1365c8 100644
 +                s.queue.clear();
 +                s.bytes = 0;
 +                it = subs.erase(it);
++                g_engine_events_subs.store((uint32_t) subs.size(), std::memory_order_relaxed);
 +                continue;
 +            }
 +            s.queue.push_back(frame);
@@ -316,6 +343,7 @@ index 8d4bda80c..dbe1365c8 100644
 +    ~engine_events_handle() {
 +        std::lock_guard<std::mutex> lk(g_engine_events_hub.mutex);
 +        g_engine_events_hub.subs.erase(id);
++        g_engine_events_subs.store((uint32_t) g_engine_events_hub.subs.size(), std::memory_order_relaxed);
 +        g_engine_events_hub.cv.notify_all();
 +    }
 +};
@@ -325,6 +353,17 @@ index 8d4bda80c..dbe1365c8 100644
 +    res->status       = 200;
 +    res->content_type = "text/event-stream";
 +
++    const std::string gen_ms_str = req.get_param("gen_ms");
++    if (!gen_ms_str.empty()) {
++        try {
++            const int64_t ms = std::stoll(gen_ms_str);
++            const int64_t clamped = ms <= 0 ? 0 : std::clamp<int64_t>(ms, 20, 1000);
++            g_engine_events_gen_interval_us.store(clamped * 1000, std::memory_order_relaxed);
++        } catch (...) {
++            // ignore malformed query param; keep existing interval
++        }
++    }
++
 +    auto handle = std::make_shared<engine_events_handle>();
 +    auto sub    = std::make_shared<engine_events_hub::subscriber>();
 +
@@ -332,6 +371,7 @@ index 8d4bda80c..dbe1365c8 100644
 +        std::lock_guard<std::mutex> lk(g_engine_events_hub.mutex);
 +        handle->id = g_engine_events_hub.next_id++;
 +        g_engine_events_hub.subs[handle->id] = sub;
++        g_engine_events_subs.store((uint32_t) g_engine_events_hub.subs.size(), std::memory_order_relaxed);
 +    }
 +
 +    // the response head is not flushed until the first body write, so send a comment
@@ -399,8 +439,11 @@ index 8d4bda80c..dbe1365c8 100644
 +namespace server_events {
 +
 +bool enabled() {
-+    std::lock_guard<std::mutex> lk(g_engine_events_hub.mutex);
-+    return !g_engine_events_hub.subs.empty();
++    return g_engine_events_subs.load(std::memory_order_relaxed) > 0;
++}
++
++int64_t gen_interval_us() {
++    return g_engine_events_gen_interval_us.load(std::memory_order_relaxed);
 +}
 +
 +void publish_prompt_progress(int id_slot, int n_total, int n_cache, int n_processed, double time_ms) {
@@ -436,13 +479,16 @@ index 8d4bda80c..dbe1365c8 100644
 +    });
 +}
 +
-+void publish_gen_progress(int id_slot, uint64_t n_decoded, double gen_ms, double tps) {
++void publish_gen_progress(int id_slot, uint64_t n_decoded, double gen_ms, double tps,
++        uint64_t spec_accepted, uint64_t spec_draft) {
 +    g_engine_events_hub.publish("gen_progress", json {
-+        {"type",     "gen_progress"},
-+        {"slot",     id_slot},
-+        {"decoded",  n_decoded},
-+        {"gen_ms",   gen_ms},
-+        {"tps",      tps},
++        {"type",          "gen_progress"},
++        {"slot",          id_slot},
++        {"decoded",       n_decoded},
++        {"gen_ms",        gen_ms},
++        {"tps",           tps},
++        {"spec_accepted", spec_accepted},
++        {"spec_draft",    spec_draft},
 +    });
 +}
 +
@@ -463,7 +509,7 @@ index 8d4bda80c..dbe1365c8 100644
  // satisfies -Wmissing-declarations (used by llama command)
  int llama_server(int argc, char ** argv);
  
-@@ -246,6 +467,11 @@ static void server_register_routes(server_http_context & ctx_http, server_routes
+@@ -246,6 +491,11 @@ static void server_register_routes(server_http_context & ctx_http, server_routes
      ctx_http.get ("/slots",                    ex_wrapper(routes.get_slots));
      ctx_http.post("/slots/:id_slot",           ex_wrapper(routes.post_slots));
  
