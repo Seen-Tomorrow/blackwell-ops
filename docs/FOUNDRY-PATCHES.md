@@ -310,9 +310,12 @@ and compatible with both CUDA 13.4 (`edge`, multi-arch `sm_86;sm_89;sm_120a`) an
 - **`ggml-master-spec-pipeline-opt.patch`** (`EXP`, Tier 2 PR — full A/B in [`SPEC-PIPELINE-OPTIMIZATION.md`](./SPEC-PIPELINE-OPTIMIZATION.md))
   - **Purpose:** Optimizes multi-slot speculative decoding (`DFlash`/`DFlash2`/`DSpark`/`Eagle3`/`MTP`)
     in `common/speculative.{h,cpp}` and `server-context.cpp`:
-    - *Core (~120 LOC, ~85–90% of multi-slot wins):* Forces `kv_unified=true` on `ctx_dft`, packs all
-      active sequences into shared `batch_inject` ubatches bounded by `n_ubatch`, skips redundant
-      `common_sampler_clone` / `spec_prompt` copies, and auto-pins standalone MTP to `main_gpu`.
+    - *Core (~140 LOC, ~85–90% of multi-slot wins):* Forces `kv_unified=true` on `ctx_dft`, chunks
+      DFlash/DSpark/DFlash2/LiliCorr `draft()` calls on whole-block boundaries (`<= n_ubatch_dft`)
+      so unified `split_simple()` never bisects a noise block at high concurrency (`×48+` / odd
+      `n_max`), packs all active sequences into shared `batch_inject` ubatches bounded by `n_ubatch`,
+      skips redundant `common_sampler_clone` / `spec_prompt` copies, and auto-pins standalone MTP to
+      `main_gpu`.
     - *Deep half (~400 LOC):* Post-verify `keep_rows` filtering, `MTP` `pos0` KV retention
       (`dur(accept)` `33.4 → 0.61 ms`), and CPU-gated parallel SPEC verification.
   - **Upstream-convergence note:** If a future upstream bump conflicts with the deep half (e.g.
