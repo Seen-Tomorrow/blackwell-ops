@@ -69,7 +69,7 @@ export function useSpecDraft({
   const [watchingDownload, setWatchingDownload] = useState(false);
   const downloadIdsRef = useRef<Set<string>>(new Set());
   const scannedBatchRef = useRef("");
-  const prevDflashReadyRef = useRef(false);
+  const prevDflashReadyRef = useRef(dflashLibraryReady);
   const hfDownloads = useDownloadTasks("hf");
 
   /** The head kind the active SPEC lane accepts (mtp / dflash / eagle3). */
@@ -160,7 +160,8 @@ export function useSpecDraft({
   useEffect(() => {
     setWatchingDownload(false);
     downloadIdsRef.current = new Set();
-    prevDflashReadyRef.current = false;
+    prevDflashReadyRef.current = dflashLibraryReady;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reset baseline only when switching models
   }, [model?.path]);
 
   useEffect(() => {

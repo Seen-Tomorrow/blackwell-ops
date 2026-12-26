@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { UserEditedTemplateParam } from "./types";
-import { buildSpecCliExtraParams, specShareFields } from "./specProfiles";
+import {
+  buildSpecCliExtraParams,
+  hasLoadedTemplateParams,
+  resolveCockpitSpeedBoost,
+  resolveEffectiveSpecSpeed,
+  specShareFields,
+} from "./specProfiles";
 
 /**
  * The share card's SPEC chip row is derived from Boost state, never from the legacy
@@ -134,5 +140,79 @@ describe("specShareFields", () => {
     expect(
       buildSpecCliExtraParams("dflash", { dflash_sampling: "probabilistic" }, params, "lilicorr"),
     ).not.toHaveProperty("dflash_sampling");
+  });
+});
+
+describe("cockpit SPEC persistence invariants", () => {
+  const deviceOnly: UserEditedTemplateParam[] = [
+    {
+      key: "device",
+      label: "DEVICE",
+      values: ["GPU-0"],
+      order: -1,
+      hidden: false,
+      defaultValue: "GPU-0",
+      ui_group: "MULTI-GPU",
+    },
+  ];
+
+  const withOnlyGroupVisible = (activeGroup: string | null): UserEditedTemplateParam[] => [
+    ...deviceOnly,
+    ...params.map((p) => ({
+      ...p,
+      hidden: p.ui_group !== activeGroup,
+    })),
+  ];
+
+  it("does not treat a device-only param list as loaded template params", () => {
+    expect(hasLoadedTemplateParams([])).toBe(false);
+    expect(hasLoadedTemplateParams(deviceOnly)).toBe(false);
+    expect(hasLoadedTemplateParams(withOnlyGroupVisible(DFLASH_GROUP))).toBe(true);
+  });
+
+  it("restores persisted NGRAM / MTP / DFLASH immediately on OPS remount without session state", () => {
+    expect(
+      resolveCockpitSpeedBoost({
+        sessionPick: undefined,
+        params: withOnlyGroupVisible(NGRAM_GROUP),
+        fullAutoMode: false,
+      }),
+    ).toBe("ngram");
+    expect(
+      resolveCockpitSpeedBoost({
+        sessionPick: undefined,
+        params: withOnlyGroupVisible(MTP_GROUP),
+        fullAutoMode: false,
+      }),
+    ).toBe("mtp");
+    expect(
+      resolveCockpitSpeedBoost({
+        sessionPick: undefined,
+        params: withOnlyGroupVisible(DFLASH_GROUP),
+        fullAutoMode: false,
+      }),
+    ).toBe("dflash");
+    expect(
+      resolveCockpitSpeedBoost({
+        sessionPick: undefined,
+        params: withOnlyGroupVisible(null),
+        fullAutoMode: false,
+      }),
+    ).toBe("off");
+    expect(
+      resolveCockpitSpeedBoost({
+        sessionPick: undefined,
+        params: withOnlyGroupVisible(null),
+        fullAutoMode: true,
+      }),
+    ).toBe("smart");
+  });
+
+  it("preserves explicit SPEC selections even when planner falls back to off/smart", () => {
+    expect(resolveEffectiveSpecSpeed("dflash", "off")).toBe("dflash");
+    expect(resolveEffectiveSpecSpeed("mtp", "off")).toBe("mtp");
+    expect(resolveEffectiveSpecSpeed("ngram", "smart")).toBe("ngram");
+    expect(resolveEffectiveSpecSpeed("off", "smart")).toBe("smart");
+    expect(resolveEffectiveSpecSpeed("smart", "mtp")).toBe("mtp");
   });
 });

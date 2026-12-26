@@ -14,37 +14,55 @@ import {
 } from "./specProfiles";
 import { dispatchAppEvent, EVENTS } from "./events";
 
-export async function applySpecBoostProfiles(opts: {
+let specBoostQueue: Promise<void> = Promise.resolve();
+let specBoostGen = 0;
+
+export function applySpecBoostProfiles(opts: {
   providerId: string;
   method: SpecBoostMethod;
   setProviders?: (p: ProviderConfig[]) => void;
 }): Promise<void> {
   const { providerId, method, setProviders } = opts;
-  const active = groupForBoostMethod(method);
+  const gen = ++specBoostGen;
 
-  // Absolute hide/show — no toggle race.
-  await invoke("set_group_hidden", {
-    providerId,
-    groupId: SPEC_PROFILE_NGRAM,
-    hidden: active !== SPEC_PROFILE_NGRAM,
-  });
-  await invoke("set_group_hidden", {
-    providerId,
-    groupId: SPEC_PROFILE_MTP,
-    hidden: active !== SPEC_PROFILE_MTP,
-  });
-  await invoke("set_group_hidden", {
-    providerId,
-    groupId: SPEC_PROFILE_DFLASH,
-    hidden: active !== SPEC_PROFILE_DFLASH,
-  });
+  const run = async () => {
+    // Coalesce rapid clicks: if a newer SPEC selection arrived while waiting, skip.
+    if (gen !== specBoostGen) return;
+    const active = groupForBoostMethod(method);
 
-  try {
-    const data = await invoke<ProviderConfig[]>("list_providers");
-    if (data.length > 0) setProviders?.(data);
-  } catch {
-    /* event fallback */
-  }
-  dispatchAppEvent(EVENTS.reloadProviders);
-  dispatchAppEvent(EVENTS.paramConfigChanged);
+    // Absolute hide/show — serialized so concurrent clicks cannot interleave IPC writes.
+    await invoke("set_group_hidden", {
+      providerId,
+      groupId: SPEC_PROFILE_NGRAM,
+      hidden: active !== SPEC_PROFILE_NGRAM,
+    });
+    await invoke("set_group_hidden", {
+      providerId,
+      groupId: SPEC_PROFILE_MTP,
+      hidden: active !== SPEC_PROFILE_MTP,
+    });
+    await invoke("set_group_hidden", {
+      providerId,
+      groupId: SPEC_PROFILE_DFLASH,
+      hidden: active !== SPEC_PROFILE_DFLASH,
+    });
+
+    if (gen !== specBoostGen) return;
+
+    try {
+      const data = await invoke<ProviderConfig[]>("list_providers");
+      if (gen === specBoostGen && data.length > 0) setProviders?.(data);
+    } catch {
+      /* event fallback */
+    }
+    if (gen === specBoostGen) {
+      dispatchAppEvent(EVENTS.reloadProviders);
+      dispatchAppEvent(EVENTS.paramConfigChanged);
+    }
+  };
+
+  // Chain regardless of previous failure so one rejected IPC never jams future clicks.
+  const next = specBoostQueue.then(run, run);
+  specBoostQueue = next.catch(() => {});
+  return next;
 }

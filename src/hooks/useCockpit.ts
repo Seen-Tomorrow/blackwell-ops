@@ -46,6 +46,9 @@ import {
   MTP_DRAFT_MODEL,
   activeBoostMethodFromParams,
   cockpitProfileKnobRows,
+  hasLoadedTemplateParams,
+  resolveCockpitSpeedBoost,
+  resolveEffectiveSpecSpeed,
 } from "../lib/specProfiles";
 import {
   adapterForMethod,
@@ -140,7 +143,22 @@ export function useCockpit({
       ? "assisted_full"
       : "assisted_essentials";
   const [speedByMode, setSpeedByMode] = useState<Record<string, SpeedBoostId>>({});
-  const speedBoost = speedByMode[cockpitModeKey] ?? (fullAutoMode ? "smart" : "off");
+  // Synthetic `device` param can be present before provider template params load;
+  // never derive SPEC state from a device-only list (it lacks SPECULATIVE-* groups
+  // and would falsely read as "off").
+  const hasTemplateParams = useMemo(
+    () => hasLoadedTemplateParams(allParamsResolved),
+    [allParamsResolved],
+  );
+  const speedBoost: SpeedBoostId = useMemo(
+    () =>
+      resolveCockpitSpeedBoost({
+        sessionPick: speedByMode[cockpitModeKey],
+        params: allParamsResolved,
+        fullAutoMode,
+      }),
+    [speedByMode, cockpitModeKey, allParamsResolved, fullAutoMode],
+  );
   const setSpeedBoost = useCallback(
     (next: SpeedBoostId) => {
       setSpeedByMode((prev) => ({ ...prev, [cockpitModeKey]: next }));
@@ -150,7 +168,12 @@ export function useCockpit({
   const setSpeedForMode = useCallback((mode: string, next: SpeedBoostId) => {
     setSpeedByMode((prev) => ({ ...prev, [mode]: next }));
   }, []);
-  const boosterSeededRef = useRef(false);
+  const prevBackendRef = useRef(effectiveBackendType);
+  useEffect(() => {
+    if (prevBackendRef.current === effectiveBackendType) return;
+    prevBackendRef.current = effectiveBackendType;
+    setSpeedByMode({});
+  }, [effectiveBackendType]);
 
   // Agents / Memory / Think are derived from the active mode's config, not
   // shared React state. CTX/batch/header flags already work this way; keeping
@@ -439,14 +462,13 @@ export function useCockpit({
         powerUser,
       });
 
-      // Only auto-normalize the soft Off/Smart modes. A user-picked MTP/DFlash/
-      // DSpark stays selected even when its draft is not ready yet — the strip
-      // then asks for the missing draft instead of silently reverting.
-      if (
-        (speed === "off" || speed === "smart")
-        && plan.speed !== speed
-      ) {
-        setSpeedBoost(plan.speed);
+      // Only auto-normalize the soft Off/Smart modes. A user-picked NGRAM/MTP/
+      // DFlash/DSpark stays selected for BOTH UI state and persisted profile
+      // visibility even when its draft is not ready yet — the strip then asks
+      // for the missing draft instead of silently writing OFF to disk.
+      const effectiveSpeed = resolveEffectiveSpecSpeed(speed, plan.speed);
+      if (effectiveSpeed !== speed) {
+        setSpeedBoost(effectiveSpeed);
       }
 
       updateParam("parallel", plan.parallel);
@@ -489,8 +511,8 @@ export function useCockpit({
       }
 
       const method: SpecBoostMethod =
-        plan.speed === "ngram" || plan.speed === "mtp" || plan.speed === "dflash"
-          ? plan.speed
+        effectiveSpeed === "ngram" || effectiveSpeed === "mtp" || effectiveSpeed === "dflash"
+          ? effectiveSpeed
           : "off";
 
       try {
@@ -550,33 +572,11 @@ export function useCockpit({
     return st;
   }, [specDecodingGroupVisible, config.spec_type]);
 
-  useEffect(() => {
-    boosterSeededRef.current = false;
-  }, [effectiveBackendType, model?.path, fullAutoMode, configView]);
-
-  useEffect(() => {
-    if (boosterSeededRef.current) return;
-    if (!allParamsResolved.length) return;
-    if (speedByMode[cockpitModeKey] !== undefined) {
-      boosterSeededRef.current = true;
-      return;
-    }
-    if (config.parallel == null && config.kv_quant == null && Object.keys(config).length === 0) {
-      return;
-    }
-    const method = activeBoostMethodFromParams(allParamsResolved);
-    if (method === "ngram" || method === "mtp" || method === "dflash") {
-      setSpeedBoost(method);
-    }
-    else setSpeedBoost(fullAutoMode ? "smart" : "off");
-    boosterSeededRef.current = true;
-  }, [allParamsResolved, config, fullAutoMode, specDecodingGroupVisible, speedByMode, cockpitModeKey]);
-
   // Model / capability drop → snap Boost (derive agents/memory/think from config).
   useEffect(() => {
     if (hydrateLockRef?.current) return;
     if (!model) return;
-    if (!allParamsResolved.length || Object.keys(config).length === 0) return;
+    if (!hasTemplateParams || Object.keys(config).length === 0) return;
     const modeFromCfg = codingModeFromParallel(
       resolveParallelSlots(config, allParamsResolved),
     );

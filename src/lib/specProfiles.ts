@@ -122,6 +122,46 @@ export function isAnySpecProfileActive(params: UserEditedTemplateParam[]): boole
   return params.some((p) => isSpecProfileGroup(p.ui_group) && !p.hidden);
 }
 
+/** True if template params have loaded (beyond the synthetic GPU `device` param). */
+export function hasLoadedTemplateParams(
+  params: UserEditedTemplateParam[],
+): boolean {
+  return params.some((p) => p.key !== "device");
+}
+
+/**
+ * Derive the cockpit SPEC selection for the active mode:
+ * explicit in-session pick wins; otherwise read persisted SPECULATIVE-* profile
+ * visibility once template params are present (falling back to smart/off).
+ */
+export function resolveCockpitSpeedBoost<T extends string>(opts: {
+  sessionPick: T | undefined;
+  params: UserEditedTemplateParam[];
+  fullAutoMode: boolean;
+}): T | SpecBoostMethod | "smart" {
+  if (opts.sessionPick !== undefined) return opts.sessionPick;
+  if (hasLoadedTemplateParams(opts.params)) {
+    const persisted = activeBoostMethodFromParams(opts.params);
+    if (persisted !== "off") return persisted;
+  }
+  return opts.fullAutoMode ? "smart" : "off";
+}
+
+/**
+ * Explicit product SPEC picks (`ngram` / `mtp` / `dflash`) must survive plan
+ * normalization for BOTH UI state and persisted profile visibility; only soft
+ * `off` / `smart` modes defer to planner output.
+ */
+export function resolveEffectiveSpecSpeed<T extends string>(
+  requested: T,
+  planned: T,
+): T {
+  if (requested === "ngram" || requested === "mtp" || requested === "dflash") {
+    return requested;
+  }
+  return planned;
+}
+
 /** Which product profile is currently visible (prefers MTP if both somehow on). */
 export function activeBoostMethodFromParams(
   params: UserEditedTemplateParam[],

@@ -292,11 +292,26 @@ export function useModelCatalog({
     if (v === "extras" || v === "all") return v;
     return "main";
   });
+  // Seed from already-loaded catalog on mount so returning to OPS paints the
+  // active model on render 1 instead of flashing null → model → config reloads.
+  const initialSelectedModel = (() => {
+    if (models.length === 0) return null;
+    const savedPath = loadLastModel();
+    return (
+      (savedPath ? findModelByPath(models, savedPath) : undefined)
+      ?? pickDefaultCatalogModel(models)
+      ?? null
+    );
+  })();
   // Visual highlight in catalog list only — set by catalog card clicks
-  const [catalogSelectedModel, setCatalogSelectedModel] = useState<ModelEntry | null>(null);
+  const [catalogSelectedModel, setCatalogSelectedModel] = useState<ModelEntry | null>(
+    () => initialSelectedModel,
+  );
   // Right panel active model — set by catalog OR mini card clicks
-  const [panelActiveModel, setPanelActiveModel] = useState<ModelEntry | null>(null);
-  const restoreAttemptedRef = useRef(false);
+  const [panelActiveModel, setPanelActiveModel] = useState<ModelEntry | null>(
+    () => initialSelectedModel,
+  );
+  const restoreAttemptedRef = useRef(initialSelectedModel !== null);
   const [selectedSlotIdxState, setSelectedSlotIdxState] = useState<number | null>(() => {
     try {
       const saved = readStorage(KEYS.selectedSlotIdx);

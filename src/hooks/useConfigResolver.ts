@@ -70,6 +70,83 @@ interface UseConfigResolverOptions {
   hydrateLockRef?: MutableRefObject<boolean>;
 }
 
+function shallowEqualConfig(a: Record<string, any>, b: Record<string, any>): boolean {
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+  for (const key of keysA) {
+    if (!Object.is(a[key], b[key])) return false;
+  }
+  return true;
+}
+
+function resolveConfigBag(opts: {
+  cleanedParams: UserEditedTemplateParam[];
+  backendType: string;
+  modelPath: string;
+  policyId: LaunchPolicyId;
+  factoryDefaults: Record<string, unknown>;
+  syncActivePolicy: boolean;
+}): Record<string, any> {
+  const { cleanedParams, backendType, modelPath, policyId, factoryDefaults, syncActivePolicy } = opts;
+  if (!cleanedParams.length) return {};
+
+  const store = readCatalogOverrideStore(backendType, factoryDefaults, policyId);
+  if (syncActivePolicy && store.activePolicy !== policyId) {
+    store.activePolicy = policyId;
+    writeCatalogOverrideStore(backendType, store);
+  }
+
+  const profile = store.profiles[policyId] ?? {};
+  const modelSpec = modelPath
+    ? readJsonStorage<ModelSpecOverride>(modelSpecOverrideKey(modelPath))
+    : null;
+
+  const policy = getLaunchPolicy(policyId);
+  const baseMerged = mergeLaunchValues({
+    policy,
+    factoryDefaults,
+    profileValues: profile,
+  });
+
+  const resolved: Record<string, any> = {};
+
+  for (const p of cleanedParams) {
+    const isSpecKey = SPEC_KEY_SET.has(p.key);
+    if (isSpecKey) {
+      const modelVal = modelSpec?.[p.key as keyof ModelSpecOverride];
+      const fallback = resolveParamDefaultValue(p);
+      resolved[p.key] = modelVal ?? profile[p.key] ?? fallback;
+      continue;
+    }
+    if (p.hidden || !p.values?.length) continue;
+    resolved[p.key] = baseMerged[p.key] ?? resolveParamDefaultValue(p);
+  }
+
+  if (profile.moe_cache_auto !== undefined) {
+    resolved.moe_cache_auto = profile.moe_cache_auto;
+  }
+  if (profile.ncmoe_strategy !== undefined) {
+    resolved.ncmoe_strategy = profile.ncmoe_strategy;
+  }
+  if (profile.expert_used_override !== undefined) {
+    resolved.expert_used_override = profile.expert_used_override;
+  }
+  if (profile.reap_profile !== undefined) {
+    resolved.reap_profile = profile.reap_profile;
+  }
+  if (profile.reap_prune_pct !== undefined) {
+    resolved.reap_prune_pct = profile.reap_prune_pct;
+  }
+  if (profile.reap_collect !== undefined) {
+    resolved.reap_collect = profile.reap_collect;
+  }
+
+  return Object.fromEntries(
+    Object.entries(resolved).map(([k, v]) => [k, normalizeValue(v)]),
+  );
+}
+
 export function useConfigResolver({
   model,
   userEditedParams,
@@ -78,8 +155,6 @@ export function useConfigResolver({
   configView,
   hydrateLockRef,
 }: UseConfigResolverOptions) {
-  // Heterogeneous param bag — panel treats values as any; pure builder re-types at launch.
-  const [config, setConfig] = useState<Record<string, any>>({});
   const modelPath = model?.path ?? "";
 
   const policyId = useMemo(
@@ -102,70 +177,37 @@ export function useConfigResolver({
     [cleanedParams],
   );
 
+  // Heterogeneous param bag — panel treats values as any; pure builder re-types at launch.
+  // Eagerly resolve on mount so returning to OPS paints with the persisted config
+  // (including draft paths & ctx) on render 1 without a transient empty-config probe.
+  const [config, setConfig] = useState<Record<string, any>>(() =>
+    resolveConfigBag({
+      cleanedParams,
+      backendType,
+      modelPath,
+      policyId,
+      factoryDefaults,
+      syncActivePolicy: false,
+    }),
+  );
+
   const loadConfig = useCallback((force = false) => {
     if (!force && hydrateLockRef?.current) return;
     if (!cleanedParams.length) {
-      setConfig({});
+      setConfig((prev) => (Object.keys(prev).length === 0 ? prev : {}));
       return;
     }
 
-    const store = readCatalogOverrideStore(backendType, factoryDefaults, policyId);
-    // Keep activePolicy in sync with UI mode
-    if (store.activePolicy !== policyId) {
-      store.activePolicy = policyId;
-      writeCatalogOverrideStore(backendType, store);
-    }
-
-    const profile = store.profiles[policyId] ?? {};
-    const modelSpec = modelPath
-      ? readJsonStorage<ModelSpecOverride>(modelSpecOverrideKey(modelPath))
-      : null;
-
-    const policy = getLaunchPolicy(policyId);
-    const baseMerged = mergeLaunchValues({
-      policy,
+    const normalized = resolveConfigBag({
+      cleanedParams,
+      backendType,
+      modelPath,
+      policyId,
       factoryDefaults,
-      profileValues: profile,
+      syncActivePolicy: true,
     });
 
-    const resolved: Record<string, any> = {};
-
-    for (const p of cleanedParams) {
-      const isSpecKey = SPEC_KEY_SET.has(p.key);
-      if (isSpecKey) {
-        const modelVal = modelSpec?.[p.key as keyof ModelSpecOverride];
-        const fallback = resolveParamDefaultValue(p);
-        resolved[p.key] = modelVal ?? profile[p.key] ?? fallback;
-        continue;
-      }
-      if (p.hidden || !p.values?.length) continue;
-      resolved[p.key] = baseMerged[p.key] ?? resolveParamDefaultValue(p);
-    }
-
-    if (profile.moe_cache_auto !== undefined) {
-      resolved.moe_cache_auto = profile.moe_cache_auto;
-    }
-    if (profile.ncmoe_strategy !== undefined) {
-      resolved.ncmoe_strategy = profile.ncmoe_strategy;
-    }
-    if (profile.expert_used_override !== undefined) {
-      resolved.expert_used_override = profile.expert_used_override;
-    }
-    if (profile.reap_profile !== undefined) {
-      resolved.reap_profile = profile.reap_profile;
-    }
-    if (profile.reap_prune_pct !== undefined) {
-      resolved.reap_prune_pct = profile.reap_prune_pct;
-    }
-    if (profile.reap_collect !== undefined) {
-      resolved.reap_collect = profile.reap_collect;
-    }
-
-    const normalized: Record<string, any> = Object.fromEntries(
-      Object.entries(resolved).map(([k, v]) => [k, normalizeValue(v)]),
-    );
-
-    setConfig(normalized);
+    setConfig((prev) => (shallowEqualConfig(prev, normalized) ? prev : normalized));
   }, [cleanedParams, backendType, modelPath, policyId, factoryDefaults, hydrateLockRef]);
 
   // Load when model / params / provider change

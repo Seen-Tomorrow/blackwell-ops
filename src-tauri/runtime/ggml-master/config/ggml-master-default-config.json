@@ -1,1052 +1,13 @@
 {
-  "binary_name": "llama-server.exe",
-  "branch": "master",
-  "build_profile": "-DGGML_CUDA=ON\n-DGGML_NATIVE=ON",
-  "description": "Official llama.cpp master build",
-  "display_name": "GGML Master",
-  "git_url": "https://github.com/ggml-org/llama.cpp",
-  "groupOrder": [
-    "USER-ADDED-FROM-CATALOG",
-    "CORE",
-    "PERFORMANCE",
-    "SAMPLER",
-    "DEV-WORKFLOW",
-    "FEATURE-FLAGS",
-    "EXPERTS",
-    "SPECULATIVE-NGRAM",
-    "SPECULATIVE-MTP",
-    "SPECULATIVE-DFLASH"
-  ],
   "id": "ggml-master",
-  "params": [
-    {
-      "default": "q4_0",
-      "dock": "",
-      "essentialsHiddenValues": [
-        "bf16",
-        "f8_e4m3"
-      ],
-      "flag": null,
-      "flag_pair": [
-        "--cache-type-k",
-        "--cache-type-v"
-      ],
-      "hidden_default": false,
-      "key": "kv_quant",
-      "label": "KV-QUANT (K+V)",
-      "note": "KV cache data type for both K and V cache, set together.",
-      "pattern": "",
-      "ptype": "arg_select_double",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "CORE",
-      "values": [
-        "q4_0",
-        "q8_0",
-        "f16",
-        "bf16",
-        "f8_e4m3"
-      ]
-    },
-    {
-      "default": 32768,
-      "dock": "",
-      "essentialsHiddenValues": [
-        1048576
-      ],
-      "flag": "--ctx-size",
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "ctx",
-      "label": "CTX",
-      "note": "Context window size in tokens.",
-      "pattern": "",
-      "ptype": "slider",
-      "step": 1024.0,
-      "sub_params": null,
-      "ui_group": "CORE",
-      "values": [
-        4096,
-        8192,
-        16384,
-        32768,
-        65536,
-        131072,
-        262144,
-        524288,
-        1048576
-      ]
-    },
-    {
-      "default": 1,
-      "dock": "",
-      "flag": "--parallel",
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "parallel",
-      "label": "PARALLEL",
-      "note": "Number of concurrent request sequences.",
-      "pattern": "",
-      "ptype": "arg_select",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "CORE",
-      "values": [
-        1,
-        2,
-        4,
-        8,
-        16,
-        24,
-        32,
-        64
-      ]
-    },
-    {
-      "default": "on",
-      "dock": "",
-      "flag": "--reasoning",
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "reasoning",
-      "label": "REASONING budget",
-      "note": "Enable chain-of-thought reasoning output.",
-      "pattern": "",
-      "ptype": "arg_select",
-      "step": null,
-      "sub_params": {
-        "2000": [
-          "--reasoning-budget",
-          "2000",
-          "--reasoning-budget-message",
-          "Thinking budget exceeded, let's answer now."
-        ],
-        "4000": [
-          "--reasoning-budget",
-          "4000",
-          "--reasoning-budget-message",
-          "Thinking budget exceeded, let's answer now."
-        ],
-        "8000": [
-          "--reasoning-budget",
-          "8000",
-          "--reasoning-budget-message",
-          "Thinking budget exceeded, let's answer now."
-        ],
-        "off": [
-          "--reasoning",
-          "off"
-        ],
-        "on": [
-          "--reasoning-budget",
-          "-1"
-        ]
-      },
-      "ui_group": "CORE",
-      "values": [
-        "on",
-        "off",
-        2000,
-        4000,
-        8000
-      ]
-    },
-    {
-      "default": "none",
-      "dock": "runtime",
-      "flag": "--split-mode",
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "split",
-      "label": "SPLIT",
-      "note": "How to split model across multiple GPUs.",
-      "pattern": "",
-      "ptype": "arg_select",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "CORE",
-      "values": [
-        "none",
-        "layer",
-        "tensor"
-      ]
-    },
-    {
-      "default": 8888,
-      "dock": "runtime",
-      "flag": null,
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "base_port",
-      "label": "BASE-PORT",
-      "note": "Starting port for engine instances. Auto-increments per slot.",
-      "pattern": "",
-      "ptype": "logic_only",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "CORE",
-      "values": [
-        8080,
-        8180,
-        8888,
-        9090
-      ]
-    },
-    {
-      "default": "",
-      "dock": "",
-      "flag": "-ts",
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "tensor_split",
-      "label": "Tensor Split",
-      "note": "Per-GPU fraction of layers, in order (-ts). Written by the layer plan when it is applied; empty means the engine chooses.",
-      "pattern": "",
-      "ptype": "text",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "CORE",
-      "values": []
-    },
-    {
-      "default": 2048,
-      "dock": "",
-      "essentialsHiddenValues": [
-        16384,
-        8192,
-        4096,
-        3072
-      ],
-      "flag": "--batch-size",
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "batch",
-      "label": "BATCH",
-      "note": "Batch size for token processing.",
-      "pattern": "",
-      "ptype": "arg_select",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "PERFORMANCE",
-      "values": [
-        512,
-        1024,
-        2048,
-        3072,
-        4096,
-        8192,
-        16384
-      ]
-    },
-    {
-      "default": 512,
-      "dock": "",
-      "essentialsHiddenValues": [
-        256,
-        8192
-      ],
-      "flag": "--ubatch-size",
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "ubatch",
-      "label": "UBATCH",
-      "note": "Micro-batch size for inference.",
-      "pattern": "",
-      "ptype": "arg_select",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "PERFORMANCE",
-      "values": [
-        256,
-        512,
-        1024,
-        1536,
-        2048,
-        4096,
-        8192
-      ]
-    },
-    {
-      "default": "on",
-      "dock": "",
-      "flag": "--kv-unified",
-      "flag_pair": [
-        "--kv-unified",
-        "--no-kv-unified"
-      ],
-      "hidden_default": false,
-      "key": "unified_kv",
-      "label": "UNIFIED-KV",
-      "note": "Share one KV pool across parallel slots (--kv-unified). When off (--no-kv-unified) and Parallel > 1, each slot gets its own fixed KV slice.",
-      "pattern": "",
-      "ptype": "switch_onoff",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "PERFORMANCE",
-      "values": [
-        "on",
-        "off"
-      ]
-    },
-    {
-      "default": "on",
-      "dock": "",
-      "flag": "--flash-attn",
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "flash_attn",
-      "label": "FLASH-ATTN",
-      "note": "Enable Flash Attention 2.",
-      "pattern": "",
-      "ptype": "arg_select",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "PERFORMANCE",
-      "values": [
-        "on",
-        "off"
-      ]
-    },
-    {
-      "default": 0.7,
-      "dock": "",
-      "flag": "--temp",
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "temp",
-      "label": "Temp",
-      "note": "Sampling temperature (default: 0.80, 0.0 = greedy)",
-      "pattern": "",
-      "ptype": "arg_select",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "SAMPLER",
-      "values": [
-        0,
-        0.3,
-        0.6,
-        0.7,
-        0.8,
-        1
-      ]
-    },
-    {
-      "default": 0.95,
-      "dock": "",
-      "flag": "--top-p",
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "top_p",
-      "label": "Top P",
-      "note": "Top-p nucleus sampling (default: 0.95, 1.0 = disabled)",
-      "pattern": "",
-      "ptype": "arg_select",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "SAMPLER",
-      "values": [
-        0.8,
-        0.9,
-        0.95,
-        1
-      ]
-    },
-    {
-      "default": 20,
-      "dock": "",
-      "flag": "--top-k",
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "top_k",
-      "label": "Top K",
-      "note": "Top-k sampling (default: 40, 0 = disabled)",
-      "pattern": "",
-      "ptype": "arg_select",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "SAMPLER",
-      "values": [
-        0,
-        1,
-        20,
-        40,
-        64
-      ]
-    },
-    {
-      "default": 0.05,
-      "dock": "",
-      "flag": "--min-p",
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "min_p",
-      "label": "Min P",
-      "note": "Min-p sampling (default: 0.05, 0.0 = disabled)",
-      "pattern": "",
-      "ptype": "arg_select",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "SAMPLER",
-      "values": [
-        0,
-        0.01,
-        0.02,
-        0.05,
-        0.1
-      ]
-    },
-    {
-      "default": 0,
-      "dock": "",
-      "flag": "--presence-penalty",
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "presence_penalty",
-      "label": "Presence Penalty",
-      "note": "Repeat alpha presence penalty (default: 0.00, 0.0 = disabled)",
-      "pattern": "",
-      "ptype": "arg_select",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "SAMPLER",
-      "values": [
-        0,
-        0.5,
-        1,
-        1.5,
-        2
-      ]
-    },
-    {
-      "default": 1,
-      "dock": "",
-      "flag": "--repeat-penalty",
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "repeat_penalty",
-      "label": "Repeat Penalty",
-      "note": "Penalize repeat token sequences (default: 1.00, 1.0 = disabled)",
-      "pattern": "",
-      "ptype": "arg_select",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "SAMPLER",
-      "values": [
-        1,
-        1.05,
-        1.1,
-        1.15,
-        1.2
-      ]
-    },
-    {
-      "default": 0,
-      "dock": "",
-      "flag": "--frequency-penalty",
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "frequency_penalty",
-      "label": "Frequency Penalty",
-      "note": "Repeat alpha frequency penalty (default: 0.00, 0.0 = disabled)",
-      "pattern": "",
-      "ptype": "arg_select",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "SAMPLER",
-      "values": [
-        0,
-        0.2,
-        0.5,
-        1,
-        1.5
-      ]
-    },
-    {
-      "default": "off",
-      "dock": "",
-      "flag": "--backend-sampling",
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "backend_sampling",
-      "label": "GPU Sampling",
-      "note": "Offload target sampling (top-k/top-p/min-p/temp) to GPU (--backend-sampling). Cuts GPU→CPU logit PCIe traffic across all CUDA architectures (single & multi-GPU, high concurrency, speculative decode).",
-      "pattern": "",
-      "ptype": "switch_onoff",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "SAMPLER",
-      "values": [
-        "off",
-        "on"
-      ]
-    },
-    {
-      "default": "on",
-      "dock": "",
-      "flag": "--spm-infill",
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "spm_infill",
-      "label": "Spm Infill",
-      "note": "m-infill                            use Suffix/Prefix/Middle pattern for infill (instead of",
-      "pattern": "",
-      "ptype": "switch_onoff",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "DEV-WORKFLOW",
-      "values": [
-        "on",
-        "off"
-      ]
-    },
-    {
-      "default": "off",
-      "dock": "",
-      "flag": "--swa-full",
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "swa_full",
-      "label": "Swa Full",
-      "note": "a-full                              use full-size SWA cache (default: false)",
-      "pattern": "",
-      "ptype": "switch_onoff",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "DEV-WORKFLOW",
-      "values": [
-        "off",
-        "on"
-      ]
-    },
-    {
-      "default": 8192,
-      "dock": "",
-      "flag": "--cache-ram",
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "cache_ram",
-      "label": "Cache Ram",
-      "note": "set the maximum cache size in MiB (default: 8192, -1 - no limit, 0 -",
-      "pattern": "",
-      "ptype": "arg_select",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "DEV-WORKFLOW",
-      "values": [
-        8192,
-        16384,
-        32768
-      ]
-    },
-    {
-      "default": "off",
-      "dock": "",
-      "flag": "--cache-disk",
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "cache_disk",
-      "label": "Disk Cache",
-      "note": "Persist evicted RAM prompt cache entries to disk across restarts (MiB ceiling; -1 = no limit; requires Cache Ram > 0).",
-      "pattern": "",
-      "ptype": "logic_only",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "DEV-WORKFLOW",
-      "values": [
-        "off",
-        16384,
-        32768,
-        65536,
-        -1
-      ]
-    },
-    {
-      "default": "on",
-      "dock": "",
-      "flag": "--reasoning-preserve",
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "reasoning_preserve",
-      "label": "Reasoning Preserve",
-      "note": "Keep prior reasoning trace in context (server --reasoning-preserve). Independent of Think / REASONING budget.",
-      "pattern": "",
-      "ptype": "switch_onoff",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "DEV-WORKFLOW",
-      "values": [
-        "on",
-        "off"
-      ]
-    },
-    {
-      "default": "on",
-      "dock": "",
-      "flag": "--jinja",
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "jinja",
-      "label": "JINJA",
-      "note": "Enable Jinja templating for chat.",
-      "pattern": "",
-      "ptype": "switch_onoff",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "DEV-WORKFLOW",
-      "values": [
-        "on",
-        "off"
-      ]
-    },
-    {
-      "default": "on",
-      "dock": "",
-      "flag": "--no-chat-input-special",
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "chat_input_special",
-      "label": "Chat Special",
-      "note": "Parse special tokens in user chat messages (off emits --no-chat-input-special; raw /completions unaffected).",
-      "pattern": "",
-      "ptype": "switch_inverted",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "DEV-WORKFLOW",
-      "values": [
-        "on",
-        "off"
-      ]
-    },
-    {
-      "default": "auto",
-      "dock": "",
-      "flag": "--mmproj",
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "vision",
-      "label": "VISION",
-      "note": "auto scans model directory for mmproj/projector files.",
-      "pattern": "*mmproj*",
-      "ptype": "path_scanner",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "FEATURE-FLAGS",
-      "values": [
-        "auto",
-        "off"
-      ]
-    },
-    {
-      "default": "auto",
-      "dock": "",
-      "flag": "--load-mode",
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "load_mode",
-      "label": "Load Mode",
-      "note": "Model loading mode (auto = mmap + auto-pin MoE cache experts; mmap, mlock, mmap+mlock, none, dio = Direct I/O).",
-      "pattern": "",
-      "ptype": "arg_select",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "FEATURE-FLAGS",
-      "values": [
-        "auto",
-        "mmap",
-        "mlock",
-        "mmap+mlock",
-        "none",
-        "dio"
-      ]
-    },
-    {
-      "default": "off",
-      "dock": "",
-      "flag": "--cpu-moe",
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "cpu_moe",
-      "label": "CPU MOE",
-      "note": "Keep all expert weights in host RAM and cache what fits in VRAM (-cmoe).",
-      "pattern": "",
-      "ptype": "switch_onoff",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "EXPERTS",
-      "values": [
-        "off",
-        "on"
-      ]
-    },
-    {
-      "default": 0,
-      "dock": "",
-      "flag": "-ncmoe",
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "n_cpu_moe",
-      "label": "N-CPU-MOE",
-      "note": "Keep the experts of the first N layers in host RAM (dense FFN uses --n-cpu-ffn).",
-      "pattern": "",
-      "ptype": "arg_select",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "EXPERTS",
-      "values": [
-        0,
-        1,
-        2,
-        4,
-        6,
-        8,
-        12,
-        16,
-        24,
-        32,
-        48
-      ]
-    },
-    {
-      "default": 0,
-      "dock": "",
-      "flag": "--moe-cache-mib",
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "moe_cache_mib",
-      "label": "MOE CACHE",
-      "note": "VRAM cache for experts kept in host RAM, MiB; split across GPUs like -ts (0 = off).",
-      "pattern": "",
-      "ptype": "slider",
-      "step": 256.0,
-      "sub_params": null,
-      "ui_group": "EXPERTS",
-      "values": [
-        0,
-        4096,
-        8192,
-        12288,
-        16384,
-        24576,
-        32768,
-        49152,
-        65536
-      ]
-    },
-    {
-      "default": 0,
-      "dock": "",
-      "flag": "--moe-cache-cpu-share",
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "moe_cache_cpu_share",
-      "label": "CPU SHARE",
-      "note": "Share of cache misses computed on the CPU instead of uploaded (0-1).",
-      "pattern": "",
-      "ptype": "arg_select",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "EXPERTS",
-      "values": [
-        0,
-        0.25,
-        0.5,
-        0.75,
-        0.9,
-        0.95,
-        0.98
-      ]
-    },
-    {
-      "default": 24,
-      "dock": "",
-      "flag": "--spec-ngram-mod-n-match",
-      "flag_pair": [],
-      "hidden_default": true,
-      "key": "ngram_n_match",
-      "label": "N-MATCH",
-      "note": "ngram-mod: lookup n-gram prefix length (default: 24).",
-      "pattern": "",
-      "ptype": "arg_select",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "SPECULATIVE-NGRAM",
-      "values": [
-        12,
-        16,
-        24,
-        32
-      ]
-    },
-    {
-      "default": 48,
-      "dock": "",
-      "flag": "--spec-ngram-mod-n-min",
-      "flag_pair": [],
-      "hidden_default": true,
-      "key": "ngram_n_min",
-      "label": "N-MIN",
-      "note": "ngram-mod: minimum draft tokens (reduce to 8-16 for dense models; 48 for MoE).",
-      "pattern": "",
-      "ptype": "arg_select",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "SPECULATIVE-NGRAM",
-      "values": [
-        8,
-        16,
-        24,
-        32,
-        48
-      ]
-    },
-    {
-      "default": 64,
-      "dock": "",
-      "flag": "--spec-ngram-mod-n-max",
-      "flag_pair": [],
-      "hidden_default": true,
-      "key": "ngram_n_max",
-      "label": "N-MAX",
-      "note": "ngram-mod: maximum draft tokens (reduce to 16-32 for dense models; 64 for MoE).",
-      "pattern": "",
-      "ptype": "arg_select",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "SPECULATIVE-NGRAM",
-      "values": [
-        16,
-        24,
-        32,
-        48,
-        64
-      ]
-    },
-    {
-      "default": 7,
-      "dock": "",
-      "essentialsHiddenValues": [
-        12,
-        8,
-        14,
-        16
-      ],
-      "flag": "--spec-draft-n-max",
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "mtp_n_max",
-      "label": "DRAFT-N-MAX",
-      "note": "MTP: maximum draft tokens per speculative step.",
-      "pattern": "",
-      "ptype": "arg_select",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "SPECULATIVE-MTP",
-      "values": [
-        1,
-        2,
-        3,
-        4,
-        6,
-        7,
-        8,
-        12,
-        14,
-        16,
-        20,
-        24,
-        32,
-        64
-      ]
-    },
-    {
-      "default": 2,
-      "dock": "",
-      "essentialsHiddenValues": [
-        4,
-        5
-      ],
-      "flag": "--spec-draft-n-min",
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "mtp_n_min",
-      "label": "DRAFT-N-MIN",
-      "note": "MTP: minimum draft tokens per speculative step.",
-      "pattern": "",
-      "ptype": "arg_select",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "SPECULATIVE-MTP",
-      "values": [
-        1,
-        2,
-        3,
-        4,
-        5,
-        6,
-        8
-      ]
-    },
-    {
-      "default": 0,
-      "dock": "",
-      "essentialsHiddenValues": [
-        0.6
-      ],
-      "flag": "--spec-draft-p-min",
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "mtp_p_min",
-      "label": "DRAFT-P-MIN",
-      "note": "MTP: minimum speculative decoding probability (greedy).",
-      "pattern": "",
-      "ptype": "arg_select",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "SPECULATIVE-MTP",
-      "values": [
-        0,
-        0.25,
-        0.5,
-        0.6
-      ]
-    },
-    {
-      "default": "off",
-      "dock": "",
-      "flag": "--spec-draft-model",
-      "flag_pair": [],
-      "hidden_default": false,
-      "key": "mtp_draft_model",
-      "label": "DRAFT-MODEL",
-      "note": "External MTP head GGUF. With a path set, Boost emits --spec-type draft-mtp plus -md; left off, MTP uses the target's baked-in nextn layers.",
-      "pattern": "*mtp*",
-      "ptype": "logic_only",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "SPECULATIVE-MTP",
-      "values": [
-        "off",
-        "auto"
-      ]
-    },
-    {
-      "default": 7,
-      "dock": "",
-      "essentialsHiddenValues": [
-        8,
-        12
-      ],
-      "flag": "--spec-draft-n-max",
-      "flag_pair": [],
-      "hidden_default": true,
-      "key": "dflash_n_max",
-      "label": "DRAFT-N-MAX",
-      "note": "DFlash: maximum draft tokens per speculative step.",
-      "pattern": "",
-      "ptype": "arg_select",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "SPECULATIVE-DFLASH",
-      "values": [
-        1,
-        2,
-        3,
-        4,
-        5,
-        6,
-        7,
-        8,
-        12,
-        16,
-        20
-      ]
-    },
-    {
-      "default": 2,
-      "dock": "",
-      "essentialsHiddenValues": [
-        4,
-        5
-      ],
-      "flag": "--spec-draft-n-min",
-      "flag_pair": [],
-      "hidden_default": true,
-      "key": "dflash_n_min",
-      "label": "DRAFT-N-MIN",
-      "note": "DFlash: minimum draft tokens per speculative step.",
-      "pattern": "",
-      "ptype": "arg_select",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "SPECULATIVE-DFLASH",
-      "values": [
-        1,
-        2,
-        3,
-        4,
-        5
-      ]
-    },
-    {
-      "default": 0,
-      "dock": "",
-      "flag": "--spec-draft-p-min",
-      "flag_pair": [],
-      "hidden_default": true,
-      "key": "dflash_p_min",
-      "label": "DRAFT-P-MIN",
-      "note": "DFlash/DFlash2/LiliCorr: minimum speculative probability (greedy only; omitted when probabilistic sampling is active).",
-      "pattern": "",
-      "ptype": "arg_select",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "SPECULATIVE-DFLASH",
-      "values": [
-        0,
-        0.25,
-        0.5
-      ]
-    },
-    {
-      "default": "off",
-      "dock": "",
-      "flag": "--spec-draft-model",
-      "flag_pair": [],
-      "hidden_default": true,
-      "key": "dflash_draft_model",
-      "label": "DRAFT-MODEL",
-      "note": "External DFlash draft GGUF path. Set via Boost Get/Change draft.",
-      "pattern": "*dflash*",
-      "ptype": "logic_only",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "SPECULATIVE-DFLASH",
-      "values": [
-        "off",
-        "auto"
-      ]
-    },
-    {
-      "default": "greedy",
-      "dock": "",
-      "flag": "--spec-draft-sampling",
-      "flag_pair": [],
-      "hidden_default": true,
-      "key": "dflash_sampling",
-      "label": "DRAFT-SAMPLING",
-      "note": "DFlash2 only: greedy argmax or probabilistic draft sampling with target rejection.",
-      "pattern": "",
-      "ptype": "arg_select",
-      "step": null,
-      "sub_params": null,
-      "ui_group": "SPECULATIVE-DFLASH",
-      "values": [
-        "greedy",
-        "probabilistic"
-      ]
-    }
-  ],
-  "protectedGroups": [],
+  "display_name": "GGML Master",
+  "binary_name": "llama-server.exe",
+  "description": "Official llama.cpp master build",
+  "git_url": "https://github.com/ggml-org/llama.cpp",
+  "branch": "master",
+  "template_type": "ggml-llama",
+  "templateVersion": 78,
+  "build_profile": "-DGGML_CUDA=ON\n-DGGML_NATIVE=ON",
   "spawn_profile": {
     "alias_flag": [
       "--alias"
@@ -1081,6 +42,1048 @@
       "4"
     ]
   },
-  "templateVersion": 77,
-  "template_type": "ggml-llama"
+  "params": [
+    {
+      "key": "kv_quant",
+      "label": "KV-QUANT (K+V)",
+      "flag": null,
+      "flag_pair": [
+        "--cache-type-k",
+        "--cache-type-v"
+      ],
+      "ptype": "arg_select_double",
+      "values": [
+        "q4_0",
+        "q8_0",
+        "f16",
+        "bf16",
+        "f8_e4m3"
+      ],
+      "step": null,
+      "default": "q4_0",
+      "ui_group": "CORE",
+      "note": "KV cache data type for both K and V cache, set together.",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": false,
+      "essentialsHiddenValues": [
+        "bf16",
+        "f8_e4m3"
+      ]
+    },
+    {
+      "key": "ctx",
+      "label": "CTX",
+      "flag": "--ctx-size",
+      "flag_pair": [],
+      "ptype": "slider",
+      "values": [
+        4096,
+        8192,
+        16384,
+        32768,
+        65536,
+        131072,
+        262144,
+        524288,
+        1048576
+      ],
+      "step": 1024.0,
+      "default": 32768,
+      "ui_group": "CORE",
+      "note": "Context window size in tokens.",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": false,
+      "essentialsHiddenValues": [
+        1048576
+      ]
+    },
+    {
+      "key": "parallel",
+      "label": "PARALLEL",
+      "flag": "--parallel",
+      "flag_pair": [],
+      "ptype": "arg_select",
+      "values": [
+        1,
+        2,
+        4,
+        8,
+        16,
+        24,
+        32,
+        48,
+        64,
+        96,
+        128
+      ],
+      "step": null,
+      "default": 1,
+      "ui_group": "CORE",
+      "note": "Number of concurrent request sequences.",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": false
+    },
+    {
+      "key": "reasoning",
+      "label": "REASONING budget",
+      "flag": "--reasoning",
+      "flag_pair": [],
+      "ptype": "arg_select",
+      "values": [
+        "on",
+        "off",
+        2000,
+        4000,
+        8000
+      ],
+      "step": null,
+      "default": "on",
+      "ui_group": "CORE",
+      "note": "Enable chain-of-thought reasoning output.",
+      "pattern": "",
+      "sub_params": {
+        "off": [
+          "--reasoning",
+          "off"
+        ],
+        "2000": [
+          "--reasoning-budget",
+          "2000",
+          "--reasoning-budget-message",
+          "Thinking budget exceeded, let's answer now."
+        ],
+        "4000": [
+          "--reasoning-budget",
+          "4000",
+          "--reasoning-budget-message",
+          "Thinking budget exceeded, let's answer now."
+        ],
+        "8000": [
+          "--reasoning-budget",
+          "8000",
+          "--reasoning-budget-message",
+          "Thinking budget exceeded, let's answer now."
+        ],
+        "on": [
+          "--reasoning-budget",
+          "-1"
+        ]
+      },
+      "dock": "",
+      "hidden_default": false
+    },
+    {
+      "key": "split",
+      "label": "SPLIT",
+      "flag": "--split-mode",
+      "flag_pair": [],
+      "ptype": "arg_select",
+      "values": [
+        "none",
+        "layer",
+        "tensor"
+      ],
+      "step": null,
+      "default": "none",
+      "ui_group": "CORE",
+      "note": "How to split model across multiple GPUs.",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "runtime",
+      "hidden_default": false
+    },
+    {
+      "key": "base_port",
+      "label": "BASE-PORT",
+      "flag": null,
+      "flag_pair": [],
+      "ptype": "logic_only",
+      "values": [
+        8080,
+        8180,
+        8888,
+        9090
+      ],
+      "step": null,
+      "default": 8888,
+      "ui_group": "CORE",
+      "note": "Starting port for engine instances. Auto-increments per slot.",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "runtime",
+      "hidden_default": false
+    },
+    {
+      "key": "tensor_split",
+      "label": "Tensor Split",
+      "flag": "-ts",
+      "flag_pair": [],
+      "ptype": "text",
+      "values": [],
+      "step": null,
+      "default": "",
+      "ui_group": "CORE",
+      "note": "Per-GPU fraction of layers, in order (-ts). Written by the layer plan when it is applied; empty means the engine chooses.",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": false
+    },
+    {
+      "key": "batch",
+      "label": "BATCH",
+      "flag": "--batch-size",
+      "flag_pair": [],
+      "ptype": "arg_select",
+      "values": [
+        512,
+        1024,
+        2048,
+        3072,
+        4096,
+        8192,
+        16384
+      ],
+      "step": null,
+      "default": 2048,
+      "ui_group": "PERFORMANCE",
+      "note": "Batch size for token processing.",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": false,
+      "essentialsHiddenValues": [
+        16384,
+        8192,
+        4096,
+        3072
+      ]
+    },
+    {
+      "key": "ubatch",
+      "label": "UBATCH",
+      "flag": "--ubatch-size",
+      "flag_pair": [],
+      "ptype": "arg_select",
+      "values": [
+        256,
+        512,
+        1024,
+        1536,
+        2048,
+        4096,
+        8192
+      ],
+      "step": null,
+      "default": 512,
+      "ui_group": "PERFORMANCE",
+      "note": "Micro-batch size for inference.",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": false,
+      "essentialsHiddenValues": [
+        256,
+        8192
+      ]
+    },
+    {
+      "key": "unified_kv",
+      "label": "UNIFIED-KV",
+      "flag": "--kv-unified",
+      "flag_pair": [
+        "--kv-unified",
+        "--no-kv-unified"
+      ],
+      "ptype": "switch_onoff",
+      "values": [
+        "on",
+        "off"
+      ],
+      "step": null,
+      "default": "on",
+      "ui_group": "PERFORMANCE",
+      "note": "Share one KV pool across parallel slots (--kv-unified). When off (--no-kv-unified) and Parallel > 1, each slot gets its own fixed KV slice.",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": false
+    },
+    {
+      "key": "flash_attn",
+      "label": "FLASH-ATTN",
+      "flag": "--flash-attn",
+      "flag_pair": [],
+      "ptype": "arg_select",
+      "values": [
+        "on",
+        "off"
+      ],
+      "step": null,
+      "default": "on",
+      "ui_group": "PERFORMANCE",
+      "note": "Enable Flash Attention 2.",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": false
+    },
+    {
+      "key": "temp",
+      "label": "Temp",
+      "flag": "--temp",
+      "flag_pair": [],
+      "ptype": "arg_select",
+      "values": [
+        0,
+        0.3,
+        0.6,
+        0.7,
+        0.8,
+        1
+      ],
+      "step": null,
+      "default": 0.7,
+      "ui_group": "SAMPLER",
+      "note": "Sampling temperature (default: 0.80, 0.0 = greedy)",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": false
+    },
+    {
+      "key": "top_p",
+      "label": "Top P",
+      "flag": "--top-p",
+      "flag_pair": [],
+      "ptype": "arg_select",
+      "values": [
+        0.8,
+        0.9,
+        0.95,
+        1
+      ],
+      "step": null,
+      "default": 0.95,
+      "ui_group": "SAMPLER",
+      "note": "Top-p nucleus sampling (default: 0.95, 1.0 = disabled)",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": false
+    },
+    {
+      "key": "top_k",
+      "label": "Top K",
+      "flag": "--top-k",
+      "flag_pair": [],
+      "ptype": "arg_select",
+      "values": [
+        0,
+        1,
+        20,
+        40,
+        64
+      ],
+      "step": null,
+      "default": 20,
+      "ui_group": "SAMPLER",
+      "note": "Top-k sampling (default: 40, 0 = disabled)",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": false
+    },
+    {
+      "key": "min_p",
+      "label": "Min P",
+      "flag": "--min-p",
+      "flag_pair": [],
+      "ptype": "arg_select",
+      "values": [
+        0,
+        0.01,
+        0.02,
+        0.05,
+        0.1
+      ],
+      "step": null,
+      "default": 0.05,
+      "ui_group": "SAMPLER",
+      "note": "Min-p sampling (default: 0.05, 0.0 = disabled)",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": false
+    },
+    {
+      "key": "presence_penalty",
+      "label": "Presence Penalty",
+      "flag": "--presence-penalty",
+      "flag_pair": [],
+      "ptype": "arg_select",
+      "values": [
+        0,
+        0.5,
+        1,
+        1.5,
+        2
+      ],
+      "step": null,
+      "default": 0,
+      "ui_group": "SAMPLER",
+      "note": "Repeat alpha presence penalty (default: 0.00, 0.0 = disabled)",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": false
+    },
+    {
+      "key": "repeat_penalty",
+      "label": "Repeat Penalty",
+      "flag": "--repeat-penalty",
+      "flag_pair": [],
+      "ptype": "arg_select",
+      "values": [
+        1,
+        1.05,
+        1.1,
+        1.15,
+        1.2
+      ],
+      "step": null,
+      "default": 1,
+      "ui_group": "SAMPLER",
+      "note": "Penalize repeat token sequences (default: 1.00, 1.0 = disabled)",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": false
+    },
+    {
+      "key": "frequency_penalty",
+      "label": "Frequency Penalty",
+      "flag": "--frequency-penalty",
+      "flag_pair": [],
+      "ptype": "arg_select",
+      "values": [
+        0,
+        0.2,
+        0.5,
+        1,
+        1.5
+      ],
+      "step": null,
+      "default": 0,
+      "ui_group": "SAMPLER",
+      "note": "Repeat alpha frequency penalty (default: 0.00, 0.0 = disabled)",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": false
+    },
+    {
+      "key": "backend_sampling",
+      "label": "GPU Sampling",
+      "flag": "--backend-sampling",
+      "flag_pair": [],
+      "ptype": "switch_onoff",
+      "values": [
+        "off",
+        "on"
+      ],
+      "step": null,
+      "default": "off",
+      "ui_group": "SAMPLER",
+      "note": "Offload target sampling (top-k/top-p/min-p/temp) to GPU (--backend-sampling). Cuts GPU→CPU logit PCIe traffic across all CUDA architectures (single & multi-GPU, high concurrency, speculative decode).",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": false
+    },
+    {
+      "key": "spm_infill",
+      "label": "Spm Infill",
+      "flag": "--spm-infill",
+      "flag_pair": [],
+      "ptype": "switch_onoff",
+      "values": [
+        "on",
+        "off"
+      ],
+      "step": null,
+      "default": "on",
+      "ui_group": "DEV-WORKFLOW",
+      "note": "m-infill                            use Suffix/Prefix/Middle pattern for infill (instead of",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": false
+    },
+    {
+      "key": "swa_full",
+      "label": "Swa Full",
+      "flag": "--swa-full",
+      "flag_pair": [],
+      "ptype": "switch_onoff",
+      "values": [
+        "off",
+        "on"
+      ],
+      "step": null,
+      "default": "off",
+      "ui_group": "DEV-WORKFLOW",
+      "note": "a-full                              use full-size SWA cache (default: false)",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": false
+    },
+    {
+      "key": "cache_ram",
+      "label": "Cache Ram",
+      "flag": "--cache-ram",
+      "flag_pair": [],
+      "ptype": "arg_select",
+      "values": [
+        8192,
+        16384,
+        32768
+      ],
+      "step": null,
+      "default": 8192,
+      "ui_group": "DEV-WORKFLOW",
+      "note": "set the maximum cache size in MiB (default: 8192, -1 - no limit, 0 -",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": false
+    },
+    {
+      "key": "cache_disk",
+      "label": "Disk Cache",
+      "flag": "--cache-disk",
+      "flag_pair": [],
+      "ptype": "logic_only",
+      "values": [
+        "off",
+        16384,
+        32768,
+        65536,
+        -1
+      ],
+      "step": null,
+      "default": "off",
+      "ui_group": "DEV-WORKFLOW",
+      "note": "Persist evicted RAM prompt cache entries to disk across restarts (MiB ceiling; -1 = no limit; requires Cache Ram > 0).",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": false
+    },
+    {
+      "key": "reasoning_preserve",
+      "label": "Reasoning Preserve",
+      "flag": "--reasoning-preserve",
+      "flag_pair": [],
+      "ptype": "switch_onoff",
+      "values": [
+        "on",
+        "off"
+      ],
+      "step": null,
+      "default": "on",
+      "ui_group": "DEV-WORKFLOW",
+      "note": "Keep prior reasoning trace in context (server --reasoning-preserve). Independent of Think / REASONING budget.",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": false
+    },
+    {
+      "key": "jinja",
+      "label": "JINJA",
+      "flag": "--jinja",
+      "flag_pair": [],
+      "ptype": "switch_onoff",
+      "values": [
+        "on",
+        "off"
+      ],
+      "step": null,
+      "default": "on",
+      "ui_group": "DEV-WORKFLOW",
+      "note": "Enable Jinja templating for chat.",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": false
+    },
+    {
+      "key": "chat_input_special",
+      "label": "Chat Special",
+      "flag": "--no-chat-input-special",
+      "flag_pair": [],
+      "ptype": "switch_inverted",
+      "values": [
+        "on",
+        "off"
+      ],
+      "step": null,
+      "default": "on",
+      "ui_group": "DEV-WORKFLOW",
+      "note": "Parse special tokens in user chat messages (off emits --no-chat-input-special; raw /completions unaffected).",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": false
+    },
+    {
+      "key": "vision",
+      "label": "VISION",
+      "flag": "--mmproj",
+      "flag_pair": [],
+      "ptype": "path_scanner",
+      "values": [
+        "auto",
+        "off"
+      ],
+      "step": null,
+      "default": "auto",
+      "ui_group": "FEATURE-FLAGS",
+      "note": "auto scans model directory for mmproj/projector files.",
+      "pattern": "*mmproj*",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": false
+    },
+    {
+      "key": "load_mode",
+      "label": "Load Mode",
+      "flag": "--load-mode",
+      "flag_pair": [],
+      "ptype": "arg_select",
+      "values": [
+        "auto",
+        "mmap",
+        "mlock",
+        "mmap+mlock",
+        "none",
+        "dio"
+      ],
+      "step": null,
+      "default": "auto",
+      "ui_group": "FEATURE-FLAGS",
+      "note": "Model loading mode (auto = mmap + auto-pin MoE cache experts; mmap, mlock, mmap+mlock, none, dio = Direct I/O).",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": false
+    },
+    {
+      "key": "cpu_moe",
+      "label": "CPU MOE",
+      "flag": "--cpu-moe",
+      "flag_pair": [],
+      "ptype": "switch_onoff",
+      "values": [
+        "off",
+        "on"
+      ],
+      "step": null,
+      "default": "off",
+      "ui_group": "EXPERTS",
+      "note": "Keep all expert weights in host RAM and cache what fits in VRAM (-cmoe).",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": false
+    },
+    {
+      "key": "n_cpu_moe",
+      "label": "N-CPU-MOE",
+      "flag": "-ncmoe",
+      "flag_pair": [],
+      "ptype": "arg_select",
+      "values": [
+        0,
+        1,
+        2,
+        4,
+        6,
+        8,
+        12,
+        16,
+        24,
+        32,
+        48
+      ],
+      "step": null,
+      "default": 0,
+      "ui_group": "EXPERTS",
+      "note": "Keep the experts of the first N layers in host RAM (dense FFN uses --n-cpu-ffn).",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": false
+    },
+    {
+      "key": "moe_cache_mib",
+      "label": "MOE CACHE",
+      "flag": "--moe-cache-mib",
+      "flag_pair": [],
+      "ptype": "slider",
+      "values": [
+        0,
+        4096,
+        8192,
+        12288,
+        16384,
+        24576,
+        32768,
+        49152,
+        65536
+      ],
+      "step": 256.0,
+      "default": 0,
+      "ui_group": "EXPERTS",
+      "note": "VRAM cache for experts kept in host RAM, MiB; split across GPUs like -ts (0 = off).",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": false
+    },
+    {
+      "key": "moe_cache_cpu_share",
+      "label": "CPU SHARE",
+      "flag": "--moe-cache-cpu-share",
+      "flag_pair": [],
+      "ptype": "arg_select",
+      "values": [
+        0,
+        0.25,
+        0.5,
+        0.75,
+        0.9,
+        0.95,
+        0.98
+      ],
+      "step": null,
+      "default": 0,
+      "ui_group": "EXPERTS",
+      "note": "Share of cache misses computed on the CPU instead of uploaded (0-1).",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": false
+    },
+    {
+      "key": "ngram_n_match",
+      "label": "N-MATCH",
+      "flag": "--spec-ngram-mod-n-match",
+      "flag_pair": [],
+      "ptype": "arg_select",
+      "values": [
+        12,
+        16,
+        24,
+        32
+      ],
+      "step": null,
+      "default": 24,
+      "ui_group": "SPECULATIVE-NGRAM",
+      "note": "ngram-mod: lookup n-gram prefix length (default: 24).",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": true
+    },
+    {
+      "key": "ngram_n_min",
+      "label": "N-MIN",
+      "flag": "--spec-ngram-mod-n-min",
+      "flag_pair": [],
+      "ptype": "arg_select",
+      "values": [
+        8,
+        16,
+        24,
+        32,
+        48
+      ],
+      "step": null,
+      "default": 48,
+      "ui_group": "SPECULATIVE-NGRAM",
+      "note": "ngram-mod: minimum draft tokens (reduce to 8-16 for dense models; 48 for MoE).",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": true
+    },
+    {
+      "key": "ngram_n_max",
+      "label": "N-MAX",
+      "flag": "--spec-ngram-mod-n-max",
+      "flag_pair": [],
+      "ptype": "arg_select",
+      "values": [
+        16,
+        24,
+        32,
+        48,
+        64
+      ],
+      "step": null,
+      "default": 64,
+      "ui_group": "SPECULATIVE-NGRAM",
+      "note": "ngram-mod: maximum draft tokens (reduce to 16-32 for dense models; 64 for MoE).",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": true
+    },
+    {
+      "key": "mtp_n_max",
+      "label": "DRAFT-N-MAX",
+      "flag": "--spec-draft-n-max",
+      "flag_pair": [],
+      "ptype": "arg_select",
+      "values": [
+        1,
+        2,
+        3,
+        4,
+        6,
+        7,
+        8,
+        12,
+        14,
+        16,
+        20,
+        24,
+        32,
+        64
+      ],
+      "step": null,
+      "default": 7,
+      "ui_group": "SPECULATIVE-MTP",
+      "note": "MTP: maximum draft tokens per speculative step.",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": true,
+      "essentialsHiddenValues": [
+        12,
+        8,
+        14,
+        16
+      ]
+    },
+    {
+      "key": "mtp_n_min",
+      "label": "DRAFT-N-MIN",
+      "flag": "--spec-draft-n-min",
+      "flag_pair": [],
+      "ptype": "arg_select",
+      "values": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        8
+      ],
+      "step": null,
+      "default": 2,
+      "ui_group": "SPECULATIVE-MTP",
+      "note": "MTP: minimum draft tokens per speculative step.",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": true,
+      "essentialsHiddenValues": [
+        4,
+        5
+      ]
+    },
+    {
+      "key": "mtp_p_min",
+      "label": "DRAFT-P-MIN",
+      "flag": "--spec-draft-p-min",
+      "flag_pair": [],
+      "ptype": "arg_select",
+      "values": [
+        0,
+        0.25,
+        0.5,
+        0.6
+      ],
+      "step": null,
+      "default": 0,
+      "ui_group": "SPECULATIVE-MTP",
+      "note": "MTP: minimum speculative decoding probability (greedy).",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": true,
+      "essentialsHiddenValues": [
+        0.6
+      ]
+    },
+    {
+      "key": "mtp_draft_model",
+      "label": "DRAFT-MODEL",
+      "flag": "--spec-draft-model",
+      "flag_pair": [],
+      "ptype": "logic_only",
+      "values": [
+        "off",
+        "auto"
+      ],
+      "step": null,
+      "default": "off",
+      "ui_group": "SPECULATIVE-MTP",
+      "note": "External MTP head GGUF. With a path set, Boost emits --spec-type draft-mtp plus -md; left off, MTP uses the target's baked-in nextn layers.",
+      "pattern": "*mtp*",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": true
+    },
+    {
+      "key": "dflash_n_max",
+      "label": "DRAFT-N-MAX",
+      "flag": "--spec-draft-n-max",
+      "flag_pair": [],
+      "ptype": "arg_select",
+      "values": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        12,
+        16,
+        20
+      ],
+      "step": null,
+      "default": 7,
+      "ui_group": "SPECULATIVE-DFLASH",
+      "note": "DFlash: maximum draft tokens per speculative step.",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": true,
+      "essentialsHiddenValues": [
+        8,
+        12
+      ]
+    },
+    {
+      "key": "dflash_n_min",
+      "label": "DRAFT-N-MIN",
+      "flag": "--spec-draft-n-min",
+      "flag_pair": [],
+      "ptype": "arg_select",
+      "values": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "step": null,
+      "default": 2,
+      "ui_group": "SPECULATIVE-DFLASH",
+      "note": "DFlash: minimum draft tokens per speculative step.",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": true,
+      "essentialsHiddenValues": [
+        4,
+        5
+      ]
+    },
+    {
+      "key": "dflash_p_min",
+      "label": "DRAFT-P-MIN",
+      "flag": "--spec-draft-p-min",
+      "flag_pair": [],
+      "ptype": "arg_select",
+      "values": [
+        0,
+        0.25,
+        0.5
+      ],
+      "step": null,
+      "default": 0,
+      "ui_group": "SPECULATIVE-DFLASH",
+      "note": "DFlash/DFlash2/LiliCorr: minimum speculative probability (greedy only; omitted when probabilistic sampling is active).",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": true
+    },
+    {
+      "key": "dflash_draft_model",
+      "label": "DRAFT-MODEL",
+      "flag": "--spec-draft-model",
+      "flag_pair": [],
+      "ptype": "logic_only",
+      "values": [
+        "off",
+        "auto"
+      ],
+      "step": null,
+      "default": "off",
+      "ui_group": "SPECULATIVE-DFLASH",
+      "note": "External DFlash draft GGUF path. Set via Boost Get/Change draft.",
+      "pattern": "*dflash*",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": true
+    },
+    {
+      "key": "dflash_sampling",
+      "label": "DRAFT-SAMPLING",
+      "flag": "--spec-draft-sampling",
+      "flag_pair": [],
+      "ptype": "arg_select",
+      "values": [
+        "greedy",
+        "probabilistic"
+      ],
+      "step": null,
+      "default": "greedy",
+      "ui_group": "SPECULATIVE-DFLASH",
+      "note": "DFlash2 only: greedy argmax or probabilistic draft sampling with target rejection.",
+      "pattern": "",
+      "sub_params": null,
+      "dock": "",
+      "hidden_default": true
+    }
+  ],
+  "groupOrder": [
+    "USER-ADDED-FROM-CATALOG",
+    "CORE",
+    "PERFORMANCE",
+    "SAMPLER",
+    "DEV-WORKFLOW",
+    "FEATURE-FLAGS",
+    "EXPERTS",
+    "SPECULATIVE-NGRAM",
+    "SPECULATIVE-MTP",
+    "SPECULATIVE-DFLASH"
+  ],
+  "protectedGroups": []
 }
