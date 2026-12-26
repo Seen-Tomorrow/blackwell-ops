@@ -20,10 +20,11 @@ readiness.
      memory ledger, `/vitals`, lazy load progress, uncached checkpoint/prompt-save guards, Windows
      crash log, DSV4 multi-GPU HC fix, iterative meta split-state fix, structured `--fit-print json`)
      + `moe-cache-smart` + `virtual-reap`. Keeps `EDGE` a clean, comparable vanilla-kernel baseline.
-   - **`exp` (`"all"` — all 29 patches):** Automatically includes every `ggml-master-*.patch` file
-     (Blackwell `sm_120a` fast path, P2P AllReduce, whole-graph P2P, DSV4.1 unified KV, CPU/SPEC
-     scaling, CUDA graph caching, large pages, fast tensor load). Promoting a proven patch `EXP → EDGE`
-     is a 1-line addition to `tiers.core` in `profiles.json`.
+   - **`exp` (`"all"` — all 30 patches):** Automatically includes every `ggml-master-*.patch` file
+     (Blackwell `sm_120a` fast path, P2P AllReduce, whole-graph P2P, DFlash2 tensor-split + GPU
+     `--backend-sampling`, DSV4.1 unified KV, CPU/SPEC scaling, CUDA graph caching, large pages,
+     fast tensor load). Promoting a proven patch `EXP → EDGE` is a 1-line addition to `tiers.core`
+     in `profiles.json`.
    - `git_hard_sync_branch` / `git_hard_sync_commit` run `git clean -fd` after `git reset --hard`
      so untracked `EXP`-only files (`bw-*.cu`, etc.) never leak into an `EDGE` build.
 4. **Health gate.** Run `npm run check:patches` after any patch edit, `profiles.json` change, or
@@ -37,39 +38,40 @@ readiness.
 
 ---
 
-## 2. Alphabetical Apply-Order Master Index (29 Patches)
+## 2. Alphabetical Apply-Order Master Index (30 Patches)
 
 | # | Patch (`ggml-master-*.patch`) | Profile | Diff Size (Files) | Domain | Upstream Files Touched | Shared-File Order / Deps | PR Tier |
 |---:|---|---|---:|---|---|---|---|
 | 1 | `allreduce-p2p` | `EXP` | `+356/-48` (1) | Multi-GPU P2P | `allreduce.cu` | Base for `whole-graph-p2p` | Tier 1 |
-| 2 | `blackwell-core` | `EXP` | `+776/-0` (3) | Blackwell Fast Path | `bw-common.{cu,cuh}`, `ggml-cuda.cu` | Base for `blackwell-fattn`, `blackwell-mm`, `vitals-endpoint` | Tier 2 |
+| 2 | `blackwell-core` | `EXP` | `+788/-0` (3) | Blackwell Fast Path | `bw-common.{cu,cuh}`, `ggml-cuda.cu` | Base for `blackwell-fattn`, `blackwell-mm`, `vitals-endpoint` | Tier 2 |
 | 3 | `blackwell-fattn` | `EXP` | `+2518/-0` (3) | Blackwell Fast Path | `bw-fattn.{cu,cuh}`, `fattn.cu` | Uses `blackwell-core` | Tier 2 |
 | 4 | `blackwell-mm` | `EXP` | `+3572/-0` (7) | Blackwell Fast Path | `bw-mm*.{cu,cuh}`, `bw-moe.cuh`, `mm.cu`, `mmq.cu` | Uses `blackwell-core` | Tier 2 |
 | 5 | `cuda-graph-ttl` | `EXP` | `+28/-13` (1) | CUDA Graphs | `ggml-cuda.cu` | Before `cuda-shape-cache` | Tier 1 |
-| 6 | `cuda-shape-cache` | `EXP` | `+85/-12` (1) | CUDA Graphs | `ggml-cuda.cu` | After `cuda-graph-ttl` | Tier 1 |
-| 7 | `dsv4-hc-pre-mgpu` | `core` | `+2/-2` (2) | Multi-GPU Fix | `deepseek41.cpp`, `dspark.cpp` | Before `dsv4-unified-kv` | Tier 1 |
-| 8 | `dsv4-unified-kv` | `EXP` | `+1000/-147` (5) | DSV4.1 Unified KV | `llama-kv-cache-dsv4.{h,cpp}`, `llama-graph.cpp`, `models.h`, `deepseek41.cpp` | After `dsv4-hc-pre-mgpu`; before `memory-ledger`, `spec-scale-opt` | Tier 2 |
-| 9 | `fast-cpu-sampling` | `EXP` | `+483/-48` (1) | CPU / Concurrency | `common/sampling.cpp` | Standalone (read by `vitals-endpoint`) | Tier 2 |
-| 10 | `lazy-load-progress` | `core` | `+15/-2` (2) | Model Loader | `llama-model-loader.{h,cpp}` | Before `tensor-split-fast-load`, `virtual-reap` | Tier 1 |
-| 11 | `memory-endpoint` | `core` | `+41/-0` (3) | Observability | `server-context.{h,cpp}`, `server.cpp` | Before `memory-ledger` | App |
-| 12 | `memory-ledger` | `core` | `+232/-11` (16) | Observability | `fit.cpp`, `llama.h`, `llama-{context,kv-cache*,memory-*,model,moe-cache}.cpp`, `server-memory-ledger.*`, `server*.cpp`, `CMakeLists.txt` | After `memory-endpoint`, `dsv4-unified-kv`; before `vitals-endpoint` | App |
-| 13 | `meta-split-state-iterative` | `core` | `+109/-1` (1) | Win32 Stability | `ggml-backend-meta.cpp` | Before `tensor-split-fast-load`, `whole-graph-p2p` | Tier 1 |
-| 14 | `moe-cache-smart` | `core` | `+1050/-2` (2) | MoE Offload | `llama-moe-cache-ext.h`, `llama-moe-cache.cpp` | After `memory-ledger` | Tier 2 |
-| 15 | `no-checkpoint-uncached` | `core` | `+1/-1` (1) | Cache Hygiene | `server-context.cpp` | Independent hunk | Tier 1 |
-| 16 | `no-prompt-save-uncached` | `core` | `+3/-1` (1) | Cache Hygiene | `server-context.cpp` | Independent hunk | Tier 1 |
-| 17 | `parallel-sampling` | `EXP` | `+151/-2` (1) | CPU / Concurrency | `server-context.cpp` | Before `win-thread-affinity` | Tier 2 |
-| 18 | `server-queue-mailbox` | `EXP` | `+154/-83` (2) | CPU / Concurrency | `server-queue.{h,cpp}` | Standalone | Tier 2 |
-| 19 | `spec-pipeline-opt` | `EXP` | `+566/-160` (3) | Speculative Decoding | `speculative.{h,cpp}`, `server-context.cpp` | Pairs with `spec-scale-opt` | Tier 2 |
-| 20 | `spec-scale-opt` | `EXP` | `+279/-68` (11) | Speculative Decoding | `common.h`, `argmax.cu`, `llama-{batch,context,graph,kv-cache,memory-*}.*` | After `dsv4-unified-kv`; pairs with `spec-pipeline-opt` | Tier 2 |
-| 21 | `telemetry-sse` | `core` | `+359/-0` (4) | Observability | `server-common.h`, `server-context.cpp`, `server-http.cpp`, `server.cpp` | Before `vitals-endpoint`, `win-thread-affinity` | App |
-| 22 | `tensor-split-fast-load` | `EXP` | `+274/-19` (3) | Model Loader | `ggml-backend-meta.cpp`, `ggml-cuda.cu`, `llama-model-loader.cpp` | After `meta-split-state-iterative`, `lazy-load-progress` | Tier 1 |
-| 23 | `virtual-reap` | `core` | `+1156/-92` (7) | MoE Pruning | `topk-moe.cu`, `llama-{context,model,model-loader}.*`, `llama-reap.h` | After `spec-scale-opt`, `tensor-split-fast-load` | Tier 1 (`topk-moe`) + Tier 3 |
-| 24 | `vitals-endpoint` | `core` | `+546/-5` (4) | Observability | `ggml-cuda.cu`, `server-context.{h,cpp}`, `server.cpp` | After `blackwell-core`, `memory-ledger`, `telemetry-sse` | App |
-| 25 | `whole-graph-p2p` | `EXP` | `+768/-5` (4) | Multi-GPU P2P | `ggml-backend-meta.cpp`, `allreduce.{cu,cuh}`, `ggml-cuda.cu` | After `allreduce-p2p`, `meta-split-state-iterative`, `vitals-endpoint` | Tier 2 |
-| 26 | `win-crash-log` | `core` | `+131/-1` (1) | Windows Forensics | `server.cpp` | After `vitals-endpoint` | App / Tier 1 |
-| 27 | `win-large-pages` | `EXP` | `+198/-0` (2) | Windows Memory | `ggml-backend.cpp`, `ggml-cuda.cu` | After `whole-graph-p2p` | Tier 1 |
-| 28 | `win-thread-affinity` | `EXP` | `+91/-1` (1) | CPU / Concurrency | `server-context.cpp`, `server-http.cpp` | After `parallel-sampling`, `telemetry-sse` | Tier 2 |
-| 29 | `z-fit-print` | `core` | `+896/-48` (12) | Pre-Launch VRAM Probe | `ggml-backend.h`, `ggml-backend-meta.cpp`, `llama-{model,memory,context,ext}.*`, `common/{arg,common,fit}.*`, `tools/fit-params/fit-params.cpp` | Last (`z-*`); Meta per-GPU breakdown, `--fit-print json`, draft/MTP, `BW_FAST` repack estimator | App |
+| 6 | `cuda-shape-cache` | `EXP` | `+96/-15` (1) | CUDA Graphs | `ggml-cuda.cu` | After `cuda-graph-ttl` | Tier 1 |
+| 7 | `dflash-tensor-split` | `EXP` | `+98/-28` (4) | Speculative / Multi-GPU | `common.cpp`, `llama-model.cpp`, `llama-context.cpp`, `dflash2.cpp` | Before `memory-ledger`, `spec-scale-opt`, `virtual-reap`, `z-fit-print` | Tier 1 |
+| 8 | `dsv4-hc-pre-mgpu` | `core` | `+2/-2` (2) | Multi-GPU Fix | `deepseek41.cpp`, `dspark.cpp` | Before `dsv4-unified-kv` | Tier 1 |
+| 9 | `dsv4-unified-kv` | `EXP` | `+1000/-147` (5) | DSV4.1 Unified KV | `llama-kv-cache-dsv4.{h,cpp}`, `llama-graph.cpp`, `models.h`, `deepseek41.cpp` | After `dsv4-hc-pre-mgpu`; before `memory-ledger`, `spec-scale-opt` | Tier 2 |
+| 10 | `fast-cpu-sampling` | `EXP` | `+483/-48` (1) | CPU / Concurrency | `common/sampling.cpp` | Standalone (read by `vitals-endpoint`) | Tier 2 |
+| 11 | `lazy-load-progress` | `core` | `+15/-2` (2) | Model Loader | `llama-model-loader.{h,cpp}` | Before `tensor-split-fast-load`, `virtual-reap` | Tier 1 |
+| 12 | `memory-endpoint` | `core` | `+41/-0` (3) | Observability | `server-context.{h,cpp}`, `server.cpp` | Before `memory-ledger` | App |
+| 13 | `memory-ledger` | `core` | `+232/-11` (16) | Observability | `fit.cpp`, `llama.h`, `llama-{context,kv-cache*,memory-*,model,moe-cache}.cpp`, `server-memory-ledger.*`, `server*.cpp`, `CMakeLists.txt` | After `memory-endpoint`, `dsv4-unified-kv`; before `vitals-endpoint` | App |
+| 14 | `meta-split-state-iterative` | `core` | `+109/-1` (1) | Win32 Stability | `ggml-backend-meta.cpp` | Before `tensor-split-fast-load`, `whole-graph-p2p` | Tier 1 |
+| 15 | `moe-cache-smart` | `core` | `+1050/-2` (2) | MoE Offload | `llama-moe-cache-ext.h`, `llama-moe-cache.cpp` | After `memory-ledger` | Tier 2 |
+| 16 | `no-checkpoint-uncached` | `core` | `+1/-1` (1) | Cache Hygiene | `server-context.cpp` | Independent hunk | Tier 1 |
+| 17 | `no-prompt-save-uncached` | `core` | `+3/-1` (1) | Cache Hygiene | `server-context.cpp` | Independent hunk | Tier 1 |
+| 18 | `parallel-sampling` | `EXP` | `+151/-2` (1) | CPU / Concurrency | `server-context.cpp` | Before `win-thread-affinity` | Tier 2 |
+| 19 | `server-queue-mailbox` | `EXP` | `+154/-83` (2) | CPU / Concurrency | `server-queue.{h,cpp}` | Standalone | Tier 2 |
+| 20 | `spec-pipeline-opt` | `EXP` | `+566/-160` (3) | Speculative Decoding | `speculative.{h,cpp}`, `server-context.cpp` | Pairs with `spec-scale-opt` | Tier 2 |
+| 21 | `spec-scale-opt` | `EXP` | `+282/-69` (11) | Speculative Decoding | `common.h`, `argmax.cu`, `llama-{batch,context,graph,kv-cache,memory-*}.*` | After `dsv4-unified-kv`; pairs with `spec-pipeline-opt` | Tier 2 |
+| 22 | `telemetry-sse` | `core` | `+359/-0` (4) | Observability | `server-common.h`, `server-context.cpp`, `server-http.cpp`, `server.cpp` | Before `vitals-endpoint`, `win-thread-affinity` | App |
+| 23 | `tensor-split-fast-load` | `EXP` | `+274/-19` (3) | Model Loader | `ggml-backend-meta.cpp`, `ggml-cuda.cu`, `llama-model-loader.cpp` | After `meta-split-state-iterative`, `lazy-load-progress` | Tier 1 |
+| 24 | `virtual-reap` | `core` | `+1156/-92` (7) | MoE Pruning | `topk-moe.cu`, `llama-{context,model,model-loader}.*`, `llama-reap.h` | After `spec-scale-opt`, `tensor-split-fast-load` | Tier 1 (`topk-moe`) + Tier 3 |
+| 25 | `vitals-endpoint` | `core` | `+546/-5` (4) | Observability | `ggml-cuda.cu`, `server-context.{h,cpp}`, `server.cpp` | After `blackwell-core`, `memory-ledger`, `telemetry-sse` | App |
+| 26 | `whole-graph-p2p` | `EXP` | `+773/-5` (4) | Multi-GPU P2P | `ggml-backend-meta.cpp`, `allreduce.{cu,cuh}`, `ggml-cuda.cu` | After `allreduce-p2p`, `meta-split-state-iterative`, `vitals-endpoint` | Tier 2 |
+| 27 | `win-crash-log` | `core` | `+131/-1` (1) | Windows Forensics | `server.cpp` | After `vitals-endpoint` | App / Tier 1 |
+| 28 | `win-large-pages` | `EXP` | `+198/-0` (2) | Windows Memory | `ggml-backend.cpp`, `ggml-cuda.cu` | After `whole-graph-p2p` | Tier 1 |
+| 29 | `win-thread-affinity` | `EXP` | `+91/-1` (1) | CPU / Concurrency | `server-context.cpp`, `server-http.cpp` | After `parallel-sampling`, `telemetry-sse` | Tier 2 |
+| 30 | `z-fit-print` | `core` | `+896/-48` (12) | Pre-Launch VRAM Probe | `ggml-backend.h`, `ggml-backend-meta.cpp`, `llama-{model,memory,context,ext}.*`, `common/{arg,common,fit}.*`, `tools/fit-params/fit-params.cpp` | Last (`z-*`); Meta per-GPU breakdown, `--fit-print json`, draft/MTP, `BW_FAST` repack estimator | App |
 
 ---
 
@@ -90,7 +92,9 @@ and compatible with both CUDA 13.4 (`edge`, multi-arch `sm_86;sm_89;sm_120a`) an
   - **Env vars:** `GGML_CUDA_BLACKWELL_FAST` (default `0`), `_MM`, `_MOE`, `_FATTN`, `_MIN_N` (`64`),
     `_QUANT_MODE` (`mxfp8`|`bf16`|`off`), `_FATTN_MODE` (`mxfp8`|`fp16`|`off`), `_FATTN_MIN_Q` (`64`),
     `_FATTN_MIN_KV` (`512`), `_NVFP4_W4A8`, `_FP4_FASTQ` (`0`), `_REPACK_CACHE` (`1`),
-    `_REPACK_ASYNC` (`0`), `_REPACK_FLOOR_GB` (`12`), `_AUTOTUNE` (`1`), `_TRACE` (`0`).
+    `_REPACK_ASYNC` (`0`), `_REPACK_FLOOR_GB` (`12`), `_AUTOTUNE` (`1`), `GGML_CUDA_BW_AUTOTUNE_MIN_N`
+    (`512` — gates live 3-iter cuBLASLt timing sweeps to large prefill batches so dynamic speculative
+    / slot-drain shapes never stall mid-decode for 100+ ms), `_TRACE` (`0`).
   - **Invariants / gotchas:** Never `cudaMalloc`, `cudaStreamCreate`, or `cudaStreamSynchronize`
     while `bw_stream_is_capturing(stream)` is true. `bw_lt_select_algo` enforces
     `heur[i].workspaceSize <= ws_size` on both autotune and capture paths. Repack cache preserves
@@ -188,7 +192,10 @@ and compatible with both CUDA 13.4 (`edge`, multi-arch `sm_86;sm_89;sm_120a`) an
     and `ggml_cuda_ar_kernel_graph` (2-slot contiguous 4 MiB BAR1 ring + per-block device-side
     monotonic sequence counters — zero host syncs and zero host-supplied tokens on replay).
   - **Env vars:** `GGML_CUDA_AR_GRAPH` (default `1`), `GGML_CUDA_AR_GRAPH_CHUNK_NODES` (default `256`,
-    `0` = unchunked), `GGML_CUDA_AR_GRAPH_CACHE_MAX` (default `32`).
+    `0` = unchunked), `GGML_CUDA_AR_GRAPH_CACHE_MAX` (default `128`).
+  - **Arena-invariant keys & properties:** `ggml_cuda_meta_graph_key` hashes `nodes[0]->data` and
+    `node_props` canonicalizes ephemeral `src`/`view_src` host pointers so meta-backend's two-arena
+    `stc_compute` ping-pong shares one captured graph entry per shape instead of duplicating captures.
   - **Critical invariant (Deadlock Prevention):** Deep models (e.g. 60-layer DSV4.1 with ~5,500 ggml
     nodes / ~7,500+ CUDA kernels) **must** be partitioned into bounded chunks along subgraph boundaries
     (`GGML_CUDA_AR_GRAPH_CHUNK_NODES`, default `256`) and uploaded on **both** GPUs (`cudaGraphUpload`)
@@ -255,14 +262,34 @@ and compatible with both CUDA 13.4 (`edge`, multi-arch `sm_86;sm_89;sm_120a`) an
     (`0` disables eviction), and shifts timestamps across idle pauses.
 
 - **`ggml-master-cuda-shape-cache.patch`** (`EXP`, Tier 1 PR)
-  - **Purpose:** Keys `cuda_graphs` by an O(1) 32-node FNV-1a shape signature encoded as `const void *`
-    (preserving `common-context.cuh` ABI) instead of raw `cgraph->nodes[0]`, caps entries via
-    `GGML_CUDA_GRAPH_CACHE_MAX` (`4096`), and LRU-evicts when free VRAM drops below 4 GiB. Eliminates
-    graph thrashing under variable-batch / speculative decode (`×32` MTP dropped from 83% ungraphed).
+  - **Purpose:** Keys `cuda_graphs` by an O(1) 32-node FNV-1a shape signature using `nodes[0]->data`
+    encoded as `const void *` (preserving `common-context.cuh` ABI), canonicalizes ephemeral
+    `src`/`view_src` host pointers across meta-backend's `stc_compute` ping-pong arenas, caps entries
+    via `GGML_CUDA_GRAPH_CACHE_MAX` (`4096`), and LRU-evicts when free VRAM drops below 4 GiB.
+    Eliminates graph thrashing under variable-batch / speculative decode (`×32` MTP dropped from 83%
+    ungraphed).
 
 ---
 
 ### D. Speculative Decoding & Concurrency Scaling
+
+- **`ggml-master-dflash-tensor-split.patch`** (`EXP`, Tier 1 PR)
+  - **Purpose:** Fixes the upstream `GGML_ASSERT(src_ss[0].axis != GGML_BACKEND_SPLIT_AXIS_0)` crash
+    when running `DFlash` / `DFlash2` under `--split-mode tensor`, skips wasted anchor compute, and
+    unlocks GPU `--backend-sampling` on tensor-split launches:
+    - *Auto-mirrored output head (`llama-model.cpp`, `common.cpp`):* Mirrors `output.weight` and
+      `output.bias` (`GGML_BACKEND_SPLIT_AXIS_MIRRORED`) when `arch == LLM_ARCH_DFLASH` or when
+      `LLAMA_META_MIRROR_OUTPUT=1` (automatically set by `common_model_params_to_llama` under
+      `SPLIT_MODE_TENSOR` when a draft model, MTP draft backend sampling, or `--backend-sampling` is
+      configured; SPEC-OFF launches without `--backend-sampling` keep `output.weight` split with zero
+      extra VRAM; `llama-fit-params --fit-print json` reflects the exact mirrored VRAM automatically).
+    - *GPU `--backend-sampling` unlock (`llama-context.cpp`):* Allows `set_sampler()` on
+      `SPLIT_MODE_TENSOR` whenever `model.output` is `MIRRORED` (eliminating multi-slot logits PCIe
+      D2H copies; bit-exact on both `temp=0` batched `ggml_argmax` and seeded `temp=0.7` chains).
+    - *DFlash2 anchor skip (`src/models/dflash2.cpp`):* When `n_outputs == 0` and `block_size > 1`,
+      slices out the unused anchor row (`pos = 0`) before `build_logits`, `ggml_top_k`, and
+      `dflash_selector_hidden`, cutting draft `lm_head` + `top_k` work by 12.5% (`n_max=7`) to 25%
+      (`n_max=3`), 100% bit-exact.
 
 - **`ggml-master-fast-cpu-sampling.patch`** (`EXP`, Tier 2 PR)
   - **Purpose:** SSE2 read-only fast CPU sampling path in `common/sampling.cpp` (enabled by default;
@@ -392,12 +419,15 @@ and compatible with both CUDA 13.4 (`edge`, multi-arch `sm_86;sm_89;sm_120a`) an
 | `GGML_CUDA_BLACKWELL_FAST_REPACK_CACHE` | `1` (`0` for `stream`/`async`) | `cuda_bw_repack` | BW Repack (`CACHE`/`STREAM`/`ASYNC`) | `blackwell-core` / `blackwell-mm` |
 | `GGML_CUDA_BLACKWELL_FAST_REPACK_ASYNC` | `0` (`1` for `async`) | `cuda_bw_repack` | BW Repack (`ASYNC`) | `blackwell-core` / `blackwell-mm` |
 | `GGML_CUDA_BLACKWELL_FAST_REPACK_FLOOR_GB` | `12` | — (env) | — | `blackwell-core` |
+| `GGML_CUDA_BW_AUTOTUNE_MIN_N` | `512` | — (env) | — | `blackwell-core` |
 | `GGML_CUDA_P2P` / `GGML_CUDA_AR_P2P` | `0` / inherits | `cuda_p2p` | CUDA P2P | `allreduce-p2p` |
 | `GGML_CUDA_AR_P2P_SLOTS` | `2` | `cuda_ar_p2p_slots` | AR P2P Ring Slots (`2/16/32/64`) | `allreduce-p2p` |
 | `GGML_CUDA_AR_P2P_BLOCKS` | `0` (auto=8) | `cuda_ar_p2p_blocks` | AR P2P Blocks (`0/1/2/4/8`) | `allreduce-p2p` |
 | `GGML_CUDA_AR_P2P_SPIN_NS` | `20` | `cuda_ar_p2p_spin_ns` | AR P2P Spin ns (`0/20/100`) | `allreduce-p2p` |
 | `GGML_CUDA_AR_GRAPH` | `1` (when P2P on) | `cuda_ar_graph` | Whole-Model AR Graph | `whole-graph-p2p` |
 | `GGML_CUDA_AR_GRAPH_CHUNK_NODES` | `256` (`0`=unchunked) | — (env) | — | `whole-graph-p2p` |
+| `GGML_CUDA_AR_GRAPH_CACHE_MAX` | `128` | — (env) | — | `whole-graph-p2p` |
+| `LLAMA_META_MIRROR_OUTPUT` | auto (`1` for draft/MTP/`--backend-sampling` on tensor) | — (env) | — | `dflash-tensor-split` |
 | `GGML_CUDA_PDL` | `1` | `cuda_pdl` | CUDA PDL | upstream + `vitals-endpoint` |
 | `GGML_CUDA_GRAPH_DEBUG` | `0` | `cuda_graph_debug` | CUDA Graph Debug | upstream + `vitals-endpoint` |
 | `GGML_CUDA_GRAPH_TTL_S` | `300` | — (env) | — | `cuda-graph-ttl` |

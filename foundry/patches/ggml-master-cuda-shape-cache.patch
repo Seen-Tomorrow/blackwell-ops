@@ -75,10 +75,10 @@ index a47df7325..c7c99e129 100644
  
  static const void * ggml_cuda_graph_get_key(ggml_cgraph * cgraph) {
 -    return cgraph->nodes[0];
-+    // O(1) shape signature: mix arena pointer (nodes[0]) with n_nodes + head/tail/strided
++    // O(1) shape signature: mix device data pointer (nodes[0]->data) with n_nodes + head/tail/strided
 +    // node ops & dimensions so distinct batch/slot shapes get separate CUDA graph cache slots
-+    // without walking all nodes on every call. Encoded as an opaque pointer key to preserve
-+    // ggml_backend_cuda_context's header ABI.
++    // without walking all nodes on every call, while staying invariant across meta-backend
++    // simple_tensor arena ping-pong. Encoded as an opaque pointer key to preserve ABI.
 +    auto mix = [](uint64_t h, uint64_t v) -> uint64_t {
 +        h ^= v;
 +        h *= 1099511628211ULL;
@@ -94,7 +94,7 @@ index a47df7325..c7c99e129 100644
 +    };
 +    uint64_t h = 14695981039346656037ULL;
 +    const int n = cgraph->n_nodes;
-+    h = mix(h, (uint64_t) (uintptr_t) (n > 0 ? cgraph->nodes[0] : nullptr));
++    h = mix(h, (uint64_t) (uintptr_t) (n > 0 ? cgraph->nodes[0]->data : nullptr));
 +    h = mix(h, (uint64_t) n);
 +    if (n <= 32) {
 +        for (int i = 0; i < n; ++i) {
@@ -123,7 +123,36 @@ index a47df7325..c7c99e129 100644
      ggml_cuda_graph * graph = cuda_ctx->cuda_graph(graph_key);
  
      if (cgraph->uid != 0 &&
-@@ -3239,7 +3312,7 @@ static enum ggml_status ggml_backend_cuda_graph_compute(ggml_backend_t backend,
+@@ -2840,17 +2913,25 @@ static bool ggml_cuda_graph_update_required(ggml_backend_cuda_context * cuda_ctx
+     for (int i = 0; i < cgraph->n_nodes; i++) {
+         ggml_cuda_graph::node_properties prop = {};
+         memcpy(&prop.node, cgraph->nodes[i], sizeof(ggml_tensor));
++        // Canonicalize ephemeral host tensor pointers (meta-backend alternates between
++        // two simple_tensor arenas on every graph rebuild, so raw ggml_tensor* values
++        // flip even when all GPU device addresses, shapes, strides, and ops match).
++        prop.node.view_src = reinterpret_cast<ggml_tensor *>(
++            cgraph->nodes[i]->view_src ? cgraph->nodes[i]->view_src->data : nullptr);
+ 
+         // [TAG_CONVERT_SCRATCH] the scratch is not a src of any node, but the captured kernels use its data
+         if (const ggml_tensor * scratch = ggml_cuda_convert_scratch(cgraph->nodes[i])) {
+             prop.extra_data = scratch->data;
+         }
+ 
+         for (int j = 0; j < GGML_MAX_SRC; ++j) {
+             if (cgraph->nodes[i]->src[j]) {
+-                prop.node_src_data_ptrs[j] = cgraph->nodes[i]->src[j]->data;
+-                memcpy(prop.node_src_ne[j], cgraph->nodes[i]->src[j]->ne, sizeof(prop.node_src_ne[j]));
+-                memcpy(prop.node_src_nb[j], cgraph->nodes[i]->src[j]->nb, sizeof(prop.node_src_nb[j]));
++                const ggml_tensor * s = cgraph->nodes[i]->src[j];
++                prop.node.src[j] = reinterpret_cast<ggml_tensor *>(
++                    (uintptr_t) s->type | ((uintptr_t) s->op << 8) | ((uintptr_t) (uint32_t) s->flags << 16));
++                prop.node_src_data_ptrs[j] = s->data;
++                memcpy(prop.node_src_ne[j], s->ne, sizeof(prop.node_src_ne[j]));
++                memcpy(prop.node_src_nb[j], s->nb, sizeof(prop.node_src_nb[j]));
+             }
+         }
+ 
+@@ -3239,7 +3320,7 @@ static enum ggml_status ggml_backend_cuda_graph_compute(ggml_backend_t backend,
          const bool graph_reused     = cgraph->uid != 0 && cgraph->uid == graph->uid;
          const bool graph_compatible = graph_reused || ggml_cuda_graph_check_compability(cgraph);
          if (graph_compatible) {

@@ -124,7 +124,7 @@ new file mode 100644
 index 000000000..4567f8963
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/bw-common.cuh
-@@ -0,0 +1,659 @@
+@@ -0,0 +1,671 @@
 +#pragma once
 +
 +#define GGML_CUDA_BW_COMMON_AVAILABLE 1
@@ -626,6 +626,18 @@ index 000000000..4567f8963
 +
 +// Select and cache the fastest valid cuBLASLt algo for (M, N, K, types, scaleMode).
 +// Safe during CUDA graph capture (uses cached entry or heur[0] without syncing).
++static inline int64_t bw_fast_autotune_min_n() {
++    static const int64_t val = []() -> int64_t {
++        const char * env = std::getenv("GGML_CUDA_BW_AUTOTUNE_MIN_N");
++        if (!env || env[0] == '\0') {
++            return 512;
++        }
++        const long long v = std::atoll(env);
++        return v >= 0 ? (int64_t) v : 512;
++    }();
++    return val;
++}
++
 +static inline bool bw_lt_select_algo(
 +        bw_cublaslt_state & st,
 +        cublasLtHandle_t lt,
@@ -689,7 +701,7 @@ index 000000000..4567f8963
 +    }
 +
 +    const bool capturing = bw_stream_is_capturing(stream);
-+    if (!capturing && bw_fast_autotune_enabled() && ret > 1) {
++    if (!capturing && bw_fast_autotune_enabled() && ret > 1 && key.N >= bw_fast_autotune_min_n()) {
 +        cudaEvent_t ev0 = nullptr, ev1 = nullptr;
 +        if (cudaEventCreate(&ev0) == cudaSuccess && cudaEventCreate(&ev1) == cudaSuccess) {
 +            float best_ms = 1e30f;

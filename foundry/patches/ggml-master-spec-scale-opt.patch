@@ -507,6 +507,17 @@ index 6cd9563b0..014377bec 100644
  
      for (uint32_t s = 0; s < sinfo.n_stream(); ++s) {
          const auto & cells = v_cells[sinfo.strm[s]];
+@@ -1539,7 +1544,9 @@ uint32_t llama_kv_cache::get_n_kv_rows(const llama_ubatch & ubatch) const {
+ 
+     const auto & cells = v_cells[0];
+ 
+-    const uint32_t n_pad_cur = 256;
++    const uint32_t n_pad_cur = (n_slices == 1 && ubatch.n_seqs_unq > 8)
++        ? std::min<uint32_t>(4096u, GGML_PAD(ubatch.n_seqs_unq * 64u, 256u))
++        : 256u;
+ 
+     uint32_t n_max = 0;
+ 
 diff --git a/src/llama-memory-hybrid-idx.cpp b/src/llama-memory-hybrid-idx.cpp
 index 0e26705df..6a39c0b74 100644
 --- a/src/llama-memory-hybrid-idx.cpp

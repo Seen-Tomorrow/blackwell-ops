@@ -530,7 +530,7 @@ index 5bfb959d8..bc12e1357 100644
  #ifdef GGML_USE_NCCL
          for (ncclComm_t comm : comms) {
              NCCL_CHECK(ncclCommDestroy(comm));
-@@ -3305,6 +3376,386 @@ static enum ggml_status ggml_backend_cuda_graph_compute(ggml_backend_t backend,
+@@ -3305,6 +3376,391 @@ static enum ggml_status ggml_backend_cuda_graph_compute(ggml_backend_t backend,
      return GGML_STATUS_SUCCESS;
  }
  
@@ -558,7 +558,7 @@ index 5bfb959d8..bc12e1357 100644
 +        const ggml_cgraph * sg = subgraphs[i * 2];
 +        h = mix(h, (uint64_t) sg->n_nodes);
 +        if (sg->n_nodes > 0) {
-+            h = mix(h, (uint64_t) (uintptr_t) sg->nodes[0]);
++            h = mix(h, (uint64_t) (uintptr_t) sg->nodes[0]->data);
 +            h = mix_node(h, sg->nodes[0]);
 +            h = mix_node(h, sg->nodes[sg->n_nodes - 1]);
 +        }
@@ -575,8 +575,8 @@ index 5bfb959d8..bc12e1357 100644
 +
 +static size_t ggml_cuda_meta_graph_cache_max() {
 +    static const size_t cap = []() -> size_t {
-+        const int v = ggml_cuda_env_int("GGML_CUDA_AR_GRAPH_CACHE_MAX", 32);
-+        return v > 0 ? (size_t) v : 32;
++        const int v = ggml_cuda_env_int("GGML_CUDA_AR_GRAPH_CACHE_MAX", 128);
++        return v > 0 ? (size_t) v : 128;
 +    }();
 +    return cap;
 +}
@@ -759,14 +759,19 @@ index 5bfb959d8..bc12e1357 100644
 +                const ggml_tensor * node = sg->nodes[k];
 +                ggml_cuda_graph::node_properties prop = {};
 +                memcpy(&prop.node, node, sizeof(ggml_tensor));
++                prop.node.view_src = reinterpret_cast<ggml_tensor *>(
++                    node->view_src ? node->view_src->data : nullptr);
 +                if (const ggml_tensor * scratch = ggml_cuda_convert_scratch(node)) {
 +                    prop.extra_data = scratch->data;
 +                }
 +                for (int s = 0; s < GGML_MAX_SRC; ++s) {
 +                    if (node->src[s]) {
-+                        prop.node_src_data_ptrs[s] = node->src[s]->data;
-+                        memcpy(prop.node_src_ne[s], node->src[s]->ne, sizeof(prop.node_src_ne[s]));
-+                        memcpy(prop.node_src_nb[s], node->src[s]->nb, sizeof(prop.node_src_nb[s]));
++                        const ggml_tensor * src = node->src[s];
++                        prop.node.src[s] = reinterpret_cast<ggml_tensor *>(
++                            (uintptr_t) src->type | ((uintptr_t) src->op << 8) | ((uintptr_t) (uint32_t) src->flags << 16));
++                        prop.node_src_data_ptrs[s] = src->data;
++                        memcpy(prop.node_src_ne[s], src->ne, sizeof(prop.node_src_ne[s]));
++                        memcpy(prop.node_src_nb[s], src->nb, sizeof(prop.node_src_nb[s]));
 +                    }
 +                }
 +                if (properties_changed || memcmp(&entry.node_props[prop_idx], &prop, sizeof(prop)) != 0) {
