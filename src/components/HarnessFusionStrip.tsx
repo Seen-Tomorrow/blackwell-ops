@@ -190,7 +190,7 @@ export default function HarnessFusionStrip({
                 }`}
                 onClick={() => chooseLayout(mode)}
               >
-                {mode.toUpperCase()}
+                {mode === "swarm" ? "FLUX" : mode.toUpperCase()}
               </button>
             ))}
           </div>

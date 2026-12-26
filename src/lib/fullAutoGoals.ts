@@ -52,7 +52,7 @@ export const FULL_AUTO_GOAL_PLANS: Record<FullAutoGoal, FullAutoGoalPlan> = {
     throughput: "latency",
   },
   agents: {
-    codingMode: "group",
+    codingMode: "quad",
     speed: "smart",
     brains: "solid",
     think: "on",
@@ -142,14 +142,14 @@ export function canFitSingleGpuForFastest(
 }
 
 /**
- * MAX AGENTS picks Squad (×8) on high-VRAM rigs (≥ 48 GB free) and Group (×4)
+ * MAX AGENTS picks Octa (×8) on high-VRAM rigs (≥ 48 GB free) and Quad (×4)
  * on tighter cards so each agent keeps a usable per-slot context window.
  */
 export function pickAgentsModeForVram(totalFreeGb: number | null | undefined): CodingModeId {
   if (totalFreeGb != null && Number.isFinite(totalFreeGb) && totalFreeGb >= 48) {
-    return "squad";
+    return "octa";
   }
-  return "group";
+  return "quad";
 }
 
 export function fullAutoGoalBatchLabel(goal: FullAutoGoal | null): string | null {

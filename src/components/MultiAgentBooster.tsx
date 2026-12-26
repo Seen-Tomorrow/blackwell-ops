@@ -138,7 +138,7 @@ export interface MultiAgentBoosterProps {
   onPruneConfig?: () => void | Promise<number | void>;
   /**
    * Which product sliders to show. Default all on (Master).
-   * Custom providers pass false for missing template keys (no Solo–Army / Think / Boost fill).
+   * Custom providers pass false for missing template keys (no Solo–Max / Think / Boost fill).
    */
   /**
    * Header mini-toolbar flags (VISION / FLASH-ATT / LOAD-mode).

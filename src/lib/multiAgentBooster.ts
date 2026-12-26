@@ -105,14 +105,17 @@ export interface BrainsOption {
 }
 
 export const CODING_MODE_OPTIONS: CodingModeOption[] = [
-  { id: "solo", label: "Solo", parallel: 1, blurb: "One stream - snappiest single agent" },
-  { id: "twin", label: "Twin", parallel: 2, blurb: "2 agents — twin parallelism" },
-  { id: "group", label: "Group", parallel: 4, blurb: "4 agents in parallel" },
-  { id: "squad", label: "Squad", parallel: 8, blurb: "8 agents — coding swarm sweet spot" },
-  { id: "team", label: "Team", parallel: 16, blurb: "16 agents — heavy harnesses" },
-  { id: "swarm", label: "Swarm", parallel: 24, blurb: "24 agents — wide parallel swarm" },
-  { id: "army", label: "Army", parallel: 32, blurb: "32 agents — max concurrency" },
-  { id: "legion", label: "Legion", parallel: 64, blurb: "64 agents — beyond army scale" },
+  { id: "solo", label: "Solo", parallel: 1, blurb: "1 agent — dedicated single stream" },
+  { id: "pair", label: "Pair", parallel: 2, blurb: "2 agents — dual parallelism" },
+  { id: "quad", label: "Quad", parallel: 4, blurb: "4 agents in parallel" },
+  { id: "octa", label: "Octa", parallel: 8, blurb: "8 agents — multi-agent sweet spot" },
+  { id: "node", label: "Node", parallel: 16, blurb: "16 agents — full node concurrency" },
+  { id: "pool", label: "Pool", parallel: 24, blurb: "24 agents — wide parallel pool" },
+  { id: "mesh", label: "Mesh", parallel: 32, blurb: "32 agents — dense parallel mesh" },
+  { id: "array", label: "Array", parallel: 48, blurb: "48 agents — high-density compute array" },
+  { id: "grid", label: "Grid", parallel: 64, blurb: "64 agents — wide compute grid" },
+  { id: "fabric", label: "Fabric", parallel: 96, blurb: "96 agents — multi-engine fabric scale" },
+  { id: "max", label: "Max", parallel: 128, blurb: "128 agents — maximum parallel ceiling" },
 ];
 
 const PRESET_PARALLEL = new Set(CODING_MODE_OPTIONS.map((o) => o.parallel));
@@ -161,7 +164,7 @@ export function codingModeFromParallel(parallel: number): CodingModeId {
   const exact = CODING_MODE_OPTIONS.find((o) => o.parallel === parallel);
   if (exact) return exact.id;
   if (!Number.isFinite(parallel) || parallel < 1) return "solo";
-  // Custom / non-preset chip (e.g. user-added 128) — exact mark, not nearest preset.
+  // Custom / non-preset chip (e.g. user-added 256) — exact mark, not nearest preset.
   return `p:${Math.floor(parallel)}`;
 }
 
@@ -175,11 +178,11 @@ export function parallelForCodingMode(mode: CodingModeId): number {
 
 /**
  * Build Agents slider options from a value list.
- * Marks not in Solo…Army presets are treated as custom (Assisted user-added).
+ * Marks not in Solo…Max presets are treated as custom (Assisted user-added).
  * Full Auto should pass factory values only; Assisted passes factory + userAdded.
  *
- * `onlyTemplateValues: true` — no Solo…Army fill; empty input → empty options
- * (custom providers with no `parallel` param must not show 1–32 defaults).
+ * `onlyTemplateValues: true` — no Solo…Max fill; empty input → empty options
+ * (custom providers with no `parallel` param must not show 1–128 defaults).
  */
 export function buildAgentOptions(
   parallelValues: (string | number)[] | undefined,
@@ -189,7 +192,7 @@ export function buildAgentOptions(
   const onlyTemplate = opts?.onlyTemplateValues === true;
   const nums = new Set<number>();
   if (!onlyTemplate) {
-    // Named presets so Solo…Army stay available on Master / family templates
+    // Named presets so Solo…Max stay available on Master / family templates
     for (const o of CODING_MODE_OPTIONS) nums.add(o.parallel);
   }
   for (const v of parallelValues ?? []) {

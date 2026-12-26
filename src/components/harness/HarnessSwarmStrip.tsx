@@ -380,7 +380,7 @@ export default function HarnessSwarmStrip({
     <div className={styles.swarmStrip}>
       <div className={styles.heroCard}>
         <div className={styles.heroTop}>
-          <span className={styles.heroTitle}>SWARM TOK/S</span>
+          <span className={styles.heroTitle}>FLUX TOK/S</span>
           <span
             className={`${styles.heroSlotsPill} ${
               summary.activeSlots > 0 ? styles.heroSlotsPillActive : ""

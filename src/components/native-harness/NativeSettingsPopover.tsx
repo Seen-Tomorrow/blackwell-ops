@@ -35,7 +35,7 @@ const PACK_ITEMS: Array<{ key: keyof NativeToolPackPolicy; label: string }> = [
   { key: "winDiag", label: "WIN-DIAG" },
   { key: "winAdmin", label: "WIN-MAINT" },
   { key: "web", label: "WEB" },
-  { key: "swarm", label: "SWARM" },
+  { key: "swarm", label: "FLUX" },
 ];
 
 type Props = {
@@ -127,7 +127,7 @@ export default function NativeSettingsPopover({
 
           <div className={styles.section}>
             <div className={styles.sectionLabel}>
-              <span>SWARM ROUTING</span>
+              <span>FLUX ROUTING</span>
               <span>{(status?.swarmMode ?? "tiered").toUpperCase()}</span>
             </div>
             <div className={styles.segRow}>

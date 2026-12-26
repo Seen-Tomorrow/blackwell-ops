@@ -135,7 +135,7 @@ const SLASH_COMMANDS: SlashCommandDef[] = [
   { id: "fork", label: "/fork", desc: "Fork the current conversation into a new thread", kind: "action" },
   { id: "admin", label: "/admin", desc: "Toggle Administrator elevation (gsudo UAC)", kind: "action" },
   { id: "plan", label: "/plan", desc: "Plan step-by-step before executing changes", kind: "prompt", promptPrefix: "Create a concise step-by-step plan before making any edits: " },
-  { id: "swarm", label: "/swarm", desc: "Fan out work in parallel across WORKER slots", kind: "prompt", promptPrefix: "Fan out this task in parallel using spawn_agent (agent_type: worker, fork_turns: none): " },
+  { id: "flux", label: "/flux", desc: "Fan out work in parallel across WORKER slots", kind: "prompt", promptPrefix: "Fan out this task in parallel using spawn_agent (agent_type: worker, fork_turns: none): " },
   { id: "triage", label: "/triage", desc: "Run Windows PC/Server health triage (events, hw, disks, ports)", kind: "prompt", promptPrefix: "Run a Windows health triage using win_events, win_hw_tree (problems_only: true), win_disk_health, and win_services_ports, and summarize any issues." },
   { id: "gpu-triage", label: "/gpu-triage", desc: "Triage GPU TDRs, driver crashes, WHEA errors, and BSODs", kind: "prompt", promptPrefix: "Run the win-gpu-bsod-triage playbook: check win_events (System, Critical/Error/Warning for nvlddmkm, Display, WHEA-Logger, BugCheck) and win_hw_tree (Display + problems_only). " },
   { id: "storage-triage", label: "/storage-triage", desc: "Triage NVMe/SATA/USB disk health, SMART wear, and storage errors", kind: "prompt", promptPrefix: "Run the win-storage-usb-triage playbook: check win_disk_health, win_events (disk/stornvme/ntfs/USBXHCI), and win_hw_tree (problems_only: true). " },
@@ -996,7 +996,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
 
   const runSlashCommand = async (cmd: SlashCommandDef) => {
     if (cmd.kind === "prompt") {
-      if (cmd.id === "swarm") {
+      if (cmd.id === "flux") {
         const prefix =
           swarmMode === "tiered"
             ? "Fan out this task using spawn_agent (agent_type: worker for parallel subtasks, agent_type: specialist for complex reasoning/review, fork_turns: none): "
@@ -1728,7 +1728,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
           {runningChildren.length > 0 && (
             <div className="harness-swarm-bar">
               <span className="harness-swarm-bar__label type-tiny">
-                ⚡ SWARM ACTIVE · {runningChildren.length} worker
+                ⚡ FLUX ACTIVE · {runningChildren.length} worker
                 {runningChildren.length > 1 ? "s" : ""}
               </span>
               <div className="harness-topbar__group">
@@ -1872,7 +1872,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                 <button
                   type="button"
                   className={`harness-cap-pill${swarmMenuOpen ? " harness-cap-pill--active" : ""}`}
-                  title={`Swarm routing: ${
+                  title={`Flux routing: ${
                     swarmMode === "worker_pool"
                       ? "Workers Only"
                       : swarmMode === "tiered"
@@ -1886,16 +1886,16 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                 >
                   <span>
                     {swarmMode === "worker_pool"
-                      ? "Swarm: Workers"
+                      ? "Flux: Workers"
                       : swarmMode === "tiered"
-                        ? "Swarm: Tiered"
-                        : "Swarm: Brain"}
+                        ? "Flux: Tiered"
+                        : "Flux: Brain"}
                   </span>
                   <span className="harness-caret">▾</span>
                 </button>
                 {swarmMenuOpen && (
                   <div className="harness-tools-popover">
-                    <div className="harness-tools-popover__title type-tiny">SWARM ROUTING MODE</div>
+                    <div className="harness-tools-popover__title type-tiny">FLUX ROUTING MODE</div>
                     <div className="harness-swarm-pool-summary type-tiny">
                       Live pool: {swarmPoolSummary}
                     </div>

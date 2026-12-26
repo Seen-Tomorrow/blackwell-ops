@@ -141,7 +141,7 @@ describe("AUTOPILOT VRAM & metadata sizing", () => {
   });
 
   it("scales MAX AGENTS concurrency from free VRAM", () => {
-    expect(pickAgentsModeForVram(24)).toBe("group");
-    expect(pickAgentsModeForVram(96)).toBe("squad");
+    expect(pickAgentsModeForVram(24)).toBe("quad");
+    expect(pickAgentsModeForVram(96)).toBe("octa");
   });
 });

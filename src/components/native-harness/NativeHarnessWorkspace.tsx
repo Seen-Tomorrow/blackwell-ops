@@ -1141,7 +1141,7 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
             <div className={styles.swarmSection}>
               <div className={styles.sidebarHeader}>
                 <span className={styles.sidebarTitle}>
-                  SWARM AGENTS ({subagentList.length})
+                  FLUX AGENTS ({subagentList.length})
                 </span>
                 {subagentList.some((s) => s.status === "running" || s.status === "queued") && (
                   <button
@@ -1557,7 +1557,7 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
                     ? "THINKING: OFF"
                     : `BUDGET: ${thinkingBudget} TOK`
                   : "BUDGET: AUTO"}
-                {status ? ` · SWARM: ${status.swarmMode.toUpperCase()}` : ""}
+                {status ? ` · FLUX: ${status.swarmMode.toUpperCase()}` : ""}
               </span>
             </div>
           </div>
