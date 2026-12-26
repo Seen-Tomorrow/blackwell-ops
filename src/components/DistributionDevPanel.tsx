@@ -179,6 +179,8 @@ export default function DistributionDevPanel() {
   const [skipTests, setSkipTests] = useState(false);
   const [releaseNotes, setReleaseNotes] = useState("");
   const [draftingNotes, setDraftingNotes] = useState(false);
+  const [controlBusy, setControlBusy] = useState(false);
+  const [controlNotice, setControlNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   /** True only after run_release_plan returned — polling earlier reads the *previous* job
    *  and can stop on "idle" while the new plan is still being built. */
@@ -438,6 +440,21 @@ export default function DistributionDevPanel() {
     }
   }, [dash?.appVersion]);
 
+  const launchControlRoom = useCallback(async () => {
+    if (!isDevBuild()) return;
+    setControlBusy(true);
+    setError(null);
+    setControlNotice(null);
+    try {
+      const msg = await invoke<string>("open_oym_control_room");
+      setControlNotice(msg);
+    } catch (e) {
+      setError(typeof e === "string" ? e : String(e));
+    } finally {
+      setControlBusy(false);
+    }
+  }, []);
+
   const actionsFor = useCallback(
     (phases: Phase[]) => {
       const ids = selectedArtifacts.map((a) => a.id);
@@ -539,6 +556,15 @@ export default function DistributionDevPanel() {
           >
             BUMP
           </button>
+          <button
+            type="button"
+            disabled={controlBusy}
+            onClick={() => void launchControlRoom()}
+            className={configShellStyles.btn}
+            title="Start standalone OYM Control Room (127.0.0.1:7444) or open it if already running"
+          >
+            {controlBusy ? "OPENING…" : "CONTROL ROOM"}
+          </button>
         </>
       }
       subRow={
@@ -562,6 +588,10 @@ export default function DistributionDevPanel() {
         error ? (
           <div className={`${configShellStyles.banner} ${configShellStyles.bannerError}`}>
             {error}
+          </div>
+        ) : controlNotice ? (
+          <div className={configShellStyles.banner}>
+            {controlNotice}
           </div>
         ) : null
       }

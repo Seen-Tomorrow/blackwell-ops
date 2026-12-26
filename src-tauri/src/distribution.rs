@@ -1768,6 +1768,75 @@ fn spawn_detached_plan(
     Ok(())
 }
 
+/// DEV-only launcher for the standalone OYM Control Room (`127.0.0.1:7444`).
+/// Opens the browser immediately if already listening; otherwise spawns
+/// `../oym-link/scripts/start-control.ps1` in its own console window.
+#[tauri::command]
+pub async fn open_oym_control_room() -> Result<String, String> {
+    assert_dev()?;
+
+    let already_up = tokio::task::spawn_blocking(|| {
+        let addr: std::net::SocketAddr = "127.0.0.1:7444".parse().expect("static loopback addr");
+        std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(350)).is_ok()
+    })
+    .await
+    .map_err(|e| format!("probe task failed: {e}"))?;
+
+    if already_up {
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            std::process::Command::new("cmd.exe")
+                .args(["/c", "start", "", "http://127.0.0.1:7444"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+                .map_err(|e| format!("Failed to open browser: {e}"))?;
+        }
+        return Ok("Control Room already running — opened http://127.0.0.1:7444".to_string());
+    }
+
+    let script = repo_root()
+        .parent()
+        .ok_or_else(|| "Cannot resolve parent directory of repo root".to_string())?
+        .join("oym-link")
+        .join("scripts")
+        .join("start-control.ps1");
+    if !script.is_file() {
+        return Err(format!("Control Room launcher not found: {}", script.display()));
+    }
+    let work_dir = script
+        .parent()
+        .and_then(|p| p.parent())
+        .unwrap_or_else(|| std::path::Path::new("."));
+
+    let mut cmd = std::process::Command::new("pwsh.exe");
+    cmd.args([
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        &script.to_string_lossy(),
+    ])
+    .current_dir(work_dir)
+    .stdin(Stdio::null())
+    .stdout(Stdio::null())
+    .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+        cmd.creation_flags(CREATE_NEW_CONSOLE);
+    }
+    cmd.spawn()
+        .map_err(|e| format!("Failed to spawn OYM Control Room: {e}"))?;
+
+    Ok("Started OYM Control Room (http://127.0.0.1:7444)".to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
