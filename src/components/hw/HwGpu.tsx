@@ -234,7 +234,7 @@ export default function HwGpu({
                   <span
                     className="hw-gpu__peak"
                     data-paused={peakPaused ? "true" : undefined}
-                    title={peakPaused ? "Peak paused during model load" : "Session RX peak (excludes model loads)"}
+                    title={peakPaused ? "Peak paused during model load" : "5s rolling RX peak (excludes model loads)"}
                   >
                     {" // "}
                     {pcie.peakRx}
@@ -245,7 +245,7 @@ export default function HwGpu({
                   <span
                     className="hw-gpu__peak"
                     data-paused={peakPaused ? "true" : undefined}
-                    title={peakPaused ? "Peak paused during model load" : "Session TX peak (excludes model loads)"}
+                    title={peakPaused ? "Peak paused during model load" : "5s rolling TX peak (excludes model loads)"}
                   >
                     {" // "}
                     {pcie.peakTx}

@@ -177,7 +177,7 @@ export default function HwNvme({
               <span className={`${styles.cellLabel} ${styles.cellLabelRead}`}>READ</span>
               <p className={styles.cellVal}>{formatPcieRate(summary.totalReadMib)}</p>
               {!compact && (
-                <span className={styles.cellPeak}>
+                <span className={styles.cellPeak} title="5s rolling read peak">
                   // {formatPcieRate(peaks.total.read)}
                 </span>
               )}
@@ -186,7 +186,7 @@ export default function HwNvme({
               <span className={`${styles.cellLabel} ${styles.cellLabelWrite}`}>WRITE</span>
               <p className={styles.cellVal}>{formatPcieRate(summary.totalWriteMib)}</p>
               {!compact && (
-                <span className={styles.cellPeak}>
+                <span className={styles.cellPeak} title="5s rolling write peak">
                   // {formatPcieRate(peaks.total.write)}
                 </span>
               )}
@@ -248,7 +248,7 @@ export default function HwNvme({
                 <span className={styles.ioLabel}>R</span>
                 {formatPcieRate(summary.totalReadMib)}
                 {!compact && (
-                  <span className={styles.peak}>
+                  <span className={styles.peak} title="5s rolling read peak">
                     {" // "}
                     {formatPcieRate(peaks.total.read)}
                   </span>
@@ -258,7 +258,7 @@ export default function HwNvme({
                 <span className={styles.ioLabel}>W</span>
                 {formatPcieRate(summary.totalWriteMib)}
                 {!compact && (
-                  <span className={styles.peak}>
+                  <span className={styles.peak} title="5s rolling write peak">
                     {" // "}
                     {formatPcieRate(peaks.total.write)}
                   </span>
@@ -323,7 +323,7 @@ export default function HwNvme({
                     <span className={styles.ioRate}>
                       R {formatPcieRate(drive.read_mib_per_s)}
                       {!compact && drivePeak && (
-                        <span className={styles.peak}>
+                        <span className={styles.peak} title="5s rolling read peak">
                           {" // "}
                           {formatPcieRate(drivePeak.read)}
                         </span>
@@ -332,7 +332,7 @@ export default function HwNvme({
                     <span className={styles.ioRate}>
                       W {formatPcieRate(drive.write_mib_per_s)}
                       {!compact && drivePeak && (
-                        <span className={styles.peak}>
+                        <span className={styles.peak} title="5s rolling write peak">
                           {" // "}
                           {formatPcieRate(drivePeak.write)}
                         </span>

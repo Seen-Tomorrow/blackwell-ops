@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { GpuInfo } from "../../lib/types";
 import {
   PCIE_LOAD_SETTLE_MIN_MS,
+  PCIE_PEAK_WINDOW_MS,
   pcieLoadSettleMs,
   resetPciePeaks,
   samplePciePeaks,
@@ -90,5 +91,53 @@ describe("usePciePeaks model-load pause", () => {
     const after = samplePciePeaks([gpu(0, 620, 410)], t0 + 3_000 + pcieLoadSettleMs(2));
     expect(after.paused).toBe(false);
     expect(after.peaks[0]).toEqual({ rx: 620, tx: 410 });
+  });
+
+  it("decays transient spikes after the 5s rolling window without needing a model load", () => {
+    const t0 = 100_000;
+    const spike = samplePciePeaks([gpu(0, 14_310, 10_240)], t0);
+    expect(spike.peaks[0]).toEqual({ rx: 14_310, tx: 10_240 });
+    expect(spike.nextDecayMs).toBe(0);
+
+    // Mid-window lower burst followed by idle: peak still holds the 14.31 GB/s spike.
+    const mid = samplePciePeaks([gpu(0, 2_400, 1_100)], t0 + 2_000);
+    expect(mid.peaks[0]).toEqual({ rx: 14_310, tx: 10_240 });
+    expect(mid.nextDecayMs).toBe(PCIE_PEAK_WINDOW_MS - 2_000);
+
+    const idle = samplePciePeaks([gpu(0, 0.5, 0.8)], t0 + 3_000);
+    expect(idle.peaks[0]).toEqual({ rx: 14_310, tx: 10_240 });
+
+    // Once the t0 spike ages out at t0 + 5s, peak steps down to the t0+2s burst.
+    const stepped = samplePciePeaks([gpu(0, 0.5, 0.8)], t0 + PCIE_PEAK_WINDOW_MS);
+    expect(stepped.peaks[0]).toEqual({ rx: 2_400, tx: 1_100 });
+    expect(stepped.nextDecayMs).toBe(2_000);
+
+    // Once the t0+2s burst ages out too, peak settles cleanly to idle with no timer left.
+    const settled = samplePciePeaks([gpu(0, 0.5, 0.8)], t0 + 2_000 + PCIE_PEAK_WINDOW_MS);
+    expect(settled.peaks[0]).toEqual({ rx: 0.5, tx: 0.8 });
+    expect(settled.nextDecayMs).toBe(0);
+  });
+
+  it("expires stale peaks on prune-only timer ticks without re-stamping old telemetry", () => {
+    const t0 = 200_000;
+    samplePciePeaks([gpu(0, 16_000, 8_000)], t0);
+    samplePciePeaks([gpu(0, 1, 2)], t0 + 1_000);
+
+    // Timer tick fires at t0 + 5s while gpus reference is unchanged: prune-only drops the spike.
+    const pruned = samplePciePeaks([gpu(0, 16_000, 8_000)], t0 + PCIE_PEAK_WINDOW_MS, {
+      recordSamples: false,
+    });
+    expect(pruned.peaks[0]).toEqual({ rx: 1, tx: 2 });
+    expect(pruned.nextDecayMs).toBe(0);
+  });
+
+  it("expires stale pre-load peaks during long model loads while still ignoring load spikes", () => {
+    const t0 = 300_000;
+    samplePciePeaks([gpu(0, 500, 300)], t0);
+    syncPciePeakLoadState(true, t0 + 1_000);
+
+    const longLoad = samplePciePeaks([gpu(0, 19_000, 12_000)], t0 + PCIE_PEAK_WINDOW_MS + 1_000);
+    expect(longLoad.paused).toBe(true);
+    expect(longLoad.peaks[0]).toBeUndefined();
   });
 });
