@@ -1095,44 +1095,47 @@ export default function MultiAgentBooster({
       </div>
 
       {hero && onAutoGoal ? (
-        <div className="full-auto-cockpit__body space-y-3">
+        <div className="full-auto-cockpit__body space-y-2">
           {ctxStrip}
-          <div className="full-auto-cockpit__grid-stack">
-            <FullAutoGoalRail
-              goal={autoGoal ?? null}
-              workload={autoWorkload ?? null}
-              hero
-              fitState={autoFitState}
-              fixing={autoFixing}
-              onGoal={onAutoGoal}
-              onWorkload={onAutoWorkload ?? (() => {})}
-              modelDefaultsAvailable={modelDefaultsAvailable}
-              modelDefaultsActive={modelDefaultsActive}
-              onModelDefaults={onModelDefaults}
-              onFix={onAutoFix}
-              onTakeControl={onTakeControl}
-            />
-            {loadoutRail}
-            {loadoutPicker}
+          <div className="full-auto-cockpit__loadout-block">
+            <div className="full-auto-cockpit__grid-stack">
+              <FullAutoGoalRail
+                goal={autoGoal ?? null}
+                workload={autoWorkload ?? null}
+                hero
+                fitState={autoFitState}
+                fixing={autoFixing}
+                onGoal={onAutoGoal}
+                onWorkload={onAutoWorkload ?? (() => {})}
+                modelDefaultsAvailable={modelDefaultsAvailable}
+                modelDefaultsActive={modelDefaultsActive}
+                onModelDefaults={onModelDefaults}
+                onFix={onAutoFix}
+                onTakeControl={onTakeControl}
+              />
+              {loadoutRail}
+              {loadoutPicker}
+            </div>
+            {violetStrip ? (
+              <div className="full-auto-cockpit__footer full-auto-cockpit__footer--actions">
+                {violetStrip}
+              </div>
+            ) : null}
+            {reapStrip ? (
+              <div className="full-auto-cockpit__footer full-auto-cockpit__footer--actions">
+                {reapStrip}
+              </div>
+            ) : null}
           </div>
-          {violetStrip ? (
-            <div className="full-auto-cockpit__footer full-auto-cockpit__footer--actions">
-              {violetStrip}
-            </div>
-          ) : null}
-          {reapStrip ? (
-            <div className="full-auto-cockpit__footer full-auto-cockpit__footer--actions">
-              {reapStrip}
-            </div>
-          ) : null}
         </div>
       ) : null}
 
       {!(hero && onAutoGoal) ? (
         <>
-          <div className="full-auto-cockpit__body space-y-3">
+          <div className="full-auto-cockpit__body space-y-2">
         {ctxStrip}
 
+        <div className="full-auto-cockpit__loadout-block">
         <div className="full-auto-cockpit__grid-stack">
         <div className="full-auto-cockpit__grid">
           {showMemory && memoryOptions.length > 0 && (
@@ -1206,7 +1209,7 @@ export default function MultiAgentBooster({
         {loadoutPicker}
         </div>
 
-        {/* SPEC-EXTRA / draft strip sits above the BATCH/UBATCH instrument row. */}
+        {/* SPEC-EXTRA / draft & REAP strips hug the SPEC/SWAPS rail directly (no divider). */}
         {violetStrip ? (
           <div className="full-auto-cockpit__footer full-auto-cockpit__footer--actions">
             {violetStrip}
@@ -1217,6 +1220,7 @@ export default function MultiAgentBooster({
             {reapStrip}
           </div>
         ) : null}
+        </div>
 
         {instrumentSlot ? (
           <div className="full-auto-cockpit__instruments">{instrumentSlot}</div>

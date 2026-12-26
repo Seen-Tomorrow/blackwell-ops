@@ -370,9 +370,9 @@ function PromptCache({
 /**
  * Instrument row for the ASSISTED cockpit (and the standalone fallback).
  *
- * Cockpit (no BATCH — it lives in the grid): one continuous full-width block split into
- * three compartments — TASK | PROMPT CACHE | TWEAKS. Standalone keeps BATCH and stacks
- * TASK / PROMPT CACHE / TWEAKS beside it.
+ * Cockpit (no BATCH — it lives in the grid): one continuous full-width block with
+ * TASK + PROMPT CACHE + DISK on the top row and a slim TWEAKS row underneath.
+ * Standalone keeps BATCH and stacks TASK / PROMPT CACHE / TWEAKS beside it.
  */
 export function CockpitInstruments({
   defs,
@@ -388,18 +388,14 @@ export function CockpitInstruments({
   modelMeta = null,
   providerId = "",
 }: CockpitInstrumentsProps) {
-  const [tweaksOpen, setTweaksOpen] = useState(false);
-
   return (
     <div
       className={`cockpit-instruments${
         standalone ? " cockpit-instruments--standalone" : ""
-      }${showBatch ? "" : " cockpit-instruments--row"}${
-        tweaksOpen ? " cockpit-instruments--tweaks-open" : ""
-      }`}
+      }${showBatch ? "" : " cockpit-instruments--row"}`}
     >
       {showBatch ? <BatchRangeSlider defs={defs} config={config} onChange={onChange} /> : null}
-      {/* TASK and PROMPT CACHE share one compartment and one line — the presets write
+      {/* TASK and PROMPT CACHE share one full-width row — the presets write
           cache_ram, so the two controls belong side by side, not in separate boxes. */}
       <div className="cockpit-instrument-group">
         <SamplerTask
@@ -418,8 +414,6 @@ export function CockpitInstruments({
         onChange={onChange}
         modelIsMoe={modelIsMoe}
         modelMeta={modelMeta}
-        open={tweaksOpen}
-        onOpenChange={setTweaksOpen}
       />
     </div>
   );

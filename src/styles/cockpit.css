@@ -162,20 +162,25 @@
 }
 
 
+.full-auto-cockpit__loadout-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
 .full-auto-cockpit__footer {
   display: flex;
   justify-content: flex-end;
   align-items: center;
-  margin-top: 0.55rem;
-  padding-top: 0.45rem;
-  border-top: 1px solid var(--cockpit-header-line);
+  margin-top: 0;
+  padding-top: 0;
 }
 
-/* Draft strip + Connect harness share one footer row */
+/* Draft strip + REAP strip hug the SPEC / SWAPS rail cleanly without a divider */
 .full-auto-cockpit__footer--actions {
   justify-content: flex-end;
   align-items: stretch;
-  gap: 0.55rem;
+  gap: 0.35rem;
   flex-wrap: wrap;
 }
 
@@ -187,14 +192,13 @@
 
 
 
-/* SPEC-EXTRA — inline in violet draft strip (Assisted only) */
-.full-auto-cockpit__dflash-get--spec-extra {
+/* SPEC-EXTRA — inline in draft strip (Assisted only); double-class beats base padding below */
+.full-auto-cockpit__dflash-get.full-auto-cockpit__dflash-get--spec-extra {
   max-width: none;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.3rem 0.35rem;
-  padding-left: 0.2rem;
-  padding-right: 0.2rem;
+  gap: 0.25rem 0.35rem;
+  padding: 0.24rem 0.45rem;
 }
 
 /* Keep the MTP/DFlash status next to its action, not floating in the middle
