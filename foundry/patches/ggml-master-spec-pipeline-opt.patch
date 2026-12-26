@@ -441,7 +441,7 @@ index 478a4bcd9..0b1283fa9 100644
                          llama_set_embeddings_nextn_rows(ctx_tgt, n_batch_tgt + seq_id, 1, pending_h[seq_id].data());
                      }
                  }
-@@ -2206,8 +2353,13 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
+@@ -2211,8 +2358,13 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
  
              for (int k = 0; k < n_tokens; ++k) {
                  const auto & t = batch_in.tokens[k];
@@ -455,7 +455,7 @@ index 478a4bcd9..0b1283fa9 100644
 +                }
  
                  // vision tokens carry an embedding instead of an id
-                 const int32_t idx = t.id != LLAMA_TOKEN_NULL
+                 int32_t idx;
 @@ -2226,35 +2378,35 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
                  batch.set_embd_state(idx, { h_row, 1, (size_t) n_embd });
              }

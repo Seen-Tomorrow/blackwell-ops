@@ -266,8 +266,8 @@ index 09ef43122..744c86cd3 100644
 -    }
 +    devs = simple_devs;
  
-     hp_ngl         = llama_model_n_layer(model);
-     if (mparams->load_mtp) {
+     // without MTP the NextN layers hold no weights but the model loader still counts them for n_gpu_layers
+     hp_ngl_skip    = mparams->load_mtp ? 0 : llama_model_n_layer_nextn(model);
 @@ -1046,10 +1072,7 @@ enum common_params_fit_status common_fit_params(
  std::vector<common_memory_breakdown_row> common_memory_breakdown_rows(const struct llama_context * ctx) {
      const auto * model = llama_get_model(ctx);
