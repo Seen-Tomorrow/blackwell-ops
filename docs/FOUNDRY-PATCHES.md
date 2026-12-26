@@ -48,7 +48,7 @@ readiness.
 | 4 | `blackwell-mm` | `EXP` | `+3572/-0` (7) | Blackwell Fast Path | `bw-mm*.{cu,cuh}`, `bw-moe.cuh`, `mm.cu`, `mmq.cu` | Uses `blackwell-core` | Tier 2 |
 | 5 | `cuda-graph-ttl` | `EXP` | `+28/-13` (1) | CUDA Graphs | `ggml-cuda.cu` | Before `cuda-shape-cache` | Tier 1 |
 | 6 | `cuda-shape-cache` | `EXP` | `+96/-15` (1) | CUDA Graphs | `ggml-cuda.cu` | After `cuda-graph-ttl` | Tier 1 |
-| 7 | `dflash-tensor-split` | `EXP` | `+98/-28` (4) | Speculative / Multi-GPU | `common.cpp`, `llama-model.cpp`, `llama-context.cpp`, `dflash2.cpp` | Before `memory-ledger`, `spec-scale-opt`, `virtual-reap`, `z-fit-print` | Tier 1 |
+| 7 | `dflash-tensor-split` | `EXP` | `+116/-29` (5) | Speculative / Multi-GPU | `common.cpp`, `ggml-backend-meta.cpp`, `llama-model.cpp`, `llama-context.cpp`, `dflash2.cpp` | Before `memory-ledger`, `meta-split-state-iterative`, `spec-scale-opt`, `virtual-reap`, `z-fit-print` | Tier 1 |
 | 8 | `dsv4-hc-pre-mgpu` | `core` | `+2/-2` (2) | Multi-GPU Fix | `deepseek41.cpp`, `dspark.cpp` | Before `dsv4-unified-kv` | Tier 1 |
 | 9 | `dsv4-unified-kv` | `EXP` | `+1000/-147` (5) | DSV4.1 Unified KV | `llama-kv-cache-dsv4.{h,cpp}`, `llama-graph.cpp`, `models.h`, `deepseek41.cpp` | After `dsv4-hc-pre-mgpu`; before `memory-ledger`, `spec-scale-opt` | Tier 2 |
 | 10 | `fast-cpu-sampling` | `EXP` | `+483/-48` (1) | CPU / Concurrency | `common/sampling.cpp` | Standalone (read by `vitals-endpoint`) | Tier 2 |
@@ -283,9 +283,15 @@ and compatible with both CUDA 13.4 (`edge`, multi-arch `sm_86;sm_89;sm_120a`) an
       `SPLIT_MODE_TENSOR` when a draft model, MTP draft backend sampling, or `--backend-sampling` is
       configured; SPEC-OFF launches without `--backend-sampling` keep `output.weight` split with zero
       extra VRAM; `llama-fit-params --fit-print json` reflects the exact mirrored VRAM automatically).
-    - *GPU `--backend-sampling` unlock (`llama-context.cpp`):* Allows `set_sampler()` on
-      `SPLIT_MODE_TENSOR` whenever `model.output` is `MIRRORED` (eliminating multi-slot logits PCIe
-      D2H copies; bit-exact on both `temp=0` batched `ggml_argmax` and seeded `temp=0.7` chains).
+    - *GPU `--backend-sampling` unlock + zero-element `GGML_OP_PAD` + GPU-0-only sampling (`llama-context.cpp`, `ggml-backend-meta.cpp`, `llama-graph.cpp`):*
+      Allows `set_sampler()` on `SPLIT_MODE_TENSOR` whenever `model.output` is `MIRRORED`; fixes
+      the `GGML_ASSERT(src_ss[i].axis != GGML_BACKEND_SPLIT_AXIS_UNKNOWN)` crash on `n_outputs == 0`
+      prefill/checkpoint batches (where `ggml_pad(res->t_logits, 0, 1, 0, 0)` pads a 0-element
+      `t_logits` tensor to keep sampling graph topology invariant); pins `"sampling_logits_pad"` to
+      `GGML_BACKEND_SPLIT_AXIS_NONE {1, 0, ...}` (GPU 0 only, with `GGML_OP_CPY` self-ref `ggml_cast`
+      guard) so peer GPUs don't duplicate sampler chains; and isolates large trailing non-AR subgraphs
+      (`> 256` nodes) in `whole-graph-p2p` so per-step active-slot flips never invalidate the captured
+      transformer body. Bit-exact on greedy, `temp=0.7`, and `repeat_penalty`.
     - *DFlash2 anchor skip (`src/models/dflash2.cpp`):* When `n_outputs == 0` and `block_size > 1`,
       slices out the unused anchor row (`pos = 0`) before `build_logits`, `ggml_top_k`, and
       `dflash_selector_hidden`, cutting draft `lm_head` + `top_k` work by 12.5% (`n_max=7`) to 25%

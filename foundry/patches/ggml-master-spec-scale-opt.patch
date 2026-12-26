@@ -411,7 +411,7 @@ index 21967fd74..a2c8ac217 100644
          }
      }
  
-@@ -5000,6 +5022,24 @@ void llm_graph_context::build_sampling() const {
+@@ -5000,6 +5022,25 @@ void llm_graph_context::build_sampling() const {
      // res->t_logits will contain logits for all tokens that want the logits calculated (logits=1 or output=1)
      GGML_ASSERT(res->t_logits != nullptr && "missing t_logits tensor");
  
@@ -435,6 +435,7 @@ index 21967fd74..a2c8ac217 100644
 +
      // the padding row gives the chains without a row of the ubatch a valid input, even with no output at all
      ggml_tensor * logits_t = ggml_pad(ctx0, res->t_logits, 0, 1, 0, 0);
++    ggml_set_name(logits_t, "sampling_logits_pad");
  
 diff --git a/src/llama-graph.h b/src/llama-graph.h
 index ae0b65d4a..c1004d63b 100644

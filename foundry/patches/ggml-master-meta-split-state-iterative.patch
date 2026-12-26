@@ -14,7 +14,7 @@ index 207f1b889..5a6af69de 100644
          ggml_backend_meta_simple_tensor_container & stc, const struct ggml_tensor * tensor, bool assume_sync) {
      // FIXME Currently this function preserves/erases the information in n_segments and nr in an inconsistent way.
      // Since the operations in question are developed specifically for llama.cpp this currently does not manifest as a bug there.
-@@ -1323,6 +1325,112 @@ static struct ggml_backend_meta_split_state ggml_backend_meta_get_split_state(
+@@ -1323,6 +1325,145 @@ static struct ggml_backend_meta_split_state ggml_backend_meta_get_split_state(
      return ret;
  }
  
@@ -30,6 +30,39 @@ index 207f1b889..5a6af69de 100644
 +        if (it != root_ctx->split_state_cache.end() &&
 +                memcmp(it->second.second, (const char *) tensor, sizeof(it->second.second)) == 0) {
 +            return it->second.first;
++        }
++    }
++
++    // Topological fast path: ggml_gallocr initializes tensors in dependency order, so immediate
++    // meta-buffer inputs are almost always already cached; skip stack/set heap allocations.
++    {
++        auto dep_cached = [](const ggml_tensor * dep, bool dep_sync) -> bool {
++            if (!dep || !dep->buffer || !ggml_backend_buffer_is_meta(dep->buffer)) {
++                return true;
++            }
++            const auto * bctx = (const ggml_backend_meta_buffer_context *) dep->buffer->context;
++            auto it = bctx->split_state_cache.find(std::make_pair(dep, dep_sync));
++            return it != bctx->split_state_cache.end() &&
++                   memcmp(it->second.second, (const char *) dep, sizeof(it->second.second)) == 0;
++        };
++        bool ready = true;
++        if (ggml_nelements(tensor) > 0 &&
++                (ggml_backend_buffer_get_usage(tensor->buffer) == GGML_BACKEND_BUFFER_USAGE_COMPUTE || tensor->view_src != nullptr)) {
++            if (tensor->op == GGML_OP_NONE) {
++                if (tensor->view_src != nullptr && tensor->view_src != tensor) {
++                    ready = dep_cached(tensor->view_src, assume_sync);
++                }
++            } else {
++                for (size_t i = 0; i < GGML_MAX_SRC; i++) {
++                    if (tensor->src[i] != nullptr && tensor->src[i] != tensor && !dep_cached(tensor->src[i], true)) {
++                        ready = false;
++                        break;
++                    }
++                }
++            }
++        }
++        if (ready) {
++            return ggml_backend_meta_get_split_state_impl(stc, tensor, assume_sync);
 +        }
 +    }
 +

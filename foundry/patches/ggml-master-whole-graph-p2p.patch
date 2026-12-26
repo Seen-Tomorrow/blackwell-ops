@@ -530,7 +530,7 @@ index 5bfb959d8..bc12e1357 100644
  #ifdef GGML_USE_NCCL
          for (ncclComm_t comm : comms) {
              NCCL_CHECK(ncclCommDestroy(comm));
-@@ -3305,6 +3376,391 @@ static enum ggml_status ggml_backend_cuda_graph_compute(ggml_backend_t backend,
+@@ -3305,6 +3376,412 @@ static enum ggml_status ggml_backend_cuda_graph_compute(ggml_backend_t backend,
      return GGML_STATUS_SUCCESS;
  }
  
@@ -670,6 +670,27 @@ index 5bfb959d8..bc12e1357 100644
 +        }
 +    }
 +
++    // Isolate a large trailing non-AR subgraph (e.g. multi-slot --backend-sampling chains) from the
++    // whole-model P2P graph so per-step active-slot flag flips never invalidate all transformer layers.
++    const bool split_tail =
++        n_subgraphs >= 2 &&
++        std::max(subgraphs[(n_subgraphs - 1) * 2 + 0]->n_nodes,
++                 subgraphs[(n_subgraphs - 1) * 2 + 1]->n_nodes) > 256;
++    const size_t n_body = split_tail ? (n_subgraphs - 1) : n_subgraphs;
++
++    auto run_tail = [&]() -> bool {
++        if (!split_tail) {
++            return true;
++        }
++        const size_t t_idx = (n_subgraphs - 1) * 2;
++        for (int j = 0; j < 2; ++j) {
++            if (ggml_backend_cuda_graph_compute(comm_ctx->backends[j], subgraphs[t_idx + j]) != GGML_STATUS_SUCCESS) {
++                return false;
++            }
++        }
++        return true;
++    };
++
 +    auto launch_chunks = [&](const ggml_cuda_meta_graph_entry & e) {
 +        for (size_t c = 0; c < e.chunks.size(); ++c) {
 +            for (int j = 0; j < 2; ++j) {
@@ -679,7 +700,7 @@ index 5bfb959d8..bc12e1357 100644
 +        }
 +    };
 +
-+    const uint64_t key = ggml_cuda_meta_graph_key(subgraphs, n_subgraphs);
++    const uint64_t key = ggml_cuda_meta_graph_key(subgraphs, n_body);
 +    auto it = comm_ctx->meta_graphs.find(key);
 +
 +    // Ultra-fast O(1) replay path when meta_uid matches an already-captured whole-model graph.
@@ -689,13 +710,13 @@ index 5bfb959d8..bc12e1357 100644
 +            entry.last_use = ++comm_ctx->meta_lru_tick;
 +            launch_chunks(entry);
 +            ggml_cuda_vitals().graph_launches.fetch_add(2, std::memory_order_relaxed);
-+            return true;
++            return run_tail();
 +        }
 +    }
 +
-+    // Verify every subgraph on both GPUs is CUDA-graph compatible and free of async host-call ops.
++    // Verify every body subgraph on both GPUs is CUDA-graph compatible and free of async host-call ops.
 +    size_t total_nodes = 0;
-+    for (size_t i = 0; i < n_subgraphs; ++i) {
++    for (size_t i = 0; i < n_body; ++i) {
 +        for (int j = 0; j < 2; ++j) {
 +            ggml_cgraph * sg = subgraphs[i * 2 + j];
 +            total_nodes += (size_t) sg->n_nodes;
@@ -752,7 +773,7 @@ index 5bfb959d8..bc12e1357 100644
 +    }
 +
 +    size_t prop_idx = 0;
-+    for (size_t i = 0; i < n_subgraphs; ++i) {
++    for (size_t i = 0; i < n_body; ++i) {
 +        for (int j = 0; j < 2; ++j) {
 +            const ggml_cgraph * sg = subgraphs[i * 2 + j];
 +            for (int k = 0; k < sg->n_nodes; ++k) {
@@ -816,7 +837,7 @@ index 5bfb959d8..bc12e1357 100644
 +        entry.uid = meta_uid;
 +        launch_chunks(entry);
 +        ggml_cuda_vitals().graph_launches.fetch_add(2, std::memory_order_relaxed);
-+        return true;
++        return run_tail();
 +    }
 +
 +    if (!properties_changed) {
@@ -826,13 +847,13 @@ index 5bfb959d8..bc12e1357 100644
 +        const size_t max_chunk_nodes = ggml_cuda_meta_graph_chunk_nodes();
 +        std::vector<std::pair<size_t, size_t>> ranges;
 +        if (max_chunk_nodes == 0) {
-+            ranges.emplace_back(0, n_subgraphs);
++            ranges.emplace_back(0, n_body);
 +        } else {
 +            size_t s_beg = 0;
-+            while (s_beg < n_subgraphs) {
++            while (s_beg < n_body) {
 +                size_t acc = 0;
 +                size_t s_end = s_beg;
-+                while (s_end < n_subgraphs) {
++                while (s_end < n_body) {
 +                    const size_t sg_nodes = (size_t) std::max(
 +                        subgraphs[s_end * 2 + 0]->n_nodes,
 +                        subgraphs[s_end * 2 + 1]->n_nodes);
@@ -900,17 +921,17 @@ index 5bfb959d8..bc12e1357 100644
 +        ggml_cuda_vitals().graph_captures.fetch_add(2, std::memory_order_relaxed);
 +        ggml_cuda_vitals().graph_launches.fetch_add(2, std::memory_order_relaxed);
 +        if (ggml_cuda_graph_debug_enabled()) {
-+            GGML_LOG_DEBUG("%s: captured whole-model P2P meta graph (subgraphs=%zu, nodes=%zu, chunks=%zu)\n",
-+                           __func__, n_subgraphs, total_nodes, entry.chunks.size());
++            GGML_LOG_DEBUG("%s: captured whole-model P2P meta graph (subgraphs=%zu/%zu, nodes=%zu, chunks=%zu)\n",
++                           __func__, n_body, n_subgraphs, total_nodes, entry.chunks.size());
 +        }
-+        return true;
++        return run_tail();
 +    }
 +
 +    // First call or properties changed: execute directly to warm up pools/workspaces before capture.
 +    entry.warmup_complete = false;
 +    entry.uid             = 0;
-+    eval_subgraph_range(0, n_subgraphs);
-+    return true;
++    eval_subgraph_range(0, n_body);
++    return run_tail();
 +}
 +#else
 +static bool ggml_backend_cuda_comm_graph_compute(
