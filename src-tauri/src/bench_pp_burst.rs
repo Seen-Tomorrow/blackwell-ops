@@ -45,10 +45,6 @@ pub async fn cmd_bench_pp_burst(
     let measured_runs = reps.unwrap_or(1).clamp(1, 5);
     let total_runs = WARMUP_RUNS + measured_runs;
 
-    /// Physically implausible prefill = the request hit the slot KV cache instead of
-    /// evaluating. Dropping those samples is what stops the "tens of thousands" spikes.
-    const IMPLAUSIBLE_PREFILL_TPS: f64 = 50_000.0;
-
     #[derive(Clone, Copy)]
     struct RunStats {
         prefill_tps: f64,
@@ -159,18 +155,8 @@ pub async fn cmd_bench_pp_burst(
                     prefill_tps
                 );
 
-                if run >= WARMUP_RUNS {
-                    if prefill_tps > IMPLAUSIBLE_PREFILL_TPS {
-                        // Cache hit, not a prefill — keep it out of the median.
-                        log::warn!(
-                            "[BENCH_PP] run {} implausible ({:.0} TPS over {} tok) — treating as cache hit, dropping",
-                            run + 1,
-                            prefill_tps,
-                            p_tokens
-                        );
-                    } else if prefill_tps > 0.0 {
-                        samples.push(RunStats { prefill_tps, prompt_tokens: p_tokens });
-                    }
+                if run >= WARMUP_RUNS && prefill_tps.is_finite() && prefill_tps > 0.0 {
+                    samples.push(RunStats { prefill_tps, prompt_tokens: p_tokens });
                 }
             }
             Err(e) if bench_cancel::is_stopped_err(&e) => {
