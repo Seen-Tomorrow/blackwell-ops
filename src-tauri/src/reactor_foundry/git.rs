@@ -511,6 +511,170 @@ pub(crate) async fn git_hard_sync_commit(
     .await;
     Ok(())
 }
+
+/// Pre-sync content + mtime snapshot of files touched by vendor patches or prior dirt.
+///
+/// Foundry's hard-sync (`git reset --hard` + `git clean -fd`) followed by re-applying vendor
+/// patches rewrites every patched file on disk — including root headers like
+/// `ggml/include/ggml-backend.h` — with a fresh `mtime`, forcing Ninja to re-invoke the compiler
+/// on 300+ unchanged translation units even on a frozen tree where only 1 patch changed.
+///
+/// Snapshotting `(sha256, modified_time)` before sync and restoring `modified_time` after patching
+/// whenever a file's post-patch bytes are identical preserves the exact `mtime(src) vs mtime(obj)`
+/// partial order: already-built `.obj`s stay up-to-date while any edited or unbuilt file still
+/// compiles.
+#[derive(Debug, Default)]
+pub(crate) struct PatchedFileMtimeSnapshot {
+    entries: std::collections::HashMap<String, ([u8; 32], std::time::SystemTime)>,
+}
+
+impl PatchedFileMtimeSnapshot {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct MtimeRestoreStats {
+    pub(crate) checked: usize,
+    pub(crate) restored: usize,
+    pub(crate) changed: usize,
+}
+
+fn sha256_file_bytes(path: &std::path::Path) -> Option<[u8; 32]> {
+    use sha2::{Digest, Sha256};
+    let bytes = std::fs::read(path).ok()?;
+    let digest = Sha256::digest(&bytes);
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&digest);
+    Some(out)
+}
+
+/// Parse NUL-terminated `git status --porcelain -z -uall` output into repo-relative paths.
+pub(crate) fn parse_porcelain_z_paths(stdout: &[u8]) -> Vec<String> {
+    let mut paths = Vec::new();
+    let mut parts = stdout.split(|&b| b == 0).peekable();
+    while let Some(entry) = parts.next() {
+        if entry.len() < 4 {
+            continue;
+        }
+        let x = entry[0];
+        let y = entry[1];
+        if let Ok(rel) = std::str::from_utf8(&entry[3..]) {
+            if !rel.is_empty() {
+                paths.push(rel.to_string());
+            }
+        }
+        // Renames/copies emit a second NUL-terminated source path immediately after.
+        if matches!(x, b'R' | b'C') || matches!(y, b'R' | b'C') {
+            let _ = parts.next();
+        }
+    }
+    paths
+}
+
+/// Parse target repo-relative paths (`+++ b/<path>`) from unified git `.patch` files.
+pub(crate) fn collect_patch_target_paths(patches: &[PathBuf]) -> Vec<String> {
+    let mut out = Vec::new();
+    for patch in patches {
+        let Ok(text) = std::fs::read_to_string(patch) else {
+            continue;
+        };
+        for line in text.lines() {
+            if let Some(rest) = line.strip_prefix("+++ b/") {
+                let rel = rest.split('\t').next().unwrap_or(rest).trim_end_matches('\r');
+                if !rel.is_empty() && rel != "/dev/null" {
+                    out.push(rel.to_string());
+                }
+            }
+        }
+    }
+    out
+}
+
+pub(crate) fn snapshot_paths_in_dir(
+    src_dir: &std::path::Path,
+    rel_paths: impl IntoIterator<Item = String>,
+) -> PatchedFileMtimeSnapshot {
+    let mut unique = std::collections::BTreeSet::new();
+    for rel in rel_paths {
+        if !rel.is_empty() {
+            unique.insert(rel);
+        }
+    }
+
+    let mut entries = std::collections::HashMap::with_capacity(unique.len());
+    for rel in unique {
+        let full = src_dir.join(&rel);
+        let Ok(meta) = std::fs::metadata(&full) else {
+            continue;
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        let Ok(mtime) = meta.modified() else {
+            continue;
+        };
+        if let Some(hash) = sha256_file_bytes(&full) {
+            entries.insert(rel, (hash, mtime));
+        }
+    }
+    PatchedFileMtimeSnapshot { entries }
+}
+
+/// Capture `(sha256, mtime)` for every currently dirty/untracked file in `src_dir` plus every
+/// target path of the profile's vendor patches before `git reset --hard` / `git clean -fd`.
+pub(crate) async fn snapshot_patched_file_mtimes(
+    git_exe: &std::path::Path,
+    src_dir: &std::path::Path,
+    provider_id: &str,
+    profile_id: &str,
+) -> PatchedFileMtimeSnapshot {
+    let mut candidates = collect_patch_target_paths(&foundry_vendor_patch_files(provider_id, profile_id));
+    if let Ok(out) = git_hidden_output(
+        git_exe.to_path_buf(),
+        src_dir.to_path_buf(),
+        vec!["status".into(), "--porcelain".into(), "-z".into(), "-uall".into()],
+    )
+    .await
+    {
+        if out.status.success() {
+            candidates.extend(parse_porcelain_z_paths(&out.stdout));
+        }
+    }
+    snapshot_paths_in_dir(src_dir, candidates)
+}
+
+/// Restore the pre-sync `mtime` on every snapshotted file whose post-patch SHA-256 is byte-identical.
+pub(crate) fn restore_unchanged_file_mtimes(
+    src_dir: &std::path::Path,
+    snapshot: &PatchedFileMtimeSnapshot,
+) -> MtimeRestoreStats {
+    let mut stats = MtimeRestoreStats::default();
+    for (rel, (old_hash, old_mtime)) in &snapshot.entries {
+        let full = src_dir.join(rel);
+        let Ok(meta) = std::fs::metadata(&full) else {
+            continue;
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        stats.checked += 1;
+        let Some(new_hash) = sha256_file_bytes(&full) else {
+            continue;
+        };
+        if new_hash == *old_hash {
+            if let Ok(file) = std::fs::OpenOptions::new().write(true).open(&full) {
+                if file.set_modified(*old_mtime).is_ok() {
+                    stats.restored += 1;
+                }
+            }
+        } else {
+            stats.changed += 1;
+        }
+    }
+    stats
+}
 /// Apply durable product patches after clean clone/sync. Idempotent when already applied.
 /// Returns `(applied, failed)`; the caller decides the policy — Foundry treats a failure as
 /// fatal (unless the unpatched escape hatch is set), because the SSE stream is product-critical.
@@ -1623,6 +1787,91 @@ mod tests {
         assert_eq!(names("ggml-master", "custom"), vec!["ggml-master-a-core.patch"]);
         // Unlisted provider gets all of its patches.
         assert_eq!(names("other-prov", "edge"), vec!["other-prov-x.patch"]);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn porcelain_z_and_patch_target_parsers_extract_paths() {
+        let raw = b" M ggml/include/ggml-backend.h\0?? ggml/src/ggml-cuda/bw-mm.cu\0R  new name.cpp\0old name.cpp\0";
+        assert_eq!(
+            parse_porcelain_z_paths(raw),
+            vec![
+                "ggml/include/ggml-backend.h",
+                "ggml/src/ggml-cuda/bw-mm.cu",
+                "new name.cpp",
+            ]
+        );
+
+        let dir = std::env::temp_dir().join(format!("bw-patch-targets-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let patch = dir.join("sample.patch");
+        std::fs::write(
+            &patch,
+            "diff --git a/a.h b/a.h\n--- a/a.h\n+++ b/a.h\n@@ -1 +1 @@\n-old\n+new\n\
+             diff --git a/gone.c b/gone.c\n--- a/gone.c\n+++ /dev/null\n\
+             diff --git a/sub/new.cu b/sub/new.cu\n--- /dev/null\n+++ b/sub/new.cu\n",
+        )
+        .unwrap();
+        assert_eq!(
+            collect_patch_target_paths(&[patch]),
+            vec!["a.h", "sub/new.cu"]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn restore_unchanged_file_mtimes_preserves_identical_and_keeps_changed_fresh() {
+        let dir = std::env::temp_dir().join(format!("bw-mtime-restore-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("include")).unwrap();
+
+        let same_path = dir.join("include/ggml-backend.h");
+        let diff_path = dir.join("speculative.cpp");
+        std::fs::write(&same_path, b"int unchanged = 1;\n").unwrap();
+        std::fs::write(&diff_path, b"int version = 1;\n").unwrap();
+
+        let old_time = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        for p in [&same_path, &diff_path] {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(p)
+                .unwrap()
+                .set_modified(old_time)
+                .unwrap();
+        }
+        let recorded_old = std::fs::metadata(&same_path).unwrap().modified().unwrap();
+
+        let snap = snapshot_paths_in_dir(
+            &dir,
+            vec!["include/ggml-backend.h".into(), "speculative.cpp".into()],
+        );
+
+        // Simulate git reset + git apply rewriting both files with fresh timestamps.
+        std::fs::write(&same_path, b"int unchanged = 1;\n").unwrap();
+        std::fs::write(&diff_path, b"int version = 2;\n").unwrap();
+
+        let stats = restore_unchanged_file_mtimes(&dir, &snap);
+        assert_eq!(
+            stats,
+            MtimeRestoreStats {
+                checked: 2,
+                restored: 1,
+                changed: 1,
+            }
+        );
+
+        let same_after = std::fs::metadata(&same_path).unwrap().modified().unwrap();
+        let diff_after = std::fs::metadata(&diff_path).unwrap().modified().unwrap();
+        assert_eq!(same_after, recorded_old);
+        assert!(
+            diff_after
+                .duration_since(recorded_old)
+                .unwrap_or_default()
+                .as_secs()
+                >= 60
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }

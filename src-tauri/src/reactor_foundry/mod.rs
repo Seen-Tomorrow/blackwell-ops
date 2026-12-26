@@ -41,7 +41,8 @@ pub(crate) use git::{
     commits_match, ensure_git_available, extract_commit_from_build_version, extract_github_owner_repo,
     foundry_src_dir, git_hard_sync_branch, git_hard_sync_commit, git_hidden_output,
     git_ls_remote_full, git_ls_remote_short, git_rev_parse_short, git_rev_parse_upstream_full,
-    parse_pr_list, push_pr_history, short_commit_hash, validate_commit_sha,
+    parse_pr_list, push_pr_history, restore_unchanged_file_mtimes, short_commit_hash,
+    snapshot_patched_file_mtimes, validate_commit_sha, PatchedFileMtimeSnapshot,
 };
 
 use serde::{Deserialize, Serialize};
@@ -637,7 +638,18 @@ async fn stage_git_ops<'a>(ctx: &BuildCtx<'a>) -> Result<std::path::PathBuf, Str
             return Err(format!("Provider '{}' has no git_url configured.", provider_id));
     }
 
+    // Refresh app_root/foundry/patches from repo/resource before snapshotting so we capture
+    // pre-sync mtimes for all targets of the active patch set too.
+    if let Err(e) = crate::config::ensure_foundry_patches_materialized(app_handle) {
+        log::warn!("[foundry] patch materialize: {e}");
+    }
+
     let is_existing = src_dir.join(".git").exists();
+    let mtime_snapshot = if is_existing {
+        snapshot_patched_file_mtimes(&git_exe, &src_dir, provider_id, profile_id).await
+    } else {
+        PatchedFileMtimeSnapshot::default()
+    };
 
     if !is_existing {
         if src_dir.exists() {
@@ -819,11 +831,6 @@ async fn stage_git_ops<'a>(ctx: &BuildCtx<'a>) -> Result<std::path::PathBuf, Str
             build_id,
             Some("[STAGE 1/4] REPOSITORY — Repository synced to origin.".into()),
         );
-    }
-
-    // Refresh app_root/foundry/patches from repo/resource so DEV edits ship immediately.
-    if let Err(e) = crate::config::ensure_foundry_patches_materialized(app_handle) {
-        log::warn!("[foundry] patch materialize: {e}");
     }
 
     // ── Optional GitHub PR stack (fetch+merge on clean tree) ─────────
@@ -1016,6 +1023,28 @@ async fn stage_git_ops<'a>(ctx: &BuildCtx<'a>) -> Result<std::path::PathBuf, Str
                  unpatched engine deliberately.",
                 failed_patches.join("\n")
             ));
+        }
+    }
+
+    if !mtime_snapshot.is_empty() {
+        let stats = restore_unchanged_file_mtimes(&src_dir, &mtime_snapshot);
+        if stats.restored > 0 {
+            log::info!(
+                "[foundry] Restored mtimes on {}/{} unchanged patched file(s) ({} changed)",
+                stats.restored,
+                stats.checked,
+                stats.changed
+            );
+            emit_config_event(
+                app_handle,
+                provider_id,
+                profile_id,
+                build_id,
+                Some(format!(
+                    "[STAGE 1/4] REPOSITORY — Preserved mtimes on {}/{} unchanged patched file(s) ({} changed) for fast incremental compile.",
+                    stats.restored, stats.checked, stats.changed
+                )),
+            );
         }
     }
 
