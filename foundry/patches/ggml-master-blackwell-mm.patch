@@ -3,7 +3,7 @@ new file mode 100644
 index 000000000..89770b057
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/bw-mm-fp4.cu
-@@ -0,0 +1,1500 @@
+@@ -0,0 +1,1506 @@
 +#include "bw-common.cuh"
 +#include "bw-mm.cuh"
 +#include "common-float.cuh"
@@ -1157,8 +1157,7 @@ index 000000000..89770b057
 +
 +    bw_cublaslt_state & st = bw_get_cublaslt_state(ctx.device);
 +    ggml_cuda_pool & pool = ctx.pool();
-+    ggml_cuda_pool_alloc<uint8_t> A_tmp_fp4(pool);
-+    ggml_cuda_pool_alloc<uint8_t> A_tmp_sf(pool);
++    // Strict LIFO declaration order required for ggml_cuda_pool_vmm (WDDM / VMM GPUs).
 +    ggml_cuda_pool_alloc<uint8_t> B_fp4(pool, (size_t) N_pad * (K / 2));
 +    ggml_cuda_pool_alloc<uint8_t> B_sf(pool, (size_t) N_sf_pad * k_sub16_pad);
 +    ggml_cuda_pool_alloc<float>   b_tok_scale(pool, (size_t) N_pad);
@@ -1191,6 +1190,8 @@ index 000000000..89770b057
 +    const float * g_scale = (fusion && fusion->gate_scale) ? (const float *) fusion->gate_scale->data : nullptr;
 +
 +    if (!gate) {
++        ggml_cuda_pool_alloc<uint8_t> A_tmp_fp4(pool);
++        ggml_cuda_pool_alloc<uint8_t> A_tmp_sf(pool);
 +        const void * dA = nullptr;
 +        const void * dSA = nullptr;
 +        bw_get_or_unpack_nvfp4_planar(st, src0, M, K, M_sf_pad, n_blocks_k, k_sub16_pad, pool, A_tmp_fp4, A_tmp_sf, dA, dSA, stream);
@@ -1212,6 +1213,8 @@ index 000000000..89770b057
 +    // Fused gate + up + GLU (reusing B_fp4/B_sf; A cached per weight tensor).
 +    ggml_cuda_pool_alloc<uint8_t> up_tmp(pool, (size_t) M * N_pad * elemD);
 +    ggml_cuda_pool_alloc<uint8_t> gate_tmp(pool, (size_t) M * N_pad * elemD);
++    ggml_cuda_pool_alloc<uint8_t> A_tmp_fp4(pool);
++    ggml_cuda_pool_alloc<uint8_t> A_tmp_sf(pool);
 +
 +    const void * dA_up = nullptr, * dSA_up = nullptr;
 +    bw_get_or_unpack_nvfp4_planar(st, src0, M, K, M_sf_pad, n_blocks_k, k_sub16_pad, pool, A_tmp_fp4, A_tmp_sf, dA_up, dSA_up, stream);
@@ -1268,8 +1271,7 @@ index 000000000..89770b057
 +
 +    bw_cublaslt_state & st = bw_get_cublaslt_state(ctx.device);
 +    ggml_cuda_pool & pool = ctx.pool();
-+    ggml_cuda_pool_alloc<uint8_t> A_tmp_fp8(pool);
-+    ggml_cuda_pool_alloc<uint8_t> A_tmp_sf(pool);
++    // Strict LIFO declaration order required for ggml_cuda_pool_vmm (WDDM / VMM GPUs).
 +    ggml_cuda_pool_alloc<uint8_t> B_fp8(pool, (size_t) N_pad * K);
 +    ggml_cuda_pool_alloc<uint8_t> B_sf(pool, (size_t) N_sf_pad * k_blk32_pad);
 +
@@ -1279,6 +1281,8 @@ index 000000000..89770b057
 +    const float * g_scale = (fusion && fusion->gate_scale) ? (const float *) fusion->gate_scale->data : nullptr;
 +
 +    if (!gate) {
++        ggml_cuda_pool_alloc<uint8_t> A_tmp_fp8(pool);
++        ggml_cuda_pool_alloc<uint8_t> A_tmp_sf(pool);
 +        const void * dA = nullptr, * dSA = nullptr;
 +        bw_get_or_unpack_nvfp4_mxfp8(st, src0, M, K, M_sf_pad, n_blk32, k_blk32_pad, pool, A_tmp_fp8, A_tmp_sf, dA, dSA, stream);
 +
@@ -1308,6 +1312,8 @@ index 000000000..89770b057
 +    // Fused GLU uses BF16 intermediates to halve memory bandwidth.
 +    ggml_cuda_pool_alloc<uint8_t> up_tmp(pool, (size_t) M * N_pad * 2);
 +    ggml_cuda_pool_alloc<uint8_t> gate_tmp(pool, (size_t) M * N_pad * 2);
++    ggml_cuda_pool_alloc<uint8_t> A_tmp_fp8(pool);
++    ggml_cuda_pool_alloc<uint8_t> A_tmp_sf(pool);
 +
 +    const void * dA_up = nullptr, * dSA_up = nullptr;
 +    bw_get_or_unpack_nvfp4_mxfp8(st, src0, M, K, M_sf_pad, n_blk32, k_blk32_pad, pool, A_tmp_fp8, A_tmp_sf, dA_up, dSA_up, stream);
@@ -1509,7 +1515,7 @@ new file mode 100644
 index 000000000..680f7746c
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/bw-mm-quant.cu
-@@ -0,0 +1,912 @@
+@@ -0,0 +1,917 @@
 +#include "bw-common.cuh"
 +#include "bw-mm.cuh"
 +#include "convert.cuh"
@@ -2161,11 +2167,7 @@ index 000000000..680f7746c
 +
 +    bw_cublaslt_state & st = bw_get_cublaslt_state(ctx.device);
 +    ggml_cuda_pool & pool = ctx.pool();
-+    ggml_cuda_pool_alloc<uint8_t> A_tmp_fp8(pool);
-+    ggml_cuda_pool_alloc<uint8_t> A_tmp_sf(pool);
-+    ggml_cuda_pool_alloc<uint8_t> A_tmp2_fp8(pool);
-+    ggml_cuda_pool_alloc<uint8_t> A_tmp2_sf(pool);
-+    ggml_cuda_pool_alloc<nv_bfloat16> A_bf16_tmp(pool);
++    // Strict LIFO declaration order required for ggml_cuda_pool_vmm (WDDM / VMM GPUs).
 +    ggml_cuda_pool_alloc<uint8_t> B_fp8(pool, (size_t) N_pad * K);
 +    ggml_cuda_pool_alloc<uint8_t> B_sf(pool, (size_t) N_sf_pad * k_blk32_pad);
 +
@@ -2179,6 +2181,9 @@ index 000000000..680f7746c
 +    const size_t sf_bytes   = (size_t) M_sf_pad * k_blk32_pad;
 +
 +    if (!gate) {
++        ggml_cuda_pool_alloc<uint8_t> A_tmp_fp8(pool);
++        ggml_cuda_pool_alloc<uint8_t> A_tmp_sf(pool);
++        ggml_cuda_pool_alloc<nv_bfloat16> A_bf16_tmp(pool);
 +        const void * dA = nullptr, * dSA = nullptr;
 +        if (use_async) {
 +            A_tmp_fp8.alloc(data_bytes);
@@ -2224,6 +2229,11 @@ index 000000000..680f7746c
 +
 +    ggml_cuda_pool_alloc<uint8_t> up_tmp(pool, (size_t) M * N_pad * 2);
 +    ggml_cuda_pool_alloc<uint8_t> gate_tmp(pool, (size_t) M * N_pad * 2);
++    ggml_cuda_pool_alloc<uint8_t> A_tmp_fp8(pool);
++    ggml_cuda_pool_alloc<uint8_t> A_tmp_sf(pool);
++    ggml_cuda_pool_alloc<uint8_t> A_tmp2_fp8(pool);
++    ggml_cuda_pool_alloc<uint8_t> A_tmp2_sf(pool);
++    ggml_cuda_pool_alloc<nv_bfloat16> A_bf16_tmp(pool);
 +
 +    if (use_async) {
 +        A_tmp_fp8.alloc(data_bytes);
@@ -2303,7 +2313,6 @@ index 000000000..680f7746c
 +
 +    bw_cublaslt_state & st = bw_get_cublaslt_state(ctx.device);
 +    ggml_cuda_pool & pool = ctx.pool();
-+    ggml_cuda_pool_alloc<nv_bfloat16> A_tmp(pool);
 +    ggml_cuda_pool_alloc<nv_bfloat16> B_tmp(pool);
 +
 +    const void * dB = src1->data;
@@ -2332,6 +2341,7 @@ index 000000000..680f7746c
 +    }
 +
 +    if (!gate) {
++        ggml_cuda_pool_alloc<nv_bfloat16> A_tmp(pool);
 +        const void * dA = nullptr;
 +        bw_get_or_unpack_quant_bf16(st, src0, M, K, A_tmp, dA, stream);
 +        const bool direct_dst = (ld_dst == M);
@@ -2355,6 +2365,7 @@ index 000000000..680f7746c
 +
 +    ggml_cuda_pool_alloc<nv_bfloat16> up_tmp(pool, (size_t) M * N);
 +    ggml_cuda_pool_alloc<nv_bfloat16> gate_tmp(pool, (size_t) M * N);
++    ggml_cuda_pool_alloc<nv_bfloat16> A_tmp(pool);
 +
 +    const void * dA_up = nullptr;
 +    bw_get_or_unpack_quant_bf16(st, src0, M, K, A_tmp, dA_up, stream);

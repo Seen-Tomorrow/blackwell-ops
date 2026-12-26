@@ -2331,11 +2331,11 @@ index 000000000..85ffdd0e6
 +    ggml_cuda_pool_alloc<uint8_t> K_sf (pool, (size_t) H_kv * N_kv_pad * n_blk32_d);
 +    ggml_cuda_pool_alloc<uint8_t> V_fp8(pool);
 +    ggml_cuda_pool_alloc<uint8_t> V_sf (pool);
-+    ggml_cuda_pool_alloc<int4>    kv_bounds(pool);
-+    ggml_cuda_pool_alloc<int32_t> sparse_idx(pool);
-+    ggml_cuda_pool_alloc<int32_t> sparse_cnt(pool);
 +    ggml_cuda_pool_alloc<float>   O_part(pool);
 +    ggml_cuda_pool_alloc<float2>  ML_part(pool);
++    ggml_cuda_pool_alloc<int32_t> sparse_idx(pool);
++    ggml_cuda_pool_alloc<int32_t> sparse_cnt(pool);
++    ggml_cuda_pool_alloc<int4>    kv_bounds(pool);
 +
 +    if (!use_sparse_d512) {
 +        V_fp8.alloc((size_t) H_kv * n_kv_blk32 * D * 32);

@@ -98,7 +98,11 @@ and compatible with both CUDA 13.4 (`edge`, multi-arch `sm_86;sm_89;sm_120a`) an
   - **Invariants / gotchas:** Never `cudaMalloc`, `cudaStreamCreate`, or `cudaStreamSynchronize`
     while `bw_stream_is_capturing(stream)` is true. `bw_lt_select_algo` enforces
     `heur[i].workspaceSize <= ws_size` on both autotune and capture paths. Repack cache preserves
-    ≥ `REPACK_FLOOR_GB` free VRAM per GPU automatically.
+    ≥ `REPACK_FLOOR_GB` free VRAM per GPU automatically. **Strict LIFO pool ordering:** Every
+    `ggml_cuda_pool_alloc` in `bw-*.{cu,cuh}` must be declared in exact `.alloc()` order so C++
+    destructors free in reverse order — required by `ggml_cuda_pool_vmm` on WDDM / VMM consumer
+    Blackwell GPUs (RTX 5090 / 5080 / 5070 Ti; TCC GPUs use legacy `ggml_cuda_pool_leg` which masks
+    non-LIFO frees).
 
 - **`ggml-master-blackwell-mm.patch`** (`EXP`, 7 files: `bw-mm.{cu,cuh}`, `bw-mm-fp4.cu`, `bw-mm-quant.cu`, `bw-moe.cuh`, `mm.cu +4`, `mmq.cu +4`)
   - **Dense GEMM (`bw-mm.cu`, `bw-mm-fp4.cu`, `bw-mm-quant.cu`):** Handles dense `MUL_MAT` and
