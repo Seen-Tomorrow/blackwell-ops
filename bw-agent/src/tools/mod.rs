@@ -27,19 +27,22 @@ use crate::events::PlanStep;
 use crate::llm::{BoxFuture, ToolSchema};
 use crate::policy::{PolicyDecision, SecurityPolicy, ToolPack};
 use crate::tools::cache::{FileReadCache, ReadTracker};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PlanUpdatePayload {
     pub explanation: Option<String>,
     pub steps: Vec<PlanStep>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ToolOutput {
     pub ok: bool,
     pub content: String,
