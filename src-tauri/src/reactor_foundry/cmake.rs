@@ -24,6 +24,10 @@ const DEFAULT_CMAKE_FLAGS: &[(&str, &str)] = &[
             // NCCL: llama.cpp guards the find_package probe with GGML_CUDA_NCCL
             // (ggml/src/ggml-cuda/CMakeLists.txt). Not shipped on Windows; OFF skips the probe.
             "-DGGML_CUDA_NCCL=OFF ",
+            // OpenMP: MSVC links legacy OpenMP 2.0 VCOMP140.DLL which busy-spins all threads
+            // for ~200 ms after every parallel region and compiles out ggml_threadpool's
+            // --poll / --poll-batch controls. OFF uses llama.cpp's native ggml_threadpool.
+            "-DGGML_OPENMP=OFF ",
             // OpenSSL not needed for local HTTP; skip probe.
             "-DLLAMA_OPENSSL=OFF",
         ),
@@ -49,7 +53,8 @@ pub(crate) const FOUNDRY_MANDATORY_CMAKE_FLAGS: &str = concat!(
     "-DLLAMA_BUILD_TOOLS=ON ",
     "-DLLAMA_BUILD_TESTS=OFF ",
     "-DLLAMA_BUILD_EXAMPLES=OFF ",
-    "-DGGML_CUDA_NCCL=OFF",
+    "-DGGML_CUDA_NCCL=OFF ",
+    "-DGGML_OPENMP=OFF",
 );
 
 /// One selectable BUILD FLAGS shape. `dev_only` modes exist for the maintainer's release

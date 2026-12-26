@@ -442,12 +442,34 @@ pub fn apply_to_launch_args(args: &mut Vec<String>, config: &EngineConfig) {
     args.push("--threads".into());
     args.push(plan.threads.to_string());
 
+    // Fully GPU-offloaded launches only execute tiny CPU embedding lookups (`GGML_OP_GET_ROWS`)
+    // in `cpuparams_batch`. Default `--threads-batch` to 1 (unless the user explicitly passed
+    // `-tb` / `--threads-batch`) so high concurrency (`x64`/`x96`, `n_embd*N >= 262144`) never
+    // wakes 15 idle worker threads per decode step, while keeping `--threads` at full V-Cache
+    // width for `server_sample_pool` parallel sampling.
     let batch_n = existing_batch
         .map(|n| n.clamp(1, plan.threads))
-        .unwrap_or(plan.threads);
+        .unwrap_or(1);
     remove_flag_pairs(args, &["-tb", "--threads-batch"]);
     args.push("--threads-batch".into());
     args.push(batch_n.to_string());
+
+    // Disable ggml_threadpool busy-polling on full-GPU launches unless the user explicitly
+    // configured `--poll` / `--poll-batch` (effective when built with `-DGGML_OPENMP=OFF`).
+    let has_poll = args
+        .iter()
+        .any(|a| a == "--poll" || a.starts_with("--poll="));
+    if !has_poll {
+        args.push("--poll".into());
+        args.push("0".into());
+    }
+    let has_poll_batch = args
+        .iter()
+        .any(|a| a == "--poll-batch" || a.starts_with("--poll-batch="));
+    if !has_poll_batch {
+        args.push("--poll-batch".into());
+        args.push("0".into());
+    }
 
     // Pin BOTH decode (`cpuparams`) AND batch/prefill (`cpuparams_batch`) pools so
     // llama.cpp never leaves prefill threads unpinned.
@@ -1316,6 +1338,41 @@ mod tests {
             args.windows(2).any(|w| w[0] == "--threads" && w[1] == "8"),
             true,
             "expected threads capped to 8: {args:?}"
+        );
+        assert!(
+            args.windows(2)
+                .any(|w| w[0] == "--threads-batch" && w[1] == "1"),
+            "expected full-GPU default --threads-batch 1: {args:?}"
+        );
+        assert!(
+            args.windows(2).any(|w| w[0] == "--poll" && w[1] == "0"),
+            "expected full-GPU default --poll 0: {args:?}"
+        );
+        assert!(
+            args.windows(2)
+                .any(|w| w[0] == "--poll-batch" && w[1] == "0"),
+            "expected full-GPU default --poll-batch 0: {args:?}"
+        );
+
+        // Explicit user `--threads-batch` and `--poll` overrides are preserved.
+        let mut custom = vec![
+            "-m".into(),
+            "x.gguf".into(),
+            "--threads-batch".into(),
+            "4".into(),
+            "--poll".into(),
+            "25".into(),
+        ];
+        apply_to_launch_args(&mut custom, &cfg);
+        assert!(
+            custom
+                .windows(2)
+                .any(|w| w[0] == "--threads-batch" && w[1] == "4"),
+            "expected explicit --threads-batch 4 preserved: {custom:?}"
+        );
+        assert!(
+            custom.windows(2).any(|w| w[0] == "--poll" && w[1] == "25"),
+            "expected explicit --poll 25 preserved: {custom:?}"
         );
     }
 
