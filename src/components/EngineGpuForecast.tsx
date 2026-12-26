@@ -129,7 +129,8 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
     isHotSwapStale,
     onHotSwap,
     onRelaunchSeat: onRelaunchSeatProp,
-    parallelValues,
+    benchParallelOptions,
+    secondaryBenchParallelOptions,
 
     dualActive = false,
     dualArmed = false,
@@ -264,6 +265,7 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
       profileLabel: shareProfileMeta.profileLabel,
       cudaVersion: shareProfileMeta.cudaVersion,
       hwTopo: shareHwTopo,
+      benchParallelOptions: secondaryBenchParallelOptions,
     };
   }, [
     dualActive,
@@ -273,6 +275,7 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
     gpus,
     shareProfileMeta,
     shareHwTopo,
+    secondaryBenchParallelOptions,
   ]);
 
   const displayRef = useRef<HTMLDivElement>(null);
@@ -519,6 +522,7 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
               dualActive={dualActive}
               dualOrient={dualOrient}
               secondaryPane={secondaryPane}
+              benchParallelOptions={benchParallelOptions}
               visible={visible}
               expertNudge={expertNudge}
               fullAutoMode={fullAutoMode}
@@ -695,8 +699,10 @@ export interface EngineGpuForecastProps {
     alias: string;
     parallel: number;
   }) => Promise<void>;
-  /** Cockpit Agents / parallel value marks for harness AGENTS chips. */
-  parallelValues?: (string | number)[];
+  /** Concurrency chip values from the primary engine's provider template `parallel` param. */
+  benchParallelOptions?: number[];
+  /** Concurrency chip values from the secondary dual-pane engine's provider template. */
+  secondaryBenchParallelOptions?: number[];
 
   dualActive?: boolean;
   dualArmed?: boolean;

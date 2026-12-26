@@ -115,6 +115,7 @@ import {
   SAMPLER_KEYS,
   countTuned,
   isParamTuned,
+  templateParallelOptionsForProvider,
   throughputPair,
   visibleParamValuesOf,
 } from "../lib/engineSurfaces";
@@ -1954,6 +1955,30 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     shareSpecFields,
   ]);
 
+  const benchParallelOptions = useMemo(() => {
+    const runningEntry =
+      selectedSlotIdx != null && selectedSlotIdx >= 0
+        ? stack.find((s) => s.idx === selectedSlotIdx)
+        : undefined;
+    return templateParallelOptionsForProvider(
+      resolvedProviders,
+      runningEntry?.provider_type,
+      allParamsResolved,
+    );
+  }, [resolvedProviders, selectedSlotIdx, stack, allParamsResolved]);
+
+  const secondaryBenchParallelOptions = useMemo(() => {
+    const secondaryEntry =
+      fusionDisplay.secondarySlotIdx != null && fusionDisplay.secondarySlotIdx >= 0
+        ? stack.find((s) => s.idx === fusionDisplay.secondarySlotIdx)
+        : undefined;
+    return templateParallelOptionsForProvider(
+      resolvedProviders,
+      secondaryEntry?.provider_type,
+      allParamsResolved,
+    );
+  }, [resolvedProviders, fusionDisplay.secondarySlotIdx, stack, allParamsResolved]);
+
   const shareProfileMeta = useMemo(() => {
     const meta = ENV_META[selectedBinaryProfile];
     const provider = resolvedProviders?.find((p) => p.id === effectiveBackendType);
@@ -3615,7 +3640,8 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
         onRelaunchSeat={async ({ slotIdx, port, alias, parallel }) => {
           await hotSwapEngineSeat({ slotIdx, port, alias, parallel });
         }}
-        parallelValues={cockpitParallelValues}
+        benchParallelOptions={benchParallelOptions}
+        secondaryBenchParallelOptions={secondaryBenchParallelOptions}
         dualActive={fusionDisplay.dualActive}
         dualArmed={fusionDisplay.dualArmed}
         canDual={fusionDisplay.canDual}

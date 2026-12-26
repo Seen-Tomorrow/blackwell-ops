@@ -8,6 +8,11 @@ import {
   isDedicatedSurfaceParam,
   paramEditCaps,
 } from "./paramSurface";
+import {
+  templateParallelOptionsForProvider,
+  templateParallelOptionsFromParams,
+} from "./engineSurfaces";
+import type { ProviderConfig, UserEditedTemplateParam } from "./types";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const masterFactoryPath = join(
@@ -105,5 +110,47 @@ describe("paramSurface invariants", () => {
       reorder: true,
       moveParam: true,
     });
+  });
+
+  it("derives Fusion bench AGENTS chips strictly from the template parallel param (factory + user-added − hidden)", () => {
+    const factory = JSON.parse(readFileSync(masterFactoryPath, "utf8")) as {
+      params: Array<{ key: string; label?: string; values?: (string | number)[]; default?: string | number }>;
+    };
+    const parallelRaw = factory.params.find((p) => p.key === "parallel");
+    expect(parallelRaw).toBeDefined();
+
+    const baseParam: UserEditedTemplateParam = {
+      key: "parallel",
+      label: parallelRaw!.label ?? "PARALLEL",
+      values: parallelRaw!.values ?? [],
+      order: 0,
+      defaultValue: parallelRaw!.default ?? 1,
+    };
+
+    // Exact factory set from template (e.g. [1, 2, 4, 8, 16, 24, 32, 48, 64, 96, 128])
+    const expectedFactory = (parallelRaw!.values ?? []).map(Number).sort((a, b) => a - b);
+    expect(templateParallelOptionsFromParams([baseParam])).toEqual(expectedFactory);
+
+    // User additions appear sorted; catalog-hidden values drop out.
+    const customized: UserEditedTemplateParam = {
+      ...baseParam,
+      userAddedValues: [12, 256],
+      hiddenValues: [2, 24],
+    };
+    expect(templateParallelOptionsFromParams([customized])).toEqual(
+      [...expectedFactory.filter((n) => n !== 2 && n !== 24), 12, 256].sort((a, b) => a - b),
+    );
+
+    // Provider resolution picks the running seat's provider template (and returns [] when absent).
+    const providers = [
+      { id: "ggml-master", userEditedTemplateParams: [customized] },
+      { id: "custom-no-parallel", userEditedTemplateParams: [{ key: "ctx", label: "CTX", values: [4096], order: 0 }] },
+    ] as unknown as ProviderConfig[];
+
+    expect(templateParallelOptionsForProvider(providers, "ggml-master", [baseParam])).toEqual(
+      templateParallelOptionsFromParams([customized]),
+    );
+    expect(templateParallelOptionsForProvider(providers, "custom-no-parallel", [baseParam])).toEqual([]);
+    expect(templateParallelOptionsForProvider(providers, undefined, [baseParam])).toEqual(expectedFactory);
   });
 });

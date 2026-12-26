@@ -7,7 +7,7 @@
  * including anything added from the live catalog.
  */
 
-import type { UserEditedTemplateParam } from "./types";
+import type { ProviderConfig, UserEditedTemplateParam } from "./types";
 import { DEDICATED_BAY_SURFACE_KEYS } from "./paramSurface";
 
 export type ParamValue = string | number;
@@ -130,6 +130,51 @@ function sortedValues(def: UserEditedTemplateParam): ParamValue[] {
 /** Ascending numeric values when possible; shared by the batch slider. */
 export function sortedParamValues(def: UserEditedTemplateParam): ParamValue[] {
   return sortedValues(def);
+}
+
+/**
+ * Positive integer concurrency chips from a template's `parallel` values,
+ * deduped and sorted ascending.
+ */
+export function parseBenchParallelOptions(
+  values: readonly (string | number)[] | undefined | null,
+): number[] {
+  if (!values?.length) return [];
+  const seen = new Set<number>();
+  const out: number[] = [];
+  for (const raw of values) {
+    const n = Number(raw);
+    if (!Number.isInteger(n) || n < 1) continue;
+    if (seen.has(n)) continue;
+    seen.add(n);
+    out.push(n);
+  }
+  out.sort((a, b) => a - b);
+  return out;
+}
+
+/** Template `parallel` concurrency options from a param list (visible values only). */
+export function templateParallelOptionsFromParams(
+  params: readonly UserEditedTemplateParam[] | undefined | null,
+): number[] {
+  const def = params?.find((p) => p.key === "parallel");
+  if (!def) return [];
+  return parseBenchParallelOptions(visibleParamValuesOf(def));
+}
+
+/** Resolve a running engine seat's template `parallel` options by provider id. */
+export function templateParallelOptionsForProvider(
+  providers: readonly ProviderConfig[] | undefined | null,
+  providerId: string | undefined | null,
+  fallbackParams?: readonly UserEditedTemplateParam[] | null,
+): number[] {
+  if (providerId && providers?.length) {
+    const prov = providers.find((p) => p.id === providerId);
+    if (prov?.userEditedTemplateParams?.length) {
+      return templateParallelOptionsFromParams(prov.userEditedTemplateParams);
+    }
+  }
+  return templateParallelOptionsFromParams(fallbackParams);
 }
 
 export function defaultValueOf(def: UserEditedTemplateParam): ParamValue | undefined {

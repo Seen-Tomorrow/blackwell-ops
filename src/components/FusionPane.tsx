@@ -37,6 +37,8 @@ export interface FusionPaneProps {
   /** Dual-mode boot sync: keep boot view mounted until both panes are ready. */
   holdBoot?: boolean;
   hideBenchTray?: boolean;
+  /** Concurrency chip values from this engine's provider template `parallel` param. */
+  benchParallelOptions?: number[];
   className?: string;
 }
 
@@ -64,6 +66,7 @@ export default function FusionPane({
   secondary = false,
   holdBoot = false,
   hideBenchTray = false,
+  benchParallelOptions,
   className = "",
 }: FusionPaneProps) {
   const subscribedSlot = active && live ? slotIdx : null;
@@ -108,6 +111,7 @@ export default function FusionPane({
         hwTopo={hwTopo}
         holdBoot={holdBoot}
         hideBenchTray={hideBenchTray}
+        benchParallelOptions={benchParallelOptions}
       />
     </div>
   );

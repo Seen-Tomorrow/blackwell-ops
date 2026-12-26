@@ -19,7 +19,6 @@ import { mergeBenchLastRun, type BenchLastRunGhost } from "../lib/benchLastRun";
 import {
   BENCH_PP_TOKEN_OPTIONS,
   BENCH_TG_PARALLEL_ENGINE_MAX,
-  BENCH_TG_PARALLEL_OPTIONS,
   BENCH_TG_PREDICT_OPTIONS,
 } from "../lib/storage";
 import {
@@ -196,6 +195,8 @@ interface BenchWidgetProps {
   maxPpTokens?: number;
   /** Live engine `--parallel` (slot bank size). Bench ×N above this is capped at run. */
   engineParallel?: number;
+  /** Concurrency chip values from the active provider template's `parallel` param. */
+  parallelOptions?: number[];
 
 }
 
@@ -252,9 +253,12 @@ const BenchWidget = memo(function BenchWidget({
   onCloseResults,
   maxPpTokens,
   engineParallel,
+  parallelOptions,
 }: BenchWidgetProps) {
   const isCompact = compact || stackMode;
   const ps = getBenchPortState(port);
+  const parallelChipOptions = useMemo(() => parallelOptions ?? [], [parallelOptions]);
+  const parallelChipKey = parallelChipOptions.join(",");
   /** Chips at or above per-slot n_ctx are not runnable (need headroom). */
   const ppChipAllowed = (tok: number) =>
     maxPpTokens == null || maxPpTokens <= 0 || tok < maxPpTokens;
@@ -284,6 +288,25 @@ const BenchWidget = memo(function BenchWidget({
     setLastRun((prev) => mergeBenchLastRun(prev, ps.tgResult, ps.ppResult));
   }, [ps.tgResult, ps.ppResult]);
 
+
+  // If saved Agents pick is no longer in this provider template's parallel values,
+  // snap to the largest template value <= saved pick (or ENGINE MAX if template has none).
+  useEffect(() => {
+    if (parallelOptions === undefined) return;
+    if (ps.tgParallel === BENCH_TG_PARALLEL_ENGINE_MAX) return;
+    if (parallelChipOptions.includes(ps.tgParallel)) return;
+    const below = parallelChipOptions.filter((n) => n <= ps.tgParallel);
+    const next =
+      below.length > 0
+        ? below[below.length - 1]!
+        : (parallelChipOptions[0] ?? BENCH_TG_PARALLEL_ENGINE_MAX);
+    if (next !== ps.tgParallel) {
+      ps.tgParallel = next;
+      persistBenchControls(ps);
+      bump();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when template options / port change
+  }, [parallelOptions !== undefined, parallelChipKey, port]);
 
   // If saved PP target exceeds live slot budget, drop to the largest allowed chip.
   useEffect(() => {
@@ -832,7 +855,7 @@ const BenchWidget = memo(function BenchWidget({
                   AGENTS
                 </span>
                 <div className="fusion-bench-table__chips fusion-bench-table__chips--concur" role="cell">
-                  {BENCH_TG_PARALLEL_OPTIONS.map((n) => {
+                  {parallelChipOptions.map((n) => {
                     const overEngine =
                       engineParallel != null && engineParallel > 0 && n > engineParallel;
                     return (

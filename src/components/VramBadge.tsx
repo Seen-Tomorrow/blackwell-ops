@@ -124,6 +124,8 @@ interface VramBadgeProps {
   dualActive?: boolean;
   dualOrient?: FusionDualOrient;
   secondaryPane?: FusionPaneIdentity | null;
+  /** Concurrency chip values from the active engine's provider template `parallel` param. */
+  benchParallelOptions?: number[];
   /** False when hidden under keepOpsAlive — keeps FusionOverlay mounted without 40 Hz renders. */
   visible?: boolean;
 }
@@ -211,6 +213,7 @@ export default function VramBadge({
   dualActive = false,
   dualOrient = "side",
   secondaryPane = null,
+  benchParallelOptions,
   visible = true,
   expertNudge = false,
   fullAutoMode = false,
@@ -344,6 +347,7 @@ export default function VramBadge({
       cudaVersion,
       launchConfig,
       hwTopo,
+      benchParallelOptions,
     };
     return (
       <div

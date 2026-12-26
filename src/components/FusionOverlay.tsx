@@ -46,6 +46,8 @@ interface FusionOverlayProps {
   hideBenchTray?: boolean;
   /** Dual-mode boot sync: hold boot screen until both engines are ready. */
   holdBoot?: boolean;
+  /** Concurrency chip values from this engine's provider template `parallel` param. */
+  benchParallelOptions?: number[];
 
 }
 
@@ -247,6 +249,7 @@ export default function FusionOverlay({
   hwTopo,
   hideBenchTray = false,
   holdBoot = false,
+  benchParallelOptions,
 }: FusionOverlayProps) {
   const displayAlias = alias ?? "ENGINE";
   const displayPort = enginePort ?? 9090;
@@ -921,6 +924,7 @@ export default function FusionOverlay({
                   footerDocked
                   maxPpTokens={ctxPerSlot > 0 ? ctxPerSlot : ctxTotal > 0 ? ctxTotal : undefined}
                   engineParallel={fusion.parallel > 0 ? fusion.parallel : undefined}
+                  parallelOptions={benchParallelOptions}
                   onHeroPatch={handleBenchHeroPatch}
                   onBenchSessionChange={setBenchSessionMode}
                   onCloseResults={handleCloseBenchResults}

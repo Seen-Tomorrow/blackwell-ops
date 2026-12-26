@@ -5819,6 +5819,8 @@ html[data-side-bezel="brush"] {
 
 .fusion-bench-table__chips--concur {
   gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .fusion-bench-table__ops {

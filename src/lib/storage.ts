@@ -84,6 +84,7 @@ export const KEYS = {
   uiTextScale: `${STORAGE_PREFIX}ui-text-scale`,
   uiDensity: `${STORAGE_PREFIX}ui-density`,
   fullAutoGoal: `${STORAGE_PREFIX}full-auto-goal`,
+  fullAutoSpecOverride: `${STORAGE_PREFIX}full-auto-spec-override`,
   catalogDraftFilter: `${STORAGE_PREFIX}catalog-draft-filter`,
   paramCreatorMode: `${STORAGE_PREFIX}param-creator-mode`,
   selectedSlotIdx: `${STORAGE_PREFIX}selected-slot-idx`,
@@ -403,6 +404,19 @@ export function saveFullAutoGoal(goal: string | null): void {
     return;
   }
   writeStorage(KEYS.fullAutoGoal, goal);
+}
+
+/** Last explicit Autopilot SPEC override; missing = follow the goal plan. */
+export function loadFullAutoSpecOverride(): string | null {
+  return readStorage(KEYS.fullAutoSpecOverride);
+}
+
+export function saveFullAutoSpecOverride(speed: string | null): void {
+  if (!speed) {
+    removeStorage(KEYS.fullAutoSpecOverride);
+    return;
+  }
+  writeStorage(KEYS.fullAutoSpecOverride, speed);
 }
 
 // ── Engine config launch dock layout ───────────────────────────────────────
@@ -1257,7 +1271,6 @@ export function saveLogsAnsiEnabled(enabled: boolean): void {
 export const BENCH_TG_PREDICT_OPTIONS = [256, 512, 1024, 2048, 4096, 6144, 8192, 10000] as const;
 /** 0 = ENGINE MAX (follows whatever --parallel slot count the live engine started with). */
 export const BENCH_TG_PARALLEL_ENGINE_MAX = 0 as const;
-export const BENCH_TG_PARALLEL_OPTIONS = [1, 4, 8, 16, 32] as const;
 export const BENCH_PP_TOKEN_OPTIONS = [256, 512, 2048, 8192, 16384, 32768, 65536, 100000] as const;
 
 type BenchPromptMode = "prose" | "code" | "json";
@@ -1281,12 +1294,15 @@ export const BENCH_CONTROL_DEFAULTS: BenchControlPrefs = {
 };
 
 const BENCH_N_PREDICT_ALLOWED = new Set<number>(BENCH_TG_PREDICT_OPTIONS);
-const BENCH_TG_PARALLEL_ALLOWED = new Set<number>([
-  BENCH_TG_PARALLEL_ENGINE_MAX,
-  ...BENCH_TG_PARALLEL_OPTIONS,
-]);
 const BENCH_PP_TOKEN_ALLOWED = new Set<number>(BENCH_PP_TOKEN_OPTIONS);
 const BENCH_REPS_ALLOWED = new Set<number>([1, 3, 5]);
+
+function isValidBenchTgParallel(n: number): boolean {
+  return (
+    n === BENCH_TG_PARALLEL_ENGINE_MAX
+    || (Number.isInteger(n) && n >= 1 && n <= 1024)
+  );
+}
 
 function normalizeBenchControlPrefs(raw: unknown): BenchControlPrefs | null {
   if (!raw || typeof raw !== "object") return null;
@@ -1299,7 +1315,7 @@ function normalizeBenchControlPrefs(raw: unknown): BenchControlPrefs | null {
   const promptMode = o.promptMode;
   if (
     !BENCH_N_PREDICT_ALLOWED.has(nPredict)
-    || !BENCH_TG_PARALLEL_ALLOWED.has(tgParallel)
+    || !isValidBenchTgParallel(tgParallel)
     || !BENCH_PP_TOKEN_ALLOWED.has(ppTargetTokens)
     || typeof tgWarmupEnabled !== "boolean"
     || !BENCH_REPS_ALLOWED.has(reps)
