@@ -26,7 +26,7 @@ import {
   type FullAutoWorkload,
 } from "../lib/fullAutoGoals";
 import BatchRangeSlider from "./BatchRangeSlider";
-import CockpitNavSegment from "./CockpitNavSegment";
+import SegmentSwitch from "./SegmentSwitch";
 import TweaksPanel from "./TweaksPanel";
 
 interface SamplerTaskProps {
@@ -159,13 +159,14 @@ function SamplerTask({
     <div className="cockpit-instrument cockpit-instrument--task">
       <div className="cockpit-instrument__task-row">
         <span className="cockpit-instrument__label">TASK</span>
-        <CockpitNavSegment
+        <SegmentSwitch
           ariaLabel="Task sampler preset"
           options={taskOptionsWith(modelSampler)}
           selectedId={open ? "custom" : active}
           onSelect={select}
-          size="sub"
-          className="cockpit-task-segment"
+          size="compact"
+          tone="accent"
+          className="segment-switch--gpu-bezel cockpit-instrument-segment cockpit-task-segment"
         />
         {penaltyAtLoad ? (
           <span className="cockpit-instrument__warn" title={PENALTY_WARNING}>
@@ -312,9 +313,9 @@ function PromptCache({
   return (
     <div className="cockpit-instrument cockpit-instrument--cache">
       {cacheValues.length > 0 ? (
-        <>
+        <div className="cockpit-instrument__pair">
           <span className="cockpit-instrument__label">PROMPT CACHE</span>
-          <CockpitNavSegment
+          <SegmentSwitch
             ariaLabel="Prompt cache"
             options={cacheOptions.map((value) => ({
               id: value,
@@ -325,13 +326,14 @@ function PromptCache({
               const picked = cacheValues.find((value) => String(value) === id);
               onChange("cache_ram", picked ?? id);
             }}
-            size="sub"
-            className="cockpit-cache-segment"
+            size="compact"
+            tone="accent"
+            className="segment-switch--gpu-bezel cockpit-instrument-segment cockpit-cache-segment"
           />
-        </>
+        </div>
       ) : null}
       {diskValues.length > 0 ? (
-        <>
+        <div className="cockpit-instrument__pair">
           <span
             className="cockpit-instrument__label"
             title={
@@ -342,7 +344,7 @@ function PromptCache({
           >
             DISK
           </span>
-          <CockpitNavSegment
+          <SegmentSwitch
             ariaLabel="Disk prompt cache"
             options={diskOptions.map((value) => ({
               id: value,
@@ -354,10 +356,12 @@ function PromptCache({
               const picked = diskValues.find((value) => String(value) === id);
               onChange("cache_disk", picked ?? id);
             }}
-            size="sub"
-            className="cockpit-cache-segment"
+            disabled={ramDisabled}
+            size="compact"
+            tone="accent"
+            className="segment-switch--gpu-bezel cockpit-instrument-segment cockpit-cache-segment"
           />
-        </>
+        </div>
       ) : null}
     </div>
   );
@@ -384,11 +388,15 @@ export function CockpitInstruments({
   modelMeta = null,
   providerId = "",
 }: CockpitInstrumentsProps) {
+  const [tweaksOpen, setTweaksOpen] = useState(false);
+
   return (
     <div
       className={`cockpit-instruments${
         standalone ? " cockpit-instruments--standalone" : ""
-      }${showBatch ? "" : " cockpit-instruments--row"}`}
+      }${showBatch ? "" : " cockpit-instruments--row"}${
+        tweaksOpen ? " cockpit-instruments--tweaks-open" : ""
+      }`}
     >
       {showBatch ? <BatchRangeSlider defs={defs} config={config} onChange={onChange} /> : null}
       {/* TASK and PROMPT CACHE share one compartment and one line — the presets write
@@ -410,6 +418,8 @@ export function CockpitInstruments({
         onChange={onChange}
         modelIsMoe={modelIsMoe}
         modelMeta={modelMeta}
+        open={tweaksOpen}
+        onOpenChange={setTweaksOpen}
       />
     </div>
   );

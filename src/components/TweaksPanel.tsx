@@ -32,6 +32,8 @@ interface TweaksPanelProps {
   onChange: (key: string, value: string | number) => void;
   modelIsMoe?: boolean;
   modelMeta?: ModelMetadata | null;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }
 
 export default function TweaksPanel({
@@ -40,8 +42,16 @@ export default function TweaksPanel({
   onChange,
   modelIsMoe = false,
   modelMeta = null,
+  open: controlledOpen,
+  onOpenChange,
 }: TweaksPanelProps) {
-  const [open, setOpen] = useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const open = controlledOpen ?? uncontrolledOpen;
+  const toggleOpen = () => {
+    const next = !open;
+    if (onOpenChange) onOpenChange(next);
+    else setUncontrolledOpen(next);
+  };
   const tweaks = defs.filter(
     (def) => TWEAK_KEY_SET.has(def.key) || (modelIsMoe && def.key === "moe_cache_cpu_share"),
   );
@@ -65,7 +75,7 @@ export default function TweaksPanel({
       <button
         type="button"
         className="cockpit-instrument__head cockpit-instrument__head--toggle"
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={toggleOpen}
         aria-expanded={open}
         title={open ? "Hide TWEAKS" : "Show TWEAKS"}
       >
