@@ -210,7 +210,9 @@ export default function CockpitCtxStrip({
     ctxPerSlot != null && ctxPerSlot > 0 && ctxSlotCount != null && ctxSlotCount > 1;
   const perSlotLabel = showPerSlot ? formatCtxChipLabel(ctxPerSlot!) : "";
   const perSlotTitle = showPerSlot
-    ? `${ctxLabel} (${ctxNumeric}) ÷ ${ctxSlotCount} slots = ${perSlotLabel} per slot`
+    ? kvUnified
+      ? `${ctxLabel} (${ctxNumeric}) ÷ ${ctxSlotCount} slots = ${perSlotLabel} avg/slot (unified pool — one active slot can use up to ${ctxLabel})`
+      : `${ctxLabel} (${ctxNumeric}) ÷ ${ctxSlotCount} slots = ${perSlotLabel} per slot`
     : undefined;
 
   const nudgeCtx = useCallback(

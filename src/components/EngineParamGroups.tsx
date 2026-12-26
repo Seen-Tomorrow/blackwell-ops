@@ -111,14 +111,6 @@ const BASE_PORT_CHIP_TOOLTIP = "Set your starting port, we will increment from h
 
 export const SPEC_DECODING_GROUP = "SPECULATIVE-DECODING"; // legacy label only
 
-function configFlagEnabled(config: Record<string, unknown>, key: string): boolean {
-  const v = config[key];
-  if (v === true || v === 1 || v === "1") return true;
-  if (v === false || v === 0 || v === "0") return false;
-  const s = String(v ?? "").trim().toLowerCase();
-  return s === "true" || s === "on";
-}
-
 function resolveParallelSlots(
   config: Record<string, unknown>,
   params: UserEditedTemplateParam[],
@@ -132,22 +124,6 @@ function resolveParallelSlots(
   const fallback = parallelDef?.defaultValue ?? parallelDef?.values?.[0] ?? 1;
   const n = Number(fallback);
   return Number.isFinite(n) && n > 0 ? n : 1;
-}
-
-/** CTX ÷ slots — unified KV uses one pool; otherwise parallel slot count. */
-function resolveCtxSlotCount(
-  config: Record<string, unknown>,
-  params: UserEditedTemplateParam[],
-): number {
-  const unifiedVal = config.unified_kv;
-  if (unifiedVal !== undefined && unifiedVal !== null && unifiedVal !== "") {
-    if (configFlagEnabled(config, "unified_kv")) return 1;
-    return resolveParallelSlots(config, params);
-  }
-  const unifiedDef = params.find((p) => p.key === "unified_kv");
-  const defVal = String(unifiedDef?.defaultValue ?? "on").trim().toLowerCase();
-  if (unifiedDef && defVal !== "off" && defVal !== "false" && defVal !== "0") return 1;
-  return resolveParallelSlots(config, params);
 }
 
 const SPEC_TYPE_BY_CAPABILITY: Record<SpecCapability, string> = {
@@ -198,7 +174,7 @@ export function deriveParamGroups(groupKeys: string[]): ParamGroupMeta[] {
   }));
 }
 
-export { resolveCtxSlotCount, resolveParallelSlots };
+export { resolveParallelSlots };
 
 /**
  * Shared read-only state the param-group render helpers need. The orchestrator
@@ -251,7 +227,7 @@ export function renderParamRow(
       def.key === "ctx"
         ? (typeof currentValue === "number" ? currentValue : parseInt(String(currentValue), 10))
         : 0;
-    const ctxSlotCount = def.key === "ctx" ? resolveCtxSlotCount(config, allParamsResolved) : 1;
+    const ctxSlotCount = def.key === "ctx" ? resolveParallelSlots(config, allParamsResolved) : 1;
     const ctxPerSlot =
       def.key === "ctx" && ctxSlotCount > 1 && Number.isFinite(ctxNumeric) && ctxNumeric > 0
         ? Math.floor(ctxNumeric / ctxSlotCount)

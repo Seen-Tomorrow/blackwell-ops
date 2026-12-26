@@ -173,7 +173,6 @@ import {
   renderParamRow,
   renderParamGroup,
   deriveParamGroups,
-  resolveCtxSlotCount,
   resolveParallelSlots,
   SPEC_DECODING_GROUP,
   type ParamGroupMeta,
@@ -2094,7 +2093,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
   const hasUnifiedKvParam = providerHasParamKey(allParamsResolved, "unified_kv");
 
   const ctxStripProps = useMemo(() => {
-    const slots = resolveCtxSlotCount(config, allParamsResolved);
+    const slots = resolveParallelSlots(config, allParamsResolved);
     const n = typeof config.ctx === "number" ? config.ctx : parseInt(String(config.ctx), 10);
     const perSlot =
       slots > 1 && Number.isFinite(n) && n > 0 ? Math.floor(n / slots) : undefined;
@@ -2255,7 +2254,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
   }, [config.ctx, allParamsResolved]);
 
   const slotsForStrip = useMemo(
-    () => resolveCtxSlotCount(config, allParamsResolved),
+    () => resolveParallelSlots(config, allParamsResolved),
     [config, allParamsResolved],
   );
 
