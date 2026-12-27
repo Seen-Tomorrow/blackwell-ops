@@ -90,9 +90,15 @@ and compatible with both CUDA 13.4 (`edge`, multi-arch `sm_86;sm_89;sm_120a`) an
     non-blocking per-device `repack_stream` + event pair (`bw_ensure_repack_stream`), dynamic SMEM
     helper (`bw_ensure_dynamic_smem`), and atomic `/vitals` hit counters.
   - **Env vars:** `GGML_CUDA_BLACKWELL_FAST` (default `0`), `_MM`, `_MOE`, `_FATTN`, `_MIN_N` (`64`),
-    `_QUANT_MODE` (`mxfp8`|`bf16`|`off`), `_FATTN_MODE` (`mxfp8`|`fp16`|`off`), `_FATTN_MIN_Q` (`64`),
-    `_FATTN_MIN_KV` (`512`), `_NVFP4_W4A8`, `_FP4_FASTQ` (`0`), `_REPACK_CACHE` (`1`),
-    `_REPACK_ASYNC` (`0`), `_REPACK_FLOOR_GB` (`12`), `_AUTOTUNE` (`1`), `GGML_CUDA_BW_AUTOTUNE_MIN_N`
+    `_STREAM_MIN_N` (`512` — gates uncached streaming dequant+repack + cuBLASLt to large prefill
+    batches so uncached weights on 16–32 GiB consumer GPUs fall back to upstream fused `MMQ` during
+    decode/SPEC verify `N = 64..384` instead of paying 4.7× VRAM traffic; cached weights still run
+    MXFP8 Tensor Cores from `MIN_N = 64`), `_QUANT_MODE` (`mxfp8`|`bf16`|`off`), `_FATTN_MODE`
+    (`mxfp8`|`fp16`|`off`), `_FATTN_MIN_Q` (`64`), `_FATTN_MIN_KV` (`512`), `_NVFP4_W4A8`,
+    `_FP4_FASTQ` (`0`), `_REPACK_CACHE` (`1`), `_REPACK_ASYNC` (`0`), `_REPACK_FLOOR_GB`
+    (`auto`: `12` GiB on `>= 64` GiB GPUs, `2` GiB on `< 64` GiB consumer GPUs such as RTX 5090
+    32 GiB / RTX 5070 Ti 16 GiB; with 500 ms `repack_full_until_us` backoff avoiding WDDM
+    `cudaMemGetInfo()` syscall storms), `_AUTOTUNE` (`1`), `GGML_CUDA_BW_AUTOTUNE_MIN_N`
     (`512` — gates live 3-iter cuBLASLt timing sweeps to large prefill batches so dynamic speculative
     / slot-drain shapes never stall mid-decode for 100+ ms), `_TRACE` (`0`).
   - **Invariants / gotchas:** Never `cudaMalloc`, `cudaStreamCreate`, or `cudaStreamSynchronize`
@@ -266,12 +272,15 @@ and compatible with both CUDA 13.4 (`edge`, multi-arch `sm_86;sm_89;sm_120a`) an
     (`0` disables eviction), and shifts timestamps across idle pauses.
 
 - **`ggml-master-cuda-shape-cache.patch`** (`EXP`, Tier 1 PR)
-  - **Purpose:** Keys `cuda_graphs` by an O(1) 32-node FNV-1a shape signature using `nodes[0]->data`
-    encoded as `const void *` (preserving `common-context.cuh` ABI), canonicalizes ephemeral
-    `src`/`view_src` host pointers across meta-backend's `stc_compute` ping-pong arenas, caps entries
-    via `GGML_CUDA_GRAPH_CACHE_MAX` (`4096`), and LRU-evicts when free VRAM drops below 4 GiB.
-    Eliminates graph thrashing under variable-batch / speculative decode (`×32` MTP dropped from 83%
-    ungraphed).
+  - **Purpose:** Keys `cuda_graphs` by a full-graph collision-free FNV-1a shape signature hashing
+    endpoint device pointers, `n_nodes`, every node's op/type/dims, and `FLASH_ATTN_EXT`/`MUL_MAT_ID`/
+    `GET_ROWS`/`CPY` source dims encoded as `const void *` (preserving `common-context.cuh` ABI and
+    preventing `n_kv`/`kv_rows`/`kq_mask` hash collisions that triggered warmup resets + ungraphed
+    WDDM passes + `cudaGraphExecUpdate` failures), canonicalizes ephemeral `src`/`view_src` host
+    pointers across meta-backend's `stc_compute` ping-pong arenas, caps entries via
+    `GGML_CUDA_GRAPH_CACHE_MAX` (`4096`), and throttles `cudaMemGetInfo()` VRAM checks to 250 ms
+    intervals before LRU-evicting below 4 GiB free VRAM (eliminating WDDM `D3DKMTQueryVideoMemoryInfo`
+    overhead).
 
 ---
 
@@ -320,21 +329,39 @@ and compatible with both CUDA 13.4 (`edge`, multi-arch `sm_86;sm_89;sm_120a`) an
 - **`ggml-master-spec-pipeline-opt.patch`** (`EXP`, Tier 2 PR — full A/B in [`SPEC-PIPELINE-OPTIMIZATION.md`](./SPEC-PIPELINE-OPTIMIZATION.md))
   - **Purpose:** Optimizes multi-slot speculative decoding (`DFlash`/`DFlash2`/`DSpark`/`Eagle3`/`MTP`)
     in `common/speculative.{h,cpp}` and `server-context.cpp`:
-    - *Core (~140 LOC, ~85–90% of multi-slot wins):* Forces `kv_unified=true` on `ctx_dft`, chunks
+    - *Core (~170 LOC, ~85–90% of multi-slot wins):* Forces `kv_unified=true` on `ctx_dft`, chunks
       DFlash/DSpark/DFlash2/LiliCorr `draft()` calls on whole-block boundaries (`<= n_ubatch_dft`)
       so unified `split_simple()` never bisects a noise block at high concurrency (`×48+` / odd
       `n_max`), packs all active sequences into shared `batch_inject` ubatches bounded by `n_ubatch`,
-      skips redundant `common_sampler_clone` / `spec_prompt` copies, and auto-pins standalone MTP to
-      `main_gpu`.
+      skips redundant `common_sampler_clone` / `spec_prompt` copies, auto-pins standalone MTP to
+      `main_gpu`, and pins tiny block drafters (`DFlash`/`DFlash2`/`DSpark`/`LiliCorr`) to
+      `llama_model_dev_output(model_tgt)` under `--split-mode layer` when `free_mem >= 4 GiB` and no
+      explicit draft devices are specified (cutting `2× PRO 6000 layer ×1` captures from `104C → 5C`
+      and doubling `Qwen4-35B-A3B DFlash2 ×96` throughput `1,617 → 3,216 t/s` sum / `3,756 t/s` wave).
     - *Deep half (~400 LOC):* Post-verify `keep_rows` filtering, `MTP` `pos0` KV retention
       (`dur(accept)` `33.4 → 0.61 ms`), and CPU-gated parallel SPEC verification.
   - **Upstream-convergence note:** If a future upstream bump conflicts with the deep half (e.g.
     `[TAG_SPEC_AVOID_DRAFT_REEVAL]`), drop the deep half first and retain the ~120-line core.
 
 - **`ggml-master-spec-scale-opt.patch`** (`EXP`, Tier 2 PR)
-  - **Purpose:** Fixes high-concurrency speculative scaling bottlenecks across `argmax.cu` (deterministic
-    lowest-index tie-breaking), `llama-batch.cpp` (`split_equal` balanced multi-sequence packing),
-    `common.h` (`need_n_rs_seq` coverage for n-gram + draft modes), and KV/hybrid/recurrent memory cells.
+  - **Purpose:** Fixes high-concurrency speculative & GPU backend-sampling scaling bottlenecks across:
+    - *Batched 2D GPU `--backend-sampling` (`llama-sampler.{h,cpp}`, `llama-graph.{h,cpp}`,
+      `llama-context.{h,cpp}`):* Collapses homogeneous backend-sampling chains (`empty`, disabled
+      `penalties`, `logit_bias`/`ignore_eos`, `top_k`, `top_p`/`min_p` with `min_keep<=1`,
+      `temp`/`temp_ext` with `delta<=0`, `greedy`/`dist`) from `N_seq × N_out × ~35` serial 1-row
+      kernels (`2,240–14,592` kernels + `64–576` sync H2D + `256–1,536` D2H + `1.14 GiB` host
+      staging) into **1 parallel 2D pass + 1 coalesced `ggml_backend_tensor_set_n` H2D + 1–4 tiny
+      packed top-k D2H copies (`< 25 KB`) + `90 KB` host buffer** (also coalesces per-row fallback
+      uniform uploads via `ggml_backend_tensor_set_n`). 100% bit-exact parity across greedy,
+      `ignore_eos`, `dist`, `n_probs`, and `repeat_penalty` fallback (`LFM2.5 ×64` on RTX 5090
+      WDDM/TB3: `5,365 → 18,464 t/s` sum / `21,279` wave, **3.44×**; RTX PRO 6000 TCC:
+      `9,673 → 24,311 t/s` sum / `26,945` wave, **2.51×**).
+    - *KV/QSA graph stability & deterministic argmax (`argmax.cu`, `llama-batch.cpp`, `common.h`,
+      `llama-kv-cache.cpp`, `llama-memory-hybrid-idx.cpp`, `llama-memory-recurrent.*`):*
+      Deterministic lowest-index `argmax` tie-breaking, balanced `split_equal` multi-sequence
+      packing, `need_n_rs_seq` coverage for n-gram + draft modes, coarser unified KV padding
+      (`min 1024` for `n_seq_max > 1`), and `kpool_pad` minimum quantum `256` (eliminating early
+      `64→128→192→256` Qwen4 target-graph rebuilds).
 
 - **`ggml-master-win-thread-affinity.patch`** (`EXP`, Tier 2 PR)
   - **Purpose:** Per-role Windows thread affinity pinning: pins server main loop and parallel sampling
@@ -431,7 +458,8 @@ and compatible with both CUDA 13.4 (`edge`, multi-arch `sm_86;sm_89;sm_120a`) an
 | `GGML_CUDA_BLACKWELL_FAST_FATTN` | inherits `FAST` | `cuda_bw_fattn` | BW MXFP8 FlashAttn | `blackwell-core` / `blackwell-fattn` |
 | `GGML_CUDA_BLACKWELL_FAST_REPACK_CACHE` | `1` (`0` for `stream`/`async`) | `cuda_bw_repack` | BW Repack (`CACHE`/`STREAM`/`ASYNC`) | `blackwell-core` / `blackwell-mm` |
 | `GGML_CUDA_BLACKWELL_FAST_REPACK_ASYNC` | `0` (`1` for `async`) | `cuda_bw_repack` | BW Repack (`ASYNC`) | `blackwell-core` / `blackwell-mm` |
-| `GGML_CUDA_BLACKWELL_FAST_REPACK_FLOOR_GB` | `12` | — (env) | — | `blackwell-core` |
+| `GGML_CUDA_BLACKWELL_FAST_REPACK_FLOOR_GB` | auto (`12` on `>=64G`, `2` on `<64G`) | — (env) | — | `blackwell-core` / `z-fit-print` |
+| `GGML_CUDA_BLACKWELL_FAST_STREAM_MIN_N` | `512` | — (env) | — | `blackwell-core` / `blackwell-mm` |
 | `GGML_CUDA_BW_AUTOTUNE_MIN_N` | `512` | — (env) | — | `blackwell-core` |
 | `GGML_CUDA_P2P` / `GGML_CUDA_AR_P2P` | `0` / inherits | `cuda_p2p` | CUDA P2P | `allreduce-p2p` |
 | `GGML_CUDA_AR_P2P_SLOTS` | `2` | `cuda_ar_p2p_slots` | AR P2P Ring Slots (`2/16/32/64`) | `allreduce-p2p` |
