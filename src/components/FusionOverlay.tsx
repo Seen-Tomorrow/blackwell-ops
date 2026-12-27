@@ -1,7 +1,7 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { FusionUpdate } from "../lib/types";
-import { FUSION_HERO_ROW_PX } from "../lib/benchPanelLayout";import {
+import {
   getBenchPortState,
   notifyBenchPortStore,
   subscribeBenchPortStore,
@@ -9,7 +9,6 @@ import { FUSION_HERO_ROW_PX } from "../lib/benchPanelLayout";import {
 import BenchWidget, { type BenchHeroPatch, type BenchSessionMode } from "./BenchWidget";
 import FusionBooter from "./FusionBooter";
 import type { FusionShareLaunchConfig } from "../lib/fusionShareCapture";
-import FusionBenchTrayLatch from "./FusionBenchTrayLatch";
 import SlotCtxBars, { formatTokenCount, fusionSlotColumnLayout } from "./SlotCtxBars";
 import { aliasRole } from "../lib/harnessBinding";
 import { useHarnessRunning } from "../lib/harnessRunningStore";
@@ -280,7 +279,8 @@ export default function FusionOverlay({
   const benchPort = getBenchPortState(displayPort);
   const { mode: heroTpsMode, setMode: setHeroTpsMode } = useFusionHeroTpsMode();
   const harnessRunning = useHarnessRunning();
-  const { open: benchTrayOpen, toggle: toggleBenchTray } = useFusionBenchTray();
+  const { open: benchTrayOpen, toggle: toggleBenchTray, setTray: setBenchTray } = useFusionBenchTray();
+  const closeBenchDrawer = useCallback(() => setBenchTray("stowed"), [setBenchTray]);
 
   useEffect(() => {
     benchHeroMeterSeqRef.current = null;
@@ -863,11 +863,8 @@ export default function FusionOverlay({
             </div>
           </div>
 
-          {/* ═══ INSTRUMENT ROW — slots · TG · PP (fixed height) ═════════ */}
-          <div
-            className="fusion-instrument-row flex gap-2 flex-shrink-0 items-stretch"
-            style={{ height: FUSION_HERO_ROW_PX, minHeight: FUSION_HERO_ROW_PX }}
-          >
+          {/* ═══ FULL-HEIGHT INSTRUMENT ROW — slots · TG · PP ═══════════ */}
+          <div className="fusion-instrument-row flex gap-2 flex-1 min-h-0 items-stretch">
             <div
               className="fusion-instrument-slots flex-shrink-0 self-stretch min-h-0 min-w-0"
               style={{ width: `${slotCol.widthPct}%`, minWidth: slotCol.minWidth }}
@@ -961,27 +958,37 @@ export default function FusionOverlay({
                       AVG
                     </button>
                   </div>
+                  {tgHeroTps != null && (
+                    <span
+                      className="fusion-instrument__bench-lock"
+                      title="Pinned benchmark TG score (clears automatically on next run)"
+                    >
+                      BENCH
+                    </span>
+                  )}
                 </div>
 
-                <div className="fusion-instrument__figure">
-                  <SmoothHeroValue
-                    value={tgHeroNum}
-                    format={formatTgHero}
-                    snapEps={0.04}
-                    tauMs={heroTauMs}
-                    resetKey={displayPort}
-                    className={`fusion-tg-hero-value fusion-instrument__value ${
-                      tgHeroActive ? "is-hot" : "is-ghost"
-                    }`}
-                  />
-                  <span className="fusion-instrument__unit">tok/s</span>
-                </div>
+                <div className="fusion-instrument__center">
+                  <div className="fusion-instrument__figure">
+                    <SmoothHeroValue
+                      value={tgHeroNum}
+                      format={formatTgHero}
+                      snapEps={0.04}
+                      tauMs={heroTauMs}
+                      resetKey={displayPort}
+                      className={`fusion-tg-hero-value fusion-instrument__value ${
+                        tgHeroActive ? "is-hot" : "is-ghost"
+                      }`}
+                    />
+                    <span className="fusion-instrument__unit">tok/s</span>
+                  </div>
 
-                <div className="fusion-instrument__spark">
-                  <FusionHeroSparkline
-                    value={!suppressTgHero && tgTpsLive > 0 ? tgTpsLive : 0}
-                    active={tgHeroActive && tgPhaseLive}
-                  />
+                  <div className="fusion-instrument__spark">
+                    <FusionHeroSparkline
+                      value={!suppressTgHero && tgTpsLive > 0 ? tgTpsLive : 0}
+                      active={tgHeroActive && tgPhaseLive}
+                    />
+                  </div>
                 </div>
 
                 <FusionMicroReadout
@@ -1005,9 +1012,19 @@ export default function FusionOverlay({
                 data-phase={isPrefillPhase ? "pp" : "idle"}
               >
                 <div className="fusion-instrument__chrome flex items-center justify-between w-full gap-1">
-                  <span className="fusion-instrument__phase fusion-instrument__phase--pp-label">
-                    PREFILL
-                  </span>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="fusion-instrument__phase fusion-instrument__phase--pp-label">
+                      PREFILL
+                    </span>
+                    {ppHeroTps != null && (
+                      <span
+                        className="fusion-instrument__bench-lock"
+                        title="Pinned benchmark PP score (clears automatically on next run)"
+                      >
+                        BENCH
+                      </span>
+                    )}
+                  </div>
                   {showPrefillProgress && (
                     <span
                       ref={ppPctRef}
@@ -1016,23 +1033,25 @@ export default function FusionOverlay({
                   )}
                 </div>
 
-                <div className="fusion-instrument__figure">
-                  <SmoothHeroValue
-                    value={ppHeroNum}
-                    format={formatPpHero}
-                    snapEps={0.4}
-                    tauMs={115}
-                    resetKey={displayPort}
-                    className={`fusion-prefill-hero-value fusion-instrument__value ${
-                      ppHeroActive
-                        ? "fusion-prefill-hero-value--active is-hot"
-                        : "fusion-prefill-hero-value--idle is-ghost"
-                    }`}
-                  />
-                  <span className="fusion-instrument__unit">tok/s</span>
+                <div className="fusion-instrument__center">
+                  <div className="fusion-instrument__figure">
+                    <SmoothHeroValue
+                      value={ppHeroNum}
+                      format={formatPpHero}
+                      snapEps={0.4}
+                      tauMs={115}
+                      resetKey={displayPort}
+                      className={`fusion-prefill-hero-value fusion-instrument__value ${
+                        ppHeroActive
+                          ? "fusion-prefill-hero-value--active is-hot"
+                          : "fusion-prefill-hero-value--idle is-ghost"
+                      }`}
+                    />
+                    <span className="fusion-instrument__unit">tok/s</span>
+                  </div>
                 </div>
 
-                <div className="fusion-instrument__pp-foot flex flex-col justify-end flex-1 w-full min-h-0 mt-auto">
+                <div className="fusion-instrument__pp-foot flex flex-col justify-end flex-shrink-0 w-full">
                   <div
                     className="fusion-pp-progress"
                     style={{ visibility: showPrefillProgress ? "visible" : "hidden" }}
@@ -1055,27 +1074,23 @@ export default function FusionOverlay({
             </div>
           </div>
 
-          {!benchTrayOpen && <div className="flex-1 min-h-0" aria-hidden />}
-
-          {/* ═══ BENCHMARK TRAY — session-only open/stowed; knobs persist ═══ */}
+          {/* ═══ BENCHMARK COMMAND DOCK + FLOATING CONFIG DRAWER (0 shift) ═══ */}
           {!hideBenchTray && fusion.engine_state !== "LOADING" && (
-            <div className="flex-shrink-0 flex flex-col">
-              <FusionBenchTrayLatch open={benchTrayOpen} onToggle={toggleBenchTray} />
-              {benchTrayOpen && (
-                <BenchWidget
-                  port={displayPort}
-                  footerDocked
-                  maxPpTokens={ctxPerSlot > 0 ? ctxPerSlot : ctxTotal > 0 ? ctxTotal : undefined}
-                  engineParallel={fusion.parallel > 0 ? fusion.parallel : undefined}
-                  parallelOptions={benchParallelOptions}
-                  onHeroPatch={handleBenchHeroPatch}
-                  onBenchSessionChange={setBenchSessionMode}
-                  onCloseResults={handleCloseBenchResults}
-                  shareMeta={shareMeta}
-                  benchHw={benchHw}
-                />
-              )}
-            </div>
+            <BenchWidget
+              port={displayPort}
+              footerDocked
+              drawerOpen={benchTrayOpen}
+              onToggleDrawer={toggleBenchTray}
+              onCloseDrawer={closeBenchDrawer}
+              maxPpTokens={ctxPerSlot > 0 ? ctxPerSlot : ctxTotal > 0 ? ctxTotal : undefined}
+              engineParallel={fusion.parallel > 0 ? fusion.parallel : undefined}
+              parallelOptions={benchParallelOptions}
+              onHeroPatch={handleBenchHeroPatch}
+              onBenchSessionChange={setBenchSessionMode}
+              onCloseResults={handleCloseBenchResults}
+              shareMeta={shareMeta}
+              benchHw={benchHw}
+            />
           )}
         </div>
       )}

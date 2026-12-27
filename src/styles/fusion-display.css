@@ -3766,133 +3766,6 @@ mult chip. * (Do not chain unfinished selectors — a prior strip accidentally p
   align-self: flex-end;
 }
 
-/* Fusion benchmark tray latch — phosphor drawer lip (no chevron) */
-.fusion-bench-latch {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0;
-  margin: 0;
-  border: none;
-  background: transparent;
-  cursor: pointer;
-  font-family: inherit;
-  line-height: 1;
-  transition: opacity 0.15s ease;
-}
-
-.fusion-bench-latch:hover {
-  opacity: 1;
-}
-
-.fusion-bench-latch--open {
-  margin-top: 4px;
-  margin-bottom: 2px;
-  opacity: 0.72;
-}
-
-.fusion-bench-latch--stowed {
-  /* Pull latch into hero slack so OPEN is fully clickable (was clipped to top lip only) */
-  margin-top: 0px;
-  margin-bottom: 0;
-  opacity: 0.88;
-  position: relative;
-  z-index: 5;
-}
-
-.fusion-bench-latch__rule {
-  flex: 1 1 0;
-  min-width: 12px;
-  height: 1px;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    color-mix(in srgb, var(--theme-text-muted) 28%, transparent) 18%,
-    color-mix(in srgb, var(--theme-text-muted) 28%, transparent) 82%,
-    transparent
-  );
-}
-
-.fusion-bench-latch__core {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-  padding: 3px 8px 3px 6px;
-  border-radius: 3px;
-  border: 1px solid color-mix(in srgb, var(--display-face-border, var(--theme-border-subtle)) 80%, transparent);
-  background:
-    linear-gradient(
-      180deg,
-      var(--fixed-white-a05) 0%,
-      transparent 70%
-    ),
-    color-mix(in srgb, var(--theme-bg) 55%, transparent);
-  box-shadow:
-    inset 0 1px 0 var(--fixed-white-a06),
-    inset 0 1px 3px var(--theme-bench-inset-shadow);
-}
-
-.fusion-bench-latch:hover .fusion-bench-latch__core {
-  border-color: color-mix(in srgb, var(--theme-text-muted) 45%, transparent);
-  background: color-mix(in srgb, var(--theme-bg) 40%, transparent);
-}
-
-.fusion-bench-latch__segments {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.fusion-bench-latch__segments > span {
-  display: block;
-  width: 4px;
-  height: 7px;
-  border-radius: 1px;
-  background: color-mix(in srgb, var(--theme-text-muted) 18%, transparent);
-  box-shadow: inset 0 1px 1px var(--fixed-black-a45);
-  transition: background 0.2s ease, box-shadow 0.2s ease;
-}
-
-/* Lit bench segments. Was the --fusion-readout-accent token carrying an inline
-   94a3b8 fallback; the token is defined nowhere, so that literal painted
-   identically on every face and the bar was a flat slate wash on ARCTIC paper.
-   Driven by the accent now: bright enough to read as "lit" on the dark bezel
-   (theme-text-muted is dark ink and would disappear here), sky on the light face. */
-.fusion-bench-latch__segments > span.is-lit {
-  background: color-mix(in srgb, var(--theme-accent) 72%, transparent);
-  box-shadow:
-    inset 0 1px 0 var(--fixed-white-a12),
-    0 0 4px color-mix(in srgb, var(--theme-accent) 35%, transparent);
-}
-
-.fusion-bench-latch--stowed .fusion-bench-latch__segments > span:first-child {
-  background: color-mix(in srgb, var(--theme-accent) 55%, transparent);
-  box-shadow: 0 0 3px color-mix(in srgb, var(--theme-accent) 28%, transparent);
-}
-
-.fusion-bench-latch__label {
-  font-size: var(--type-hairline);
-  font-family: var(--font-mono);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: color-mix(in srgb, var(--theme-text-muted) 75%, transparent);
-}
-
-.fusion-bench-latch__action {
-  font-size: var(--type-hairline);
-  font-family: var(--font-mono);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: color-mix(in srgb, var(--theme-text-muted) 55%, transparent);
-  padding-left: 4px;
-  border-left: 1px solid color-mix(in srgb, var(--theme-border-subtle) 90%, transparent);
-}
-
-.fusion-bench-latch:hover .fusion-bench-latch__action {
-  color: color-mix(in srgb, var(--theme-text) 70%, transparent);
-}
-
 .bench-widget-panel .bench-results-stack {
   flex-shrink: 0;
   min-height: 0;
@@ -5072,6 +4945,35 @@ html[data-side-bezel="brush"] {
   color: var(--display-face-text);
 }
 
+/* Subtle pinned bench indicator in TG/PP chrome */
+.fusion-instrument__bench-lock {
+  display: inline-flex;
+  align-items: center;
+  height: 14px;
+  padding: 0 4px;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--theme-info) 45%, transparent);
+  background: color-mix(in srgb, var(--theme-info) 14%, transparent);
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  line-height: 1;
+  color: var(--display-face-text);
+  flex-shrink: 0;
+}
+
+/* Full-height vertical center band inside TG / PP instruments */
+.fusion-instrument__center {
+  flex: 1 1 0%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  min-height: 0;
+  width: 100%;
+}
+
 /* Hero figure — static ambient bloom painted once so live digits stay on Skia's fast glyph-atlas path */
 .fusion-instrument__figure {
   display: flex;
@@ -5171,9 +5073,9 @@ html[data-side-bezel="brush"] {
 /* TG sparkline */
 .fusion-instrument__spark {
   width: 100%;
-  height: 16px;
+  height: 22px;
   margin-top: 2px;
-  opacity: 0.9;
+  opacity: 0.92;
   contain: strict;
   transform: translateZ(0);
 }
@@ -5714,7 +5616,7 @@ html[data-side-bezel="brush"] {
 
 .fusion-bench-controls {
   display: grid;
-  grid-template-columns: minmax(7.25rem, 0.36fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   align-items: stretch;
   width: 100%;
@@ -5725,84 +5627,7 @@ html[data-side-bezel="brush"] {
   grid-template-columns: minmax(0, 1fr);
 }
 
-/* Left bay — armed recipe + last-run ghost */
-.fusion-bench-controls__bay {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 6px;
-  min-width: 0;
-  min-height: 0;
-  padding: 3px 4px 3px 3px;
-  border-radius: 3px;
-  border: 1px solid color-mix(in srgb, var(--display-face-border) 50%, transparent);
-  background: color-mix(in srgb, var(--theme-bg) 22%, transparent);
-  box-shadow: inset 0 1px 0 var(--fixed-white-a04);
-}
-
-.fusion-bench-bay__armed {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-}
-
-.fusion-bench-bay__armed-label,
-.fusion-bench-bay__last-label {
-  font-family: var(--font-mono);
-  font-size: 5.5px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  line-height: 1;
-  color: color-mix(in srgb, var(--display-face-control-muted) 80%, transparent);
-}
-
-.fusion-bench-bay__armed-line {
-  font-family: var(--font-mono);
-  font-size: var(--type-micro);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.02em;
-  line-height: 1.15;
-  color: color-mix(in srgb, var(--display-face-text) 88%, transparent);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.fusion-bench-bay__last {
-  display: flex;
-  align-items: baseline;
-  gap: 4px;
-  min-width: 0;
-}
-
-.fusion-bench-bay__last-vals {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 3px;
-  min-width: 0;
-  font-family: var(--font-mono);
-  font-size: var(--type-hairline);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: color-mix(in srgb, var(--display-face-text-muted) 92%, transparent);
-  white-space: nowrap;
-  overflow: hidden;
-}
-
-.fusion-bench-bay__last-sep {
-  opacity: 0.45;
-}
-
-.fusion-bench-bay__last-empty {
-  font-family: var(--font-mono);
-  font-size: var(--type-micro);
-  color: color-mix(in srgb, var(--display-face-text-muted) 45%, transparent);
-}
-
-
-/* Right table — one shared grid so RUN/BOTH share a vertical edge */
+/* Shared grid so RUN/BOTH share a vertical edge */
 .fusion-bench-controls__table {
   display: grid;
   grid-template-columns: 3.4rem max-content 2.6rem;

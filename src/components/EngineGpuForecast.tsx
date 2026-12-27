@@ -351,24 +351,21 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
       gpuMask: booterProps.gpuMask,
       inlineActions: true as const,
     };
-    // The NVRAM log mirrors the bench tray: opening it extends the glass to the tall layout,
-    // because the default stowed height only shows a couple of rows.
-    const expanded = benchTrayOpen || snapLogOpen;
+    // Live Fusion height is constant across bench config/running/results (zero layout shifts).
+    // Only the NVRAM Memory Log extends the glass when toggled open.
     const heightPx =
       dualActive && dualOrient === "stack"
-        ? computeDualStackPhosphorHeightForTray(expanded, heightOpts)
-        : computeFusionPhosphorHeightForTray(expanded, heightOpts);
+        ? computeDualStackPhosphorHeightForTray(snapLogOpen, heightOpts)
+        : computeFusionPhosphorHeightForTray(snapLogOpen, heightOpts);
 
     if (dualActive) display.setAttribute("data-fusion-dual", dualOrient);
     else display.removeAttribute("data-fusion-dual");
-    if (!expanded) display.setAttribute("data-fusion-tray-stowed", "");
-    else display.removeAttribute("data-fusion-tray-stowed");
+    display.removeAttribute("data-fusion-tray-stowed");
     pin(heightPx);
   }, [
     fusionOverlayActive,
     engineStatus,
     secondaryPane?.engineStatus,
-    benchTrayOpen,
     snapLogOpen,
     gpus,
     booterProps.gpuMask,

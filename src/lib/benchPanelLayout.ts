@@ -31,8 +31,20 @@ const BENCH_IDLE_PANEL_PX = 84;
 /** Extra phosphor height when bench results replace idle controls. */
 const BENCH_PHOSPHOR_EXTRA_PX = 64;
 
-/** Fixed hero row height (slots + TG + PP) — PP progress slot always reserved. */
-export const FUSION_HERO_ROW_PX = 122;
+/** Fixed hero row baseline (legacy callers) — FusionOverlay now uses flex-1 full height. */
+export const FUSION_HERO_ROW_PX = 186;
+
+/**
+ * Single-pane Fusion phosphor height (header + full-height SLOTS/TG/PP + 30px command dock).
+ * Constant across idle, config drawer overlay, running, and results — ZERO layout shifts.
+ */
+export const FUSION_PHOSPHOR_FIXED_PX = 256;
+
+/** Dual-stack Fusion pane height (two full-height panes + 2px divider, zero layout shifts). */
+const FUSION_DUAL_STACK_PANE_PX = 224;
+
+/** Extra glass height only when the NVRAM Memory Log replaces the live Fusion view. */
+const FUSION_MEMORY_LOG_MIN_PX = 296;
 
 /** Alias/port header strip inside fusion overlay. */
 const FUSION_HEADER_CHROME_PX = 26;
@@ -247,26 +259,28 @@ function computeFusionPhosphorStowedHeight(): number {
   );
 }
 
-/** Fusion overlay phosphor height from tray open/closed. */
+/**
+ * Fusion overlay phosphor height — constant for live Fusion regardless of bench drawer state
+ * (the bench config drawer overlays inside the glass for zero layout shifts).
+ * `memoryLogOpen` is only set when the NVRAM memory log replaces the Fusion view.
+ */
 export function computeFusionPhosphorHeightForTray(
-  benchTrayOpen: boolean,
-  opts: Pick<BenchPanelLayoutOpts, "gpus" | "gpuMask" | "inlineActions">,
+  memoryLogOpen: boolean,
+  _opts: Pick<BenchPanelLayoutOpts, "gpus" | "gpuMask" | "inlineActions">,
 ): number {
-  if (!benchTrayOpen) return computeFusionPhosphorStowedHeight();
-  return computeFusionPhosphorFixedHeight(opts);
+  return memoryLogOpen ? FUSION_MEMORY_LOG_MIN_PX : FUSION_PHOSPHOR_FIXED_PX;
 }
 
 /**
- * Dual stack phosphor height — both panes own a bench tray (shared open/stow).
+ * Dual stack phosphor height — two constant-height panes + 2px stack divider (zero shifts).
  * Side dual keeps single-pane height (horizontal split).
  */
 export function computeDualStackPhosphorHeightForTray(
-  benchTrayOpen: boolean,
-  opts: Pick<BenchPanelLayoutOpts, "gpus" | "gpuMask" | "inlineActions">,
+  memoryLogOpen: boolean,
+  _opts: Pick<BenchPanelLayoutOpts, "gpus" | "gpuMask" | "inlineActions">,
 ): number {
-  const pane = computeFusionPhosphorHeightForTray(benchTrayOpen, opts);
-  // Two full panes + 2px stack divider.
-  return pane * 2 + 2;
+  if (memoryLogOpen) return FUSION_MEMORY_LOG_MIN_PX * 2 + 2;
+  return FUSION_DUAL_STACK_PANE_PX * 2 + 2;
 }
 
 

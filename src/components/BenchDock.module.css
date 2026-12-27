@@ -1,0 +1,301 @@
+/* Co-located Layout A styles for the Fusion Benchmark Command Dock & Slide-Over Config Drawer.
+   Tokens only — zero color literals, zero backdrop-filter (iGPU safe), zero layout shifts. */
+
+.dock {
+  position: relative;
+  z-index: 21;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 30px;
+  min-height: 30px;
+  max-height: 30px;
+  margin-top: 4px;
+  padding: 0 7px;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--display-face-border) 78%, transparent);
+  background: color-mix(in srgb, var(--display-face-bar-bg) 72%, transparent);
+  box-shadow: inset 0 1px 0 var(--fixed-white-a05);
+  flex-shrink: 0;
+  overflow: hidden;
+  transition: border-color 160ms ease;
+}
+
+.dockOpen {
+  border-color: color-mix(in srgb, var(--theme-accent) 55%, var(--display-face-border));
+}
+
+.dockRunning {
+  border-color: color-mix(in srgb, var(--theme-accent) 58%, var(--display-face-border));
+}
+
+.dockResults {
+  border-color: color-mix(in srgb, var(--theme-info) 45%, var(--display-face-border));
+}
+
+.dockError {
+  border-color: color-mix(in srgb, var(--theme-danger) 55%, var(--display-face-border));
+}
+
+.dockLeft {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+.dockActions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.benchTrigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 3px;
+  border: 1px solid color-mix(in srgb, var(--display-face-border) 85%, transparent);
+  background: color-mix(in srgb, var(--display-face-text) 6%, transparent);
+  color: var(--display-face-text);
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  cursor: pointer;
+  user-select: none;
+  flex-shrink: 0;
+  transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+}
+
+.benchTrigger:hover {
+  border-color: color-mix(in srgb, var(--theme-accent) 52%, transparent);
+  background: color-mix(in srgb, var(--theme-accent) 12%, transparent);
+}
+
+.benchTriggerOpen {
+  border-color: color-mix(in srgb, var(--theme-accent) 72%, transparent);
+  background: color-mix(in srgb, var(--theme-accent) 18%, transparent);
+  color: var(--display-face-text);
+}
+
+.pips {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.pip {
+  width: 3px;
+  height: 7px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--display-face-text-muted) 38%, transparent);
+}
+
+.pipLit {
+  background: var(--theme-accent);
+}
+
+.recipeBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  color: color-mix(in srgb, var(--display-face-text) 82%, transparent);
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.recipeBtn:hover {
+  color: var(--display-face-text);
+}
+
+.sep {
+  color: color-mix(in srgb, var(--display-face-text-muted) 42%, transparent);
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.lastRef {
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  color: color-mix(in srgb, var(--display-face-text-muted) 78%, transparent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.runDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: var(--theme-accent);
+}
+
+.runStatus {
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--display-face-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.resultCheck {
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  font-weight: 700;
+  color: var(--theme-accent);
+  flex-shrink: 0;
+}
+
+.resultErrIcon {
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  font-weight: 700;
+  color: var(--theme-danger);
+  flex-shrink: 0;
+}
+
+.resultStrip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: color-mix(in srgb, var(--display-face-text-muted) 90%, transparent);
+}
+
+.resultStrong {
+  color: var(--display-face-text);
+  font-weight: 700;
+}
+
+.resultMult {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 4px;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--theme-accent) 45%, transparent);
+  color: var(--display-face-text);
+  font-size: var(--type-hairline);
+  font-weight: 700;
+  line-height: 1;
+}
+
+.resultError {
+  color: var(--theme-danger);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dismissBtn {
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 3px;
+  border: 1px solid color-mix(in srgb, var(--display-face-border) 82%, transparent);
+  background: color-mix(in srgb, var(--display-face-text) 5%, transparent);
+  color: color-mix(in srgb, var(--display-face-text-muted) 92%, transparent);
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  user-select: none;
+  flex-shrink: 0;
+  transition: color 120ms ease, border-color 120ms ease, background 120ms ease;
+}
+
+.dismissBtn:hover {
+  color: var(--display-face-text);
+  border-color: color-mix(in srgb, var(--display-face-text) 35%, transparent);
+  background: color-mix(in srgb, var(--display-face-text) 10%, transparent);
+}
+
+/* Click-outside catcher covering instruments above the floating config drawer */
+.drawerBackdrop {
+  position: absolute;
+  inset: 0 0 36px 0;
+  z-index: 19;
+  background: transparent;
+}
+
+/* Floating Config Popover Drawer — overlays inside .fusion-dashboard with zero layout shift */
+.drawer {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 38px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 10px 8px;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--theme-accent) 48%, var(--display-face-border));
+  border-top: 2px solid color-mix(in srgb, var(--theme-accent) 78%, transparent);
+  background: color-mix(in srgb, var(--display-face-bg) 96%, var(--display-face-bar-bg));
+  box-shadow:
+    0 -8px 22px var(--fixed-black-a45),
+    inset 0 1px 0 var(--fixed-white-a06);
+}
+
+.drawerHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid color-mix(in srgb, var(--display-face-border) 55%, transparent);
+}
+
+.drawerTitle {
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--display-face-text);
+}
+
+.drawerMeta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dockStopBtn {
+  height: 20px;
+  padding: 0 9px;
+  font-size: var(--type-micro);
+  line-height: 1;
+  align-self: center;
+  margin-bottom: 0;
+}
+
