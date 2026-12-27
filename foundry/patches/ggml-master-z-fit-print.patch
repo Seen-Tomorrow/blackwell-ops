@@ -159,7 +159,7 @@ index d2be50b65..93f24d879 100644
          {"--spec-ngram-mod-n-min"}, "N",
          string_format("minimum number of ngram tokens to use for ngram-based speculative decoding (default: %d)", params.speculative.ngram_mod.n_min),
 diff --git a/common/common.h b/common/common.h
-index b42fcfcb8..0bbbfbec9 100644
+index 490b647a0..9965e363c 100644
 --- a/common/common.h
 +++ b/common/common.h
 @@ -540,6 +540,7 @@ struct common_params {
@@ -171,7 +171,7 @@ index b42fcfcb8..0bbbfbec9 100644
  
      // margin per device in bytes for fitting parameters to free memory:
 diff --git a/common/fit.cpp b/common/fit.cpp
-index 09ef43122..744c86cd3 100644
+index 0266790eb..b2e53373c 100644
 --- a/common/fit.cpp
 +++ b/common/fit.cpp
 @@ -4,17 +4,45 @@
@@ -268,7 +268,7 @@ index 09ef43122..744c86cd3 100644
  
      // without MTP the NextN layers hold no weights but the model loader still counts them for n_gpu_layers
      hp_ngl_skip    = mparams->load_mtp ? 0 : llama_model_n_layer_nextn(model);
-@@ -1046,10 +1072,7 @@ enum common_params_fit_status common_fit_params(
+@@ -1043,10 +1069,7 @@ enum common_params_fit_status common_fit_params(
  std::vector<common_memory_breakdown_row> common_memory_breakdown_rows(const struct llama_context * ctx) {
      const auto * model = llama_get_model(ctx);
  
@@ -280,7 +280,7 @@ index 09ef43122..744c86cd3 100644
  
      llama_memory_breakdown memory_breakdown = llama_get_memory_breakdown(ctx);
  
-@@ -1274,3 +1297,272 @@ void common_fit_print(
+@@ -1271,3 +1294,272 @@ void common_fit_print(
      }
      printf("\n");
  }
@@ -602,7 +602,7 @@ index 2c8434b8c..1d629f4fa 100644
      // Utils
      //
 diff --git a/ggml/src/ggml-backend-meta.cpp b/ggml/src/ggml-backend-meta.cpp
-index b7c41cb65..d6624274a 100644
+index 5822c7850..e44952edb 100644
 --- a/ggml/src/ggml-backend-meta.cpp
 +++ b/ggml/src/ggml-backend-meta.cpp
 @@ -83,7 +83,7 @@ struct ggml_backend_meta_device_context {
@@ -797,7 +797,7 @@ index b7c41cb65..d6624274a 100644
      GGML_ASSERT(ggml_backend_buffer_is_meta(tensor->buffer));
      ggml_backend_meta_buffer_context * buf_ctx = (ggml_backend_meta_buffer_context *) tensor->buffer->context;
 diff --git a/src/llama-context.cpp b/src/llama-context.cpp
-index 7c18bab07..8776ef1c6 100644
+index 004492324..46b202835 100644
 --- a/src/llama-context.cpp
 +++ b/src/llama-context.cpp
 @@ -16,13 +16,17 @@
@@ -828,7 +828,7 @@ index 7c18bab07..8776ef1c6 100644
      }
  
      for (size_t i = 0; i < backend_ptrs.size(); ++i) {
-@@ -4686,19 +4693,325 @@ llama_memory_breakdown llama_context::memory_breakdown() const {
+@@ -4740,19 +4747,343 @@ llama_memory_breakdown llama_context::memory_breakdown() const {
          for (size_t i = 0; i < backends.size(); ++i) {
              ggml_backend_t             backend = backends[i].get();
              ggml_backend_buffer_type_t buft    = ggml_backend_sched_get_buffer_type(sched.get(), backend);
@@ -882,6 +882,24 @@ index 7c18bab07..8776ef1c6 100644
 +    if (const char * fv = getenv("GGML_CUDA_BLACKWELL_FAST_REPACK_FLOOR_GB"); fv != nullptr && fv[0] != '\0') {
 +        const long long gb = std::atoll(fv);
 +        bw_repack_floor_gib = gb >= 0 ? (uint32_t) gb : 12u;
++    } else {
++        // Match bw_fast_repack_floor_bytes(total_mem): 2 GiB on < 64 GiB GPUs, 12 GiB on >= 64 GiB GPUs.
++        size_t min_total_gpu = 0;
++        for (const auto & backend : backends) {
++            ggml_backend_dev_t dev = ggml_backend_get_device(backend.get());
++            if (dev && ggml_backend_dev_type(dev) == GGML_BACKEND_DEVICE_TYPE_GPU) {
++                size_t free_m = 0, total_m = 0;
++                ggml_backend_dev_memory(dev, &free_m, &total_m);
++                if (total_m > 0 && (min_total_gpu == 0 || total_m < min_total_gpu)) {
++                    min_total_gpu = total_m;
++                }
++            }
++        }
++        if (min_total_gpu > 0 && min_total_gpu < (64ULL << 30)) {
++            bw_repack_floor_gib = 2u;
++        } else {
++            bw_repack_floor_gib = 12u;
++        }
 +    }
 +
 +    const bool bw_fast_on      = env_flag("GGML_CUDA_BLACKWELL_FAST", false);
@@ -1156,7 +1174,7 @@ index 7c18bab07..8776ef1c6 100644
  llama_test_moe_cache_borrow_info llama_context::moe_cache_borrow_info(ggml_backend_dev_t dev) const {
      return moe_cache ? moe_cache->borrow_info(dev) : llama_test_moe_cache_borrow_info{};
  }
-@@ -5736,6 +6049,22 @@ llama_memory_breakdown llama_get_memory_breakdown(const struct llama_context * c
+@@ -5791,6 +6122,22 @@ llama_memory_breakdown llama_get_memory_breakdown(const struct llama_context * c
      return ctx->memory_breakdown();
  }
  
@@ -1180,7 +1198,7 @@ index 7c18bab07..8776ef1c6 100644
      return ctx->moe_cache_borrow_info(dev);
  }
 diff --git a/src/llama-context.h b/src/llama-context.h
-index 9f54752c0..ca2df7ae7 100644
+index 6be6940dd..9ebc98f88 100644
 --- a/src/llama-context.h
 +++ b/src/llama-context.h
 @@ -59,6 +59,8 @@ struct llama_context {
@@ -1205,7 +1223,7 @@ index 9f54752c0..ca2df7ae7 100644
      //
      // training
      //
-@@ -551,4 +559,9 @@ private:
+@@ -553,4 +561,9 @@ private:
      mutable int32_t n_reused = 0; // number of times the previous graph was reused
  
      std::unique_ptr<llama_reap_collector> reap_collector;
@@ -1216,10 +1234,10 @@ index 9f54752c0..ca2df7ae7 100644
 +    uint32_t bw_repack_floor_gib = 12;
  };
 diff --git a/src/llama-ext.h b/src/llama-ext.h
-index 112d06134..35ee3907e 100644
+index 3df9d7411..8b5e97dea 100644
 --- a/src/llama-ext.h
 +++ b/src/llama-ext.h
-@@ -142,8 +142,17 @@ LLAMA_API size_t llama_model_lazy_size(const struct llama_model * model);
+@@ -145,8 +145,17 @@ LLAMA_API size_t llama_model_lazy_size(const struct llama_model * model);
  
  LLAMA_API ggml_backend_dev_t llama_model_get_device(const struct llama_model * model, int i);
  
@@ -1271,10 +1289,10 @@ index 80099e76a..8f7c17458 100644
      }
      return ret;
 diff --git a/src/llama-model.cpp b/src/llama-model.cpp
-index c1f9f66a9..40a2f53dc 100644
+index 858f27a4b..0389c36b9 100644
 --- a/src/llama-model.cpp
 +++ b/src/llama-model.cpp
-@@ -2721,11 +2721,28 @@ std::map<ggml_backend_buffer_type_t, size_t> llama_model::memory_breakdown() con
+@@ -2742,11 +2742,28 @@ std::map<ggml_backend_buffer_type_t, size_t> llama_model::memory_breakdown() con
              ggml_backend_buffer_t buf = bufs[0].get();
              GGML_ASSERT(ggml_backend_buffer_get_base(buf) == nullptr);
              ggml_backend_buffer_type_t buft = ggml_backend_buffer_get_type(buf);
@@ -1305,7 +1323,7 @@ index c1f9f66a9..40a2f53dc 100644
              }
          }
      }
-@@ -3851,6 +3868,10 @@ ggml_backend_dev_t llama_model_get_device(const struct llama_model * model, int
+@@ -3877,6 +3894,10 @@ ggml_backend_dev_t llama_model_get_device(const struct llama_model * model, int
      return model->devices[i].dev;
  }
  

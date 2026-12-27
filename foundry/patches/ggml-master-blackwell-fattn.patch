@@ -1,6 +1,6 @@
 diff --git a/ggml/src/ggml-cuda/bw-fattn.cu b/ggml/src/ggml-cuda/bw-fattn.cu
 new file mode 100644
-index 000000000..85ffdd0e6
+index 000000000..e0c214300
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/bw-fattn.cu
 @@ -0,0 +1,2507 @@
@@ -2525,7 +2525,7 @@ index 000000000..1dc5f147c
 +// Returns true iff handled; false falls straight back to upstream llama.cpp.
 +bool bw_fattn_try(ggml_backend_cuda_context & ctx, ggml_tensor * dst);
 diff --git a/ggml/src/ggml-cuda/fattn.cu b/ggml/src/ggml-cuda/fattn.cu
-index 2460f385d..7ca35ce91 100644
+index 55f66c469..6fa42728f 100644
 --- a/ggml/src/ggml-cuda/fattn.cu
 +++ b/ggml/src/ggml-cuda/fattn.cu
 @@ -8,6 +8,7 @@
@@ -2536,7 +2536,7 @@ index 2460f385d..7ca35ce91 100644
  
  template <int ncols1>
  __launch_bounds__(FATTN_KQ_STRIDE/2, 1)
-@@ -1223,6 +1224,9 @@ size_t ggml_cuda_flash_attn_ext_get_alloc_size(int device, const ggml_tensor * d
+@@ -1249,6 +1250,9 @@ size_t ggml_cuda_flash_attn_ext_get_alloc_size(int device, const ggml_tensor * d
  
  void ggml_cuda_flash_attn_ext(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
      ggml_cuda_set_device(ctx.device);

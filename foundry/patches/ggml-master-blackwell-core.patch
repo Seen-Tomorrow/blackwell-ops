@@ -1,9 +1,9 @@
 diff --git a/ggml/src/ggml-cuda/bw-common.cu b/ggml/src/ggml-cuda/bw-common.cu
 new file mode 100644
-index 000000000..c500c84ba
+index 000000000..79ed7f20b
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/bw-common.cu
-@@ -0,0 +1,115 @@
+@@ -0,0 +1,119 @@
 +#include "bw-common.cuh"
 +
 +#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA) && CUDART_VERSION >= 12080
@@ -23,6 +23,7 @@ index 000000000..c500c84ba
 +    {
 +        std::lock_guard<std::mutex> lock(st.mutex);
 +        if (st.repack_cache.empty()) {
++            st.repack_full_until_us = 0;
 +            return;
 +        }
 +        for (auto it = st.repack_cache.begin(); it != st.repack_cache.end(); ) {
@@ -35,6 +36,9 @@ index 000000000..c500c84ba
 +            } else {
 +                ++it;
 +            }
++        }
++        if (!to_free.empty()) {
++            st.repack_full_until_us = 0;
 +        }
 +    }
 +    if (to_free.empty()) {
@@ -121,10 +125,10 @@ index 000000000..c500c84ba
 +#endif // !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA) && CUDART_VERSION >= 12080
 diff --git a/ggml/src/ggml-cuda/bw-common.cuh b/ggml/src/ggml-cuda/bw-common.cuh
 new file mode 100644
-index 000000000..4567f8963
+index 000000000..968bdfd0e
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/bw-common.cuh
-@@ -0,0 +1,671 @@
+@@ -0,0 +1,706 @@
 +#pragma once
 +
 +#define GGML_CUDA_BW_COMMON_AVAILABLE 1
@@ -189,16 +193,25 @@ index 000000000..4567f8963
 +    return enabled;
 +}
 +
-+static inline size_t bw_fast_repack_floor_bytes() {
-+    static const size_t floor_bytes = []() -> size_t {
++static inline size_t bw_fast_repack_floor_bytes(size_t total_mem = 0) {
++    static const long long env_gb = []() -> long long {
 +        const char * v = getenv("GGML_CUDA_BLACKWELL_FAST_REPACK_FLOOR_GB");
 +        if (v == nullptr || v[0] == '\0') {
-+            return 12ULL * 1024 * 1024 * 1024;
++            return -1;
 +        }
-+        const long long gb = atoll(v);
-+        return (gb >= 0 ? (size_t) gb : 12ULL) * 1024ULL * 1024ULL * 1024ULL;
++        return atoll(v);
 +    }();
-+    return floor_bytes;
++    if (env_gb >= 0) {
++        return (size_t) env_gb * 1024ULL * 1024ULL * 1024ULL;
++    }
++    constexpr size_t max_floor = 12ULL * 1024ULL * 1024ULL * 1024ULL;
++    constexpr size_t mid_floor =  2ULL * 1024ULL * 1024ULL * 1024ULL;
++    if (total_mem == 0 || total_mem >= (64ULL << 30)) {
++        return max_floor;
++    }
++    // Consumer 16-48 GiB cards (e.g. RTX 5090 32 GiB, RTX 5070 Ti 16 GiB): keep 2 GiB headroom
++    // instead of 12 GiB so the MXFP8 repack cache stays usable for 16-26 GiB models.
++    return mid_floor;
 +}
 +
 +static inline bool bw_fast_fp4_fastq_enabled() {
@@ -294,6 +307,23 @@ index 000000000..4567f8963
 +        }
 +        const long long parsed = atoll(v);
 +        return parsed > 0 ? (int64_t) parsed : 64;
++    }();
++    return min_n;
++}
++
++// Minimum batch size N required to run uncached streaming dequant+repack + cuBLASLt.
++// Below this threshold (e.g. decode / SPEC verify N = 64..384), uncached streaming
++// dequant writes+reads ~2.6 B/elem (4.7x more VRAM traffic than upstream fused MMQ),
++// so only weights already in (or newly inserted into) the persistent repack cache
++// use Blackwell Tensor Cores; uncached weights cleanly fall back to fused MMQ.
++static inline int64_t bw_fast_stream_min_n() {
++    static const int64_t min_n = []() -> int64_t {
++        const char * v = getenv("GGML_CUDA_BLACKWELL_FAST_STREAM_MIN_N");
++        if (v == nullptr || v[0] == '\0') {
++            return 512;
++        }
++        const long long parsed = atoll(v);
++        return parsed > 0 ? (int64_t) parsed : 512;
 +    }();
 +    return min_n;
 +}
@@ -453,13 +483,14 @@ index 000000000..4567f8963
 +
 +struct bw_cublaslt_state {
 +    std::mutex   mutex;
-+    void *       ws             = nullptr;
-+    size_t       ws_size        = 0;
-+    float *      d_zero         = nullptr;
-+    size_t       repack_bytes   = 0;
-+    cudaStream_t repack_stream  = nullptr;
-+    cudaEvent_t  repack_done_ev = nullptr;
-+    cudaEvent_t  repack_go_ev   = nullptr;
++    void *       ws                   = nullptr;
++    size_t       ws_size              = 0;
++    float *      d_zero               = nullptr;
++    size_t       repack_bytes         = 0;
++    int64_t      repack_full_until_us = 0;
++    cudaStream_t repack_stream        = nullptr;
++    cudaEvent_t  repack_done_ev       = nullptr;
++    cudaEvent_t  repack_go_ev         = nullptr;
 +    std::unordered_map<bw_lt_algo_key, bw_lt_algo_entry, bw_lt_algo_key_hash> algo_cache;
 +    std::unordered_map<bw_repack_key, bw_repack_entry, bw_repack_key_hash>    repack_cache;
 +};
@@ -542,14 +573,20 @@ index 000000000..4567f8963
 +        out = it->second;
 +        return true;
 +    }
++    const int64_t now_us = ggml_time_us();
++    if (st.repack_full_until_us != 0 && now_us < st.repack_full_until_us) {
++        return false;
++    }
 +    size_t free_mem = 0, total_mem = 0;
 +    if (cudaMemGetInfo(&free_mem, &total_mem) != cudaSuccess) {
 +        (void) cudaGetLastError();
++        st.repack_full_until_us = now_us + 500000;
 +        return false;
 +    }
-+    const size_t floor_bytes = bw_fast_repack_floor_bytes();
++    const size_t floor_bytes = bw_fast_repack_floor_bytes(total_mem);
 +    const size_t need = data_bytes + sf_bytes;
 +    if (free_mem < floor_bytes || (free_mem - floor_bytes) < need) {
++        st.repack_full_until_us = now_us + 500000;
 +        if (bw_fast_trace_enabled()) {
 +            fprintf(stderr, "[BW-CACHE] skip M=%lld K=%lld type=%d mode=%d need=%.1fMB free=%.1fGB floor=%.1fGB\n",
 +                (long long) key.M, (long long) key.K, key.ggml_type, key.mode,
@@ -563,11 +600,13 @@ index 000000000..4567f8963
 +    void * d_sf   = nullptr;
 +    if (data_bytes > 0 && cudaMalloc(&d_data, data_bytes) != cudaSuccess) {
 +        (void) cudaGetLastError();
++        st.repack_full_until_us = now_us + 500000;
 +        return false;
 +    }
 +    if (sf_bytes > 0 && cudaMalloc(&d_sf, sf_bytes) != cudaSuccess) {
 +        (void) cudaGetLastError();
 +        if (d_data) cudaFree(d_data);
++        st.repack_full_until_us = now_us + 500000;
 +        return false;
 +    }
 +    out = bw_repack_entry{ d_data, d_sf, buf_base, data_bytes, sf_bytes };
@@ -797,7 +836,7 @@ index 000000000..4567f8963
 +
 +#endif // !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA) && CUDART_VERSION >= 12080
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index c976a9d23..23b0a2f8c 100644
+index 760a7d954..7c2efe7c7 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
 @@ -70,6 +70,7 @@
@@ -808,7 +847,7 @@ index c976a9d23..23b0a2f8c 100644
  #include "ggml.h"
  
  #include <algorithm>
-@@ -1181,6 +1182,7 @@ struct ggml_backend_cuda_buffer_context {
+@@ -1188,6 +1189,7 @@ struct ggml_backend_cuda_buffer_context {
  
  static void ggml_backend_cuda_buffer_free_buffer(ggml_backend_buffer_t buffer) {
      ggml_backend_cuda_buffer_context * ctx = (ggml_backend_cuda_buffer_context *)buffer->context;

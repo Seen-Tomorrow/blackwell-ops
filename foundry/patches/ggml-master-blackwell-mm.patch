@@ -1,9 +1,9 @@
 diff --git a/ggml/src/ggml-cuda/bw-mm-fp4.cu b/ggml/src/ggml-cuda/bw-mm-fp4.cu
 new file mode 100644
-index 000000000..89770b057
+index 000000000..6ac7d9f45
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/bw-mm-fp4.cu
-@@ -0,0 +1,1506 @@
+@@ -0,0 +1,1590 @@
 +#include "bw-common.cuh"
 +#include "bw-mm.cuh"
 +#include "common-float.cuh"
@@ -1024,6 +1024,45 @@ index 000000000..89770b057
 +// Public Track B1 Entrypoints
 +// ============================================================================
 +
++static bool bw_try_get_cached_nvfp4_planar(
++        bw_cublaslt_state & st,
++        const ggml_tensor * w,
++        int64_t M,
++        int64_t K,
++        int64_t M_sf_pad,
++        int64_t n_blocks_k,
++        int64_t k_sub16_pad,
++        const void * & out_data,
++        const void * & out_sf,
++        cudaStream_t stream) {
++    if (!bw_repack_eligible(w)) {
++        return false;
++    }
++    const size_t data_bytes = (size_t) M * (K / 2);
++    const size_t sf_bytes   = (size_t) M_sf_pad * k_sub16_pad;
++    const int64_t unpack_total = std::max(M, M_sf_pad - M) * n_blocks_k;
++    const unsigned unpack_grid = (unsigned) ((unpack_total + 255) / 256);
++
++    const bw_repack_key key = { w->data, M, K, (int) w->type, 1 };
++    bw_repack_entry e;
++    if (bw_repack_lookup(st, key, e)) {
++        out_data = e.data;
++        out_sf   = e.sf;
++        return true;
++    }
++    bool created = false;
++    if (bw_repack_insert(st, stream, key, ggml_backend_buffer_get_base(w->buffer), data_bytes, sf_bytes, e, created)) {
++        if (created) {
++            k_unpack_nvfp4_planar_swizzled<<<unpack_grid, 256, 0, stream>>>(
++                (const block_nvfp4 *) w->data, (uint2 *) e.data, (uint8_t *) e.sf, M, n_blocks_k, k_sub16_pad);
++        }
++        out_data = e.data;
++        out_sf   = e.sf;
++        return true;
++    }
++    return false;
++}
++
 +static bool bw_get_or_unpack_nvfp4_planar(
 +        bw_cublaslt_state & st,
 +        const ggml_tensor * w,
@@ -1038,30 +1077,15 @@ index 000000000..89770b057
 +        const void * & out_data,
 +        const void * & out_sf,
 +        cudaStream_t stream) {
++    GGML_UNUSED(pool);
++    if (bw_try_get_cached_nvfp4_planar(st, w, M, K, M_sf_pad, n_blocks_k, k_sub16_pad, out_data, out_sf, stream)) {
++        return true;
++    }
++
 +    const size_t data_bytes = (size_t) M * (K / 2);
 +    const size_t sf_bytes   = (size_t) M_sf_pad * k_sub16_pad;
 +    const int64_t unpack_total = std::max(M, M_sf_pad - M) * n_blocks_k;
 +    const unsigned unpack_grid = (unsigned) ((unpack_total + 255) / 256);
-+
-+    if (bw_repack_eligible(w)) {
-+        const bw_repack_key key = { w->data, M, K, (int) w->type, 1 };
-+        bw_repack_entry e;
-+        if (bw_repack_lookup(st, key, e)) {
-+            out_data = e.data;
-+            out_sf   = e.sf;
-+            return true;
-+        }
-+        bool created = false;
-+        if (bw_repack_insert(st, stream, key, ggml_backend_buffer_get_base(w->buffer), data_bytes, sf_bytes, e, created)) {
-+            if (created) {
-+                k_unpack_nvfp4_planar_swizzled<<<unpack_grid, 256, 0, stream>>>(
-+                    (const block_nvfp4 *) w->data, (uint2 *) e.data, (uint8_t *) e.sf, M, n_blocks_k, k_sub16_pad);
-+            }
-+            out_data = e.data;
-+            out_sf   = e.sf;
-+            return true;
-+        }
-+    }
 +
 +    if (tmp_data.ptr == nullptr) tmp_data.alloc(data_bytes);
 +    if (tmp_sf.ptr   == nullptr) tmp_sf.alloc(sf_bytes);
@@ -1070,6 +1094,45 @@ index 000000000..89770b057
 +    out_data = tmp_data.ptr;
 +    out_sf   = tmp_sf.ptr;
 +    return true;
++}
++
++static bool bw_try_get_cached_nvfp4_mxfp8(
++        bw_cublaslt_state & st,
++        const ggml_tensor * w,
++        int64_t M,
++        int64_t K,
++        int64_t M_sf_pad,
++        int64_t n_blk32,
++        int64_t k_blk32_pad,
++        const void * & out_data,
++        const void * & out_sf,
++        cudaStream_t stream) {
++    if (!bw_repack_eligible(w)) {
++        return false;
++    }
++    const size_t data_bytes = (size_t) M * K;
++    const size_t sf_bytes   = (size_t) M_sf_pad * k_blk32_pad;
++    const int64_t unpack_total = std::max(M, M_sf_pad - M) * n_blk32;
++    const unsigned unpack_grid = (unsigned) ((unpack_total + 255) / 256);
++
++    const bw_repack_key key = { w->data, M, K, (int) w->type, 2 };
++    bw_repack_entry e;
++    if (bw_repack_lookup(st, key, e)) {
++        out_data = e.data;
++        out_sf   = e.sf;
++        return true;
++    }
++    bool created = false;
++    if (bw_repack_insert(st, stream, key, ggml_backend_buffer_get_base(w->buffer), data_bytes, sf_bytes, e, created)) {
++        if (created) {
++            k_unpack_nvfp4_to_mxfp8<<<unpack_grid, 256, 0, stream>>>(
++                (const block_nvfp4 *) w->data, (uint4 *) e.data, (uint8_t *) e.sf, M, n_blk32, k_blk32_pad);
++        }
++        out_data = e.data;
++        out_sf   = e.sf;
++        return true;
++    }
++    return false;
 +}
 +
 +static bool bw_get_or_unpack_nvfp4_mxfp8(
@@ -1086,30 +1149,15 @@ index 000000000..89770b057
 +        const void * & out_data,
 +        const void * & out_sf,
 +        cudaStream_t stream) {
++    GGML_UNUSED(pool);
++    if (bw_try_get_cached_nvfp4_mxfp8(st, w, M, K, M_sf_pad, n_blk32, k_blk32_pad, out_data, out_sf, stream)) {
++        return true;
++    }
++
 +    const size_t data_bytes = (size_t) M * K;
 +    const size_t sf_bytes   = (size_t) M_sf_pad * k_blk32_pad;
 +    const int64_t unpack_total = std::max(M, M_sf_pad - M) * n_blk32;
 +    const unsigned unpack_grid = (unsigned) ((unpack_total + 255) / 256);
-+
-+    if (bw_repack_eligible(w)) {
-+        const bw_repack_key key = { w->data, M, K, (int) w->type, 2 };
-+        bw_repack_entry e;
-+        if (bw_repack_lookup(st, key, e)) {
-+            out_data = e.data;
-+            out_sf   = e.sf;
-+            return true;
-+        }
-+        bool created = false;
-+        if (bw_repack_insert(st, stream, key, ggml_backend_buffer_get_base(w->buffer), data_bytes, sf_bytes, e, created)) {
-+            if (created) {
-+                k_unpack_nvfp4_to_mxfp8<<<unpack_grid, 256, 0, stream>>>(
-+                    (const block_nvfp4 *) w->data, (uint4 *) e.data, (uint8_t *) e.sf, M, n_blk32, k_blk32_pad);
-+            }
-+            out_data = e.data;
-+            out_sf   = e.sf;
-+            return true;
-+        }
-+    }
 +
 +    if (tmp_data.ptr == nullptr) tmp_data.alloc(data_bytes);
 +    if (tmp_sf.ptr   == nullptr) tmp_sf.alloc(sf_bytes);
@@ -1157,6 +1205,18 @@ index 000000000..89770b057
 +
 +    bw_cublaslt_state & st = bw_get_cublaslt_state(ctx.device);
 +    ggml_cuda_pool & pool = ctx.pool();
++
++    const void * cached_up_data = nullptr, * cached_up_sf = nullptr;
++    const void * cached_gate_data = nullptr, * cached_gate_sf = nullptr;
++    if (N < bw_fast_stream_min_n()) {
++        if (!bw_try_get_cached_nvfp4_planar(st, src0, M, K, M_sf_pad, n_blocks_k, k_sub16_pad, cached_up_data, cached_up_sf, stream)) {
++            return false;
++        }
++        if (gate && !bw_try_get_cached_nvfp4_planar(st, gate, M, K, M_sf_pad, n_blocks_k, k_sub16_pad, cached_gate_data, cached_gate_sf, stream)) {
++            return false;
++        }
++    }
++
 +    // Strict LIFO declaration order required for ggml_cuda_pool_vmm (WDDM / VMM GPUs).
 +    ggml_cuda_pool_alloc<uint8_t> B_fp4(pool, (size_t) N_pad * (K / 2));
 +    ggml_cuda_pool_alloc<uint8_t> B_sf(pool, (size_t) N_sf_pad * k_sub16_pad);
@@ -1192,9 +1252,11 @@ index 000000000..89770b057
 +    if (!gate) {
 +        ggml_cuda_pool_alloc<uint8_t> A_tmp_fp4(pool);
 +        ggml_cuda_pool_alloc<uint8_t> A_tmp_sf(pool);
-+        const void * dA = nullptr;
-+        const void * dSA = nullptr;
-+        bw_get_or_unpack_nvfp4_planar(st, src0, M, K, M_sf_pad, n_blocks_k, k_sub16_pad, pool, A_tmp_fp4, A_tmp_sf, dA, dSA, stream);
++        const void * dA = cached_up_data;
++        const void * dSA = cached_up_sf;
++        if (dA == nullptr) {
++            bw_get_or_unpack_nvfp4_planar(st, src0, M, K, M_sf_pad, n_blocks_k, k_sub16_pad, pool, A_tmp_fp4, A_tmp_sf, dA, dSA, stream);
++        }
 +
 +        ggml_cuda_pool_alloc<uint8_t> D_tmp(pool);
 +        void * dD = dst->data;
@@ -1216,15 +1278,19 @@ index 000000000..89770b057
 +    ggml_cuda_pool_alloc<uint8_t> A_tmp_fp4(pool);
 +    ggml_cuda_pool_alloc<uint8_t> A_tmp_sf(pool);
 +
-+    const void * dA_up = nullptr, * dSA_up = nullptr;
-+    bw_get_or_unpack_nvfp4_planar(st, src0, M, K, M_sf_pad, n_blocks_k, k_sub16_pad, pool, A_tmp_fp4, A_tmp_sf, dA_up, dSA_up, stream);
++    const void * dA_up = cached_up_data, * dSA_up = cached_up_sf;
++    if (dA_up == nullptr) {
++        bw_get_or_unpack_nvfp4_planar(st, src0, M, K, M_sf_pad, n_blocks_k, k_sub16_pad, pool, A_tmp_fp4, A_tmp_sf, dA_up, dSA_up, stream);
++    }
 +    if (!bw_lt_gemm_block_scaled(ctx, dA_up, dSA_up, B_fp4.ptr, B_sf.ptr, up_tmp.ptr,
 +            M, N_pad, K, CUDA_R_4F_E2M1, typeD, CUBLASLT_MATMUL_MATRIX_SCALE_VEC16_UE4M3, nullptr, stream)) {
 +        return false;
 +    }
 +
-+    const void * dA_gate = nullptr, * dSA_gate = nullptr;
-+    bw_get_or_unpack_nvfp4_planar(st, gate, M, K, M_sf_pad, n_blocks_k, k_sub16_pad, pool, A_tmp_fp4, A_tmp_sf, dA_gate, dSA_gate, stream);
++    const void * dA_gate = cached_gate_data, * dSA_gate = cached_gate_sf;
++    if (dA_gate == nullptr) {
++        bw_get_or_unpack_nvfp4_planar(st, gate, M, K, M_sf_pad, n_blocks_k, k_sub16_pad, pool, A_tmp_fp4, A_tmp_sf, dA_gate, dSA_gate, stream);
++    }
 +    if (!bw_lt_gemm_block_scaled(ctx, dA_gate, dSA_gate, B_fp4.ptr, B_sf.ptr, gate_tmp.ptr,
 +            M, N_pad, K, CUDA_R_4F_E2M1, typeD, CUBLASLT_MATMUL_MATRIX_SCALE_VEC16_UE4M3, nullptr, stream)) {
 +        return false;
@@ -1271,6 +1337,18 @@ index 000000000..89770b057
 +
 +    bw_cublaslt_state & st = bw_get_cublaslt_state(ctx.device);
 +    ggml_cuda_pool & pool = ctx.pool();
++
++    const void * cached_up_data = nullptr, * cached_up_sf = nullptr;
++    const void * cached_gate_data = nullptr, * cached_gate_sf = nullptr;
++    if (N < bw_fast_stream_min_n()) {
++        if (!bw_try_get_cached_nvfp4_mxfp8(st, src0, M, K, M_sf_pad, n_blk32, k_blk32_pad, cached_up_data, cached_up_sf, stream)) {
++            return false;
++        }
++        if (gate && !bw_try_get_cached_nvfp4_mxfp8(st, gate, M, K, M_sf_pad, n_blk32, k_blk32_pad, cached_gate_data, cached_gate_sf, stream)) {
++            return false;
++        }
++    }
++
 +    // Strict LIFO declaration order required for ggml_cuda_pool_vmm (WDDM / VMM GPUs).
 +    ggml_cuda_pool_alloc<uint8_t> B_fp8(pool, (size_t) N_pad * K);
 +    ggml_cuda_pool_alloc<uint8_t> B_sf(pool, (size_t) N_sf_pad * k_blk32_pad);
@@ -1283,8 +1361,10 @@ index 000000000..89770b057
 +    if (!gate) {
 +        ggml_cuda_pool_alloc<uint8_t> A_tmp_fp8(pool);
 +        ggml_cuda_pool_alloc<uint8_t> A_tmp_sf(pool);
-+        const void * dA = nullptr, * dSA = nullptr;
-+        bw_get_or_unpack_nvfp4_mxfp8(st, src0, M, K, M_sf_pad, n_blk32, k_blk32_pad, pool, A_tmp_fp8, A_tmp_sf, dA, dSA, stream);
++        const void * dA = cached_up_data, * dSA = cached_up_sf;
++        if (dA == nullptr) {
++            bw_get_or_unpack_nvfp4_mxfp8(st, src0, M, K, M_sf_pad, n_blk32, k_blk32_pad, pool, A_tmp_fp8, A_tmp_sf, dA, dSA, stream);
++        }
 +
 +        const bool direct_dst = (N_pad == N && ld_dst == M);
 +        ggml_cuda_pool_alloc<uint8_t> D_tmp(pool);
@@ -1315,15 +1395,19 @@ index 000000000..89770b057
 +    ggml_cuda_pool_alloc<uint8_t> A_tmp_fp8(pool);
 +    ggml_cuda_pool_alloc<uint8_t> A_tmp_sf(pool);
 +
-+    const void * dA_up = nullptr, * dSA_up = nullptr;
-+    bw_get_or_unpack_nvfp4_mxfp8(st, src0, M, K, M_sf_pad, n_blk32, k_blk32_pad, pool, A_tmp_fp8, A_tmp_sf, dA_up, dSA_up, stream);
++    const void * dA_up = cached_up_data, * dSA_up = cached_up_sf;
++    if (dA_up == nullptr) {
++        bw_get_or_unpack_nvfp4_mxfp8(st, src0, M, K, M_sf_pad, n_blk32, k_blk32_pad, pool, A_tmp_fp8, A_tmp_sf, dA_up, dSA_up, stream);
++    }
 +    if (!bw_lt_gemm_block_scaled(ctx, dA_up, dSA_up, B_fp8.ptr, B_sf.ptr, up_tmp.ptr,
 +            M, N_pad, K, CUDA_R_8F_E4M3, CUDA_R_16BF, CUBLASLT_MATMUL_MATRIX_SCALE_VEC32_UE8M0, nullptr, stream)) {
 +        return false;
 +    }
 +
-+    const void * dA_gate = nullptr, * dSA_gate = nullptr;
-+    bw_get_or_unpack_nvfp4_mxfp8(st, gate, M, K, M_sf_pad, n_blk32, k_blk32_pad, pool, A_tmp_fp8, A_tmp_sf, dA_gate, dSA_gate, stream);
++    const void * dA_gate = cached_gate_data, * dSA_gate = cached_gate_sf;
++    if (dA_gate == nullptr) {
++        bw_get_or_unpack_nvfp4_mxfp8(st, gate, M, K, M_sf_pad, n_blk32, k_blk32_pad, pool, A_tmp_fp8, A_tmp_sf, dA_gate, dSA_gate, stream);
++    }
 +    if (!bw_lt_gemm_block_scaled(ctx, dA_gate, dSA_gate, B_fp8.ptr, B_sf.ptr, gate_tmp.ptr,
 +            M, N_pad, K, CUDA_R_8F_E4M3, CUDA_R_16BF, CUBLASLT_MATMUL_MATRIX_SCALE_VEC32_UE8M0, nullptr, stream)) {
 +        return false;
@@ -1512,10 +1596,10 @@ index 000000000..89770b057
 +#endif // !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA) && CUDART_VERSION >= 12080
 diff --git a/ggml/src/ggml-cuda/bw-mm-quant.cu b/ggml/src/ggml-cuda/bw-mm-quant.cu
 new file mode 100644
-index 000000000..680f7746c
+index 000000000..6c9ad4fa1
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/bw-mm-quant.cu
-@@ -0,0 +1,917 @@
+@@ -0,0 +1,992 @@
 +#include "bw-common.cuh"
 +#include "bw-mm.cuh"
 +#include "convert.cuh"
@@ -2014,6 +2098,43 @@ index 000000000..680f7746c
 +        bf16_ptr, (uint32_t *) dst_fp8, dst_sf, M, n_blk32, k_blk32_pad);
 +}
 +
++static bool bw_try_get_cached_quant_mxfp8(
++        bw_cublaslt_state & st,
++        const ggml_tensor * w,
++        int64_t M,
++        int64_t K,
++        int64_t M_sf_pad,
++        int64_t n_blk32,
++        int64_t k_blk32_pad,
++        ggml_cuda_pool & pool,
++        const void * & out_data,
++        const void * & out_sf,
++        cudaStream_t stream) {
++    if (!bw_repack_eligible(w)) {
++        return false;
++    }
++    const size_t data_bytes = (size_t) M * K;
++    const size_t sf_bytes   = (size_t) M_sf_pad * k_blk32_pad;
++    const bw_repack_key key = { w->data, M, K, (int) w->type, 2 };
++    bw_repack_entry e;
++    if (bw_repack_lookup(st, key, e)) {
++        out_data = e.data;
++        out_sf   = e.sf;
++        return true;
++    }
++    bool created = false;
++    if (bw_repack_insert(st, stream, key, ggml_backend_buffer_get_base(w->buffer), data_bytes, sf_bytes, e, created)) {
++        if (created) {
++            bw_unpack_quant_to_mxfp8(w, (uint8_t *) e.data, (uint8_t *) e.sf,
++                M, K, M_sf_pad, n_blk32, k_blk32_pad, pool, nullptr, stream);
++        }
++        out_data = e.data;
++        out_sf   = e.sf;
++        return true;
++    }
++    return false;
++}
++
 +static void bw_get_or_unpack_quant_mxfp8(
 +        bw_cublaslt_state & st,
 +        const ggml_tensor * w,
@@ -2028,35 +2149,47 @@ index 000000000..680f7746c
 +        const void * & out_data,
 +        const void * & out_sf,
 +        cudaStream_t stream) {
-+    const size_t data_bytes = (size_t) M * K;
-+    const size_t sf_bytes   = (size_t) M_sf_pad * k_blk32_pad;
-+
-+    if (bw_repack_eligible(w)) {
-+        const bw_repack_key key = { w->data, M, K, (int) w->type, 2 };
-+        bw_repack_entry e;
-+        if (bw_repack_lookup(st, key, e)) {
-+            out_data = e.data;
-+            out_sf   = e.sf;
-+            return;
-+        }
-+        bool created = false;
-+        if (bw_repack_insert(st, stream, key, ggml_backend_buffer_get_base(w->buffer), data_bytes, sf_bytes, e, created)) {
-+            if (created) {
-+                bw_unpack_quant_to_mxfp8(w, (uint8_t *) e.data, (uint8_t *) e.sf,
-+                    M, K, M_sf_pad, n_blk32, k_blk32_pad, pool, nullptr, stream);
-+            }
-+            out_data = e.data;
-+            out_sf   = e.sf;
-+            return;
-+        }
++    if (bw_try_get_cached_quant_mxfp8(st, w, M, K, M_sf_pad, n_blk32, k_blk32_pad, pool, out_data, out_sf, stream)) {
++        return;
 +    }
 +
++    const size_t data_bytes = (size_t) M * K;
++    const size_t sf_bytes   = (size_t) M_sf_pad * k_blk32_pad;
 +    if (tmp_data.ptr == nullptr) tmp_data.alloc(data_bytes);
 +    if (tmp_sf.ptr   == nullptr) tmp_sf.alloc(sf_bytes);
 +    bw_unpack_quant_to_mxfp8(w, tmp_data.ptr, tmp_sf.ptr,
 +        M, K, M_sf_pad, n_blk32, k_blk32_pad, pool, nullptr, stream);
 +    out_data = tmp_data.ptr;
 +    out_sf   = tmp_sf.ptr;
++}
++
++static bool bw_try_get_cached_quant_bf16(
++        bw_cublaslt_state & st,
++        const ggml_tensor * w,
++        int64_t M,
++        int64_t K,
++        const void * & out_data,
++        cudaStream_t stream) {
++    if (!bw_repack_eligible(w)) {
++        return false;
++    }
++    const size_t data_bytes = (size_t) M * K * sizeof(nv_bfloat16);
++    const bw_repack_key key = { w->data, M, K, (int) w->type, 3 };
++    bw_repack_entry e;
++    if (bw_repack_lookup(st, key, e)) {
++        out_data = e.data;
++        return true;
++    }
++    bool created = false;
++    if (bw_repack_insert(st, stream, key, ggml_backend_buffer_get_base(w->buffer), data_bytes, 0, e, created)) {
++        if (created) {
++            to_bf16_cuda_t to_bf16 = ggml_get_to_bf16_cuda(w->type);
++            to_bf16(w->data, (nv_bfloat16 *) e.data, M * K, stream);
++        }
++        out_data = e.data;
++        return true;
++    }
++    return false;
 +}
 +
 +static void bw_get_or_unpack_quant_bf16(
@@ -2067,26 +2200,11 @@ index 000000000..680f7746c
 +        ggml_cuda_pool_alloc<nv_bfloat16> & tmp_bf16,
 +        const void * & out_data,
 +        cudaStream_t stream) {
-+    const size_t data_bytes = (size_t) M * K * sizeof(nv_bfloat16);
-+    to_bf16_cuda_t to_bf16 = ggml_get_to_bf16_cuda(w->type);
-+
-+    if (bw_repack_eligible(w)) {
-+        const bw_repack_key key = { w->data, M, K, (int) w->type, 3 };
-+        bw_repack_entry e;
-+        if (bw_repack_lookup(st, key, e)) {
-+            out_data = e.data;
-+            return;
-+        }
-+        bool created = false;
-+        if (bw_repack_insert(st, stream, key, ggml_backend_buffer_get_base(w->buffer), data_bytes, 0, e, created)) {
-+            if (created) {
-+                to_bf16(w->data, (nv_bfloat16 *) e.data, M * K, stream);
-+            }
-+            out_data = e.data;
-+            return;
-+        }
++    if (bw_try_get_cached_quant_bf16(st, w, M, K, out_data, stream)) {
++        return;
 +    }
 +
++    to_bf16_cuda_t to_bf16 = ggml_get_to_bf16_cuda(w->type);
 +    if (tmp_bf16.ptr == nullptr) tmp_bf16.alloc((size_t) M * K);
 +    to_bf16(w->data, tmp_bf16.ptr, M * K, stream);
 +    out_data = tmp_bf16.ptr;
@@ -2167,6 +2285,22 @@ index 000000000..680f7746c
 +
 +    bw_cublaslt_state & st = bw_get_cublaslt_state(ctx.device);
 +    ggml_cuda_pool & pool = ctx.pool();
++
++    // Below bw_fast_stream_min_n(), uncached streaming dequant+repack + cuBLASLt
++    // costs ~2.6 B/elem of VRAM traffic vs ~0.56 B/elem for upstream fused MMQ.
++    // Check/populate the persistent repack cache BEFORE allocating scratch or
++    // quantizing activations so uncached weights fall back cleanly to MMQ.
++    const void * cached_up_data = nullptr, * cached_up_sf = nullptr;
++    const void * cached_gate_data = nullptr, * cached_gate_sf = nullptr;
++    if (N < bw_fast_stream_min_n()) {
++        if (!bw_try_get_cached_quant_mxfp8(st, src0, M, K, M_sf_pad, n_blk32, k_blk32_pad, pool, cached_up_data, cached_up_sf, stream)) {
++            return false;
++        }
++        if (gate && !bw_try_get_cached_quant_mxfp8(st, gate, M, K, M_sf_pad, n_blk32, k_blk32_pad, pool, cached_gate_data, cached_gate_sf, stream)) {
++            return false;
++        }
++    }
++
 +    // Strict LIFO declaration order required for ggml_cuda_pool_vmm (WDDM / VMM GPUs).
 +    ggml_cuda_pool_alloc<uint8_t> B_fp8(pool, (size_t) N_pad * K);
 +    ggml_cuda_pool_alloc<uint8_t> B_sf(pool, (size_t) N_sf_pad * k_blk32_pad);
@@ -2174,7 +2308,8 @@ index 000000000..680f7746c
 +    cudaStream_t repack_stream = nullptr;
 +    cudaEvent_t  repack_done   = nullptr;
 +    cudaEvent_t  repack_go     = nullptr;
-+    const bool use_async = !bw_fast_repack_cache_enabled() &&
++    const bool use_async = (cached_up_data == nullptr) &&
++                           !bw_fast_repack_cache_enabled() &&
 +                           bw_ensure_repack_stream(st, stream, repack_stream, repack_done, repack_go);
 +
 +    const size_t data_bytes = (size_t) M * K;
@@ -2184,8 +2319,10 @@ index 000000000..680f7746c
 +        ggml_cuda_pool_alloc<uint8_t> A_tmp_fp8(pool);
 +        ggml_cuda_pool_alloc<uint8_t> A_tmp_sf(pool);
 +        ggml_cuda_pool_alloc<nv_bfloat16> A_bf16_tmp(pool);
-+        const void * dA = nullptr, * dSA = nullptr;
-+        if (use_async) {
++        const void * dA = cached_up_data, * dSA = cached_up_sf;
++        if (dA != nullptr) {
++            bw_quantize_tensor_to_mxfp8(src1, B_fp8.ptr, B_sf.ptr, K, N, N_pad, N_sf_pad, k_blk32_pad, stream);
++        } else if (use_async) {
 +            A_tmp_fp8.alloc(data_bytes);
 +            A_tmp_sf.alloc(sf_bytes);
 +            if (bw_unpack_needs_bf16_scratch(src0->type, K)) {
@@ -2277,15 +2414,19 @@ index 000000000..680f7746c
 +
 +    bw_quantize_tensor_to_mxfp8(src1, B_fp8.ptr, B_sf.ptr, K, N, N_pad, N_sf_pad, k_blk32_pad, stream);
 +
-+    const void * dA_up = nullptr, * dSA_up = nullptr;
-+    bw_get_or_unpack_quant_mxfp8(st, src0, M, K, M_sf_pad, n_blk32, k_blk32_pad, pool, A_tmp_fp8, A_tmp_sf, dA_up, dSA_up, stream);
++    const void * dA_up = cached_up_data, * dSA_up = cached_up_sf;
++    if (dA_up == nullptr) {
++        bw_get_or_unpack_quant_mxfp8(st, src0, M, K, M_sf_pad, n_blk32, k_blk32_pad, pool, A_tmp_fp8, A_tmp_sf, dA_up, dSA_up, stream);
++    }
 +    if (!bw_lt_gemm_block_scaled(ctx, dA_up, dSA_up, B_fp8.ptr, B_sf.ptr, up_tmp.ptr,
 +            M, N_pad, K, CUDA_R_8F_E4M3, CUDA_R_16BF, CUBLASLT_MATMUL_MATRIX_SCALE_VEC32_UE8M0, nullptr, stream)) {
 +        return false;
 +    }
 +
-+    const void * dA_gate = nullptr, * dSA_gate = nullptr;
-+    bw_get_or_unpack_quant_mxfp8(st, gate, M, K, M_sf_pad, n_blk32, k_blk32_pad, pool, A_tmp_fp8, A_tmp_sf, dA_gate, dSA_gate, stream);
++    const void * dA_gate = cached_gate_data, * dSA_gate = cached_gate_sf;
++    if (dA_gate == nullptr) {
++        bw_get_or_unpack_quant_mxfp8(st, gate, M, K, M_sf_pad, n_blk32, k_blk32_pad, pool, A_tmp_fp8, A_tmp_sf, dA_gate, dSA_gate, stream);
++    }
 +    if (!bw_lt_gemm_block_scaled(ctx, dA_gate, dSA_gate, B_fp8.ptr, B_sf.ptr, gate_tmp.ptr,
 +            M, N_pad, K, CUDA_R_8F_E4M3, CUDA_R_16BF, CUBLASLT_MATMUL_MATRIX_SCALE_VEC32_UE8M0, nullptr, stream)) {
 +        return false;
@@ -2313,6 +2454,18 @@ index 000000000..680f7746c
 +
 +    bw_cublaslt_state & st = bw_get_cublaslt_state(ctx.device);
 +    ggml_cuda_pool & pool = ctx.pool();
++
++    const void * cached_up_data = nullptr;
++    const void * cached_gate_data = nullptr;
++    if (N < bw_fast_stream_min_n()) {
++        if (!bw_try_get_cached_quant_bf16(st, src0, M, K, cached_up_data, stream)) {
++            return false;
++        }
++        if (gate && !bw_try_get_cached_quant_bf16(st, gate, M, K, cached_gate_data, stream)) {
++            return false;
++        }
++    }
++
 +    ggml_cuda_pool_alloc<nv_bfloat16> B_tmp(pool);
 +
 +    const void * dB = src1->data;
@@ -2342,8 +2495,10 @@ index 000000000..680f7746c
 +
 +    if (!gate) {
 +        ggml_cuda_pool_alloc<nv_bfloat16> A_tmp(pool);
-+        const void * dA = nullptr;
-+        bw_get_or_unpack_quant_bf16(st, src0, M, K, A_tmp, dA, stream);
++        const void * dA = cached_up_data;
++        if (dA == nullptr) {
++            bw_get_or_unpack_quant_bf16(st, src0, M, K, A_tmp, dA, stream);
++        }
 +        const bool direct_dst = (ld_dst == M);
 +        const bool out_f32 = (dst->type == GGML_TYPE_F32);
 +        ggml_cuda_pool_alloc<nv_bfloat16> D_tmp(pool);
@@ -2367,14 +2522,18 @@ index 000000000..680f7746c
 +    ggml_cuda_pool_alloc<nv_bfloat16> gate_tmp(pool, (size_t) M * N);
 +    ggml_cuda_pool_alloc<nv_bfloat16> A_tmp(pool);
 +
-+    const void * dA_up = nullptr;
-+    bw_get_or_unpack_quant_bf16(st, src0, M, K, A_tmp, dA_up, stream);
++    const void * dA_up = cached_up_data;
++    if (dA_up == nullptr) {
++        bw_get_or_unpack_quant_bf16(st, src0, M, K, A_tmp, dA_up, stream);
++    }
 +    if (!bw_lt_gemm_bf16(ctx, dA_up, dB, up_tmp.ptr, M, N, K, CUDA_R_16BF, stream)) {
 +        return false;
 +    }
 +
-+    const void * dA_gate = nullptr;
-+    bw_get_or_unpack_quant_bf16(st, gate, M, K, A_tmp, dA_gate, stream);
++    const void * dA_gate = cached_gate_data;
++    if (dA_gate == nullptr) {
++        bw_get_or_unpack_quant_bf16(st, gate, M, K, A_tmp, dA_gate, stream);
++    }
 +    if (!bw_lt_gemm_bf16(ctx, dA_gate, dB, gate_tmp.ptr, M, N, K, CUDA_R_16BF, stream)) {
 +        return false;
 +    }
@@ -3604,7 +3763,7 @@ index 000000000..fc713f26b
 +
 +#endif // !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA) && CUDART_VERSION >= 12080
 diff --git a/ggml/src/ggml-cuda/mm.cu b/ggml/src/ggml-cuda/mm.cu
-index f4a619190..7e9238a75 100644
+index 162cf8689..7cfbfd549 100644
 --- a/ggml/src/ggml-cuda/mm.cu
 +++ b/ggml/src/ggml-cuda/mm.cu
 @@ -10,6 +10,7 @@
@@ -3615,7 +3774,7 @@ index f4a619190..7e9238a75 100644
  
  #include <cctype>
  #include <cstring>
-@@ -860,6 +861,9 @@ static void ggml_cuda_op_mul_mat_scale(ggml_backend_cuda_context & ctx, ggml_ten
+@@ -900,6 +901,9 @@ static void ggml_cuda_op_mul_mat_scale(ggml_backend_cuda_context & ctx, ggml_ten
  }
  
  void ggml_cuda_op_mul_mat(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
@@ -3626,7 +3785,7 @@ index f4a619190..7e9238a75 100644
          ggml_cuda_mul_mat_id(ctx, dst) : ggml_cuda_mul_mat(ctx, dst->src[0], dst->src[1], dst);
      if (ggml_get_src_scale(dst, 0) != nullptr && !scale_folded) {
 diff --git a/ggml/src/ggml-cuda/mmq.cu b/ggml/src/ggml-cuda/mmq.cu
-index 316a1c0b9..94056d1e1 100644
+index ee3de2a79..b10c2ef7a 100644
 --- a/ggml/src/ggml-cuda/mmq.cu
 +++ b/ggml/src/ggml-cuda/mmq.cu
 @@ -3,6 +3,7 @@
