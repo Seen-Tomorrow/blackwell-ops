@@ -4,10 +4,15 @@ import { join } from '@tauri-apps/api/path';
 import { open } from '@tauri-apps/plugin-shell';
 import type { DownloadTargetCheck, DiskCheckResult, GgufFile, GgufRole, GgufShard, HfModel, HfModelInfo, HfSearchResponse, HfRepoUpdateStatus } from '@/lib/types';
 import {
+  initEngramConfirmSelection,
   isSwapRole,
   mapBundledEngrams,
+  resolveEngramConfirmState,
   stripBundledEngramShard,
+  toggleConfirmExtra,
+  toggleSkipBundledEngram,
   type BundledEngramMatch,
+  type DiskPartStatus,
 } from '@/lib/engramSwap';
 import { useModelHubSplitResize } from '../hooks/useCatalogSplitResize';
 import QuantBadge from './QuantBadge';
@@ -361,9 +366,10 @@ interface ConfirmPlan {
   extras: GgufFile[];
   extraChecked: Set<string>;
   bundledEngram: Map<string, BundledEngramMatch>;
-  replaceBundledEngram: boolean;
-  disk: Map<string, { allComplete: boolean; anyExists: boolean }>;
-  diskStripped: Map<string, { allComplete: boolean; anyExists: boolean }>;
+  skipBundledEngram: boolean;
+  skipBundledPinned: boolean;
+  disk: Map<string, DiskPartStatus>;
+  diskStripped: Map<string, DiskPartStatus>;
   defaultPath: string;
   swapStorePath: string;
 }
@@ -668,12 +674,14 @@ export default function ModelHubSearch() {
       ...swapEntries,
     ]);
     const diskStripped = new Map<string, { allComplete: boolean; anyExists: boolean }>(strippedEntries);
+    const initialSelection = initEngramConfirmSelection(extras, extraChecked, bundledEngram, fileKey);
     setConfirmPlan({
       primary,
       extras,
-      extraChecked,
+      extraChecked: initialSelection.extraChecked,
       bundledEngram,
-      replaceBundledEngram: true,
+      skipBundledEngram: initialSelection.skipBundledEngram,
+      skipBundledPinned: initialSelection.skipBundledPinned,
       disk,
       diskStripped,
       defaultPath,
@@ -684,69 +692,65 @@ export default function ModelHubSearch() {
   const toggleExtra = useCallback((key: string) => {
     setConfirmPlan((prev) => {
       if (!prev) return prev;
-      const target = prev.extras.find((f) => fileKey(f) === key);
-      const next = new Set(prev.extraChecked);
-
-      // When downloading a quant that bundles an Engram shard, SWAP rows act as a
-      // single-choice replacement by default so users never accidentally queue two
-      // 200 GB tables or re-download the precision already inside the quant.
-      if (target && isSwapRole(target) && prev.bundledEngram.size > 0 && prev.replaceBundledEngram) {
-        if (next.has(key)) {
-          next.delete(key);
-          return { ...prev, extraChecked: next };
-        }
-        const swapOnDisk = prev.disk.get(key)?.allComplete ?? false;
-        const alreadyBundledEverywhere =
-          prev.primary.length > 0
-          && prev.primary.every((q) => {
-            const m = prev.bundledEngram.get(fileKey(q));
-            return m && fileKey(m.matchingSwap) === key;
-          });
-        // Clear any previously selected SWAP so only one replacement is active.
-        for (const extra of prev.extras) {
-          if (isSwapRole(extra)) next.delete(fileKey(extra));
-        }
-        // Picking the precision already bundled in the quant (and not already on disk
-        // in the SWAP store) simply reverts to keeping the bundled shard.
-        if (!alreadyBundledEverywhere || swapOnDisk) {
-          next.add(key);
-        }
-        return { ...prev, extraChecked: next };
-      }
-
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return { ...prev, extraChecked: next };
+      const next = toggleConfirmExtra(
+        {
+          extraChecked: prev.extraChecked,
+          skipBundledEngram: prev.skipBundledEngram,
+          skipBundledPinned: prev.skipBundledPinned,
+        },
+        {
+          key,
+          primary: prev.primary,
+          extras: prev.extras,
+          bundledEngram: prev.bundledEngram,
+          disk: prev.disk,
+          keyOf: fileKey,
+        },
+      );
+      return {
+        ...prev,
+        extraChecked: next.extraChecked,
+        skipBundledEngram: next.skipBundledEngram,
+        skipBundledPinned: next.skipBundledPinned,
+      };
     });
   }, []);
 
-  const toggleReplaceBundledEngram = useCallback(() => {
-    setConfirmPlan((prev) => (prev ? { ...prev, replaceBundledEngram: !prev.replaceBundledEngram } : prev));
+  const handleToggleSkipBundledEngram = useCallback(() => {
+    setConfirmPlan((prev) => {
+      if (!prev) return prev;
+      const next = toggleSkipBundledEngram({
+        extraChecked: prev.extraChecked,
+        skipBundledEngram: prev.skipBundledEngram,
+        skipBundledPinned: prev.skipBundledPinned,
+      });
+      return {
+        ...prev,
+        skipBundledEngram: next.skipBundledEngram,
+        skipBundledPinned: next.skipBundledPinned,
+      };
+    });
   }, []);
 
-  const activeSwap = useMemo(() => {
-    if (!confirmPlan || !confirmPlan.replaceBundledEngram || confirmPlan.bundledEngram.size === 0) {
-      return null;
-    }
-    const checkedSwaps = confirmPlan.extras.filter(
-      (f) => isSwapRole(f) && confirmPlan.extraChecked.has(fileKey(f)),
-    );
-    return checkedSwaps.length === 1 ? checkedSwaps[0] : null;
+  const confirmState = useMemo(() => {
+    if (!confirmPlan) return null;
+    return resolveEngramConfirmState({
+      primary: confirmPlan.primary,
+      extras: confirmPlan.extras,
+      extraChecked: confirmPlan.extraChecked,
+      bundledEngram: confirmPlan.bundledEngram,
+      skipBundledEngram: confirmPlan.skipBundledEngram,
+      disk: confirmPlan.disk,
+      diskStripped: confirmPlan.diskStripped,
+      keyOf: fileKey,
+    });
   }, [confirmPlan]);
 
   const runDownload = useCallback(async () => {
-    if (!confirmPlan || !selectedId) return;
+    if (!confirmPlan || !confirmState || !selectedId) return;
     const { hfAuthor } = parseHfRepoParts(selectedId);
     const checkedExtras = confirmPlan.extras.filter((f) => confirmPlan.extraChecked.has(fileKey(f)));
-
-    // Build effective primary payloads (stripping the bundled Engram shard when replacing).
-    const primaryPlan = confirmPlan.primary.map((file) => {
-      const key = fileKey(file);
-      const match = activeSwap ? confirmPlan.bundledEngram.get(key) : undefined;
-      const effective = match ? stripBundledEngramShard(file, match) : file;
-      const disk = match ? confirmPlan.diskStripped.get(key) : confirmPlan.disk.get(key);
-      return { original: file, effective, replaced: Boolean(match), disk };
-    });
+    const { primaryItems: primaryPlan, activeSwap } = confirmState;
 
     if (primaryPlan.length === 0 && checkedExtras.length === 0) {
       setConfirmPlan(null);
@@ -852,7 +856,7 @@ export default function ModelHubSearch() {
     } finally {
       setConfirmBusy(false);
     }
-  }, [confirmPlan, activeSwap, selectedId, showToast]);
+  }, [confirmPlan, confirmState, selectedId, showToast]);
 
   const allFiles = useMemo(() => {
     if (!detailInfo) return [] as GgufFile[];
@@ -874,35 +878,6 @@ export default function ModelHubSearch() {
 
   const selectedSearchModel = useMemo(() => results.find(m => m.id === selectedId), [results, selectedId]);
 
-  const { confirmTotal, confirmSaved } = useMemo(() => {
-    if (!confirmPlan) return { confirmTotal: 0, confirmSaved: 0 };
-    let total = 0;
-    let saved = 0;
-    for (const file of confirmPlan.primary) {
-      const key = fileKey(file);
-      const match = activeSwap ? confirmPlan.bundledEngram.get(key) : undefined;
-      const effective = match ? stripBundledEngramShard(file, match) : file;
-      const disk = match ? confirmPlan.diskStripped.get(key) : confirmPlan.disk.get(key);
-      if (!disk?.allComplete) total += effective.size_bytes;
-      if (match) saved += match.shard.size_bytes;
-    }
-    for (const extra of confirmPlan.extras) {
-      const key = fileKey(extra);
-      if (!confirmPlan.extraChecked.has(key)) continue;
-      if (!confirmPlan.disk.get(key)?.allComplete) {
-        total += extra.size_bytes;
-      }
-    }
-    return { confirmTotal: total, confirmSaved: saved };
-  }, [confirmPlan, activeSwap]);
-
-  const checkedSwapCount = useMemo(() => {
-    if (!confirmPlan) return 0;
-    return confirmPlan.extras.filter(
-      (f) => isSwapRole(f) && confirmPlan.extraChecked.has(fileKey(f)),
-    ).length;
-  }, [confirmPlan]);
-
   return (
     <div className="flex flex-col h-full">
       {toast && (
@@ -911,7 +886,7 @@ export default function ModelHubSearch() {
         </div>
       )}
 
-      {confirmPlan && (
+      {confirmPlan && confirmState && (
         <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/60 fade-in">
           <div className="hub-confirm gunmetal-card p-5 max-w-xl w-full mx-4 border rounded-sm flex flex-col max-h-[80%]">
             <div className="hub-confirm-title font-mono tracking-wider uppercase mb-2">
@@ -922,19 +897,19 @@ export default function ModelHubSearch() {
               {confirmPlan.primary.length > 0 && (
                 <div className="hub-confirm-sect font-mono tracking-wider uppercase">MODEL WEIGHTS</div>
               )}
-              {confirmPlan.primary.map((file) => {
+              {confirmState.primaryItems.map((item) => {
+                const file = item.original;
                 const key = fileKey(file);
-                const match = confirmPlan.bundledEngram.get(key);
-                const replaced = Boolean(activeSwap && match);
-                const effective = replaced && match ? stripBundledEngramShard(file, match) : file;
-                const disk = replaced ? confirmPlan.diskStripped.get(key) : confirmPlan.disk.get(key);
+                const { match, skipped, replaced, effective, disk } = item;
                 const status = disk?.allComplete
                   ? 'ON DISK — SKIPPED'
-                  : replaced && match && activeSwap
-                    ? `SKIP SHARD ${match.shardIndex} (${match.matchingSwap.type} → ${activeSwap.type})`
-                    : disk?.anyExists
-                      ? 'REPLACES EXISTING PARTS'
-                      : '';
+                  : replaced && match && confirmState.activeSwap
+                    ? `SKIP SHARD ${match.shardIndex} (${match.matchingSwap.type} → ${confirmState.activeSwap.type})`
+                    : skipped && match
+                      ? `SKIP SHARD ${match.shardIndex} (${match.matchingSwap.type} SKIPPED)`
+                      : disk?.anyExists
+                        ? 'REPLACES EXISTING PARTS'
+                        : '';
                 const totalShards = shardCount(file);
                 const keptShards = shardCount(effective);
                 return (
@@ -944,13 +919,13 @@ export default function ModelHubSearch() {
                       <span className="hub-confirm-fallback font-mono truncate">{formatSize(effective.size_bytes)}</span>
                       {totalShards > 1 && (
                         <span className="hub-file-shards shrink-0 rounded-sm border px-1 py-0.5 font-mono">
-                          {replaced ? `${keptShards} OF ${totalShards} SHARDS` : `${totalShards} SHARDS`}
+                          {skipped ? `${keptShards} OF ${totalShards} SHARDS` : `${totalShards} SHARDS`}
                         </span>
                       )}
                     </div>
                     {status && (
                       <span
-                        className={`${replaced ? 'hub-confirm-swap-note' : 'hub-confirm-status'} font-mono shrink-0`}
+                        className={`${skipped && !disk?.allComplete ? 'hub-confirm-swap-note' : 'hub-confirm-status'} font-mono shrink-0`}
                       >
                         {status}
                       </span>
@@ -959,18 +934,30 @@ export default function ModelHubSearch() {
                 );
               })}
 
-              {confirmPlan.bundledEngram.size > 0 && checkedSwapCount > 0 && (
-                <label className="hub-confirm-swap-toggle flex items-center gap-2 py-1.5 mt-1 cursor-pointer font-mono">
+              {confirmPlan.bundledEngram.size > 0 && (
+                <label
+                  className={`hub-confirm-swap-toggle flex items-center gap-2 py-1.5 mt-1 cursor-pointer font-mono${
+                    confirmState.skipActive ? ' hub-confirm-swap-toggle--active' : ''
+                  }`}
+                >
                   <input
                     type="checkbox"
                     className="hub-file-check"
-                    checked={confirmPlan.replaceBundledEngram}
-                    onChange={toggleReplaceBundledEngram}
+                    checked={confirmPlan.skipBundledEngram}
+                    onChange={handleToggleSkipBundledEngram}
                   />
                   <span>
-                    {activeSwap
-                      ? `REPLACE BUNDLED ENGRAM SHARD WITH ${activeSwap.type} (ATTACH VIA --PLE)`
-                      : 'REPLACE BUNDLED ENGRAM SHARD (PICK ONE SWAP BELOW)'}
+                    {confirmState.activeSwap
+                      ? `REPLACE BUNDLED ENGRAM ${confirmPlan.bundledEngram.size > 1 ? 'SHARDS' : 'SHARD'} WITH ${confirmState.activeSwap.type} (ATTACH VIA --PLE)`
+                      : confirmState.skipInFull
+                        ? `SKIP BUNDLED ENGRAM ${confirmPlan.bundledEngram.size > 1 ? 'SHARDS' : 'SHARD'} — WEIGHTS ONLY (NO ENGRAM DOWNLOAD)`
+                        : confirmState.skipActive
+                          ? `SKIP BUNDLED ENGRAM ${confirmPlan.bundledEngram.size > 1 ? 'SHARDS' : 'SHARD'} (${confirmState.checkedSwaps.length} SWAPS SELECTED)`
+                          : confirmState.checkedSwaps.length > 0
+                            ? `SKIP BUNDLED ENGRAM ${confirmPlan.bundledEngram.size > 1 ? 'SHARDS' : 'SHARD'} (KEEPING BUNDLED + SELECTED SWAP)`
+                            : confirmState.bundledBytes > 0
+                              ? `SKIP BUNDLED ENGRAM ${confirmPlan.bundledEngram.size > 1 ? 'SHARDS' : 'SHARD'} (WEIGHTS ONLY — SAVE ${formatSize(confirmState.bundledBytes)})`
+                              : `SKIP BUNDLED ENGRAM ${confirmPlan.bundledEngram.size > 1 ? 'SHARDS' : 'SHARD'} (WEIGHTS ONLY)`}
                   </span>
                 </label>
               )}
@@ -982,7 +969,11 @@ export default function ModelHubSearch() {
                   </div>
                   <p className="hub-confirm-note font-mono py-1">
                     {confirmPlan.bundledEngram.size > 0
-                      ? 'OPTIONAL — PICK A SWAP BELOW TO REPLACE THE PACK\u2019S BUNDLED ENGRAM SHARD'
+                      ? confirmState.skipInFull
+                        ? 'OPTIONAL — NO SWAP SELECTED (PAIR AN EXISTING ENGRAM VIA --PLE OR LOADOUT)'
+                        : confirmState.activeSwap
+                          ? `OPTIONAL — ${confirmState.activeSwap.type} REPLACES THE BUNDLED ENGRAM SHARD`
+                          : 'OPTIONAL — CHECK SKIP ABOVE FOR WEIGHTS ONLY, OR PICK A SWAP BELOW TO REPLACE IT'
                       : 'OPTIONAL — NOTHING HERE IS NEEDED TO RUN A QUANT'}
                   </p>
                   {confirmPlan.extras.map((file) => {
@@ -997,14 +988,16 @@ export default function ModelHubSearch() {
                         const m = confirmPlan.bundledEngram.get(fileKey(q));
                         return m && fileKey(m.matchingSwap) === key;
                       });
-                    const isActiveReplacement = Boolean(activeSwap && fileKey(activeSwap) === key);
+                    const isActiveReplacement = Boolean(
+                      confirmState.activeSwap && fileKey(confirmState.activeSwap) === key,
+                    );
                     const rowTag = isActiveReplacement
                       ? onDisk
                         ? 'REPLACES · ON DISK'
                         : 'REPLACES'
                       : onDisk
                         ? 'ON DISK'
-                        : isBundledForAll && !activeSwap
+                        : isBundledForAll && !confirmState.skipActive
                           ? 'BUNDLED'
                           : '';
                     return (
@@ -1043,9 +1036,9 @@ export default function ModelHubSearch() {
             </div>
 
             <div className="hub-confirm-total font-mono tracking-wider mt-2 pt-2 flex items-center justify-between gap-2">
-              <span>TOTAL {formatSize(confirmTotal)}</span>
-              {confirmSaved > 0 && (
-                <span className="hub-confirm-saved">SAVED {formatSize(confirmSaved)}</span>
+              <span>TOTAL {formatSize(confirmState.confirmTotal)}</span>
+              {confirmState.confirmSaved > 0 && (
+                <span className="hub-confirm-saved">SAVED {formatSize(confirmState.confirmSaved)}</span>
               )}
             </div>
 

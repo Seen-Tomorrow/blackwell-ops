@@ -1,0 +1,111 @@
+.card {
+  margin-bottom: 0.75rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--theme-info) 38%, var(--theme-border));
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--theme-panel) 82%, transparent);
+}
+
+.head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.25rem;
+}
+
+.title {
+  font-size: var(--type-label);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--theme-info);
+}
+
+.count {
+  font-size: var(--type-tiny);
+  color: var(--theme-text-muted);
+}
+
+.note {
+  margin: 0 0 0.5rem;
+  font-size: var(--type-tiny);
+  line-height: 1.4;
+  color: var(--theme-text-muted);
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid color-mix(in srgb, var(--theme-border) 55%, transparent);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--theme-bg) 45%, transparent);
+}
+
+.precision {
+  flex-shrink: 0;
+  padding: 1px 5px;
+  border: 1px solid color-mix(in srgb, var(--theme-info) 45%, transparent);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--theme-info) 12%, transparent);
+  color: var(--theme-info);
+  font-size: var(--type-tiny);
+  letter-spacing: 0.04em;
+}
+
+.size {
+  flex-shrink: 0;
+  font-size: var(--type-tiny);
+  color: var(--theme-text-muted);
+}
+
+.name {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--type-tiny);
+  color: var(--theme-text);
+}
+
+.source {
+  flex-shrink: 0;
+  font-size: var(--type-tiny);
+  letter-spacing: 0.06em;
+  color: color-mix(in srgb, var(--theme-text-muted) 75%, transparent);
+}
+
+.attachBtn {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, var(--theme-accent) 55%, transparent);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--theme-accent) 15%, transparent);
+  color: var(--theme-accent);
+  font-size: var(--type-tiny);
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+
+.attachBtn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--theme-accent) 26%, transparent);
+}
+
+.attachBtn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.error {
+  margin-top: 0.4rem;
+  font-size: var(--type-tiny);
+  color: var(--theme-danger);
+}

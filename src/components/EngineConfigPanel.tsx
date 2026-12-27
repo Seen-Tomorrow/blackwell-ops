@@ -43,6 +43,7 @@ import {
 import ConfigViewToggle from "./ConfigViewToggle";
 import type { WorkspaceLayoutState } from "../hooks/useWorkspaceLayout";
 import EngineBoostSection from "./EngineBoostSection";
+import IncompleteEngramAttach from "./IncompleteEngramAttach";
 import EngineProviderProfileBar from "./EngineProviderProfileBar";
 import CockpitCtxStrip from "./CockpitCtxStrip";
 import {
@@ -3837,6 +3838,9 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
           autoFixing={fullAutoFixed ? vramCalc.isValidating : false}
           onTakeControl={fullAutoFixed ? handleTakeControl : undefined}
         />
+        {model && modelIncomplete?.missing === 1 && (
+          <IncompleteEngramAttach modelPath={model.path} />
+        )}
         {!modelIsNonLaunchable && !(model && !modelIsDraftOnly && !modelIsAttachment && !modelIncomplete && showCockpitSurface) && (
           <CockpitInstruments
             defs={allParamsResolved}

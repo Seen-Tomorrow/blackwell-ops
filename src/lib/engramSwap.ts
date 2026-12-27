@@ -74,6 +74,42 @@ export function stripBundledEngramShard(
   };
 }
 
+export interface DiskPartStatus {
+  allComplete: boolean;
+  anyExists: boolean;
+}
+
+export interface EngramConfirmSelection {
+  extraChecked: Set<string>;
+  /** Omit the bundled Engram/PLE shard from every matched primary quant. */
+  skipBundledEngram: boolean;
+  /** True when the user explicitly toggled skip on; unchecking a SWAP preserves skip-in-full. */
+  skipBundledPinned: boolean;
+}
+
+export interface PrimaryDownloadItem {
+  original: GgufFile;
+  effective: GgufFile;
+  match?: BundledEngramMatch;
+  /** True when this quant's bundled Engram shard is omitted (skipped in full or replaced). */
+  skipped: boolean;
+  /** True when this quant's bundled Engram shard is replaced by a single active SWAP extra. */
+  replaced: boolean;
+  disk?: DiskPartStatus;
+}
+
+export interface ResolvedEngramConfirm {
+  checkedSwaps: GgufFile[];
+  skipActive: boolean;
+  activeSwap: GgufFile | null;
+  skipInFull: boolean;
+  /** Bytes of bundled Engram shards that are not already complete on disk. */
+  bundledBytes: number;
+  primaryItems: PrimaryDownloadItem[];
+  confirmTotal: number;
+  confirmSaved: number;
+}
+
 /**
  * Compute all bundled-Engram matches across the selected primary quants.
  */
@@ -90,4 +126,198 @@ export function mapBundledEngrams(
     if (match) out.set(keyOf(quant), match);
   }
   return out;
+}
+
+/**
+ * Initial confirm-modal selection: keep the bundled Engram shard by default unless the
+ * user pre-selected a SWAP alongside the quant, in which case default to replacing it.
+ */
+export function initEngramConfirmSelection(
+  extras: GgufFile[],
+  extraChecked: Set<string>,
+  bundledEngram: Map<string, BundledEngramMatch>,
+  keyOf: (f: GgufFile) => string,
+): EngramConfirmSelection {
+  const hasCheckedSwap = extras.some(
+    (f) => isSwapRole(f) && extraChecked.has(keyOf(f)),
+  );
+  return {
+    extraChecked: new Set(extraChecked),
+    skipBundledEngram: bundledEngram.size > 0 && hasCheckedSwap,
+    skipBundledPinned: false,
+  };
+}
+
+/**
+ * Explicitly toggle skipping the bundled Engram shard (with or without a SWAP selected).
+ */
+export function toggleSkipBundledEngram(
+  state: EngramConfirmSelection,
+): EngramConfirmSelection {
+  const nextSkip = !state.skipBundledEngram;
+  return {
+    extraChecked: new Set(state.extraChecked),
+    skipBundledEngram: nextSkip,
+    skipBundledPinned: nextSkip,
+  };
+}
+
+/**
+ * Toggle an extra row in the confirm modal while keeping bundled-Engram skip/replace
+ * semantics coherent:
+ * - Non-SWAP extras toggle independently.
+ * - Checking a SWAP when no SWAP was checked (or while skipping) switches to single-choice
+ *   replacement and turns skip on.
+ * - Unchecking the last SWAP reverts skip only if the user hadn't explicitly pinned skip on.
+ * - Picking the precision already bundled everywhere (and not on disk in the SWAP store)
+ *   reverts to keeping the bundled shard instead of downloading a duplicate copy.
+ */
+export function toggleConfirmExtra(
+  state: EngramConfirmSelection,
+  args: {
+    key: string;
+    primary: GgufFile[];
+    extras: GgufFile[];
+    bundledEngram: Map<string, BundledEngramMatch>;
+    disk: Map<string, DiskPartStatus>;
+    keyOf: (f: GgufFile) => string;
+  },
+): EngramConfirmSelection {
+  const { key, primary, extras, bundledEngram, disk, keyOf } = args;
+  const target = extras.find((f) => keyOf(f) === key);
+  const next = new Set(state.extraChecked);
+
+  if (!target || !isSwapRole(target) || bundledEngram.size === 0) {
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    return { ...state, extraChecked: next };
+  }
+
+  const prevCheckedSwaps = extras.filter(
+    (f) => isSwapRole(f) && state.extraChecked.has(keyOf(f)),
+  );
+
+  if (next.has(key)) {
+    next.delete(key);
+    const remainingSwaps = prevCheckedSwaps.length - 1;
+    const skipBundledEngram =
+      remainingSwaps === 0 && !state.skipBundledPinned
+        ? false
+        : state.skipBundledEngram;
+    return {
+      extraChecked: next,
+      skipBundledEngram,
+      skipBundledPinned: state.skipBundledPinned,
+    };
+  }
+
+  // User already checked a SWAP and explicitly unchecked skip to download both bundled + SWAPs.
+  if (!state.skipBundledEngram && prevCheckedSwaps.length > 0) {
+    next.add(key);
+    return { ...state, extraChecked: next };
+  }
+
+  for (const extra of extras) {
+    if (isSwapRole(extra)) next.delete(keyOf(extra));
+  }
+
+  const swapOnDisk = disk.get(key)?.allComplete ?? false;
+  const alreadyBundledEverywhere =
+    primary.length > 0 &&
+    primary.every((q) => {
+      const m = bundledEngram.get(keyOf(q));
+      return Boolean(m && keyOf(m.matchingSwap) === key);
+    });
+
+  if (alreadyBundledEverywhere && !swapOnDisk) {
+    return {
+      extraChecked: next,
+      skipBundledEngram: false,
+      skipBundledPinned: false,
+    };
+  }
+
+  next.add(key);
+  return {
+    extraChecked: next,
+    skipBundledEngram: true,
+    skipBundledPinned: state.skipBundledPinned,
+  };
+}
+
+/**
+ * Derive effective download payloads, totals, and savings from the confirm-modal state.
+ * Shared by preview rendering and actual download queueing so they never drift apart.
+ */
+export function resolveEngramConfirmState(args: {
+  primary: GgufFile[];
+  extras: GgufFile[];
+  extraChecked: Set<string>;
+  bundledEngram: Map<string, BundledEngramMatch>;
+  skipBundledEngram: boolean;
+  disk: Map<string, DiskPartStatus>;
+  diskStripped: Map<string, DiskPartStatus>;
+  keyOf: (f: GgufFile) => string;
+}): ResolvedEngramConfirm {
+  const {
+    primary,
+    extras,
+    extraChecked,
+    bundledEngram,
+    skipBundledEngram,
+    disk,
+    diskStripped,
+    keyOf,
+  } = args;
+
+  const checkedSwaps = extras.filter(
+    (f) => isSwapRole(f) && extraChecked.has(keyOf(f)),
+  );
+  const skipActive = bundledEngram.size > 0 && skipBundledEngram;
+  const activeSwap = skipActive && checkedSwaps.length === 1 ? checkedSwaps[0] : null;
+  const skipInFull = skipActive && checkedSwaps.length === 0;
+
+  let bundledBytes = 0;
+  let confirmTotal = 0;
+  let confirmSaved = 0;
+
+  const primaryItems: PrimaryDownloadItem[] = primary.map((file) => {
+    const key = keyOf(file);
+    const match = bundledEngram.get(key);
+    const fullOnDisk = disk.get(key)?.allComplete ?? false;
+    if (match && !fullOnDisk) bundledBytes += match.shard.size_bytes;
+    const skipped = Boolean(skipActive && match);
+    const replaced = Boolean(activeSwap && match);
+    const effective = skipped && match ? stripBundledEngramShard(file, match) : file;
+    const itemDisk = skipped ? diskStripped.get(key) : disk.get(key);
+    if (!itemDisk?.allComplete) confirmTotal += effective.size_bytes;
+    if (skipped && match && !fullOnDisk) confirmSaved += match.shard.size_bytes;
+    return {
+      original: file,
+      effective,
+      match,
+      skipped,
+      replaced,
+      disk: itemDisk,
+    };
+  });
+
+  for (const extra of extras) {
+    const key = keyOf(extra);
+    if (!extraChecked.has(key)) continue;
+    if (!disk.get(key)?.allComplete) {
+      confirmTotal += extra.size_bytes;
+    }
+  }
+
+  return {
+    checkedSwaps,
+    skipActive,
+    activeSwap,
+    skipInFull,
+    bundledBytes,
+    primaryItems,
+    confirmTotal,
+    confirmSaved,
+  };
 }

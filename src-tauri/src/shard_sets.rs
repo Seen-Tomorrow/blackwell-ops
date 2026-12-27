@@ -115,6 +115,32 @@ fn swap_model_stem(path: &str) -> Option<String> {
     None
 }
 
+/// True when `candidate_path` lives in a sibling quant folder under the exact same
+/// repo directory as `files[0]` (e.g. `.../<author>/<repo>/UD-Q2_K_XL/shard.gguf`
+/// beside `.../<author>/<repo>/UD-Q4_K_XL/shard.gguf`).
+///
+/// Requires at least 4 path segments so short synthetic paths like `C:/m/a.gguf` and
+/// `C:/other/b.gguf` cannot accidentally share a drive root as a "repo".
+fn same_repo_sibling_dir(files: &[ShardFact], candidate_path: &str) -> bool {
+    let Some(first) = files.first() else {
+        return false;
+    };
+    let model_norm = first.path.replace('\\', "/");
+    let cand_norm = candidate_path.replace('\\', "/");
+    let model_segs: Vec<&str> = model_norm.split('/').filter(|s| !s.is_empty()).collect();
+    let cand_segs: Vec<&str> = cand_norm.split('/').filter(|s| !s.is_empty()).collect();
+    if model_segs.len() < 4 || cand_segs.len() != model_segs.len() {
+        return false;
+    }
+    let repo_prefix_len = model_segs.len() - 2;
+    let same_repo = model_segs[..repo_prefix_len]
+        .iter()
+        .zip(cand_segs[..repo_prefix_len].iter())
+        .all(|(a, b)| a.eq_ignore_ascii_case(b));
+    let diff_quant_folder = !model_segs[repo_prefix_len].eq_ignore_ascii_case(cand_segs[repo_prefix_len]);
+    same_repo && diff_quant_folder
+}
+
 /// Check how closely a standalone swap table matches a model's path/repo identity.
 ///
 /// Prevents a standalone table from one checkpoint (e.g. `DeepSeek-V4.1-Flash-1017`)
@@ -366,6 +392,27 @@ pub fn set_status_with_pin(
                 })
                 .max_by_key(|(affinity, _)| *affinity)
                 .map(|(_, c)| c)
+        });
+        // 4. Same-repo sibling quant's bundled PLE shard (`split.count > 1`, e.g.
+        //    `UD-Q2_K_XL/...-00007-of-00007.gguf` completing `UD-Q4_K_XL` downloaded with
+        //    its bundled Engram shard skipped). Runs only when no pin, exact split match,
+        //    or standalone SWAP table matched.
+        let candidate = candidate.or_else(|| {
+            if !can_fill_standalone_ple {
+                return None;
+            }
+            let expected_tensors = declared_tensors?;
+            pool.iter()
+                .filter(|c| {
+                    c.role == FileRole::PleTable
+                        && c.split_count.unwrap_or(1) > 1
+                        && not_local(c)
+                        && tensor_gap_matches(c)
+                        && same_repo_sibling_dir(files, &c.path)
+                        && (c.tensors_declared == Some(expected_tensors)
+                            || missing_tensors == Some(1))
+                })
+                .min_by(|a, b| a.path.cmp(&b.path))
         });
         if let Some(c) = candidate {
             external.push(c.path.clone());
@@ -1308,6 +1355,84 @@ mod tests {
         let status = set_status(&files, &[swap.clone()]);
         assert_eq!(status.completeness, Completeness::External);
         assert_eq!(status.shard_arg().as_deref(), Some(swap.path.as_str()));
+    }
+
+    /// When a user skips the bundled Engram shard in full on a second quant in the same
+    /// repo (`UD-Q4_K_XL`, 8 of 9 shards), an already-downloaded sibling quant's bundled
+    /// PLE shard (`UD-Q2_K_XL`, shard 7 of 7) completes it via `--ple` — while a standalone
+    /// SWAP still wins when present, and a different repo never auto-pairs.
+    #[test]
+    fn same_repo_sibling_quant_ple_shard_completes_skipped_engram_set() {
+        let q4_files: Vec<_> = [
+            (0, 0),
+            (1, 150),
+            (2, 150),
+            (3, 150),
+            (4, 150),
+            (5, 150),
+            (6, 150),
+            (8, 142),
+        ]
+        .into_iter()
+        .map(|(i, tc)| {
+            ShardFact::new(
+                format!(
+                    r"C:\models\unsloth\DeepSeek-V4.1-Flash-1214-GGUF\UD-Q4_K_XL\DeepSeek-V4.1-Flash-1214-UD-Q4_K_XL-{:05}-of-00009.gguf",
+                    i + 1
+                ),
+                Some(i),
+                Some(9),
+                Some(1043),
+                FileRole::Model,
+            )
+            .with_tensor_count(Some(tc))
+        })
+        .collect();
+
+        let sibling_q2_ple = ple(
+            r"C:\models\unsloth\DeepSeek-V4.1-Flash-1214-GGUF\UD-Q2_K_XL\DeepSeek-V4.1-Flash-1214-UD-Q2_K_XL-00007-of-00007.gguf",
+            6,
+            7,
+            1043,
+        )
+        .with_tensor_count(Some(1));
+        let other_repo_ple = ple(
+            r"C:\models\unsloth\DeepSeek-V4.1-Flash-1017-GGUF\UD-Q2_K_XL\DeepSeek-V4.1-Flash-1017-UD-Q2_K_XL-00007-of-00007.gguf",
+            6,
+            7,
+            1043,
+        )
+        .with_tensor_count(Some(1));
+
+        // Different repo sibling must NOT auto-pair.
+        assert_eq!(
+            set_status(&q4_files, std::slice::from_ref(&other_repo_ple)).completeness,
+            Completeness::Incomplete
+        );
+
+        // Same-repo sibling quant's bundled PLE shard completes the skipped-engram set.
+        let via_sibling = set_status(&q4_files, &[other_repo_ple, sibling_q2_ple.clone()]);
+        assert_eq!(via_sibling.completeness, Completeness::External);
+        assert_eq!(via_sibling.external_indexes, vec![7]);
+        assert_eq!(
+            via_sibling.shard_arg().as_deref(),
+            Some(sibling_q2_ple.path.as_str())
+        );
+
+        // Standalone SWAP table still takes priority over a sibling quant's bundled shard.
+        let standalone_swap = ple(
+            r"C:\models\model_EXTRAS\engram\unsloth__DeepSeek-V4.1-Flash-1214-GGUF__DeepSeek-V4.1-Flash-1214-engram-IQ4_NL.gguf_file",
+            0,
+            1,
+            1043,
+        )
+        .with_tensor_count(Some(1));
+        let via_swap = set_status(&q4_files, &[sibling_q2_ple, standalone_swap.clone()]);
+        assert_eq!(via_swap.completeness, Completeness::External);
+        assert_eq!(
+            via_swap.shard_arg().as_deref(),
+            Some(standalone_swap.path.as_str())
+        );
     }
 
     /// Partial downloads (`.part`) must never enter the attachment pool even though their

@@ -599,6 +599,10 @@
   color: var(--theme-text-muted);
 }
 
+.hub-confirm-swap-toggle--active {
+  color: var(--theme-info);
+}
+
 .hub-confirm-swap-tag {
   font-size: var(--type-tiny);
   color: var(--theme-info);
