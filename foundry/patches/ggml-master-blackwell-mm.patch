@@ -3763,18 +3763,18 @@ index 000000000..fc713f26b
 +
 +#endif // !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA) && CUDART_VERSION >= 12080
 diff --git a/ggml/src/ggml-cuda/mm.cu b/ggml/src/ggml-cuda/mm.cu
-index 162cf8689..7cfbfd549 100644
+index c85b741f6..7cfbfd549 100644
 --- a/ggml/src/ggml-cuda/mm.cu
 +++ b/ggml/src/ggml-cuda/mm.cu
-@@ -10,6 +10,7 @@
- #include "mmvf.cuh"
+@@ -11,6 +11,7 @@
  #include "mmvq.cuh"
  #include "mm-small-k.cuh"
+ #include "mm-small-m.cuh"
 +#include "bw-mm.cuh"
  
  #include <cctype>
  #include <cstring>
-@@ -900,6 +901,9 @@ static void ggml_cuda_op_mul_mat_scale(ggml_backend_cuda_context & ctx, ggml_ten
+@@ -928,6 +929,9 @@ static void ggml_cuda_op_mul_mat_scale(ggml_backend_cuda_context & ctx, ggml_ten
  }
  
  void ggml_cuda_op_mul_mat(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {

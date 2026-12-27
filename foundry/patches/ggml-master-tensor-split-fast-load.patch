@@ -284,7 +284,7 @@ diff --git a/src/llama-model-loader.cpp b/src/llama-model-loader.cpp
 index f37d699ac..5195d44ef 100644
 --- a/src/llama-model-loader.cpp
 +++ b/src/llama-model-loader.cpp
-@@ -1874,9 +1874,25 @@ bool llama_model_loader::load_all_data(
+@@ -1874,9 +1874,26 @@ bool llama_model_loader::load_all_data(
      const size_t size_lazy  = check_tensors ? 0 : lazy.n_bytes();
      const size_t size_eager = size_data > size_lazy ? size_data - size_lazy : 0;
  
@@ -308,11 +308,12 @@ index f37d699ac..5195d44ef 100644
 +            pending_upload.get();
 +        }
 +    };
++#define LLAMA_LOADER_HAS_PENDING_UPLOAD 1
 +    size_t read_slot = 0;
      for (struct ggml_tensor * cur : tensors) {
          const auto * weight = get_weight(ggml_get_name(cur));
          if (weight == nullptr) {
-@@ -2006,24 +2022,52 @@ bool llama_model_loader::load_all_data(
+@@ -2006,24 +2023,52 @@ bool llama_model_loader::load_all_data(
                      const size_t read_size      = (pad + n_size + align - 1) & ~(align - 1);
                      const size_t buf_size       = read_size + align - 1;
  
@@ -377,11 +378,12 @@ index f37d699ac..5195d44ef 100644
                      }
                  }
              }
-@@ -2034,6 +2078,7 @@ bool llama_model_loader::load_all_data(
+@@ -2034,6 +2079,8 @@ bool llama_model_loader::load_all_data(
              size_done_eager += n_size;
          }
      }
 +    flush_pending_upload();
++#undef LLAMA_LOADER_HAS_PENDING_UPLOAD
  
      // free temporary resources used for async uploads
      for (auto * event : events) {

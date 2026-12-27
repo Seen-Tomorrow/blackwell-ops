@@ -800,7 +800,7 @@ diff --git a/src/llama-context.cpp b/src/llama-context.cpp
 index 004492324..46b202835 100644
 --- a/src/llama-context.cpp
 +++ b/src/llama-context.cpp
-@@ -16,13 +16,17 @@
+@@ -16,14 +16,17 @@
  #include "llama.h"
  
  #include <algorithm>
@@ -810,7 +810,7 @@ index 004492324..46b202835 100644
 +#include <cstdlib>
  #include <cstring>
  #include <limits>
-+#include <set>
+ #include <set>
  #include <stdexcept>
  #include <string>
  #include <unordered_map>

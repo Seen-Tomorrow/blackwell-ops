@@ -371,12 +371,14 @@ index 43d001b4d..72df62ef6 100644
  }
  
  using mapping_ranges = std::vector<llama_model_loader::mapping_range>;
-@@ -1888,6 +1915,17 @@ bool llama_model_loader::load_all_data(
+@@ -1888,6 +1915,19 @@ bool llama_model_loader::load_all_data(
  
          const bool from_mapping = use_mmap || lazy.has(cur);
  
 +        if (const auto * reap_comp = reap.find(cur)) {
++#ifdef LLAMA_LOADER_HAS_PENDING_UPLOAD
 +            flush_pending_upload();
++#endif
 +            reap.load_compacted_tensor(cur, weight, reap_comp, from_mapping, mappings, files, read_buf,
 +                                       upload_backend, host_ptrs, events, buffer_idx, buffer_size);
 +            size_done += n_size;
@@ -389,7 +391,7 @@ index 43d001b4d..72df62ef6 100644
          if (from_mapping) {
              const auto & mapping = mappings.at(weight->idx);
              uint8_t * data = (uint8_t *) mapping->addr() + weight->offs;
-@@ -2048,6 +2086,7 @@ bool llama_model_loader::load_all_data(
+@@ -2048,6 +2088,7 @@ bool llama_model_loader::load_all_data(
  
      // check if this is the last call and do final cleanup
      if (size_done >= size_data) {

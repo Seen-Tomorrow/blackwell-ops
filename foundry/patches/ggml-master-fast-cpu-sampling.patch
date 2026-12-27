@@ -34,9 +34,12 @@ index 078bfd984..ed6a202bb 100644
      common_params_sampling params;
  
      struct llama_sampler * grmr;
-@@ -125,12 +138,232 @@ struct common_sampler {
+@@ -125,16 +138,236 @@ struct common_sampler {
      // for rejection sampling; independent of the draft, or the target distribution is not preserved
      std::mt19937 rng;
+ 
+     // k of the chain's top-k when every sampler before it is a no-op, else 0
+     int32_t k_first = 0;
  
 +    // precomputed fast-path metadata (avoids allocating/writing cur[n_vocab] = 3.0 MB/slot on 248K vocab)
 +    fast_sample_mode              fast_mode      = FAST_SAMPLE_NONE;
@@ -264,10 +267,11 @@ index 078bfd984..ed6a202bb 100644
 +        return fill_topk_candidates(logits, n_vocab, fast_k_base + fast_neg_slack);
 +    }
 +
-     void set_logits(struct llama_context * ctx, int idx) {
+     // top_k > 0: the first sampler that changes the candidates is a top-k with this k, so the logits it drops can be left out
+     void set_logits(struct llama_context * ctx, int idx, int32_t top_k) {
          const float *       sampled_probs  = llama_get_sampled_probs_ith     (ctx, idx);
          const float *       sampled_logits = llama_get_sampled_logits_ith    (ctx, idx);
-@@ -335,24 +568,25 @@ struct common_sampler * common_sampler_init(
+@@ -340,24 +573,25 @@ struct common_sampler * common_sampler_init(
      }
  
      // logit bias: user biases + model suppress tokens (-INFINITY)
@@ -299,7 +303,7 @@ index 078bfd984..ed6a202bb 100644
          for (const auto & cnstr : params.samplers) {
              switch (cnstr) {
                  case COMMON_SAMPLER_TYPE_DRY:
-@@ -408,10 +642,10 @@ struct common_sampler * common_sampler_init(
+@@ -414,10 +648,10 @@ struct common_sampler * common_sampler_init(
              samplers.push_back(llama_sampler_init_adaptive_p(params.adaptive_target, params.adaptive_decay, params.seed));
          } else {
              // Keep distribution sampling when callers request probabilities.
@@ -312,7 +316,7 @@ index 078bfd984..ed6a202bb 100644
          }
      } else if (params.mirostat == 1) {
          samplers.push_back(llama_sampler_init_temp(params.temp));
-@@ -427,6 +661,177 @@ struct common_sampler * common_sampler_init(
+@@ -433,6 +667,177 @@ struct common_sampler * common_sampler_init(
          llama_sampler_chain_add(chain, smpl);
      }
  
@@ -490,7 +494,7 @@ index 078bfd984..ed6a202bb 100644
      if (grmr && params.backend_sampling) {
          LOG_WRN("%s: backend sampling is not compatible with grammar, disabling\n", __func__);
  
-@@ -440,15 +845,19 @@ struct common_sampler * common_sampler_init(
+@@ -460,16 +865,20 @@ struct common_sampler * common_sampler_init(
      }
  
      auto * result = new common_sampler {
@@ -510,7 +514,9 @@ index 078bfd984..ed6a202bb 100644
 +        /* .cur_p          = */ {},
          // mix it, the chain and the draft are seeded from this one too
 -        /* .rng     = */ std::mt19937(llama_sampler_get_seed(chain) ^ 0x9e3779b9u),
+-        /* .k_first = */ k_first,
 +        /* .rng            = */ std::mt19937(llama_sampler_get_seed(chain) ^ 0x9e3779b9u),
++        /* .k_first        = */ k_first,
 +        /* .fast_mode      = */ fast_mode,
 +        /* .fast_k_base    = */ fast_k_base,
 +        /* .fast_neg_slack = */ fast_neg_slack,
@@ -518,7 +524,7 @@ index 078bfd984..ed6a202bb 100644
      };
  
      return result;
-@@ -525,14 +934,18 @@ void common_sampler_reset(struct common_sampler * gsmpl) {
+@@ -546,15 +955,19 @@ void common_sampler_reset(struct common_sampler * gsmpl) {
  
  struct common_sampler * common_sampler_clone(common_sampler * gsmpl) {
      return new common_sampler {
@@ -530,6 +536,7 @@ index 078bfd984..ed6a202bb 100644
 -        /* .cur     = */ gsmpl->cur,
 -        /* .cur_p   = */ gsmpl->cur_p,
 -        /* .rng     = */ gsmpl->rng,
+-        /* .k_first = */ gsmpl->k_first,
 +        /* .params         = */ gsmpl->params,
 +        /* .grmr           = */ llama_sampler_clone(gsmpl->grmr),
 +        /* .rbudget        = */ llama_sampler_clone(gsmpl->rbudget),
@@ -538,6 +545,7 @@ index 078bfd984..ed6a202bb 100644
 +        /* .cur            = */ gsmpl->cur,
 +        /* .cur_p          = */ gsmpl->cur_p,
 +        /* .rng            = */ gsmpl->rng,
++        /* .k_first        = */ gsmpl->k_first,
 +        /* .fast_mode      = */ gsmpl->fast_mode,
 +        /* .fast_k_base    = */ gsmpl->fast_k_base,
 +        /* .fast_neg_slack = */ gsmpl->fast_neg_slack,
@@ -545,7 +553,7 @@ index 078bfd984..ed6a202bb 100644
      };
  }
  
-@@ -548,13 +961,17 @@ void common_sampler_copy(const common_sampler * src, common_sampler * dst) {
+@@ -570,14 +983,18 @@ void common_sampler_copy(const common_sampler * src, common_sampler * dst) {
      llama_sampler_copy(src->rbudget, dst->rbudget);
      llama_sampler_copy(src->chain,   dst->chain);
  
@@ -555,6 +563,7 @@ index 078bfd984..ed6a202bb 100644
 -    dst->cur_p      = src->cur_p;
 -    dst->cur_p.data = src->cur_p.data ? dst->cur.data() : nullptr; // re-point to dst's buffer
 -    dst->rng        = src->rng;
+-    dst->k_first    = src->k_first;
 -    dst->t_total_us = src->t_total_us;
 +    dst->params         = src->params;
 +    dst->prev           = src->prev;
@@ -562,6 +571,7 @@ index 078bfd984..ed6a202bb 100644
 +    dst->cur_p          = src->cur_p;
 +    dst->cur_p.data     = src->cur_p.data ? dst->cur.data() : nullptr; // re-point to dst's buffer
 +    dst->rng            = src->rng;
++    dst->k_first        = src->k_first;
 +    dst->fast_mode      = src->fast_mode;
 +    dst->fast_k_base    = src->fast_k_base;
 +    dst->fast_neg_slack = src->fast_neg_slack;
@@ -570,14 +580,18 @@ index 078bfd984..ed6a202bb 100644
  }
  
  void common_perf_print(const struct llama_context * ctx, const struct common_sampler * gsmpl) {
-@@ -622,30 +1039,48 @@ llama_token common_sampler_sample(struct common_sampler * gsmpl, struct llama_co
+@@ -646,34 +1063,51 @@ llama_token common_sampler_sample(struct common_sampler * gsmpl, struct llama_co
      auto & grmr  = gsmpl->grmr;
      auto & rbudget = gsmpl->rbudget;
      auto & chain = gsmpl->chain;
 -    auto & cur_p = gsmpl->cur_p; // initialized by set_logits
 +    auto & cur_p = gsmpl->cur_p; // initialized by set_logits / set_logits_fast
  
--    gsmpl->set_logits(ctx, idx);
+-    // the reasoning budget changes logits only while forcing, the grammar only when applied first
+-    const bool use_top_k = common_reasoning_budget_get_state(rbudget) != REASONING_BUDGET_FORCING &&
+-                           !(grammar_first && grammar_should_apply(gsmpl));
+-
+-    gsmpl->set_logits(ctx, idx, use_top_k ? gsmpl->k_first : 0);
 +    // Check if a backend sampler has already sampled a token before allocating/copying full logits.
 +    id = llama_get_sampled_token_ith(ctx, idx);
 +    if (id != LLAMA_TOKEN_NULL && gsmpl->params.n_probs == 0) {
@@ -613,7 +627,10 @@ index 078bfd984..ed6a202bb 100644
 -                }
 -            }
 +    if (!can_fast_logits || !gsmpl->set_logits_fast(ctx, idx)) {
-+        gsmpl->set_logits(ctx, idx);
++        // the reasoning budget changes logits only while forcing, the grammar only when applied first
++        const bool use_top_k = common_reasoning_budget_get_state(rbudget) != REASONING_BUDGET_FORCING &&
++                               !(grammar_first && grammar_should_apply(gsmpl));
++        gsmpl->set_logits(ctx, idx, use_top_k ? gsmpl->k_first : 0);
 +    }
  
 -            return id;
