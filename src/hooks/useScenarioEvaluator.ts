@@ -145,6 +145,12 @@ export function fitProbeKey(config: Record<string, unknown>, autoVramLaunch: boo
   const unifiedKv = String(config.unified_kv ?? "").trim().toLowerCase();
   const swaFull = String(config.swa_full ?? "").trim().toLowerCase();
   const binaryProfile = String(config.binary_profile ?? "").trim().toLowerCase();
+  const backendSamplingRaw = String(config.backend_sampling ?? "").trim().toLowerCase();
+  // `--backend-sampling` only alters GPU VRAM under `--split-mode tensor` (mirrors output.weight).
+  const backendSamplingTensor =
+    split === "tensor" && (backendSamplingRaw === "on" || backendSamplingRaw === "true" || backendSamplingRaw === "1")
+      ? "bs=1"
+      : "";
   const reapPct = reapPrunePctFor(config);
   const reapProfile = reapPct > 0 ? String(config.reap_profile ?? "").trim().toLowerCase() : "";
   return [
@@ -157,6 +163,7 @@ export function fitProbeKey(config: Record<string, unknown>, autoVramLaunch: boo
     String(config.parallel ?? 1),
     unifiedKv,
     swaFull,
+    backendSamplingTensor,
     spec,
     draftBase,
     cpuMoeFlag(config),
@@ -1187,6 +1194,11 @@ export function useScenarioEvaluator({
       const swaRaw = String(curConfig.swa_full ?? "").trim().toLowerCase();
       const swaFull =
         swaRaw === "on" || swaRaw === "true" || swaRaw === "1" ? true : null;
+      const backendSamplingRaw = String(curConfig.backend_sampling ?? "").trim().toLowerCase();
+      const backendSampling =
+        backendSamplingRaw === "on" || backendSamplingRaw === "true" || backendSamplingRaw === "1"
+          ? true
+          : false;
       const specNMaxRaw = Number(curConfig.spec_draft_n_max ?? curConfig.draft_max ?? 0);
       const specDraftNMax = Number.isFinite(specNMaxRaw) && specNMaxRaw > 0 ? Math.round(specNMaxRaw) : null;
       const specUbatchRaw = Number(curConfig.spec_draft_n_ubatch ?? 0);
@@ -1213,6 +1225,7 @@ export function useScenarioEvaluator({
         parallel: Math.max(1, Number(curConfig.parallel ?? 1) || 1),
         kvUnified,
         swaFull,
+        backendSampling,
         specType: specType !== "none" ? specType : null,
         specDraftModel: draftModel,
         specDraftNMax,

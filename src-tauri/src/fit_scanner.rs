@@ -32,6 +32,7 @@ pub struct FitScanOptions {
     pub parallel: u32,
     pub kv_unified: Option<bool>,
     pub swa_full: Option<bool>,
+    pub backend_sampling: bool,
     pub flash_attn: bool,
     pub cpu_moe: bool,
     pub n_cpu_moe: u32,
@@ -326,6 +327,10 @@ pub fn build_fit_command_with_options(
 
     if opts.swa_full == Some(true) {
         args.push("--swa-full".into());
+    }
+
+    if opts.backend_sampling {
+        args.push("--backend-sampling".into());
     }
 
     let cli_split = fit_cli_split_mode(split_mode);
@@ -1427,6 +1432,7 @@ pub async fn fit_scan_model(
     parallel: Option<u32>,
     kv_unified: Option<bool>,
     swa_full: Option<bool>,
+    backend_sampling: Option<bool>,
     spec_type: Option<String>,
     spec_draft_model: Option<String>,
     spec_draft_n_max: Option<u32>,
@@ -1522,6 +1528,7 @@ pub async fn fit_scan_model(
         parallel: parallel.unwrap_or(1).max(1),
         kv_unified,
         swa_full,
+        backend_sampling: backend_sampling.unwrap_or(false),
         flash_attn,
         cpu_moe: cpu_moe.unwrap_or(false),
         n_cpu_moe: n_cpu_moe.unwrap_or(0),

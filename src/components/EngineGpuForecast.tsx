@@ -165,6 +165,9 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
     reapCollectArmed = false,
     reapProfileName = "coder",
     reapProfileTokens = 0,
+    backendSampling,
+    onToggleBackendSampling,
+    binaryProfile,
     visible = true,
   } = props;
   const { rescanGpus } = useGpuFitTelemetry();
@@ -541,6 +544,9 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
               reapCollectArmed={reapCollectArmed}
               reapProfileName={reapProfileName}
               reapProfileTokens={reapProfileTokens}
+              backendSampling={backendSampling}
+              onToggleBackendSampling={onToggleBackendSampling}
+              binaryProfile={binaryProfile}
             />
           </div>
 
@@ -735,5 +741,10 @@ export interface EngineGpuForecastProps {
   reapCollectArmed?: boolean;
   reapProfileName?: string;
   reapProfileTokens?: number;
+  /** GPU `--backend-sampling` toggle state (EXP defaults ON; EDGE stays vanilla OFF). */
+  backendSampling?: boolean;
+  onToggleBackendSampling?: () => void;
+  /** Active binary profile id (`exp` / `edge` / `stable`) for tooltip context. */
+  binaryProfile?: string;
   visible?: boolean;
 }

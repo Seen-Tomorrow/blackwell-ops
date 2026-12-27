@@ -999,5 +999,15 @@ describe("forecast resolver states", () => {
     expect(fitProbeKey({ ...base, unified_kv: "off" }, false)).not.toBe(fitProbeKey(base, false));
     expect(fitProbeKey({ ...base, swa_full: "on" }, false)).not.toBe(fitProbeKey(base, false));
     expect(fitProbeKey({ ...base, reap_prune_pct: 20, reap_profile: "p.reap" }, false)).not.toBe(fitProbeKey(base, false));
+    // backend_sampling mirrors output.weight under tensor split only; single/layer stay invariant
+    expect(fitProbeKey({ ...base, split: "tensor", backend_sampling: "on" }, false)).not.toBe(
+      fitProbeKey({ ...base, split: "tensor", backend_sampling: "off" }, false),
+    );
+    expect(fitProbeKey({ ...base, split: "none", backend_sampling: "on" }, false)).toBe(
+      fitProbeKey({ ...base, split: "none", backend_sampling: "off" }, false),
+    );
+    expect(fitProbeKey({ ...base, split: "layer", backend_sampling: "on" }, false)).toBe(
+      fitProbeKey({ ...base, split: "layer", backend_sampling: "off" }, false),
+    );
   });
 });

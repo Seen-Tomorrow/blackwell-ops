@@ -197,7 +197,11 @@ import { useTheme } from "../context/ThemeContext";
 
 import { useFoundry } from "../hooks/useFoundry";
 import { isDevBuild } from "../lib/build";
-import { factoryDefaultsFromParams } from "../lib/buildLaunchConfig";
+import {
+  defaultBackendSamplingForProfile,
+  factoryDefaultsFromParams,
+} from "../lib/buildLaunchConfig";
+import { removeConfigEditorDefault } from "../lib/launchProfiles";
 import { buildLaunchFullConfig } from "../lib/buildLaunchFullConfig";
 import { resolveLaunchChromePolicy } from "../lib/launchChromePolicy";
 import { committedSlotsFromStack } from "../services/vram/shared";
@@ -715,12 +719,18 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
 
   // Per-provider binary profile — resolve from storage without ever clobbering it on mount
   // or while provider inventory is still loading.
+  // Switching binary profiles clears any persisted backend_sampling override so EXP starts ON
+  // and EDGE / STABLE stay pure vanilla OFF until explicitly toggled.
   const handleSelectBinaryProfile = useCallback((profile: EnvProfile) => {
-    setSelectedBinaryProfile(profile);
     if (effectiveBackendType) {
+      if (profile !== selectedBinaryProfile) {
+        removeConfigEditorDefault(effectiveBackendType, "backend_sampling");
+        dispatchAppEvent(EVENTS.paramConfigChanged);
+      }
       writeStorage(binaryProfileKey(effectiveBackendType), profile);
     }
-  }, [effectiveBackendType]);
+    setSelectedBinaryProfile(profile);
+  }, [effectiveBackendType, selectedBinaryProfile]);
 
   const lastProfileProviderRef = useRef<string | null>(null);
   useEffect(() => {
@@ -763,8 +773,12 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     const filtered = userEditedParams.filter((p) => !ENGINE_ONLY_PARAM_KEYS.has(p.key));
     const defs = deviceParam ? [deviceParam, ...filtered] : [...filtered];
     const gpuValues = gpus.map((g) => `GPU-${g.index}`);
+    const bsDefault = defaultBackendSamplingForProfile(selectedBinaryProfile);
     return defs
       .map((d) => {
+        if (d.key === "backend_sampling") {
+          return { ...d, defaultValue: bsDefault };
+        }
         if (d.key !== "device" || gpus.length === 0) return d;
         const defaultStr = String(d.defaultValue);
         return {
@@ -774,7 +788,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
         };
       })
       .sort((a, b) => a.order - b.order);
-  }, [userEditedParams, deviceParam, gpus]);
+  }, [userEditedParams, deviceParam, gpus, selectedBinaryProfile]);
 
   const specDecodingGroupVisible = useMemo(
     () => isSpecDecodingActive(allParamsResolved),
@@ -840,6 +854,18 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
   const splitModeActive = isSplitModeActive(config.split);
 
   const hasSplitParam = providerHasParamKey(allParamsResolved, "split");
+  const hasBackendSamplingParam = providerHasParamKey(allParamsResolved, "backend_sampling");
+  const backendSamplingOn =
+    hasBackendSamplingParam &&
+    String(
+      config.backend_sampling ?? defaultBackendSamplingForProfile(selectedBinaryProfile),
+    )
+      .trim()
+      .toLowerCase() === "on";
+  const handleToggleBackendSampling = useCallback(() => {
+    if (!hasBackendSamplingParam) return;
+    updateParam("backend_sampling", backendSamplingOn ? "off" : "on");
+  }, [hasBackendSamplingParam, backendSamplingOn, updateParam]);
   const softLaunchForecast = shouldSoftLaunchOnForecast(currentProvider);
 
   // Custom: on provider switch, reset topology to solo (starter pack defaults often leave split=layer → ALL GPUs).
@@ -1237,9 +1263,12 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     () => ({
       ...scenarioConfig,
       binary_profile: selectedBinaryProfile,
+      ...(hasBackendSamplingParam
+        ? { backend_sampling: backendSamplingOn ? "on" : "off" }
+        : {}),
       ...(reapState.profileRef ? { reap_profile: reapState.profileRef } : {}),
     }),
-    [scenarioConfig, selectedBinaryProfile, reapState.profileRef],
+    [scenarioConfig, selectedBinaryProfile, hasBackendSamplingParam, backendSamplingOn, reapState.profileRef],
   );
 
   const vramCalc = useScenarioEvaluator({
@@ -3585,6 +3614,9 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
         splitMode={String(config.split ?? "none")}
         batch={Number(config.batch ?? 0) || undefined}
         ubatch={Number(config.ubatch ?? 0) || undefined}
+        backendSampling={hasBackendSamplingParam ? backendSamplingOn : undefined}
+        onToggleBackendSampling={hasBackendSamplingParam ? handleToggleBackendSampling : undefined}
+        binaryProfile={selectedBinaryProfile}
         isModelRunning={isModelRunning}
         activeEngineAlias={activeEngineAlias}
         activeEnginePort={activeEnginePort}

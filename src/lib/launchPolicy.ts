@@ -291,9 +291,10 @@ export function seedFullAutoProfile(input: {
     }
   }
 
-  // Never seed Full Auto with Assisted topology chrome
+  // Never seed Full Auto with Assisted topology chrome or binary-profile-owned sampling default
   delete out.device;
   delete out.split;
+  delete out.backend_sampling;
 
   return out;
 }

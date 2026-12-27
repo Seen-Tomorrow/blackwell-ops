@@ -81,6 +81,7 @@ export function isSurfaceParam(key: string): boolean {
  */
 export const ALWAYS_LAUNCH_KEYS: ReadonlySet<string> = new Set<string>([
   "unified_kv",
+  "backend_sampling",
   /** TASK-row control, outside the essentials key set — value must still emit. */
   "cache_ram",
   "cache_disk",

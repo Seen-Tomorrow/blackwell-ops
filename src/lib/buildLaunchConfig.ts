@@ -66,6 +66,11 @@ function stripAllSpecKeys(extra: Record<string, unknown>): Record<string, unknow
   return out;
 }
 
+/** EXP enables GPU-side sampling by default; EDGE / STABLE stay pure vanilla OFF. */
+export function defaultBackendSamplingForProfile(binaryProfile?: string): "on" | "off" {
+  return String(binaryProfile ?? "").trim().toLowerCase() === "exp" ? "on" : "off";
+}
+
 /** Factory default map from template rows (key → defaultValue / first value). */
 export function factoryDefaultsFromParams(
   params: UserEditedTemplateParam[],
@@ -186,6 +191,9 @@ export function buildLaunchConfig(input: BuildLaunchConfigInput): EngineConfig {
   } = input;
 
   const factoryDefaults = factoryDefaultsFromParams(allParamsResolved);
+  if ("backend_sampling" in factoryDefaults) {
+    factoryDefaults.backend_sampling = defaultBackendSamplingForProfile(selectedBinaryProfile);
+  }
   const profileValues = input.profileValues ?? input.config ?? {};
   const cockpitLive = input.config ?? profileValues;
 

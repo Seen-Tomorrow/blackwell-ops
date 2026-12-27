@@ -524,4 +524,64 @@ describe("buildLaunchConfig policy metadata", () => {
       expect(unifiedSeat.extra_params?.unified_kv).toBe("on");
     }
   });
+
+  it("defaults backend_sampling ON for EXP and OFF for EDGE/STABLE while explicit toggle wins", () => {
+    const templateWithBs: UserEditedTemplateParam[] = [
+      ...template,
+      param("backend_sampling", ["off", "on"], {
+        flag: "--backend-sampling",
+        flag_pair: [],
+        ptype: "switch_onoff",
+        ui_group: "FEATURE-FLAGS",
+        defaultValue: "off",
+        factoryDefault: "off",
+      }),
+    ];
+    const model = {
+      path: "C:/models/test.gguf",
+      author: "t",
+      name: "test",
+      quant: "Q4",
+      size_str: "1G",
+      vision: false,
+    };
+
+    for (const policyId of ["full_auto", "assisted_essentials", "assisted_full"] as const) {
+      const base: Omit<BuildLaunchConfigInput, "selectedBinaryProfile"> = {
+        model,
+        finalAlias: "test",
+        profileValues: { ctx: 8192, parallel: 4 },
+        policy: getLaunchPolicy(policyId),
+        effectiveBackendType: "ggml-master",
+        fitLaunchSupported: false,
+        essentialFactoryKeys: essentialKeys,
+        allParamsResolved: templateWithBs,
+        gpus: [],
+        runningSlotsForPlan: [],
+        vramManifest: null,
+        testFlagsEnabled: false,
+        testFlags: "",
+        testFlagsMode: "add",
+      };
+
+      expect(buildLaunchConfig({ ...base, selectedBinaryProfile: "exp" }).extra_params?.backend_sampling).toBe("on");
+      expect(buildLaunchConfig({ ...base, selectedBinaryProfile: "edge" }).extra_params?.backend_sampling).toBe("off");
+      expect(buildLaunchConfig({ ...base, selectedBinaryProfile: "stable" }).extra_params?.backend_sampling).toBe("off");
+
+      expect(
+        buildLaunchConfig({
+          ...base,
+          selectedBinaryProfile: "exp",
+          profileValues: { ctx: 8192, parallel: 4, backend_sampling: "off" },
+        }).extra_params?.backend_sampling,
+      ).toBe("off");
+      expect(
+        buildLaunchConfig({
+          ...base,
+          selectedBinaryProfile: "edge",
+          profileValues: { ctx: 8192, parallel: 4, backend_sampling: "on" },
+        }).extra_params?.backend_sampling,
+      ).toBe("on");
+    }
+  });
 });

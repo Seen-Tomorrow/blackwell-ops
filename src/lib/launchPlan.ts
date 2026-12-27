@@ -66,6 +66,7 @@ const CAPTURE_KEYS = [
   "ctx",
   "parallel",
   "unified_kv",
+  "backend_sampling",
   "kv_quant",
   "reasoning",
   "vision",
