@@ -130,6 +130,8 @@ export const KEYS = {
   /** Dev: fake installed version for in-app updater testing (e.g. "1.0.9"). */
   devUpdateVersionFake: `${STORAGE_PREFIX}dev-update-version-fake`,
   fusionHeroTpsMode: `${STORAGE_PREFIX}fusion-hero-tps`,
+  /** Fusion slot bank visualizer template ("die" | "spec" | "bank"). */
+  fusionSlotTemplate: `${STORAGE_PREFIX}fusion-slot-template`,
   /** Fusion display: single pane vs dual BRAIN+WORKER panes. */
   fusionDisplayMode: `${STORAGE_PREFIX}fusion-display-mode`,
   /** Dual fusion pane orientation: side | stack. */
@@ -761,6 +763,19 @@ export function saveAutoVramEnabled(providerId: string, enabled: boolean): void 
 
 function configViewKey(providerId: string): string {
   return `${STORAGE_PREFIX}config-view:${providerId}`;
+}
+
+export type FusionSlotTemplate = "die" | "spec" | "bank";
+export const DEFAULT_FUSION_SLOT_TEMPLATE: FusionSlotTemplate = "die";
+
+export function loadFusionSlotTemplate(): FusionSlotTemplate {
+  const raw = readStorage(KEYS.fusionSlotTemplate);
+  if (raw === "die" || raw === "spec" || raw === "bank") return raw;
+  return DEFAULT_FUSION_SLOT_TEMPLATE;
+}
+
+export function saveFusionSlotTemplate(template: FusionSlotTemplate): void {
+  writeStorage(KEYS.fusionSlotTemplate, template);
 }
 
 export function loadConfigView(

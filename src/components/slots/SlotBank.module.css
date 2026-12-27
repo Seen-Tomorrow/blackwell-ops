@@ -1,0 +1,201 @@
+/* Co-located styles for the Fusion Slot Bank templates (DIE / SPEC / BANK).
+   Tokens only — zero color literals, zero theme forks. */
+
+.headerLeft {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.modeToggle {
+  display: inline-flex;
+  align-items: stretch;
+  border: 1px solid color-mix(in srgb, var(--display-face-border) 82%, transparent);
+  border-radius: 2px;
+  overflow: hidden;
+  flex-shrink: 0;
+  height: 13px;
+}
+
+.modeBtn {
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--display-face-control-muted, var(--display-face-text-muted));
+  cursor: pointer;
+  line-height: 13px;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.modeBtn + .modeBtn {
+  border-left: 1px solid color-mix(in srgb, var(--display-face-border) 82%, transparent);
+}
+
+.modeBtn:hover {
+  color: var(--display-face-text);
+}
+
+.modeBtnActive {
+  background: color-mix(in srgb, var(--theme-accent) 26%, transparent);
+  color: var(--display-face-text);
+}
+
+.canvasHost {
+  position: relative;
+  flex: 1 1 0%;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+  overflow: hidden;
+}
+
+.canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+
+.footerRail {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  height: 15px;
+  min-height: 15px;
+  margin-top: 3px;
+  padding-top: 2px;
+  border-top: 1px solid color-mix(in srgb, var(--display-face-border) 48%, transparent);
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  color: color-mix(in srgb, var(--display-face-text-muted) 86%, transparent);
+  white-space: nowrap;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.footerRailHover {
+  color: var(--display-face-text);
+}
+
+.footerText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.footerLiveDot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: var(--theme-accent);
+}
+
+.footerPpDot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: var(--theme-warn);
+}
+
+/* Classic BANK template: multi-cluster layout for 48–128 slots */
+.clusterGrid {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 3px;
+  flex: 1 1 0%;
+  min-height: 0;
+  min-width: 0;
+}
+
+.clusterCol {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  gap: 2px;
+}
+
+.clusterWell {
+  position: relative;
+  flex: 1 1 0%;
+  min-height: 0;
+  display: flex;
+  align-items: stretch;
+  gap: 1px;
+  padding: 2px;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--display-face-border) 72%, transparent);
+  background: color-mix(in srgb, var(--display-face-bar-bg) 72%, transparent);
+  overflow: hidden;
+}
+
+.clusterWellLive {
+  border-color: color-mix(in srgb, var(--theme-accent) 48%, transparent);
+}
+
+.clusterWellPp {
+  border-color: color-mix(in srgb, var(--theme-warn) 56%, transparent);
+}
+
+.clusterSubTrack {
+  position: relative;
+  flex: 1 1 0%;
+  min-width: 0;
+  height: 100%;
+  background: color-mix(in srgb, var(--display-face-border) 22%, transparent);
+  border-radius: 1px;
+  overflow: hidden;
+}
+
+.clusterSubTrackHover {
+  outline: 1px solid var(--display-face-text);
+  outline-offset: -1px;
+}
+
+.clusterSubFill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: 100%;
+  transform-origin: bottom;
+}
+
+.clusterSubFillTg {
+  background: var(--theme-accent);
+}
+
+.clusterSubFillPp {
+  background: var(--theme-warn);
+}
+
+.clusterSubFillCached {
+  background: color-mix(in srgb, var(--display-face-text-muted) 55%, transparent);
+}
+
+.clusterLabel {
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  line-height: 1;
+  color: color-mix(in srgb, var(--display-face-text-muted) 82%, transparent);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.clusterLabelLive {
+  color: var(--display-face-text);
+}
