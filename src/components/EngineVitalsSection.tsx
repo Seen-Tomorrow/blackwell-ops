@@ -460,6 +460,9 @@ export default function EngineVitalsSection({
                       .join(" · ")
                   : "—";
 
+              // EXP-only binary patches (large pages, Split-CCD thread pinning, fast SSE2 CPU sampling)
+              // travel together in the blackwell-exp fork alongside bw_fast_compiled.
+              const hasExpPatches = Boolean(cuda?.bw_fast_compiled);
               const largePagesOff = env?.GGML_NO_LARGE_PAGES === "1";
 
               // Live CPU L3 working-set pressure (logits + cur[] sampling buffer vs pinned CCD L3).
@@ -471,10 +474,10 @@ export default function EngineVitalsSection({
                   : hostL3.length > 0
                     ? hostL3[0]
                     : 0;
-              const fastSamplingOn = env?.LLAMA_FAST_CPU_SAMPLING !== "0";
-              const splitCcdOn = Boolean(
-                env?.LLAMA_SERVER_MAIN_CPU_MASK && env?.LLAMA_SERVER_HTTP_CPU_MASK,
-              );
+              const fastSamplingOn = hasExpPatches && env?.LLAMA_FAST_CPU_SAMPLING !== "0";
+              const splitCcdOn =
+                hasExpPatches &&
+                Boolean(env?.LLAMA_SERVER_MAIN_CPU_MASK && env?.LLAMA_SERVER_HTTP_CPU_MASK);
               const nVocab = cfg?.n_vocab ?? 0;
               const maxSlots = Math.max(1, cfg?.n_parallel ?? 1);
               const activeSlots = srv?.n_slots_active ?? 0;
@@ -580,7 +583,11 @@ export default function EngineVitalsSection({
                       {l3Overfill ? (
                         <span
                           className={`${styles.badge} ${styles.badgeBad}`}
-                          title={`Sampling working set (${l3MaxMib.toFixed(1)} MiB at ×${maxSlots}) exceeds ${l3BudgetMib} MiB L3 cache and spills to RAM — enable FAST SAMPLING in CONFIG → RUNTIME`}
+                          title={
+                            hasExpPatches
+                              ? `Sampling working set (${l3MaxMib.toFixed(1)} MiB at ×${maxSlots}) exceeds ${l3BudgetMib} MiB L3 cache and spills to RAM — enable FAST SAMPLING in CONFIG → RUNTIME`
+                              : `Vanilla CPU sampling working set (${l3MaxMib.toFixed(1)} MiB at ×${maxSlots}) exceeds ${l3BudgetMib} MiB L3 cache and spills to RAM (use EXP fast sampling or GPU SMPL)`
+                          }
                         >
                           L3 OVERFILL
                         </span>
@@ -685,9 +692,14 @@ export default function EngineVitalsSection({
                         className={`${styles.val} ${
                           (srv?.n_kv_preempted_tokens ?? 0) > 0 ? styles.valWarn : ""
                         }`}
+                        title={
+                          hasExpPatches
+                            ? undefined
+                            : "Windows 2 MiB large pages patch is EXP-only (not compiled into EDGE/STABLE)"
+                        }
                       >
                         {(srv?.n_kv_preempted_tokens ?? 0).toLocaleString("en-US")} tok · LP{" "}
-                        {largePagesOff ? "OFF" : "ON"}
+                        {!hasExpPatches ? "n/a" : largePagesOff ? "OFF" : "ON"}
                       </span>
                     </div>
 
@@ -708,7 +720,9 @@ export default function EngineVitalsSection({
                           title={`Vocab ${nVocab.toLocaleString("en-US")} · ${
                             fastSamplingOn
                               ? "Fast SSE2 sampling (4 B/tok, read-only)"
-                              : "Full-vocab cur[] copy (16 B/tok R/W)"
+                              : hasExpPatches
+                                ? "Full-vocab cur[] copy (16 B/tok R/W)"
+                                : "Vanilla CPU sampling (16 B/tok R/W — fast SSE2 sampling is EXP-only)"
                           } · ${
                             activeSlots > 0
                               ? `Live ×${activeSlots}: ${l3LiveMib.toFixed(1)} MiB (${Math.round(l3Pct)}%) · `
