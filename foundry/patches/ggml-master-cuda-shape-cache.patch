@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index a47df7325..c7c99e129 100644
+index 3b2fd5730..17506e54c 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
-@@ -946,7 +946,19 @@ static int64_t ggml_cuda_graph_ttl_us() {
+@@ -924,7 +924,19 @@ static int64_t ggml_cuda_graph_ttl_us() {
      return ttl_us;
  }
  
@@ -23,7 +23,7 @@ index a47df7325..c7c99e129 100644
      const int64_t ttl_us = ggml_cuda_graph_ttl_us();
      if (ttl_us > 0) {
          // Give all cached graphs ttl_us to be reused after an idle period, without updating each graph.
-@@ -958,8 +970,13 @@ ggml_cuda_graph * ggml_backend_cuda_context::cuda_graph(const void * first_node_
+@@ -936,8 +948,13 @@ ggml_cuda_graph * ggml_backend_cuda_context::cuda_graph(const void * first_node_
          // Sweep every 5s during active use, evicting graphs unused for at least ttl_us.
          if (time_now >= next_graph_eviction_time) {
              next_graph_eviction_time = time_now + 5'000'000;
@@ -38,7 +38,7 @@ index a47df7325..c7c99e129 100644
                      it = cuda_graphs.erase(it);
                  } else {
                      ++it;
-@@ -968,9 +985,29 @@ ggml_cuda_graph * ggml_backend_cuda_context::cuda_graph(const void * first_node_
+@@ -946,9 +963,43 @@ ggml_cuda_graph * ggml_backend_cuda_context::cuda_graph(const void * first_node_
          }
      }
  
@@ -49,11 +49,25 @@ index a47df7325..c7c99e129 100644
 +        const size_t max_entries = ggml_cuda_graph_cache_max();
 +        bool need_evict = cuda_graphs.size() >= max_entries;
 +        if (!need_evict && cuda_graphs.size() >= 512) {
-+            // Keep >= 4 GiB VRAM headroom so large tensor-split models never OOM from graph exec cache.
-+            ggml_cuda_set_device(device);
-+            size_t free_mem = 0, total_mem = 0;
-+            if (cudaMemGetInfo(&free_mem, &total_mem) == cudaSuccess && free_mem < (size_t) 4 * 1024 * 1024 * 1024ULL) {
-+                need_evict = true;
++            // Keep >= 4 GiB VRAM headroom (or total/8 on <=32 GiB cards) so models never OOM from graph exec cache.
++            // Throttle cudaMemGetInfo to 250ms per device to avoid WDDM D3DKMT overhead on bursts.
++            static std::atomic<int64_t> last_check_us[GGML_CUDA_MAX_DEVICES] = {};
++            static std::atomic<bool>    last_low_vram[GGML_CUDA_MAX_DEVICES] = {};
++            const int d = (device >= 0 && device < GGML_CUDA_MAX_DEVICES) ? device : 0;
++            const int64_t prev_us = last_check_us[d].load(std::memory_order_relaxed);
++            if (time_now - prev_us >= 250000) {
++                last_check_us[d].store(time_now, std::memory_order_relaxed);
++                ggml_cuda_set_device(device);
++                size_t free_mem = 0, total_mem = 0;
++                bool low = false;
++                if (cudaMemGetInfo(&free_mem, &total_mem) == cudaSuccess) {
++                    const size_t floor_mem = std::min<size_t>(4ULL << 30, std::max<size_t>(1ULL << 30, total_mem / 8));
++                    low = free_mem < floor_mem;
++                }
++                last_low_vram[d].store(low, std::memory_order_relaxed);
++                need_evict = low;
++            } else {
++                need_evict = last_low_vram[d].load(std::memory_order_relaxed);
 +            }
 +        }
 +        if (need_evict && !cuda_graphs.empty()) {
@@ -70,46 +84,39 @@ index a47df7325..c7c99e129 100644
      }
      it->second->last_used_time = time_now;
      return it->second.get();
-@@ -2809,13 +2846,49 @@ static bool ggml_cuda_graph_check_compability(ggml_cgraph * cgraph) {
+@@ -2560,13 +2611,42 @@ static bool ggml_cuda_graph_check_compability(ggml_cgraph * cgraph) {
  }
  
  static const void * ggml_cuda_graph_get_key(ggml_cgraph * cgraph) {
 -    return cgraph->nodes[0];
-+    // O(1) shape signature: mix device data pointer (nodes[0]->data) with n_nodes + head/tail/strided
-+    // node ops & dimensions so distinct batch/slot shapes get separate CUDA graph cache slots
-+    // without walking all nodes on every call, while staying invariant across meta-backend
-+    // simple_tensor arena ping-pong. Encoded as an opaque pointer key to preserve ABI.
++    // Full-graph shape signature: mix device pointers of endpoints + n_nodes + every node's
++    // op/type/dims + attention/KV/MoE src dims (so n_kv, kv_rows, and kq_mask growth never
++    // collide on the same graph_key and trigger warmup resets + cudaGraphExecUpdate failures),
++    // while staying invariant across meta-backend simple_tensor arena ping-pong.
 +    auto mix = [](uint64_t h, uint64_t v) -> uint64_t {
 +        h ^= v;
 +        h *= 1099511628211ULL;
 +        return h;
 +    };
-+    auto mix_node = [&](uint64_t h, const ggml_tensor * node) -> uint64_t {
-+        h = mix(h, (uint64_t) node->op | ((uint64_t) node->type << 16));
++    uint64_t h = 14695981039346656037ULL;
++    const int n = cgraph->n_nodes;
++    h = mix(h, (uint64_t) (uintptr_t) (n > 0 ? cgraph->nodes[0]->data : nullptr));
++    h = mix(h, (uint64_t) (uintptr_t) (n > 1 ? cgraph->nodes[n - 1]->data : nullptr));
++    h = mix(h, (uint64_t) n);
++    for (int i = 0; i < n; ++i) {
++        const ggml_tensor * node = cgraph->nodes[i];
++        const enum ggml_op op = node->op;
++        h = mix(h, (uint64_t) op | ((uint64_t) node->type << 16));
 +        h = mix(h, (uint64_t) node->ne[0] ^ ((uint64_t) node->ne[1] << 21) ^ ((uint64_t) node->ne[2] << 42));
 +        if (node->ne[3] != 1) {
 +            h = mix(h, (uint64_t) node->ne[3]);
 +        }
-+        return h;
-+    };
-+    uint64_t h = 14695981039346656037ULL;
-+    const int n = cgraph->n_nodes;
-+    h = mix(h, (uint64_t) (uintptr_t) (n > 0 ? cgraph->nodes[0]->data : nullptr));
-+    h = mix(h, (uint64_t) n);
-+    if (n <= 32) {
-+        for (int i = 0; i < n; ++i) {
-+            h = mix_node(h, cgraph->nodes[i]);
-+        }
-+    } else {
-+        for (int i = 0; i < 8; ++i) {
-+            h = mix_node(h, cgraph->nodes[i]);
-+        }
-+        const int step = std::max(1, (n - 16) / 16);
-+        for (int i = 8; i < n - 8; i += step) {
-+            h = mix_node(h, cgraph->nodes[i]);
-+        }
-+        for (int i = n - 8; i < n; ++i) {
-+            h = mix_node(h, cgraph->nodes[i]);
++        if (op == GGML_OP_FLASH_ATTN_EXT || op == GGML_OP_MUL_MAT_ID || op == GGML_OP_GET_ROWS || op == GGML_OP_CPY) {
++            for (int j = 0; j < GGML_MAX_SRC; ++j) {
++                if (const ggml_tensor * s = node->src[j]) {
++                    h = mix(h, (uint64_t) s->ne[0] ^ ((uint64_t) s->ne[1] << 24) ^ ((uint64_t) s->ne[3] << 48));
++                }
++            }
 +        }
 +    }
 +    return reinterpret_cast<const void *>(static_cast<uintptr_t>(h));
@@ -123,7 +130,7 @@ index a47df7325..c7c99e129 100644
      ggml_cuda_graph * graph = cuda_ctx->cuda_graph(graph_key);
  
      if (cgraph->uid != 0 &&
-@@ -2840,17 +2913,25 @@ static bool ggml_cuda_graph_update_required(ggml_backend_cuda_context * cuda_ctx
+@@ -2589,6 +2669,11 @@ static bool ggml_cuda_graph_update_required(ggml_backend_cuda_context * cuda_ctx
      for (int i = 0; i < cgraph->n_nodes; i++) {
          ggml_cuda_graph::node_properties prop = {};
          memcpy(&prop.node, cgraph->nodes[i], sizeof(ggml_tensor));
@@ -135,8 +142,7 @@ index a47df7325..c7c99e129 100644
  
          // [TAG_CONVERT_SCRATCH] the scratch is not a src of any node, but the captured kernels use its data
          if (const ggml_tensor * scratch = ggml_cuda_convert_scratch(cgraph->nodes[i])) {
-             prop.extra_data = scratch->data;
-         }
+@@ -2597,9 +2682,12 @@ static bool ggml_cuda_graph_update_required(ggml_backend_cuda_context * cuda_ctx
  
          for (int j = 0; j < GGML_MAX_SRC; ++j) {
              if (cgraph->nodes[i]->src[j]) {
@@ -152,7 +158,7 @@ index a47df7325..c7c99e129 100644
              }
          }
  
-@@ -3239,7 +3320,7 @@ static enum ggml_status ggml_backend_cuda_graph_compute(ggml_backend_t backend,
+@@ -2988,7 +3076,7 @@ static enum ggml_status ggml_backend_cuda_graph_compute(ggml_backend_t backend,
          const bool graph_reused     = cgraph->uid != 0 && cgraph->uid == graph->uid;
          const bool graph_compatible = graph_reused || ggml_cuda_graph_check_compability(cgraph);
          if (graph_compatible) {
@@ -161,7 +167,7 @@ index a47df7325..c7c99e129 100644
  
              if (!graph->warmup_complete) {
                  // Warmup: need at least 2 calls with no property change on the 2nd call
-@@ -3054,6 +3127,10 @@ static void ggml_backend_cuda_graph_optimize(ggml_backend_t backend, ggml_cgraph
+@@ -3083,6 +3171,10 @@ static void ggml_backend_cuda_graph_optimize(ggml_backend_t backend, ggml_cgraph
          }
      }
  
@@ -172,7 +178,7 @@ index a47df7325..c7c99e129 100644
  #ifdef USE_CUDA_GRAPH
      const void * graph_key = ggml_cuda_graph_get_key(cgraph);
      const bool use_cuda_graph = ggml_cuda_graph_set_enabled(cuda_ctx, graph_key);
-@@ -3063,10 +3140,6 @@ static void ggml_backend_cuda_graph_optimize(ggml_backend_t backend, ggml_cgraph
+@@ -3092,10 +3184,6 @@ static void ggml_backend_cuda_graph_optimize(ggml_backend_t backend, ggml_cgraph
      GGML_UNUSED(cgraph);
  #endif
  
