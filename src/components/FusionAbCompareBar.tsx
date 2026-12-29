@@ -1,7 +1,7 @@
 /**
- * Center A/B comparison strip mounted on the seam between dual Fusion panes.
- * Subscribes directly to both slots and both bench port stores so parent trees
- * stay completely off 25–40 Hz telemetry ticks.
+ * Full-width A/B comparison ribbon mounted between stacked Fusion panes or along the
+ * bottom edge (directly above RUNNING ENGINES) in side-by-side view. Subscribes directly
+ * to both slots and both bench port stores so parent trees stay off 25–40 Hz telemetry ticks.
  */
 import { useEffect, useState } from "react";
 import type { FusionDualOrient } from "../lib/storage";
@@ -12,14 +12,16 @@ import {
   formatSignedPct,
   formatSignedTps,
   type AbLabel,
+  type AbVramSource,
 } from "../lib/abCompare";
 import styles from "./FusionAbCompareBar.module.css";
 
-export interface FusionAbComparePaneMeta {
+interface FusionAbComparePaneMeta {
   slotIdx: number | null | undefined;
   port?: number;
   profileLabel?: string;
   vramMib?: number;
+  vramSource?: AbVramSource;
 }
 
 interface FusionAbCompareBarProps {
@@ -29,8 +31,8 @@ interface FusionAbCompareBarProps {
   live?: boolean;
 }
 
-function signTone(val: number, lowerIsBetter = false): string {
-  if (Math.abs(val) < 0.5) return styles.neu;
+function signTone(val: number, lowerIsBetter = false, neutralEps = 0.5): string {
+  if (Math.abs(val) < neutralEps) return styles.neu;
   const good = lowerIsBetter ? val < 0 : val > 0;
   return good ? styles.pos : styles.neg;
 }
@@ -68,6 +70,7 @@ export default function FusionAbCompareBar({
       label: "A",
       profileLabel: paneA.profileLabel,
       vramMib: paneA.vramMib,
+      vramSource: paneA.vramSource,
       fusion: fusionA,
       bench: benchA,
     },
@@ -75,6 +78,7 @@ export default function FusionAbCompareBar({
       label: "B",
       profileLabel: paneB.profileLabel,
       vramMib: paneB.vramMib,
+      vramSource: paneB.vramSource,
       fusion: fusionB,
       bench: benchB,
     },
@@ -87,8 +91,39 @@ export default function FusionAbCompareBar({
     ? `${cmp.candidate} ${cmp.candProfile} vs ${cmp.baseline} ${cmp.baseProfile}`
     : `${cmp.candidate} vs ${cmp.baseline}`;
 
-  const content = (
-    <>
+  const vramNode = cmp.vram ? (
+    <span
+      className={styles.metric}
+      title={`VRAM (${cmp.vram.source === "nvml" ? "NVML live" : "launch ledger"}): ${cmp.baseline} ${cmp.vram.baseGib.toFixed(1)} GB → ${cmp.candidate} ${cmp.vram.candGib.toFixed(1)} GB (${cmp.vram.deltaGib > 0.05 ? "+" : cmp.vram.deltaGib < -0.05 ? "\u2212" : ""}${Math.abs(cmp.vram.deltaGib).toFixed(1)} GB)`}
+    >
+      <span className={styles.lab}>VRAM</span>
+      {Math.abs(cmp.vram.deltaGib) >= 0.05 ? (
+        <>
+          <span className={`${styles.val} ${signTone(cmp.vram.deltaGib, true, 0.25)}`}>
+            {cmp.vram.deltaGib > 0 ? "+" : "\u2212"}
+            {Math.abs(cmp.vram.deltaGib).toFixed(1)} GB
+          </span>
+          <span className={styles.sub}>
+            ({cmp.vram.baseGib.toFixed(1)}→{cmp.vram.candGib.toFixed(1)})
+          </span>
+        </>
+      ) : (
+        <>
+          <span className={`${styles.val} ${styles.neu}`}>
+            {cmp.vram.baseGib.toFixed(1)} GB
+          </span>
+          <span className={styles.sub}>(=)</span>
+        </>
+      )}
+    </span>
+  ) : null;
+
+  return (
+    <div
+      className={`${styles.barStack}${orient === "side" ? ` ${styles.barBottom}` : ""}`}
+      role="status"
+      aria-label="A/B benchmark comparison"
+    >
       <button
         type="button"
         className={styles.dirBtn}
@@ -113,15 +148,13 @@ export default function FusionAbCompareBar({
               <span className={`${styles.val} ${signTone(cmp.tg.pct)}`}>
                 {cmp.tg.ratio.toFixed(2)}×
               </span>
-              {orient === "stack" && (
-                <span className={styles.sub}>
-                  ({formatSignedTps(cmp.tg.delta)} t/s)
-                </span>
-              )}
+              <span className={styles.sub}>
+                ({formatSignedTps(cmp.tg.delta)} t/s)
+              </span>
             </span>
           )}
 
-          {cmp.itl && orient === "stack" && (
+          {cmp.itl && (
             <>
               <span className={styles.sep} aria-hidden>│</span>
               <span
@@ -157,7 +190,7 @@ export default function FusionAbCompareBar({
             </>
           )}
 
-          {cmp.specDeltaPp != null && orient === "stack" && (
+          {cmp.specDeltaPp != null && (
             <>
               <span className={styles.sep} aria-hidden>│</span>
               <span
@@ -165,7 +198,7 @@ export default function FusionAbCompareBar({
                 title="Speculative draft acceptance difference (percentage points)"
               >
                 <span className={styles.lab}>SPEC</span>
-                <span className={`${styles.val} ${signTone(cmp.specDeltaPp)}`}>
+                <span className={`${styles.val} ${signTone(cmp.specDeltaPp, false, 1.5)}`}>
                   {cmp.specDeltaPp > 0.05 ? "+" : cmp.specDeltaPp < -0.05 ? "\u2212" : ""}
                   {Math.abs(cmp.specDeltaPp).toFixed(1)}pp
                 </span>
@@ -173,43 +206,26 @@ export default function FusionAbCompareBar({
             </>
           )}
 
-          {cmp.vramDeltaGib != null && orient === "stack" && (
+          {vramNode && (
             <>
               <span className={styles.sep} aria-hidden>│</span>
-              <span
-                className={styles.metric}
-                title={`VRAM delta (${cmp.candidate} − ${cmp.baseline})`}
-              >
-                <span className={styles.lab}>VRAM</span>
-                <span className={`${styles.val} ${signTone(cmp.vramDeltaGib, true)}`}>
-                  {cmp.vramDeltaGib > 0 ? "+" : "\u2212"}
-                  {Math.abs(cmp.vramDeltaGib).toFixed(1)} GB
-                </span>
-              </span>
+              {vramNode}
             </>
           )}
         </div>
       ) : (
-        <span className={styles.waiting}>
-          A/B READY · RUN BENCH ON A &amp; B TO COMPARE
-        </span>
-      )}
-    </>
-  );
-
-  if (orient === "side") {
-    return (
-      <div className={styles.barSideWrap}>
-        <div className={styles.barSidePill} role="status" aria-label="A/B benchmark comparison">
-          {content}
+        <div className={styles.items}>
+          <span className={styles.waiting}>
+            A/B READY · RUN BENCH ON A &amp; B TO COMPARE
+          </span>
+          {vramNode && (
+            <>
+              <span className={styles.sep} aria-hidden>│</span>
+              {vramNode}
+            </>
+          )}
         </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className={styles.barStack} role="status" aria-label="A/B benchmark comparison">
-      {content}
+      )}
     </div>
   );
 }

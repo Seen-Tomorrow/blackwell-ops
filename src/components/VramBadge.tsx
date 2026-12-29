@@ -4,6 +4,7 @@ import type { GpuInfo, VramManifest, ModelMetadata } from "../lib/types";
 import GpuTopology from "./GpuTopology";
 import FusionPane from "./FusionPane";
 import FusionDualStage, { type FusionPaneIdentity } from "./FusionDualStage";
+import type { AbVramSource } from "../lib/abCompare";
 import NvramSnapshotOverlay from "./NvramSnapshotOverlay";
 import { formatTensorSplit, type LayerPlan, type TrimStrategy } from "../lib/vramLayerPlan";
 
@@ -49,6 +50,8 @@ interface VramBadgeProps {
   engineStatus?: string;
   gpuMask?: string;
   vramTargetMib?: number;
+  liveVramMib?: number;
+  liveVramSource?: AbVramSource;
   modelLayerTotal?: number;
   gpuLoadTargetsMib?: Record<number, number>;
   offloadMode?: string;
@@ -197,7 +200,7 @@ type AttachmentKind = keyof typeof ATTACHMENT_FACE_COPY;
 export default function VramBadge({
   manifest, gpus, modelMeta, selectedGpuIndices, onDeviceSelect, excludedAutoSplitGpus, onToggleExcludeAutoSplit, isValidating, onValidate,
   activeEngineAlias, activeEnginePort, selectedSlotIdx, supportsFusion = true, engineStatus,
-  gpuMask = "", vramTargetMib, modelLayerTotal, gpuLoadTargetsMib,
+  gpuMask = "", vramTargetMib, liveVramMib, liveVramSource, modelLayerTotal, gpuLoadTargetsMib,
   hideFitProbe = false, draftOnly = false, attachmentKind = null, incomplete = null, onRestage, restageStatus = null, className,
   placementActive = false,
   snapLogOpen = false,
@@ -344,7 +347,7 @@ export default function VramBadge({
     (engineStatus === "LOADING" || engineStatus === "RUNNING");
 
   if (fusionOverlayActive) {
-    const primaryPane: FusionPaneIdentity = {
+    const primaryPaneProps = {
       slotIdx: selectedSlotIdx,
       alias: activeEngineAlias,
       enginePort: activeEnginePort,
@@ -365,6 +368,11 @@ export default function VramBadge({
       hwTopo,
       benchParallelOptions,
     };
+    const primaryPane: FusionPaneIdentity = {
+      ...primaryPaneProps,
+      liveVramMib,
+      liveVramSource,
+    };
     return (
       <div
         className={`vram-badge-forecast relative flex flex-col min-h-0 overflow-hidden ${className || ""}`}
@@ -379,7 +387,7 @@ export default function VramBadge({
             live={visible}
           />
         ) : (
-          <FusionPane {...primaryPane} active live={visible} />
+          <FusionPane {...primaryPaneProps} active live={visible} />
         )}
         {/* The fusion screen is its own tree (engine LOADING/RUNNING): the log has to be mounted
             here too, or the bezel button does nothing exactly when the metrics are on screen. */}

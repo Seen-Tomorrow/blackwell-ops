@@ -41,6 +41,7 @@ import RunningEnginesPanel from "./RunningEnginesPanel";
 
 
 import { ENV_META, type Env } from "../lib/foundry_constants";
+import { resolveEngineLiveVramMib } from "../lib/abCompare";
 import type { FusionPaneIdentity } from "./FusionDualStage";
 
 function runtimeProfileLabel(binaryProfile?: string): string | undefined {
@@ -257,11 +258,24 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
     return runtimeProfileLabel(entry?.binaryProfile) ?? shareProfileMeta.profileLabel;
   }, [selectedSlotIdx, stack, shareProfileMeta.profileLabel]);
 
+  const primaryLiveVram = useMemo(
+    () =>
+      resolveEngineLiveVramMib(
+        selectedSlotIdx,
+        booterProps.gpuMask,
+        booterProps.vramTargetMib,
+        gpus,
+        stack,
+      ),
+    [selectedSlotIdx, booterProps.gpuMask, booterProps.vramTargetMib, gpus, stack],
+  );
+
   const secondaryPane = useMemo((): FusionPaneIdentity | null => {
     if (!dualActive || secondarySlotIdx == null) return null;
     const entry = stack.find((s) => s.idx === secondarySlotIdx);
     if (!entry) return null;
     const model = models?.find((m) => m.path === entry.model_path);
+    const liveVram = resolveEngineLiveVramMib(entry.idx, entry.gpu, entry.vram_mib, gpus, stack);
     return {
       slotIdx: entry.idx,
       alias: entry.alias,
@@ -271,6 +285,8 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
       gpus,
       gpuMask: entry.gpu || "",
       vramTargetMib: entry.vram_mib,
+      liveVramMib: liveVram?.mib,
+      liveVramSource: liveVram?.source,
       modelLayerTotal: model?.metadata?.n_layer ?? 0,
       gpuLoadTargetsMib: {},
       modelName: model?.name || entry.model_name,
@@ -294,7 +310,7 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
   ]);
 
   const displayRef = useRef<HTMLDivElement>(null);
-  const { open: benchTrayOpen, setTray: setBenchTrayOpen } = useFusionBenchTray();
+  const { setTray: setBenchTrayOpen } = useFusionBenchTray();
 
   // Agent harness controls: memory log + bench tray are renderer state, so the automation job
   // emits and this component acts. Anything the owner can click, the harness must reach.
@@ -340,7 +356,6 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
     };
 
     if (!fusionOverlayActive) {
-      display.removeAttribute("data-fusion-tray-stowed");
       display.removeAttribute("data-fusion-boot");
       display.removeAttribute("data-fusion-dual");
       // Same idea without fusion: the log needs more rows than the stowed glass shows.
@@ -350,22 +365,16 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
 
     const anyBootLoading =
       engineStatus === "LOADING" || (dualActive && secondaryPane?.engineStatus === "LOADING");
-    const heightOpts = {
-      gpus,
-      gpuMask: booterProps.gpuMask,
-      inlineActions: true as const,
-    };
 
     if (anyBootLoading) {
       display.setAttribute("data-fusion-boot", "");
-      display.removeAttribute("data-fusion-tray-stowed");
       if (dualActive) display.setAttribute("data-fusion-dual", dualOrient);
       else display.removeAttribute("data-fusion-dual");
       // Dual-stack boot uses the final stacked height so neither boot screen is squashed
       // and boot transitions to live STACK A/B with zero layout jump.
       const bootHeightPx =
         dualActive && dualOrient === "stack"
-          ? computeDualStackPhosphorHeightForTray(snapLogOpen, heightOpts)
+          ? computeDualStackPhosphorHeightForTray(snapLogOpen)
           : snapLogOpen
             ? forecastHeightPx + SNAP_LOG_GLASS_EXTRA_PX
             : forecastHeightPx;
@@ -378,20 +387,17 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
     // Only the NVRAM Memory Log extends the glass when toggled open.
     const heightPx =
       dualActive && dualOrient === "stack"
-        ? computeDualStackPhosphorHeightForTray(snapLogOpen, heightOpts)
-        : computeFusionPhosphorHeightForTray(snapLogOpen, heightOpts);
+        ? computeDualStackPhosphorHeightForTray(snapLogOpen)
+        : computeFusionPhosphorHeightForTray(snapLogOpen);
 
     if (dualActive) display.setAttribute("data-fusion-dual", dualOrient);
     else display.removeAttribute("data-fusion-dual");
-    display.removeAttribute("data-fusion-tray-stowed");
     pin(heightPx);
   }, [
     fusionOverlayActive,
     engineStatus,
     secondaryPane?.engineStatus,
     snapLogOpen,
-    gpus,
-    booterProps.gpuMask,
     dualActive,
     dualOrient,
     forecastHeightPx,
@@ -521,6 +527,8 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
               engineStatus={engineStatus}
               gpuMask={booterProps.gpuMask}
               vramTargetMib={booterProps.vramTargetMib}
+              liveVramMib={primaryLiveVram?.mib}
+              liveVramSource={primaryLiveVram?.source}
               modelLayerTotal={booterProps.modelLayerTotal}
               gpuLoadTargetsMib={booterProps.gpuLoadTargetsMib}
               draftOnly={draftOnly}
@@ -630,6 +638,9 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
             onClose={() => setVitalsOpen(false)}
             liveEngineCount={liveEngineSlots.length}
             selectedSlotIdx={selectedSlotIdx ?? null}
+            dualActive={dualActive}
+            secondarySlotIdx={dualActive ? secondarySlotIdx : null}
+            stack={stack}
           />
         </div>
       )}

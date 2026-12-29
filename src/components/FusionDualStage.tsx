@@ -9,10 +9,16 @@ import { useEffect, useState } from "react";
 import { loadCatalogEndpointsAbCompare, type FusionDualOrient } from "../lib/storage";
 import { EVENTS } from "../lib/events";
 import { dualPrimaryPaintsFirst } from "../hooks/useFusionDisplayMode";
+import type { AbVramSource } from "../lib/abCompare";
 import FusionPane, { type FusionPaneProps } from "./FusionPane";
 import FusionAbCompareBar from "./FusionAbCompareBar";
 
-export type FusionPaneIdentity = Omit<FusionPaneProps, "active" | "secondary" | "className" | "abLabel">;
+export interface FusionPaneIdentity
+  extends Omit<FusionPaneProps, "active" | "secondary" | "className" | "abLabel"> {
+  /** Live per-engine VRAM in MiB (NVML on dedicated GPUs, launch ledger on shared GPUs). */
+  liveVramMib?: number;
+  liveVramSource?: AbVramSource;
+}
 
 export interface FusionDualStageProps {
   orient: FusionDualOrient;
@@ -41,7 +47,66 @@ export default function FusionDualStage({
   const primaryFirst = dualPrimaryPaintsFirst(primary.slotIdx, secondary.slotIdx);
   const first = primaryFirst ? primary : secondary;
   const second = primaryFirst ? secondary : primary;
-  const anyLoading = first.engineStatus === "LOADING" || second.engineStatus === "LOADING";
+  const {
+    liveVramMib: firstLiveVramMib,
+    liveVramSource: firstLiveVramSource,
+    ...firstPaneProps
+  } = first;
+  const {
+    liveVramMib: secondLiveVramMib,
+    liveVramSource: secondLiveVramSource,
+    ...secondPaneProps
+  } = second;
+  const anyLoading =
+    firstPaneProps.engineStatus === "LOADING" || secondPaneProps.engineStatus === "LOADING";
+
+  const compareBar =
+    abCompare && !anyLoading ? (
+      <FusionAbCompareBar
+        orient={orient}
+        live={live}
+        paneA={{
+          slotIdx: firstPaneProps.slotIdx,
+          port: firstPaneProps.enginePort,
+          profileLabel: firstPaneProps.profileLabel,
+          vramMib: firstLiveVramMib ?? firstPaneProps.vramTargetMib,
+          vramSource: firstLiveVramSource ?? "ledger",
+        }}
+        paneB={{
+          slotIdx: secondPaneProps.slotIdx,
+          port: secondPaneProps.enginePort,
+          profileLabel: secondPaneProps.profileLabel,
+          vramMib: secondLiveVramMib ?? secondPaneProps.vramTargetMib,
+          vramSource: secondLiveVramSource ?? "ledger",
+        }}
+      />
+    ) : null;
+
+  const firstNode = (
+    <div className="fusion-dual-stage__pane fusion-dual-stage__pane--first min-h-0 min-w-0 flex flex-col overflow-hidden">
+      <FusionPane
+        {...firstPaneProps}
+        active
+        live={live}
+        secondary={!primaryFirst}
+        holdBoot={anyLoading}
+        abLabel={abCompare ? "A" : undefined}
+      />
+    </div>
+  );
+
+  const secondNode = (
+    <div className="fusion-dual-stage__pane fusion-dual-stage__pane--second min-h-0 min-w-0 flex flex-col overflow-hidden">
+      <FusionPane
+        {...secondPaneProps}
+        active
+        live={live}
+        secondary={primaryFirst}
+        holdBoot={anyLoading}
+        abLabel={abCompare ? "B" : undefined}
+      />
+    </div>
+  );
 
   return (
     <div
@@ -50,49 +115,22 @@ export default function FusionDualStage({
       data-fusion-dual-order={primaryFirst ? "primary-first" : "secondary-first"}
       data-fusion-ab={abCompare ? "1" : undefined}
     >
-      <div className="fusion-dual-stage__pane fusion-dual-stage__pane--first min-h-0 min-w-0 flex flex-col overflow-hidden">
-        <FusionPane
-          {...first}
-          active
-          live={live}
-          secondary={!primaryFirst}
-          holdBoot={anyLoading}
-          abLabel={abCompare ? "A" : undefined}
-        />
-      </div>
-      {abCompare && !anyLoading ? (
-        <FusionAbCompareBar
-          orient={orient}
-          live={live}
-          paneA={{
-            slotIdx: first.slotIdx,
-            port: first.enginePort,
-            profileLabel: first.profileLabel,
-            vramMib: first.vramTargetMib,
-          }}
-          paneB={{
-            slotIdx: second.slotIdx,
-            port: second.enginePort,
-            profileLabel: second.profileLabel,
-            vramMib: second.vramTargetMib,
-          }}
-        />
+      {orient === "side" ? (
+        <>
+          <div className="fusion-dual-stage__panes flex min-h-0 min-w-0 flex-1 w-full overflow-hidden">
+            {firstNode}
+            <div className="fusion-dual-stage__divider" aria-hidden />
+            {secondNode}
+          </div>
+          {compareBar}
+        </>
       ) : (
-        <div
-          className="fusion-dual-stage__divider"
-          aria-hidden
-        />
+        <>
+          {firstNode}
+          {compareBar ?? <div className="fusion-dual-stage__divider" aria-hidden />}
+          {secondNode}
+        </>
       )}
-      <div className="fusion-dual-stage__pane fusion-dual-stage__pane--second min-h-0 min-w-0 flex flex-col overflow-hidden">
-        <FusionPane
-          {...second}
-          active
-          live={live}
-          secondary={primaryFirst}
-          holdBoot={anyLoading}
-          abLabel={abCompare ? "B" : undefined}
-        />
-      </div>
     </div>
   );
 }

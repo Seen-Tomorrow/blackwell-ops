@@ -24,35 +24,8 @@
   user-select: none;
 }
 
-.barSideWrap {
-  position: relative;
-  flex: 0 0 1px;
-  width: 1px;
-  align-self: stretch;
-  background: color-mix(in srgb, var(--theme-chip-solid-bg) 70%, var(--theme-border));
-  z-index: 25;
-}
-
-.barSidePill {
-  position: absolute;
-  top: 4px;
-  left: 50%;
-  transform: translateX(-50%);
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 3px 10px;
-  border-radius: 3px;
-  border: 1px solid color-mix(in srgb, var(--theme-chip-solid-text) 28%, transparent);
-  background: var(--theme-chip-solid-bg);
-  color: var(--theme-chip-solid-text);
-  box-shadow:
-    0 3px 12px color-mix(in srgb, var(--fixed-black) 42%, transparent),
-    inset 0 1px 0 color-mix(in srgb, var(--fixed-white) 22%, transparent);
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  user-select: none;
+.barBottom {
+  border-bottom: 0;
 }
 
 .dirBtn {

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { computeAbCompare, formatSignedPct, type AbPaneSnapshot } from "./abCompare";
+import {
+  computeAbCompare,
+  formatSignedPct,
+  resolveEngineLiveVramMib,
+  type AbPaneSnapshot,
+} from "./abCompare";
+import type { GpuInfo } from "./types";
 
 function snap(
   label: "A" | "B",
@@ -60,7 +66,9 @@ describe("computeAbCompare", () => {
     expect(cmp.tg?.ratio).toBeCloseTo(4235.8 / 1433.5, 2);
     expect(cmp.tg?.pct).toBeCloseTo(195.48, 1);
     expect(cmp.itl?.pct).toBeCloseTo(-66.16, 1);
-    expect(cmp.vramDeltaGib).toBeCloseTo((52_736 - 44_236) / 1024, 2);
+    expect(cmp.vram?.baseGib).toBeCloseTo(44_236 / 1024, 2);
+    expect(cmp.vram?.candGib).toBeCloseTo(52_736 / 1024, 2);
+    expect(cmp.vram?.deltaGib).toBeCloseTo((52_736 - 44_236) / 1024, 2);
   });
 
   it("flips direction cleanly when baseline is switched to B", () => {
@@ -103,5 +111,63 @@ describe("computeAbCompare", () => {
     expect(formatSignedPct(195.48)).toBe("+195.5%");
     expect(formatSignedPct(-66.16)).toBe("\u221266.2%");
     expect(formatSignedPct(0)).toBe("0.0%");
+  });
+
+  it("prefers live NVML VRAM on dedicated GPUs and falls back to launch ledger when GPUs are shared", () => {
+    const gpus: GpuInfo[] = [
+      {
+        index: 0,
+        name: "RTX PRO 6000",
+        memory_total: 97_887,
+        memory_total_manufactured: 98_304,
+        memory_used: 47_514,
+        memory_reserved: 0,
+        memory_free: 50_373,
+        temperature_gpu: 40,
+        temperature_hot_spot: null,
+        temperature_memory: null,
+        power_draw: 100,
+        power_limit: 600,
+        utilization_gpu: 0,
+        utilization_memory: 0,
+      },
+      {
+        index: 1,
+        name: "RTX PRO 6000",
+        memory_total: 97_887,
+        memory_total_manufactured: 98_304,
+        memory_used: 73_216,
+        memory_reserved: 0,
+        memory_free: 24_671,
+        temperature_gpu: 42,
+        temperature_hot_spot: null,
+        temperature_memory: null,
+        power_draw: 100,
+        power_limit: 600,
+        utilization_gpu: 0,
+        utilization_memory: 0,
+      },
+    ];
+    const disjointStack = [
+      { idx: 0, status: "RUNNING", gpu: "0" },
+      { idx: 1, status: "RUNNING", gpu: "1" },
+    ];
+    expect(resolveEngineLiveVramMib(0, "0", 47_500, gpus, disjointStack)).toEqual({
+      mib: 47_514,
+      source: "nvml",
+    });
+    expect(resolveEngineLiveVramMib(1, "1", 47_600, gpus, disjointStack)).toEqual({
+      mib: 73_216,
+      source: "nvml",
+    });
+
+    const sharedStack = [
+      { idx: 0, status: "RUNNING", gpu: "0" },
+      { idx: 1, status: "RUNNING", gpu: "0" },
+    ];
+    expect(resolveEngineLiveVramMib(1, "0", 47_600, gpus, sharedStack)).toEqual({
+      mib: 47_600,
+      source: "ledger",
+    });
   });
 });

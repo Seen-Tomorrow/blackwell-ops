@@ -152,6 +152,47 @@
   margin-bottom: 4px;
 }
 
+.slotIdent {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.abBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 6px;
+  border-radius: 2px;
+  font-size: calc(9.5px * var(--vram-fc-scale, 1.12));
+  font-weight: 800;
+  line-height: 1.15;
+}
+
+.abBadgeA {
+  border: 1px solid color-mix(in srgb, var(--display-face-border) 95%, transparent);
+  background: color-mix(in srgb, var(--display-face-text) 8%, transparent);
+  color: color-mix(in srgb, var(--display-face-text) 84%, transparent);
+}
+
+.abBadgeB {
+  border: 1px solid color-mix(in srgb, var(--theme-accent) 62%, transparent);
+  background: color-mix(in srgb, var(--theme-accent) 16%, transparent);
+  color: var(--theme-accent-bright, var(--display-face-text));
+}
+
+.abProfile {
+  font-size: calc(8.5px * var(--vram-fc-scale, 1.12));
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: color-mix(in srgb, var(--display-face-text-muted) 90%, transparent);
+}
+
+.abProfileB {
+  color: color-mix(in srgb, var(--theme-accent-bright, var(--display-face-text)) 88%, var(--display-face-text));
+}
+
 .slotName {
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -159,7 +200,6 @@
 }
 
 .slotPort {
-  margin-left: 6px;
   font-weight: 500;
   color: color-mix(in srgb, var(--display-face-text-muted) 80%, transparent);
 }

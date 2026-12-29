@@ -1,10 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useTauriListen } from "../hooks/useTauriListen";
+import { dualPrimaryPaintsFirst } from "../hooks/useFusionDisplayMode";
 import { EVENTS, type BenchRunStartedDetail } from "../lib/events";
-import { loadVitalsAutoReset, saveVitalsAutoReset } from "../lib/storage";
-import type { EngineVitalsEntry } from "../lib/types";
+import { DEFAULT_BINARY_PROFILE, ENV_META, type Env } from "../lib/foundry_constants";
+import { aliasRole } from "../lib/harnessBinding";
+import {
+  loadCatalogEndpointsAbCompare,
+  loadVitalsAutoReset,
+  saveVitalsAutoReset,
+} from "../lib/storage";
+import type { EngineVitalsEntry, StackEntry } from "../lib/types";
 import styles from "./EngineVitalsSection.module.css";
+
+function shortProfileTag(binaryProfile?: string): string | null {
+  const key = (binaryProfile || DEFAULT_BINARY_PROFILE).trim().toLowerCase() as Env;
+  const label = ENV_META[key]?.label ?? key.toUpperCase();
+  const token = label.trim().split(/\s+/)[0];
+  return token ? token.toUpperCase() : null;
+}
 
 const LIVE_POLL_MS = 1000;
 
@@ -156,20 +170,36 @@ export default function EngineVitalsSection({
   onClose,
   liveEngineCount = 0,
   selectedSlotIdx = null,
+  dualActive = false,
+  secondarySlotIdx = null,
+  stack = [],
 }: {
   open: boolean;
   onClose: () => void;
   liveEngineCount?: number;
   selectedSlotIdx?: number | null;
+  dualActive?: boolean;
+  secondarySlotIdx?: number | null;
+  stack?: StackEntry[];
 }) {
   const [entries, setEntries] = useState<EngineVitalsEntry[]>([]);
   const [baselines, setBaselines] = useState<Record<string, EngineVitalsEntry>>({});
   const [autoReset, setAutoReset] = useState<boolean>(loadVitalsAutoReset);
+  const [abCompare, setAbCompare] = useState<boolean>(() => loadCatalogEndpointsAbCompare());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inFlightRef = useRef(false);
   const entriesRef = useRef<EngineVitalsEntry[]>([]);
   entriesRef.current = entries;
+
+  useEffect(() => {
+    const sync = (e: Event) => {
+      const detail = (e as CustomEvent<{ on?: boolean }>).detail;
+      setAbCompare(typeof detail?.on === "boolean" ? detail.on : loadCatalogEndpointsAbCompare());
+    };
+    window.addEventListener(EVENTS.catalogEndpointsAbCompareChanged, sync);
+    return () => window.removeEventListener(EVENTS.catalogEndpointsAbCompareChanged, sync);
+  }, []);
 
   const refresh = useCallback(async (opts?: { silent?: boolean }) => {
     if (inFlightRef.current) return;
@@ -281,15 +311,37 @@ export default function EngineVitalsSection({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
+  const abSlots = useMemo((): { a: number; b: number } | null => {
+    if (!abCompare || !dualActive || selectedSlotIdx == null || secondarySlotIdx == null) {
+      return null;
+    }
+    const primaryFirst = dualPrimaryPaintsFirst(selectedSlotIdx, secondarySlotIdx);
+    return {
+      a: primaryFirst ? selectedSlotIdx : secondarySlotIdx,
+      b: primaryFirst ? secondarySlotIdx : selectedSlotIdx,
+    };
+  }, [abCompare, dualActive, selectedSlotIdx, secondarySlotIdx]);
+
+  const stackBySlot = useMemo(() => {
+    const map = new Map<number, StackEntry>();
+    for (const s of stack) map.set(s.idx, s);
+    return map;
+  }, [stack]);
+
   const orderedEntries = useMemo(() => {
     const mapped = entries.map((e) => applyBaseline(e, baselines[slotKey(e)]));
-    if (selectedSlotIdx == null || mapped.length <= 1) return mapped;
+    if (mapped.length <= 1) return mapped;
+    if (abSlots) {
+      const rank = (slot: number) => (slot === abSlots.a ? 0 : slot === abSlots.b ? 1 : 2);
+      return [...mapped].sort((a, b) => rank(a.slot) - rank(b.slot) || a.slot - b.slot);
+    }
+    if (selectedSlotIdx == null) return mapped;
     return [...mapped].sort((a, b) => {
       const aSel = a.slot === selectedSlotIdx ? 0 : 1;
       const bSel = b.slot === selectedSlotIdx ? 0 : 1;
       return aSel - bSel || a.slot - b.slot;
     });
-  }, [entries, baselines, selectedSlotIdx]);
+  }, [entries, baselines, selectedSlotIdx, abSlots]);
 
   const hasBaseline = useMemo(
     () => entries.some((e) => Boolean(baselines[slotKey(e)])),
@@ -389,6 +441,39 @@ export default function EngineVitalsSection({
               const cardClass = isSelected
                 ? `${styles.slotCard} ${styles.slotCardSelected}`
                 : styles.slotCard;
+              const stackEntry = stackBySlot.get(entry.slot);
+              const abLabel: "A" | "B" | null = abSlots
+                ? entry.slot === abSlots.a
+                  ? "A"
+                  : entry.slot === abSlots.b
+                    ? "B"
+                    : null
+                : null;
+              const abProfile = abLabel ? shortProfileTag(stackEntry?.binaryProfile) : null;
+              const hideRoleAlias = abCompare && aliasRole(entry.alias) != null;
+              const displayName = hideRoleAlias
+                ? stackEntry?.model_name?.trim() || entry.alias
+                : entry.alias;
+              const slotTitleNode = (
+                <div className={styles.slotIdent}>
+                  {abLabel ? (
+                    <span
+                      className={`${styles.abBadge} ${abLabel === "A" ? styles.abBadgeA : styles.abBadgeB}`}
+                    >
+                      {abLabel}
+                    </span>
+                  ) : null}
+                  {abProfile ? (
+                    <span
+                      className={`${styles.abProfile}${abLabel === "B" ? ` ${styles.abProfileB}` : ""}`}
+                    >
+                      {abProfile}
+                    </span>
+                  ) : null}
+                  <span className={styles.slotName}>{displayName}</span>
+                  <span className={styles.slotPort}>:{entry.port}</span>
+                </div>
+              );
 
               if (!entry.supported) {
                 const isBooting =
@@ -397,10 +482,7 @@ export default function EngineVitalsSection({
                 return (
                   <div key={`${entry.slot}-${entry.port}`} className={cardClass}>
                     <div className={styles.slotHead}>
-                      <div>
-                        <span className={styles.slotName}>{entry.alias}</span>
-                        <span className={styles.slotPort}>:{entry.port}</span>
-                      </div>
+                      {slotTitleNode}
                       <span className={`${styles.badge} ${isBooting ? "" : styles.badgeWarn}`}>
                         {isBooting ? "LOADING…" : "NO /VITALS"}
                       </span>
@@ -527,10 +609,7 @@ export default function EngineVitalsSection({
               return (
                 <div key={`${entry.slot}-${entry.port}`} className={cardClass}>
                   <div className={styles.slotHead}>
-                    <div>
-                      <span className={styles.slotName}>{entry.alias}</span>
-                      <span className={styles.slotPort}>:{entry.port}</span>
-                    </div>
+                    {slotTitleNode}
                     <div className={styles.badges}>
                       <span className={`${styles.badge} ${graphBadgeTone}`}>{graphBadgeText}</span>
                       {cuda ? (

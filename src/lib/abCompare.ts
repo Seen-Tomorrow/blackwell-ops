@@ -5,20 +5,22 @@
  * back to live/frozen `FusionUpdate` metrics so comparison stays live even during
  * non-bench or mid-run workloads.
  */
-import type { FusionUpdate } from "./types";
+import type { FusionUpdate, GpuInfo, StackEntry } from "./types";
 import type { BenchPortState } from "./benchPortStore";
 
 export type AbLabel = "A" | "B";
+export type AbVramSource = "nvml" | "ledger";
 
 export interface AbPaneSnapshot {
   label: AbLabel;
   profileLabel?: string;
   vramMib?: number;
+  vramSource?: AbVramSource;
   fusion: FusionUpdate | null;
   bench: Pick<BenchPortState, "tgResult" | "ppResult"> | null;
 }
 
-export interface AbRateDelta {
+interface AbRateDelta {
   base: number;
   cand: number;
   pct: number;
@@ -27,11 +29,20 @@ export interface AbRateDelta {
   source: "bench" | "live";
 }
 
-export interface AbItlDelta {
+interface AbItlDelta {
   baseMs: number;
   candMs: number;
   /** Negative means faster (lower inter-token latency). */
   pct: number;
+}
+
+interface AbVramDelta {
+  baseGib: number;
+  candGib: number;
+  /** Candidate minus baseline in GiB (negative = candidate uses less VRAM). */
+  deltaGib: number;
+  pct: number;
+  source: AbVramSource;
 }
 
 export interface AbCompareSummary {
@@ -44,9 +55,81 @@ export interface AbCompareSummary {
   pp: AbRateDelta | null;
   /** Speculative acceptance delta in percentage points (`cand - base`). */
   specDeltaPp: number | null;
-  /** VRAM delta in GiB (`cand - base`), omitted when below 0.05 GiB. */
-  vramDeltaGib: number | null;
+  /** Actual VRAM comparison in GiB (`cand - base`), always populated when both panes report VRAM. */
+  vram: AbVramDelta | null;
   winner: AbLabel | "tie" | null;
+}
+
+function parseGpuMaskIndices(mask: string | undefined | null): number[] {
+  if (!mask) return [];
+  const seen = new Set<number>();
+  const out: number[] = [];
+  for (const part of mask.split(",")) {
+    const cleaned = part.trim().replace(/^GPU-/i, "");
+    if (!/^\d+$/.test(cleaned)) continue;
+    const idx = Number.parseInt(cleaned, 10);
+    if (Number.isInteger(idx) && idx >= 0 && !seen.has(idx)) {
+      seen.add(idx);
+      out.push(idx);
+    }
+  }
+  return out;
+}
+
+/**
+ * Resolve true live VRAM for one engine seat.
+ *
+ * Prefers live NVML `memory_used` (the exact same `nvmlMemory_v2_t.used` figure Memory Log
+ * records, which captures post-launch allocations such as Blackwell's lazy MXFP8 repack cache
+ * and CUDA graphs) whenever the engine's GPU(s) are not shared with another active seat.
+ * Falls back to the launch-time `/memory` ledger (`vram_mib`) when GPUs are shared or NVML
+ * is unavailable.
+ */
+export function resolveEngineLiveVramMib(
+  slotIdx: number | null | undefined,
+  gpuMask: string | undefined,
+  ledgerVramMib: number | undefined,
+  gpus: readonly GpuInfo[],
+  stack: readonly Pick<StackEntry, "idx" | "status" | "gpu">[],
+): { mib: number; source: AbVramSource } | null {
+  const mine = parseGpuMaskIndices(gpuMask);
+  if (mine.length > 0 && gpus.length > 0) {
+    const otherActive = stack.filter(
+      (s) => s.idx !== slotIdx && (s.status === "RUNNING" || s.status === "LOADING"),
+    );
+    const otherGpuSet = new Set<number>();
+    let otherUnknownMask = false;
+    for (const s of otherActive) {
+      const indices = parseGpuMaskIndices(s.gpu);
+      if (indices.length === 0) {
+        otherUnknownMask = true;
+      } else {
+        for (const i of indices) otherGpuSet.add(i);
+      }
+    }
+    const sharesGpu =
+      (otherUnknownMask && gpus.length <= 1) || mine.some((idx) => otherGpuSet.has(idx));
+    if (!sharesGpu) {
+      let sumMib = 0;
+      let allMatched = true;
+      for (const idx of mine) {
+        const g = gpus.find((item) => item.index === idx);
+        if (!g || !Number.isFinite(g.memory_used) || g.memory_used <= 0) {
+          allMatched = false;
+          break;
+        }
+        sumMib += g.memory_used;
+      }
+      if (allMatched && sumMib > 0) {
+        return { mib: sumMib, source: "nvml" };
+      }
+    }
+  }
+
+  if (typeof ledgerVramMib === "number" && Number.isFinite(ledgerVramMib) && ledgerVramMib > 0) {
+    return { mib: ledgerVramMib, source: "ledger" };
+  }
+  return null;
 }
 
 const MAX_VALID_TPS = 200_000;
@@ -176,14 +259,25 @@ export function computeAbCompare(
       : null;
   const specDeltaPp = baseSpec != null && candSpec != null ? candSpec - baseSpec : null;
 
-  const vramDeltaGib =
+  const vram: AbVramDelta | null =
     basePane.vramMib != null
     && candPane.vramMib != null
     && basePane.vramMib > 0
     && candPane.vramMib > 0
       ? (() => {
-          const gib = (candPane.vramMib! - basePane.vramMib!) / 1024;
-          return Math.abs(gib) >= 0.05 ? gib : null;
+          const baseGib = basePane.vramMib! / 1024;
+          const candGib = candPane.vramMib! / 1024;
+          const deltaGib = candGib - baseGib;
+          return {
+            baseGib,
+            candGib,
+            deltaGib,
+            pct: baseGib > 0 ? (deltaGib / baseGib) * 100 : 0,
+            source:
+              basePane.vramSource === "nvml" && candPane.vramSource === "nvml"
+                ? "nvml"
+                : "ledger",
+          };
         })()
       : null;
 
@@ -206,7 +300,7 @@ export function computeAbCompare(
     itl,
     pp,
     specDeltaPp,
-    vramDeltaGib,
+    vram,
     winner,
   };
 }
