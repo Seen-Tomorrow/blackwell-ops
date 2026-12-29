@@ -50,7 +50,7 @@ function formatGpuShortLabel(gpu: GpuInfo): string {
   return `${shortName} ${vramGb}GB`;
 }
 
-export function buildBenchGpuTopoEntries(
+function buildBenchGpuTopoEntries(
   gpus: GpuInfo[],
   gpuMask?: string,
 ): BenchGpuTopoEntry[] {
@@ -92,32 +92,4 @@ export function buildFusionShareGpuTopoEntries(
   if (masked.length > 0) return masked;
   if (gpus.length <= 1) return masked;
   return buildBenchGpuTopoEntries(gpus, gpus.map((g) => String(g.index)).join(","));
-}
-
-function formatBenchSplitHeadlineFromIndices(
-  indices: number[],
-  splitMode: string | undefined,
-): string | null {
-  if (indices.length === 0) return null;
-
-  const split = String(splitMode ?? "none").trim().toLowerCase();
-  const splitActive = split.length > 0 && split !== "none";
-  const n = indices.length;
-
-  if (n <= 1) {
-    return splitActive ? `1 GPU · ${split} split` : "1 GPU";
-  }
-  if (splitActive) {
-    return `${n} GPUs · ${split} split`;
-  }
-  return `${n} GPUs`;
-}
-
-export function formatBenchSplitHeadline(
-  gpus: GpuInfo[],
-  gpuMask: string | undefined,
-  splitMode: string | undefined,
-): string | null {
-  const indices = parseGpuMaskIndices(gpuMask, gpus);
-  return formatBenchSplitHeadlineFromIndices(indices, splitMode);
 }

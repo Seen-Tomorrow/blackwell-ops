@@ -470,7 +470,7 @@ impl Drop for BenchPortGuard {
 }
 
 /// Bench HTTP client. No idle pool — dropped requests must close TCP.
-pub fn bench_http_client(_max_parallel: usize) -> Result<reqwest::Client, String> {
+pub fn bench_http_client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .pool_max_idle_per_host(0)
         .tcp_nodelay(true)
@@ -490,7 +490,7 @@ pub async fn cmd_cancel_bench(port: u16) -> Result<bool, String> {
 /// with the `unlock-slot-erase` core patch (or `llama.cpp-blackwell` >= fe8cad420).
 #[tauri::command]
 pub async fn cmd_clear_bench_kv(port: u16) -> Result<usize, String> {
-    let client = bench_http_client(1)?;
+    let client = bench_http_client()?;
     let url = format!("http://127.0.0.1:{port}/slots/all?action=erase");
     let started = std::time::Instant::now();
     let resp = client

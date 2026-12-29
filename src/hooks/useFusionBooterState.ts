@@ -13,7 +13,7 @@ import {
 } from "../lib/fusionBooterStore";
 import { applyDevGpuTopo } from "../lib/devFakeGpuTopo";
 
-export interface GpuVramLoad {
+interface GpuVramLoad {
   index: number;
   usedMib: number;
   targetMib: number;

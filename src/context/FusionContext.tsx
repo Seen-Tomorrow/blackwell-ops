@@ -1,27 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { FusionUpdate, StackEntry } from "../lib/types";
-import { resetAllBenchPortStates } from "../lib/benchPortStore";
+import { resetAllBenchPortStates, resetBenchPortState } from "../lib/benchPortStore";
 import {
   applyFusionUpdate,
   clearAllFusionSlots,
   clearFusionSlot,
-  getAllFusionSlots,
   getFusionSlot,
   setFusionLiveSlots,
 } from "../lib/fusionSlotStore";
 import { useTauriListen } from "../hooks/useTauriListen";
-import { useFusionStoreRevision } from "../lib/fusionSlotStore";
 import { harnessStatus } from "../lib/harnessClient";
 import { setHarnessRunning } from "../lib/harnessRunningStore";
 
 function isRunningEntry(s: StackEntry): boolean {
   return s.status === "RUNNING" || s.status === "LOADING";
-}
-
-interface FusionContextValue {
-  engines: FusionUpdate[];
-  getEngine: (slotIdx: number) => FusionUpdate | null;
 }
 
 /** App-wide fusion telemetry — external store + per-slot subscriptions (no 25ms React map clone). */
@@ -88,7 +81,12 @@ export function FusionProvider({
 
   useTauriListen<{ slot: number }>("slot-cleared", (payload) => {
     if (payload?.slot === undefined) return;
-    resetAllBenchPortStates();
+    const clearedPort =
+      getFusionSlot(payload.slot)?.port
+      ?? stackRef.current.find((s) => s.idx === payload.slot)?.port;
+    if (clearedPort && clearedPort > 0) {
+      resetBenchPortState(clearedPort);
+    }
     clearFusionSlot(payload.slot);
   });
 
@@ -98,16 +96,4 @@ export function FusionProvider({
   });
 
   return <>{children}</>;
-}
-
-function useFusionData(): FusionContextValue {
-  const revision = useFusionStoreRevision();
-  const getEngine = useCallback((slotIdx: number) => getFusionSlot(slotIdx), []);
-  return useMemo(
-    () => ({
-      engines: getAllFusionSlots(),
-      getEngine,
-    }),
-    [revision, getEngine],
-  );
 }

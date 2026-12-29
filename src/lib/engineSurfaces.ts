@@ -137,7 +137,7 @@ export function sortedParamValues(def: UserEditedTemplateParam): ParamValue[] {
  * Positive integer concurrency chips from a template's `parallel` values,
  * deduped and sorted ascending.
  */
-export function parseBenchParallelOptions(
+function parseBenchParallelOptions(
   values: readonly (string | number)[] | undefined | null,
 ): number[] {
   if (!values?.length) return [];

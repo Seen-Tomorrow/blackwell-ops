@@ -177,12 +177,6 @@
   background: color-mix(in srgb, var(--theme-warn) 15%, transparent);
 }
 
-/* ── BenchWidget ───────────────────────────────────────────────── */
-
-.bench-hw-headline {
-  color: color-mix(in srgb, var(--theme-text-muted) 45%, transparent);
-}
-
 /* ── EngineBanner ──────────────────────────────────────────────── */
 
 /* ── GpuAssignPanel ────────────────────────────────────────────── */

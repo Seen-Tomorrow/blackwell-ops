@@ -4,12 +4,9 @@ import {
   setFusionBenchTray,
   subscribeFusionBenchTray,
   toggleFusionBenchTray,
-  type FusionBenchTrayState,
 } from "../lib/fusionBenchTrayStore";
 
-;
-
-/** Fusion overlay benchmark tray — session memory, always starts stowed. Control knobs persist separately. */
+/** Fusion overlay benchmark drawer — session memory, always starts stowed. Control knobs persist separately. */
 export function useFusionBenchTray() {
   const [, bump] = useState(0);
 

@@ -16,7 +16,7 @@ import type { ModelEntry, StackEntry } from "./types";
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
-export type PortPolicyMode = "auto" | "prefer" | "fixed";
+type PortPolicyMode = "auto" | "prefer" | "fixed";
 
 export type PortPolicy = {
   mode: PortPolicyMode;
@@ -175,7 +175,7 @@ export function captureSeatFromPanel(opts: {
 
 // ── Apply plan ──────────────────────────────────────────────────────────────
 
-export type LaunchBindTarget = {
+type LaunchBindTarget = {
   seatId: string;
   role: SeatRole;
   port: number;

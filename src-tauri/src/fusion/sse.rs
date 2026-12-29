@@ -234,12 +234,9 @@ impl SseBrain {
         }
         let wave_tokens = self.request_tokens.saturating_sub(self.wave_token_base) as usize;
         self.req.freeze(FreezeInput {
-            live_tokens: wave_tokens,
-            peak_tokens: wave_tokens,
-            last_busy_slot_count: self.peak_wave,
-            latched_peak: self.peak_wave,
-            decode_wall_at: self.wave_start,
-            tg_burst_started_at: self.wave_start,
+            wave_tokens,
+            peak_wave: self.peak_wave,
+            wave_start: self.wave_start,
         });
         if self.req.frozen_request_gen_tps <= 0.0 && fallback_tps > 0.0 {
             self.req.frozen_request_gen_tps = fallback_tps;

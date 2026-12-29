@@ -16,7 +16,7 @@ export const CATALOG_ENDPOINTS_MAX = 6;
 
 export type CatalogSetIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 
-export const ENDPOINT_ROLES = ["brain", "worker"] as const;
+const ENDPOINT_ROLES = ["brain", "worker"] as const;
 export type EndpointRole = (typeof ENDPOINT_ROLES)[number];
 
 export const ENDPOINT_ROLE_LABEL: Record<EndpointRole, string> = {
@@ -224,7 +224,7 @@ export function setCatalogActiveSet(index: CatalogSetIndex): {
   };
 }
 
-export type EndpointWriteReason = "limit" | "invalid";
+type EndpointWriteReason = "limit" | "invalid";
 
 export type EndpointWriteResult = {
   ok: boolean;

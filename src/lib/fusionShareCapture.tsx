@@ -96,17 +96,8 @@ const CAPTURE_STRIP_SELECTORS = [
   ".display-texture-toggle",
   ".industrial-bezel-texture-toggle",
   ".vram-forecast-scenario-badge",
-  ".bench-hw-topo",
   ".display-chrome-hints",
 ].join(",");
-
-/**
- * Removed from flow. `visibility: hidden` would still reserve the row: the share
- * phosphor budget (computeFusionShareCapturePhosphorHeightPx) deliberately excludes
- * the bench tray latch, so leaving it in flow pushed the results block past the
- * pinned glass height and clipped its unit line at the bezel edge.
- */
-const CAPTURE_REMOVE_SELECTORS = [".fusion-bench-latch"].join(",");
 
 /**
  * The card canvas is a FIXED CSS size and always 16:9, so PNG dimensions never change
@@ -1174,28 +1165,6 @@ function hideCaptureChrome(frame: HTMLElement): HiddenNode[] {
   return hidden;
 }
 
-interface DisplayRestore {
-  el: HTMLElement;
-  display: string;
-}
-
-/** Take chrome out of flow entirely (see CAPTURE_REMOVE_SELECTORS). */
-function removeCaptureChrome(frame: HTMLElement): DisplayRestore[] {
-  const removed: DisplayRestore[] = [];
-  frame.querySelectorAll(CAPTURE_REMOVE_SELECTORS).forEach((node) => {
-    if (!(node instanceof HTMLElement)) return;
-    removed.push({ el: node, display: node.style.display });
-    node.style.display = "none";
-  });
-  return removed;
-}
-
-function restoreCaptureRemoved(removed: DisplayRestore[]): void {
-  removed.forEach(({ el, display }) => {
-    el.style.display = display;
-  });
-}
-
 /**
  * Clone restarts fadeIn at opacity 0 — forecast bleeds through. Hide underlay and
  * force the fusion phosphor panel fully opaque for snapshot.
@@ -1513,7 +1482,6 @@ async function renderFusionSharePngOnce(
   const overflowRestore = clampFrameOverflow(frame);
   const primedSurfaces = primeFrameBezel(frame, colors);
   const paddingRestore = stripForecastPaddingForCapture(frame);
-  const removedChrome = removeCaptureChrome(frame);
   pinFusionCaptureFonts(frame);
   forceFusionCapturePaint(frame);
 
@@ -1594,7 +1562,6 @@ async function renderFusionSharePngOnce(
     releaseCanvas(frameCanvas);
     releaseCanvas(merged);
     themeLock.restore();
-    restoreCaptureRemoved(removedChrome);
     restoreForecastPadding(paddingRestore);
     restorePrimedSurfaces(primedSurfaces);
     restoreCaptureChrome(hidden);

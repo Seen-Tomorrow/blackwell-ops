@@ -38,7 +38,7 @@ pub async fn cmd_bench_pp_burst(
     bench_cancel::begin(port);
     let _guard = BenchPortGuard(port);
     let url = format!("http://127.0.0.1:{port}/completion");
-    let client = bench_cancel::bench_http_client(1)?;
+    let client = bench_cancel::bench_http_client()?;
 
     const WARMUP_RUNS: usize = 1;
     // Repeats are opt-in: one run by default keeps iteration fast, 3+ is for publishing.

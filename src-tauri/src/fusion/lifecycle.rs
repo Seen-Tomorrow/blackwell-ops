@@ -28,23 +28,15 @@ pub enum InferencePhase {
     Tg, // Token Generation
 }
 
-/// What the freeze policy needs from the brain that owns the meters.
+/// What the freeze policy needs from `SseBrain`.
 pub struct FreezeInput {
-    /// Generated tokens of this request visible right now (0 on an empty-slot freeze).
-    pub live_tokens: usize,
-    /// Highest token count the brain latched this request/wave (burst / instant fallback).
-    pub peak_tokens: usize,
-    /// Busy slots on the tick that froze.
-    pub last_busy_slot_count: usize,
-    /// ParallelMeter's latched peak (survives the idle observe_wave that zeroes it).
-    pub latched_peak: usize,
-    /// When the parallel decode wall opened, if it is open.
-    pub decode_wall_at: Option<Instant>,
-    /// Start of the TG burst session average (fallback wall anchor).
-    pub tg_burst_started_at: Option<Instant>,
+    /// Generated tokens inside the steady-state wave (excluding pre-wave ramp tokens).
+    pub wave_tokens: usize,
+    /// Peak concurrent busy slots observed during this request/wave.
+    pub peak_wave: usize,
+    /// When the wave decode clock opened, if it opened.
+    pub wave_start: Option<Instant>,
 }
-
-/// What the freeze pinned: `last_gen` | `peak_gen` | `wall` | `none`.
 
 #[derive(Default)]
 pub struct RequestLifecycle {
@@ -59,8 +51,6 @@ pub struct RequestLifecycle {
     pub ttft_ms: Option<f64>,
     pub prefill_ms: Option<f64>,
     pub decode_ttft_ms: Option<f64>,
-    /// TG clock: starts at the first generated token, not at phase detection.
-    pub tg_start_time: Option<Instant>,
     /// "Last known" hero value — persists across phase transitions.
     pub last_gen_tps: f64,
     /// Pinned hero AVG when `request_closed` (immune to post-end elapsed growth).
@@ -104,28 +94,21 @@ impl RequestLifecycle {
         if let Some(start) = self.request_start.take() {
             self.request_elapsed_frozen_ms = start.elapsed().as_millis() as u64;
         }
-        self.tg_start_time = None;
         self.request_closed = true;
         // Keep last_gen_tps — frozen hero AVG after request end (do not zero).
     }
 
     /// Freeze policy — pins the hero value and the concurrent denominator at request end.
     ///
-    /// Live rate wins when there is one. Multi-slot waves pin the *peak* (end-of-wave drain
-    /// lowers `last_gen` as lanes finish one by one); solo requests pin `last_gen`; with no live
-    /// rate at all the pin falls back to tokens ÷ wall from the best available anchor.
-    ///
-    /// Returns the pin source for the DEV `[fusion-stats]` line.
-    pub fn freeze(&mut self, input: FreezeInput) -> &'static str {
-        let tokens = input
-            .live_tokens
-            .max(self.peak_gen_tokens_request)
-            .max(input.peak_tokens);
+    /// Multi-slot waves pin the *peak* (end-of-wave drain lowers `last_gen` as lanes finish one
+    /// by one); solo requests pin `last_gen`; with no live rate at all the pin falls back to
+    /// `tokens ÷ wall` from `wave_start`.
+    pub fn freeze(&mut self, input: FreezeInput) {
+        let tokens = input.wave_tokens.max(self.peak_gen_tokens_request);
         if tokens > self.peak_gen_tokens_request {
             self.peak_gen_tokens_request = tokens;
         }
 
-        let mut pin_src: &'static str = "none";
         let live_pin = if self.sticky_wave_peak > 1 {
             self.last_gen_tps.max(self.peak_gen_tps_request)
         } else {
@@ -133,46 +116,21 @@ impl RequestLifecycle {
         };
         if live_pin > 0.0 {
             self.frozen_request_gen_tps = meter::clamp_display_tps(live_pin);
-            pin_src = if self.peak_gen_tps_request > self.last_gen_tps + 0.05
-                && self.sticky_wave_peak > 1
-            {
-                "peak_gen"
-            } else {
-                "last_gen"
-            };
-        } else {
-            let wall_start = if self.sticky_wave_peak > 1 {
-                input
-                    .decode_wall_at
-                    .or(self.tg_start_time)
-                    .or(input.tg_burst_started_at)
-            } else {
-                self.tg_start_time.or(input.tg_burst_started_at)
-            };
-            if let Some(start) = wall_start {
-                let elapsed_ms = start.elapsed().as_millis().max(1) as u64;
-                if tokens > 0 && elapsed_ms >= MIN_TG_PER_REQUEST_AVG_MS {
-                    self.frozen_request_gen_tps = meter::clamp_display_tps(
-                        (tokens as f64) / (elapsed_ms as f64 / 1000.0),
-                    );
-                    pin_src = "wall";
-                }
+        } else if let Some(start) = input.wave_start {
+            let elapsed_ms = start.elapsed().as_millis().max(1) as u64;
+            if tokens > 0 && elapsed_ms >= MIN_TG_PER_REQUEST_AVG_MS {
+                self.frozen_request_gen_tps = meter::clamp_display_tps(
+                    (tokens as f64) / (elapsed_ms as f64 / 1000.0),
+                );
             }
         }
         if self.frozen_request_gen_tps > 0.0 {
             self.last_gen_tps = self.frozen_request_gen_tps;
         }
 
-        // sticky_wave_peak survives idle observe_wave zeroing of ParallelMeter.
-        let peak = self
-            .sticky_wave_peak
-            .max(input.latched_peak)
-            .max(input.last_busy_slot_count)
-            .max(1);
+        let peak = self.sticky_wave_peak.max(input.peak_wave).max(1);
         self.frozen_concurrent_slots = peak;
         self.frozen_gen_tps_per_slot = meter::per_slot_tps(self.frozen_request_gen_tps, peak);
-
-        pin_src
     }
 }
 
@@ -212,15 +170,11 @@ mod tests {
         r.last_gen_tps = 100.0;
         r.peak_gen_tps_request = 140.0;
         r.sticky_wave_peak = 4;
-        let pin = r.freeze(FreezeInput {
-            live_tokens: 800,
-            peak_tokens: 800,
-            last_busy_slot_count: 4,
-            latched_peak: 4,
-            decode_wall_at: None,
-            tg_burst_started_at: None,
+        r.freeze(FreezeInput {
+            wave_tokens: 800,
+            peak_wave: 4,
+            wave_start: None,
         });
-        assert_eq!(pin, "peak_gen", "multi-slot drains last_gen, so pin the peak");
         assert_eq!(r.frozen_request_gen_tps, 140.0);
         assert_eq!(r.frozen_concurrent_slots, 4);
         assert!((r.frozen_gen_tps_per_slot - 35.0).abs() < 1e-9);
@@ -231,15 +185,11 @@ mod tests {
     fn freeze_pins_last_gen_for_a_solo_request() {
         let mut r = open_request();
         r.last_gen_tps = 639.0;
-        let pin = r.freeze(FreezeInput {
-            live_tokens: 4096,
-            peak_tokens: 4096,
-            last_busy_slot_count: 1,
-            latched_peak: 1,
-            decode_wall_at: None,
-            tg_burst_started_at: None,
+        r.freeze(FreezeInput {
+            wave_tokens: 4096,
+            peak_wave: 1,
+            wave_start: None,
         });
-        assert_eq!(pin, "last_gen");
         assert_eq!(r.frozen_request_gen_tps, 639.0);
         assert_eq!(r.frozen_concurrent_slots, 1);
     }
@@ -247,16 +197,11 @@ mod tests {
     #[test]
     fn freeze_falls_back_to_wall_when_no_live_rate() {
         let mut r = open_request();
-        r.tg_start_time = Some(Instant::now() - Duration::from_millis(1000));
-        let pin = r.freeze(FreezeInput {
-            live_tokens: 2000,
-            peak_tokens: 2000,
-            last_busy_slot_count: 1,
-            latched_peak: 1,
-            decode_wall_at: None,
-            tg_burst_started_at: None,
+        r.freeze(FreezeInput {
+            wave_tokens: 2000,
+            peak_wave: 1,
+            wave_start: Some(Instant::now() - Duration::from_millis(1000)),
         });
-        assert_eq!(pin, "wall");
         assert!(
             (r.frozen_request_gen_tps - 2000.0).abs() < 50.0,
             "got {}",
@@ -269,12 +214,9 @@ mod tests {
         let mut r = open_request();
         r.peak_gen_tokens_request = 5000;
         r.freeze(FreezeInput {
-            live_tokens: 0, // empty-slot freeze (bench HTTP path)
-            peak_tokens: 4096,
-            last_busy_slot_count: 0,
-            latched_peak: 1,
-            decode_wall_at: None,
-            tg_burst_started_at: None,
+            wave_tokens: 0,
+            peak_wave: 1,
+            wave_start: None,
         });
         assert_eq!(r.peak_gen_tokens_request, 5000, "never rewinds the token latch");
     }

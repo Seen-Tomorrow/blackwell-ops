@@ -72,36 +72,21 @@ function fusionPayloadEqual(a: FusionUpdate, b: FusionUpdate): boolean {
 
 const slots = new Map<number, FusionUpdate>();
 const slotSubs = new Map<number, Set<() => void>>();
-const globalSubs = new Set<() => void>();
 let liveSlots = new Set<number>();
-let globalNotifyTimer: ReturnType<typeof setTimeout> | null = null;
-
-const GLOBAL_NOTIFY_MS = 250;
 
 function notifySlot(slotIdx: number): void {
   slotSubs.get(slotIdx)?.forEach((cb) => cb());
 }
 
-function notifyGlobalSoon(): void {
-  if (globalNotifyTimer) return;
-  globalNotifyTimer = setTimeout(() => {
-    globalNotifyTimer = null;
-    globalSubs.forEach((cb) => cb());
-  }, GLOBAL_NOTIFY_MS);
-}
-
 /** Sync committed RUNNING/LOADING slots — drops stale entries when engines stop. */
 export function setFusionLiveSlots(indices: Iterable<number>): void {
   liveSlots = new Set(indices);
-  let pruned = false;
   for (const key of slots.keys()) {
     if (!liveSlots.has(key)) {
       slots.delete(key);
       notifySlot(key);
-      pruned = true;
     }
   }
-  if (pruned) notifyGlobalSoon();
 }
 
 export function applyFusionUpdate(update: FusionUpdate): boolean {
@@ -110,14 +95,12 @@ export function applyFusionUpdate(update: FusionUpdate): boolean {
   if (prev && fusionPayloadEqual(prev, update)) return false;
   slots.set(update.slotIdx, update);
   notifySlot(update.slotIdx);
-  notifyGlobalSoon();
   return true;
 }
 
 export function clearFusionSlot(slotIdx: number): void {
   if (!slots.delete(slotIdx)) return;
   notifySlot(slotIdx);
-  notifyGlobalSoon();
 }
 
 export function clearAllFusionSlots(): void {
@@ -125,15 +108,10 @@ export function clearAllFusionSlots(): void {
   const keys = [...slots.keys()];
   slots.clear();
   keys.forEach((idx) => notifySlot(idx));
-  globalSubs.forEach((cb) => cb());
 }
 
 export function getFusionSlot(slotIdx: number): FusionUpdate | null {
   return slots.get(slotIdx) ?? null;
-}
-
-export function getAllFusionSlots(): FusionUpdate[] {
-  return Array.from(slots.values());
 }
 
 export function subscribeFusionSlot(slotIdx: number, cb: () => void): () => void {
@@ -149,11 +127,6 @@ export function subscribeFusionSlot(slotIdx: number, cb: () => void): () => void
   };
 }
 
-function subscribeFusionGlobal(cb: () => void): () => void {
-  globalSubs.add(cb);
-  return () => globalSubs.delete(cb);
-}
-
 /** Only FusionOverlay / per-slot panels — re-renders on that slot's fusion ticks. */
 export function useFusionSlot(slotIdx: number | null | undefined): FusionUpdate | null {
   const [, setTick] = useState(0);
@@ -163,11 +136,4 @@ export function useFusionSlot(slotIdx: number | null | undefined): FusionUpdate 
   }, [slotIdx]);
   if (slotIdx == null || slotIdx < 0) return null;
   return getFusionSlot(slotIdx);
-}
-
-/** Throttled — telemetry lab / legacy getEngine consumers. */
-export function useFusionStoreRevision(): number {
-  const [revision, setRevision] = useState(0);
-  useEffect(() => subscribeFusionGlobal(() => setRevision((r) => r + 1)), []);
-  return revision;
 }

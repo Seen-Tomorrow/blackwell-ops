@@ -689,8 +689,7 @@ pub async fn cmd_burst_bench(
     let url = format!("http://127.0.0.1:{port}/completion");
     let raw_requested = parallel_requests.unwrap_or(1);
     // 0 = ENGINE MAX: probe live /slots and run every slot the engine started with.
-    let probe_pool = if raw_requested == 0 { 128 } else { raw_requested.clamp(1, 256) };
-    let client = bench_cancel::bench_http_client(probe_pool)?;
+    let client = bench_cancel::bench_http_client()?;
     let (engine_slots, min_slot_n_ctx) = probe_engine_slots(&client, port).await;
     let requested_parallel = if raw_requested == 0 {
         engine_slots.clamp(1, 256)

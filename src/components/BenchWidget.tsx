@@ -1,18 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import type { bench_TGBenchResult, bench_PPBurstResult, GpuInfo } from "../lib/types";
-import {
-  BENCH_RESULT_ROW_DUAL_PX,
-  BENCH_RESULT_ROW_PX,
-  computeBenchPanelHeight,
-  computeFusionBenchSlotHeight,
-  isDualBenchResults,
-  shouldShowBenchGpuTopo,
-} from "../lib/benchPanelLayout";
-import {
-  buildBenchGpuTopoEntries,
-  formatBenchSplitHeadline,
-} from "../lib/benchHwTopo";
+import type { bench_TGBenchResult, bench_PPBurstResult } from "../lib/types";
 import { benchFailureLine } from "../lib/benchErrorUtils";
 import { dispatchBenchRunStarted } from "../lib/events";
 import { mergeBenchLastRun, type BenchLastRunGhost } from "../lib/benchLastRun";
@@ -26,6 +14,7 @@ import {
   notifyBenchPortStore,
   persistBenchControls,
   resetAllBenchPortStates,
+  resetBenchPortState,
   subscribeBenchPortStore,
   tgWarmupWillRun,
   type BenchSessionMode,
@@ -44,152 +33,18 @@ export type BenchHeroPatch = {
   pp?: number | null;
 };
 
-interface BenchResultsFooterProps {
-  shareMeta?: FusionShareMeta & { alias?: string };
-  onClose: () => void;
-}
-
-interface BenchHwTopoProps {
-  gpus: GpuInfo[];
-  gpuMask?: string;
-  splitMode?: string;
-}
-
-function BenchHwTopo({ gpus, gpuMask, splitMode, fullWidth = false }: BenchHwTopoProps & { fullWidth?: boolean }) {
-  const gpuTopoEntries = useMemo(
-    () => buildBenchGpuTopoEntries(gpus, gpuMask),
-    [gpus, gpuMask],
-  );
-  const gpuSplitHeadline = useMemo(
-    () => formatBenchSplitHeadline(gpus, gpuMask, splitMode),
-    [gpus, gpuMask, splitMode],
-  );
-  if (gpuTopoEntries.length === 0 || !gpuSplitHeadline) return null;
-
-  return (
-    <div
-      className={`bench-hw-topo flex-shrink-0 pt-0.5 mt-2.5 border-t ${
-        fullWidth ? "bench-hw-topo--row w-full px-1.5" : "px-1"
-      }`}
-    >
-      <p className="type-hairline font-mono bench-hw-headline tracking-wider uppercase leading-none mb-0.5">
-        {gpuSplitHeadline}
-      </p>
-      <div className="bench-hw-topo-grid">
-        {gpuTopoEntries.map((entry) => (
-          <div key={entry.key} className="bench-hw-topo-entry">
-            <span
-              className="bench-hw-topo-swatch"
-              style={{ backgroundColor: entry.color }}
-              aria-hidden
-            />
-            <span className="bench-hw-topo-label">
-              {entry.count}× {entry.label}
-              {entry.driverVersion && (
-                <span className="bench-hw-topo-driver">drv {entry.driverVersion}</span>
-              )}
-            </span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function BenchResultsActionsCol({ shareMeta, onClose }: BenchResultsFooterProps) {
-  return (
-    <div
-      className="bench-results-actions flex flex-col items-end justify-end self-stretch min-w-0 w-full"
-      data-fusion-share-exclude
-    >
-      {shareMeta && (
-        <div className="flex flex-col items-end gap-0.5 w-full">
-          <span className="type-hairline font-mono bench-hw-headline uppercase tracking-wider leading-none">
-            SHARE results
-          </span>
-          <FusionShareMenu
-            providerName={shareMeta.providerName}
-            tgTps={shareMeta.tgTps}
-            providerBuildVersion={shareMeta.providerBuildVersion}
-            modelName={shareMeta.modelName}
-            modelQuant={shareMeta.modelQuant}
-            profileLabel={shareMeta.profileLabel}
-            cudaVersion={shareMeta.cudaVersion}
-            launchConfig={shareMeta.launchConfig}
-            hwTopo={shareMeta.hwTopo}
-            shareGpus={shareMeta.shareGpus}
-            shareGpuMask={shareMeta.shareGpuMask}
-            shareSplitMode={shareMeta.shareSplitMode}
-            triggerStyle="share-icon"
-          />
-        </div>
-      )}
-      <button
-        type="button"
-        onClick={onClose}
-        className="bench-results-hide-btn bench-muted-btn type-hairline font-mono transition-colors px-1.5 py-0.5 rounded-sm leading-none uppercase tracking-wide self-end"
-      >
-        HIDE results
-      </button>
-    </div>
-  );
-}
-
-function BenchResultsFooter({ shareMeta, onClose }: BenchResultsFooterProps) {
-  return (
-    <div
-      className="bench-results-footer flex justify-end items-center gap-2 flex-shrink-0 px-1 pt-0.5"
-      data-fusion-share-exclude
-    >
-      {shareMeta && (
-        <FusionShareMenu
-          labeled
-          providerName={shareMeta.providerName}
-          tgTps={shareMeta.tgTps}
-          providerBuildVersion={shareMeta.providerBuildVersion}
-          modelName={shareMeta.modelName}
-          modelQuant={shareMeta.modelQuant}
-          profileLabel={shareMeta.profileLabel}
-          cudaVersion={shareMeta.cudaVersion}
-          launchConfig={shareMeta.launchConfig}
-          hwTopo={shareMeta.hwTopo}
-          shareGpus={shareMeta.shareGpus}
-          shareGpuMask={shareMeta.shareGpuMask}
-          shareSplitMode={shareMeta.shareSplitMode}
-        />
-      )}
-      <button
-        type="button"
-        onClick={onClose}
-        className="bench-muted-btn type-hairline font-mono transition-colors px-1.5 py-0.5 rounded-sm leading-none uppercase tracking-wide"
-      >
-        HIDE RESULTS
-      </button>
-    </div>
-  );
-}
-
 interface BenchWidgetProps {
   port: number;
-  /** Tighter layout for engine stack cards — smaller result type + panel height. */
-  compact?: boolean;
-  /**
-   * Engine stack slot — shares per-port bench store with Fusion overlay but UI is
-   * controls + results + HIDE only (no share capture, no GPU topo).
-   */
-  stackMode?: boolean;
-  /** SHARE/HIDE row owned by FusionOverlay — widget only renders results + topo. */
-  footerDocked?: boolean;
+  /** Engine slot index — scopes `slot-cleared` cleanup to this pane only. */
+  slotIdx?: number;
   /** Sync fusion hero TPS with bench results while the results panel is open. */
   onHeroPatch?: (patch: BenchHeroPatch) => void;
   /** TG / PP / both — fusion overlay shows only the matching hero lane. */
   onBenchSessionChange?: (mode: BenchSessionMode) => void;
-  /** Fusion share card — inline actions col or footer row when results are shown. */
+  /** Fusion share card metadata for the dock share trigger. */
   shareMeta?: FusionShareMeta & { alias?: string };
   /** Fusion overlay close — overrides default store reset when provided. */
   onCloseResults?: () => void;
-  /** GPUs + split used for bench result footer (included in share capture). */
-  benchHw?: BenchHwContext;
   /**
    * Per-slot KV budget (n_ctx_seq). PP target chips above this are disabled —
    * full-slot targets trip "out of context" after specials / calibration.
@@ -199,16 +54,10 @@ interface BenchWidgetProps {
   engineParallel?: number;
   /** Concurrency chip values from the active provider template's `parallel` param. */
   parallelOptions?: number[];
-  /** Layout A (`footerDocked`): floating config popover drawer state & handlers. */
+  /** Floating config popover drawer state & handlers. */
   drawerOpen?: boolean;
   onToggleDrawer?: () => void;
   onCloseDrawer?: () => void;
-}
-
-interface BenchHwContext {
-  gpus: GpuInfo[];
-  gpuMask?: string;
-  splitMode?: string;
 }
 
 function formatBenchK(n: number): string {
@@ -228,33 +77,12 @@ function benchConcurrencyChipTitle(n: number): string {
   return `×${n}: ${n} parallel /completion feeds pinned to slots 0–${n - 1}. Requires --parallel ≥ ${n} at launch; capped to live slot count if lower.`;
 }
 
-function BenchConcurrencyBadge({
-  parallel,
-  compact = false,
-}: {
-  parallel: number;
-  compact?: boolean;
-}) {
-  return (
-    <span
-      className={`bench-concurrency-badge${compact ? " bench-concurrency-badge--compact" : ""}`}
-      title={benchConcurrencyChipTitle(parallel)}
-    >
-      <span className="bench-concurrency-badge__label">CONCURRENCY</span>
-      <span className="bench-concurrency-badge__mult fusion-mult-chip">×{parallel}</span>
-    </span>
-  );
-}
-
 const BenchWidget = memo(function BenchWidget({
   port,
-  compact = false,
-  stackMode = false,
+  slotIdx,
   onHeroPatch,
   onBenchSessionChange,
   shareMeta,
-  benchHw,
-  footerDocked = false,
   onCloseResults,
   maxPpTokens,
   engineParallel,
@@ -263,7 +91,6 @@ const BenchWidget = memo(function BenchWidget({
   onToggleDrawer,
   onCloseDrawer,
 }: BenchWidgetProps) {
-  const isCompact = compact || stackMode;
   const ps = getBenchPortState(port);
   const isEngineMax = ps.tgParallel === BENCH_TG_PARALLEL_ENGINE_MAX;
   const effectiveTgParallel = isEngineMax ? Math.max(1, engineParallel ?? 1) : ps.tgParallel;
@@ -333,26 +160,11 @@ const BenchWidget = memo(function BenchWidget({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when budget / port changes
   }, [maxPpTokens, port]);
 
-  /** Restore this port's cached results when navigating between running engines. */
+  /** Sync UI when this instance mounts or port changes (hero restore lives in FusionOverlay). */
   useEffect(() => {
-    const state = getBenchPortState(port);
-    if (!state.showResults) {
-      onBenchSessionChange?.("idle");
-    } else {
-      onBenchSessionChange?.(state.sessionMode);
-      const heroPatch: BenchHeroPatch = {};
-      if (state.tgResult?.success && state.tgResult.gen_tps > 0) {
-        heroPatch.tg = state.tgResult.gen_tps;
-        heroPatch.tgParallel = state.tgResult.parallel_requests ?? 1;
-      }
-      if (state.ppResult?.success && state.ppResult.bench_prefill_tps > 0) {
-        heroPatch.pp = state.ppResult.bench_prefill_tps;
-      }
-      onHeroPatch?.(heroPatch);
-    }
-    // Sync UI when this instance mounts or port changes (other tab may have updated the store).
     bump();
-  }, [port, onBenchSessionChange, onHeroPatch]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- resync store snapshot on port switch
+  }, [port]);
 
   const patchHero = (patch: BenchHeroPatch) => {
     onHeroPatch?.(patch);
@@ -385,15 +197,25 @@ const BenchWidget = memo(function BenchWidget({
     }
   };
 
-  const clearBenchOnEngineStop = () => {
+  const clearBenchOnAllStopped = () => {
     resetAllBenchPortStates();
     onBenchSessionChange?.("idle");
     patchHero({ tg: null, tgParallel: null, pp: null });
     bump();
   };
 
-  useTauriListen<{ slot: number }>("slot-cleared", clearBenchOnEngineStop);
-  useTauriListen("engines-all-stopped", clearBenchOnEngineStop);
+  useTauriListen<{ slot: number }>(
+    "slot-cleared",
+    ({ slot }) => {
+      if (slotIdx != null && slotIdx >= 0 && slot !== slotIdx) return;
+      resetBenchPortState(port);
+      onBenchSessionChange?.("idle");
+      patchHero({ tg: null, tgParallel: null, pp: null });
+      bump();
+    },
+    [port, slotIdx],
+  );
+  useTauriListen("engines-all-stopped", clearBenchOnAllStopped);
 
   useTauriListen<{
     port: number;
@@ -519,15 +341,15 @@ const BenchWidget = memo(function BenchWidget({
     }
   });
 
-  // Close the floating Layout A config drawer on Escape.
+  // Close the floating config drawer on Escape.
   useEffect(() => {
-    if (!footerDocked || !drawerOpen || !onCloseDrawer) return;
+    if (!drawerOpen || !onCloseDrawer) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") onCloseDrawer();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [footerDocked, drawerOpen, onCloseDrawer]);
+  }, [drawerOpen, onCloseDrawer]);
 
   const clearBenchKv = async (): Promise<boolean> => {
     if (!port || clearingKv) return false;
@@ -680,7 +502,7 @@ const BenchWidget = memo(function BenchWidget({
   const runClearBtnClass = (_disabled: boolean) =>
     "fusion-bench-run fusion-bench-run--clear type-tiny font-bold tracking-wider px-1.5 py-0.5 rounded cursor-pointer select-none disabled:opacity-30 whitespace-nowrap";
 
-  const chipPadClass = isCompact ? "px-1 py-0 type-hairline" : "px-1.5 py-0.5 type-micro";
+  const chipPadClass = "px-1.5 py-0.5 type-micro";
 
   const closeResults = () => {
     ps.showResults = false;
@@ -693,82 +515,7 @@ const BenchWidget = memo(function BenchWidget({
     bump();
   };
 
-  const benchRowH = isCompact ? 16 : 18;
-  const dualResults = ps.sessionMode === "both";
-  const dualBenchLayout = isDualBenchResults({
-    showResults: ps.showResults,
-    tgRunning: ps.tgRunning,
-    ppRunning: ps.ppRunning,
-    sessionMode: ps.sessionMode,
-    tgResult: ps.tgResult,
-    ppResult: ps.ppResult,
-    inlineActions: footerDocked,
-  });
-  const benchResultRowPx = dualResults ? BENCH_RESULT_ROW_DUAL_PX : BENCH_RESULT_ROW_PX;
-
-  const showGpuTopo =
-    !stackMode
-    && benchHw
-    && shouldShowBenchGpuTopo({
-      showResults: ps.showResults,
-      sessionMode: ps.sessionMode,
-      tgRunning: ps.tgRunning,
-      ppRunning: ps.ppRunning,
-      tgResult: ps.tgResult,
-      ppResult: ps.ppResult,
-      compact: isCompact,
-      stackMode,
-      gpus: benchHw.gpus,
-      gpuMask: benchHw.gpuMask,
-      /* Fusion overlay — GPU topo lives in share capture HW band only */
-      inlineActions: footerDocked,
-    });
-
-  /** Fixed height — fusion overlay reserves max slot; stack/compact stay dynamic. */
-  const panelHeight = useMemo(
-    () => {
-      const layoutOpts = {
-        showResults: ps.showResults,
-        tgRunning: ps.tgRunning,
-        ppRunning: ps.ppRunning,
-        sessionMode: ps.sessionMode,
-        tgResult: ps.tgResult,
-        ppResult: ps.ppResult,
-        compact: isCompact,
-        stackMode,
-        gpus: benchHw?.gpus,
-        gpuMask: benchHw?.gpuMask,
-        inlineActions: footerDocked,
-      };
-      if (footerDocked) {
-        return computeFusionBenchSlotHeight(layoutOpts);
-      }
-      return computeBenchPanelHeight(layoutOpts);
-    },
-    [
-      ps.showResults,
-      ps.tgRunning,
-      ps.ppRunning,
-      ps.sessionMode,
-      ps.tgResult,
-      ps.ppResult,
-      isCompact,
-      stackMode,
-      benchHw,
-      footerDocked,
-    ],
-  );
-  const benchLabelClass = "type-hairline";
-  const benchValueClass = dualResults
-    ? (isCompact ? "type-body" : "type-lg")
-    : (isCompact ? "text-sm" : "text-xl");
-  const benchUnitClass = dualResults ? "type-hairline" : "type-hairline";
-  const benchRowPadClass = dualResults ? "gap-y-0 py-0" : (isCompact ? "gap-y-0 py-0" : "gap-y-0.5 py-0.5");
-  const benchResultGridClass = () =>
-    `bench-results-grid grid gap-x-1.5 ${benchRowPadClass}`;
-  const showInlineActions = footerDocked && Boolean(shareMeta) && hasResults && !isAnyRunning;
-  const showStackDismiss = stackMode && hasResults && !isAnyRunning;
-  const showShareFooter = !footerDocked && !stackMode && !isAnyRunning && hasResults && Boolean(shareMeta);
+  const benchRowH = 18;
   const tgErrorNotice =
     showTgResults && ps.tgResult && !ps.tgResult.success
       ? benchFailureLine("tg", ps.tgResult.error)
@@ -778,7 +525,6 @@ const BenchWidget = memo(function BenchWidget({
       ? benchFailureLine("pp", ps.ppResult.error)
       : null;
   const benchErrorNotice = tgErrorNotice ?? ppErrorNotice;
-  const showResultsSidebar = Boolean(benchErrorNotice) || showInlineActions || showStackDismiss || isAnyRunning;
   const dismissResults = onCloseResults ?? closeResults;
 
   const controlsTableJsx = (
@@ -1043,70 +789,69 @@ const BenchWidget = memo(function BenchWidget({
     </div>
   );
 
-  // ── Layout A: Full-height Fusion HUD Command Dock + Slide-Over Config Drawer (0 layout shift) ──
-  if (footerDocked) {
-    const showDrawer = drawerOpen && !isAnyRunning;
-    const armedRecipe = [
-      `TG ${formatBenchK(ps.nPredict)}`,
-      `PP ${formatBenchK(ps.ppTargetTokens)}`,
-      isEngineMax
-        ? `×${effectiveTgParallel} MAX`
-        : ps.tgParallel > 1
-          ? `×${ps.tgParallel}`
-          : "×1",
-      ps.promptMode.toUpperCase(),
-      ...(ps.tgWarmupEnabled ? ["W"] : []),
-      ...(ps.reps > 1 ? [`${ps.reps}×PP`] : []),
-    ].join(" · ");
+  // ── Full-height Fusion HUD Command Dock + Slide-Over Config Drawer (0 layout shift) ──
+  const showDrawer = drawerOpen && !isAnyRunning;
+  const armedRecipe = [
+    `TG ${formatBenchK(ps.nPredict)}`,
+    `PP ${formatBenchK(ps.ppTargetTokens)}`,
+    isEngineMax
+      ? `×${effectiveTgParallel} MAX`
+      : ps.tgParallel > 1
+        ? `×${ps.tgParallel}`
+        : "×1",
+    ps.promptMode.toUpperCase(),
+    ...(ps.tgWarmupEnabled ? ["W"] : []),
+    ...(ps.reps > 1 ? [`${ps.reps}×PP`] : []),
+  ].join(" · ");
 
-    const lastRunText =
-      lastRun && (lastRun.tgTps != null || lastRun.ppTps != null)
-        ? [
-            lastRun.tgTps != null
-              ? `TG ${lastRun.tgTps.toFixed(1)}${lastRun.tgPar > 1 ? `×${lastRun.tgPar}` : ""}`
-              : null,
-            lastRun.ppTps != null ? `PP ${Math.round(lastRun.ppTps).toLocaleString()}` : null,
-          ]
-            .filter(Boolean)
-            .join(" · ")
-        : null;
-
-    const tgRes = showTgResults && ps.tgResult?.success ? ps.tgResult : null;
-    const ppRes = showPpResults && ps.ppResult?.success ? ps.ppResult : null;
-    const tgPar = tgRes?.parallel_requests ?? 1;
-    const tgMulti = tgPar > 1;
-    const tgSysTps = tgRes
-      ? tgMulti && tgRes.aggregate_gen_tps && tgRes.aggregate_gen_tps > 0
-        ? tgRes.aggregate_gen_tps
-        : tgRes.gen_tps
-      : 0;
-    const tgPerReq = tgRes && tgMulti
-      ? tgRes.per_request_gen_tps && tgRes.per_request_gen_tps > 0
-        ? tgRes.per_request_gen_tps
-        : tgSysTps / tgPar
+  const lastRunText =
+    lastRun && (lastRun.tgTps != null || lastRun.ppTps != null)
+      ? [
+          lastRun.tgTps != null
+            ? `TG ${lastRun.tgTps.toFixed(1)}${lastRun.tgPar > 1 ? `×${lastRun.tgPar}` : ""}`
+            : null,
+          lastRun.ppTps != null ? `PP ${Math.round(lastRun.ppTps).toLocaleString()}` : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")
       : null;
-    const tgItl = tgRes
-      ? tgMulti && tgPerReq && tgPerReq > 0
-        ? 1000 / tgPerReq
-        : tgRes.itl_ms
-      : 0;
-    const ppWallMs =
-      ppRes && ppRes.bench_prefill_tps > 0 && ppRes.bench_prompt_tokens_actual > 0
-        ? (ppRes.bench_prompt_tokens_actual / ppRes.bench_prefill_tps) * 1000
-        : null;
 
-    const dockStateClass = benchErrorNotice
-      ? dockStyles.dockError
-      : isAnyRunning
-        ? dockStyles.dockRunning
-        : ps.showResults && hasResults
-          ? dockStyles.dockResults
-          : showDrawer
-            ? dockStyles.dockOpen
-            : "";
+  const tgRes = showTgResults && ps.tgResult?.success ? ps.tgResult : null;
+  const ppRes = showPpResults && ps.ppResult?.success ? ps.ppResult : null;
+  const tgPar = tgRes?.parallel_requests ?? 1;
+  const tgMulti = tgPar > 1;
+  const tgSysTps = tgRes
+    ? tgMulti && tgRes.aggregate_gen_tps && tgRes.aggregate_gen_tps > 0
+      ? tgRes.aggregate_gen_tps
+      : tgRes.gen_tps
+    : 0;
+  const tgPerReq = tgRes && tgMulti
+    ? tgRes.per_request_gen_tps && tgRes.per_request_gen_tps > 0
+      ? tgRes.per_request_gen_tps
+      : tgSysTps / tgPar
+    : null;
+  const tgItl = tgRes
+    ? tgMulti && tgPerReq && tgPerReq > 0
+      ? 1000 / tgPerReq
+      : tgRes.itl_ms
+    : 0;
+  const ppWallMs =
+    ppRes && ppRes.bench_prefill_tps > 0 && ppRes.bench_prompt_tokens_actual > 0
+      ? (ppRes.bench_prompt_tokens_actual / ppRes.bench_prefill_tps) * 1000
+      : null;
 
-    return (
-      <>
+  const dockStateClass = benchErrorNotice
+    ? dockStyles.dockError
+    : isAnyRunning
+      ? dockStyles.dockRunning
+      : ps.showResults && hasResults
+        ? dockStyles.dockResults
+        : showDrawer
+          ? dockStyles.dockOpen
+          : "";
+
+  return (
+    <>
         {showDrawer && (
           <>
             <div
@@ -1243,7 +988,7 @@ const BenchWidget = memo(function BenchWidget({
                   <span aria-hidden>{showDrawer ? "▾" : "▴"}</span>
                 </button>
                 {shareMeta && hasResults && !benchErrorNotice && (
-                  <FusionShareMenu {...shareMeta} triggerStyle="share-icon" />
+                  <FusionShareMenu {...shareMeta} />
                 )}
                 <button
                   type="button"
@@ -1332,224 +1077,6 @@ const BenchWidget = memo(function BenchWidget({
           )}
         </div>
       </>
-    );
-  }
-
-  return (
-      <div
-        className={`bench-widget-panel fusion-bench-panel w-full h-full rounded-sm flex flex-col overflow-hidden flex-shrink-0 ${isCompact ? "p-1" : "p-1.5"}`}
-        data-bench-dual-results={dualBenchLayout ? "" : undefined}
-        style={{
-          height: panelHeight,
-          minHeight: panelHeight,
-          maxHeight: panelHeight,
-          ["--bench-control-row-h" as string]: `${benchRowH}px`,
-          ["--bench-result-row-h" as string]: `${benchResultRowPx}px`,
-        }}
-      >
-        {!isAnyRunning && !ps.showResults && (
-          <div
-            className={`fusion-bench-controls mt-auto flex-shrink-0${
-              isCompact || stackMode ? " fusion-bench-controls--solo" : ""
-            }`}
-          >
-            {controlsTableJsx}
-          </div>
-        )}
-
-        {ps.showResults && (
-           <div className={`bench-results-stack flex flex-col flex-shrink-0 min-h-0 ${footerDocked ? "" : "h-full overflow-hidden"}`}>
-             <div className="bench-results-body flex flex-row items-start gap-x-1 px-1 flex-shrink-0">
-               <div className={`flex flex-col flex-1 min-w-0${dualBenchLayout ? " gap-y-2.5" : ""}`}>
-               {isAnyRunning && (
-                 <div className="fusion-bench-running flex items-center justify-between gap-1.5 px-1 py-0.5">
-                   <div className="flex items-center gap-1.5 min-w-0">
-                     <span className="fusion-bench-running__dot" aria-hidden />
-                     <span className="fusion-bench-running__text type-micro font-mono truncate">
-                       {stopPending
-                         ? "Stopping…"
-                         : ps.tgRunning
-                           ? tgRunningStatus
-                           : ps.ppRunning
-                             ? (ps.ppPhase === "warmup"
-                               ? `PP warmup · ${ps.ppEffectiveLength} tok`
-                               : `PP measured · ${ps.ppEffectiveLength} tok`)
-                             : "Running…"}
-                     </span>
-                   </div>
-                 </div>
-               )}
-
-               {isAnyRunning && (
-                 <div className="fusion-bench-ghost" aria-label="Previous bench scores">
-                   <div className="fusion-bench-ghost__lane">
-                     <span className="fusion-bench-ghost__lab">PREV TG</span>
-                     <span className={`fusion-bench-ghost__value fusion-instrument__value ${lastRun?.tgTps != null ? "is-ghost" : "is-empty"}`}>
-                       {lastRun?.tgTps != null
-                         ? lastRun.tgTps.toFixed(2)
-                         : "—"}
-                     </span>
-                     <span className="fusion-bench-ghost__unit">
-                       tok/s{lastRun != null && lastRun.tgPar > 1 ? ` · ×${lastRun.tgPar}` : ""}
-                     </span>
-                   </div>
-                   <div className="fusion-bench-ghost__lane">
-                     <span className="fusion-bench-ghost__lab">PREV PP</span>
-                     <span className={`fusion-bench-ghost__value fusion-instrument__value ${lastRun?.ppTps != null ? "is-ghost" : "is-empty"}`}>
-                       {lastRun?.ppTps != null
-                         ? lastRun.ppTps.toFixed(2)
-                         : "—"}
-                     </span>
-                     <span className="fusion-bench-ghost__unit">tok/s</span>
-                   </div>
-                 </div>
-               )}
-
-               {showTgResults && ps.tgResult?.success && (() => {
-                 const tg = ps.tgResult!;
-                 const par = tg.parallel_requests ?? 1;
-                 const multi = par > 1;
-                 const systemTps = multi && tg.aggregate_gen_tps && tg.aggregate_gen_tps > 0
-                   ? tg.aggregate_gen_tps
-                   : tg.gen_tps;
-                 const perReq = multi
-                   ? (tg.per_request_gen_tps && tg.per_request_gen_tps > 0
-                     ? tg.per_request_gen_tps
-                     : systemTps / par)
-                   : null;
-                 const itl = multi && perReq && perReq > 0
-                   ? 1000 / perReq
-                   : tg.itl_ms;
-                 return (
-                  <div className={`${benchResultGridClass()} fusion-bench-result fusion-bench-result--tg`}>
-                    <div className="fusion-bench-metric">
-                      <p className={`${benchLabelClass} fusion-bench-metric__label`}>DECODE</p>
-                      <p className={`font-mono fusion-readout-emphasis leading-none fusion-bench-metric__value ${benchValueClass}`}>{tg.gen_tokens}</p>
-                      <p className={`${benchUnitClass} fusion-bench-metric__unit`}>
-                        {tg.prompt_tokens > 0
-                          ? `${tg.prompt_tokens.toLocaleString()} pp · ${ps.promptMode}`
-                          : ps.promptMode}
-                      </p>
-                    </div>
-                    <div className="fusion-bench-metric">
-                      <p className={`${benchLabelClass} fusion-bench-metric__label`}>{multi ? "SYSTEM" : "GENERATION"}</p>
-                      <p className={`font-mono fusion-readout-emphasis leading-none fusion-bench-metric__value ${benchValueClass}`}>{systemTps.toFixed(1)}</p>
-                      <div className="bench-result-unit-slot">
-                        {multi ? (
-                          <BenchConcurrencyBadge
-                            parallel={par}
-                            compact={dualResults}
-                          />
-                        ) : (
-                          <p className={`${benchUnitClass} fusion-bench-metric__unit`}>
-                            {tg.prompt_tps > 0 ? `tok/s · pp ${tg.prompt_tps.toFixed(0)}` : "tok/s"}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                    <div className="fusion-bench-metric">
-                      <p className={`${benchLabelClass} fusion-bench-metric__label`}>{multi ? "/REQ" : "ITL"}</p>
-                      <p className={`font-mono fusion-readout-emphasis leading-none fusion-bench-metric__value ${benchValueClass}`}>
-                        {multi && perReq != null ? perReq.toFixed(1) : itl.toFixed(2)}
-                      </p>
-                      <p className={`${benchUnitClass} fusion-bench-metric__unit`}>
-                        {multi ? `${itl.toFixed(2)} ms itl` : "ms"}
-                      </p>
-                    </div>
-                  </div>
-                 );
-               })()}
-
-              {showPpResults && ps.ppResult?.success && (() => {
-                const pp = ps.ppResult!;
-                const ppMs = pp.bench_prefill_tps > 0 && pp.bench_prompt_tokens_actual > 0
-                  ? (pp.bench_prompt_tokens_actual / pp.bench_prefill_tps) * 1000
-                  : null;
-                return (
-                  <div className={`${benchResultGridClass()} fusion-bench-result fusion-bench-result--pp`}>
-                    <div className="fusion-bench-metric">
-                      <p className={`${benchLabelClass} fusion-bench-metric__label`}>TOKENS</p>
-                      <p className={`font-mono fusion-readout-emphasis leading-none fusion-bench-metric__value ${benchValueClass}`}>
-                        {pp.bench_prompt_tokens_actual.toLocaleString()}
-                      </p>
-                      <p className={`${benchUnitClass} fusion-bench-metric__unit`}>prompt tok</p>
-                    </div>
-                    <div className="fusion-bench-metric">
-                      <p className={`${benchLabelClass} fusion-bench-metric__label`}>PREFILL</p>
-                      <p className={`font-mono fusion-readout-emphasis leading-none fusion-bench-metric__value ${benchValueClass}`}>
-                        {pp.bench_prefill_tps.toFixed(1)}
-                      </p>
-                      <p className={`${benchUnitClass} fusion-bench-metric__unit`}>tok/s</p>
-                    </div>
-                    {ppMs != null && (
-                      <div className="fusion-bench-metric">
-                        <p className={`${benchLabelClass} fusion-bench-metric__label`}>WALL</p>
-                        <p className={`font-mono fusion-readout-emphasis leading-none fusion-bench-metric__value ${benchValueClass}`}>
-                          {ppMs >= 1000 ? `${(ppMs / 1000).toFixed(2)}s` : `${ppMs.toFixed(0)}ms`}
-                        </p>
-                        <p className={`${benchUnitClass} fusion-bench-metric__unit`}>duration</p>
-                      </div>
-                    )}
-                  </div>
-                );
-              })()}
-             </div>
-
-             {showResultsSidebar && (
-               <div
-                 className="bench-results-sidebar flex flex-col items-end justify-end flex-shrink-0 self-stretch max-w-[11rem] min-w-[4.25rem]"
-                 style={{
-                   minHeight:
-                     benchErrorNotice && !(showTgResults && ps.tgResult?.success) && !(showPpResults && ps.ppResult?.success)
-                       ? benchResultRowPx
-                       : undefined,
-                 }}
-               >
-                 {isAnyRunning && (
-                   <FusionStopButton
-                     label={stopPending ? "STOPPING…" : "STOP BENCH"}
-                     onClick={() => { void stopBench(); }}
-                     disabled={stopPending}
-                     title="Abort the in-flight completion and stop the benchmark"
-                     className="fusion-stop-btn--bench"
-                   />
-                 )}
-                 {benchErrorNotice && (
-                   <p className="type-hairline font-mono bench-error text-right leading-snug mb-auto pt-0.5 max-w-[11rem]">
-                     {benchErrorNotice}
-                   </p>
-                 )}
-                 {showInlineActions && shareMeta && (
-                   <BenchResultsActionsCol shareMeta={shareMeta} onClose={dismissResults} />
-                 )}
-                 {showStackDismiss && (
-                   <button
-                     type="button"
-                     onClick={dismissResults}
-                     className="bench-muted-btn type-hairline font-mono transition-colors px-1.5 py-0.5 rounded-sm leading-none uppercase tracking-wide"
-                   >
-                     HIDE results
-                   </button>
-                 )}
-               </div>
-             )}
-             </div>
-
-            {showGpuTopo && benchHw && (
-              <BenchHwTopo
-                fullWidth
-                gpus={benchHw.gpus}
-                gpuMask={benchHw.gpuMask}
-                splitMode={benchHw.splitMode}
-              />
-            )}
-
-            {showShareFooter && shareMeta && (
-              <BenchResultsFooter shareMeta={shareMeta} onClose={dismissResults} />
-            )}
-          </div>
-        )}
-      </div>
     );
 });
 

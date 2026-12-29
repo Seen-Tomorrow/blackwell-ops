@@ -10,13 +10,6 @@ import {
   type FusionShareVariant,
 } from "../lib/fusionShareCapture";
 
-interface FusionShareMenuProps extends FusionShareMeta {
-  /** Bench footer — share glyph + SHARE RESULTS label before variant swatches. */
-  labeled?: boolean;
-  /** Inline bench actions — black/white share-icon triggers instead of color swatches. */
-  triggerStyle?: "swatch" | "share-icon";
-}
-
 const VARIANTS: { id: FusionShareVariant; title: string }[] = [
   { id: "white", title: "Share light card (ARCTIC · phosphor light)" },
   { id: "black", title: "Share dark card (SLATE · phosphor dark)" },
@@ -90,9 +83,7 @@ export default function FusionShareMenu({
   shareGpuMask,
   shareSplitMode,
   tgTps,
-  labeled = false,
-  triggerStyle = "swatch",
-}: FusionShareMenuProps) {
+}: FusionShareMeta) {
   const shareMeta: FusionShareMeta = {
     providerName,
     providerBuildVersion,
@@ -116,7 +107,6 @@ export default function FusionShareMenu({
     white: null,
     black: null,
   });
-  const menuPlacement = labeled ? "above" : "below";
 
   const positionMenu = useCallback(() => {
     if (!openVariant) {
@@ -127,22 +117,13 @@ export default function FusionShareMenu({
     if (!anchor) return;
     const rect = anchor.getBoundingClientRect();
     const gap = 4;
-    const nextStyle =
-      menuPlacement === "above"
-        ? {
-            position: "fixed" as const,
-            left: rect.right,
-            top: rect.top - gap,
-            transform: "translate(-100%, -100%)",
-            zIndex: 10000,
-          }
-        : {
-            position: "fixed" as const,
-            left: rect.right,
-            top: rect.bottom + gap,
-            transform: "translateX(-100%)",
-            zIndex: 10000,
-          };
+    const nextStyle = {
+      position: "fixed" as const,
+      left: rect.right,
+      top: rect.bottom + gap,
+      transform: "translateX(-100%)",
+      zIndex: 10000,
+    };
     setMenuStyle((prev) =>
       prev
       && prev.left === nextStyle.left
@@ -151,7 +132,7 @@ export default function FusionShareMenu({
         ? prev
         : nextStyle,
     );
-  }, [menuPlacement, openVariant]);
+  }, [openVariant]);
 
   useLayoutEffect(() => {
     positionMenu();
@@ -247,17 +228,9 @@ export default function FusionShareMenu({
   return (
     <div
       ref={rootRef}
-      className={`relative flex items-center flex-shrink-0 ${labeled ? "gap-1" : "gap-0.5"}`}
+      className="relative flex items-center flex-shrink-0 gap-0.5"
       data-fusion-share-exclude
     >
-      {labeled && (
-        <>
-          <ShareGlyph className="w-3 h-3 fusion-share-glyph flex-shrink-0" />
-          <span className="type-hairline font-mono fusion-share-label tracking-wider uppercase whitespace-nowrap">
-            SHARE RESULTS
-          </span>
-        </>
-      )}
       {VARIANTS.map(({ id, title }) => {
         const isOpen = openVariant === id;
         return (
@@ -276,24 +249,11 @@ export default function FusionShareMenu({
               aria-label={title}
               aria-expanded={isOpen}
               aria-haspopup="menu"
-              className={`fusion-share-variant-btn flex items-center justify-center h-5 w-5 rounded-sm border transition-colors select-none ${
-                triggerStyle === "share-icon"
-                  ? `fusion-share-variant-btn--icon fusion-share-variant-btn--${id} ${
-                      isOpen ? "fusion-share-variant-btn--open" : ""
-                    }`
-                  : isOpen
-                    ? "fusion-share-variant-btn--swatch fusion-share-variant-btn--swatch--open"
-                    : "fusion-share-variant-btn--swatch"
+              className={`fusion-share-variant-btn flex items-center justify-center h-5 w-5 rounded-sm border transition-colors select-none fusion-share-variant-btn--icon fusion-share-variant-btn--${id} ${
+                isOpen ? "fusion-share-variant-btn--open" : ""
               } ${busy ? "opacity-50 cursor-wait" : "cursor-pointer"}`}
             >
-              {triggerStyle === "share-icon" ? (
-                <ShareGlyph className="w-3 h-3 flex-shrink-0" />
-              ) : (
-                <span
-                  className={`fusion-share-variant-swatch fusion-share-variant-swatch--${id}`}
-                  aria-hidden
-                />
-              )}
+              <ShareGlyph className="w-3 h-3 flex-shrink-0" />
             </button>
           </div>
         );

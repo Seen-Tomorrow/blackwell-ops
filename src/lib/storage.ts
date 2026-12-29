@@ -768,7 +768,7 @@ function configViewKey(providerId: string): string {
 }
 
 export type FusionSlotTemplate = "die" | "spec" | "bank";
-export const DEFAULT_FUSION_SLOT_TEMPLATE: FusionSlotTemplate = "die";
+const DEFAULT_FUSION_SLOT_TEMPLATE: FusionSlotTemplate = "die";
 
 export function loadFusionSlotTemplate(): FusionSlotTemplate {
   const raw = readStorage(KEYS.fusionSlotTemplate);

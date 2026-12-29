@@ -120,7 +120,7 @@ function freshMicroLatch(): MicroStatsLatch {
     genTokens: 0,
     prefillMs: null,
     decodeTtftMs: null,
-    elapsedMs: "0ms",
+    elapsedMs: "--",
     sessionOpen: false,
     lastBusyAt: 0,
     lastElapsedRaw: 0,
@@ -225,7 +225,7 @@ function updateMicroLatch(
     latch.genTokens = 0;
     latch.prefillMs = null;
     latch.decodeTtftMs = null;
-    latch.elapsedMs = "0ms";
+    latch.elapsedMs = "--";
   }
   return didReset;
 }
@@ -309,11 +309,30 @@ export default function FusionOverlay({
   const { open: benchTrayOpen, toggle: toggleBenchTray, setTray: setBenchTray } = useFusionBenchTray();
   const closeBenchDrawer = useCallback(() => setBenchTray("stowed"), [setBenchTray]);
 
-  useEffect(() => {
+  const restoreBenchFromPort = useCallback((portNum: number) => {
+    const state = getBenchPortState(portNum);
     benchHeroMeterSeqRef.current = null;
-    setBenchHero({ tg: null, tgParallel: null, pp: null });
-    setBenchSessionMode("idle");
-  }, [displayPort]);
+    if (!state.showResults) {
+      setBenchHero({ tg: null, tgParallel: null, pp: null });
+      setBenchSessionMode("idle");
+      return;
+    }
+    const tg = state.tgResult?.success && state.tgResult.gen_tps > 0 ? state.tgResult.gen_tps : null;
+    const tgParallel = tg != null ? (state.tgResult?.parallel_requests ?? 1) : null;
+    const pp =
+      state.ppResult?.success && state.ppResult.bench_prefill_tps > 0
+        ? state.ppResult.bench_prefill_tps
+        : null;
+    setBenchHero({ tg, tgParallel, pp });
+    setBenchSessionMode(state.sessionMode);
+    if (tg != null || pp != null) {
+      benchHeroMeterSeqRef.current = meterSeqRef.current;
+    }
+  }, []);
+
+  useEffect(() => {
+    restoreBenchFromPort(displayPort);
+  }, [displayPort, restoreBenchFromPort]);
 
   const currentMeterSeq = fusion?.meterSeq ?? 0;
   useEffect(() => {
@@ -343,9 +362,10 @@ export default function FusionOverlay({
 
   useTauriListen<{ slot: number }>("slot-cleared", ({ slot }) => {
     engineStates.current.delete(slot);
-    setBenchHero({ tg: null, tgParallel: null, pp: null });
-    setBenchSessionMode("idle");
-    if (fusion?.slotIdx === slot) {
+    if (slot === slotIdx || slot === fusion?.slotIdx) {
+      benchHeroMeterSeqRef.current = null;
+      setBenchHero({ tg: null, tgParallel: null, pp: null });
+      setBenchSessionMode("idle");
       stoppingRef.current = false;
       setIsStopping(false);
     }
@@ -392,23 +412,8 @@ export default function FusionOverlay({
     });
   }, []);
 
-  const [isBenchWarmup, setIsBenchWarmup] = useState(false);
-  useTauriListen<{ port: number; phase: string }>("bench-tg-progress", (payload) => {
-    if (payload.port !== displayPort) return;
-    setIsBenchWarmup(payload.phase === "warmup");
-  }, [displayPort]);
-
-  const benchHw = useMemo(
-    () => ({
-      gpus,
-      gpuMask,
-      splitMode: launchConfig?.splitMode,
-    }),
-    [gpus, gpuMask, launchConfig?.splitMode],
-  );
-
   // Frozen TG speed for share card — only changes when bench hero updates or engine settles idle,
-  // preventing 40 Hz re-renders of the memoized 1,140-LOC BenchWidget during active generation.
+  // preventing 40 Hz re-renders of the memoized BenchWidget during active generation.
   const shareTgTps =
     benchHero.tg ??
     (fusion && fusion.phase === "IDLE" && (fusion.genTps ?? 0) > 0 ? fusion.genTps : null);
@@ -1156,7 +1161,7 @@ export default function FusionOverlay({
           {!hideBenchTray && fusion.engine_state !== "LOADING" && (
             <BenchWidget
               port={displayPort}
-              footerDocked
+              slotIdx={slotIdx}
               drawerOpen={benchTrayOpen}
               onToggleDrawer={toggleBenchTray}
               onCloseDrawer={closeBenchDrawer}
@@ -1167,7 +1172,6 @@ export default function FusionOverlay({
               onBenchSessionChange={setBenchSessionMode}
               onCloseResults={handleCloseBenchResults}
               shareMeta={shareMeta}
-              benchHw={benchHw}
             />
           )}
         </div>

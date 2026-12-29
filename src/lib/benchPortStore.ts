@@ -134,7 +134,13 @@ export function persistBenchControls(ps: BenchPortState): void {
   }
 }
 
-/** Drop all cached bench results — call when any engine slot stops. */
+/** Drop cached bench state for one stopped engine port without touching other live engines. */
+export function resetBenchPortState(port: number): void {
+  if (!portStates.delete(port)) return;
+  notifyBenchPortStore(port);
+}
+
+/** Drop all cached bench results — call when all engine slots stop. */
 export function resetAllBenchPortStates(): void {
   if (portStates.size === 0) return;
   portStates.clear();
