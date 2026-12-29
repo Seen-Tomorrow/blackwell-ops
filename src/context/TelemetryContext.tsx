@@ -7,6 +7,7 @@ import { frontendPollEnabled } from "../lib/debugFlags";
 import {
   KEYS,
   TELEMETRY_POLL,
+  loadHwMonitorWidgets,
   loadPcieThroughputEnabled,
   loadSseGenIntervalMs,
   loadTelemetryPollIntervals,
@@ -176,6 +177,7 @@ export function TelemetryProvider({
 
   /** User-tunable cadences (CONFIG → RUNTIME); defaults live in storage.ts. */
   const [pollMs, setPollMs] = useState(loadTelemetryPollIntervals);
+  const [hwWidgets, setHwWidgets] = useState(loadHwMonitorWidgets);
   useEffect(() => {
     const refresh = () => setPollMs(loadTelemetryPollIntervals());
     const offs = [
@@ -187,6 +189,10 @@ export function TelemetryProvider({
       (key) => subscribeStorage(key, refresh),
     );
     return () => offs.forEach((off) => off());
+  }, []);
+
+  useEffect(() => {
+    return subscribeStorage(KEYS.hwMonitorWidgets, () => setHwWidgets(loadHwMonitorWidgets()));
   }, []);
 
   // App-wide Rust ticks (fusion render/poll, engine SSE cadence, disk I/O, PCIe counters) follow the same controls.
@@ -371,12 +377,14 @@ export function TelemetryProvider({
    * fire when their own accumulator is due.
    */
   useEffect(() => {
-    if (!pollingActive && !cpuPollingActive) return;
+    const cpuWidgetActive = cpuPollingActive && hwWidgets.cpu;
+    const driveWidgetActive = cpuPollingActive && hwWidgets.drive;
+    if (!pollingActive && !cpuWidgetActive && !driveWidgetActive) return;
     const gpuMs = gpuPollIntervalMs(gpuPollTier, pollMs.gpu);
     const sources: Array<{ ms: number; acc: number; run: () => void }> = [];
     if (pollingActive) sources.push({ ms: gpuMs, acc: 0, run: () => void pollGpu() });
-    if (cpuPollingActive) sources.push({ ms: pollMs.cpu, acc: 0, run: () => void pollCpu() });
-    if (cpuPollingActive) sources.push({ ms: pollMs.disk, acc: 0, run: () => void pollNvme() });
+    if (cpuWidgetActive) sources.push({ ms: pollMs.cpu, acc: 0, run: () => void pollCpu() });
+    if (driveWidgetActive) sources.push({ ms: pollMs.disk, acc: 0, run: () => void pollNvme() });
     if (pollingActive) sources.push({ ms: pollMs.ram, acc: 0, run: () => void pollRam() });
     if (sources.length === 0) return;
 
@@ -419,6 +427,8 @@ export function TelemetryProvider({
   }, [
     pollingActive,
     cpuPollingActive,
+    hwWidgets.cpu,
+    hwWidgets.drive,
     gpuPollTier,
     pollMs.gpu,
     pollMs.cpu,

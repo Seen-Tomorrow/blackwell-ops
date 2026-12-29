@@ -175,7 +175,7 @@ function HwMonitor({
       >
         CPU
       </button>
-      {hasDrives && (
+      {(hasDrives || !widgets.drive) && (
         <button
           type="button"
           className="hw-mon__mod-btn"

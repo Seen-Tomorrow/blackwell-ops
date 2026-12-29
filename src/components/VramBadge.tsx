@@ -30,6 +30,7 @@ const formatCacheTickLabel = (mib: number): string =>
   mib <= 0 ? "0" : `${(mib / 1024).toFixed(mib % 1024 === 0 ? 0 : 1)}G`;
 import { loadForecastTwoPoint, saveForecastTwoPoint } from "../lib/storage";
 import { isCurveRunBusy, useForecastCurveRun } from "../lib/forecastCurveRun";
+import { isDevBuild } from "../lib/build";
 
 interface VramBadgeProps {
   manifest: VramManifest | null;
@@ -251,47 +252,54 @@ export default function VramBadge({
   const curveRun = useForecastCurveRun();
   const curveBusy = isCurveRunBusy(curveRun.phase);
 
+  const lastUiStateRef = useRef<string | null>(null);
   // Publish what this glass shows, so an agent can read it instead of asking for a
-  // screenshot. DEV builds write config/automation/ui/vram-badge.json.
+  // screenshot. DEV builds write config/automation/ui/vram-badge.json; skip identical
+  // snapshots so idle telemetry jitter does not rewrite the file continuously.
   useEffect(() => {
+    if (!isDevBuild()) return;
+    const state = {
+      modelPath: modelPath ?? null,
+      modelName: modelName ?? null,
+      ctx: ctxTokens ?? null,
+      kvQuant: kvQuant ?? null,
+      splitMode: splitMode ?? null,
+      batch: batch ?? null,
+      ubatch: ubatch ?? null,
+      backendSampling: onToggleBackendSampling ? backendSampling : null,
+      placementActive: placementActive === true,
+      sourceKind: manifest?.memorySource?.kind ?? null,
+      sourceExact: manifest?.memorySource?.exact ?? null,
+      sourceDetail: manifest?.memorySource?.detail ?? null,
+      vramNeedGb: manifest ? Math.max(0, manifest.vramTotalGb) : null,
+      ramNeedGb: manifest?.ramTotalGb ?? null,
+      fits: manifest?.fits ?? null,
+      needTone: manifest?.style?.vramNeedTone ?? null,
+      launchPaint: manifest?.style?.launchPaint ?? null,
+      gpuLoadsGb: manifest?.gpuAllocations?.map((alloc) => alloc.projectedLoadGb) ?? null,
+      plan: layerPlan
+        ? {
+            totalMib: layerPlan.sumMib,
+            budgetSumMib: layerPlan.budgetSumMib,
+            gpuMib: layerPlan.totalMib,
+            boundaries: layerPlan.boundaries,
+            deviceLayers: layerPlan.deviceLayers,
+            layers: layerPlan.layerCount,
+            ts: layerPlan.ts,
+            applyTs: layerPlan.applyTs,
+            optimalBoundary: layerPlan.optimalBoundary,
+            kvSource: planKvSource,
+            squeezed: planSqueezed,
+          }
+        : null,
+    };
+    const serialized = JSON.stringify(state);
+    if (serialized === lastUiStateRef.current) return;
     const timer = setTimeout(() => {
+      lastUiStateRef.current = serialized;
       void invoke("record_ui_state", {
         name: "vram-badge",
-        state: {
-          modelPath: modelPath ?? null,
-          modelName: modelName ?? null,
-          ctx: ctxTokens ?? null,
-          kvQuant: kvQuant ?? null,
-          splitMode: splitMode ?? null,
-          batch: batch ?? null,
-          ubatch: ubatch ?? null,
-          backendSampling: onToggleBackendSampling ? backendSampling : null,
-          placementActive: placementActive === true,
-          sourceKind: manifest?.memorySource?.kind ?? null,
-          sourceExact: manifest?.memorySource?.exact ?? null,
-          sourceDetail: manifest?.memorySource?.detail ?? null,
-          vramNeedGb: manifest ? Math.max(0, manifest.vramTotalGb) : null,
-          ramNeedGb: manifest?.ramTotalGb ?? null,
-          fits: manifest?.fits ?? null,
-          needTone: manifest?.style?.vramNeedTone ?? null,
-          launchPaint: manifest?.style?.launchPaint ?? null,
-          gpuLoadsGb: manifest?.gpuAllocations?.map((alloc) => alloc.projectedLoadGb) ?? null,
-          plan: layerPlan
-            ? {
-                totalMib: layerPlan.sumMib,
-                budgetSumMib: layerPlan.budgetSumMib,
-                gpuMib: layerPlan.totalMib,
-                boundaries: layerPlan.boundaries,
-                deviceLayers: layerPlan.deviceLayers,
-                layers: layerPlan.layerCount,
-                ts: layerPlan.ts,
-                applyTs: layerPlan.applyTs,
-                optimalBoundary: layerPlan.optimalBoundary,
-                kvSource: planKvSource,
-                squeezed: planSqueezed,
-              }
-            : null,
-        },
+        state,
       }).catch(() => {
         // Diagnostics only.
       });

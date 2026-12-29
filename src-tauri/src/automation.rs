@@ -23,7 +23,9 @@
 
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
 
@@ -282,6 +284,41 @@ async fn wait_for_running(app: &AppHandle, slot_idx: usize, timeout: Duration) -
         tokio::time::sleep(Duration::from_millis(150)).await;
     }
 }
+static LAST_UI_STATE: LazyLock<Mutex<HashMap<String, String>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn write_ui_state_if_changed(
+    dir: &Path,
+    cache: &Mutex<HashMap<String, String>>,
+    name: &str,
+    state: Value,
+) -> Result<bool, String> {
+    let safe: String = name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .collect();
+    let path = dir.join(format!("{safe}.json"));
+    let state_key = serde_json::to_string(&state).map_err(|e| e.to_string())?;
+    {
+        let guard = cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if guard.get(&safe).is_some_and(|prev| prev == &state_key) && path.exists() {
+            return Ok(false);
+        }
+    }
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let body = serde_json::json!({
+        "at": chrono::Utc::now().to_rfc3339(),
+        "state": state,
+    });
+    let text = serde_json::to_string_pretty(&body).map_err(|e| e.to_string())?;
+    std::fs::write(&path, text).map_err(|e| e.to_string())?;
+    cache
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .insert(safe, state_key);
+    Ok(true)
+}
+
 /// Persist a UI snapshot (the forecast glass, the plan panel) for agent inspection.
 ///
 /// The automation queue can drive engines but cannot see the screen; without this, every
@@ -292,16 +329,44 @@ pub fn record_ui_state(name: String, state: Value) -> Result<(), String> {
     if !cfg!(debug_assertions) {
         return Ok(());
     }
-    let safe: String = name
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
-        .collect();
     let dir = base_dir().join("ui");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let body = serde_json::json!({
-        "at": chrono::Utc::now().to_rfc3339(),
-        "state": state,
-    });
-    let text = serde_json::to_string_pretty(&body).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join(format!("{safe}.json")), text).map_err(|e| e.to_string())
+    write_ui_state_if_changed(&dir, &LAST_UI_STATE, &name, state)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unchanged_ui_state_does_not_rewrite_file() {
+        let root = std::env::temp_dir().join(format!(
+            "blackwell-automation-ui-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let cache = Mutex::new(HashMap::new());
+        let state = json!({ "ctx": 65536, "fits": true });
+
+        assert!(write_ui_state_if_changed(&root, &cache, "vram-badge", state.clone()).unwrap());
+        let path = root.join("vram-badge.json");
+        let first_text = std::fs::read_to_string(&path).unwrap();
+
+        // Identical payload must skip the write even though `at` would advance.
+        assert!(!write_ui_state_if_changed(&root, &cache, "vram-badge", state.clone()).unwrap());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), first_text);
+
+        // Removing the file forces a rewrite on the next call.
+        std::fs::remove_file(&path).unwrap();
+        assert!(write_ui_state_if_changed(&root, &cache, "vram-badge", state).unwrap());
+        assert!(path.exists());
+
+        // Changed payload writes again.
+        assert!(
+            write_ui_state_if_changed(&root, &cache, "vram-badge", json!({ "ctx": 32768, "fits": true }))
+                .unwrap()
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
