@@ -56,13 +56,19 @@ const PROSE_PARAGRAPHS: &[&str] = &[
 /// short TG continuations (512 tok) and long PP targets (2K–100K) remain fluent English prose
 /// without collapsing into word salad or verbatim phrase loops.
 pub fn build_prose_prompt(target_words: usize) -> String {
+    build_prose_prompt_offset(target_words, 0)
+}
+
+/// Like [`build_prose_prompt`], starting at paragraph/section `offset` so concurrent TG feeds
+/// follow distinct continuations instead of collapsing onto identical tokens/MoE experts.
+pub fn build_prose_prompt_offset(target_words: usize, offset: usize) -> String {
     if target_words == 0 {
         return String::new();
     }
     let mut out = String::with_capacity(target_words.saturating_mul(7).max(512));
     let mut words_written = 0usize;
-    let mut section = 1usize;
-    let mut para_idx = 0usize;
+    let mut section = 1usize + offset;
+    let mut para_idx = offset % PROSE_PARAGRAPHS.len();
 
     while words_written < target_words {
         let heading = format!("Section {section}. ");
@@ -95,7 +101,7 @@ pub fn build_prose_prompt(target_words: usize) -> String {
 }
 
 fn token_target_tolerance(target: usize) -> i64 {
-    (target as i64 / 25).max(256)
+    (target as i64 / 25).clamp(16, 256)
 }
 
 /// What the prefill & continuation text looks like. It changes draft acceptance, so a run is
@@ -132,10 +138,14 @@ impl PromptMode {
     }
 
     pub fn build(self, target_words: usize) -> String {
+        self.build_with_offset(target_words, 0)
+    }
+
+    pub fn build_with_offset(self, target_words: usize, offset: usize) -> String {
         match self {
-            Self::Prose => build_prose_prompt(target_words),
-            Self::Code => build_code_prompt(target_words),
-            Self::Json => build_json_prompt(target_words),
+            Self::Prose => build_prose_prompt_offset(target_words, offset),
+            Self::Code => build_code_prompt_offset(target_words, offset),
+            Self::Json => build_json_prompt_offset(target_words, offset),
         }
     }
 }
@@ -366,20 +376,41 @@ pub fn pick_next_job(queue: &mut Vec<WorkItem>, max_retries: u8) -> Option<WorkI
 
 /// Build a realistic idiomatic code prompt by assembling distinct modules until `target_words`.
 pub fn build_code_prompt(target_words: usize) -> String {
-    let mut out = String::with_capacity(target_words.saturating_mul(6).max(512));
-    out.push_str("// Reference Rust systems modules.\n");
+    build_code_prompt_offset(target_words, 0)
+}
+
+/// Like [`build_code_prompt`], starting at module `offset` so parallel TG feeds diverge cleanly
+/// while trimming on line boundaries to stay close to `target_words` across every offset.
+pub fn build_code_prompt_offset(target_words: usize, offset: usize) -> String {
+    if target_words == 0 {
+        return String::new();
+    }
+    let mut out = String::with_capacity(target_words.saturating_mul(8).max(512));
+    if offset == 0 {
+        out.push_str("// Reference Rust systems modules.\n");
+    } else {
+        out.push_str(&format!("// Reference Rust systems modules (shard {offset}).\n"));
+    }
     let mut words = out.split_whitespace().count();
     let mut index = 0usize;
     while words < target_words {
         let cycle = index / CODE_MODULES.len();
-        let body = CODE_MODULES[index % CODE_MODULES.len()];
+        let mod_idx = (index + offset) % CODE_MODULES.len();
+        let body = CODE_MODULES[mod_idx];
         let block = if cycle == 0 {
             body.to_string()
         } else {
-            format!("\nmod shard_{cycle}_{} {{{body}}}\n", index % CODE_MODULES.len())
+            format!("\nmod shard_{cycle}_{mod_idx} {{{body}}}\n")
         };
-        words += block.split_whitespace().count();
-        out.push_str(&block);
+        for line in block.lines() {
+            let line_words = line.split_whitespace().count();
+            out.push_str(line);
+            out.push('\n');
+            words += line_words;
+            if words >= target_words {
+                return out;
+            }
+        }
         index += 1;
     }
     out
@@ -388,6 +419,11 @@ pub fn build_code_prompt(target_words: usize) -> String {
 /// Build a typed structured JSON Lines stream — real production schema/telemetry workload
 /// with consistent keys & syntax that lets speculative decoding reach peak throughput.
 pub fn build_json_prompt(target_words: usize) -> String {
+    build_json_prompt_offset(target_words, 0)
+}
+
+/// Like [`build_json_prompt`], rotating record IDs/services/regions by `offset`.
+pub fn build_json_prompt_offset(target_words: usize, offset: usize) -> String {
     if target_words == 0 {
         return String::new();
     }
@@ -399,12 +435,13 @@ pub fn build_json_prompt(target_words: usize) -> String {
     let mut words = 0usize;
     let mut i = 0usize;
     while words < target_words {
-        let id = 1000 + i;
-        let svc = SERVICES[i % SERVICES.len()];
-        let reg = REGIONS[(i / 2) % REGIONS.len()];
-        let st = STATUSES[i % STATUSES.len()];
-        let latency = 8.4 + ((i * 7) % 45) as f64 * 0.3;
-        let tokens = 256 + ((i * 64) % 1024);
+        let seq = i + offset;
+        let id = 1000 + offset.saturating_mul(37) + i;
+        let svc = SERVICES[seq % SERVICES.len()];
+        let reg = REGIONS[(seq / 2) % REGIONS.len()];
+        let st = STATUSES[seq % STATUSES.len()];
+        let latency = 8.4 + ((seq * 7) % 45) as f64 * 0.3;
+        let tokens = 256 + ((seq * 64) % 1024);
         let cached = st == "cached";
         let line = format!(
             "{{\"id\": {id}, \"service\": \"{svc}\", \"region\": \"{reg}\", \"status\": \"{st}\", \"latency_ms\": {latency:.1}, \"tokens\": {tokens}, \"cached\": {cached}}}\n"
@@ -416,11 +453,16 @@ pub fn build_json_prompt(target_words: usize) -> String {
     out
 }
 
-async fn count_prompt_tokens(client: &reqwest::Client, port: u16, content: &str) -> Option<usize> {
+pub async fn tokenize_prompt(
+    client: &reqwest::Client,
+    port: u16,
+    content: &str,
+    add_special: bool,
+) -> Option<Vec<i64>> {
     let url = format!("http://127.0.0.1:{port}/tokenize");
     let body = serde_json::json!({
         "content": content,
-        "add_special": false,
+        "add_special": add_special,
         "parse_special": false,
     });
     let client = client.clone();
@@ -438,15 +480,22 @@ async fn count_prompt_tokens(client: &reqwest::Client, port: u16, content: &str)
         parsed
             .get("tokens")
             .and_then(|t| t.as_array())
-            .map(|a| a.len())
+            .map(|a| a.iter().filter_map(|v| v.as_i64()).collect::<Vec<_>>())
+            .filter(|v| !v.is_empty())
             .ok_or_else(|| "no tokens".into())
     })
     .await;
     match result {
-        Ok(n) => Some(n),
+        Ok(tokens) => Some(tokens),
         Err(e) if bench_cancel::is_stopped_err(&e) => None, // caller loop checks stop flag
         Err(_) => None,
     }
+}
+
+async fn count_prompt_tokens(client: &reqwest::Client, port: u16, content: &str) -> Option<usize> {
+    tokenize_prompt(client, port, content, false)
+        .await
+        .map(|t| t.len())
 }
 
 /// Build prompt text so `/tokenize` count is within tolerance of `target_tokens`.
@@ -489,15 +538,16 @@ pub async fn build_prompt_for_token_target_capped(
 
     let mode_label = prompt_mode.label();
     let mut words = match prompt_mode {
-        // Code is token-dense (symbols, short identifiers); JSON has ~3 tokens per space-delimited word.
+        // Code is token-dense (symbols, short identifiers); JSONL averages ~4.2 tokens per word.
         PromptMode::Code => target_tokens,
-        PromptMode::Json => (target_tokens / 3).max(16),
+        PromptMode::Json => (target_tokens / 4).max(16),
         PromptMode::Prose => target_tokens.saturating_mul(8) / 10,
     };
 
     let mut best_text = build(words);
     let mut best_err = i64::MAX;
     let mut best_actual = 0usize;
+    let mut best_words = words;
     // Prefer undershoot when we have a hard ceiling (never pick an over-budget "best").
     let mut best_under_text: Option<String> = None;
     let mut best_under_err = i64::MAX;
@@ -539,6 +589,7 @@ pub async fn build_prompt_for_token_target_capped(
             best_err = err;
             best_text = text.clone();
             best_actual = actual;
+            best_words = words;
         }
 
         let within_tol = err <= token_target_tolerance(target_tokens);
@@ -558,7 +609,7 @@ pub async fn build_prompt_for_token_target_capped(
         }
 
         words = ((words as f64) * (target_tokens as f64 / actual as f64)).round() as usize;
-        words = words.clamp(64, target_tokens.saturating_mul(3));
+        words = words.clamp(16, target_tokens.saturating_mul(3));
     }
 
     if bench_cancel::stop_after_current_requested(port) {
@@ -566,6 +617,7 @@ pub async fn build_prompt_for_token_target_capped(
     }
 
     let chosen = best_under_text.unwrap_or(best_text);
+    let _ = best_words;
     if let Some(actual) = count_prompt_tokens(client, port, &chosen).await {
         log::debug!(
             "{log_tag} prompt best-effort: mode={mode_label} target={} tokenize={} err={} words={} max={:?} (last_best_actual={})",
@@ -588,6 +640,127 @@ pub async fn build_prompt_for_token_target_capped(
         );
     }
     Ok(chosen)
+}
+
+/// Calibrate word count once on feed 0 and build `count` rotated prompts targeting
+/// `target_tokens` (including the per-feed marker) so multi-slot TG feeds stay matched
+/// in length while taking distinct trajectories (avoiding MoE expert-routing collapse).
+pub async fn build_parallel_prompts_for_token_target(
+    client: &reqwest::Client,
+    port: u16,
+    target_tokens: usize,
+    mode: &str,
+    count: usize,
+    log_tag: &str,
+) -> Result<Vec<String>, String> {
+    if bench_cancel::stop_after_current_requested(port) {
+        return Err(bench_cancel::STOPPED_ERR.to_string());
+    }
+    let count = count.max(1);
+    let prompt_mode = PromptMode::parse(mode);
+    let mode_label = prompt_mode.label();
+    let format_feed = |words: usize, i: usize| -> String {
+        format!(
+            "{}\n[bench-feed:{i}]",
+            prompt_mode.build_with_offset(words, i)
+        )
+    };
+
+    let mut words = match prompt_mode {
+        PromptMode::Code => target_tokens,
+        PromptMode::Json => (target_tokens / 4).max(16),
+        PromptMode::Prose => target_tokens.saturating_mul(8) / 10,
+    };
+
+    let mut best_words = words;
+    let mut best_err = i64::MAX;
+    let mut best_actual = 0usize;
+
+    for _ in 0..8 {
+        if bench_cancel::stop_after_current_requested(port) {
+            return Err(bench_cancel::STOPPED_ERR.to_string());
+        }
+        let sample = format_feed(words, 0);
+        let Some(actual) = count_prompt_tokens(client, port, &sample).await else {
+            if bench_cancel::stop_after_current_requested(port) {
+                return Err(bench_cancel::STOPPED_ERR.to_string());
+            }
+            log::debug!(
+                "{log_tag} /tokenize unavailable — using word estimate {} ({mode_label}) for {} feeds",
+                words,
+                count
+            );
+            best_words = words;
+            break;
+        };
+
+        let err = (actual as i64 - target_tokens as i64).abs();
+        if err < best_err {
+            best_err = err;
+            best_words = words;
+            best_actual = actual;
+        }
+        if err <= token_target_tolerance(target_tokens) {
+            log::debug!(
+                "{log_tag} parallel prompts calibrated: mode={mode_label} feeds={count} target={target_tokens} actual={actual} words={words}"
+            );
+            best_words = words;
+            break;
+        }
+        if actual == 0 {
+            break;
+        }
+        words = ((words as f64) * (target_tokens as f64 / actual as f64)).round() as usize;
+        words = words.clamp(16, target_tokens.saturating_mul(3));
+    }
+
+    if bench_cancel::stop_after_current_requested(port) {
+        return Err(bench_cancel::STOPPED_ERR.to_string());
+    }
+    if best_err > token_target_tolerance(target_tokens) && best_actual > 0 {
+        log::debug!(
+            "{log_tag} parallel prompts best-effort: mode={mode_label} feeds={count} target={target_tokens} actual={best_actual} words={best_words}"
+        );
+    }
+
+    // Code modules have different token-per-word densities across the 8 rotations.
+    // Calibrate each unique rotation (at most 8 fast local /tokenize passes) so all
+    // parallel code feeds finish at matched KV depth instead of an 8-slot sawtooth.
+    if prompt_mode == PromptMode::Code && count > 1 {
+        let unique = count.min(CODE_MODULES.len());
+        let mut rot_words = vec![best_words; unique];
+        for rot in 1..unique {
+            let mut w = best_words;
+            let mut b_w = best_words;
+            let mut b_err = i64::MAX;
+            for _ in 0..4 {
+                if bench_cancel::stop_after_current_requested(port) {
+                    return Err(bench_cancel::STOPPED_ERR.to_string());
+                }
+                let sample = format_feed(w, rot);
+                let Some(actual) = count_prompt_tokens(client, port, &sample).await else {
+                    break;
+                };
+                let err = (actual as i64 - target_tokens as i64).abs();
+                if err < b_err {
+                    b_err = err;
+                    b_w = w;
+                }
+                if err <= token_target_tolerance(target_tokens) || actual == 0 {
+                    break;
+                }
+                w = ((w as f64) * (target_tokens as f64 / actual as f64))
+                    .round() as usize;
+                w = w.clamp(16, target_tokens.saturating_mul(3));
+            }
+            rot_words[rot] = b_w;
+        }
+        return Ok((0..count)
+            .map(|i| format_feed(rot_words[i % unique], i))
+            .collect());
+    }
+
+    Ok((0..count).map(|i| format_feed(best_words, i)).collect())
 }
 
 /// Min per-slot `n_ctx` from `/slots` (0 if unknown / empty).
@@ -662,5 +835,43 @@ mod tests {
         let text = build_code_prompt(4_000);
         let words = text.split_whitespace().count();
         assert!((4_000..=4_800).contains(&words), "unexpected size {words}");
+    }
+
+    #[test]
+    fn token_target_tolerance_stays_tight_for_small_tg_prompts() {
+        assert_eq!(token_target_tolerance(512), 20);
+        assert_eq!(token_target_tolerance(256), 16);
+        assert_eq!(token_target_tolerance(8192), 256);
+    }
+
+    #[test]
+    fn rotated_prompts_diverge_across_feeds_at_comparable_length() {
+        for mode in [PromptMode::Prose, PromptMode::Code, PromptMode::Json] {
+            let a = mode.build_with_offset(180, 0);
+            let b = mode.build_with_offset(180, 1);
+            let c = mode.build_with_offset(180, 7);
+            assert_ne!(a, b);
+            assert_ne!(b, c);
+            let wa = a.split_whitespace().count();
+            let wb = b.split_whitespace().count();
+            assert!(
+                (wa as i64 - wb as i64).abs() <= 40,
+                "{mode:?} rotated lengths drifted too far: {wa} vs {wb}"
+            );
+        }
+    }
+
+    #[test]
+    fn rotated_code_prompts_stay_close_to_word_budget_across_all_offsets() {
+        let target_words = 220;
+        let counts: Vec<usize> = (0..CODE_MODULES.len())
+            .map(|off| build_code_prompt_offset(target_words, off).split_whitespace().count())
+            .collect();
+        let min = *counts.iter().min().unwrap();
+        let max = *counts.iter().max().unwrap();
+        assert!(
+            max - min <= 16,
+            "all code rotations must stay within tight line-trimmed word spread, got {counts:?}"
+        );
     }
 }

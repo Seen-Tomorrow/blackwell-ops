@@ -6,13 +6,12 @@
 //!
 //! STOP:
 //! 1. Latches a watch flag (survives a race with `begin`)
-//! 2. `AbortHandle::abort()` on every in-flight request task (drops reqwest)
-//! 3. Best-effort `POST /slots/{id}/release` (some forks honour it)
+//! 2. `AbortHandle::abort()` on every in-flight request task (drops reqwest,
+//!    closing the SSE socket so llama-server cancels the slot on the next token)
 
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::Duration;
 
 use futures_util::StreamExt;
 use tokio::sync::watch;
@@ -333,6 +332,7 @@ pub async fn post_json_with_progress(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     #[test]
     fn parses_llama_server_error_json() {
@@ -469,82 +469,6 @@ impl Drop for BenchPortGuard {
     }
 }
 
-async fn slot_ids(client: &reqwest::Client, port: u16) -> Vec<u64> {
-    let Ok(resp) = client
-        .get(format!("http://127.0.0.1:{port}/slots"))
-        .send()
-        .await
-    else {
-        return vec![0];
-    };
-    let Ok(slots) = resp.json::<Vec<serde_json::Value>>().await else {
-        return vec![0];
-    };
-    if slots.is_empty() {
-        return vec![0];
-    }
-    slots
-        .iter()
-        .enumerate()
-        .map(|(i, slot)| slot["id"].as_u64().unwrap_or(i as u64))
-        .collect()
-}
-
-/// Release every llama-server slot KV cache on a port (prompt-cache clear before bench).
-///
-/// The releases are issued concurrently: they are independent per-slot requests, and running
-/// them in sequence cost one round-trip per slot — on a `--parallel 32` engine that turned a
-/// pre-PP cache clear into a multi-second stall before a test that only uses one slot.
-pub async fn release_all_slots(client: &reqwest::Client, port: u16, label: &str) {
-    let ids = slot_ids(client, port).await;
-    let started = std::time::Instant::now();
-    let releases = ids.iter().map(|idx| {
-        let client = client.clone();
-        async move {
-            let _ = client
-                .post(format!("http://127.0.0.1:{port}/slots/{idx}/release"))
-                .send()
-                .await;
-        }
-    });
-    futures_util::future::join_all(releases).await;
-    log::debug!(
-        "[BENCH] released {} slots {} in {} ms",
-        ids.len(),
-        label,
-        started.elapsed().as_millis()
-    );
-}
-
-/// Abort in-flight slot work. Separate short-timeout client — must not share the
-/// bench pool that is blocked in `/completion`.
-async fn abort_engine_slots(port: u16) {
-    let Ok(client) = reqwest::Client::builder()
-        .timeout(Duration::from_millis(800))
-        .pool_max_idle_per_host(0)
-        .tcp_nodelay(true)
-        .build()
-    else {
-        return;
-    };
-    let ids = slot_ids(&client, port).await;
-    log::info!("[BENCH] STOP aborting {} slot(s) on :{port}", ids.len());
-    for idx in ids {
-        let _ = client
-            .post(format!("http://127.0.0.1:{port}/slots/{idx}/release"))
-            .send()
-            .await;
-        let _ = client
-            .post(format!("http://127.0.0.1:{port}/slots/{idx}?action=release"))
-            .send()
-            .await;
-        let _ = client
-            .post(format!("http://127.0.0.1:{port}/slots/{idx}?action=erase"))
-            .send()
-            .await;
-    }
-}
-
 /// Bench HTTP client. No idle pool — dropped requests must close TCP.
 pub fn bench_http_client(_max_parallel: usize) -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
@@ -558,6 +482,51 @@ pub fn bench_http_client(_max_parallel: usize) -> Result<reqwest::Client, String
 pub async fn cmd_cancel_bench(port: u16) -> Result<bool, String> {
     let flagged = request_stop_after_current(port);
     log::info!("[BENCH] STOP port={port} flag={flagged}");
-    abort_engine_slots(port).await;
     Ok(flagged)
+}
+
+/// Instantly erase KV cache + prompt state across all idle slots on `port` in a single
+/// `POST /slots/all?action=erase` call (<1 ms even at 128 slots). Requires an engine built
+/// with the `unlock-slot-erase` core patch (or `llama.cpp-blackwell` >= fe8cad420).
+#[tauri::command]
+pub async fn cmd_clear_bench_kv(port: u16) -> Result<usize, String> {
+    let client = bench_http_client(1)?;
+    let url = format!("http://127.0.0.1:{port}/slots/all?action=erase");
+    let started = std::time::Instant::now();
+    let resp = client
+        .post(&url)
+        .timeout(std::time::Duration::from_secs(5))
+        .send()
+        .await
+        .map_err(|e| format!("KV clear request failed: {e}"))?;
+
+    let status = resp.status();
+    let text = resp.text().await.unwrap_or_default();
+    if !status.is_success() {
+        let detail = serde_json::from_str::<serde_json::Value>(&text)
+            .ok()
+            .and_then(|v| {
+                v.get("error")
+                    .and_then(|e| e.get("message").and_then(|m| m.as_str()).or_else(|| e.as_str()))
+                    .map(|s| s.to_string())
+            })
+            .unwrap_or(text);
+        if status.as_u16() == 501 || detail.contains("--slot-save-path") || detail.contains("Invalid slot ID") {
+            return Err(
+                "Instant KV clear needs an updated engine build (rebuild in Foundry to enable)."
+                    .to_string(),
+            );
+        }
+        return Err(format!("KV clear failed (HTTP {}): {detail}", status.as_u16()));
+    }
+
+    let n_erased = serde_json::from_str::<serde_json::Value>(&text)
+        .ok()
+        .and_then(|v| v.get("n_erased").and_then(|n| n.as_u64()))
+        .unwrap_or(0) as usize;
+    let ms = started.elapsed().as_secs_f64() * 1000.0;
+    let line = format!("[BENCH_KV] cleared all idle slots on port={port} (n_erased={n_erased}) in {ms:.1} ms");
+    log::info!("{line}");
+    crate::session_log::append_session_line(&line);
+    Ok(n_erased)
 }

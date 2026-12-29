@@ -1,21 +1,30 @@
-//! TG (generation) burst benchmark — single measured run after warmup for clean TPS measurement.
+//! TG (generation) burst benchmark — lockstep multi-slot decode after barrier prefill.
 //!
-//! Strategy: optional 1 warmup run (512-tok decode) + 1 measured run (user n_predict).
-//! Prefill prompt is token-calibrated (shared with PP bench) — same text for warmup + measured.
-//! Measured run can fan out N identical `/completion` requests in parallel (load / multi-slot stress).
-//! Uses engine-reported timings (prompt_ms, predicted_ms).
-//! Parallel measured runs: headline TG TPS = sum(gen_tokens) / decode wall window
-//! (HTTP wall minus max per-feed prefill — prefills overlap, must not sum prompt_ms).
-//! Per-slot engine decode rate is stored in `per_request_gen_tps` (~ITL / req ms).
+//! Strategy:
+//! - Single-slot (`parallel == 1`): optional warmup + 1 measured run (`cache_prompt: false`).
+//! - Multi-slot (`parallel > 1`): Two-Phase lockstep run so early slots never begin generating
+//!   while later slots are still prefilling:
+//!   1. **Phase 1 (Fill):** N concurrent rotated prompts (`id_slot: i`, `n_predict: 0`,
+//!      `cache_prompt: false`, `no_checkpoint: true`) fill every slot at pure prefill speed.
+//!   2. **Barrier:** wait for all N prefills to finish (KV + speculative draft state warm in VRAM).
+//!   3. **Phase 2 (Decode):** N concurrent `+1 token` continuations (`id_slot: i`, `n_predict: K`,
+//!      `cache_prompt: true`, `no_checkpoint: true`) evaluate 1 token/slot in a single batch and
+//!      enter `GENERATING` on the same tick.
+//! - Headline TG TPS = steady-state parallel wave (`wave_tokens / wave_ms`). If a wave ever fails
+//!   to open (e.g. an external server ignoring `cache_prompt`), non-overlapping feeds are never
+//!   summed via `sum_engine`; fallback uses true decode-span wall throughput.
 
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use crate::bench_cancel::{self, post_json, release_all_slots, BenchPortGuard};
+use crate::bench_cancel::{self, post_json, BenchPortGuard};
 use crate::bench_prompts::{self, TG_PREFILL_TARGET_TOKENS};
 use serde::Serialize;
 
 use tokio::task::JoinSet;
+
+/// Short decode length for multi-slot warmup so `×N` CUDA graphs warm quickly before the measured wave.
+const TG_PARALLEL_WARMUP_TOKENS: usize = 64;
 
 fn bench_session_log(line: &str) {
     // Console stays quiet: the full run trace still lands in the session log file,
@@ -23,7 +32,6 @@ fn bench_session_log(line: &str) {
     log::debug!("{line}");
     crate::session_log::append_session_line(line);
 }
-
 
 #[derive(Debug, Clone)]
 struct RunStats {
@@ -33,26 +41,27 @@ struct RunStats {
     gen_tokens: usize,
     prompt_ms: f64,
     predicted_ms: f64,
+    cache_tokens: usize,
 }
 
 #[derive(Debug, Serialize)]
 pub struct BenchResult {
     pub prompt_tokens: usize,
     pub gen_tokens: usize,
-    /// Prefill throughput (tokens/sec) — per-request average on the measured run
+    /// Prefill throughput (tokens/sec) — single-slot engine rate when parallel=1; Phase 1 aggregate when parallel>1
     pub prompt_tps: f64,
     /// Generation throughput (tokens/sec) — engine `predicted_ms` when parallel=1; system aggregate when parallel>1
     pub gen_tps: f64,
-    /// Inter-token latency (ms) — derived from `gen_tps`
+    /// Per-request inter-token latency (ms) — `1000 / per_request_gen_tps` when parallel>1, else `1000 / gen_tps`
     pub itl_ms: f64,
     pub success: bool,
     pub error: Option<String>,
     /// Concurrent `/completion` feeds on the measured run (1 = legacy single-request bench).
     pub parallel_requests: usize,
-    /// Total generated tokens / wall seconds when `parallel_requests > 1`.
+    /// Total generated tokens / steady-wave seconds when `parallel_requests > 1`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub aggregate_gen_tps: Option<f64>,
-    /// Mean per-request engine `gen_tps` when `parallel_requests > 1`.
+    /// Mean per-request decode rate (`aggregate_gen_tps / parallel_requests`) when `parallel_requests > 1`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub per_request_gen_tps: Option<f64>,
 }
@@ -77,6 +86,7 @@ fn stats_from_completion(parsed: &serde_json::Value) -> RunStats {
     let g_tokens = parsed["tokens_predicted"].as_u64().unwrap_or(0) as usize;
     let p_ms = parsed["timings"]["prompt_ms"].as_f64().unwrap_or(0.0);
     let g_ms = parsed["timings"]["predicted_ms"].as_f64().unwrap_or(0.0);
+    let cache_tokens = parsed["timings"]["cache_n"].as_u64().unwrap_or(0) as usize;
     let prompt_tps = if p_ms > 0.0 {
         (p_tokens as f64 / p_ms) * 1000.0
     } else {
@@ -94,25 +104,99 @@ fn stats_from_completion(parsed: &serde_json::Value) -> RunStats {
         gen_tokens: g_tokens,
         prompt_ms: p_ms,
         predicted_ms: g_ms,
+        cache_tokens,
     }
 }
 
-fn bench_body(prompt: &str, n_predict: usize, parallel_index: Option<usize>) -> serde_json::Value {
-    let (prompt, id_slot) = if let Some(i) = parallel_index {
-        // Tiny per-feed marker — avoids prompt-cache collapse; negligible token cost.
-        // Pin each feed to its own llama slot so the server does not defer tasks on a single slot.
-        (
-            format!("{prompt}\n[bench-feed:{i}]"),
-            Some(i as i64),
-        )
-    } else {
-        (prompt.to_string(), None)
+#[derive(Clone)]
+enum BenchPromptPayload {
+    Text(String),
+    Tokens(Vec<i64>),
+}
+
+impl BenchPromptPayload {
+    fn to_json(&self) -> serde_json::Value {
+        match self {
+            Self::Text(s) => serde_json::json!(s),
+            Self::Tokens(t) => serde_json::json!(t),
+        }
+    }
+}
+
+#[derive(Clone)]
+struct LockstepFeedPrompts {
+    phase1: BenchPromptPayload,
+    phase2: BenchPromptPayload,
+}
+
+/// Build `(phase1, phase2)` pairs where `phase2` is guaranteed to be a strict token-prefix
+/// extension of `phase1` by at least 1 token so Phase 2 hits 100% KV/recurrent cache without
+/// needing a context rollback or checkpoint.
+async fn build_lockstep_feed_pairs(
+    client: &reqwest::Client,
+    port: u16,
+    prompts: &[String],
+) -> Vec<LockstepFeedPrompts> {
+    if prompts.is_empty() {
+        return Vec::new();
+    }
+    let p0 = &prompts[0];
+    let p0_ext = format!("{p0}\n");
+    let seam_ok = match (
+        bench_prompts::tokenize_prompt(client, port, p0, true).await,
+        bench_prompts::tokenize_prompt(client, port, &p0_ext, true).await,
+    ) {
+        (Some(t1), Some(t2)) if t2.len() > t1.len() && t2.starts_with(&t1) => Some(true),
+        (Some(_), Some(t2)) if t2.len() >= 2 => Some(false),
+        _ => None,
     };
+
+    match seam_ok {
+        Some(true) | None => prompts
+            .iter()
+            .map(|p| LockstepFeedPrompts {
+                phase1: BenchPromptPayload::Text(p.clone()),
+                phase2: BenchPromptPayload::Text(format!("{p}\n")),
+            })
+            .collect(),
+        Some(false) => {
+            // Rare BPE/SentencePiece seam merge when appending `\n`: tokenize every feed once
+            // and slice exact `[0..len-1]` vs `[0..len]` token arrays.
+            let futs = prompts.iter().map(|p| {
+                let client = client.clone();
+                let ext = format!("{p}\n");
+                let raw = p.clone();
+                async move {
+                    if let Some(toks) = bench_prompts::tokenize_prompt(&client, port, &ext, true).await {
+                        if toks.len() >= 2 {
+                            return LockstepFeedPrompts {
+                                phase1: BenchPromptPayload::Tokens(toks[..toks.len() - 1].to_vec()),
+                                phase2: BenchPromptPayload::Tokens(toks),
+                            };
+                        }
+                    }
+                    LockstepFeedPrompts {
+                        phase1: BenchPromptPayload::Text(raw),
+                        phase2: BenchPromptPayload::Text(ext),
+                    }
+                }
+            });
+            futures_util::future::join_all(futs).await
+        }
+    }
+}
+
+fn bench_body(
+    prompt: &BenchPromptPayload,
+    n_predict: usize,
+    id_slot: Option<usize>,
+    cache_prompt: bool,
+) -> serde_json::Value {
     // Pin deterministic greedy sampling with all penalties disabled so server-level CLI
     // sampler flags (e.g. M DEFAULTS presence_penalty or custom repeat_penalty) never leak
     // into benchmark runs or distort speculative decoding acceptance.
     let mut body = serde_json::json!({
-        "prompt": prompt,
+        "prompt": prompt.to_json(),
         "n_predict": n_predict,
         "temperature": 0.0,
         "top_k": 1,
@@ -124,26 +208,35 @@ fn bench_body(prompt: &str, n_predict: usize, parallel_index: Option<usize>) -> 
         "stream": true,
         "return_progress": true,
         "sse_ping_interval": 1,
-        "cache_prompt": false,
+        "cache_prompt": cache_prompt,
+        "no_checkpoint": true,
         "ignore_eos": true,
     });
     if let Some(slot) = id_slot {
-        body["id_slot"] = serde_json::json!(slot);
+        body["id_slot"] = serde_json::json!(slot as i64);
     }
     body
 }
 
-async fn engine_slot_count(client: &reqwest::Client, port: u16) -> usize {
+/// Probe live `/slots` once for both slot count and minimum per-slot `n_ctx`.
+async fn probe_engine_slots(client: &reqwest::Client, port: u16) -> (usize, usize) {
     if let Ok(resp) = client
         .get(format!("http://127.0.0.1:{port}/slots"))
         .send()
         .await
     {
         if let Ok(slots) = resp.json::<Vec<serde_json::Value>>().await {
-            return slots.len().max(1);
+            let count = slots.len().max(1);
+            let min_n_ctx = slots
+                .iter()
+                .filter_map(|s| s.get("n_ctx").and_then(|v| v.as_u64()).map(|n| n as usize))
+                .filter(|n| *n > 0)
+                .min()
+                .unwrap_or(0);
+            return (count, min_n_ctx);
         }
     }
-    1
+    (1, 0)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -155,7 +248,8 @@ struct WaveWindowSample {
 
 /// Tracks steady-state parallel decode: opens when every concurrent feed has produced
 /// its first token and closes when the first feed finishes, excluding staggered prefill
-/// ramps and end-of-wave drain tails.
+/// ramps and end-of-wave drain tails. Also tracks the full active decode span
+/// (`[first_any_token_at, last_stop_at]`) so a collapsed wave falls back honestly.
 struct ParallelWaveTracker {
     expected: usize,
     launch_start: Instant,
@@ -166,6 +260,8 @@ struct ParallelWaveTracker {
     start_tokens: Vec<u64>,
     wave_end: Option<Instant>,
     end_tokens: Vec<u64>,
+    first_any_token_at: Option<Instant>,
+    last_stop_at: Option<Instant>,
 }
 
 impl ParallelWaveTracker {
@@ -180,6 +276,8 @@ impl ParallelWaveTracker {
             start_tokens: Vec::new(),
             wave_end: None,
             end_tokens: Vec::new(),
+            first_any_token_at: None,
+            last_stop_at: None,
         }
     }
 
@@ -192,6 +290,9 @@ impl ParallelWaveTracker {
             self.per_feed_decoded[feed_idx] = decoded;
             if prev == 0 {
                 self.started_count += 1;
+                if self.first_any_token_at.is_none() {
+                    self.first_any_token_at = Some(now);
+                }
             }
         }
         if self.wave_start.is_none() && !self.any_finished && self.started_count == self.expected {
@@ -200,6 +301,7 @@ impl ParallelWaveTracker {
         }
         if is_stop {
             self.any_finished = true;
+            self.last_stop_at = Some(now);
             if self.wave_start.is_some() && self.wave_end.is_none() {
                 self.wave_end = Some(now);
                 self.end_tokens = self.per_feed_decoded.clone();
@@ -227,6 +329,12 @@ impl ParallelWaveTracker {
             None
         }
     }
+
+    fn decode_span_ms(&self) -> Option<f64> {
+        let (first, last) = (self.first_any_token_at?, self.last_stop_at?);
+        let ms = last.saturating_duration_since(first).as_secs_f64() * 1000.0;
+        (ms > 1.0).then_some(ms)
+    }
 }
 
 async fn run_one_completion(
@@ -239,34 +347,128 @@ async fn run_one_completion(
     Ok(stats_from_completion(&parsed))
 }
 
-async fn run_measured_completions(
+fn emit_tg_progress(
+    app_handle: &tauri::AppHandle,
+    port: u16,
+    phase: &str,
+    run: usize,
+    total: usize,
+    effective_length: usize,
+    warmup_skipped: bool,
+    parallel_requests: usize,
+) {
+    crate::ipc_emit::emit_guarded(
+        app_handle,
+        "bench-tg-progress",
+        serde_json::json!({
+            "port": port,
+            "phase": phase,
+            "run": run,
+            "total": total,
+            "effectiveLength": effective_length,
+            "warmupSkipped": warmup_skipped,
+            "parallelRequests": parallel_requests,
+        }),
+    );
+}
+
+async fn run_two_phase_parallel(
+    app_handle: &tauri::AppHandle,
     client: &reqwest::Client,
     url: &str,
-    prompt: &str,
+    feeds: &[LockstepFeedPrompts],
     n_predict: usize,
-    parallel_requests: usize,
     port: u16,
-) -> Result<(Vec<RunStats>, f64, Option<WaveWindowSample>), String> {
-    let n = parallel_requests.max(1);
-    if n == 1 {
-        let body = bench_body(prompt, n_predict, None);
-        let stats = run_one_completion(client, url, &body, port).await?;
-        return Ok((vec![stats], 0.0, None));
+    phase_label: &str,
+    run_idx: usize,
+    total_runs: usize,
+    warmup_skipped: bool,
+) -> Result<RunStats, String> {
+    let n = feeds.len().max(1);
+
+    // ── Phase 1: pure parallel prefill barrier (n_predict=0, cache_prompt=false) ──
+    emit_tg_progress(
+        app_handle,
+        port,
+        "prefill",
+        run_idx,
+        total_runs,
+        TG_PREFILL_TARGET_TOKENS,
+        warmup_skipped,
+        n,
+    );
+    bench_session_log(&format!(
+        "[BENCH_TG] phase1 prefill×{n} barrier ({phase_label})"
+    ));
+
+    let p1_start = Instant::now();
+    let mut p1_set = JoinSet::new();
+    for (i, feed) in feeds.iter().enumerate() {
+        let client = client.clone();
+        let url = url.to_string();
+        let prompt = feed.phase1.clone();
+        p1_set.spawn(async move {
+            let body = bench_body(&prompt, 0, Some(i), false);
+            let res = run_one_completion(&client, &url, &body, port).await;
+            (i, res)
+        });
     }
 
-    bench_session_log(&format!("[BENCH_TG] launching parallel×{n} completion feeds"));
+    let mut p1_prompt_tokens: usize = 0;
+    while let Some(joined) = p1_set.join_next().await {
+        let (_i, res) = joined.map_err(|e| format!("Prefill barrier task failed: {e}"))?;
+        match res {
+            Ok(stats) => {
+                p1_prompt_tokens += stats.prompt_tokens;
+            }
+            Err(e) => {
+                p1_set.abort_all();
+                while p1_set.join_next().await.is_some() {}
+                return Err(e);
+            }
+        }
+    }
+    let p1_wall_ms = p1_start.elapsed().as_secs_f64() * 1000.0;
+    let p1_sys_pp_tps = if p1_wall_ms > 1.0 && p1_prompt_tokens > 0 {
+        (p1_prompt_tokens as f64 / p1_wall_ms) * 1000.0
+    } else {
+        0.0
+    };
+    bench_session_log(&format!(
+        "[BENCH_TG] phase1 prefill×{n} done in {p1_wall_ms:.0} ms | p_tok={p1_prompt_tokens} sys_pp={p1_sys_pp_tps:.1} t/s"
+    ));
+
+    if bench_cancel::stop_after_current_requested(port) {
+        return Err(bench_cancel::STOPPED_ERR.to_string());
+    }
+
+    // ── Phase 2: lockstep parallel decode (cache_prompt=true, +1 tok -> all slots enter TG together) ──
+    emit_tg_progress(
+        app_handle,
+        port,
+        phase_label,
+        run_idx,
+        total_runs,
+        n_predict,
+        warmup_skipped,
+        n,
+    );
+    bench_session_log(&format!(
+        "[BENCH_TG] phase2 decode×{n} lockstep ({phase_label}, n_predict={n_predict})"
+    ));
+
     let wall_start = Instant::now();
     let tracker = Arc::new(Mutex::new(ParallelWaveTracker::new(n, wall_start)));
     let mut set = JoinSet::new();
 
-    for i in 0..n {
+    for (i, feed) in feeds.iter().enumerate() {
         let client = client.clone();
         let url = url.to_string();
-        let prompt = prompt.to_string();
+        let prompt = feed.phase2.clone();
         let tracker = tracker.clone();
         set.spawn(async move {
             let req_start = Instant::now();
-            let body = bench_body(&prompt, n_predict, Some(i));
+            let body = bench_body(&prompt, n_predict, Some(i), true);
             let cb: bench_cancel::TokenProgressCb = Box::new(move |decoded, is_stop| {
                 if let Ok(mut t) = tracker.lock() {
                     t.record(i, decoded, is_stop, Instant::now());
@@ -286,21 +488,16 @@ async fn run_measured_completions(
         match result {
             Ok(stats) => {
                 bench_session_log(&format!(
-                    "[BENCH_TG] parallel feed {} done in {:.0} ms | g_tok={} gen={:.1} t/s p_ms={:.0} pred_ms={:.0}",
+                    "[BENCH_TG] parallel feed {} done in {:.0} ms | g_tok={} gen={:.1} t/s p_ms={:.0} pred_ms={:.0} cache={}",
                     i,
                     elapsed_ms,
                     stats.gen_tokens,
                     stats.gen_tps,
                     stats.prompt_ms,
                     stats.predicted_ms,
+                    stats.cache_tokens,
                 ));
                 runs.push(stats);
-            }
-            Err(e) if bench_cancel::is_stopped_err(&e) => {
-                // Abort siblings so STOP does not wait for the whole fan-out.
-                set.abort_all();
-                while set.join_next().await.is_some() {}
-                return Err(e);
             }
             Err(e) => {
                 set.abort_all();
@@ -311,25 +508,42 @@ async fn run_measured_completions(
     }
 
     let wall_ms = wall_start.elapsed().as_secs_f64() * 1000.0;
-    let wave_sample = tracker.lock().ok().and_then(|t| t.sample());
+    let (wave_sample, decode_span_ms) = tracker
+        .lock()
+        .ok()
+        .map(|t| (t.sample(), t.decode_span_ms()))
+        .unwrap_or((None, None));
+    let cached_feeds = runs.iter().filter(|r| r.cache_tokens > 0).count();
+    let p2_eval_tokens: usize = runs.iter().map(|r| r.prompt_tokens).sum();
     bench_session_log(&format!(
-        "[BENCH_TG] parallel×{n} wall {wall_ms:.0} ms ({} feeds)",
+        "[BENCH_TG] phase2 decode×{n} wall {wall_ms:.0} ms ({} feeds, cache_hits={cached_feeds}/{n}, p2_eval={p2_eval_tokens} tok)",
         runs.len()
     ));
-    Ok((runs, wall_ms, wave_sample))
+
+    let mut agg = aggregate_parallel_runs(&runs, wall_ms, n, wave_sample, decode_span_ms);
+    // `tokens_evaluated` in llama-server Phase 2 includes cached prefix tokens (`p1 + n`),
+    // so taking `max` reports the true prompt context without double-counting Phase 1.
+    agg.prompt_tokens = p2_eval_tokens.max(p1_prompt_tokens);
+    agg.prompt_ms = p1_wall_ms;
+    if p1_sys_pp_tps > 0.0 {
+        agg.prompt_tps = p1_sys_pp_tps;
+    }
+    Ok(agg)
 }
 
 /// Concurrent multi-slot headline TG.
 ///
-/// llama `print_timing` eval line is per-slot (e.g. 57.9 t/s). Fully overlapped ×N
-/// capacity is `sum(per-slot gen_tps)` ≈ `sum(tokens) / max(predicted_ms)`.
-/// HTTP wall often includes prefill + response drain (~total_time) and under-reports
-/// (e.g. 379 vs 465). Never use HTTP wall when engine timings exist.
+/// Prefers `steady_wave` (all feeds decoding simultaneously, excluding ramp & drain tail).
+/// When `steady_wave` is unavailable, `sum_engine` is ONLY valid when every feed actually
+/// overlapped in time (`min_predicted_ms >= 0.80 * wall_decode_ms`); if feeds staggered so
+/// badly that early feeds finished before late feeds started, summing per-feed rates is
+/// physically invalid and we fall back to true `decode_span` / wall throughput instead.
 fn aggregate_parallel_runs(
     runs: &[RunStats],
     wall_ms: f64,
     parallel_requests: usize,
     wave_window: Option<WaveWindowSample>,
+    decode_span_ms: Option<f64>,
 ) -> RunStats {
     if runs.is_empty() {
         return RunStats {
@@ -339,13 +553,30 @@ fn aggregate_parallel_runs(
             gen_tokens: 0,
             prompt_ms: 0.0,
             predicted_ms: 0.0,
+            cache_tokens: 0,
         };
     }
 
     let n = runs.len() as f64;
     let total_gen: usize = runs.iter().map(|r| r.gen_tokens).sum();
     let total_prompt: usize = runs.iter().map(|r| r.prompt_tokens).sum();
+    let total_cache: usize = runs.iter().map(|r| r.cache_tokens).sum();
+    let min_prompt_ms = runs
+        .iter()
+        .map(|r| r.prompt_ms)
+        .fold(f64::INFINITY, f64::min);
+    let min_prompt_ms = if min_prompt_ms.is_finite() { min_prompt_ms } else { 0.0 };
     let max_prompt_ms = runs.iter().map(|r| r.prompt_ms).fold(0.0f64, f64::max);
+    let min_predicted_ms = runs
+        .iter()
+        .map(|r| r.predicted_ms)
+        .filter(|m| *m > 0.0)
+        .fold(f64::INFINITY, f64::min);
+    let min_predicted_ms = if min_predicted_ms.is_finite() {
+        min_predicted_ms
+    } else {
+        0.0
+    };
     let max_predicted_ms = runs.iter().map(|r| r.predicted_ms).fold(0.0f64, f64::max);
     let avg_prompt_tps = runs.iter().map(|r| r.prompt_tps).sum::<f64>() / n;
     let avg_gen_tps = runs.iter().map(|r| r.gen_tps).sum::<f64>() / n;
@@ -355,7 +586,7 @@ fn aggregate_parallel_runs(
     } else {
         0.0
     };
-    let wall_decode_ms = (wall_ms - max_prompt_ms).max(0.0);
+    let wall_decode_ms = (wall_ms - min_prompt_ms).max(0.0);
     let wall_decode_tps = if wall_decode_ms > 1.0 && total_gen > 0 {
         (total_gen as f64 / wall_decode_ms) * 1000.0
     } else {
@@ -366,6 +597,13 @@ fn aggregate_parallel_runs(
     } else {
         0.0
     };
+    let decode_span_tps = decode_span_ms.and_then(|ms| {
+        if ms > 1.0 && total_gen > 0 {
+            Some(((total_gen as f64 / ms) * 1000.0, ms))
+        } else {
+            None
+        }
+    });
 
     let steady_wave_tps = wave_window.and_then(|w| {
         if w.wave_ms >= 500.0 && w.wave_tokens >= parallel_requests as u64 {
@@ -375,21 +613,28 @@ fn aggregate_parallel_runs(
         }
     });
 
-    // Prefer steady_wave (all feeds decoding simultaneously, excludes staggered PP ramp).
-    // Else sum(engine gen_tps), then tokens/max(predicted_ms), then HTTP wall.
+    // Guard `sum_engine`: summing per-feed decode rates is only valid when feeds actually
+    // ran concurrently across most of the decode wall (not staggered non-overlapping runs).
+    let feeds_overlapped =
+        wall_decode_ms <= 1.0 || (min_predicted_ms > 0.0 && min_predicted_ms >= 0.80 * wall_decode_ms);
+
     let (system_gen_tps, decode_window_ms, src) = if let Some((tps, w)) = steady_wave_tps {
         (tps, w.wave_ms, "steady_wave")
-    } else if sum_engine_gen_tps > 0.0 {
+    } else if feeds_overlapped && sum_engine_gen_tps > 0.0 {
         let win = if max_predicted_ms > 1.0 {
             max_predicted_ms
         } else {
             wall_decode_ms.max(1.0)
         };
         (sum_engine_gen_tps, win, "sum_engine")
-    } else if engine_window_tps > 0.0 {
+    } else if feeds_overlapped && engine_window_tps > 0.0 {
         (engine_window_tps, max_predicted_ms, "max_predicted")
+    } else if let Some((tps, ms)) = decode_span_tps {
+        (tps, ms, "decode_span")
     } else if wall_decode_tps > 0.0 {
         (wall_decode_tps, wall_decode_ms, "http_wall_decode")
+    } else if wall_raw_tps > 0.0 {
+        (wall_raw_tps, wall_ms.max(1.0), "http_wall_raw")
     } else {
         (0.0, wall_ms.max(1.0), "none")
     };
@@ -399,7 +644,9 @@ fn aggregate_parallel_runs(
             "wave {:.1} (tok={} ms={:.0} ramp={:.0})",
             tps, w.wave_tokens, w.wave_ms, w.ramp_ms
         ),
-        None => "wave -".to_string(),
+        None => format!(
+            "wave - (overlapped={feeds_overlapped} min_pred={min_predicted_ms:.0})"
+        ),
     };
 
     bench_session_log(&format!(
@@ -424,9 +671,9 @@ fn aggregate_parallel_runs(
         gen_tokens: total_gen,
         prompt_ms: max_prompt_ms,
         predicted_ms: decode_window_ms,
+        cache_tokens: total_cache,
     }
 }
-
 
 #[tauri::command(rename_all = "camelCase")]
 pub async fn cmd_burst_bench(
@@ -444,7 +691,7 @@ pub async fn cmd_burst_bench(
     // 0 = ENGINE MAX: probe live /slots and run every slot the engine started with.
     let probe_pool = if raw_requested == 0 { 128 } else { raw_requested.clamp(1, 256) };
     let client = bench_cancel::bench_http_client(probe_pool)?;
-    let engine_slots = engine_slot_count(&client, port).await;
+    let (engine_slots, min_slot_n_ctx) = probe_engine_slots(&client, port).await;
     let requested_parallel = if raw_requested == 0 {
         engine_slots.clamp(1, 256)
     } else {
@@ -460,11 +707,21 @@ pub async fn cmd_burst_bench(
         );
     }
 
+    if min_slot_n_ctx > 0 && TG_PREFILL_TARGET_TOKENS + n_predict > min_slot_n_ctx {
+        log::warn!(
+            "[BENCH_TG] prompt (~{}) + n_predict ({}) exceeds per-slot n_ctx ({}) — decode may truncate at context limit",
+            TG_PREFILL_TARGET_TOKENS,
+            n_predict,
+            min_slot_n_ctx
+        );
+    }
+
     bench_session_log(&format!(
-        "[BENCH_TG] start | n_predict={} parallel={} engine_slots={} mode={} prefill_target={}",
+        "[BENCH_TG] start | n_predict={} parallel={} engine_slots={} min_slot_n_ctx={} mode={} prefill_target={}",
         n_predict,
         parallel_requests,
         engine_slots,
+        min_slot_n_ctx,
         bench_prompt_mode,
         TG_PREFILL_TARGET_TOKENS
     ));
@@ -472,22 +729,48 @@ pub async fn cmd_burst_bench(
     let warmup_runs = if tg_warmup_enabled { 1 } else { 0 };
     let total_runs = warmup_runs + 1;
 
-    release_all_slots(&client, port, "before benchmark").await;
-
-    // One calibrated prefill for warmup + measured — decode length alone varies via n_predict.
-    let bench_prompt_text = match bench_prompts::build_prompt_for_token_target(
-        &client,
-        port,
-        TG_PREFILL_TARGET_TOKENS,
-        &bench_prompt_mode,
-        "[BENCH_TG]",
-    )
-    .await
-    {
-        Ok(text) => text,
-        Err(e) if e == "Stopped" => return Ok(bench_stopped_result(parallel_requests)),
-        Err(e) => return Err(e),
-    };
+    // Build calibrated prompt(s): single calibrated text for x1, or N rotated lockstep
+    // `(phase1, phase2)` pairs for xN so multi-slot feeds stay length-matched and diverse.
+    let single_prompt: Option<BenchPromptPayload>;
+    let parallel_feeds: Vec<LockstepFeedPrompts>;
+    if parallel_requests == 1 {
+        let text = match bench_prompts::build_prompt_for_token_target(
+            &client,
+            port,
+            TG_PREFILL_TARGET_TOKENS,
+            &bench_prompt_mode,
+            "[BENCH_TG]",
+        )
+        .await
+        {
+            Ok(text) => text,
+            Err(e) if bench_cancel::is_stopped_err(&e) => {
+                return Ok(bench_stopped_result(parallel_requests));
+            }
+            Err(e) => return Err(e),
+        };
+        single_prompt = Some(BenchPromptPayload::Text(text));
+        parallel_feeds = Vec::new();
+    } else {
+        let rotated = match bench_prompts::build_parallel_prompts_for_token_target(
+            &client,
+            port,
+            TG_PREFILL_TARGET_TOKENS,
+            &bench_prompt_mode,
+            parallel_requests,
+            "[BENCH_TG]",
+        )
+        .await
+        {
+            Ok(list) => list,
+            Err(e) if bench_cancel::is_stopped_err(&e) => {
+                return Ok(bench_stopped_result(parallel_requests));
+            }
+            Err(e) => return Err(e),
+        };
+        parallel_feeds = build_lockstep_feed_pairs(&client, port, &rotated).await;
+        single_prompt = None;
+    }
 
     let mut measured_run: Option<RunStats> = None;
     let mut measured_parallel = 1usize;
@@ -501,55 +784,54 @@ pub async fn cmd_burst_bench(
 
         let is_warmup = run < warmup_runs;
         let phase = if is_warmup { "warmup" } else { "measured" };
+        // Warmup matches the measured concurrency so multi-slot CUDA graphs are actually warm.
+        let run_parallel = parallel_requests;
         let effective_length = if is_warmup {
-            TG_PREFILL_TARGET_TOKENS
+            if run_parallel > 1 {
+                TG_PARALLEL_WARMUP_TOKENS
+            } else {
+                TG_PREFILL_TARGET_TOKENS
+            }
         } else {
             n_predict
         };
-        let run_parallel = if is_warmup { 1 } else { parallel_requests };
 
-        crate::ipc_emit::emit_guarded(
-            &app_handle,
-            "bench-tg-progress",
-            serde_json::json!({
-                "port": port,
-                "phase": phase,
-                "run": run + 1,
-                "total": total_runs,
-                "effectiveLength": effective_length,
-                "warmupSkipped": warmup_runs == 0,
-                "parallelRequests": run_parallel,
-            }),
-        );
+        let outcome = if run_parallel > 1 {
+            run_two_phase_parallel(
+                &app_handle,
+                &client,
+                &url,
+                &parallel_feeds,
+                effective_length,
+                port,
+                phase,
+                run + 1,
+                total_runs,
+                warmup_runs == 0,
+            )
+            .await
+        } else {
+            emit_tg_progress(
+                &app_handle,
+                port,
+                phase,
+                run + 1,
+                total_runs,
+                effective_length,
+                warmup_runs == 0,
+                1,
+            );
+            let prompt = single_prompt.as_ref().expect("single prompt initialized");
+            let body = bench_body(prompt, effective_length, None, false);
+            run_one_completion(&client, &url, &body, port).await
+        };
 
-        match run_measured_completions(
-            &client,
-            &url,
-            &bench_prompt_text,
-            effective_length,
-            run_parallel,
-            port,
-        )
-        .await
-        {
-            Ok((runs, wall_ms, wave_sample)) => {
-                let summary = if run_parallel > 1 {
-                    let agg = aggregate_parallel_runs(&runs, wall_ms, run_parallel, wave_sample);
-                    if !runs.is_empty() {
-                        measured_per_request_gen_tps = Some(agg.gen_tps / runs.len() as f64);
-                    }
-                    measured_aggregate_gen_tps = Some(agg.gen_tps);
-                    agg
-                } else {
-                    runs.into_iter().next().unwrap_or(RunStats {
-                        prompt_tps: 0.0,
-                        gen_tps: 0.0,
-                        prompt_tokens: 0,
-                        gen_tokens: 0,
-                        prompt_ms: 0.0,
-                        predicted_ms: 0.0,
-                    })
-                };
+        match outcome {
+            Ok(summary) => {
+                if !is_warmup && run_parallel > 1 {
+                    measured_per_request_gen_tps = Some(summary.gen_tps / run_parallel as f64);
+                    measured_aggregate_gen_tps = Some(summary.gen_tps);
+                }
 
                 bench_session_log(&format!(
                     "[BENCH_TG] run {} | mode={} | parallel={} | prefill: {:.1} TPS | gen: {:.1} TPS | p_tok={} g_tok={} p_ms={:.0} pred_ms={:.0}",
@@ -578,10 +860,6 @@ pub async fn cmd_burst_bench(
         if bench_cancel::stop_after_current_requested(port) {
             return Ok(bench_stopped_result(parallel_requests));
         }
-
-        if is_warmup {
-            release_all_slots(&client, port, "after warmup for cold measured run").await;
-        }
     }
 
     let run = match measured_run {
@@ -602,8 +880,9 @@ pub async fn cmd_burst_bench(
         }
     };
 
-    let itl_ms = if run.gen_tps > 0.0 {
-        1000.0 / run.gen_tps
+    let per_req_tps_for_itl = measured_per_request_gen_tps.unwrap_or(run.gen_tps);
+    let itl_ms = if per_req_tps_for_itl > 0.0 {
+        1000.0 / per_req_tps_for_itl
     } else {
         0.0
     };
@@ -676,7 +955,7 @@ mod tests {
         } else {
             0.0
         };
-        let prompt_tokens = 550usize;
+        let prompt_tokens = 512usize;
         let prompt_tps = if prompt_ms > 0.0 {
             (prompt_tokens as f64 / prompt_ms) * 1000.0
         } else {
@@ -689,10 +968,11 @@ mod tests {
             gen_tokens,
             prompt_ms,
             predicted_ms,
+            cache_tokens: 0,
         }
     }
 
-    /// User repro: ×8 @ ~57.87 t/s/slot. Fat HTTP wall (~total_time) must not win.
+    /// Fully overlapped ×8 @ ~57.87 t/s/slot without a wave sample uses engine sum, not fat wall.
     #[test]
     fn parallel_aggregate_uses_engine_sum_not_fat_wall() {
         let runs: Vec<RunStats> = (0..8)
@@ -702,9 +982,8 @@ mod tests {
                 slot(512, predicted_ms, prompt_ms)
             })
             .collect();
-        // ~11s total-time-like wall (PP+TG) — old path reported ~379.
         let wall_ms = 11_050.0;
-        let agg = aggregate_parallel_runs(&runs, wall_ms, 8, None);
+        let agg = aggregate_parallel_runs(&runs, wall_ms, 8, None, None);
         let expected_sum: f64 = runs.iter().map(|r| r.gen_tps).sum();
         assert!(
             (agg.gen_tps - expected_sum).abs() < 0.5,
@@ -717,8 +996,6 @@ mod tests {
             "expected ~463, got {}",
             agg.gen_tps
         );
-        // Fat wall would be ~370-390 — must not regress.
-        assert!(agg.gen_tps > 400.0, "regressed to wall-ish {}", agg.gen_tps);
     }
 
     #[test]
@@ -727,23 +1004,52 @@ mod tests {
             RunStats {
                 prompt_tps: 0.0,
                 gen_tps: 0.0,
-                prompt_tokens: 550,
+                prompt_tokens: 512,
                 gen_tokens: 512,
                 prompt_ms: 2000.0,
                 predicted_ms: 8000.0,
+                cache_tokens: 0,
             },
             RunStats {
                 prompt_tps: 0.0,
                 gen_tps: 0.0,
-                prompt_tokens: 550,
+                prompt_tokens: 512,
                 gen_tokens: 512,
                 prompt_ms: 2100.0,
                 predicted_ms: 8100.0,
+                cache_tokens: 0,
             },
         ];
-        let agg = aggregate_parallel_runs(&runs, 12_000.0, 2, None);
+        let agg = aggregate_parallel_runs(&runs, 10_200.0, 2, None, None);
         // 1024 / 8100 * 1000 ≈ 126.4
         assert!((agg.gen_tps - 126.4).abs() < 1.0, "got {}", agg.gen_tps);
+    }
+
+    /// Repro of x128 wave collapse where early feeds finish before late feeds start:
+    /// summing non-overlapping per-feed rates inflated headline from ~1,800 to ~4,958.
+    #[test]
+    fn parallel_aggregate_never_sums_non_overlapping_feeds_when_wave_collapses() {
+        let runs: Vec<RunStats> = (0..128)
+            .map(|i| {
+                // Early feeds ran slow during ramp (10-15s), late feeds ran fast during drain (4-6s).
+                let predicted_ms = if i < 64 {
+                    10_500.0 + (i as f64) * 50.0
+                } else {
+                    4_200.0 + ((127 - i) as f64) * 60.0
+                };
+                slot(256, predicted_ms, 250.0)
+            })
+            .collect();
+        let sum_engine: f64 = runs.iter().map(|r| r.gen_tps).sum();
+        assert!(sum_engine > 4_000.0, "test fixture should have inflated sum_engine");
+
+        let agg = aggregate_parallel_runs(&runs, 18_523.0, 128, None, Some(18_250.0));
+        // Honest active decode span: 32768 / 18.25s ≈ 1795.5 TPS (never inflated sum_engine).
+        assert!(
+            (agg.gen_tps - 1795.5).abs() < 5.0,
+            "expected honest decode_span ~1795.5, got {}",
+            agg.gen_tps
+        );
     }
 
     #[test]
@@ -782,8 +1088,10 @@ mod tests {
         tracker.record(0, 16, true, launch + Duration::from_millis(100));
         tracker.record(1, 16, false, launch + Duration::from_millis(200));
         tracker.record(2, 16, false, launch + Duration::from_millis(300));
-        tracker.record(3, 16, false, launch + Duration::from_millis(400));
+        tracker.record(3, 16, true, launch + Duration::from_millis(400));
         assert!(tracker.sample().is_none());
+        let span = tracker.decode_span_ms().expect("active decode span");
+        assert!((span - 300.0).abs() < 1.0, "got {span}");
     }
 
     #[test]
@@ -795,7 +1103,7 @@ mod tests {
             wave_ms: 10_000.0,
             ramp_ms: 5_800.0,
         });
-        let agg = aggregate_parallel_runs(&runs, 28_000.0, 32, wave);
+        let agg = aggregate_parallel_runs(&runs, 28_000.0, 32, wave, Some(26_000.0));
         assert!((agg.gen_tps - 854.4).abs() < 0.5, "got {}", agg.gen_tps);
         assert!((agg.predicted_ms - 10_000.0).abs() < 1.0);
     }

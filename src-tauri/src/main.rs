@@ -551,6 +551,7 @@ async fn main() {
             burst_bench::cmd_burst_bench,
             bench_pp_burst::cmd_bench_pp_burst,
             bench_cancel::cmd_cancel_bench,
+            bench_cancel::cmd_clear_bench_kv,
             fusion::emit::get_fusion_snapshots,
             debug_flags::get_debug_flags,
             session_log::get_session_log_status,

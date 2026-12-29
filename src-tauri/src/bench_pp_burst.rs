@@ -4,7 +4,7 @@
 //! Generates a synthetic prompt targeting ~N tokens, POSTs to /completion with n_predict=0,
 //! and returns prefill TPS from engine-reported timings.
 
-use crate::bench_cancel::{self, post_json, release_all_slots, BenchPortGuard};
+use crate::bench_cancel::{self, post_json, BenchPortGuard};
 use crate::bench_prompts::{self, TG_PREFILL_TARGET_TOKENS};
 use serde::Serialize;
 
@@ -81,9 +81,6 @@ pub async fn cmd_bench_pp_burst(
     };
     let max_prompt_tokens = if slot_n_ctx > 0 { Some(pp_budget) } else { None };
 
-    // Release all slot KV caches once before the benchmark loop to prevent prompt caching from skewing results.
-    release_all_slots(&client, port, "before benchmark").await;
-
     let spec_before = crate::bench_archive::spec_counters(port).await;
     let mut samples: Vec<RunStats> = Vec::with_capacity(measured_runs);
 
@@ -134,6 +131,7 @@ pub async fn cmd_bench_pp_burst(
             "return_progress": true,
             "sse_ping_interval": 1,
             "cache_prompt": false,
+            "no_checkpoint": true,
         });
 
         match post_json(&client, &url, &body, port).await {
