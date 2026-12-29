@@ -32,6 +32,7 @@ import {
   removeStorage,
   resolveGroupOrder,
   loadForecastTwoPoint,
+  loadCatalogEndpointsAbCompare,
   loadCatalogEndpointsAutoHarness,
   writeJsonStorage,
   writeStorage,
@@ -286,8 +287,17 @@ function nextEngineAlias(stack: StackEntry[]): string {
   return "ENGINE_1";
 }
 
-function resolveUniqueAlias(requested: string, stack: StackEntry[]): string {
+function resolveUniqueAlias(
+  requested: string,
+  stack: StackEntry[],
+  extraUsed?: Iterable<string>,
+): string {
   const used = collectActiveAliases(stack);
+  if (extraUsed) {
+    for (const alias of extraUsed) {
+      if (alias) used.add(alias);
+    }
+  }
   if (!used.has(requested)) return requested;
   let suffix = 2;
   while (used.has(`${requested}_${suffix}`)) suffix++;
@@ -2871,7 +2881,11 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
           : seat.role === "worker"
             ? "WORKER"
             : (seat.label || m.name || "ENGINE").slice(0, 24);
-      const finalAlias = resolveUniqueAlias(aliasBase, stack);
+      const finalAlias = resolveUniqueAlias(
+        aliasBase,
+        stack,
+        runningSlots.map((s) => s.alias),
+      );
       const port = resolveSeatLaunchPort(seat);
 
       // Per-seat topology: never reuse the panel's FIT manifest (wrong model).
@@ -2947,7 +2961,8 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
   const launchEndpointSet = useCallback(
     async (setIndex: number, endpointIds: string[]) => {
       const wanted = new Set(endpointIds);
-      const all = loadCatalogSets()[setIndex as 0 | 1 | 2 | 3 | 4] ?? [];
+      const sets = loadCatalogSets();
+      const all = sets[setIndex] ?? [];
       const filled = all.filter((e) => wanted.has(e.id));
       if (filled.length === 0) {
         dispatchAppEvent(EVENTS.launchError, { message: "Endpoints: the set is empty" });
@@ -3011,6 +3026,9 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
       }
 
       fusionDisplay.setMode(seats.length > 1 ? "dual" : "single");
+      if (seats.length > 1 && loadCatalogEndpointsAbCompare()) {
+        fusionDisplay.setOrient("stack");
+      }
 
       // Sequential by design: Full Auto topology must see each prior seat's
       // provisional VRAM, or both seats pick the same freest GPU.

@@ -1,0 +1,156 @@
+/* Co-located styles for the center A/B comparison strip between dual Fusion panes.
+   High-contrast solid accent ribbon across ARCTIC / SLATE / MATRIX for instant scannability
+   and share-card screenshots. Tokens only — zero color literals, zero [data-theme] forks. */
+
+.barStack {
+  flex: 0 0 auto;
+  width: 100%;
+  min-height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 3px 12px;
+  border-top: 1px solid color-mix(in srgb, var(--theme-chip-solid-text) 22%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--theme-chip-solid-text) 22%, transparent);
+  background: var(--theme-chip-solid-bg);
+  color: var(--theme-chip-solid-text);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--fixed-white) 22%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, var(--fixed-black) 20%, transparent);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  user-select: none;
+}
+
+.barSideWrap {
+  position: relative;
+  flex: 0 0 1px;
+  width: 1px;
+  align-self: stretch;
+  background: color-mix(in srgb, var(--theme-chip-solid-bg) 70%, var(--theme-border));
+  z-index: 25;
+}
+
+.barSidePill {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 10px;
+  border-radius: 3px;
+  border: 1px solid color-mix(in srgb, var(--theme-chip-solid-text) 28%, transparent);
+  background: var(--theme-chip-solid-bg);
+  color: var(--theme-chip-solid-text);
+  box-shadow:
+    0 3px 12px color-mix(in srgb, var(--fixed-black) 42%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--fixed-white) 22%, transparent);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.dirBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--theme-chip-solid-text) 34%, transparent);
+  background: color-mix(in srgb, var(--theme-chip-solid-text) 14%, transparent);
+  color: var(--theme-chip-solid-text);
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  line-height: 1.2;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.dirBtn:hover {
+  border-color: color-mix(in srgb, var(--theme-chip-solid-text) 62%, transparent);
+  background: color-mix(in srgb, var(--theme-chip-solid-text) 22%, transparent);
+}
+
+.dirSwap {
+  opacity: 0.85;
+}
+
+.items {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.metric {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.lab {
+  font-size: var(--type-hairline);
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: color-mix(in srgb, var(--theme-chip-solid-text) 72%, transparent);
+}
+
+.val {
+  font-size: var(--type-micro);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: var(--theme-chip-solid-text);
+}
+
+.valHero {
+  font-size: var(--type-md);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.sub {
+  font-size: var(--type-hairline);
+  font-weight: 700;
+  color: color-mix(in srgb, var(--theme-chip-solid-text) 74%, transparent);
+}
+
+.pos {
+  color: var(--theme-chip-solid-text);
+}
+
+.neg {
+  padding: 1px 5px;
+  border-radius: 2px;
+  background: var(--theme-danger);
+  color: var(--fixed-white);
+}
+
+.neu {
+  color: color-mix(in srgb, var(--theme-chip-solid-text) 88%, transparent);
+}
+
+.sep {
+  color: color-mix(in srgb, var(--theme-chip-solid-text) 32%, transparent);
+  font-size: var(--type-micro);
+  flex-shrink: 0;
+}
+
+.waiting {
+  font-size: var(--type-hairline);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: color-mix(in srgb, var(--theme-chip-solid-text) 82%, transparent);
+  white-space: nowrap;
+}

@@ -112,6 +112,70 @@ describe("resolveLaunchPlan", () => {
     expect(plan.errors.length).toBeGreaterThan(0);
     expect(plan.launch).toHaveLength(0);
   });
+
+  it("matches same-model A/B endpoints by binary profile and never binds two seats to one slot", () => {
+    const vanilla = captureSeatFromPanel({
+      model,
+      providerId: "ggml-master",
+      binaryProfile: "vanilla",
+      policyId: "full_auto",
+      config: {},
+      role: "brain",
+      seatId: "ep-vanilla",
+    });
+    const blackwell = captureSeatFromPanel({
+      model,
+      providerId: "ggml-master",
+      binaryProfile: "blackwell",
+      policyId: "full_auto",
+      config: {},
+      role: "worker",
+      seatId: "ep-blackwell",
+    });
+
+    // Only vanilla is up: vanilla binds, blackwell launches fresh instead of colliding.
+    const halfUp = resolveLaunchPlan({
+      seats: [vanilla, blackwell],
+      stack: [
+        running({
+          idx: 0,
+          port: 8888,
+          model_path: "C:/models/brain.gguf",
+          binaryProfile: "vanilla",
+        }),
+      ],
+    });
+    expect(halfUp.errors).toEqual([]);
+    expect(halfUp.bind).toHaveLength(1);
+    expect(halfUp.bind[0].seatId).toBe("ep-vanilla");
+    expect(halfUp.launch).toHaveLength(1);
+    expect(halfUp.launch[0].id).toBe("ep-blackwell");
+
+    // Both up: each binds to its matching profile slot cleanly.
+    const bothUp = resolveLaunchPlan({
+      seats: [vanilla, blackwell],
+      stack: [
+        running({
+          idx: 0,
+          port: 8888,
+          model_path: "C:/models/brain.gguf",
+          binaryProfile: "vanilla",
+        }),
+        running({
+          idx: 1,
+          port: 8889,
+          model_path: "C:/models/brain.gguf",
+          binaryProfile: "blackwell",
+        }),
+      ],
+    });
+    expect(bothUp.errors).toEqual([]);
+    expect(bothUp.launch).toHaveLength(0);
+    expect(bothUp.bind.map((b) => [b.seatId, b.port])).toEqual([
+      ["ep-vanilla", 8888],
+      ["ep-blackwell", 8889],
+    ]);
+  });
 });
 
 describe("orderSeatsForLaunch", () => {

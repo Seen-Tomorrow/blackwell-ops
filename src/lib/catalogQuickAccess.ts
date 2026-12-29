@@ -101,7 +101,8 @@ export function clampSetIndex(n: unknown): CatalogSetIndex {
  * throwing or showing an illegal pairing.
  *
  * - malformed entries are dropped
- * - duplicate paths inside a set keep the first
+ * - duplicate endpoint ids inside a set keep the first (duplicate model paths
+ *   are allowed so the same model can run side-by-side under different profiles)
  * - only the first BRAIN survives; later BRAIN entries collapse to WORKER
  * - a set never exceeds CATALOG_ENDPOINTS_MAX
  * - a set with no BRAIN is legal but incomplete (it cannot launch as a set)
@@ -130,7 +131,7 @@ export function sanitizeCatalogStore(raw: unknown): CatalogQuickStore {
 function sanitizeEndpointSet(raw: unknown): EndpointSet {
   if (!Array.isArray(raw)) return [];
   const out: EndpointSet = [];
-  const seenPaths = new Set<string>();
+  const seenIds = new Set<string>();
   let brainSeen = false;
 
   for (const item of raw) {
@@ -141,8 +142,7 @@ function sanitizeEndpointSet(raw: unknown): EndpointSet {
     const role = e.role === "brain" || e.role === "worker" ? e.role : null;
     if (!id || !path || !role) continue;
 
-    const key = normalizePath(path);
-    if (seenPaths.has(key)) continue;
+    if (seenIds.has(id)) continue;
     if (out.length >= CATALOG_ENDPOINTS_MAX) break;
 
     // Two BRAIN entries are the illegal shape: collapse the extras to WORKER
@@ -153,7 +153,7 @@ function sanitizeEndpointSet(raw: unknown): EndpointSet {
       else brainSeen = true;
     }
 
-    seenPaths.add(key);
+    seenIds.add(id);
     out.push({ id, role: nextRole, path });
   }
   return out;
@@ -224,7 +224,7 @@ export function setCatalogActiveSet(index: CatalogSetIndex): {
   };
 }
 
-export type EndpointWriteReason = "limit" | "duplicate";
+export type EndpointWriteReason = "limit" | "invalid";
 
 export type EndpointWriteResult = {
   ok: boolean;
@@ -234,7 +234,7 @@ export type EndpointWriteResult = {
 
 /**
  * Assign a model path to a role. BRAIN replaces the set's brain (keeping its
- * id); WORKER appends. Returns why a write was refused so the UI can say so.
+ * id); WORKER appends (same model path is allowed for A/B runtime profiles).
  */
 export function putCatalogEndpoint(
   index: CatalogSetIndex,
@@ -242,34 +242,24 @@ export function putCatalogEndpoint(
   path: string,
 ): EndpointWriteResult {
   const trimmed = path.trim();
-  if (!trimmed) return { ok: false, endpoints: loadCatalogSets()[clampSetIndex(index)], reason: "duplicate" };
+  if (!trimmed) return { ok: false, endpoints: loadCatalogSets()[clampSetIndex(index)], reason: "invalid" };
 
   const store = readStore();
   const set = store.sets[clampSetIndex(index)];
-  const key = normalizePath(trimmed);
-  const at = set.findIndex((e) => normalizePath(e.path) === key);
 
   if (role === "brain") {
     const brainIdx = set.findIndex((e) => e.role === "brain");
-    if (brainIdx < 0 && set.length >= CATALOG_ENDPOINTS_MAX && at < 0) {
+    if (brainIdx < 0 && set.length >= CATALOG_ENDPOINTS_MAX) {
       return { ok: false, endpoints: set.map((e) => ({ ...e })), reason: "limit" };
     }
     if (brainIdx >= 0) {
-      // The path is on another endpoint: move it up to BRAIN rather than
-      // leaving two endpoints with the same model in one set.
-      if (at >= 0 && at !== brainIdx) set.splice(at, 1);
-      const idx = set.findIndex((e) => e.role === "brain");
-      if (idx >= 0) set[idx] = { ...set[idx], role: "brain", path: trimmed };
+      set[brainIdx] = { ...set[brainIdx], role: "brain", path: trimmed };
     } else {
-      if (at >= 0) set.splice(at, 1);
       set.unshift({ id: newEndpointId(), role: "brain", path: trimmed });
     }
     return { ok: true, endpoints: setEndpointsAt(index, set) };
   }
 
-  if (at >= 0) {
-    return { ok: false, endpoints: loadCatalogSets()[clampSetIndex(index)], reason: "duplicate" };
-  }
   if (set.length >= CATALOG_ENDPOINTS_MAX) {
     return { ok: false, endpoints: loadCatalogSets()[clampSetIndex(index)], reason: "limit" };
   }
@@ -288,11 +278,7 @@ export function replaceCatalogEndpoint(
   const set = store.sets[clampSetIndex(index)];
   const target = set.find((e) => e.id === id);
   if (!target || !trimmed) {
-    return { ok: false, endpoints: set.map((e) => ({ ...e })), reason: "duplicate" };
-  }
-  const key = normalizePath(trimmed);
-  if (set.some((e) => e.id !== id && normalizePath(e.path) === key)) {
-    return { ok: false, endpoints: set.map((e) => ({ ...e })), reason: "duplicate" };
+    return { ok: false, endpoints: set.map((e) => ({ ...e })), reason: "invalid" };
   }
   target.path = trimmed;
   return { ok: true, endpoints: setEndpointsAt(index, set) };

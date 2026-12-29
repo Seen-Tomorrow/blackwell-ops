@@ -4,6 +4,8 @@ import type { ModelEntry, StackEntry } from "../lib/types";
 import styles from "./RunningEnginesPanel.module.css";
 import { DEFAULT_BINARY_PROFILE, ENV_META, type Env } from "../lib/foundry_constants";
 import { aliasRole } from "../lib/harnessBinding";
+import { EVENTS } from "../lib/events";
+import { loadCatalogEndpointsAbCompare } from "../lib/storage";
 
 function runtimeProfileLabel(binaryProfile?: string): string {
   const key = (binaryProfile || DEFAULT_BINARY_PROFILE).toLowerCase() as Env;
@@ -137,6 +139,16 @@ export default function RunningEnginesPanel({
     right: number;
   } | null>(null);
   const hsPopRef = useRef<HTMLDivElement>(null);
+  const [abCompare, setAbCompare] = useState<boolean>(() => loadCatalogEndpointsAbCompare());
+
+  useEffect(() => {
+    const sync = (e: Event) => {
+      const detail = (e as CustomEvent<{ on?: boolean }>).detail;
+      setAbCompare(typeof detail?.on === "boolean" ? detail.on : loadCatalogEndpointsAbCompare());
+    };
+    window.addEventListener(EVENTS.catalogEndpointsAbCompareChanged, sync);
+    return () => window.removeEventListener(EVENTS.catalogEndpointsAbCompareChanged, sync);
+  }, []);
 
   useEffect(() => {
     if (!hsConfirm) return;
@@ -242,7 +254,7 @@ export default function RunningEnginesPanel({
         <div className="launch-rail-engines__list flex flex-col gap-1">
           {instances.map((item) => {
             const isThisSelected = selectedSlotIdx === item.entry.idx;
-            const role = aliasRole(item.entry.alias);
+            const role = abCompare ? null : aliasRole(item.entry.alias);
             const roleClass =
               role === "brain"
                 ? " harness-engine--brain"
@@ -345,7 +357,7 @@ export default function RunningEnginesPanel({
           const isThisSelected = selectedSlotIdx === item.entry.idx;
           const isNvfp = item.quant.toLowerCase().includes("nvfp");
           const sourceLabel = runtimeEngineSourceLabel(item.entry);
-          const role = aliasRole(item.entry.alias);
+          const role = abCompare ? null : aliasRole(item.entry.alias);
           const roleClass =
             role === "brain"
               ? " harness-engine--brain"

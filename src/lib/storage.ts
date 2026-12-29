@@ -202,6 +202,8 @@ export const KEYS = {
   catalogEndpointsOpen: `${STORAGE_PREFIX}catalog-endpoints-open`,
   /** ENDPOINTS launch → auto-open Harness tab once all launched seats are READY ("1" = on). */
   catalogEndpointsAutoHarness: `${STORAGE_PREFIX}catalog-endpoints-auto-harness`,
+  /** ENDPOINTS A/B compare overlay on dual Fusion stack ("1" = on). */
+  catalogEndpointsAbCompare: `${STORAGE_PREFIX}catalog-endpoints-ab-compare`,
   /** OPERATIONS catalog pins / recents / endpoint sets (path-only). */
   catalogQuickAccess: `${STORAGE_PREFIX}catalog-quick-access`,
   /** Per-endpoint cockpit bag keyed by endpoint id — the EDIT → SAVE target. */
@@ -1160,6 +1162,15 @@ export function loadCatalogEndpointsAutoHarness(): boolean {
 
 export function saveCatalogEndpointsAutoHarness(on: boolean): void {
   writeStorage(KEYS.catalogEndpointsAutoHarness, on ? "1" : "0");
+}
+
+/** Dual Fusion A/B comparison badges + center delta strip ("1" = on). */
+export function loadCatalogEndpointsAbCompare(): boolean {
+  return readStorage(KEYS.catalogEndpointsAbCompare) === "1";
+}
+
+export function saveCatalogEndpointsAbCompare(on: boolean): void {
+  writeStorage(KEYS.catalogEndpointsAbCompare, on ? "1" : "0");
 }
 
 /**

@@ -227,12 +227,12 @@ export default function DisplayBezelGridControls({
                 onClick={onToggleOrient}
                 title={
                   dualOrient === "side"
-                    ? "Dual layout: side-by-side — click for stack"
-                    : "Dual layout: stacked — click for side-by-side"
+                    ? "Dual layout: side-by-side — click for STACK A/B"
+                    : "Dual layout: STACK A/B — click for side-by-side"
                 }
                 className="display-bezel-fusion-chip font-mono uppercase tracking-wider display-bezel-fusion-chip--armed"
               >
-                {dualOrient === "side" ? "SIDE" : "STACK"}
+                {dualOrient === "side" ? "SIDE" : "STACK A/B"}
               </button>
             ) : null}
             {onToggleMonitor ? (

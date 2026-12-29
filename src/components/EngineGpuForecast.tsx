@@ -40,7 +40,14 @@ import FitLaunchToggle from "./FitLaunchToggle";
 import RunningEnginesPanel from "./RunningEnginesPanel";
 
 
+import { ENV_META, type Env } from "../lib/foundry_constants";
 import type { FusionPaneIdentity } from "./FusionDualStage";
+
+function runtimeProfileLabel(binaryProfile?: string): string | undefined {
+  if (!binaryProfile) return undefined;
+  const key = binaryProfile.trim().toLowerCase() as Env;
+  return ENV_META[key]?.label ?? (key ? key.toUpperCase() : undefined);
+}
 
 /** GPU assignment / forecast data derived from the orchestrator's booter props. */
 interface EngineGpuBooterProps {
@@ -245,6 +252,11 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
     saveRunningEnginesPerRow(n);
   }, []);
 
+  const primaryProfileLabel = useMemo(() => {
+    const entry = selectedSlotIdx != null ? stack.find((s) => s.idx === selectedSlotIdx) : undefined;
+    return runtimeProfileLabel(entry?.binaryProfile) ?? shareProfileMeta.profileLabel;
+  }, [selectedSlotIdx, stack, shareProfileMeta.profileLabel]);
+
   const secondaryPane = useMemo((): FusionPaneIdentity | null => {
     if (!dualActive || secondarySlotIdx == null) return null;
     const entry = stack.find((s) => s.idx === secondarySlotIdx);
@@ -265,7 +277,7 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
       modelQuant: model?.quant,
       providerName: entry.provider_name || shareProfileMeta.providerName,
       providerBuildVersion: shareProfileMeta.providerBuildVersion,
-      profileLabel: shareProfileMeta.profileLabel,
+      profileLabel: runtimeProfileLabel(entry.binaryProfile) ?? shareProfileMeta.profileLabel,
       cudaVersion: shareProfileMeta.cudaVersion,
       hwTopo: shareHwTopo,
       benchParallelOptions: secondaryBenchParallelOptions,
@@ -338,22 +350,30 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
 
     const anyBootLoading =
       engineStatus === "LOADING" || (dualActive && secondaryPane?.engineStatus === "LOADING");
-
-    if (anyBootLoading) {
-      display.setAttribute("data-fusion-boot", "");
-      display.removeAttribute("data-fusion-tray-stowed");
-      display.removeAttribute("data-fusion-dual");
-      // Same idea without fusion: the log needs more rows than the stowed glass shows.
-      pin(snapLogOpen ? forecastHeightPx + SNAP_LOG_GLASS_EXTRA_PX : forecastHeightPx);
-      return;
-    }
-
-    display.removeAttribute("data-fusion-boot");
     const heightOpts = {
       gpus,
       gpuMask: booterProps.gpuMask,
       inlineActions: true as const,
     };
+
+    if (anyBootLoading) {
+      display.setAttribute("data-fusion-boot", "");
+      display.removeAttribute("data-fusion-tray-stowed");
+      if (dualActive) display.setAttribute("data-fusion-dual", dualOrient);
+      else display.removeAttribute("data-fusion-dual");
+      // Dual-stack boot uses the final stacked height so neither boot screen is squashed
+      // and boot transitions to live STACK A/B with zero layout jump.
+      const bootHeightPx =
+        dualActive && dualOrient === "stack"
+          ? computeDualStackPhosphorHeightForTray(snapLogOpen, heightOpts)
+          : snapLogOpen
+            ? forecastHeightPx + SNAP_LOG_GLASS_EXTRA_PX
+            : forecastHeightPx;
+      pin(bootHeightPx);
+      return;
+    }
+
+    display.removeAttribute("data-fusion-boot");
     // Live Fusion height is constant across bench config/running/results (zero layout shifts).
     // Only the NVRAM Memory Log extends the glass when toggled open.
     const heightPx =
@@ -513,7 +533,7 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
               modelQuant={modelQuant}
               providerName={shareProfileMeta.providerName}
               providerBuildVersion={shareProfileMeta.providerBuildVersion}
-              profileLabel={shareProfileMeta.profileLabel}
+              profileLabel={primaryProfileLabel}
               cudaVersion={shareProfileMeta.cudaVersion}
               launchConfig={shareLaunchConfig}
               hwTopo={shareHwTopo}

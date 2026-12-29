@@ -192,18 +192,37 @@ export type LaunchPlan = {
   errors: string[];
 };
 
+function normalizeKey(raw: string | undefined): string {
+  return (raw ?? "").trim().toLowerCase();
+}
+
 function findRunningForSeat(
   stack: StackEntry[],
   seat: LaunchSeat,
+  claimedSlots: Set<number>,
 ): StackEntry | null {
   const want = normalizeModelPath(seat.modelPath);
   if (!want) return null;
-  const running = stack.filter((s) => s.status === "RUNNING" && s.port > 0);
-  return running.find((s) => s.model_path && normalizeModelPath(s.model_path) === want) ?? null;
+  const wantProvider = normalizeKey(seat.providerId);
+  const wantProfile = normalizeKey(seat.binaryProfile);
+  const running = stack.filter(
+    (s) => s.status === "RUNNING" && s.port > 0 && !claimedSlots.has(s.idx),
+  );
+  return (
+    running.find((s) => {
+      if (!s.model_path || normalizeModelPath(s.model_path) !== want) return false;
+      const slotProvider = normalizeKey(s.provider_type);
+      if (wantProvider && slotProvider && slotProvider !== wantProvider) return false;
+      const slotProfile = normalizeKey(s.binaryProfile);
+      if (wantProfile && slotProfile && slotProfile !== wantProfile) return false;
+      return true;
+    }) ?? null
+  );
 }
 
 /**
- * Pure apply plan: reuse Running engines by model path; rest must launch.
+ * Pure apply plan: reuse Running engines by model path + provider/profile (at most once
+ * per live slot so same-model A/B endpoints never collide); rest must launch.
  * Port fixed/prefer is advisory for the launch step (handled by the launcher).
  */
 export function resolveLaunchPlan(opts: {
@@ -219,6 +238,7 @@ export function resolveLaunchPlan(opts: {
   const bind: LaunchBindTarget[] = [];
   const launch: LaunchSeat[] = [];
   const errors: string[] = [];
+  const claimedSlots = new Set<number>();
 
   if (opts.seats.length === 0) {
     errors.push("No endpoints to launch");
@@ -239,8 +259,9 @@ export function resolveLaunchPlan(opts: {
       continue;
     }
 
-    const hit = findRunningForSeat(opts.stack, seat);
+    const hit = findRunningForSeat(opts.stack, seat, claimedSlots);
     if (hit) {
+      claimedSlots.add(hit.idx);
       bind.push({
         seatId: seat.id,
         role: seat.role,

@@ -12,6 +12,8 @@ import type { FusionShareLaunchConfig } from "../lib/fusionShareCapture";
 import SlotCtxBars, { formatTokenCount, fusionSlotColumnLayout } from "./SlotCtxBars";
 import { aliasRole } from "../lib/harnessBinding";
 import { useHarnessRunning } from "../lib/harnessRunningStore";
+import { EVENTS } from "../lib/events";
+import { loadCatalogEndpointsAbCompare } from "../lib/storage";
 import FusionHeroSparkline from "./FusionHeroSparkline";
 import FusionMicroReadout from "./FusionMicroReadout";
 import SmoothHeroValue from "./SmoothHeroValue";
@@ -55,7 +57,8 @@ interface FusionOverlayProps {
   holdBoot?: boolean;
   /** Concurrency chip values from this engine's provider template `parallel` param. */
   benchParallelOptions?: number[];
-
+  /** A/B comparison badge (`A` or `B`) printed in front of the TG hero. */
+  abLabel?: "A" | "B";
 }
 
 function formatMs(ms: number): string {
@@ -250,8 +253,24 @@ export default function FusionOverlay({
   hideBenchTray = false,
   holdBoot = false,
   benchParallelOptions,
+  abLabel,
 }: FusionOverlayProps) {
+  const [abCompare, setAbCompare] = useState<boolean>(() => loadCatalogEndpointsAbCompare());
+  useEffect(() => {
+    const sync = (e: Event) => {
+      const detail = (e as CustomEvent<{ on?: boolean }>).detail;
+      setAbCompare(typeof detail?.on === "boolean" ? detail.on : loadCatalogEndpointsAbCompare());
+    };
+    window.addEventListener(EVENTS.catalogEndpointsAbCompareChanged, sync);
+    return () => window.removeEventListener(EVENTS.catalogEndpointsAbCompareChanged, sync);
+  }, []);
+
   const displayAlias = alias ?? "ENGINE";
+  const abCompareOn = Boolean(abLabel) || abCompare;
+  // When A/B compare is enabled, hide Endpoints BRAIN/WORKER role aliases in favor
+  // of the actual model name (or omit cleanly) so comparison panes never read as role-bound.
+  const hideEndpointRoleAlias = abCompareOn && aliasRole(displayAlias) != null;
+  const visibleAlias = hideEndpointRoleAlias ? (modelName?.trim() || "") : displayAlias;
   const displayPort = enginePort ?? 9090;
   const reasoningDisabled =
     String(launchConfig?.reasoning ?? "").trim().toLowerCase() === "off";
@@ -567,7 +586,7 @@ export default function FusionOverlay({
         <div className="relative w-full h-full overflow-hidden">
           <FusionBooter
             slotIdx={slotIdx}
-            alias={displayAlias}
+            alias={visibleAlias}
             port={displayPort}
             gpus={gpus}
             gpuMask={gpuMask}
@@ -596,9 +615,11 @@ export default function FusionOverlay({
           <span className="type-label font-mono fusion-overlay-status tracking-widest flex-1 truncate">
             {statusLabel}
           </span>
-          <span className="type-md font-mono fusion-overlay-status tracking-wider truncate" title={displayAlias}>
-            {displayAlias.toUpperCase()}
-          </span>
+          {visibleAlias && (
+            <span className="type-md font-mono fusion-overlay-status tracking-wider truncate" title={visibleAlias}>
+              {visibleAlias.toUpperCase()}
+            </span>
+          )}
           <span className="type-body font-mono fusion-overlay-port">:{displayPort}</span>
           <button
             type="button"
@@ -626,7 +647,9 @@ export default function FusionOverlay({
   if (!fusion) {
     return (
       <div className="flex flex-col items-center justify-center gap-2 w-full h-full px-4 text-center">
-        <span className="type-xl font-mono fusion-overlay-detail tracking-widest">{displayAlias}</span>
+        {visibleAlias && (
+          <span className="type-xl font-mono fusion-overlay-detail tracking-widest">{visibleAlias}</span>
+        )}
         <span className="type-label font-mono fusion-overlay-sync tracking-wider animate-pulse">
           SYNCING FUSION…
         </span>
@@ -802,7 +825,7 @@ export default function FusionOverlay({
         >
           <FusionBooter
             slotIdx={slotIdx}
-            alias={displayAlias}
+            alias={visibleAlias}
             port={displayPort}
             gpus={gpus}
             gpuMask={gpuMask}
@@ -820,7 +843,9 @@ export default function FusionOverlay({
           className="flex flex-col items-center justify-center gap-2 w-full h-full absolute inset-0"
         >
           <span className="type-body font-mono fusion-overlay-boot tracking-widest animate-pulse">FUSION BOOT</span>
-          <span className="type-tiny font-mono fusion-overlay-detail">{displayAlias} : {displayPort}</span>
+          <span className="type-tiny font-mono fusion-overlay-detail">
+            {visibleAlias ? `${visibleAlias} : ${displayPort}` : `:${displayPort}`}
+          </span>
         </div>
       ) : (
         <div
@@ -871,9 +896,11 @@ export default function FusionOverlay({
               )}
             </div>
             <div className="flex items-center gap-1.5 flex-1 min-w-0 justify-end">
-              <span className="fusion-identity-rail__alias truncate" title={displayAlias}>
-                {displayAlias.toUpperCase()}
-              </span>
+              {visibleAlias && (
+                <span className="fusion-identity-rail__alias truncate" title={visibleAlias}>
+                  {visibleAlias.toUpperCase()}
+                </span>
+              )}
               <span className="fusion-identity-rail__port">:{displayPort}</span>
               <button
                 type="button"
@@ -903,7 +930,7 @@ export default function FusionOverlay({
                 ctxPerSlot={ctxPerSlot}
                 parallel={fusion.parallel}
                 rootSlotIndex={
-                  harnessRunning && aliasRole(alias) === "brain" && (fusion.parallel || 1) >= 2
+                  harnessRunning && !abCompareOn && aliasRole(alias) === "brain" && (fusion.parallel || 1) >= 2
                     ? 0
                     : undefined
                 }
@@ -994,6 +1021,23 @@ export default function FusionOverlay({
 
                 <div className="fusion-instrument__center">
                   <div className="fusion-instrument__figure">
+                    {abLabel && (
+                      <span
+                        className={`fusion-instrument__ab-stack fusion-instrument__ab-stack--${abLabel.toLowerCase()}`}
+                        aria-label={`Comparison engine ${abLabel}${profileLabel ? ` (${profileLabel})` : ""}`}
+                      >
+                        <span
+                          className={`fusion-instrument__ab-badge fusion-instrument__ab-badge--${abLabel.toLowerCase()}`}
+                        >
+                          {abLabel}
+                        </span>
+                        {profileLabel && (
+                          <span className="fusion-instrument__ab-profile">
+                            {profileLabel}
+                          </span>
+                        )}
+                      </span>
+                    )}
                     <span className="fusion-instrument__value-wrap">
                       {tgPeakLabel != null && (
                         <span

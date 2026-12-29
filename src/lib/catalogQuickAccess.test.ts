@@ -50,19 +50,21 @@ describe("sanitizeCatalogStore", () => {
     expect(s.sets[0][1].role).toBe("worker");
   });
 
-  it("drops duplicate paths and malformed entries instead of throwing", () => {
+  it("keeps same-model endpoints with distinct ids and drops duplicate ids or malformed entries", () => {
     const s = sanitizeCatalogStore(
       rawStore([
         [
           ep("a", "brain", "C:/m/a.gguf"),
           ep("b", "worker", "c:\\M\\A.GGUF"),
+          ep("a", "worker", "C:/m/other.gguf"),
           { id: "", role: "worker", path: "C:/m/x.gguf" },
           { id: "c", role: "worker", path: "   " },
           null,
         ],
       ]),
     );
-    expect(s.sets[0]).toHaveLength(1);
+    expect(s.sets[0]).toHaveLength(2);
+    expect(s.sets[0].map((e) => e.id)).toEqual(["a", "b"]);
   });
 
   it("refuses a seventh endpoint", () => {
@@ -120,11 +122,12 @@ describe("endpoint writes", () => {
     expect(second.endpoints[0].path).toBe("C:/m/b.gguf");
   });
 
-  it("a duplicate worker path is refused", () => {
+  it("allows adding the same model as a worker alongside brain with a distinct id", () => {
     putCatalogEndpoint(0, "brain", "C:/m/a.gguf");
     const r = putCatalogEndpoint(0, "worker", "c:\\m\\A.GGUF");
-    expect(r.ok).toBe(false);
-    expect(r.reason).toBe("duplicate");
+    expect(r.ok).toBe(true);
+    expect(r.endpoints).toHaveLength(2);
+    expect(r.endpoints[0].id).not.toBe(r.endpoints[1].id);
   });
 
   it("stops at the endpoint cap with a reason", () => {

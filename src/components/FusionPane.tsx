@@ -39,6 +39,8 @@ export interface FusionPaneProps {
   hideBenchTray?: boolean;
   /** Concurrency chip values from this engine's provider template `parallel` param. */
   benchParallelOptions?: number[];
+  /** A/B comparison badge (`A` or `B`) shown in front of the TG hero when A/B compare is on. */
+  abLabel?: "A" | "B";
   className?: string;
 }
 
@@ -67,6 +69,7 @@ export default function FusionPane({
   holdBoot = false,
   hideBenchTray = false,
   benchParallelOptions,
+  abLabel,
   className = "",
 }: FusionPaneProps) {
   const subscribedSlot = active && live ? slotIdx : null;
@@ -112,6 +115,7 @@ export default function FusionPane({
         holdBoot={holdBoot}
         hideBenchTray={hideBenchTray}
         benchParallelOptions={benchParallelOptions}
+        abLabel={abLabel}
       />
     </div>
   );

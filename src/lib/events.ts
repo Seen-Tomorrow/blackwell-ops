@@ -52,6 +52,8 @@ export const EVENTS = {
   catalogLaunchEndpoints: `${STORAGE_PREFIX}catalog-launch-endpoints`,
   /** Endpoint set changed — catalog strip and harness binding should reload. */
   catalogEndpointsChanged: `${STORAGE_PREFIX}catalog-endpoints-changed`,
+  /** Endpoints A/B comparison overlay toggled on/off. */
+  catalogEndpointsAbCompareChanged: `${STORAGE_PREFIX}catalog-endpoints-ab-compare-changed`,
   /** Strip → panel: load this endpoint's bag into the cockpit for editing. */
   catalogEndpointEdit: `${STORAGE_PREFIX}catalog-endpoint-edit`,
   /** Persist the cockpit's current knobs into the endpoint being edited. */

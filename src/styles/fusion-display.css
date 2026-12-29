@@ -5102,6 +5102,59 @@ html[data-side-bezel="brush"] {
   color: color-mix(in srgb, var(--display-face-text-muted) 65%, transparent);
 }
 
+/* Large A / B stack (badge + profile name) printed in front of the TG hero in A/B compare */
+.fusion-instrument__ab-stack {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  gap: 3px;
+  margin-right: 10px;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.fusion-instrument__ab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 8px;
+  border-radius: 3px;
+  font-family: var(--font-mono);
+  font-weight: 800;
+  font-size: clamp(1.1rem, min(4.2vh, 11cqi), 2.35rem);
+  line-height: 1;
+  letter-spacing: 0;
+}
+
+.fusion-instrument__ab-badge--a {
+  border: 1px solid color-mix(in srgb, var(--display-face-border) 95%, transparent);
+  background: color-mix(in srgb, var(--display-face-text) 8%, transparent);
+  color: color-mix(in srgb, var(--display-face-text) 78%, transparent);
+}
+
+.fusion-instrument__ab-badge--b {
+  border: 1px solid color-mix(in srgb, var(--theme-accent) 62%, transparent);
+  background: color-mix(in srgb, var(--theme-accent) 16%, transparent);
+  color: var(--theme-accent-bright, var(--display-face-text));
+}
+
+.fusion-instrument__ab-profile {
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  line-height: 1;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--display-face-text-muted) 88%, transparent);
+}
+
+.fusion-instrument__ab-stack--b .fusion-instrument__ab-profile {
+  color: color-mix(in srgb, var(--theme-accent-bright, var(--display-face-text)) 88%, var(--display-face-text));
+}
+
 /* Hero digit anchor for frozen PEAK marker (top-left, hugging 5px above hero) */
 .fusion-instrument__value-wrap {
   position: relative;

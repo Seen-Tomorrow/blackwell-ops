@@ -20,11 +20,14 @@ import {
   type CatalogLaunchEndpointsDetail,
 } from "../lib/events";
 import {
+  loadCatalogEndpointsAbCompare,
   loadCatalogEndpointsAutoHarness,
   loadCatalogEndpointsOpen,
+  saveCatalogEndpointsAbCompare,
   saveCatalogEndpointsAutoHarness,
   saveCatalogEndpointsOpen,
 } from "../lib/storage";
+import { loadEndpointBag } from "../lib/endpointBags";
 
 export type CatalogQuickStripProps = {
   models: ModelEntry[];
@@ -156,18 +159,26 @@ export default function CatalogQuickStrip({
 }: CatalogQuickStripProps) {
   const [endpointsOpen, setEndpointsOpen] = useState<boolean>(() => loadCatalogEndpointsOpen());
   const [autoHarness, setAutoHarness] = useState<boolean>(() => loadCatalogEndpointsAutoHarness());
+  const [abCompare, setAbCompare] = useState<boolean>(() => loadCatalogEndpointsAbCompare());
   const [helpOpen, setHelpOpen] = useState(false);
   const [apiOpen, setApiOpen] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [, setBagTick] = useState(0);
 
   useEffect(() => {
     const onEnded = (e: Event) => {
       const detail = (e as CustomEvent<CatalogEndpointEditEndedDetail>).detail;
       if (detail) setEditingId(null);
+      setBagTick((n) => n + 1);
     };
+    const onChanged = () => setBagTick((n) => n + 1);
     window.addEventListener(EVENTS.catalogEndpointEditEnded, onEnded);
-    return () => window.removeEventListener(EVENTS.catalogEndpointEditEnded, onEnded);
+    window.addEventListener(EVENTS.catalogEndpointsChanged, onChanged);
+    return () => {
+      window.removeEventListener(EVENTS.catalogEndpointEditEnded, onEnded);
+      window.removeEventListener(EVENTS.catalogEndpointsChanged, onChanged);
+    };
   }, []);
 
   useEffect(() => {
@@ -205,8 +216,6 @@ export default function CatalogQuickStrip({
   const brain = endpoints.find((e) => e.role === "brain") ?? null;
   const workers = endpoints.filter((e) => e.role === "worker");
   const atLimit = endpoints.length >= CATALOG_ENDPOINTS_MAX;
-  const selectedAlreadyInSet =
-    selectedKey != null && endpoints.some((e) => pathKey(e.path) === selectedKey);
   const overlayOpen = helpOpen || apiOpen;
   const expanded = endpointsOpen || overlayOpen;
   const liveEngines = stack.filter(
@@ -227,12 +236,12 @@ export default function CatalogQuickStrip({
 
   const renderRow = (endpoint: Endpoint, index: number) => {
     const model = findModel(models, endpoint.path);
+    const bag = loadEndpointBag(endpoint.id);
+    const profileTag = bag?.binaryProfile?.trim().toUpperCase() || null;
     const isSelected = selectedKey != null && pathKey(endpoint.path) === selectedKey;
     const isEditing = editingId === endpoint.id;
     const selectionDiffers = selectedKey != null && !isSelected;
-    // A worker row cannot take a model that already sits somewhere in this set:
-    // moving it there would duplicate a path. BRAIN may pull a worker up.
-    const canSet = selectionDiffers && (endpoint.role === "brain" || !selectedAlreadyInSet);
+    const canSet = selectionDiffers;
 
     return (
       <div
@@ -256,7 +265,9 @@ export default function CatalogQuickStrip({
           >
             <span className="catalog-quick-seat__top">
               <span className="catalog-quick-seat__role">
-                {ENDPOINT_ROLE_LABEL[endpoint.role]}
+                {abCompare
+                  ? String.fromCharCode(65 + Math.min(index, 25))
+                  : ENDPOINT_ROLE_LABEL[endpoint.role]}
               </span>
               <span className="catalog-quick-seat__state">
                 {String(index + 1).padStart(2, "0")}
@@ -271,6 +282,9 @@ export default function CatalogQuickStrip({
                   <span className="catalog-quick-seat__quant">{modelQuantLabel(model)}</span>
                   {model.size_str ? (
                     <span className="catalog-quick-seat__size">{model.size_str}</span>
+                  ) : null}
+                  {profileTag ? (
+                    <span className="catalog-quick-seat__size">{profileTag}</span>
                   ) : null}
                 </>
               ) : (
@@ -658,7 +672,9 @@ export default function CatalogQuickStrip({
                           }}
                         >
                           <span className="catalog-quick-seat__top">
-                            <span className="catalog-quick-seat__role">BRAIN</span>
+                            <span className="catalog-quick-seat__role">
+                              {abCompare ? "A" : "BRAIN"}
+                            </span>
                             <span className="catalog-quick-seat__state">EMPTY</span>
                           </span>
                           <span className="catalog-quick-seat__name">
@@ -683,7 +699,7 @@ export default function CatalogQuickStrip({
                       "catalog-quick-seat",
                       "catalog-quick-seat--worker",
                       "catalog-quick-seat--empty",
-                      atLimit || !hasSelection || selectedAlreadyInSet || !brain
+                      atLimit || !hasSelection || !brain
                         ? "catalog-quick-seat--add-idle"
                         : "",
                     ]
@@ -694,7 +710,7 @@ export default function CatalogQuickStrip({
                       <button
                         type="button"
                         className="catalog-quick-seat__main"
-                        disabled={atLimit || !hasSelection || selectedAlreadyInSet || !brain}
+                        disabled={atLimit || !hasSelection || !brain}
                         title={
                           !brain
                             ? "Fill BRAIN before adding a worker"
@@ -702,12 +718,10 @@ export default function CatalogQuickStrip({
                               ? `A set holds at most ${CATALOG_ENDPOINTS_MAX} endpoints`
                               : !hasSelection
                                 ? "Select a catalog model first"
-                                : selectedAlreadyInSet
-                                  ? "That model is already in this set"
-                                  : "Add the selected model as a WORKER"
+                                : "Add the selected model as a WORKER (same model allowed for A/B profiles)"
                         }
                         onClick={() => {
-                          if (brain && !atLimit && hasSelection && !selectedAlreadyInSet) {
+                          if (brain && !atLimit && hasSelection) {
                             onAddEndpoint();
                           }
                         }}
@@ -723,11 +737,9 @@ export default function CatalogQuickStrip({
                             ? "Fill BRAIN first"
                             : atLimit
                               ? "Endpoint limit reached"
-                              : selectedAlreadyInSet
-                                ? "Already in this set"
-                                : hasSelection
-                                  ? "Add selected model as WORKER"
-                                  : "No model selected"}
+                              : hasSelection
+                                ? "Add selected model as WORKER"
+                                : "No model selected"}
                         </span>
                         <span className="catalog-quick-seat__sub">
                           <span className="catalog-quick-seat__hint">
@@ -735,9 +747,7 @@ export default function CatalogQuickStrip({
                               ? "One BRAIN per set"
                               : atLimit
                                 ? "Remove one to add another"
-                                : selectedAlreadyInSet
-                                  ? "Pick a different model"
-                                  : "Workers run alongside BRAIN"}
+                                : "Workers run alongside BRAIN"}
                           </span>
                         </span>
                       </button>
@@ -764,6 +774,26 @@ export default function CatalogQuickStrip({
                   onClick={launch}
                 >
                   ▶
+                </button>
+                <button
+                  type="button"
+                  className={`catalog-quick-section__action catalog-quick-section__action--toggle${
+                    abCompare ? " is-on" : ""
+                  }`}
+                  aria-pressed={abCompare}
+                  title={
+                    abCompare
+                      ? "A/B compare ON — shows large A/B hero badges and live comparison bar on dual Fusion"
+                      : "A/B compare OFF — enable to show A/B hero badges and comparison bar on dual Fusion"
+                  }
+                  onClick={() => {
+                    const next = !abCompare;
+                    setAbCompare(next);
+                    saveCatalogEndpointsAbCompare(next);
+                    dispatchAppEvent(EVENTS.catalogEndpointsAbCompareChanged, { on: next });
+                  }}
+                >
+                  A/B
                 </button>
                 <button
                   type="button"
