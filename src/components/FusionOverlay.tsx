@@ -1166,6 +1166,7 @@ export default function FusionOverlay({
               onToggleDrawer={toggleBenchTray}
               onCloseDrawer={closeBenchDrawer}
               maxPpTokens={ctxPerSlot > 0 ? ctxPerSlot : ctxTotal > 0 ? ctxTotal : undefined}
+              ctxTotal={ctxTotal > 0 ? ctxTotal : undefined}
               engineParallel={fusion.parallel > 0 ? fusion.parallel : undefined}
               parallelOptions={benchParallelOptions}
               onHeroPatch={handleBenchHeroPatch}

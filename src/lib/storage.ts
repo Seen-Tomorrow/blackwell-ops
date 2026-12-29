@@ -1325,6 +1325,8 @@ export function saveLogsAnsiEnabled(enabled: boolean): void {
 // ── Bench control chips (global — not per-port results/runtime) ─────────────
 
 export const BENCH_TG_PREDICT_OPTIONS = [256, 512, 1024, 2048, 4096, 6144, 8192, 10000] as const;
+/** TG prefill context depth per slot before decode starts (512 = weight-bound, 4K–32K = attention-bound). */
+export const BENCH_TG_PREFILL_OPTIONS = [512, 2048, 4096, 8192, 16384, 32768] as const;
 /** 0 = ENGINE MAX (follows whatever --parallel slot count the live engine started with). */
 export const BENCH_TG_PARALLEL_ENGINE_MAX = 0 as const;
 export const BENCH_PP_TOKEN_OPTIONS = [256, 512, 2048, 8192, 16384, 32768, 65536, 100000] as const;
@@ -1333,6 +1335,7 @@ type BenchPromptMode = "prose" | "code" | "json";
 
 export interface BenchControlPrefs {
   nPredict: number;
+  tgPrefillTokens: number;
   tgParallel: number;
   tgWarmupEnabled: boolean;
   promptMode: BenchPromptMode;
@@ -1342,6 +1345,7 @@ export interface BenchControlPrefs {
 
 export const BENCH_CONTROL_DEFAULTS: BenchControlPrefs = {
   nPredict: 1024,
+  tgPrefillTokens: 512,
   tgParallel: 1,
   tgWarmupEnabled: false,
   promptMode: "code",
@@ -1350,6 +1354,7 @@ export const BENCH_CONTROL_DEFAULTS: BenchControlPrefs = {
 };
 
 const BENCH_N_PREDICT_ALLOWED = new Set<number>(BENCH_TG_PREDICT_OPTIONS);
+const BENCH_TG_PREFILL_ALLOWED = new Set<number>(BENCH_TG_PREFILL_OPTIONS);
 const BENCH_PP_TOKEN_ALLOWED = new Set<number>(BENCH_PP_TOKEN_OPTIONS);
 const BENCH_REPS_ALLOWED = new Set<number>([1, 3, 5]);
 
@@ -1364,6 +1369,7 @@ function normalizeBenchControlPrefs(raw: unknown): BenchControlPrefs | null {
   if (!raw || typeof raw !== "object") return null;
   const o = raw as Record<string, unknown>;
   const nPredict = typeof o.nPredict === "number" ? o.nPredict : NaN;
+  const tgPrefillTokens = typeof o.tgPrefillTokens === "number" ? o.tgPrefillTokens : NaN;
   const tgParallel = typeof o.tgParallel === "number" ? o.tgParallel : NaN;
   const ppTargetTokens = typeof o.ppTargetTokens === "number" ? o.ppTargetTokens : NaN;
   const tgWarmupEnabled = o.tgWarmupEnabled;
@@ -1371,6 +1377,7 @@ function normalizeBenchControlPrefs(raw: unknown): BenchControlPrefs | null {
   const promptMode = o.promptMode;
   if (
     !BENCH_N_PREDICT_ALLOWED.has(nPredict)
+    || !BENCH_TG_PREFILL_ALLOWED.has(tgPrefillTokens)
     || !isValidBenchTgParallel(tgParallel)
     || !BENCH_PP_TOKEN_ALLOWED.has(ppTargetTokens)
     || typeof tgWarmupEnabled !== "boolean"
@@ -1381,6 +1388,7 @@ function normalizeBenchControlPrefs(raw: unknown): BenchControlPrefs | null {
   }
   return {
     nPredict,
+    tgPrefillTokens,
     tgParallel,
     tgWarmupEnabled,
     promptMode,

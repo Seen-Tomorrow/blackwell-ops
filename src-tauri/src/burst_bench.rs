@@ -377,6 +377,7 @@ async fn run_two_phase_parallel(
     client: &reqwest::Client,
     url: &str,
     feeds: &[LockstepFeedPrompts],
+    prefill_tokens: usize,
     n_predict: usize,
     port: u16,
     phase_label: &str,
@@ -393,7 +394,7 @@ async fn run_two_phase_parallel(
         "prefill",
         run_idx,
         total_runs,
-        TG_PREFILL_TARGET_TOKENS,
+        prefill_tokens,
         warmup_skipped,
         n,
     );
@@ -683,6 +684,7 @@ pub async fn cmd_burst_bench(
     bench_prompt_mode: String,
     tg_warmup_enabled: bool,
     parallel_requests: Option<usize>,
+    tg_prefill_tokens: Option<usize>,
 ) -> Result<BenchResult, String> {
     bench_cancel::begin(port);
     let _guard = BenchPortGuard(port);
@@ -706,14 +708,34 @@ pub async fn cmd_burst_bench(
         );
     }
 
-    if min_slot_n_ctx > 0 && TG_PREFILL_TARGET_TOKENS + n_predict > min_slot_n_ctx {
-        log::warn!(
-            "[BENCH_TG] prompt (~{}) + n_predict ({}) exceeds per-slot n_ctx ({}) — decode may truncate at context limit",
-            TG_PREFILL_TARGET_TOKENS,
-            n_predict,
-            min_slot_n_ctx
-        );
-    }
+    let requested_prefill = tg_prefill_tokens
+        .unwrap_or(TG_PREFILL_TARGET_TOKENS)
+        .clamp(64, 65_536);
+    let effective_prefill_tokens = if min_slot_n_ctx > n_predict + 128 {
+        let max_safe = min_slot_n_ctx - n_predict - 64;
+        if requested_prefill > max_safe {
+            log::warn!(
+                "[BENCH_TG] prefill depth {} + n_predict {} exceeds per-slot n_ctx {} — clamping prefill to {}",
+                requested_prefill,
+                n_predict,
+                min_slot_n_ctx,
+                max_safe
+            );
+            max_safe
+        } else {
+            requested_prefill
+        }
+    } else {
+        if min_slot_n_ctx > 0 && requested_prefill + n_predict > min_slot_n_ctx {
+            log::warn!(
+                "[BENCH_TG] prompt (~{}) + n_predict ({}) exceeds per-slot n_ctx ({}) — decode may truncate at context limit",
+                requested_prefill,
+                n_predict,
+                min_slot_n_ctx
+            );
+        }
+        requested_prefill
+    };
 
     bench_session_log(&format!(
         "[BENCH_TG] start | n_predict={} parallel={} engine_slots={} min_slot_n_ctx={} mode={} prefill_target={}",
@@ -722,7 +744,7 @@ pub async fn cmd_burst_bench(
         engine_slots,
         min_slot_n_ctx,
         bench_prompt_mode,
-        TG_PREFILL_TARGET_TOKENS
+        effective_prefill_tokens
     ));
 
     let warmup_runs = if tg_warmup_enabled { 1 } else { 0 };
@@ -736,7 +758,7 @@ pub async fn cmd_burst_bench(
         let text = match bench_prompts::build_prompt_for_token_target(
             &client,
             port,
-            TG_PREFILL_TARGET_TOKENS,
+            effective_prefill_tokens,
             &bench_prompt_mode,
             "[BENCH_TG]",
         )
@@ -754,7 +776,7 @@ pub async fn cmd_burst_bench(
         let rotated = match bench_prompts::build_parallel_prompts_for_token_target(
             &client,
             port,
-            TG_PREFILL_TARGET_TOKENS,
+            effective_prefill_tokens,
             &bench_prompt_mode,
             parallel_requests,
             "[BENCH_TG]",
@@ -801,6 +823,7 @@ pub async fn cmd_burst_bench(
                 &client,
                 &url,
                 &parallel_feeds,
+                effective_prefill_tokens,
                 effective_length,
                 port,
                 phase,
@@ -914,6 +937,7 @@ pub async fn cmd_burst_bench(
         });
         let params = serde_json::json!({
             "prompt_mode": bench_prompt_mode.clone(),
+            "prefill_tokens": effective_prefill_tokens,
             "n_predict": n_predict,
             "tg_warmup_enabled": tg_warmup_enabled,
             "parallel_requests": requested_parallel,

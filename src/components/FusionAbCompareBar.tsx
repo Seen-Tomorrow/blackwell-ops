@@ -3,10 +3,14 @@
  * bottom edge (directly above RUNNING ENGINES) in side-by-side view. Subscribes directly
  * to both slots and both bench port stores so parent trees stay off 25–40 Hz telemetry ticks.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FusionDualOrient } from "../lib/storage";
 import { useFusionSlot } from "../lib/fusionSlotStore";
-import { getBenchPortState, subscribeBenchPortStore } from "../lib/benchPortStore";
+import {
+  getBenchPortRunner,
+  getBenchPortState,
+  subscribeBenchPortStore,
+} from "../lib/benchPortStore";
 import {
   computeAbCompare,
   formatSignedPct,
@@ -44,6 +48,9 @@ export default function FusionAbCompareBar({
   live = true,
 }: FusionAbCompareBarProps) {
   const [baseline, setBaseline] = useState<AbLabel>("A");
+  const [runMode, setRunMode] = useState<"seq" | "sim">("seq");
+  const [abPhase, setAbPhase] = useState<"A" | "B" | "AB" | null>(null);
+  const abAbortRef = useRef(false);
   const [, setBenchTick] = useState(0);
 
   const fusionA = useFusionSlot(live ? paneA.slotIdx : null);
@@ -64,6 +71,44 @@ export default function FusionAbCompareBar({
 
   const benchA = paneA.port ? getBenchPortState(paneA.port) : null;
   const benchB = paneB.port ? getBenchPortState(paneB.port) : null;
+  const anyPaneRunning = Boolean(
+    abPhase != null
+    || benchA?.tgRunning
+    || benchA?.ppRunning
+    || benchB?.tgRunning
+    || benchB?.ppRunning,
+  );
+  const canRunAb = Boolean(paneA.port && paneB.port && paneA.port !== paneB.port);
+
+  const handleRunAb = async () => {
+    if (!canRunAb || anyPaneRunning) return;
+    const runnerA = getBenchPortRunner(paneA.port!);
+    const runnerB = getBenchPortRunner(paneB.port!);
+    if (!runnerA || !runnerB) return;
+
+    abAbortRef.current = false;
+    try {
+      if (runMode === "sim") {
+        setAbPhase("AB");
+        await Promise.all([runnerA.runBoth(true), runnerB.runBoth(true)]);
+      } else {
+        setAbPhase("A");
+        await runnerA.runBoth(true);
+        if (abAbortRef.current) return;
+        setAbPhase("B");
+        await runnerB.runBoth(true);
+      }
+    } finally {
+      setAbPhase(null);
+    }
+  };
+
+  const handleStopAb = async () => {
+    abAbortRef.current = true;
+    const runnerA = paneA.port ? getBenchPortRunner(paneA.port) : undefined;
+    const runnerB = paneB.port ? getBenchPortRunner(paneB.port) : undefined;
+    await Promise.allSettled([runnerA?.stop(), runnerB?.stop()]);
+  };
 
   const cmp = computeAbCompare(
     {
@@ -118,25 +163,51 @@ export default function FusionAbCompareBar({
     </span>
   ) : null;
 
+  const hasAnyMetricOrMismatch = Boolean(cmp.tg || cmp.pp || cmp.tgMismatch || cmp.ppMismatch);
+
   return (
     <div
       className={`${styles.barStack}${orient === "side" ? ` ${styles.barBottom}` : ""}`}
       role="status"
       aria-label="A/B benchmark comparison"
     >
-      <button
-        type="button"
-        className={styles.dirBtn}
-        onClick={() => setBaseline((prev) => (prev === "A" ? "B" : "A"))}
-        title={`Comparing ${cmp.candidate} against baseline ${cmp.baseline} — click to flip baseline`}
-      >
-        <span>{dirLabel}</span>
-        <span className={styles.dirSwap} aria-hidden>⇄</span>
-      </button>
+      <div className={styles.leftGroup}>
+        <button
+          type="button"
+          className={styles.dirBtn}
+          onClick={() => setBaseline((prev) => (prev === "A" ? "B" : "A"))}
+          title={`Comparing ${cmp.candidate} against baseline ${cmp.baseline} — click to flip baseline`}
+        >
+          <span>{dirLabel}</span>
+          <span className={styles.dirSwap} aria-hidden>⇄</span>
+        </button>
+        {cmp.recipeTag && (
+          <span
+            className={styles.recipeTag}
+            title="Verified matching benchmark prompt style & TG context depth on both A and B"
+          >
+            {cmp.recipeTag}
+          </span>
+        )}
+      </div>
 
-      {cmp.tg || cmp.pp ? (
+      {abPhase != null ? (
         <div className={styles.items}>
-          {cmp.tg && (
+          <span className={styles.waiting}>
+            {abPhase === "AB"
+              ? "RUNNING A + B SIMULTANEOUSLY (CLR KV → PP → TG)…"
+              : `RUNNING ${abPhase} OF A/B (CLR KV → PP → TG)…`}
+          </span>
+          {vramNode && (
+            <>
+              <span className={styles.sep} aria-hidden>│</span>
+              {vramNode}
+            </>
+          )}
+        </div>
+      ) : hasAnyMetricOrMismatch ? (
+        <div className={styles.items}>
+          {cmp.tg ? (
             <span
               className={styles.metric}
               title={`TG (${cmp.tg.source}): ${cmp.baseline} ${cmp.tg.base.toFixed(1)} vs ${cmp.candidate} ${cmp.tg.cand.toFixed(1)} tok/s`}
@@ -152,7 +223,16 @@ export default function FusionAbCompareBar({
                 ({formatSignedTps(cmp.tg.delta)} t/s)
               </span>
             </span>
-          )}
+          ) : cmp.tgMismatch ? (
+            <span
+              className={styles.metric}
+              title={`TG recipe mismatch (${cmp.tgMismatch}) — click RUN A/B to run identical settings on both engines`}
+            >
+              <span className={styles.lab}>TG</span>
+              <span className={styles.mismatch}>MISMATCH</span>
+              <span className={styles.sub}>({cmp.tgMismatch})</span>
+            </span>
+          ) : null}
 
           {cmp.itl && (
             <>
@@ -172,9 +252,9 @@ export default function FusionAbCompareBar({
             </>
           )}
 
-          {cmp.pp && (
+          {cmp.pp ? (
             <>
-              {cmp.tg && <span className={styles.sep} aria-hidden>│</span>}
+              {(cmp.tg || cmp.tgMismatch) && <span className={styles.sep} aria-hidden>│</span>}
               <span
                 className={styles.metric}
                 title={`PP (${cmp.pp.source}): ${cmp.baseline} ${cmp.pp.base.toFixed(0)} vs ${cmp.candidate} ${cmp.pp.cand.toFixed(0)} tok/s`}
@@ -188,9 +268,21 @@ export default function FusionAbCompareBar({
                 </span>
               </span>
             </>
-          )}
+          ) : cmp.ppMismatch ? (
+            <>
+              {(cmp.tg || cmp.tgMismatch) && <span className={styles.sep} aria-hidden>│</span>}
+              <span
+                className={styles.metric}
+                title={`PP recipe mismatch (${cmp.ppMismatch}) — click RUN A/B to run identical settings on both engines`}
+              >
+                <span className={styles.lab}>PP</span>
+                <span className={styles.mismatch}>MISMATCH</span>
+                <span className={styles.sub}>({cmp.ppMismatch})</span>
+              </span>
+            </>
+          ) : null}
 
-          {cmp.specDeltaPp != null && (
+          {cmp.specDeltaPp != null && !cmp.tgMismatch && (
             <>
               <span className={styles.sep} aria-hidden>│</span>
               <span
@@ -216,13 +308,54 @@ export default function FusionAbCompareBar({
       ) : (
         <div className={styles.items}>
           <span className={styles.waiting}>
-            A/B READY · RUN BENCH ON A &amp; B TO COMPARE
+            A/B READY · CLICK RUN A/B TO COMPARE
           </span>
           {vramNode && (
             <>
               <span className={styles.sep} aria-hidden>│</span>
               {vramNode}
             </>
+          )}
+        </div>
+      )}
+
+      {canRunAb && (
+        <div className={styles.runGroup} data-fusion-share-exclude>
+          <button
+            type="button"
+            className={styles.modeBtn}
+            disabled={anyPaneRunning}
+            onClick={() => setRunMode((m) => (m === "seq" ? "sim" : "seq"))}
+            title={
+              runMode === "seq"
+                ? "Sequential A/B (recommended): clears KV and runs A alone, then B alone — zero CPU/L3/PSU contention. Click to switch to Simultaneous."
+                : "Simultaneous A/B: clears KV and runs A + B at the same time (for 2+ dedicated GPUs; may contend on CPU/PCIe). Click to switch to Sequential."
+            }
+          >
+            {runMode === "seq" ? "SEQ" : "SIM"}
+          </button>
+          {anyPaneRunning ? (
+            <button
+              type="button"
+              className={`${styles.runBtn} ${styles.runBtnStop}`}
+              onClick={() => { void handleStopAb(); }}
+              title="Abort running A/B benchmark on both engines"
+            >
+              STOP A/B
+            </button>
+          ) : (
+            <button
+              type="button"
+              className={styles.runBtn}
+              onClick={() => { void handleRunAb(); }}
+              title={
+                runMode === "seq"
+                  ? "Run identical PP + TG bench with fresh KV clear sequentially on A then B"
+                  : "Run identical PP + TG bench with fresh KV clear simultaneously on A and B"
+              }
+            >
+              RUN A/B
+            </button>
           )}
         </div>
       )}

@@ -36,7 +36,9 @@ describe("computeAbCompare", () => {
           aggregate_gen_tps: 1433.5,
           per_request_gen_tps: 14.93,
         },
+        tgRunMeta: { promptMode: "code", nPredict: 256, prefillTokens: 4096, parallel: 96 },
         ppResult: null,
+        ppRunMeta: null,
       },
     });
     const b = snap("B", {
@@ -54,7 +56,9 @@ describe("computeAbCompare", () => {
           aggregate_gen_tps: 4235.8,
           per_request_gen_tps: 44.12,
         },
+        tgRunMeta: { promptMode: "code", nPredict: 256, prefillTokens: 4096, parallel: 96 },
         ppResult: null,
+        ppRunMeta: null,
       },
     });
 
@@ -63,6 +67,8 @@ describe("computeAbCompare", () => {
     expect(cmp.baseProfile).toBe("VANILLA");
     expect(cmp.candProfile).toBe("BLACKWELL");
     expect(cmp.tg?.source).toBe("bench");
+    expect(cmp.tgMismatch).toBeNull();
+    expect(cmp.recipeTag).toBe("CODE · @4K");
     expect(cmp.tg?.ratio).toBeCloseTo(4235.8 / 1433.5, 2);
     expect(cmp.tg?.pct).toBeCloseTo(195.48, 1);
     expect(cmp.itl?.pct).toBeCloseTo(-66.16, 1);
@@ -75,13 +81,17 @@ describe("computeAbCompare", () => {
     const a = snap("A", {
       bench: {
         tgResult: { prompt_tokens: 512, gen_tokens: 512, prompt_tps: 1000, gen_tps: 100, itl_ms: 10, success: true },
+        tgRunMeta: null,
         ppResult: null,
+        ppRunMeta: null,
       },
     });
     const b = snap("B", {
       bench: {
         tgResult: { prompt_tokens: 512, gen_tokens: 512, prompt_tps: 2000, gen_tps: 200, itl_ms: 5, success: true },
+        tgRunMeta: null,
         ppResult: null,
+        ppRunMeta: null,
       },
     });
 
@@ -97,7 +107,9 @@ describe("computeAbCompare", () => {
     const a = snap("A", {
       bench: {
         tgResult: { prompt_tokens: 512, gen_tokens: 512, prompt_tps: 1000, gen_tps: 100, itl_ms: 10, success: true },
+        tgRunMeta: null,
         ppResult: null,
+        ppRunMeta: null,
       },
     });
     const b = snap("B");
@@ -169,5 +181,57 @@ describe("computeAbCompare", () => {
       mib: 47_600,
       source: "ledger",
     });
+  });
+
+  it("blocks mixed bench-vs-live comparisons and flags TG/PP recipe mismatches", () => {
+    const benchA = snap("A", {
+      bench: {
+        tgResult: {
+          prompt_tokens: 512,
+          gen_tokens: 512,
+          prompt_tps: 1000,
+          gen_tps: 1500,
+          itl_ms: 20,
+          success: true,
+          parallel_requests: 48,
+        },
+        tgRunMeta: { promptMode: "prose", nPredict: 512, prefillTokens: 512, parallel: 48 },
+        ppResult: { bench_prefill_tps: 4800, bench_prompt_tokens_actual: 8192, success: true },
+        ppRunMeta: { promptMode: "prose", targetTokens: 8192, reps: 1 },
+      },
+    });
+    // Live-only pane B must NOT be compared against bench pane A
+    const liveB = snap("B", {
+      fusion: { genTps: 4000, genTpsSession: 4000, requestClosed: true } as AbPaneSnapshot["fusion"],
+    });
+    const mixed = computeAbCompare(benchA, liveB, "A");
+    expect(mixed.tg).toBeNull();
+    expect(mixed.tgMismatch).toBeNull();
+
+    // Mismatched TG & PP recipes must report mismatch instead of a bogus % speedup
+    const mismatchB = snap("B", {
+      bench: {
+        tgResult: {
+          prompt_tokens: 4096,
+          gen_tokens: 256,
+          prompt_tps: 1200,
+          gen_tps: 4200,
+          itl_ms: 10,
+          success: true,
+          parallel_requests: 24,
+        },
+        tgRunMeta: { promptMode: "json", nPredict: 256, prefillTokens: 4096, parallel: 24 },
+        ppResult: { bench_prefill_tps: 8000, bench_prompt_tokens_actual: 32768, success: true },
+        ppRunMeta: { promptMode: "json", targetTokens: 32768, reps: 1 },
+      },
+    });
+    const mismatched = computeAbCompare(benchA, mismatchB, "A");
+    expect(mismatched.tg).toBeNull();
+    expect(mismatched.itl).toBeNull();
+    expect(mismatched.tgMismatch).toContain("×48 vs ×24");
+    expect(mismatched.tgMismatch).toContain("prose vs json");
+    expect(mismatched.tgMismatch).toContain("@512 vs @4K");
+    expect(mismatched.pp).toBeNull();
+    expect(mismatched.ppMismatch).toContain("8K vs 32K");
   });
 });

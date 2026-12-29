@@ -8,11 +8,13 @@ import {
   BENCH_PP_TOKEN_OPTIONS,
   BENCH_TG_PARALLEL_ENGINE_MAX,
   BENCH_TG_PREDICT_OPTIONS,
+  BENCH_TG_PREFILL_OPTIONS,
 } from "../lib/storage";
 import {
   getBenchPortState,
   notifyBenchPortStore,
   persistBenchControls,
+  registerBenchPortRunner,
   resetAllBenchPortStates,
   resetBenchPortState,
   subscribeBenchPortStore,
@@ -50,6 +52,8 @@ interface BenchWidgetProps {
    * full-slot targets trip "out of context" after specials / calibration.
    */
   maxPpTokens?: number;
+  /** Total unified KV pool across all slots — guards deep multi-slot TG context depth. */
+  ctxTotal?: number;
   /** Live engine `--parallel` (slot bank size). Bench ×N above this is capped at run. */
   engineParallel?: number;
   /** Concurrency chip values from the active provider template's `parallel` param. */
@@ -85,6 +89,7 @@ const BenchWidget = memo(function BenchWidget({
   shareMeta,
   onCloseResults,
   maxPpTokens,
+  ctxTotal,
   engineParallel,
   parallelOptions,
   drawerOpen = false,
@@ -99,6 +104,20 @@ const BenchWidget = memo(function BenchWidget({
   /** Chips at or above per-slot n_ctx are not runnable (need headroom). */
   const ppChipAllowed = (tok: number) =>
     maxPpTokens == null || maxPpTokens <= 0 || tok < maxPpTokens;
+  /** TG context depth must fit both per-slot n_ctx and total KV pool across active agents. */
+  const tgPrefillAllowed = (tok: number) => {
+    if (tok <= 512) return true;
+    const perSlotNeed = tok + ps.nPredict + 64;
+    if (maxPpTokens != null && maxPpTokens > 0 && perSlotNeed > maxPpTokens) return false;
+    if (
+      ctxTotal != null
+      && ctxTotal > 0
+      && (tok + ps.nPredict) * effectiveTgParallel > Math.floor(ctxTotal * 0.95)
+    ) {
+      return false;
+    }
+    return true;
+  };
 
   const [, setTick] = useState(0);
   // Notifying the port wakes this widget too — it subscribes to `port` below — so
@@ -160,6 +179,19 @@ const BenchWidget = memo(function BenchWidget({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when budget / port changes
   }, [maxPpTokens, port]);
 
+  // Keep TG context depth within available per-slot & total KV budget when concurrency/ctx drops.
+  useEffect(() => {
+    if (tgPrefillAllowed(ps.tgPrefillTokens)) return;
+    const fitting = BENCH_TG_PREFILL_OPTIONS.filter((tok) => tgPrefillAllowed(tok));
+    const next = fitting.length > 0 ? fitting[fitting.length - 1]! : BENCH_TG_PREFILL_OPTIONS[0];
+    if (next !== ps.tgPrefillTokens) {
+      ps.tgPrefillTokens = next;
+      persistBenchControls(ps);
+      bump();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when KV budget / concurrency changes
+  }, [maxPpTokens, ctxTotal, effectiveTgParallel, ps.nPredict, port]);
+
   /** Sync UI when this instance mounts or port changes (hero restore lives in FusionOverlay). */
   useEffect(() => {
     bump();
@@ -178,7 +210,9 @@ const BenchWidget = memo(function BenchWidget({
   const handleBenchStopped = () => {
     ps.showResults = false;
     ps.tgResult = null;
+    ps.tgRunMeta = null;
     ps.ppResult = null;
+    ps.ppRunMeta = null;
     setSessionMode("idle");
     patchHero({ tg: null, tgParallel: null, pp: null });
     benchAbortRef.current = true;
@@ -248,25 +282,40 @@ const BenchWidget = memo(function BenchWidget({
   const executeBenchTg = async (patchHeroOnSuccess = true): Promise<void> => {
     const willWarmup = tgWarmupWillRun(ps.nPredict, ps.tgWarmupEnabled);
     const runPar = effectiveTgParallel;
+    const runPrefillTokens = ps.tgPrefillTokens;
+    const runPredict = ps.nPredict;
+    const runPromptMode = ps.promptMode;
     ps.tgRunning = true;
     ps.tgResult = null;
+    ps.tgRunMeta = null;
     ps.tgPhase = willWarmup ? "warmup" : (runPar > 1 ? "prefill" : "measured");
     ps.tgEffectiveParallel = runPar;
-    ps.tgEffectiveLength = willWarmup ? (runPar > 1 ? 64 : 512) : (runPar > 1 ? 512 : ps.nPredict);
+    ps.tgEffectiveLength = willWarmup
+      ? (runPar > 1 ? 64 : 512)
+      : (runPar > 1 ? runPrefillTokens : runPredict);
     if (patchHeroOnSuccess) patchHero({ tg: null, tgParallel: null });
     bump();
     try {
       const res: bench_TGBenchResult = await invoke("cmd_burst_bench", {
         port,
-        nPredict: ps.nPredict,
-        benchPromptMode: ps.promptMode,
+        nPredict: runPredict,
+        benchPromptMode: runPromptMode,
         tgWarmupEnabled: ps.tgWarmupEnabled,
         parallelRequests: ps.tgParallel,
+        tgPrefillTokens: runPrefillTokens,
       });
       ps.tgResult = res;
       if (!res.success && isBenchStopped(res.error)) {
         handleBenchStopped();
         return;
+      }
+      if (res.success) {
+        ps.tgRunMeta = {
+          promptMode: runPromptMode,
+          nPredict: runPredict,
+          prefillTokens: runPrefillTokens,
+          parallel: res.parallel_requests ?? 1,
+        };
       }
       if (patchHeroOnSuccess && res.success && res.gen_tps > 0) {
         patchHero({ tg: res.gen_tps, tgParallel: res.parallel_requests ?? 1 });
@@ -288,8 +337,12 @@ const BenchWidget = memo(function BenchWidget({
   };
 
   const executeBenchPp = async (patchHeroOnSuccess = true): Promise<void> => {
+    const runTargetTokens = ps.ppTargetTokens;
+    const runReps = ps.reps;
+    const runPromptMode = ps.promptMode;
     ps.ppRunning = true;
     ps.ppResult = null;
+    ps.ppRunMeta = null;
     ps.ppPhase = "warmup";
     ps.ppEffectiveLength = 1024;
     if (patchHeroOnSuccess) patchHero({ pp: null });
@@ -297,14 +350,21 @@ const BenchWidget = memo(function BenchWidget({
     try {
       const res: bench_PPBurstResult = await invoke("cmd_bench_pp_burst", {
         port,
-        targetTokens: ps.ppTargetTokens,
-        reps: ps.reps,
-        benchPromptMode: ps.promptMode,
+        targetTokens: runTargetTokens,
+        reps: runReps,
+        benchPromptMode: runPromptMode,
       });
       ps.ppResult = res;
       if (!res.success && isBenchStopped(res.error)) {
         handleBenchStopped();
         return;
+      }
+      if (res.success) {
+        ps.ppRunMeta = {
+          promptMode: runPromptMode,
+          targetTokens: runTargetTokens,
+          reps: runReps,
+        };
       }
       if (patchHeroOnSuccess && res.success && res.bench_prefill_tps > 0) {
         patchHero({ pp: res.bench_prefill_tps });
@@ -451,6 +511,17 @@ const BenchWidget = memo(function BenchWidget({
     bump();
   };
 
+  const runnerRef = useRef({ runBoth: runBenchBoth, stop: stopBench });
+  runnerRef.current = { runBoth: runBenchBoth, stop: stopBench };
+
+  useEffect(() => {
+    if (!port) return;
+    return registerBenchPortRunner(port, {
+      runBoth: (clearKv) => runnerRef.current.runBoth(clearKv),
+      stop: () => runnerRef.current.stop(),
+    });
+  }, [port]);
+
   const toggleTgWarmup = () => {
     ps.tgWarmupEnabled = !ps.tgWarmupEnabled;
     bumpControls();
@@ -509,7 +580,9 @@ const BenchWidget = memo(function BenchWidget({
     setSessionMode("idle");
     if (!isAnyRunning) {
       ps.tgResult = null;
+      ps.tgRunMeta = null;
       ps.ppResult = null;
+      ps.ppRunMeta = null;
       patchHero({ tg: null, tgParallel: null, pp: null });
     }
     bump();
@@ -757,6 +830,45 @@ const BenchWidget = memo(function BenchWidget({
             </span>
           </div>
           <div className="fusion-bench-field">
+            <span
+              className="fusion-bench-field__lab"
+              title="TG starting prompt context depth per slot (512 = weight-bound, 4K–32K = attention-bound)"
+            >
+              TG CTX
+            </span>
+            <span className="inline-flex items-center gap-0.5" role="group" aria-label="TG context depth">
+              {BENCH_TG_PREFILL_OPTIONS.map((tok) => {
+                const allowed = tgPrefillAllowed(tok);
+                const disabled = isAnyRunning || !allowed;
+                return (
+                  <button
+                    key={tok}
+                    type="button"
+                    onClick={() => {
+                      if (!allowed) return;
+                      ps.tgPrefillTokens = tok;
+                      bumpControls();
+                    }}
+                    disabled={disabled}
+                    aria-pressed={ps.tgPrefillTokens === tok}
+                    title={
+                      !allowed
+                        ? `Disabled — ${formatBenchK(tok)} + ${formatBenchK(ps.nPredict)} across ×${effectiveTgParallel} exceeds available KV context`
+                        : `TG prefill depth: ${formatBenchK(tok)} tok/slot before decode`
+                    }
+                    className={`font-mono rounded-sm ${chipPadClass} ${
+                      !allowed
+                        ? "opacity-30 cursor-not-allowed line-through"
+                        : chipBtnClass(ps.tgPrefillTokens === tok, isAnyRunning)
+                    }`}
+                  >
+                    {formatBenchK(tok)}
+                  </button>
+                );
+              })}
+            </span>
+          </div>
+          <div className="fusion-bench-field">
             <span className="fusion-bench-field__lab" title="PP measured runs; median is reported. x1 = fastest, x3/x5 = publishable spread">
               REPS
             </span>
@@ -792,7 +904,9 @@ const BenchWidget = memo(function BenchWidget({
   // ── Full-height Fusion HUD Command Dock + Slide-Over Config Drawer (0 layout shift) ──
   const showDrawer = drawerOpen && !isAnyRunning;
   const armedRecipe = [
-    `TG ${formatBenchK(ps.nPredict)}`,
+    ps.tgPrefillTokens > 512
+      ? `TG ${formatBenchK(ps.nPredict)}@${formatBenchK(ps.tgPrefillTokens)}`
+      : `TG ${formatBenchK(ps.nPredict)}`,
     `PP ${formatBenchK(ps.ppTargetTokens)}`,
     isEngineMax
       ? `×${effectiveTgParallel} MAX`
@@ -950,10 +1064,12 @@ const BenchWidget = memo(function BenchWidget({
                           )}
                           <span>· {tgItl.toFixed(2)}ms ITL</span>
                           <span>· {tgRes.gen_tokens.toLocaleString()} tok</span>
+                          {(ps.tgRunMeta?.prefillTokens ?? 512) > 512 && (
+                            <span>@{formatBenchK(ps.tgRunMeta!.prefillTokens)}</span>
+                          )}
                           {tgMulti && (
                             <span className={dockStyles.resultMult}>×{tgPar}</span>
                           )}
-                          {!ppRes && <span>· {ps.promptMode}</span>}
                         </>
                       )}
                       {tgRes && ppRes && (
@@ -971,6 +1087,11 @@ const BenchWidget = memo(function BenchWidget({
                             </span>
                           )}
                         </>
+                      )}
+                      {(tgRes || ppRes) && (
+                        <span>
+                          · {ps.tgRunMeta?.promptMode ?? ps.ppRunMeta?.promptMode ?? ps.promptMode}
+                        </span>
                       )}
                     </div>
                   </>

@@ -17,7 +17,7 @@ export interface AbPaneSnapshot {
   vramMib?: number;
   vramSource?: AbVramSource;
   fusion: FusionUpdate | null;
-  bench: Pick<BenchPortState, "tgResult" | "ppResult"> | null;
+  bench: Pick<BenchPortState, "tgResult" | "ppResult" | "tgRunMeta" | "ppRunMeta"> | null;
 }
 
 interface AbRateDelta {
@@ -57,6 +57,12 @@ export interface AbCompareSummary {
   specDeltaPp: number | null;
   /** Actual VRAM comparison in GiB (`cand - base`), always populated when both panes report VRAM. */
   vram: AbVramDelta | null;
+  /** Non-null when both panes have TG bench results from incompatible recipes (e.g. ×48 vs ×24). */
+  tgMismatch: string | null;
+  /** Non-null when both panes have PP bench results from incompatible recipes (e.g. 8K vs 32K). */
+  ppMismatch: string | null;
+  /** Compact shared bench recipe label (e.g. `CODE`, `PROSE · @4K`) when bench metrics match. */
+  recipeTag: string | null;
   winner: AbLabel | "tie" | null;
 }
 
@@ -201,6 +207,67 @@ function shortProfile(raw: string | undefined): string | null {
   return t.split(/\s+/)[0]!.toUpperCase();
 }
 
+function formatCompactK(n: number): string {
+  return n >= 1024 && n % 1024 === 0
+    ? `${n / 1024}K`
+    : n >= 1000
+      ? `${Math.floor(n / 1000)}K`
+      : String(n);
+}
+
+function tgBenchMismatch(basePane: AbPaneSnapshot, candPane: AbPaneSnapshot): string | null {
+  const bRes = basePane.bench?.tgResult;
+  const cRes = candPane.bench?.tgResult;
+  if (!bRes?.success || !cRes?.success) return null;
+  const bMeta = basePane.bench?.tgRunMeta;
+  const cMeta = candPane.bench?.tgRunMeta;
+  const diffs: string[] = [];
+
+  const bPar = bMeta?.parallel ?? bRes.parallel_requests ?? 1;
+  const cPar = cMeta?.parallel ?? cRes.parallel_requests ?? 1;
+  if (bPar !== cPar) diffs.push(`×${bPar} vs ×${cPar}`);
+
+  if (bMeta && cMeta) {
+    if (bMeta.promptMode !== cMeta.promptMode) {
+      diffs.push(`${bMeta.promptMode} vs ${cMeta.promptMode}`);
+    }
+    if (bMeta.nPredict !== cMeta.nPredict) {
+      diffs.push(`${formatCompactK(bMeta.nPredict)} vs ${formatCompactK(cMeta.nPredict)} tok`);
+    }
+    if (bMeta.prefillTokens !== cMeta.prefillTokens) {
+      diffs.push(`@${formatCompactK(bMeta.prefillTokens)} vs @${formatCompactK(cMeta.prefillTokens)}`);
+    }
+  }
+  return diffs.length > 0 ? diffs.join(" · ") : null;
+}
+
+function ppBenchMismatch(basePane: AbPaneSnapshot, candPane: AbPaneSnapshot): string | null {
+  const bRes = basePane.bench?.ppResult;
+  const cRes = candPane.bench?.ppResult;
+  if (!bRes?.success || !cRes?.success) return null;
+  const bMeta = basePane.bench?.ppRunMeta;
+  const cMeta = candPane.bench?.ppRunMeta;
+  const diffs: string[] = [];
+
+  if (bMeta && cMeta) {
+    if (bMeta.promptMode !== cMeta.promptMode) {
+      diffs.push(`${bMeta.promptMode} vs ${cMeta.promptMode}`);
+    }
+    if (bMeta.targetTokens !== cMeta.targetTokens) {
+      diffs.push(`${formatCompactK(bMeta.targetTokens)} vs ${formatCompactK(cMeta.targetTokens)}`);
+    }
+  } else if (bRes.bench_prompt_tokens_actual > 0 && cRes.bench_prompt_tokens_actual > 0) {
+    const hi = Math.max(bRes.bench_prompt_tokens_actual, cRes.bench_prompt_tokens_actual);
+    const tol = Math.max(64, hi * 0.05);
+    if (Math.abs(bRes.bench_prompt_tokens_actual - cRes.bench_prompt_tokens_actual) > tol) {
+      diffs.push(
+        `${formatCompactK(bRes.bench_prompt_tokens_actual)} vs ${formatCompactK(cRes.bench_prompt_tokens_actual)}`,
+      );
+    }
+  }
+  return diffs.length > 0 ? diffs.join(" · ") : null;
+}
+
 export function computeAbCompare(
   paneA: AbPaneSnapshot,
   paneB: AbPaneSnapshot,
@@ -212,20 +279,24 @@ export function computeAbCompare(
 
   const baseTg = resolveTg(basePane);
   const candTg = resolveTg(candPane);
+  // Never mix a pinned bench score on one pane with live SSE on the other.
+  const tgSameKind = baseTg != null && candTg != null && baseTg.source === candTg.source;
+  const tgMismatch =
+    tgSameKind && baseTg.source === "bench" ? tgBenchMismatch(basePane, candPane) : null;
   const tg: AbRateDelta | null =
-    baseTg && candTg
+    tgSameKind && !tgMismatch
       ? {
           base: baseTg.rate,
           cand: candTg.rate,
           pct: ((candTg.rate - baseTg.rate) / baseTg.rate) * 100,
           ratio: candTg.rate / baseTg.rate,
           delta: candTg.rate - baseTg.rate,
-          source: baseTg.source === "bench" && candTg.source === "bench" ? "bench" : "live",
+          source: baseTg.source,
         }
       : null;
 
   const itl: AbItlDelta | null =
-    baseTg?.itlMs != null && candTg?.itlMs != null && baseTg.itlMs > 0
+    tg != null && baseTg?.itlMs != null && candTg?.itlMs != null && baseTg.itlMs > 0
       ? {
           baseMs: baseTg.itlMs,
           candMs: candTg.itlMs,
@@ -235,17 +306,32 @@ export function computeAbCompare(
 
   const basePp = resolvePp(basePane);
   const candPp = resolvePp(candPane);
+  const ppSameKind = basePp != null && candPp != null && basePp.source === candPp.source;
+  const ppMismatch =
+    ppSameKind && basePp.source === "bench" ? ppBenchMismatch(basePane, candPane) : null;
   const pp: AbRateDelta | null =
-    basePp && candPp
+    ppSameKind && !ppMismatch
       ? {
           base: basePp.rate,
           cand: candPp.rate,
           pct: ((candPp.rate - basePp.rate) / basePp.rate) * 100,
           ratio: candPp.rate / basePp.rate,
           delta: candPp.rate - basePp.rate,
-          source: basePp.source === "bench" && candPp.source === "bench" ? "bench" : "live",
+          source: basePp.source,
         }
       : null;
+
+  const recipeParts: string[] = [];
+  const matchedPromptMode =
+    (tg?.source === "bench" ? basePane.bench?.tgRunMeta?.promptMode : undefined)
+    ?? (pp?.source === "bench" ? basePane.bench?.ppRunMeta?.promptMode : undefined);
+  if (matchedPromptMode) recipeParts.push(matchedPromptMode.toUpperCase());
+  const matchedPrefill =
+    tg?.source === "bench" ? basePane.bench?.tgRunMeta?.prefillTokens : undefined;
+  if (matchedPrefill != null && matchedPrefill > 512) {
+    recipeParts.push(`@${formatCompactK(matchedPrefill)}`);
+  }
+  const recipeTag = recipeParts.length > 0 ? recipeParts.join(" · ") : null;
 
   const baseSpec =
     basePane.fusion?.specDraftAcceptRateLast != null
@@ -301,6 +387,9 @@ export function computeAbCompare(
     pp,
     specDeltaPp,
     vram,
+    tgMismatch,
+    ppMismatch,
+    recipeTag,
     winner,
   };
 }

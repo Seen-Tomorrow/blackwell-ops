@@ -9,14 +9,38 @@ import {
 /** Which bench session is active — drives hero + result panel filtering. */
 export type BenchSessionMode = "idle" | "tg" | "pp" | "both";
 
+/** Exact recipe recorded when a TG bench completes — used by A/B parity checks and dock tags. */
+interface BenchTgRunMeta {
+  promptMode: bench_PromptMode;
+  nPredict: number;
+  prefillTokens: number;
+  parallel: number;
+}
+
+/** Exact recipe recorded when a PP bench completes — used by A/B parity checks and dock tags. */
+interface BenchPpRunMeta {
+  promptMode: bench_PromptMode;
+  targetTokens: number;
+  reps: number;
+}
+
+/** Live runner handle registered by each mounted BenchWidget so A/B orchestration reuses it directly. */
+interface BenchPortRunner {
+  runBoth: (clearKv: boolean) => Promise<void>;
+  stop: () => Promise<void>;
+}
+
 export interface BenchPortState {
   tgRunning: boolean;
   tgResult: bench_TGBenchResult | null;
+  tgRunMeta: BenchTgRunMeta | null;
   tgPhase: "warmup" | "prefill" | "measured" | null;
   tgEffectiveLength: number | null;
   /** Resolved in-flight concurrency for the active TG run (never mutates user's `tgParallel`). */
   tgEffectiveParallel: number | null;
   nPredict: number;
+  /** TG prefill context depth per slot before decode starts. */
+  tgPrefillTokens: number;
   /** Concurrent `/completion` feeds preference (0 = ENGINE MAX, 1 = single request). */
   tgParallel: number;
   /** User toggle — warmup pass before measured TG (64-tok lockstep when ×N > 1, 512-tok when ×1). */
@@ -24,6 +48,7 @@ export interface BenchPortState {
   promptMode: bench_PromptMode;
   ppRunning: boolean;
   ppResult: bench_PPBurstResult | null;
+  ppRunMeta: BenchPpRunMeta | null;
   ppPhase: "warmup" | "measured" | null;
   ppEffectiveLength: number | null;
   ppTargetTokens: number;
@@ -35,6 +60,7 @@ export interface BenchPortState {
 
 function applyBenchControlPrefs(state: BenchPortState, prefs: BenchControlPrefs): void {
   state.nPredict = prefs.nPredict;
+  state.tgPrefillTokens = prefs.tgPrefillTokens;
   state.tgParallel = prefs.tgParallel;
   state.tgWarmupEnabled = prefs.tgWarmupEnabled;
   state.promptMode = prefs.promptMode;
@@ -46,15 +72,18 @@ function defaultBenchState(): BenchPortState {
   const state: BenchPortState = {
     tgRunning: false,
     tgResult: null,
+    tgRunMeta: null,
     tgPhase: null,
     tgEffectiveLength: null,
     tgEffectiveParallel: null,
     nPredict: BENCH_CONTROL_DEFAULTS.nPredict,
+    tgPrefillTokens: BENCH_CONTROL_DEFAULTS.tgPrefillTokens,
     tgParallel: BENCH_CONTROL_DEFAULTS.tgParallel,
     tgWarmupEnabled: BENCH_CONTROL_DEFAULTS.tgWarmupEnabled,
     promptMode: BENCH_CONTROL_DEFAULTS.promptMode,
     ppRunning: false,
     ppResult: null,
+    ppRunMeta: null,
     ppPhase: null,
     ppEffectiveLength: null,
     ppTargetTokens: BENCH_CONTROL_DEFAULTS.ppTargetTokens,
@@ -67,6 +96,21 @@ function defaultBenchState(): BenchPortState {
 }
 
 const portStates = new Map<number, BenchPortState>();
+const portRunners = new Map<number, BenchPortRunner>();
+
+/** Register a mounted BenchWidget runner for `port`; returns an unmount cleanup callback. */
+export function registerBenchPortRunner(port: number, runner: BenchPortRunner): () => void {
+  portRunners.set(port, runner);
+  return () => {
+    if (portRunners.get(port) === runner) {
+      portRunners.delete(port);
+    }
+  };
+}
+
+export function getBenchPortRunner(port: number): BenchPortRunner | undefined {
+  return portRunners.get(port);
+}
 
 /**
  * Per-port subscription sets, mirroring `fusionSlotStore`.
@@ -123,6 +167,7 @@ export function tgWarmupWillRun(_nPredict: number, tgWarmupEnabled: boolean): bo
 export function persistBenchControls(ps: BenchPortState): void {
   saveBenchControlPrefs({
     nPredict: ps.nPredict,
+    tgPrefillTokens: ps.tgPrefillTokens,
     tgParallel: ps.tgParallel,
     tgWarmupEnabled: ps.tgWarmupEnabled,
     promptMode: ps.promptMode,
