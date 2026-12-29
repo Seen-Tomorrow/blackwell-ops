@@ -113,7 +113,9 @@ function resolveProfileSets(provider, allProviderPatches) {
   for (const [profile, selector] of Object.entries(policy.profiles)) {
     const tierNames = Array.isArray(selector) ? selector : [selector];
     let files;
-    if (tierNames.some((t) => String(t).toLowerCase() === "all")) {
+    if (tierNames.length === 0 || tierNames.some((t) => String(t).toLowerCase() === "none")) {
+      files = [];
+    } else if (tierNames.some((t) => String(t).toLowerCase() === "all")) {
       files = allProviderPatches;
     } else {
       const allowed = new Set();
@@ -168,6 +170,10 @@ for (const enginesDir of engines) {
     }
 
     for (const { label, files } of sets) {
+      if (files.length === 0) {
+        console.log(`\n[patches] ${provider} [${label}: 0 patch(es) — fork source]`);
+        continue;
+      }
       console.log(`\n[patches] ${provider} [${label}: ${files.length} patch(es)]  (${clone})`);
       const worktree = mkdtempSync(path.join(os.tmpdir(), "dsh-patch-check-"));
       let setFailures = 0;

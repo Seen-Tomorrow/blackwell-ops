@@ -45,9 +45,23 @@ pub(crate) async fn ensure_git_available(app: &tauri::AppHandle) -> Result<std::
         )),
     }
 }
-pub(crate) fn foundry_src_dir(provider_id: &str) -> PathBuf {
-    crate::config::foundry_dir(provider_id).join("llama.cpp")
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FoundryProfileGitSource {
+    pub git_url: String,
+    pub branch: String,
+    pub dir_name: String,
 }
+
+#[derive(Debug, Clone, serde::Deserialize)]
+struct FoundryProfileSourceOverride {
+    #[serde(default)]
+    git_url: Option<String>,
+    #[serde(default)]
+    branch: Option<String>,
+    #[serde(default)]
+    dir_name: Option<String>,
+}
+
 #[derive(Debug, serde::Deserialize)]
 struct FoundryPatchProfilesManifest {
     #[serde(default)]
@@ -62,6 +76,8 @@ struct FoundryProviderPatchPolicy {
     tiers: std::collections::HashMap<String, Vec<String>>,
     #[serde(default)]
     profiles: std::collections::HashMap<String, FoundryPatchSelector>,
+    #[serde(default)]
+    sources: std::collections::HashMap<String, FoundryProfileSourceOverride>,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -69,6 +85,196 @@ struct FoundryProviderPatchPolicy {
 enum FoundryPatchSelector {
     Single(String),
     List(Vec<String>),
+}
+
+/// True when `git_url` refers to a local filesystem path or `file://` URL rather than
+/// a remote host (HTTPS/SSH/git). Local clones skip `--filter=blob:none` so full commit
+/// history stays intact and clone/fetch runs at local disk speed.
+pub(crate) fn is_local_git_url(git_url: &str) -> bool {
+    let trimmed = git_url.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    lower.starts_with("file://")
+        || (!trimmed.contains("://") && !trimmed.starts_with("git@"))
+}
+
+fn sanitize_source_dir_name(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed == "."
+        || trimmed == ".."
+        || trimmed.contains('/')
+        || trimmed.contains('\\')
+        || trimmed.contains(':')
+    {
+        return None;
+    }
+    Some(trimmed.to_string())
+}
+
+fn lookup_profile_source_override_in_dir(
+    dir: &std::path::Path,
+    provider_id: &str,
+    profile_id: &str,
+) -> Option<FoundryProfileSourceOverride> {
+    let manifest_path = dir.join("profiles.json");
+    let raw = std::fs::read_to_string(&manifest_path).ok()?;
+    let manifest: FoundryPatchProfilesManifest = serde_json::from_str(&raw).ok()?;
+    let policy = manifest.providers.get(provider_id)?;
+    let profile_key = profile_id.trim().to_ascii_lowercase();
+    policy
+        .sources
+        .get(&profile_key)
+        .or_else(|| {
+            policy
+                .sources
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case(&profile_key))
+                .map(|(_, v)| v)
+        })
+        .cloned()
+}
+
+fn resolve_dir_name_from_override(
+    profile_key: &str,
+    ov: Option<&FoundryProfileSourceOverride>,
+) -> String {
+    let Some(ov) = ov else {
+        return "llama.cpp".to_string();
+    };
+    if let Some(name) = ov.dir_name.as_deref().and_then(sanitize_source_dir_name) {
+        return name;
+    }
+    let has_override = ov
+        .git_url
+        .as_deref()
+        .map(str::trim)
+        .is_some_and(|s| !s.is_empty())
+        || ov
+            .branch
+            .as_deref()
+            .map(str::trim)
+            .is_some_and(|s| !s.is_empty());
+    if has_override && !profile_key.is_empty() {
+        format!("llama.cpp-{profile_key}")
+    } else {
+        "llama.cpp".to_string()
+    }
+}
+
+/// Resolve effective `(git_url, branch, dir_name)` for a provider profile using optional
+/// `sources` overrides in `dir/profiles.json`. Profiles without an override inherit the
+/// provider's `git_url`/`branch` and the shared `llama.cpp` clone directory.
+pub(crate) fn resolve_profile_git_source_in_dir(
+    dir: &std::path::Path,
+    provider_id: &str,
+    profile_id: &str,
+    default_git_url: &str,
+    default_branch: &str,
+) -> FoundryProfileGitSource {
+    let profile_key = profile_id.trim().to_ascii_lowercase();
+    let fallback_branch = if default_branch.trim().is_empty() {
+        "main"
+    } else {
+        default_branch.trim()
+    };
+    let ov = lookup_profile_source_override_in_dir(dir, provider_id, profile_id);
+    let git_url = ov
+        .as_ref()
+        .and_then(|o| o.git_url.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| default_git_url.trim())
+        .to_string();
+    let branch = ov
+        .as_ref()
+        .and_then(|o| o.branch.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(fallback_branch)
+        .to_string();
+    let dir_name = resolve_dir_name_from_override(&profile_key, ov.as_ref());
+    FoundryProfileGitSource {
+        git_url,
+        branch,
+        dir_name,
+    }
+}
+
+pub(crate) fn foundry_profile_git_source(
+    provider_id: &str,
+    profile_id: &str,
+    default_git_url: &str,
+    default_branch: &str,
+) -> FoundryProfileGitSource {
+    let dir = crate::config::foundry_patches_dir();
+    resolve_profile_git_source_in_dir(&dir, provider_id, profile_id, default_git_url, default_branch)
+}
+
+pub(crate) fn foundry_src_dir_for_profile(provider_id: &str, profile_id: &str) -> PathBuf {
+    let dir = crate::config::foundry_patches_dir();
+    let profile_key = profile_id.trim().to_ascii_lowercase();
+    let ov = lookup_profile_source_override_in_dir(&dir, provider_id, profile_id);
+    let dir_name = resolve_dir_name_from_override(&profile_key, ov.as_ref());
+    crate::config::foundry_dir(provider_id).join(dir_name)
+}
+
+fn normalize_git_url_for_compare(url: &str) -> String {
+    let trimmed = url.trim().trim_end_matches(['/', '\\']);
+    if is_local_git_url(trimmed) {
+        trimmed.replace('\\', "/").to_ascii_lowercase()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+/// Ensure `origin` in an existing clone points at `expected_url` (e.g. when flipping a
+/// tracking-fork profile from a local repo path to a remote HTTPS URL).
+/// Returns `Ok(true)` if the remote URL was updated.
+pub(crate) async fn ensure_git_origin_url(
+    git_exe: &std::path::Path,
+    src_dir: &std::path::Path,
+    expected_url: &str,
+) -> Result<bool, String> {
+    let expected = expected_url.trim();
+    if expected.is_empty() {
+        return Ok(false);
+    }
+    let current = git_hidden_output(
+        git_exe.to_path_buf(),
+        src_dir.to_path_buf(),
+        vec!["remote".into(), "get-url".into(), "origin".into()],
+    )
+    .await
+    .map_err(|e| format!("git remote get-url origin failed: {e}"))?;
+    if current.status.success() {
+        let cur_str = String::from_utf8_lossy(&current.stdout);
+        if normalize_git_url_for_compare(&cur_str) == normalize_git_url_for_compare(expected) {
+            return Ok(false);
+        }
+    }
+    let set = git_hidden_output(
+        git_exe.to_path_buf(),
+        src_dir.to_path_buf(),
+        vec![
+            "remote".into(),
+            "set-url".into(),
+            "origin".into(),
+            expected.to_string(),
+        ],
+    )
+    .await
+    .map_err(|e| format!("git remote set-url origin failed: {e}"))?;
+    if !set.status.success() {
+        return Err(format!(
+            "Failed to update origin URL to '{}': {}",
+            expected,
+            git_output_text(&set)
+        ));
+    }
+    Ok(true)
 }
 
 /// Resolve product vendor patches for a provider & profile inside `dir`.
@@ -126,6 +332,11 @@ pub(crate) fn resolve_vendor_patch_files_in_dir(
         FoundryPatchSelector::Single(s) => vec![s.as_str()],
         FoundryPatchSelector::List(v) => v.iter().map(String::as_str).collect(),
     };
+    if tier_names.is_empty()
+        || tier_names.iter().any(|t| t.eq_ignore_ascii_case("none"))
+    {
+        return Vec::new();
+    }
     if tier_names.iter().any(|t| t.eq_ignore_ascii_case("all")) {
         return all;
     }
@@ -1787,6 +1998,75 @@ mod tests {
         assert_eq!(names("ggml-master", "custom"), vec!["ggml-master-a-core.patch"]);
         // Unlisted provider gets all of its patches.
         assert_eq!(names("other-prov", "edge"), vec!["other-prov-x.patch"]);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn resolve_profile_git_source_and_none_tier() {
+        let dir = std::env::temp_dir().join(format!("bw-profile-src-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("ggml-master-a-core.patch"), "").unwrap();
+        std::fs::write(dir.join("all-shared.patch"), "").unwrap();
+        std::fs::write(
+            dir.join("profiles.json"),
+            r#"{
+                "schema": 1,
+                "providers": {
+                    "ggml-master": {
+                        "default": "core",
+                        "tiers": { "core": ["ggml-master-a-core.patch"] },
+                        "profiles": {
+                            "stable": "core",
+                            "edge": "core",
+                            "exp": "none"
+                        },
+                        "sources": {
+                            "exp": {
+                                "git_url": "C:/Users/dev/llama.cpp-blackwell",
+                                "branch": "blackwell-exp",
+                                "dir_name": "llama.cpp-exp"
+                            }
+                        }
+                    }
+                }
+            }"#,
+        )
+        .unwrap();
+
+        // "none" suppresses all patches (tracking fork carries them as commits).
+        assert!(resolve_vendor_patch_files_in_dir(&dir, "ggml-master", "exp").is_empty());
+        assert_eq!(
+            resolve_vendor_patch_files_in_dir(&dir, "ggml-master", "edge").len(),
+            2
+        );
+
+        let edge_src = resolve_profile_git_source_in_dir(
+            &dir,
+            "ggml-master",
+            "edge",
+            "https://github.com/ggml-org/llama.cpp",
+            "master",
+        );
+        assert_eq!(edge_src.git_url, "https://github.com/ggml-org/llama.cpp");
+        assert_eq!(edge_src.branch, "master");
+        assert_eq!(edge_src.dir_name, "llama.cpp");
+        assert!(!is_local_git_url(&edge_src.git_url));
+
+        let exp_src = resolve_profile_git_source_in_dir(
+            &dir,
+            "ggml-master",
+            "EXP",
+            "https://github.com/ggml-org/llama.cpp",
+            "master",
+        );
+        assert_eq!(exp_src.git_url, "C:/Users/dev/llama.cpp-blackwell");
+        assert_eq!(exp_src.branch, "blackwell-exp");
+        assert_eq!(exp_src.dir_name, "llama.cpp-exp");
+        assert!(is_local_git_url(&exp_src.git_url));
+        assert!(is_local_git_url("file:///C:/repo"));
+        assert!(!is_local_git_url("git@github.com:Seen-Tomorrow/llama.cpp.git"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

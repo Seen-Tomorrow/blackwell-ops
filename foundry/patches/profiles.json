@@ -23,7 +23,14 @@
       "profiles": {
         "stable": "core",
         "edge": "core",
-        "exp": "all"
+        "exp": "none"
+      },
+      "sources": {
+        "exp": {
+          "git_url": "C:/Users/GHOST-TOWER/INFRA/llama.cpp-blackwell",
+          "branch": "blackwell-exp",
+          "dir_name": "llama.cpp-exp"
+        }
       }
     }
   }

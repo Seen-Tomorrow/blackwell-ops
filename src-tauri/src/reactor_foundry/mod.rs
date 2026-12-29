@@ -38,9 +38,10 @@ pub(crate) use cmake::{
 pub use git::FoundrySourcePreview;
 pub(crate) use git::{
     apply_foundry_github_pr, apply_foundry_vendor_patches, backup_foundry_src_dirty_diff,
-    commits_match, ensure_git_available, extract_commit_from_build_version, extract_github_owner_repo,
-    foundry_src_dir, git_hard_sync_branch, git_hard_sync_commit, git_hidden_output,
-    git_ls_remote_full, git_ls_remote_short, git_rev_parse_short, git_rev_parse_upstream_full,
+    commits_match, ensure_git_available, ensure_git_origin_url, extract_commit_from_build_version,
+    extract_github_owner_repo, foundry_profile_git_source, foundry_src_dir_for_profile,
+    git_hard_sync_branch, git_hard_sync_commit, git_hidden_output, git_ls_remote_full,
+    git_ls_remote_short, git_rev_parse_short, git_rev_parse_upstream_full, is_local_git_url,
     parse_pr_list, push_pr_history, restore_unchanged_file_mtimes, short_commit_hash,
     snapshot_patched_file_mtimes, validate_commit_sha, PatchedFileMtimeSnapshot,
 };
@@ -597,7 +598,6 @@ async fn stage_git_ops<'a>(ctx: &BuildCtx<'a>) -> Result<std::path::PathBuf, Str
     let profile_id = ctx.profile_id;
     let build_id = ctx.build_id;
     let engine_root = crate::config::foundry_dir(provider_id);
-    let src_dir = engine_root.join("llama.cpp");
 
     // ── Git Operations ───────────────────────────────────────────────
 
@@ -609,8 +609,14 @@ async fn stage_git_ops<'a>(ctx: &BuildCtx<'a>) -> Result<std::path::PathBuf, Str
         }
     };
 
+    // Refresh app_root/foundry/patches from repo/resource BEFORE resolving per-profile
+    // source overrides and snapshotting mtimes so profiles.json edits take effect immediately.
+    if let Err(e) = crate::config::ensure_foundry_patches_materialized(app_handle) {
+        log::warn!("[foundry] patch materialize: {e}");
+    }
+
     let profile_key = profile_id.to_ascii_lowercase();
-    let (git_url, branch, pinned_commit) = {
+    let (provider_git_url, provider_branch, pinned_commit) = {
         let cfg = ctx.worker.config.lock().map_err(|e| e.to_string())?;
         let p = cfg.providers.iter()
             .find(|p| p.id == provider_id);
@@ -633,15 +639,19 @@ async fn stage_git_ops<'a>(ctx: &BuildCtx<'a>) -> Result<std::path::PathBuf, Str
         )
     };
 
+    let profile_source = foundry_profile_git_source(
+        provider_id,
+        profile_id,
+        &provider_git_url,
+        &provider_branch,
+    );
+    let git_url = profile_source.git_url;
+    let branch = profile_source.branch;
+    let src_dir = engine_root.join(&profile_source.dir_name);
+
     if git_url.is_empty() {
             ctx.rollback().execute().await;
             return Err(format!("Provider '{}' has no git_url configured.", provider_id));
-    }
-
-    // Refresh app_root/foundry/patches from repo/resource before snapshotting so we capture
-    // pre-sync mtimes for all targets of the active patch set too.
-    if let Err(e) = crate::config::ensure_foundry_patches_materialized(app_handle) {
-        log::warn!("[foundry] patch materialize: {e}");
     }
 
     let is_existing = src_dir.join(".git").exists();
@@ -650,6 +660,25 @@ async fn stage_git_ops<'a>(ctx: &BuildCtx<'a>) -> Result<std::path::PathBuf, Str
     } else {
         PatchedFileMtimeSnapshot::default()
     };
+
+    if is_existing {
+        match ensure_git_origin_url(&git_exe, &src_dir, &git_url).await {
+            Ok(true) => emit_config_event(
+                app_handle,
+                provider_id,
+                profile_id,
+                build_id,
+                Some(format!(
+                    "[STAGE 1/4] REPOSITORY — Updated origin URL → {git_url}"
+                )),
+            ),
+            Ok(false) => {}
+            Err(e) => {
+                ctx.rollback().with_message(e.clone()).execute().await;
+                return Err(e);
+            }
+        }
+    }
 
     if !is_existing {
         if src_dir.exists() {
@@ -672,21 +701,24 @@ async fn stage_git_ops<'a>(ctx: &BuildCtx<'a>) -> Result<std::path::PathBuf, Str
             format!("Invalid engine root (no parent): {}", engine_root.display())
         })?;
         let heartbeat = spawn_repo_heartbeat(app_handle.clone(), "cloning repository", BuildPhase::GitClone);
-        // Treeless partial clone (`--filter=blob:none`) fetches only HEAD blobs (fast like
-        // `--depth 1`) while keeping the full commit graph so CMake's `git rev-list --count HEAD`
-        // reports the true upstream LLAMA_BUILD_NUMBER and PR merges find their merge-base.
+        // Remote repos use treeless partial clone (`--filter=blob:none`) for fast first fetch
+        // while keeping full commit history (`LLAMA_BUILD_NUMBER`). Local repo paths skip
+        // `--filter=blob:none` (unsupported by local transport) and copy full history directly.
+        let mut clone_args: Vec<String> = vec!["clone".into()];
+        if !is_local_git_url(&git_url) {
+            clone_args.push("--filter=blob:none".into());
+        }
+        clone_args.extend([
+            "--recursive".into(),
+            git_url.clone(),
+            "-b".into(),
+            branch.to_string(),
+            src_dir.to_string_lossy().into_owned(),
+        ]);
         let mut clone_output = git_hidden_output(
             git_exe.clone(),
             clone_parent.to_path_buf(),
-            vec![
-                "clone".into(),
-                "--filter=blob:none".into(),
-                "--recursive".into(),
-                git_url.clone(),
-                "-b".into(),
-                branch.to_string(),
-                src_dir.to_string_lossy().into_owned(),
-            ],
+            clone_args,
         )
         .await
         .map_err(|e| format!("Git clone failed: {}", e))?;
@@ -1062,7 +1094,7 @@ async fn stage_cmake_configure<'a>(ctx: &BuildCtx<'a>) -> Result<String, String>
     let all_cuda_vars = ctx.all_cuda_vars;
     let work_root = crate::config::foundry_work_dir(provider_id);
     let build_dir = work_root.join(format!("build-{profile_id}"));
-    let src_dir = crate::config::foundry_dir(provider_id).join("llama.cpp");
+    let src_dir = foundry_src_dir_for_profile(provider_id, profile_id);
 
     // ── CMake Build Chain ────────────────────────────────────────────
 
@@ -1284,9 +1316,14 @@ async fn stage_cmake_configure<'a>(ctx: &BuildCtx<'a>) -> Result<String, String>
         );
     }
 
+    let src_dir_label = src_dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("llama.cpp");
     emit_config_event(app_handle, provider_id, profile_id, build_id, Some(format!(
-        "cmake -B work/build-{} -S llama.cpp {} {} {} {}{}{}",
+        "cmake -B work/build-{} -S {} {} {} {} {}{}{}",
         profile_id,
+        src_dir_label,
         gen_flag,
         toolset_flag,
         asm_flag,
@@ -1500,7 +1537,7 @@ async fn stage_compile<'a>(ctx: &BuildCtx<'a>) -> Result<bool, String> {
     let all_cuda_vars = ctx.all_cuda_vars;
     let work_root = crate::config::foundry_work_dir(provider_id);
     let build_dir = work_root.join(format!("build-{profile_id}"));
-    let src_dir = crate::config::foundry_dir(provider_id).join("llama.cpp");
+    let src_dir = foundry_src_dir_for_profile(provider_id, profile_id);
     let cmake_build_output_dir = build_dir.join("bin").join("Release");
 
     // ── PHASE 2: CMake Build (after user approval) ───────────────────
@@ -1634,7 +1671,7 @@ async fn stage_validate<'a>(ctx: &BuildCtx<'a>, recovered_tail_flake: bool) -> R
     let profile_id = ctx.profile_id;
     let work_root = crate::config::foundry_work_dir(provider_id);
     let build_dir = work_root.join(format!("build-{profile_id}"));
-    let src_dir = crate::config::foundry_dir(provider_id).join("llama.cpp");
+    let src_dir = foundry_src_dir_for_profile(provider_id, profile_id);
     let cmake_build_output_dir = build_dir.join("bin").join("Release");
 
     // ── Integrity Validation ─────────────────────────────────────────
@@ -1725,7 +1762,7 @@ async fn stage_publish_activate<'a>(ctx: &BuildCtx<'a>, cmake_extra: &str) -> Re
     let build_id = ctx.build_id;
     let work_root = crate::config::foundry_work_dir(provider_id);
     let build_dir = work_root.join(format!("build-{profile_id}"));
-    let src_dir = crate::config::foundry_dir(provider_id).join("llama.cpp");
+    let src_dir = foundry_src_dir_for_profile(provider_id, profile_id);
 
     // ── Success: publish artifacts, activate foundry as ACTIVE, THEN Complete ─
     // Do NOT emit Complete before path/source update — frontend refresh_build_info
@@ -2237,7 +2274,10 @@ pub async fn foundry_preview_source(
     environment: String,
 ) -> Result<FoundrySourcePreview, String> {
     let profile_key = environment.to_ascii_lowercase();
-    let (git_url, branch, installed_version, installed_commit, installed_build_date, has_foundry_binary, pinned_commit_raw) = {
+    if let Err(e) = crate::config::ensure_foundry_patches_materialized(&app_handle) {
+        log::warn!("[foundry] preview patch materialize: {e}");
+    }
+    let (provider_git_url, provider_branch, installed_version, installed_commit, installed_build_date, has_foundry_binary, pinned_commit_raw) = {
         let cfg = app.config.lock().map_err(|e| e.to_string())?;
         let provider = cfg
             .providers
@@ -2300,6 +2340,14 @@ pub async fn foundry_preview_source(
             pinned_commit_raw,
         )
     };
+    let profile_source = foundry_profile_git_source(
+        &provider_id,
+        &profile_key,
+        &provider_git_url,
+        &provider_branch,
+    );
+    let git_url = profile_source.git_url;
+    let branch = profile_source.branch;
     let pinned_commit = pinned_commit_raw.as_deref().map(short_commit_hash);
 
     // Inventory often keeps mtime placeholders ("foundry-artifact") after a successful build
@@ -2399,7 +2447,7 @@ pub async fn foundry_preview_source(
         });
     }
 
-    let src_dir = foundry_src_dir(&provider_id);
+    let src_dir = crate::config::foundry_dir(&provider_id).join(&profile_source.dir_name);
     let has_repo = src_dir.join(".git").exists();
     let git_exe = ensure_git_available(&app_handle).await.ok();
 
@@ -2590,7 +2638,11 @@ pub async fn foundry_set_pinned_commit(
         .filter(|s| !s.is_empty())
         .map(str::to_string);
 
-    let (git_url, branch) = {
+    if let Err(e) = crate::config::ensure_foundry_patches_materialized(&app_handle) {
+        log::warn!("[foundry] pin patch materialize: {e}");
+    }
+
+    let (provider_git_url, provider_branch) = {
         let cfg = app.config.lock().map_err(|e| e.to_string())?;
         let provider = cfg
             .providers
@@ -2604,11 +2656,19 @@ pub async fn foundry_set_pinned_commit(
         };
         (provider.git_url.clone(), branch)
     };
+    let profile_source = foundry_profile_git_source(
+        &provider_id,
+        &profile_key,
+        &provider_git_url,
+        &provider_branch,
+    );
+    let git_url = profile_source.git_url;
+    let branch = profile_source.branch;
 
     let resolved_full = match requested {
         None => None,
         Some(raw) => {
-            let src_dir = foundry_src_dir(&provider_id);
+            let src_dir = crate::config::foundry_dir(&provider_id).join(&profile_source.dir_name);
             let has_repo = src_dir.join(".git").exists();
             let git_exe = ensure_git_available(&app_handle).await?;
 
