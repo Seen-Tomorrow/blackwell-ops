@@ -17,7 +17,7 @@ diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
          // the per-request limit takes priority over the global one
          slot.n_predict_max = task.params.n_predict != -1 ? task.params.n_predict : params_base.n_predict;
  
-+        slot.last_cache_prompt = task.params.cache_prompt;
++        slot.last_cache_prompt = task.params.cache_prompt && !task.params.no_checkpoint;
          slot.task = std::make_unique<const server_task>(std::move(task));
  
          if (slot.task->type == SERVER_TASK_TYPE_TTS) {

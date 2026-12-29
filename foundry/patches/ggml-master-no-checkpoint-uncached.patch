@@ -1,12 +1,36 @@
 diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
 --- a/tools/server/server-context.cpp
 +++ b/tools/server/server-context.cpp
-@@ -4711,7 +4711,7 @@ private:
+@@ -4762,7 +4762,7 @@ private:
                          alora_disabled_id = enabled_loras[0];
                      }
  
 -                    bool do_checkpoint = params_base.n_ctx_checkpoints > 0;
-+                    bool do_checkpoint = params_base.n_ctx_checkpoints > 0 && slot.task->params.cache_prompt;
++                    bool do_checkpoint = params_base.n_ctx_checkpoints > 0 && slot.task->params.cache_prompt && !slot.task->params.no_checkpoint;
  
                      // make checkpoints only for completion tasks
                      do_checkpoint = do_checkpoint && slot.task->type == SERVER_TASK_TYPE_COMPLETION;
+diff --git a/tools/server/server-schema.cpp b/tools/server/server-schema.cpp
+--- a/tools/server/server-schema.cpp
++++ b/tools/server/server-schema.cpp
+@@ -33,6 +33,9 @@ std::vector<std::unique_ptr<field>> make_llama_cmpl_schema(const common_params &
+     add((new field_bool("cache_prompt", params.cache_prompt))
+         ->set_desc("Re-use KV cache from a previous request if possible. This way the common prefix does not have to be re-processed, only the suffix that differs between the requests"));
+ 
++    add((new field_bool("no_checkpoint", params.no_checkpoint))
++        ->set_desc("Skip context checkpoint creation and RAM prompt-cache save for this request"));
++
+     add((new field_bool("return_tokens", params.return_tokens))
+         ->set_desc("Return the raw generated token ids in the `tokens` field"));
+ 
+diff --git a/tools/server/server-task.h b/tools/server/server-task.h
+--- a/tools/server/server-task.h
++++ b/tools/server/server-task.h
+@@ -81,6 +81,7 @@ struct task_params {
+     bool stream          = false;
+     bool include_usage   = false;
+     bool cache_prompt    = true; // remember the prompt to avoid reprocessing all prompt
++    bool no_checkpoint   = false; // skip context checkpoints and RAM prompt-cache save for this request
+     bool return_tokens   = false;
+     bool return_progress = false;
+ 

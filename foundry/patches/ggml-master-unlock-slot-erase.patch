@@ -1,0 +1,87 @@
+diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
+index 37d239896..3bae46d34 100644
+--- a/tools/server/server-context.cpp
++++ b/tools/server/server-context.cpp
+@@ -4082,6 +4082,39 @@ private:
+             case SERVER_TASK_TYPE_SLOT_ERASE:
+                 {
+                     const int id_slot = task.slot_action.id_slot;
++                    if (id_slot < 0) {
++                        size_t n_erased = 0;
++                        bool any_busy = false;
++                        for (auto & s : slots) {
++                            if (s.is_processing()) {
++                                any_busy = true;
++                                continue;
++                            }
++                            n_erased += s.prompt.tokens.size();
++                            s.prompt_clear();
++                            emit_state(s);
++                        }
++                        if (!any_busy) {
++                            if (auto * m = llama_get_memory(ctx_tgt)) {
++                                llama_memory_clear(m, false);
++                            }
++                            if (ctx_dft != nullptr) {
++                                if (auto * m_dft = llama_get_memory(ctx_dft)) {
++                                    llama_memory_clear(m_dft, false);
++                                }
++                            }
++                        }
++                        if (prompt_cache) {
++                            prompt_cache->states.clear();
++                        }
++
++                        auto res = std::make_unique<server_task_result_slot_erase>();
++                        res->id       = task.id;
++                        res->id_slot  = id_slot;
++                        res->n_erased = n_erased;
++                        queue_results.send(std::move(res));
++                        break;
++                    }
+                     server_slot * slot = get_slot_by_id(id_slot);
+                     if (slot == nullptr) {
+                         send_error(task, "Invalid slot ID", ERROR_TYPE_INVALID_REQUEST);
+@@ -4098,6 +4131,7 @@ private:
+                     const size_t n_erased = slot->prompt.tokens.size();
+ 
+                     slot->prompt_clear();
++                    emit_state(*slot);
+ 
+                     auto res = std::make_unique<server_task_result_slot_erase>();
+                     res->id       = task.id;
+@@ -7052,7 +7086,8 @@ void server_routes::init_routes() {
+ 
+     this->post_slots = [this](const server_http_req & req) {
+         auto res = create_response();
+-        if (params.slot_save_path.empty()) {
++        std::string action = req.get_param("action");
++        if (action != "erase" && params.slot_save_path.empty()) {
+             res->error(format_error_response("This server does not support slots action. Start it with `--slot-save-path`", ERROR_TYPE_NOT_SUPPORTED));
+             return res;
+         }
+@@ -7060,15 +7095,17 @@ void server_routes::init_routes() {
+         std::string id_slot_str = req.get_param("id_slot");
+ 
+         int id_slot;
+-        try {
+-            id_slot = std::stoi(id_slot_str);
+-        } catch (const std::exception &) {
+-            res->error(format_error_response("Invalid slot ID", ERROR_TYPE_INVALID_REQUEST));
+-            return res;
++        if (action == "erase" && id_slot_str == "all") {
++            id_slot = -1;
++        } else {
++            try {
++                id_slot = std::stoi(id_slot_str);
++            } catch (const std::exception &) {
++                res->error(format_error_response("Invalid slot ID", ERROR_TYPE_INVALID_REQUEST));
++                return res;
++            }
+         }
+ 
+-        std::string action = req.get_param("action");
+-
+         if (action == "save") {
+             return handle_slots_save(req, id_slot);
+         }
