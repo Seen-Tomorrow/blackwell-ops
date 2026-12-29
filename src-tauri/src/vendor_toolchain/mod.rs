@@ -26,8 +26,7 @@ use std::sync::{Arc, OnceLock};
 
 pub const VENDOR_TOOLCHAIN_MANIFEST_VERSION: u32 = 5;
 pub const SDK_DIR_NAME: &str = "sdk";
-pub const EDGE_CUDA_VERSION: &str = "13.4.3";
-pub const STABLE_CUDA_VERSION: &str = "12.9.2";
+pub const CURATED_CUDA_VERSION: &str = "13.4.3";
 
 pub fn default_sdk_dir() -> PathBuf {
     crate::config::app_root_dir().join(SDK_DIR_NAME)
@@ -78,7 +77,7 @@ pub struct ExpVersionCatalog {
     pub msvc_series: Vec<MsvcSeriesOption>,
     pub installed_exp_cuda: Option<String>,
     pub installed_exp_msvc: Option<String>,
-    pub edge_floor: String,
+    pub curated_floor: String,
 }
 
 type ExpCacheTuple = (std::time::Instant, Vec<String>, Vec<MsvcSeriesOption>);
@@ -147,7 +146,7 @@ pub async fn vendor_list_exp_versions(force_refresh: Option<bool>) -> Result<Exp
         msvc_series,
         installed_exp_cuda,
         installed_exp_msvc,
-        edge_floor: EDGE_CUDA_VERSION.to_string(),
+        curated_floor: CURATED_CUDA_VERSION.to_string(),
     })
 }
 
@@ -167,30 +166,20 @@ pub fn resolve_pack_request(
 ) -> Result<(VendorProfileDef, ProvisionScope, String), String> {
     let key = pack.trim().to_ascii_lowercase();
     let (mut profile, scope, label) = match key.as_str() {
-        "runtime-edge" | "runtime-13.4" => (
-            find_default_profile("edge").ok_or("Missing edge profile")?,
+        "runtime-blackwell" | "runtime-vanilla" | "runtime-13.4" => (
+            find_default_profile("blackwell").ok_or("Missing blackwell profile")?,
             ProvisionScope::RuntimeOnly,
             "CUDA 13.4 Runtime".to_string(),
-        ),
-        "runtime-stable" | "runtime-12.9" => (
-            find_default_profile("stable").ok_or("Missing stable profile")?,
-            ProvisionScope::RuntimeOnly,
-            "CUDA 12.9 Runtime".to_string(),
         ),
         "runtime-exp" => (
             find_default_profile("exp").ok_or("Missing exp profile")?,
             ProvisionScope::RuntimeOnly,
             "EXP CUDA Runtime".to_string(),
         ),
-        "build" | "build-edge" | "full" => (
-            find_default_profile("edge").ok_or("Missing edge profile")?,
+        "build" | "build-blackwell" | "build-vanilla" | "full" => (
+            find_default_profile("blackwell").ok_or("Missing blackwell profile")?,
             ProvisionScope::BuildSdk,
-            "EDGE Build SDK (CUDA 13.4 + VS 2026)".to_string(),
-        ),
-        "build-stable" => (
-            find_default_profile("stable").ok_or("Missing stable profile")?,
-            ProvisionScope::BuildSdk,
-            "STABLE Build SDK (CUDA 12.9 + VS 2022)".to_string(),
+            "Curated Build SDK (CUDA 13.4 + VS 2026)".to_string(),
         ),
         "build-exp" => (
             find_default_profile("exp").ok_or("Missing exp profile")?,
@@ -199,7 +188,7 @@ pub fn resolve_pack_request(
         ),
         other => {
             if let Some(ver) = other.strip_prefix("runtime-") {
-                if is_at_least_edge_cuda(ver) {
+                if is_at_least_curated_cuda(ver) {
                     let mut p = find_default_profile("exp").ok_or("Missing exp profile")?;
                     p.backend_version = ver.to_string();
                     return Ok((
@@ -215,9 +204,9 @@ pub fn resolve_pack_request(
 
     if !profile.pinned {
         if let Some(cuda) = cuda_override.map(str::trim).filter(|s| !s.is_empty()) {
-            if !is_at_least_edge_cuda(cuda) {
+            if !is_at_least_curated_cuda(cuda) {
                 return Err(format!(
-                    "EXP only supports CUDA >= EDGE ({EDGE_CUDA_VERSION}); got '{cuda}'"
+                    "EXP only supports CUDA >= {CURATED_CUDA_VERSION}; got '{cuda}'"
                 ));
             }
             profile.backend_version = cuda.to_string();
@@ -313,10 +302,10 @@ pub struct RootReadiness {
 pub fn default_profiles() -> Vec<VendorProfileDef> {
     vec![
         VendorProfileDef {
-            id: "edge".to_string(),
-            label: "EDGE".to_string(),
+            id: "blackwell".to_string(),
+            label: "BLACKWELL".to_string(),
             backend: AcceleratorBackend::Cuda,
-            backend_version: EDGE_CUDA_VERSION.to_string(),
+            backend_version: CURATED_CUDA_VERSION.to_string(),
             vs_year: "2026".to_string(),
             msvc_prefix: "14.51".to_string(),
             win_sdk_package_id: ms_msvc::DEFAULT_WINSDK_PACKAGE_ID.to_string(),
@@ -324,21 +313,21 @@ pub fn default_profiles() -> Vec<VendorProfileDef> {
             cmake_version: oss_tools::DEFAULT_CMAKE_VERSION.to_string(),
             min_driver_major: Some(610),
             pinned: true,
-            description: "Curated CUDA 13.4.3 + MSVC 14.51 (VS 2026) + Ninja".to_string(),
+            description: "Blackwell-optimized engine on curated CUDA 13.4.3 + VS 2026".to_string(),
         },
         VendorProfileDef {
-            id: "stable".to_string(),
-            label: "STABLE".to_string(),
+            id: "vanilla".to_string(),
+            label: "VANILLA".to_string(),
             backend: AcceleratorBackend::Cuda,
-            backend_version: STABLE_CUDA_VERSION.to_string(),
-            vs_year: "2022".to_string(),
-            msvc_prefix: "14.44".to_string(),
+            backend_version: CURATED_CUDA_VERSION.to_string(),
+            vs_year: "2026".to_string(),
+            msvc_prefix: "14.51".to_string(),
             win_sdk_package_id: ms_msvc::DEFAULT_WINSDK_PACKAGE_ID.to_string(),
             win_sdk_version: ms_msvc::DEFAULT_WINSDK_VERSION.to_string(),
             cmake_version: oss_tools::DEFAULT_CMAKE_VERSION.to_string(),
-            min_driver_major: Some(576),
+            min_driver_major: Some(610),
             pinned: true,
-            description: "Curated CUDA 12.9.2 + MSVC 14.44 (VS 2022) + Ninja".to_string(),
+            description: "Upstream llama.cpp on curated CUDA 13.4.3 + VS 2026".to_string(),
         },
         VendorProfileDef {
             id: "exp".to_string(),
@@ -353,7 +342,7 @@ pub fn default_profiles() -> Vec<VendorProfileDef> {
             min_driver_major: Some(610),
             pinned: false,
             description:
-                "Experimental latest CUDA (>= EDGE) + latest VS 2026 MSVC for power-user testing"
+                "Experimental latest CUDA (>= 13.4.3) + latest VS 2026 MSVC for power-user builds"
                     .to_string(),
         },
     ]
@@ -373,10 +362,10 @@ pub fn parse_semver_tuple(v: &str) -> Option<(u32, u32, u32)> {
     Some((maj, min, pat))
 }
 
-pub fn is_at_least_edge_cuda(version: &str) -> bool {
+pub fn is_at_least_curated_cuda(version: &str) -> bool {
     match (
         parse_semver_tuple(version),
-        parse_semver_tuple(EDGE_CUDA_VERSION),
+        parse_semver_tuple(CURATED_CUDA_VERSION),
     ) {
         (Some(v), Some(floor)) => v >= floor,
         _ => false,
@@ -389,7 +378,7 @@ pub async fn list_exp_cuda_versions(client: &reqwest::Client) -> Result<Vec<Stri
         .await?;
     Ok(all
         .into_iter()
-        .filter(|v| is_at_least_edge_cuda(v))
+        .filter(|v| is_at_least_curated_cuda(v))
         .collect())
 }
 
@@ -497,7 +486,7 @@ pub async fn build_provision_plan(
         if resolved.backend_version.eq_ignore_ascii_case("latest") {
             let exp_versions = list_exp_cuda_versions(client).await?;
             let newest = exp_versions.into_iter().next().ok_or_else(|| {
-                format!("No NVIDIA CUDA version >= EDGE ({EDGE_CUDA_VERSION}) found")
+                format!("No NVIDIA CUDA version >= {CURATED_CUDA_VERSION} found")
             })?;
             resolved.backend_version = newest;
         } else if is_two_part_version(&resolved.backend_version) {
@@ -514,9 +503,9 @@ pub async fn build_provision_plan(
                 })?;
             resolved.backend_version = matched;
         }
-        if !resolved.pinned && !is_at_least_edge_cuda(&resolved.backend_version) {
+        if !resolved.pinned && !is_at_least_curated_cuda(&resolved.backend_version) {
             return Err(format!(
-                "Profile '{}' only supports CUDA >= EDGE ({EDGE_CUDA_VERSION}); got '{}'. Use 'stable' for CUDA {STABLE_CUDA_VERSION}.",
+                "Profile '{}' only supports CUDA >= {CURATED_CUDA_VERSION}; got '{}'.",
                 resolved.id, resolved.backend_version
             ));
         }
@@ -1294,7 +1283,7 @@ pub async fn run_cli() -> Option<i32> {
                 });
                 println!("{}", serde_json::to_string_pretty(&out).unwrap_or_default());
             } else {
-                let label = if exp_only { "EXP (>= EDGE) " } else { "" };
+                let label = if exp_only { "EXP (>= 13.4) " } else { "" };
                 println!(
                     "Available {}{} versions ({}):",
                     label,
@@ -1320,9 +1309,9 @@ pub async fn run_cli() -> Option<i32> {
             };
             let root = PathBuf::from(root_str);
 
-            let profile_id = flag_value(&args, "--profile").unwrap_or_else(|| "edge".into());
+            let profile_id = flag_value(&args, "--profile").unwrap_or_else(|| "blackwell".into());
             let Some(mut profile) = find_default_profile(&profile_id) else {
-                eprintln!("Unknown profile '{profile_id}' (expected edge | stable | exp)");
+                eprintln!("Unknown profile '{profile_id}' (expected blackwell | vanilla | exp)");
                 return Some(2);
             };
             if let Some(cuda) = flag_value(&args, "--cuda") {
@@ -1393,7 +1382,7 @@ pub async fn run_cli() -> Option<i32> {
                 eprintln!("Missing --root <dir>");
                 return Some(2);
             };
-            let profile_id = flag_value(&args, "--profile").unwrap_or_else(|| "edge".into());
+            let profile_id = flag_value(&args, "--profile").unwrap_or_else(|| "blackwell".into());
             let Some(mut profile) = find_default_profile(&profile_id) else {
                 eprintln!("Unknown profile '{profile_id}'");
                 return Some(2);
@@ -1433,21 +1422,24 @@ mod tests {
     #[test]
     fn semver_and_exp_floor_enforced() {
         assert_eq!(parse_semver_tuple("13.4.3"), Some((13, 4, 3)));
-        assert!(is_at_least_edge_cuda("13.4.3"));
-        assert!(is_at_least_edge_cuda("13.5.1"));
-        assert!(!is_at_least_edge_cuda("13.4.2"));
-        assert!(!is_at_least_edge_cuda("12.9.2"));
+        assert!(is_at_least_curated_cuda("13.4.3"));
+        assert!(is_at_least_curated_cuda("13.5.1"));
+        assert!(!is_at_least_curated_cuda("13.4.2"));
+        assert!(!is_at_least_curated_cuda("12.9.2"));
     }
 
     #[test]
-    fn default_profiles_include_curated_edge_stable_and_exp() {
+    fn default_profiles_include_curated_blackwell_vanilla_and_exp() {
         let profiles = default_profiles();
         assert_eq!(profiles.len(), 3);
-        let edge = find_default_profile("edge").unwrap();
-        let stable = find_default_profile("stable").unwrap();
+        let bw = find_default_profile("blackwell").unwrap();
+        let vanilla = find_default_profile("vanilla").unwrap();
         let exp = find_default_profile("exp").unwrap();
-        assert!(edge.pinned);
-        assert!(stable.pinned);
+        assert!(bw.pinned);
+        assert!(vanilla.pinned);
+        assert_eq!(bw.backend_version, vanilla.backend_version);
+        assert_eq!(bw.vs_year, "2026");
+        assert_eq!(vanilla.vs_year, "2026");
         assert!(!exp.pinned);
         assert_eq!(exp.backend_version, "latest");
         assert_eq!(exp.msvc_prefix, "latest-14.5");
@@ -1455,15 +1447,15 @@ mod tests {
 
     #[test]
     fn manifest_v5_merge_coexists_profiles_and_toolsets() {
-        let edge = find_default_profile("edge").unwrap();
+        let bw = find_default_profile("blackwell").unwrap();
         let exp = VendorProfileDef {
             backend_version: "13.5.1".into(),
             msvc_prefix: "14.53".into(),
             ..find_default_profile("exp").unwrap()
         };
-        let plan_edge = ProvisionPlan {
+        let plan_bw = ProvisionPlan {
             root: PathBuf::from("sdk"),
-            profile_id: "edge".into(),
+            profile_id: "blackwell".into(),
             backend: AcceleratorBackend::Cuda,
             backend_version: "13.4.3".into(),
             scope: ProvisionScope::BuildSdk,
@@ -1474,7 +1466,7 @@ mod tests {
         };
         let dummy_ready = RootReadiness {
             root: PathBuf::from("sdk"),
-            profile_id: "edge".into(),
+            profile_id: "blackwell".into(),
             crt_ready: true,
             missing_crt: vec![],
             host_build_ready: true,
@@ -1488,12 +1480,12 @@ mod tests {
                 missing_build: vec![],
             },
         };
-        let m1 = merge_manifest(None, edge, &plan_edge, &dummy_ready);
+        let m1 = merge_manifest(None, bw, &plan_bw, &dummy_ready);
         let plan_exp = ProvisionPlan {
             profile_id: "exp".into(),
             backend_version: "13.5.1".into(),
             resolved_msvc_version: "14.53.36930".into(),
-            ..plan_edge
+            ..plan_bw
         };
         let m2 = merge_manifest(Some(m1), exp, &plan_exp, &dummy_ready);
         assert_eq!(m2.version, 5);
@@ -1509,12 +1501,12 @@ mod tests {
     #[test]
     fn resolve_pack_request_maps_runtime_build_and_exp_overrides() {
         let (p, scope, _) = resolve_pack_request("runtime-13.4", None, None).unwrap();
-        assert_eq!(p.id, "edge");
+        assert_eq!(p.id, "blackwell");
         assert_eq!(scope, ProvisionScope::RuntimeOnly);
 
-        let (p_stable, scope_s, _) = resolve_pack_request("build-stable", None, None).unwrap();
-        assert_eq!(p_stable.id, "stable");
-        assert_eq!(scope_s, ProvisionScope::BuildSdk);
+        let (p_v, scope_v, _) = resolve_pack_request("build-vanilla", None, None).unwrap();
+        assert_eq!(p_v.id, "blackwell");
+        assert_eq!(scope_v, ProvisionScope::BuildSdk);
 
         let (p_exp, scope_e, _) =
             resolve_pack_request("build-exp", Some("13.5.1"), Some("14.53")).unwrap();
@@ -1524,24 +1516,24 @@ mod tests {
         assert_eq!(scope_e, ProvisionScope::BuildSdk);
 
         assert!(resolve_pack_request("build-exp", Some("12.9.2"), None).is_err());
+        assert!(resolve_pack_request("runtime-12.9", None, None).is_err());
     }
 
     #[test]
     fn canonical_pack_key_normalizes_aliases() {
         let (p_b, s_b, _) = resolve_pack_request("build", None, None).unwrap();
-        let (p_be, s_be, _) = resolve_pack_request("build-edge", None, None).unwrap();
-        assert_eq!(canonical_pack_key(&p_b, s_b), "build-edge");
-        assert_eq!(canonical_pack_key(&p_be, s_be), "build-edge");
+        let (p_bw, s_bw, _) = resolve_pack_request("build-blackwell", None, None).unwrap();
+        let (p_v, s_v, _) = resolve_pack_request("build-vanilla", None, None).unwrap();
+        assert_eq!(canonical_pack_key(&p_b, s_b), "build-blackwell");
+        assert_eq!(canonical_pack_key(&p_bw, s_bw), "build-blackwell");
+        assert_eq!(canonical_pack_key(&p_v, s_v), "build-blackwell");
 
-        let (p_re, s_re, _) = resolve_pack_request("runtime-edge", None, None).unwrap();
+        let (p_rb, s_rb, _) = resolve_pack_request("runtime-blackwell", None, None).unwrap();
+        let (p_rv, s_rv, _) = resolve_pack_request("runtime-vanilla", None, None).unwrap();
         let (p_r134, s_r134, _) = resolve_pack_request("runtime-13.4", None, None).unwrap();
-        assert_eq!(canonical_pack_key(&p_re, s_re), "runtime-13.4");
+        assert_eq!(canonical_pack_key(&p_rb, s_rb), "runtime-13.4");
+        assert_eq!(canonical_pack_key(&p_rv, s_rv), "runtime-13.4");
         assert_eq!(canonical_pack_key(&p_r134, s_r134), "runtime-13.4");
-
-        let (p_rs, s_rs, _) = resolve_pack_request("runtime-stable", None, None).unwrap();
-        let (p_r129, s_r129, _) = resolve_pack_request("runtime-12.9", None, None).unwrap();
-        assert_eq!(canonical_pack_key(&p_rs, s_rs), "runtime-12.9");
-        assert_eq!(canonical_pack_key(&p_r129, s_r129), "runtime-12.9");
     }
 
     #[test]
@@ -1572,8 +1564,11 @@ mod tests {
 
     #[test]
     fn runtime_only_merge_preserves_existing_build_host_state() {
-        let edge = find_default_profile("edge").unwrap();
-        let stable = find_default_profile("stable").unwrap();
+        let bw = find_default_profile("blackwell").unwrap();
+        let exp = VendorProfileDef {
+            backend_version: "13.5.1".into(),
+            ..find_default_profile("exp").unwrap()
+        };
         let dummy_ready = |p: &VendorProfileDef, host_build_ready: bool| RootReadiness {
             root: PathBuf::from("."),
             profile_id: p.id.clone(),
@@ -1591,39 +1586,38 @@ mod tests {
             },
         };
 
-        let edge_plan = ProvisionPlan {
+        let bw_plan = ProvisionPlan {
             root: PathBuf::from("."),
-            profile_id: edge.id.clone(),
-            backend: edge.backend,
-            backend_version: edge.backend_version.clone(),
+            profile_id: bw.id.clone(),
+            backend: bw.backend,
+            backend_version: bw.backend_version.clone(),
             scope: ProvisionScope::BuildSdk,
             resolved_msvc_version: "14.51.36231".to_string(),
             host_archives: Vec::new(),
             backend_archives: Vec::new(),
             total_download_bytes: 0,
         };
-        let m1 = merge_manifest(None, edge.clone(), &edge_plan, &dummy_ready(&edge, true));
+        let m1 = merge_manifest(None, bw.clone(), &bw_plan, &dummy_ready(&bw, true));
         assert_eq!(m1.host.vs_year, "2026");
         assert_eq!(m1.host.msvc_version, "14.51.36231");
         assert!(m1.host.build_ready);
 
-        let stable_rt_plan = ProvisionPlan {
+        let exp_rt_plan = ProvisionPlan {
             root: PathBuf::from("."),
-            profile_id: stable.id.clone(),
-            backend: stable.backend,
-            backend_version: stable.backend_version.clone(),
+            profile_id: exp.id.clone(),
+            backend: exp.backend,
+            backend_version: exp.backend_version.clone(),
             scope: ProvisionScope::RuntimeOnly,
             resolved_msvc_version: String::new(),
             host_archives: Vec::new(),
             backend_archives: Vec::new(),
             total_download_bytes: 0,
         };
-        let m2 = merge_manifest(Some(m1), stable.clone(), &stable_rt_plan, &dummy_ready(&stable, false));
+        let m2 = merge_manifest(Some(m1), exp.clone(), &exp_rt_plan, &dummy_ready(&exp, false));
         assert_eq!(m2.host.vs_year, "2026");
         assert_eq!(m2.host.msvc_version, "14.51.36231");
         assert!(m2.host.build_ready);
         assert!(m2.host.crt_ready);
-        assert!(!m2.host.msvc_toolsets.contains_key("2022-devcmd.bat"));
     }
 
     #[test]

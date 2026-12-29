@@ -1,7 +1,7 @@
 # Smoke-test: cmake configure (+ optional build) for one profile using portable vendor SDK (v5).
 # Verifies portable sdk/ layout still satisfies Foundry cmake (NVCC, ml64, Ninja Multi-Config, CUDAToolkit_ROOT).
 param(
-    [string]$Profile = "edge",
+    [string]$Profile = "blackwell",
     [string]$AppRoot = "",
     [string]$ToolchainRoot = "",
     [string]$ProviderId = "ggml-master",

@@ -2,11 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
-fn vs_major_for_year(vs_year: &str) -> &'static str {
-    match vs_year.trim() {
-        "2022" => "17.0",
-        _ => "18.0",
-    }
+fn vs_major_for_year(_vs_year: &str) -> &'static str {
+    "18.0"
 }
 
 /// Render a standalone, relative-path (`%~dp0`) `devcmd.bat` for `host/vs/<year>/devcmd.bat`.
@@ -90,7 +87,7 @@ mod tests {
     #[test]
     fn devcmd_filename_uses_major_minor_series() {
         assert_eq!(devcmd_filename_for_msvc("14.51.36263"), "devcmd-14.51.bat");
-        assert_eq!(devcmd_filename_for_msvc("14.44.35230"), "devcmd-14.44.bat");
+        assert_eq!(devcmd_filename_for_msvc("14.53.36930"), "devcmd-14.53.bat");
     }
 
     #[test]

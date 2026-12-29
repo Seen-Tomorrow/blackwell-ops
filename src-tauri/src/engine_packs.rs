@@ -30,7 +30,7 @@ pub struct EnginePackDef {
     pub provider: String,
     pub profile: String,
     pub label: String,
-    /// Release asset name, e.g. `ENGINE_ggml-master-edge-b11869-d327bf1f.7z`.
+    /// Release asset name, e.g. `ENGINE_ggml-master-blackwell-1.2.0-dev-b13765-5549b09d.7z`.
     pub asset: String,
     /// Lowercase hex sha256 of that asset. Required — an unverifiable engine is not installable.
     pub sha256: String,
@@ -77,14 +77,14 @@ pub fn engine_pack(provider: &str, profile: &str) -> Option<&'static EnginePackD
 mod tests {
     use super::*;
 
-    /// The installer seeds EDGE out of the box, so the manifest must name exactly one
+    /// The installer seeds BLACKWELL out of the box, so the manifest must name exactly one
     /// recommended pack — otherwise the seed and the offers disagree.
     #[test]
     fn manifest_has_one_recommended_seeded_pack() {
         let recommended: Vec<_> = all().iter().filter(|p| p.recommended).collect();
         assert_eq!(recommended.len(), 1, "exactly one recommended engine pack");
         assert_eq!(recommended[0].provider, "ggml-master");
-        assert_eq!(recommended[0].profile, "edge");
+        assert_eq!(recommended[0].profile, "blackwell");
     }
 
     /// An entry without a 64-char hex digest is uninstallable by design; catch it at build time.
@@ -121,8 +121,8 @@ mod tests {
 
     #[test]
     fn lookup_is_case_insensitive_and_covers_both_profiles() {
-        assert!(engine_pack("GGML-MASTER", "EDGE").is_some());
-        assert!(engine_pack("ggml-master", "stable").is_some());
+        assert!(engine_pack("GGML-MASTER", "BLACKWELL").is_some());
+        assert!(engine_pack("ggml-master", "vanilla").is_some());
         assert!(engine_pack("ggml-master", "frontier").is_none());
     }
 }

@@ -484,7 +484,7 @@ pub struct ProviderConfig {
     /// MRU of up to 3 normalized PR-stack strings per environment (newest first).
     #[serde(default, skip_serializing_if = "HashMap::is_empty", rename = "prHistoryPerEnv")]
     pub pr_history_per_env: HashMap<String, Vec<String>>,
-    /// Optional frozen git commit SHA per environment (e.g. "exp" -> "<40-char sha>").
+    /// Optional frozen git commit SHA per environment (e.g. "blackwell" -> "<40-char sha>").
     /// When set for a profile, Foundry checks out that exact commit instead of pulling origin/<branch>.
     #[serde(default, skip_serializing_if = "HashMap::is_empty", rename = "pinnedCommitPerEnv")]
     pub pinned_commit_per_env: HashMap<String, String>,
@@ -534,7 +534,7 @@ pub struct BuildInfo {
     /// File modification time of the binary — proxy for build date.
     #[serde(rename = "buildDate")]
     pub build_date: String,
-    /// CUDA version detected from binary --version output (e.g., "12.9").
+    /// CUDA version detected from binary --version output (e.g., "13.4").
     #[serde(default, rename = "cudaVersion")]
     pub cuda_version: Option<String>,
     /// GPU architectures from CMAKE_CUDA_ARCHITECTURES at build time (e.g., ["86", "89", "120"]).

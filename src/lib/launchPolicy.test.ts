@@ -170,7 +170,7 @@ describe("§8 leakage cases", () => {
       profileValues: { batch: 1024, ubatch: 256, parallel: 1 },
       policy: getLaunchPolicy("full_auto"),
       effectiveBackendType: "ggml-master",
-      selectedBinaryProfile: "edge",
+      selectedBinaryProfile: "vanilla",
       fitLaunchSupported: false,
       essentialFactoryKeys: essentialKeys,
       allParamsResolved: latencyTemplate,
@@ -242,7 +242,7 @@ describe("§8 leakage cases", () => {
       },
       policy: getLaunchPolicy("full_auto"),
       effectiveBackendType: "ggml-master",
-      selectedBinaryProfile: "edge",
+      selectedBinaryProfile: "vanilla",
       fitLaunchSupported: false,
       essentialFactoryKeys: essentialKeys,
       allParamsResolved: params,
@@ -263,7 +263,7 @@ describe("§8 leakage cases", () => {
       profileValues: { batch: 16384, parallel: 1 },
       policy: getLaunchPolicy("assisted_full"),
       effectiveBackendType: "ggml-master",
-      selectedBinaryProfile: "edge",
+      selectedBinaryProfile: "vanilla",
       fitLaunchSupported: false,
       essentialFactoryKeys: essentialKeys,
       allParamsResolved: params,
@@ -343,7 +343,7 @@ describe("buildLaunchConfig policy metadata", () => {
       policy: getLaunchPolicy("full_auto"),
       smartBatchPush: false,
       effectiveBackendType: "ggml-master",
-      selectedBinaryProfile: "edge",
+      selectedBinaryProfile: "vanilla",
       fitLaunchSupported: false,
       essentialFactoryKeys: essentialKeys,
       allParamsResolved: template,
@@ -380,7 +380,7 @@ describe("buildLaunchConfig policy metadata", () => {
       policy: getLaunchPolicy("full_auto"),
       smartBatchPush: true, // ignored — policy.batch is profile
       effectiveBackendType: "ggml-master",
-      selectedBinaryProfile: "edge",
+      selectedBinaryProfile: "vanilla",
       fitLaunchSupported: false,
       essentialFactoryKeys: essentialKeys,
       allParamsResolved: template,
@@ -402,7 +402,7 @@ describe("buildLaunchConfig policy metadata", () => {
       policy: getLaunchPolicy("assisted_full"),
       smartBatchPush: true,
       effectiveBackendType: "ggml-master",
-      selectedBinaryProfile: "edge",
+      selectedBinaryProfile: "vanilla",
       fitLaunchSupported: false,
       essentialFactoryKeys: essentialKeys,
       allParamsResolved: template,
@@ -436,7 +436,7 @@ describe("buildLaunchConfig policy metadata", () => {
       profileValues: { ctx: 8192, parallel: 1, split: "layer" },
       policy: getLaunchPolicy("assisted_full"),
       effectiveBackendType: "ggml-master",
-      selectedBinaryProfile: "edge" as const,
+      selectedBinaryProfile: "vanilla" as const,
       fitLaunchSupported: false,
       essentialFactoryKeys: essentialKeys,
       allParamsResolved: template,
@@ -491,7 +491,7 @@ describe("buildLaunchConfig policy metadata", () => {
         profileValues: { ctx: 262144, parallel: 3, unified_kv: "off" },
         policy: getLaunchPolicy(policyId),
         effectiveBackendType: "ggml-master",
-        selectedBinaryProfile: "edge",
+        selectedBinaryProfile: "vanilla",
         fitLaunchSupported: false,
         essentialFactoryKeys: essentialKeys,
         allParamsResolved: templateWithUnifiedKv,
@@ -510,7 +510,7 @@ describe("buildLaunchConfig policy metadata", () => {
         profileValues: { ctx: 524288, parallel: 4, unified_kv: "on" },
         policy: getLaunchPolicy(policyId),
         effectiveBackendType: "ggml-master",
-        selectedBinaryProfile: "edge",
+        selectedBinaryProfile: "vanilla",
         fitLaunchSupported: false,
         essentialFactoryKeys: essentialKeys,
         allParamsResolved: templateWithUnifiedKv,
@@ -525,7 +525,7 @@ describe("buildLaunchConfig policy metadata", () => {
     }
   });
 
-  it("defaults backend_sampling ON for EXP and OFF for EDGE/STABLE while explicit toggle wins", () => {
+  it("defaults backend_sampling ON for BLACKWELL and OFF for VANILLA/EXP while explicit toggle wins", () => {
     const templateWithBs: UserEditedTemplateParam[] = [
       ...template,
       param("backend_sampling", ["off", "on"], {
@@ -564,21 +564,21 @@ describe("buildLaunchConfig policy metadata", () => {
         testFlagsMode: "add",
       };
 
-      expect(buildLaunchConfig({ ...base, selectedBinaryProfile: "exp" }).extra_params?.backend_sampling).toBe("on");
-      expect(buildLaunchConfig({ ...base, selectedBinaryProfile: "edge" }).extra_params?.backend_sampling).toBe("off");
-      expect(buildLaunchConfig({ ...base, selectedBinaryProfile: "stable" }).extra_params?.backend_sampling).toBe("off");
+      expect(buildLaunchConfig({ ...base, selectedBinaryProfile: "blackwell" }).extra_params?.backend_sampling).toBe("on");
+      expect(buildLaunchConfig({ ...base, selectedBinaryProfile: "vanilla" }).extra_params?.backend_sampling).toBe("off");
+      expect(buildLaunchConfig({ ...base, selectedBinaryProfile: "exp" }).extra_params?.backend_sampling).toBe("off");
 
       expect(
         buildLaunchConfig({
           ...base,
-          selectedBinaryProfile: "exp",
+          selectedBinaryProfile: "blackwell",
           profileValues: { ctx: 8192, parallel: 4, backend_sampling: "off" },
         }).extra_params?.backend_sampling,
       ).toBe("off");
       expect(
         buildLaunchConfig({
           ...base,
-          selectedBinaryProfile: "edge",
+          selectedBinaryProfile: "vanilla",
           profileValues: { ctx: 8192, parallel: 4, backend_sampling: "on" },
         }).extra_params?.backend_sampling,
       ).toBe("on");

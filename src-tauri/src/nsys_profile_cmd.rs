@@ -849,7 +849,7 @@ mod tests {
     #[test]
     fn in_app_wrap_stays_off_until_armed() {
         NSYS_IN_APP_ARMED.store(false, Ordering::Relaxed);
-        let got = maybe_in_app_wrap(&exe(), &[], "edge", "test").unwrap();
+        let got = maybe_in_app_wrap(&exe(), &[], "blackwell", "test").unwrap();
         assert!(got.is_none());
     }
 }

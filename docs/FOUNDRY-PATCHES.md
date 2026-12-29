@@ -16,20 +16,21 @@ readiness.
 2. **Line endings & encoding.** All `.patch` files and `profiles.json` are **UTF-8 LF (`CR=0`)**.
    Never commit CRLF.
 3. **Per-profile patch policy ([`foundry/patches/profiles.json`](../foundry/patches/profiles.json)):**
-   - **`stable` / `edge` (`"core"` — 13 patches):** App-mandatory contract (Fusion SSE, `/memory`,
+   - **`vanilla` / `exp` (`"core"` — 13 patches):** App-mandatory contract (Fusion SSE, `/memory`,
      memory ledger, `/vitals`, lazy load progress, uncached checkpoint/prompt-save guards, Windows
      crash log, DSV4 multi-GPU HC fix, iterative meta split-state fix, structured `--fit-print json`)
-     + `moe-cache-smart` + `virtual-reap`. Keeps `EDGE` a clean, comparable vanilla-kernel baseline.
-   - **`exp` (`"all"` — all 30 patches):** Automatically includes every `ggml-master-*.patch` file
-     (Blackwell `sm_120a` fast path, P2P AllReduce, whole-graph P2P, DFlash2 tensor-split + GPU
-     `--backend-sampling`, DSV4.1 unified KV, CPU/SPEC scaling, CUDA graph caching, large pages,
-     fast tensor load). Promoting a proven patch `EXP → EDGE` is a 1-line addition to `tiers.core`
-     in `profiles.json`.
+     + `moe-cache-smart` + `virtual-reap`. Keeps `VANILLA` and the DIY `EXP` sandbox on pure
+     upstream kernels.
+   - **`blackwell` (`"none"` — tracking fork `llama.cpp-blackwell`):** Carries all 30 features
+     (the 13 core hooks + all 17 Blackwell `sm_120a` fast-path / P2P / whole-graph / DFlash2 /
+     DSV4.1 unified KV / CPU & SPEC scaling / 2D GPU sampling commits) directly as real git commits
+     on `blackwell-exp` (`docs/FORK-WORKFLOW.md`).
    - `git_hard_sync_branch` / `git_hard_sync_commit` run `git clean -fd` after `git reset --hard`
-     so untracked `EXP`-only files (`bw-*.cu`, etc.) never leak into an `EDGE` build.
+     so untracked files never leak across builds.
 4. **Health gate.** Run `npm run check:patches` after any patch edit, `profiles.json` change, or
-   upstream bump — it replays **each unique profile patch set** (`stable/edge` and `exp`) in clean
-   throwaway `origin/master` worktrees and requires `0 failure(s)` with no `PASS 3WAY` entries.
+   upstream bump — it replays **each unique profile patch set** (`vanilla/exp` and `blackwell` fork
+   skip) in clean throwaway `origin/master` worktrees and requires `0 failure(s)` with no
+   `PASS 3WAY` entries.
 5. **DEV sync.** Copy updated patches and `profiles.json` into
    `src-tauri/target/debug/foundry/patches/` (or rebuild via Foundry, which auto-materializes them).
 6. **Upstream check first.** Before rebasing a failing patch, check `origin/master` — retire patches
@@ -524,7 +525,7 @@ stderr tail, terminates the server cleanly, and exits non-zero.
 When extracting a **Tier 1 / Tier 2 / Tier 3** patch for an upstream `ggml-org/llama.cpp` PR:
 1. Cut a clean branch off upstream `origin/master` and apply **only** that single patch (for
    `topk-moe.cu`, extract only the `ggml/src/ggml-cuda/topk-moe.cu` hunk from `virtual-reap.patch`).
-2. Verify `npm run check:patches` passes (`0 failure(s)` across both `stable/edge` and `exp`) and
+2. Verify `npm run check:patches` passes (`0 failure(s)` across `vanilla/exp`) and
    all `.patch` files stay UTF-8 LF (`CR=0`).
 3. Run upstream `ctest` + deterministic `temp=0` smoke check and attach the empirical benchmark table
    from Section 3 above.

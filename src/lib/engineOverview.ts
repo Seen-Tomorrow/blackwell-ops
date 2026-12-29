@@ -64,16 +64,16 @@ export interface EngineOverview {
 
 export const MODE_META = [
   {
-    id: "edge",
-    label: "EDGE",
+    id: "blackwell",
+    label: "BLACKWELL",
     tagline: "Max speed",
-    blurb: "Newest CUDA. Fastest kernels, needs recent GPU driver.",
+    blurb: "Blackwell-optimized engine on curated CUDA 13.4 (prebuilt pack).",
   },
   {
-    id: "stable",
-    label: "STABLE",
-    tagline: "Maximum compatibility",
-    blurb: "Most compatible CUDA. Runs on older drivers and lagging models.",
+    id: "vanilla",
+    label: "VANILLA",
+    tagline: "Pure upstream",
+    blurb: "Unmodified upstream llama.cpp on CUDA 13.4 — fallback & A/B baseline.",
   },
 ] as const;
 
@@ -81,7 +81,7 @@ const EXP_MODE_META = {
   id: "exp",
   label: "EXP",
   tagline: "Experimental",
-  blurb: "Custom latest CUDA & VS 2026 Foundry build. Local only — no published pack.",
+  blurb: "Custom latest CUDA & VS 2026 Foundry sandbox. Local only — no published pack.",
 } as const;
 
 function realVersion(version: string | undefined): string | null {

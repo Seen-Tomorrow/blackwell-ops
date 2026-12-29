@@ -50,8 +50,6 @@ impl ToolchainPackDef {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct VsManifest {
-    #[serde(rename = "2022")]
-    pub vs2022: VsDef,
     #[serde(rename = "2026")]
     pub vs2026: VsDef,
 }
@@ -217,23 +215,23 @@ mod driver_tests {
 
     #[test]
     fn gate_is_strict_when_the_driver_is_unknown() {
-        assert!(driver_gate_result("EDGE", 610, Some(616)).is_ok());
-        assert!(driver_gate_result("EDGE", 610, Some(610)).is_ok());
-        assert!(driver_gate_result("EDGE", 610, Some(609)).is_err());
+        assert!(driver_gate_result("BLACKWELL", 610, Some(616)).is_ok());
+        assert!(driver_gate_result("BLACKWELL", 610, Some(610)).is_ok());
+        assert!(driver_gate_result("BLACKWELL", 610, Some(609)).is_err());
         assert!(
-            driver_gate_result("EDGE", 610, None).is_err(),
+            driver_gate_result("BLACKWELL", 610, None).is_err(),
             "an unreadable driver must not be treated as compatible"
         );
         assert!(driver_ok(None, None), "no stated floor never blocks");
-        assert!(!driver_ok(Some(570), None));
-        assert!(driver_ok(Some(570), Some(570)));
+        assert!(!driver_ok(Some(610), None));
+        assert!(driver_ok(Some(610), Some(610)));
     }
 
     /// A manifest edit that drops the floor silently disables the gate for that profile.
     /// Reads the embedded manifest via `profile_def` — the same source the launch gate uses.
     #[test]
     fn shipped_profiles_state_their_driver_floor() {
-        for id in ["edge", "stable"] {
+        for id in ["blackwell", "vanilla", "exp"] {
             let def = profile_def(id).unwrap_or_else(|| panic!("profile '{id}' present"));
             assert!(
                 def.min_driver_major.is_some(),
@@ -244,20 +242,13 @@ mod driver_tests {
     }
 
     /// The fallback hint must come from the same manifest the gate reads, or it lies after a
-    /// floor change. 580 can run STABLE (576) but not EDGE (610); 500 can run neither.
+    /// floor change. All active profiles require 610+; 500 can run none, 616 satisfies peers.
     #[test]
     fn compatible_alternative_is_derived_from_the_manifest() {
-        let hint = driver_compatible_alternative("edge", Some(580)).expect("STABLE hint");
-        assert!(hint.contains("STABLE"), "unexpected hint: {hint}");
-        assert!(hint.contains("576"), "hint must quote the manifest floor: {hint}");
-        assert!(driver_compatible_alternative("edge", Some(500)).is_none());
-        // From STABLE the only "other" profile is EDGE, which needs 610.
-        assert!(driver_compatible_alternative("stable", Some(580)).is_none());
-        assert!(
-            driver_compatible_alternative("stable", Some(616))
-                .expect("EDGE hint")
-                .contains("EDGE")
-        );
+        assert!(driver_compatible_alternative("blackwell", Some(500)).is_none());
+        let hint = driver_compatible_alternative("blackwell", Some(616)).expect("peer hint");
+        assert!(hint.contains("VANILLA"), "unexpected hint: {hint}");
+        assert!(hint.contains("610"), "hint must quote the manifest floor: {hint}");
     }
 }
 
@@ -487,7 +478,6 @@ pub fn embedded_manifest() -> Result<ToolchainManifest, String> {
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| crate::vendor_toolchain::oss_tools::DEFAULT_CMAKE_VERSION.to_string());
 
-    let msvc_2022 = detect_msvc_for_prefix("2022", "14.44", "14.44.35207");
     let msvc_2026 = detect_msvc_for_prefix("2026", "14.51", "14.51.36231");
 
     let exp_installed_cuda = installed
@@ -500,10 +490,10 @@ pub fn embedded_manifest() -> Result<ToolchainManifest, String> {
         && crate::vendor_toolchain::winsdk_ready_at(&tc_dir, &win_sdk)
         && crate::vendor_toolchain::cmake_ready_at(&tc_dir)
         && crate::vendor_toolchain::ninja_ready_at(&tc_dir);
-    let (edge_build_bytes, stable_build_bytes, exp_build_bytes) = if host_base_ready {
-        (750_000_000, 890_000_000, 580_000_000)
+    let (curated_build_bytes, exp_build_bytes) = if host_base_ready {
+        (750_000_000, 580_000_000)
     } else {
-        (1_004_200_000, 1_143_000_000, 948_522_748)
+        (1_004_200_000, 948_522_748)
     };
 
     let mut packs = vec![
@@ -516,28 +506,12 @@ pub fn embedded_manifest() -> Result<ToolchainManifest, String> {
             size_bytes: 428_564_071,
         },
         ToolchainPackDef {
-            id: "runtime-12.9".to_string(),
-            kind: "runtime".to_string(),
-            cuda: Some("12.9".to_string()),
-            asset: "NVIDIA CUDA 12.9.2".to_string(),
-            sha256: String::new(),
-            size_bytes: 556_488_617,
-        },
-        ToolchainPackDef {
-            id: "build-edge".to_string(),
+            id: "build-blackwell".to_string(),
             kind: "build".to_string(),
             cuda: Some("13.4".to_string()),
-            asset: "EDGE Build SDK".to_string(),
+            asset: "Curated Build SDK (CUDA 13.4 + VS 2026)".to_string(),
             sha256: String::new(),
-            size_bytes: edge_build_bytes,
-        },
-        ToolchainPackDef {
-            id: "build-stable".to_string(),
-            kind: "build".to_string(),
-            cuda: Some("12.9".to_string()),
-            asset: "STABLE Build SDK".to_string(),
-            sha256: String::new(),
-            size_bytes: stable_build_bytes,
+            size_bytes: curated_build_bytes,
         },
         ToolchainPackDef {
             id: "build-exp".to_string(),
@@ -548,7 +522,7 @@ pub fn embedded_manifest() -> Result<ToolchainManifest, String> {
             size_bytes: exp_build_bytes,
         },
     ];
-    if exp_installed_cuda != "13.4" && exp_installed_cuda != "12.9" {
+    if exp_installed_cuda != "13.4" {
         packs.push(ToolchainPackDef {
             id: format!("runtime-{exp_installed_cuda}"),
             kind: "runtime".to_string(),
@@ -563,12 +537,6 @@ pub fn embedded_manifest() -> Result<ToolchainManifest, String> {
         version: crate::vendor_toolchain::VENDOR_TOOLCHAIN_MANIFEST_VERSION,
         windows_sdk_version: win_sdk,
         vs: VsManifest {
-            vs2022: VsDef {
-                msvc_version: msvc_2022.clone(),
-                cmake_version: cmake_ver.clone(),
-                devcmd: devcmd_rel_for("2022", &msvc_2022),
-                label: "VS Build Tools 2022".to_string(),
-            },
             vs2026: VsDef {
                 msvc_version: msvc_2026.clone(),
                 cmake_version: cmake_ver,
@@ -578,28 +546,28 @@ pub fn embedded_manifest() -> Result<ToolchainManifest, String> {
         },
         profiles: vec![
             ProfileDef {
-                id: "edge".to_string(),
-                label: "EDGE".to_string(),
+                id: "blackwell".to_string(),
+                label: "BLACKWELL".to_string(),
                 vs: "2026".to_string(),
                 cuda: "13.4".to_string(),
                 generator: "Visual Studio 18 2026".to_string(),
                 arch: "x64".to_string(),
                 ninja: true,
-                description: "Curated CUDA 13.4.3 on VS2026 (Ninja Multi-Config)".to_string(),
+                description: "Blackwell-optimized engine on CUDA 13.4.3 + VS2026 (Ninja Multi-Config)".to_string(),
                 distributed: true,
                 min_driver_major: Some(610),
             },
             ProfileDef {
-                id: "stable".to_string(),
-                label: "STABLE".to_string(),
-                vs: "2022".to_string(),
-                cuda: "12.9".to_string(),
-                generator: "Visual Studio 17 2022".to_string(),
+                id: "vanilla".to_string(),
+                label: "VANILLA".to_string(),
+                vs: "2026".to_string(),
+                cuda: "13.4".to_string(),
+                generator: "Visual Studio 18 2026".to_string(),
                 arch: "x64".to_string(),
                 ninja: true,
-                description: "Long-lived CUDA 12.9.2 on VS2022 (Ninja Multi-Config)".to_string(),
+                description: "Upstream llama.cpp on CUDA 13.4.3 + VS2026 (Ninja Multi-Config)".to_string(),
                 distributed: true,
-                min_driver_major: Some(576),
+                min_driver_major: Some(610),
             },
             ProfileDef {
                 id: "exp".to_string(),
@@ -609,7 +577,7 @@ pub fn embedded_manifest() -> Result<ToolchainManifest, String> {
                 generator: "Visual Studio 18 2026".to_string(),
                 arch: "x64".to_string(),
                 ninja: true,
-                description: "Experimental latest CUDA (>= EDGE) on VS2026".to_string(),
+                description: "Experimental latest CUDA (>= 13.4.3) on VS2026".to_string(),
                 distributed: true,
                 min_driver_major: Some(610),
             },
@@ -647,7 +615,7 @@ pub fn all_profile_ids(manifest: &ToolchainManifest) -> Vec<String> {
 pub fn profile_ids_or_default() -> Vec<String> {
     load_manifest()
         .map(|m| profile_ids(&m))
-        .unwrap_or_else(|_| vec!["edge".into(), "stable".into()])
+        .unwrap_or_else(|_| vec!["blackwell".into(), "vanilla".into()])
 }
 
 /// Canonical profile id: trimmed and lowercased. No aliasing — a stored id that no
@@ -674,7 +642,6 @@ pub fn find_profile_def<'a>(manifest: &'a ToolchainManifest, id: &str) -> Result
 
 pub fn vs_def<'a>(manifest: &'a ToolchainManifest, vs_key: &str) -> Result<&'a VsDef, String> {
     match vs_key {
-        "2022" => Ok(&manifest.vs.vs2022),
         "2026" => Ok(&manifest.vs.vs2026),
         other => Err(format!("Unknown VS toolchain key '{}' in manifest", other)),
     }
@@ -784,7 +751,7 @@ impl ResolvedProfile {
                             return dir;
                         }
                         // Concrete EXP series is missing on disk — return the missing series
-                        // instead of silently falling back to EDGE's toolset.
+                        // instead of silently falling back to the curated toolset.
                         return prefix.to_string();
                     }
                 }
@@ -1114,8 +1081,7 @@ pub fn cuda_version_for_binary_profile(binary_profile: &str) -> Option<String> {
         }
     }
     match key.as_str() {
-        "stable" => Some("12.9".into()),
-        "edge" => Some("13.4".into()),
+        "blackwell" | "vanilla" => Some("13.4".into()),
         "exp" => Some("13.5".into()),
         _ => None,
     }
@@ -1355,8 +1321,7 @@ pub fn driver_gate_result(label: &str, min: u32, driver: Option<u32>) -> Result<
     }
 }
 
-/// "STABLE (driver 576+) also works" — derived from the embedded manifest, so it cannot drift
-/// from the floor the gate actually enforced.
+/// Derived from the embedded manifest, so it cannot drift from the floor the gate enforced.
 fn driver_compatible_alternative(current_id: &str, driver: Option<u32>) -> Option<String> {
     let manifest = embedded_manifest().ok()?;
     manifest
@@ -1506,7 +1471,7 @@ pub fn install_info(driver_major: Option<u32>) -> Result<ToolchainInstallInfo, S
     let checks = profile_checks_for_manifest(&manifest);
     let curated_checks: Vec<&ProfileCheck> = checks
         .iter()
-        .filter(|c| c.id == "edge" || c.id == "stable")
+        .filter(|c| c.id == "blackwell" || c.id == "vanilla")
         .collect();
     let profiles_ready = curated_checks.iter().filter(|c| c.ready).count();
     let profiles_total = curated_checks.len();
@@ -1514,7 +1479,7 @@ pub fn install_info(driver_major: Option<u32>) -> Result<ToolchainInstallInfo, S
     let runtime_ready = manifest
         .profiles
         .iter()
-        .filter(|p| p.id == "edge" || p.id == "stable")
+        .filter(|p| p.id == "blackwell" || p.id == "vanilla")
         .any(|p| cuda_runtime_ready_for_version(&p.cuda));
     let runtime_versions: Vec<RuntimeVersionInfo> = manifest
         .profiles
@@ -1541,7 +1506,7 @@ pub fn install_info(driver_major: Option<u32>) -> Result<ToolchainInstallInfo, S
                     .map(cuda_runtime_ready_for_version)
                     .unwrap_or(false),
                 PackKind::Build => {
-                    let profile_id = p.id.strip_prefix("build-").unwrap_or("edge");
+                    let profile_id = p.id.strip_prefix("build-").unwrap_or("blackwell");
                     checks.iter().any(|c| c.id == profile_id && c.ready)
                 }
                 PackKind::Full => profiles_ready > 0 && runtime_ready,
@@ -1683,9 +1648,9 @@ mod crt_tests {
 
     #[test]
     fn msvc_hostx64_bin_dir_layout() {
-        let p = msvc_hostx64_bin_dir("2022", "14.44.35207");
+        let p = msvc_hostx64_bin_dir("2026", "14.51.36231");
         let s = p.to_string_lossy().replace('\\', "/");
-        assert!(s.ends_with("host/vs/2022/VC/Tools/MSVC/14.44.35207/bin/Hostx64/x64"), "{s}");
+        assert!(s.ends_with("host/vs/2026/VC/Tools/MSVC/14.51.36231/bin/Hostx64/x64"), "{s}");
     }
 
     /// Missing CRT must produce an actionable message, never a bare panic/None-on-error.
@@ -1707,9 +1672,9 @@ mod crt_tests {
     #[test]
     fn apply_crt_never_panics_or_empties_path() {
         let mut cmd = std::process::Command::new("cmd");
-        apply_msvc_crt_to_command(&mut cmd, "edge", None);
+        apply_msvc_crt_to_command(&mut cmd, "blackwell", None);
         apply_msvc_crt_to_command(&mut cmd, "", None);
-        apply_msvc_crt_to_command(&mut cmd, "edge", Some(PathBuf::from("Z:/absent").as_path()));
+        apply_msvc_crt_to_command(&mut cmd, "blackwell", Some(PathBuf::from("Z:/absent").as_path()));
         // If it did set PATH, it must still contain the original prefix.
         if let Some((_, v)) = cmd.get_envs().find(|(k, _)| *k == std::ffi::OsStr::new("PATH")) {
             assert!(v.map(|s| !s.is_empty()).unwrap_or(false));
@@ -1728,7 +1693,7 @@ mod crt_tests {
         cmd.env("PATH", &seeded);
         // engine_dir absent / incomplete forces the PATH-fallback branch when a portable
         // CRT dir exists; if no CRT dir resolves, PATH must still stay exactly seeded.
-        apply_msvc_crt_to_command(&mut cmd, "edge", Some(PathBuf::from("Z:/absent").as_path()));
+        apply_msvc_crt_to_command(&mut cmd, "blackwell", Some(PathBuf::from("Z:/absent").as_path()));
         let path = cmd
             .get_envs()
             .find(|(k, _)| k.to_string_lossy().eq_ignore_ascii_case("PATH"))
@@ -1790,7 +1755,7 @@ mod isolation_tests {
             "manifest has no windows_sdk_version"
         );
 
-        for (key, vs) in [("2022", &manifest.vs.vs2022), ("2026", &manifest.vs.vs2026)] {
+        for (key, vs) in [("2026", &manifest.vs.vs2026)] {
             assert!(
                 !Path::new(&vs.devcmd).is_absolute(),
                 "vs.{key}.devcmd is absolute ({}) — it must resolve inside sdk/",
@@ -1888,15 +1853,15 @@ mod isolation_tests {
             min_driver_major: None,
         };
         let manifest = ToolchainManifest {
-            version: 3,
+            version: 5,
             windows_sdk_version: "10.0.26100.0".into(),
-            vs: VsManifest { vs2022: vs.clone(), vs2026: vs },
-            profiles: vec![profile("edge", "13.4", true), profile("lab", "13.9", false)],
+            vs: VsManifest { vs2026: vs },
+            profiles: vec![profile("blackwell", "13.4", true), profile("lab", "13.9", false)],
             packs: Vec::new(),
         };
 
-        assert_eq!(profile_ids(&manifest), vec!["edge".to_string()]);
-        assert_eq!(all_profile_ids(&manifest), vec!["edge".to_string(), "lab".to_string()]);
+        assert_eq!(profile_ids(&manifest), vec!["blackwell".to_string()]);
+        assert_eq!(all_profile_ids(&manifest), vec!["blackwell".to_string(), "lab".to_string()]);
     }
     /// An installed pack older than the app is stale: it may not carry the profiles this
     /// build offers. Only a strictly older version is flagged — a newer pack is forward-

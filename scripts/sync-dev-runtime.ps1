@@ -6,7 +6,7 @@
 #   .\scripts\sync-dev-runtime.ps1 -Force   # ignore fingerprint, full mirror
 #
 # Copies factory configs for every provider folder, plus the Foundry Release tree for
-# active profiles (edge + stable). Retired vanguard/fresh are omitted and pruned from
+# active profiles (blackwell + vanilla). Retired profiles are omitted and pruned from
 # the debug runtime tree.
 #
 # Fast path: SHA-256 of (relative path | size | LastWriteTimeUtc) for every file
@@ -31,7 +31,7 @@ $runtime_root = Join-Path $root 'src-tauri\runtime'
 $artifacts_root = Join-Path $root 'src-tauri\target\debug\foundry\artifacts'
 $dest_root = Join-Path $root 'src-tauri\target\debug\runtime'
 # Bump when sync rules change (which profiles/providers) so caches invalidate.
-$sync_schema = '5'
+$sync_schema = '6'
 $fingerprint_path = Join-Path $dest_root '.blackwell-dev-runtime-sync'
 
 if (-not (Test-Path -LiteralPath $runtime_root)) {

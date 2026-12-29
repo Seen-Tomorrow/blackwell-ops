@@ -192,7 +192,7 @@ def main() -> int:
     ap.add_argument("--port", type=int, default=8899)
     ap.add_argument("--alias")
     ap.add_argument("--provider", default="ggml-master")
-    ap.add_argument("--profile", default="edge")
+    ap.add_argument("--profile", default="blackwell")
     ap.add_argument("--ui", dest="ui_command", help="ui action: select-slot|memory-log|memory-log-toggle|bench-tray|bench-run-tg|bench-run-pp|bench-stop")
     ap.add_argument("--open", dest="ui_open", action="store_true", help="ui: open the target (default)");
     ap.add_argument("--close", dest="ui_close", action="store_true", help="ui: close the target")

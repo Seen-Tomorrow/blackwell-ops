@@ -287,7 +287,8 @@ export default function SoftwareDownloads() {
                     isActive(t) &&
                     (t.quantType === `runtime-${mode.cuda}` ||
                       t.quantType === `build-${mode.id}` ||
-                      (mode.id === "edge" && t.quantType === "build")),
+                      ((mode.id === "blackwell" || mode.id === "vanilla") &&
+                        (t.quantType === "build" || t.quantType === "build-blackwell"))),
                 );
                 const activeModeTask = task ?? (mode.runtimeMissing ? runtimeTask : undefined);
                 const modeStarting = startingKeys.has(`engine:${mode.id}`);
@@ -336,7 +337,7 @@ export default function SoftwareDownloads() {
                       {driverBlocked && mode.driverFloor ? (
                         <div className={styles.subLine}>
                           CUDA {mode.cuda || "—"} requires NVIDIA driver {mode.driverFloor}+
-                          {mode.driverMajor ? ` (installed ${mode.driverMajor})` : ""}. Update your GPU driver or use STABLE.
+                          {mode.driverMajor ? ` (installed ${mode.driverMajor})` : ""}. Update your NVIDIA GPU driver.
                         </div>
                       ) : (
                         <div className={styles.metaStack}>

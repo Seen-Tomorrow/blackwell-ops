@@ -163,8 +163,8 @@ pub struct StartupUpdateStatus {
 
 /// Profile metadata for display in UI.
 const PROFILES: &[(&str, &str)] = &[
-    ("edge", "Edge (VS2026 + CUDA 13.4)"),
-    ("stable", "Stable (VS2022 + CUDA 12.9)"),
+    ("blackwell", "Blackwell (VS2026 + CUDA 13.4)"),
+    ("vanilla", "Vanilla (VS2026 + CUDA 13.4)"),
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

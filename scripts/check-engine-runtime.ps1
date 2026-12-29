@@ -20,7 +20,7 @@ param(
     [string]$Model = '',
     [int]$FitCtx = 32768,
     # Fallback when sdk/manifest.json is absent (a bare install before the build pack).
-    [hashtable]$ProfileCuda = @{ edge = '13.4'; stable = '12.9' }
+    [hashtable]$ProfileCuda = @{ blackwell = '13.4'; vanilla = '13.4' }
 )
 
 $ErrorActionPreference = 'Continue'
@@ -72,7 +72,7 @@ if (Test-Path -LiteralPath $manifestPath) {
         Write-Fail "manifest unreadable ($manifestPath): $_"
     }
 } else {
-    Write-Host "  warn no sdk manifest - using built-in CUDA map (edge 13.4, stable 12.9)" -ForegroundColor Yellow
+    Write-Host "  warn no sdk manifest - using built-in CUDA map (blackwell 13.4, vanilla 13.4)" -ForegroundColor Yellow
 }
 
 function Get-CudaBinDirs([string]$cudaVersion) {

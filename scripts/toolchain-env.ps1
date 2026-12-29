@@ -22,7 +22,7 @@
 [CmdletBinding()]
 param(
     [string]$ToolchainRoot = "",
-    [string]$Vs = "2022",
+    [string]$Vs = "2026",
     [switch]$Quiet
 )
 

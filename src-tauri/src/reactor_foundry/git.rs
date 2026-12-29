@@ -490,7 +490,7 @@ pub(crate) async fn git_hard_sync_branch(
     }
 
     // Remove untracked files created by previous profile builds (e.g. EXP-only `bw-*.cu`
-    // files that CMake globbing would otherwise compile into a clean EDGE build).
+    // files that CMake globbing would otherwise compile into a clean VANILLA build).
     let _ = git_hidden_output(
         git_exe.to_path_buf(),
         src_dir.to_path_buf(),
@@ -1964,9 +1964,9 @@ mod tests {
                             "promoted": ["ggml-master-c-promoted.patch"]
                         },
                         "profiles": {
-                            "stable": "core",
-                            "edge": ["core", "promoted"],
-                            "exp": "all"
+                            "vanilla": "core",
+                            "exp": ["core", "promoted"],
+                            "blackwell": "all"
                         }
                     }
                 }
@@ -1981,13 +1981,13 @@ mod tests {
                 .collect()
         };
 
-        assert_eq!(names("ggml-master", "stable"), vec!["ggml-master-a-core.patch"]);
+        assert_eq!(names("ggml-master", "vanilla"), vec!["ggml-master-a-core.patch"]);
         assert_eq!(
-            names("ggml-master", "edge"),
+            names("ggml-master", "exp"),
             vec!["ggml-master-a-core.patch", "ggml-master-c-promoted.patch"]
         );
         assert_eq!(
-            names("ggml-master", "exp"),
+            names("ggml-master", "blackwell"),
             vec![
                 "ggml-master-a-core.patch",
                 "ggml-master-b-exp.patch",
@@ -1997,7 +1997,7 @@ mod tests {
         // Unknown profile falls back to provider's default ("core").
         assert_eq!(names("ggml-master", "custom"), vec!["ggml-master-a-core.patch"]);
         // Unlisted provider gets all of its patches.
-        assert_eq!(names("other-prov", "edge"), vec!["other-prov-x.patch"]);
+        assert_eq!(names("other-prov", "vanilla"), vec!["other-prov-x.patch"]);
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2018,15 +2018,15 @@ mod tests {
                         "default": "core",
                         "tiers": { "core": ["ggml-master-a-core.patch"] },
                         "profiles": {
-                            "stable": "core",
-                            "edge": "core",
-                            "exp": "none"
+                            "blackwell": "none",
+                            "vanilla": "core",
+                            "exp": "core"
                         },
                         "sources": {
-                            "exp": {
+                            "blackwell": {
                                 "git_url": "C:/Users/dev/llama.cpp-blackwell",
                                 "branch": "blackwell-exp",
-                                "dir_name": "llama.cpp-exp"
+                                "dir_name": "llama.cpp-blackwell"
                             }
                         }
                     }
@@ -2036,35 +2036,35 @@ mod tests {
         .unwrap();
 
         // "none" suppresses all patches (tracking fork carries them as commits).
-        assert!(resolve_vendor_patch_files_in_dir(&dir, "ggml-master", "exp").is_empty());
+        assert!(resolve_vendor_patch_files_in_dir(&dir, "ggml-master", "blackwell").is_empty());
         assert_eq!(
-            resolve_vendor_patch_files_in_dir(&dir, "ggml-master", "edge").len(),
+            resolve_vendor_patch_files_in_dir(&dir, "ggml-master", "vanilla").len(),
             2
         );
 
-        let edge_src = resolve_profile_git_source_in_dir(
+        let vanilla_src = resolve_profile_git_source_in_dir(
             &dir,
             "ggml-master",
-            "edge",
+            "vanilla",
             "https://github.com/ggml-org/llama.cpp",
             "master",
         );
-        assert_eq!(edge_src.git_url, "https://github.com/ggml-org/llama.cpp");
-        assert_eq!(edge_src.branch, "master");
-        assert_eq!(edge_src.dir_name, "llama.cpp");
-        assert!(!is_local_git_url(&edge_src.git_url));
+        assert_eq!(vanilla_src.git_url, "https://github.com/ggml-org/llama.cpp");
+        assert_eq!(vanilla_src.branch, "master");
+        assert_eq!(vanilla_src.dir_name, "llama.cpp");
+        assert!(!is_local_git_url(&vanilla_src.git_url));
 
-        let exp_src = resolve_profile_git_source_in_dir(
+        let bw_src = resolve_profile_git_source_in_dir(
             &dir,
             "ggml-master",
-            "EXP",
+            "BLACKWELL",
             "https://github.com/ggml-org/llama.cpp",
             "master",
         );
-        assert_eq!(exp_src.git_url, "C:/Users/dev/llama.cpp-blackwell");
-        assert_eq!(exp_src.branch, "blackwell-exp");
-        assert_eq!(exp_src.dir_name, "llama.cpp-exp");
-        assert!(is_local_git_url(&exp_src.git_url));
+        assert_eq!(bw_src.git_url, "C:/Users/dev/llama.cpp-blackwell");
+        assert_eq!(bw_src.branch, "blackwell-exp");
+        assert_eq!(bw_src.dir_name, "llama.cpp-blackwell");
+        assert!(is_local_git_url(&bw_src.git_url));
         assert!(is_local_git_url("file:///C:/repo"));
         assert!(!is_local_git_url("git@github.com:Seen-Tomorrow/llama.cpp.git"));
 

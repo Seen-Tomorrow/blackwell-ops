@@ -47,10 +47,10 @@
 
 
 
-/* ── Provider + runtime profile bar (50/50) ─── */
+/* ── Provider + runtime profile bar (engine hugs content; runtime mode takes the rest) ─── */
 .config-provider-profile-bar {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: fit-content(45%) minmax(0, 1fr);
   gap: 0;
   align-items: stretch;
 }
@@ -86,11 +86,12 @@
 }
 
 .config-provider-profile-bar__half--providers {
-  padding-right: 8px;
+  padding-right: 14px;
 }
 
 .config-provider-profile-bar__half--profile {
-  padding-left: 8px;
+  padding-left: 14px;
+  justify-content: flex-end;
   border-left: 1px solid color-mix(in srgb, var(--theme-border-subtle) 65%, transparent);
 }
 
@@ -104,8 +105,9 @@
 }
 
 .config-provider-profile-bar__control--end {
+  flex: 0 1 auto;
   justify-content: flex-end;
-  margin-left: auto;
+  margin-left: 0;
 }
 
 

@@ -21,15 +21,15 @@
         ]
       },
       "profiles": {
-        "stable": "core",
-        "edge": "core",
-        "exp": "none"
+        "blackwell": "none",
+        "vanilla": "core",
+        "exp": "core"
       },
       "sources": {
-        "exp": {
+        "blackwell": {
           "git_url": "C:/Users/GHOST-TOWER/INFRA/llama.cpp-blackwell",
           "branch": "blackwell-exp",
-          "dir_name": "llama.cpp-exp"
+          "dir_name": "llama.cpp-blackwell"
         }
       }
     }

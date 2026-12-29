@@ -23,7 +23,7 @@ import {
   stripCudaArchitecturesFromCmake,
 } from "../lib/cudaArchUtils";
 
-export type FoundryMode = "edge" | "stable" | "exp" | "both";
+export type FoundryMode = "blackwell" | "vanilla" | "exp" | "both";
 
 interface FoundryBuildFormProps {
   providers: ProviderConfig[];
@@ -160,8 +160,8 @@ export default function FoundryBuildForm({
   const cpuThreads = cpuTopology?.threads ?? 0;
   const cpuPhysical = cpuTopology?.cores ?? 0;
 
-  /** Primary profile; BOTH always starts EDGE and queues STABLE. */
-  const environment: Env = mode === "both" ? "edge" : mode;
+  /** Primary profile; BOTH always starts BLACKWELL and queues VANILLA. */
+  const environment: Env = mode === "both" ? "blackwell" : mode;
   const envMeta = ENV_META[environment];
   const envLabel = envMeta.label;
   const providerLabel = provider.display_name || provider.id;
@@ -423,7 +423,7 @@ export default function FoundryBuildForm({
   const bothFrozenEnvs = useMemo(() => {
     if (mode !== "both") return [] as string[];
     const list: string[] = [];
-    for (const env of ["edge", "stable"] as const) {
+    for (const env of ["blackwell", "vanilla"] as const) {
       const pin = profileEnvLookup(provider.pinnedCommitPerEnv, env);
       if (pin?.trim()) list.push(`${ENV_META[env].label} ${pin.slice(0, 8)}`);
     }
@@ -565,11 +565,11 @@ export default function FoundryBuildForm({
   const matchingEngines = useCallback(async (): Promise<StackEngineStatus[]> => {
     const stack = await invoke<StackEngineStatus[]>("get_stack_status");
     const profiles = new Set<string>([environment]);
-    if (mode === "both") profiles.add("stable");
+    if (mode === "both") profiles.add("vanilla");
     return stack.filter((engine) =>
       engine.provider_type === provider.id
       && engine.status !== "IDLE"
-      && profiles.has((engine.binaryProfile || "edge").toLowerCase()),
+      && profiles.has((engine.binaryProfile || "blackwell").toLowerCase()),
     );
   }, [environment, mode, provider.id]);
 
@@ -592,7 +592,7 @@ export default function FoundryBuildForm({
       await startBuild({
         providerId: provider.id,
         environment,
-        alsoEnvironment: mode === "both" ? "stable" : null,
+        alsoEnvironment: mode === "both" ? "vanilla" : null,
         prUrl: prUrl.trim() || null,
         maxCores,
         cmakeFlags: mergedProfile || null,
@@ -641,7 +641,7 @@ export default function FoundryBuildForm({
           <div className="fnd-form__field">
             <span className="fnd-form__label">PROFILE</span>
             <div className="fnd-mode" role="group" aria-label="Build profile">
-              {(["edge", "stable", "exp", "both"] as const).map((option) => (
+              {(["blackwell", "vanilla", "exp", "both"] as const).map((option) => (
                 <button
                   key={option}
                   type="button"
@@ -659,7 +659,7 @@ export default function FoundryBuildForm({
         <div className="fnd-form__runtimes">
           <span className="fnd-form__label">CUDA RUNTIMES</span>
           <div className="fnd-form__runtime-list">
-            {(["edge", "stable", "exp"] as const).map((rtId) => {
+            {(["blackwell", "exp"] as const).map((rtId) => {
               const rt = toolchainInfo?.runtime_versions.find((v) => v.id === rtId);
               const expReady = Boolean(
                 rtId === "exp" &&
@@ -682,11 +682,15 @@ export default function FoundryBuildForm({
                 ? toolchainTasks.find(
                     (t) =>
                       ["queued", "downloading", "paused", "scanning"].includes(t.status) &&
-                      (t.quantType === `build-${rtId}` || (rtId === "edge" && t.quantType === "build")),
+                      (t.quantType === `build-${rtId}` ||
+                        (rtId === "blackwell" &&
+                          (t.quantType === "build" || t.quantType === "build-vanilla"))),
                   )
                 : undefined;
               const isHighlighted =
-                mode === rtId || (mode === "both" && (rtId === "edge" || rtId === "stable"));
+                rtId === "blackwell"
+                  ? mode === "blackwell" || mode === "vanilla" || mode === "both"
+                  : mode === "exp";
               const isReady =
                 rtId === "exp" && mode === "exp" && selectedExpCuda
                   ? Boolean(
@@ -716,7 +720,7 @@ export default function FoundryBuildForm({
                     }`}
                     aria-hidden
                   />
-                  <span>{ENV_META[rtId].label}</span>
+                  <span>{rtId === "blackwell" ? "CURATED" : ENV_META[rtId].label}</span>
                   <span className="fnd-rt-chip__cuda">{cudaDisplay}</span>
                   {ownTask ? (
                     <>
@@ -764,7 +768,7 @@ export default function FoundryBuildForm({
           <div className="fnd-exp-panel__head">
             <span className="fnd-form__label">EXP TARGET</span>
             <span className="fnd-form__hint">
-              Power-user CUDA (&ge; EDGE {expCatalog?.edge_floor ?? "13.4.3"}) + VS 2026 MSVC
+              Power-user CUDA (&ge; {expCatalog?.curated_floor ?? "13.4.3"}) + VS 2026 MSVC
             </span>
             <button
               type="button"
@@ -1178,7 +1182,7 @@ export default function FoundryBuildForm({
                   {engine.provider_name || engine.provider_type}
                 </span>
                 <span className="fnd-engine-warn__tag">
-                  {(engine.binaryProfile || "edge").toUpperCase()}
+                  {(engine.binaryProfile || "blackwell").toUpperCase()}
                 </span>
                 <span className="fnd-engine-warn__gpu">GPU {engine.gpu ?? "?"}</span>
               </li>

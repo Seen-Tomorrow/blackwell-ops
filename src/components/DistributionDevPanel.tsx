@@ -656,13 +656,13 @@ export default function DistributionDevPanel() {
                     disabled={busy}
                     onClick={() => void refreshLocalRel()}
                     className="dist-preset dist-preset--local"
-                    title="Build a REL exe and copy it + the EDGE artifact + factory template into the local portable install. No release is published."
+                    title="Build a REL exe and sync it + all built Foundry profiles (BLACKWELL/VANILLA/EXP) + full foundry/patches + factory template + learned cache into the local portable install. No release is published."
                   >
                     <span className="dist-preset__title type-body font-mono uppercase tracking-wider">
                       Refresh local REL
                     </span>
                     <span className="dist-preset__sub type-tiny font-mono">
-                      build REL → copy exe + EDGE + template + learned cache to the portable test install · no release
+                      build REL → sync exe + BLACKWELL/VANILLA/EXP + foundry patches + template + learned cache to the portable test install · no release
                     </span>
                   </button>
                 </div>

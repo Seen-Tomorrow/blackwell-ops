@@ -80,25 +80,25 @@ try {
     Remove-Item -LiteralPath $tmpClDir -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-# 3. engine retention is per (provider, profile): edge cannot evict stable
+# 3. engine retention is per (provider, profile): blackwell cannot evict vanilla
 $prevEng = [pscustomobject]@{ engines = @(
-    [pscustomobject]@{ build = 'b11869-d327bf1f'; provider = 'ggml-master'; profile = 'edge'; asset = 'ENGINE_edge_11869.7z'; version = '0.7.0-dev'; sha256 = $sha; sizeBytes = 100000000; cuda = '13.4' },
-    [pscustomobject]@{ build = 'b11869-d327bf1f'; provider = 'ggml-master'; profile = 'stable'; asset = 'ENGINE_stable_11869.7z'; version = '0.7.0-dev'; sha256 = $sha; sizeBytes = 100000000; cuda = '12.9' },
-    [pscustomobject]@{ build = 'b11910-63b4b303'; provider = 'ggml-master'; profile = 'edge'; asset = 'ENGINE_edge_11910.7z'; version = '0.7.0-dev'; sha256 = $sha; sizeBytes = 100000000; cuda = '13.4' },
-    [pscustomobject]@{ build = 'b11950-11111111'; provider = 'ggml-master'; profile = 'edge'; asset = 'ENGINE_edge_11950.7z'; version = '0.8.0-dev'; sha256 = $sha; sizeBytes = 100000000; cuda = '13.4' }
+    [pscustomobject]@{ build = 'b11869-d327bf1f'; provider = 'ggml-master'; profile = 'blackwell'; asset = 'ENGINE_blackwell_11869.7z'; version = '0.7.0-dev'; sha256 = $sha; sizeBytes = 100000000; cuda = '13.4' },
+    [pscustomobject]@{ build = 'b11869-d327bf1f'; provider = 'ggml-master'; profile = 'vanilla'; asset = 'ENGINE_vanilla_11869.7z'; version = '0.7.0-dev'; sha256 = $sha; sizeBytes = 100000000; cuda = '13.4' },
+    [pscustomobject]@{ build = 'b11910-63b4b303'; provider = 'ggml-master'; profile = 'blackwell'; asset = 'ENGINE_blackwell_11910.7z'; version = '0.7.0-dev'; sha256 = $sha; sizeBytes = 100000000; cuda = '13.4' },
+    [pscustomobject]@{ build = 'b11950-11111111'; provider = 'ggml-master'; profile = 'blackwell'; asset = 'ENGINE_blackwell_11950.7z'; version = '0.8.0-dev'; sha256 = $sha; sizeBytes = 100000000; cuda = '13.4' }
 ) }
 $newEng = @(
-    [pscustomobject]@{ build = 'b12017-5047748f'; provider = 'ggml-master'; profile = 'edge'; asset = 'ENGINE_edge_12017.7z'; version = '0.8.0-dev'; sha256 = $sha; sizeBytes = 100000000; cuda = '13.4' }
+    [pscustomobject]@{ build = 'b12017-5047748f'; provider = 'ggml-master'; profile = 'blackwell'; asset = 'ENGINE_blackwell_12017.7z'; version = '0.8.0-dev'; sha256 = $sha; sizeBytes = 100000000; cuda = '13.4' }
 )
 $kept = @(Merge-EngineChannelEntries -Previous $prevEng -NewEntries $newEng -Retention 3)
-$keptEdge = @($kept | Where-Object { $_.profile -eq 'edge' })
-$keptStable = @($kept | Where-Object { $_.profile -eq 'stable' })
-Assert-True ($keptEdge.Count -eq 3) 'retains 3 newest edge builds'
-Assert-True ($keptStable.Count -eq 1 -and $keptStable[0].build -eq 'b11869-d327bf1f') 'edge never evicts stable'
+$keptBlackwell = @($kept | Where-Object { $_.profile -eq 'blackwell' })
+$keptVanilla = @($kept | Where-Object { $_.profile -eq 'vanilla' })
+Assert-True ($keptBlackwell.Count -eq 3) 'retains 3 newest blackwell builds'
+Assert-True ($keptVanilla.Count -eq 1 -and $keptVanilla[0].build -eq 'b11869-d327bf1f') 'blackwell never evicts vanilla'
 $shallowNewer = @(
-    [pscustomobject]@{ build = 'b755-0a59041a'; provider = 'ggml-master'; profile = 'edge'; asset = 'ENGINE_edge_755.7z'; version = '1.1.1-dev'; sha256 = $sha; sizeBytes = 100000000; cuda = '13.4' }
+    [pscustomobject]@{ build = 'b755-0a59041a'; provider = 'ggml-master'; profile = 'blackwell'; asset = 'ENGINE_blackwell_755.7z'; version = '1.1.1-dev'; sha256 = $sha; sizeBytes = 100000000; cuda = '13.4' }
 )
-$keptSemver = @(Merge-EngineChannelEntries -Previous ([pscustomobject]@{ engines = $kept }) -NewEntries $shallowNewer -Retention 3 | Where-Object { $_.profile -eq 'edge' })
+$keptSemver = @(Merge-EngineChannelEntries -Previous ([pscustomobject]@{ engines = $kept }) -NewEntries $shallowNewer -Retention 3 | Where-Object { $_.profile -eq 'blackwell' })
 Assert-True ($keptSemver[0].version -eq '1.1.1-dev') 'higher engine semver outranks higher legacy build number'
 
 # 4. manifest files & date round-trip regression

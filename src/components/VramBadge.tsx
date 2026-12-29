@@ -703,14 +703,14 @@ export default function VramBadge({
         ) : null}
         {onToggleBackendSampling && (() => {
           const isTensor = String(splitMode ?? "").trim().toLowerCase() === "tensor";
-          const isExp = String(binaryProfile ?? "").trim().toLowerCase() === "exp";
+          const isBlackwell = String(binaryProfile ?? "").trim().toLowerCase() === "blackwell";
           const tip = backendSampling
             ? isTensor
               ? "GPU Sampling ON (--backend-sampling): runs top-k/top-p/min-p/temp on GPU, slashing PCIe logit traffic and boosting high-concurrency, SPEC, and WDDM/eGPU speed. Tradeoff under tensor split: mirrors output.weight (~0.5–1.5 GiB/GPU extra VRAM) — toggle OFF on tight multi-GPU fits. Grammars & reasoning-budget auto-fallback to CPU."
-              : "GPU Sampling ON (--backend-sampling): runs top-k/top-p/min-p/temp on GPU (default ON for EXP), eliminating GPU→CPU logit transfers and boosting high-concurrency, SPEC, and WDDM/eGPU throughput (~0 extra VRAM on single-GPU or layer split). Grammars & reasoning-budget auto-fallback to CPU."
-            : isExp
+              : "GPU Sampling ON (--backend-sampling): runs top-k/top-p/min-p/temp on GPU (default ON for BLACKWELL), eliminating GPU→CPU logit transfers and boosting high-concurrency, SPEC, and WDDM/eGPU throughput (~0 extra VRAM on single-GPU or layer split). Grammars & reasoning-budget auto-fallback to CPU."
+            : isBlackwell
               ? "GPU Sampling OFF (CPU sampling). Enable --backend-sampling to run sampling on GPU — cuts PCIe logit traffic and speeds up high concurrency, SPEC, and WDDM/eGPU. Tradeoff: mirrors output.weight (~0.5–1.5 GiB/GPU) under tensor split; negligible VRAM on single-GPU or layer split."
-              : "GPU Sampling OFF (CPU sampling — vanilla EDGE/STABLE default for A/B testing). Click to enable --backend-sampling on GPU (EXP adds batched 2D GPU sampling + packed readback; under tensor split adds ~0.5–1.5 GiB/GPU mirrored output.weight).";
+              : "GPU Sampling OFF (CPU sampling — vanilla VANILLA/EXP default for A/B testing). Click to enable --backend-sampling on GPU (BLACKWELL adds batched 2D GPU sampling + packed readback; under tensor split adds ~0.5–1.5 GiB/GPU mirrored output.weight).";
           return (
             <button
               type="button"

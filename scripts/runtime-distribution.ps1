@@ -71,7 +71,7 @@ function Import-RuntimeDistributionPolicy {
 Import-RuntimeDistributionPolicy
 
 # Retired CUDA profiles - never sync to debug runtime or NSIS bundle.
-$script:RetiredRuntimeProfiles = @('vanguard', 'fresh')
+$script:RetiredRuntimeProfiles = @('vanguard', 'fresh', 'stable', 'edge')
 
 # Copy one provider's factory config tree into a release bundle. Both prepare-release scripts
 # used to duplicate this block (copy + default-config check); keep it in one place.

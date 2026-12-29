@@ -45,7 +45,7 @@ export default function FoundryPage({
     const target = foundryTarget?.environment ?? buildProgress?.environment;
     if (target) return normalizeBinaryProfile(target);
     const saved = loadFoundryMode();
-    return normalizeBinaryProfile(saved === "both" ? "edge" : saved);
+    return normalizeBinaryProfile(saved === "both" ? "blackwell" : saved);
   });
 
   const handleModeChange = (next: FoundryMode) => {
@@ -66,7 +66,7 @@ export default function FoundryPage({
     setCacheProfile(normalizeBinaryProfile(foundryTarget.environment));
   }, [foundryTarget?.providerId, foundryTarget?.environment]);
 
-  // Queue advancing EDGE → STABLE should keep the page pointed at the live profile
+  // Queue advancing BLACKWELL → VANILLA should keep the page pointed at the live profile
   // when the user dismisses the result and returns to the form.
   useEffect(() => {
     if (!buildProgress?.providerId) return;
@@ -89,7 +89,7 @@ export default function FoundryPage({
   }, [providers, providerId]);
 
   const provider = providers.find((p) => p.id === providerId) ?? providers[0];
-  const primaryEnv: Env = mode === "both" ? "edge" : mode;
+  const primaryEnv: Env = mode === "both" ? "blackwell" : mode;
   const providerLabel = provider?.display_name || provider?.id || "";
 
   const meta = useMemo(() => {

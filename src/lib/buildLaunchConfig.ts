@@ -66,9 +66,9 @@ function stripAllSpecKeys(extra: Record<string, unknown>): Record<string, unknow
   return out;
 }
 
-/** EXP enables GPU-side sampling by default; EDGE / STABLE stay pure vanilla OFF. */
+/** BLACKWELL enables GPU-side sampling by default; VANILLA / EXP stay pure vanilla OFF. */
 export function defaultBackendSamplingForProfile(binaryProfile?: string): "on" | "off" {
-  return String(binaryProfile ?? "").trim().toLowerCase() === "exp" ? "on" : "off";
+  return String(binaryProfile ?? "").trim().toLowerCase() === "blackwell" ? "on" : "off";
 }
 
 /** Factory default map from template rows (key → defaultValue / first value). */

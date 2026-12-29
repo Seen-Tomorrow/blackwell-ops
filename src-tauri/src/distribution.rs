@@ -11,7 +11,7 @@ use tauri::Emitter;
 static RELEASE_JOB_RUNNING: AtomicBool = AtomicBool::new(false);
 
 const POLICY_VERSION: u32 = 2;
-const DEFAULT_PROFILES: &[&str] = &["edge", "stable"];
+const DEFAULT_PROFILES: &[&str] = &["blackwell", "vanilla"];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -44,12 +44,12 @@ impl Default for DistributionPolicy {
         let mut nsis_core = BTreeMap::new();
         nsis_core.insert(
             crate::config::DEFAULT_PROVIDER_ID.to_string(),
-            vec!["edge".into()],
+            vec!["blackwell".into()],
         );
         let mut engine_packs = BTreeMap::new();
         engine_packs.insert(
             crate::config::DEFAULT_PROVIDER_ID.to_string(),
-            vec!["edge".into(), "stable".into()],
+            vec!["blackwell".into(), "vanilla".into()],
         );
         Self {
             policy_version: POLICY_VERSION,
@@ -57,7 +57,7 @@ impl Default for DistributionPolicy {
             engine_packs,
             recommended_engine: Some(RecommendedEngine {
                 provider: crate::config::DEFAULT_PROVIDER_ID.to_string(),
-                profile: "edge".to_string(),
+                profile: "blackwell".to_string(),
             }),
             plugins: BTreeMap::new(),
             default_plugin_profiles: default_plugin_profiles(),
@@ -1120,9 +1120,10 @@ pub async fn run_release_plan(
 /// Override with `BLACKWELL_LOCAL_REL_DIR` when the test box moves.
 const LOCAL_REL_DIR: &str = r"C:\AI-MASTER\Blackwell OPS portable";
 
-/// Build the current tree as a REL exe and copy it + the Foundry EDGE artifact + the factory
-/// template into the local portable install. No pack, no bump, no upload. Reuses the plan
-/// runner (as a single `refresh:local-rel` step) so progress/log/history work unchanged.
+/// Build the current tree as a REL exe and mirror it + all built Foundry engine profiles
+/// (BLACKWELL/VANILLA/EXP) + the full `foundry/patches/` folder + the factory template + learned cache
+/// into the local portable install. No pack, no bump, no upload. Reuses the plan runner (as a
+/// single `refresh:local-rel` step) so progress/log/history work unchanged.
 #[tauri::command]
 pub async fn run_local_rel_refresh(
     app_handle: tauri::AppHandle,
@@ -1146,7 +1147,7 @@ pub async fn run_local_rel_refresh(
         summary: format!("Refresh local REL {version} from the current tree"),
         steps: vec![PlanStep {
             id: "refresh:local-rel".into(),
-            label: "Build REL + copy EDGE, template, learned cache".into(),
+            label: "Build REL + sync engines (BLACKWELL/VANILLA/EXP), patches, template, cache".into(),
             args: serde_json::json!({ "dest": dest }),
         }],
     };

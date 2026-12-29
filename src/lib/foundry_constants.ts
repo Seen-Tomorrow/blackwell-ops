@@ -1,7 +1,7 @@
 import { APP_DEFAULTS } from "./appDefaults";
 
 // ── Env Type ─────────────────────────────────────────────────────────
-export type Env = "edge" | "stable" | "exp";
+export type Env = "blackwell" | "vanilla" | "exp";
 
 // ── Build Phases (single source of truth) ────────────────────────────
 // These match the phases emitted by the Rust backend (reactor_foundry.rs).
@@ -28,13 +28,13 @@ export const DEFAULT_BINARY_PROFILE: Env = APP_DEFAULTS.defaultRuntimeMode;
  *  back to the default. No aliasing: a stale preference is simply replaced. */
 export function normalizeBinaryProfile(profile: string | null | undefined): Env {
   const key = (profile || DEFAULT_BINARY_PROFILE).toLowerCase();
-  if (key === "stable") return "stable";
+  if (key === "vanilla") return "vanilla";
   if (key === "exp") return "exp";
   return DEFAULT_BINARY_PROFILE;
 }
 
 /** UI + selection order. */
-export const ENV_ORDER: Env[] = ["edge", "stable", "exp"];
+export const ENV_ORDER: Env[] = ["blackwell", "vanilla", "exp"];
 
 export interface EnvMeta {
   label: string;
@@ -45,9 +45,9 @@ export interface EnvMeta {
 }
 
 export const ENV_META: Record<Env, EnvMeta> = {
-  edge:   { label: "EDGE",   cuda: "13.4",   vs: "VS Build Tools 2026 (v18)", color: "edge",   description: "Curated CUDA 13.4.3 — fastest path" },
-  stable: { label: "STABLE", cuda: "12.9",   vs: "VS Build Tools 2022",        color: "stable", description: "Long-lived compatibility profile" },
-  exp:    { label: "EXP",    cuda: "latest", vs: "VS Build Tools 2026 (v18)", color: "exp",    description: "Experimental latest CUDA (>= EDGE) + latest VS 2026" },
+  blackwell: { label: "BLACKWELL", cuda: "13.4",   vs: "VS Build Tools 2026 (v18)", color: "blackwell", description: "Blackwell-optimized engine (CUDA 13.4.3)" },
+  vanilla:   { label: "VANILLA",   cuda: "13.4",   vs: "VS Build Tools 2026 (v18)", color: "vanilla",   description: "Upstream llama.cpp (CUDA 13.4.3)" },
+  exp:       { label: "EXP",       cuda: "latest", vs: "VS Build Tools 2026 (v18)", color: "exp",       description: "Experimental latest CUDA (>= 13.4.3) + latest VS 2026" },
 };
 
 /** NVIDIA driver download landing page. */
@@ -56,14 +56,12 @@ export const NVIDIA_DRIVERS_URL = "https://www.nvidia.com/en-us/drivers/";
 /** Minimum NVIDIA driver *major* version required per CUDA version (from official release notes).
  *  See: CUDA Toolkit Release Notes "Table 2 CUDA Toolkit and Minimum Required Driver Version"
  *  + CUDA Compatibility guide. Newer drivers always work.
- *  edge (13.4) → prefer recent driver (R610+); 13.x floor 580.
+ *  Curated CUDA 13.4+ → R610+; 13.x floor 580.
  */
 export function getMinDriverMajorForCuda(cuda: string): number {
   const c = (cuda || "").trim().toLowerCase();
   if (c === "latest" || c.startsWith("13.4") || c.startsWith("13.5") || c.startsWith("13.6")) return 610;
   if (c.startsWith("13")) return 580;
-  if (c.startsWith("12.9")) return 576;
-  if (c.startsWith("12")) return 525;
   return 525;
 }
 

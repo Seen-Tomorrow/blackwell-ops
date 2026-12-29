@@ -1,7 +1,7 @@
 //! Official Microsoft Visual Studio Channel + Catalog + Win11SDK resolver.
 //!
-//! Fetches `VisualStudio.vsman` via `aka.ms/vs/18/stable/channel` (which hosts both
-//! VS 2022 MSVC 14.44 and VS 2026 MSVC 14.50–14.53 plus Win11SDK 10.0.26100) and
+//! Fetches `VisualStudio.vsman` via `aka.ms/vs/18/stable/channel` (which hosts
+//! VS 2026 MSVC 14.50+ plus Win11SDK 10.0.26100) and
 //! selects only the taxative x64 `.vsix` and `.msi`/`.cab` payloads.
 
 use super::backend::{ArchiveKind, ProvisionScope, ResolvedArchive};
@@ -12,8 +12,6 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
 pub const VS18_STABLE_CHANNEL_URL: &str = "https://aka.ms/vs/18/stable/channel";
-#[allow(dead_code)]
-pub const VS17_RELEASE_CHANNEL_URL: &str = "https://aka.ms/vs/17/release/channel";
 pub const DEFAULT_WINSDK_PACKAGE_ID: &str = "Win11SDK_10.0.26100";
 pub const DEFAULT_WINSDK_VERSION: &str = "10.0.26100.0";
 

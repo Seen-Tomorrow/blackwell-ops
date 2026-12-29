@@ -35,7 +35,7 @@ function resolveForkDir(explicitDir) {
   if (existsSync(profilesPath)) {
     try {
       const m = JSON.parse(readFileSync(profilesPath, "utf8"));
-      const src = m?.providers?.["ggml-master"]?.sources?.exp?.git_url;
+      const src = m?.providers?.["ggml-master"]?.sources?.blackwell?.git_url;
       if (src && !src.includes("://") && !src.startsWith("git@") && existsSync(src)) {
         return path.resolve(src);
       }

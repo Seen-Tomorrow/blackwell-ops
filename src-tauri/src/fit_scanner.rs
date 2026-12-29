@@ -1466,8 +1466,8 @@ pub async fn fit_scan_model(
         return Err(BlackwellError::FitProbeSkipped { message: note.to_string() });
     }
 
-    // Prefer the selected launch profile (`exp` / `edge` / `stable`) so probe matches launch
-    // patches (e.g. `exp` DSV4.1 unified KV & BW_FAST). Fall back through supported profiles.
+    // Prefer the selected launch profile (`blackwell` / `vanilla` / `exp`) so probe matches launch
+    // patches (e.g. `blackwell` DSV4.1 unified KV & BW_FAST). Fall back through supported profiles.
     let mut candidate_profiles: Vec<String> = Vec::new();
     if let Some(req) = binary_profile
         .as_deref()
@@ -1476,7 +1476,7 @@ pub async fn fit_scan_model(
     {
         candidate_profiles.push(req.to_ascii_lowercase());
     }
-    for fallback in ["edge", "stable"] {
+    for fallback in ["blackwell", "vanilla"] {
         if !candidate_profiles.iter().any(|p| p == fallback) {
             candidate_profiles.push(fallback.to_string());
         }

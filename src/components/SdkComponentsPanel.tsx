@@ -167,9 +167,9 @@ export default function SdkComponentsPanel({
     (data: ToolchainInstallInfo): boolean => {
       const req = (requiredProfile ?? "").toLowerCase();
       if (req === "both") {
-        const e = data.profile_checks.find((c) => c.id === "edge")?.ready ?? false;
-        const s = data.profile_checks.find((c) => c.id === "stable")?.ready ?? false;
-        return e && s;
+        const bw = data.profile_checks.find((c) => c.id === "blackwell")?.ready ?? false;
+        const van = data.profile_checks.find((c) => c.id === "vanilla")?.ready ?? false;
+        return bw && van;
       }
       if (req === "exp") {
         const expCheck = data.profile_checks.find((c) => c.id === "exp");
@@ -244,19 +244,8 @@ export default function SdkComponentsPanel({
     );
   }
 
-  const reqKey = (requiredProfile ?? "edge").toLowerCase();
-  const edgeReady = info.profile_checks.find((c) => c.id === "edge")?.ready ?? false;
-  const stableReady = info.profile_checks.find((c) => c.id === "stable")?.ready ?? false;
-  const targetBuildPackId =
-    reqKey === "stable"
-      ? "build-stable"
-      : reqKey === "exp"
-        ? "build-exp"
-        : reqKey === "both"
-          ? edgeReady && !stableReady
-            ? "build-stable"
-            : "build-edge"
-          : "build-edge";
+  const reqKey = (requiredProfile ?? DEFAULT_BINARY_PROFILE).toLowerCase();
+  const targetBuildPackId = reqKey === "exp" ? "build-exp" : "build-blackwell";
   const buildPack =
     info.packs.find((p) => p.id === targetBuildPackId) ??
     info.packs.find((p) => p.kind === "build");
@@ -276,7 +265,7 @@ export default function SdkComponentsPanel({
         <span className={styles.readyLabel}>FOUNDRY</span>
         <span className={`${styles.statusBadge} ${styles.statusOk}`}>READY</span>
         {reqKey === "both" ? (
-          <span className={styles.readyDetail}>EDGE + STABLE SDKs installed</span>
+          <span className={styles.readyDetail}>BLACKWELL + VANILLA SDK installed</span>
         ) : readyCheck ? (
           <span className={styles.readyDetail}>
             {readyCheck.vs_label}
@@ -305,8 +294,7 @@ export default function SdkComponentsPanel({
   const showExpRuntime = Boolean(expRuntime?.ready || expCheckReady || reqKey === "exp");
 
   const runtimeEntries: Array<{ profile: string; label: string }> = [
-    { profile: "edge", label: "EDGE" },
-    { profile: "stable", label: "STABLE" },
+    { profile: "blackwell", label: "BLACKWELL / VANILLA" },
     ...(showExpRuntime ? [{ profile: "exp", label: "EXP" }] : []),
   ];
 
@@ -358,7 +346,8 @@ export default function SdkComponentsPanel({
                     (t) =>
                       isActive(t) &&
                       (t.quantType === `build-${profile}` ||
-                        (profile === "edge" && t.quantType === "build")),
+                        (profile === "blackwell" &&
+                          (t.quantType === "build" || t.quantType === "build-vanilla"))),
                   )
                 : undefined;
               const ownBusy = isActive(ownTask);
@@ -564,7 +553,7 @@ export default function SdkComponentsPanel({
                       : buildOutdated
                         ? "UPDATE"
                         : reqKey === "both"
-                          ? `INSTALL ${targetBuildPackId === "build-stable" ? "STABLE" : "EDGE"}`
+                          ? "INSTALL CURATED SDK"
                           : reqKey === "exp" && expCudaVersion
                             ? `INSTALL CUDA ${expCudaVersion}${expMsvcPrefix ? ` · ${expMsvcPrefix}` : ""}`
                             : "INSTALL"}

@@ -741,7 +741,7 @@ export interface EngineGpuForecastProps {
   reapCollectArmed?: boolean;
   reapProfileName?: string;
   reapProfileTokens?: number;
-  /** GPU `--backend-sampling` toggle state (EXP defaults ON; EDGE stays vanilla OFF). */
+  /** GPU `--backend-sampling` toggle state (BLACKWELL defaults ON; VANILLA/EXP stay vanilla OFF). */
   backendSampling?: boolean;
   onToggleBackendSampling?: () => void;
   /** Active binary profile id (`exp` / `edge` / `stable`) for tooltip context. */

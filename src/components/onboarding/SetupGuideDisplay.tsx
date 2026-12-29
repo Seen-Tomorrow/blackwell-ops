@@ -52,7 +52,7 @@ function taskForPack(tasks: DownloadTask[], packId: string): DownloadTask | unde
       t.quantType === packId ||
       t.quantType === `toolchain:${packId}` ||
       t.quantType === `build-${DEFAULT_BINARY_PROFILE}` ||
-      (DEFAULT_BINARY_PROFILE === "edge" && t.quantType === "build"),
+      t.quantType === "build",
   );
 }
 
@@ -139,10 +139,8 @@ export default function SetupGuideDisplay({
     void checkDriver();
   }, [checkDriver]);
 
-  const edgeMin = getMinDriverMajorForCuda(ENV_META.edge.cuda);
-  const stableMin = getMinDriverMajorForCuda(ENV_META.stable.cuda);
-  const edgeDriverOk = isDriverSufficientForProfile(driverVersion, ENV_META.edge.cuda);
-  const driverMajor = driverVersion ? parseInt(driverVersion.split(".")[0] ?? "0", 10) : 0;
+  const minDriverMajor = getMinDriverMajorForCuda(ENV_META.blackwell.cuda);
+  const driverOk = isDriverSufficientForProfile(driverVersion, ENV_META.blackwell.cuda);
 
   const seedRuntime = useMemo(
     () => tcInfo?.runtime_versions.find((v) => v.id === DEFAULT_BINARY_PROFILE),
@@ -225,7 +223,7 @@ export default function SetupGuideDisplay({
   const canFinish = pathsDone && runtimeReady;
 
   const runtimeDetail = useMemo(() => {
-    if (seedInstalled) return `CUDA ${seedRuntime?.cuda ?? ENV_META.edge.cuda} installed — bundled EDGE engine is ready.`;
+    if (seedInstalled) return `CUDA ${seedRuntime?.cuda ?? ENV_META.blackwell.cuda} installed — bundled BLACKWELL engine is ready.`;
     if (!runtimeChecked && !tcInfo) return "Checking portable CUDA runtime…";
     if (seedBusy && seedTask) {
       if (seedTask.statusMessage) return seedTask.statusMessage;
@@ -245,7 +243,7 @@ export default function SetupGuideDisplay({
       const tot = formatSize(seedTask.totalBytes) || packSizeLabel;
       return `Paused${dl && tot ? ` at ${dl} / ${tot}` : ""} — click RESUME to continue.`;
     }
-    return `Required for the bundled EDGE engine (CUDA ${seedRuntime?.cuda ?? ENV_META.edge.cuda}${
+    return `Required for the bundled BLACKWELL engine (CUDA ${seedRuntime?.cuda ?? ENV_META.blackwell.cuda}${
       packSizeLabel ? ` · ${packSizeLabel}` : ""
     }).`;
   }, [
@@ -268,16 +266,13 @@ export default function SetupGuideDisplay({
   const driverDetail = useMemo(() => {
     if (driverLoading) return "Checking NVIDIA driver via nvidia-smi…";
     if (!driverVersion) {
-      return `Driver not detected via nvidia-smi — EDGE requires ${edgeMin}+ (STABLE ${stableMin}+).`;
+      return `Driver not detected via nvidia-smi — CUDA ${ENV_META.blackwell.cuda} requires driver ${minDriverMajor}+.`;
     }
-    if (edgeDriverOk) {
-      return `Meets EDGE (CUDA ${ENV_META.edge.cuda}, min ${edgeMin}+) and STABLE (${stableMin}+).`;
+    if (driverOk) {
+      return `Meets CUDA ${ENV_META.blackwell.cuda} requirement (min ${minDriverMajor}+).`;
     }
-    if (driverMajor >= stableMin) {
-      return `Below EDGE minimum (${edgeMin}+ for CUDA ${ENV_META.edge.cuda}) — update for EDGE, or run STABLE.`;
-    }
-    return `Below minimum (${edgeMin}+ for EDGE, ${stableMin}+ for STABLE) — update NVIDIA driver before launch.`;
-  }, [driverLoading, driverVersion, edgeDriverOk, edgeMin, stableMin, driverMajor]);
+    return `Below minimum (${minDriverMajor}+ for CUDA ${ENV_META.blackwell.cuda}) — update NVIDIA driver before launch.`;
+  }, [driverLoading, driverVersion, driverOk, minDriverMajor]);
 
   const libraryDetail = useMemo(() => {
     if (pathsDone && modelsCount > 0) {
@@ -426,7 +421,7 @@ export default function SetupGuideDisplay({
               <div className="setup-checklist__title-line">
                 <span className="setup-checklist__title">Engine runtime</span>
                 <span className="setup-step-tag setup-step-tag--meta">
-                  CUDA {seedRuntime?.cuda ?? ENV_META.edge.cuda}
+                  CUDA {seedRuntime?.cuda ?? ENV_META.blackwell.cuda}
                 </span>
                 <span className="setup-step-tag">REQUIRED</span>
               </div>
@@ -545,16 +540,16 @@ export default function SetupGuideDisplay({
         {/* 3. NVIDIA DRIVER */}
         <li
           className={`setup-step-row${
-            !driverLoading && edgeDriverOk
+            !driverLoading && driverOk
               ? " setup-step-row--done"
-              : !driverLoading && !edgeDriverOk
+              : !driverLoading && !driverOk
                 ? " setup-step-row--warn"
                 : ""
           }`}
         >
           <div className="setup-step-row__info">
             <span className="setup-checklist__mark" aria-hidden="true">
-              {driverLoading ? "○" : edgeDriverOk ? "✓" : "!"}
+              {driverLoading ? "○" : driverOk ? "✓" : "!"}
             </span>
             <div className="setup-checklist__body">
               <div className="setup-checklist__title-line">
@@ -562,7 +557,7 @@ export default function SetupGuideDisplay({
                 {driverVersion && (
                   <span
                     className={`setup-step-tag ${
-                      edgeDriverOk ? "setup-step-tag--ok" : "setup-step-tag--warn"
+                      driverOk ? "setup-step-tag--ok" : "setup-step-tag--warn"
                     }`}
                   >
                     v{driverVersion}
@@ -575,10 +570,10 @@ export default function SetupGuideDisplay({
           </div>
 
           <div className="setup-step-row__actions">
-            {!driverLoading && edgeDriverOk && (
+            {!driverLoading && driverOk && (
               <span className="setup-step-badge setup-step-badge--ok">✓ OK</span>
             )}
-            {!driverLoading && !edgeDriverOk && (
+            {!driverLoading && !driverOk && (
               <button
                 type="button"
                 onClick={() => void open(NVIDIA_DRIVERS_URL)}

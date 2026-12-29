@@ -34,10 +34,10 @@ pub fn should_drop_user_meta(meta: &crate::types::ProviderConfig) -> bool {
 }
 
 /// Default runtime binary profile when none is selected (fresh install / empty slot).
-pub const DEFAULT_BINARY_PROFILE: &str = "edge";
+pub const DEFAULT_BINARY_PROFILE: &str = "blackwell";
 
-/// FIT library + on-demand scans always use the edge toolchain build.
-pub const FIT_SCAN_BINARY_PROFILE: &str = "edge";
+/// FIT library + on-demand scans default to the Blackwell toolchain build.
+pub const FIT_SCAN_BINARY_PROFILE: &str = "blackwell";
 
 /// App root directory — parent of the running executable (portable).
 /// DEV: target/debug/ or target/release/ during development.
@@ -96,7 +96,7 @@ pub fn foundry_artifact_release_dir(provider_id: &str, env_label: &str) -> std::
 }
 
 /// Resolve a path that may be relative to app_root or absolute.
-/// Relative paths like "runtime/ggml-master/stable/llama-server.exe" are resolved against app_root.
+/// Relative paths like "runtime/ggml-master/blackwell/llama-server.exe" are resolved against app_root.
 /// Absolute paths (containing drive letter) are returned as-is.
 pub fn resolve_path(path_str: &str) -> PathBuf {
     if path_str.is_empty() {

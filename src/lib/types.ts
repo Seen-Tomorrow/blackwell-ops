@@ -380,9 +380,9 @@ export interface ProviderConfig {
   inventoryPerEnv?: Record<string, EnvBinaryInventory>;
   /** Product release tag that shipped the pack (e.g. "v1.0.18") — not engine build-info. */
   downloadedVersionPerEnv?: Record<string, string>;
-  lastPrPerEnv?: Record<string, string>; // env -> PR number (e.g. "stable" -> "21293")
+  lastPrPerEnv?: Record<string, string>; // env -> PR number (e.g. "vanilla" -> "21293")
   prHistoryPerEnv?: Record<string, string[]>; // env -> last 3 PR refs, newest first
-  /** Optional frozen git commit SHA per environment (e.g. "exp" -> "<40-char sha>"). */
+  /** Optional frozen git commit SHA per environment (e.g. "blackwell" -> "<40-char sha>"). */
   pinnedCommitPerEnv?: Record<string, string>;
   factory_provided?: boolean; // true = bundled in runtime/ or downloaded from GitHub releases
   /** Optional fork — template via App update; engine via provider pack (not NSIS core). */
@@ -515,7 +515,7 @@ export interface ExpVersionCatalog {
   msvc_series: MsvcSeriesOption[];
   installed_exp_cuda?: string | null;
   installed_exp_msvc?: string | null;
-  edge_floor: string;
+  curated_floor: string;
 }
 
 /** Pre-build source/binary revision check — shown on the FOUNDRY build page. */

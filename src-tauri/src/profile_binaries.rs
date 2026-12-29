@@ -47,7 +47,7 @@ fn build_info_from_mtime(exe: &Path, version_label: &str) -> Option<BuildInfo> {
 /// True when bundled `runtime/` or Foundry artifact engines exist for any factory provider profile.
 pub fn launch_engines_available() -> bool {
     const PROVIDERS: &[&str] = &[crate::config::DEFAULT_PROVIDER_ID];
-    const PROFILES: &[&str] = &["edge", "stable"];
+    const PROFILES: &[&str] = &["blackwell", "vanilla"];
     for provider_id in PROVIDERS {
         for profile in PROFILES {
             if bundled_exe_abs(provider_id, profile).is_file() {

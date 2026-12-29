@@ -1196,8 +1196,11 @@ pub async fn get_stack_status(app: tauri::State<'_, AppContext>) -> Result<Vec<S
     let entries: Vec<StackEntry> = engine_entries.into_iter()
         .map(|e| {
             let build_info = if e.status == "RUNNING" && !e.provider_type.is_empty() {
-                build_map.get(&e.provider_type).cloned().cloned()
-                    .or_else(|| build_map.get(&format!("{}:stable", e.provider_type)).cloned().cloned())
+                build_map
+                    .get(&format!("{}:{}", e.provider_type, e.binary_profile))
+                    .cloned()
+                    .cloned()
+                    .or_else(|| build_map.get(&e.provider_type).cloned().cloned())
             } else {
                 None
             };

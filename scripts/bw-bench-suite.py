@@ -45,9 +45,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_APP_ROOT = REPO_ROOT / "src-tauri" / "target" / "debug"
 
 PROFILE_CUDA_VERSIONS: dict[str, list[str]] = {
-    "exp": ["v13.5", "v13.4", "v12.9"],
-    "edge": ["v13.4", "v13.5", "v12.9"],
-    "stable": ["v12.9", "v13.4", "v13.5"],
+    "blackwell": ["v13.4", "v13.5"],
+    "vanilla": ["v13.4", "v13.5"],
+    "exp": ["v13.5", "v13.4"],
 }
 
 
@@ -306,7 +306,7 @@ def resolve_server_and_cuda(app_root: Path, profile: str, server_override: str |
         cuda_bin = Path(cuda_override)
         return server, cuda_bin if cuda_bin.is_dir() else None
 
-    for ver in PROFILE_CUDA_VERSIONS.get(profile, ["v13.5", "v13.4", "v12.9"]):
+    for ver in PROFILE_CUDA_VERSIONS.get(profile, ["v13.4", "v13.5"]):
         for base in (app_root / "sdk" / "backends" / "cuda", app_root / "toolchain" / "cuda"):
             cand = base / ver / "bin"
             if cand.is_dir():
@@ -1029,7 +1029,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--ple", help="Optional custom --ple Engram shard path (used with --model).")
     p.add_argument("--spec-type", default="draft-dspark", help="Spec type when using --draft with --model.")
     p.add_argument("--spec-n-max", type=int, default=8, help="Spec draft max tokens with --model.")
-    p.add_argument("--profile", default="exp", choices=["exp", "edge", "stable"], help="Foundry artifact profile (default: exp).")
+    p.add_argument("--profile", default="blackwell", choices=["blackwell", "vanilla", "exp"], help="Foundry artifact profile (default: blackwell).")
     p.add_argument("--app-root", default=str(DEFAULT_APP_ROOT), help="App root dir holding foundry/ and sdk/.")
     p.add_argument("--server", help="Explicit path to llama-server.exe (overrides --profile).")
     p.add_argument("--cuda-bin", help="Explicit CUDA runtime bin directory.")

@@ -31,7 +31,7 @@ export const APP_DEFAULTS = {
   enginesPerRow: 2 as const,
 
   // Engine & workflow
-  defaultRuntimeMode: "edge" as const,
+  defaultRuntimeMode: "blackwell" as const,
   cockpitMode: "autopilot" as "autopilot" | "assisted",
   configView: "essentials" as "essentials" | "full",
   endpointsExpanded: false,

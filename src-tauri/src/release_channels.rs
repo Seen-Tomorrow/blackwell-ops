@@ -432,10 +432,10 @@ mod tests {
             "channel": "engines",
             "engines": [{
                 "provider": "ggml-master",
-                "profile": "edge",
+                "profile": "blackwell",
                 "build": "b12017-5047748f",
                 "version": "0.8.0-dev",
-                "asset": "ENGINE_ggml-master-edge-0.8.0-dev-b12017-5047748f.7z",
+                "asset": "ENGINE_ggml-master-blackwell-0.8.0-dev-b12017-5047748f.7z",
                 "sizeBytes": 10,
                 "sha256": sha,
                 "cuda": "13.4",
@@ -445,12 +445,12 @@ mod tests {
         .unwrap();
 
         assert!(manifest.validate(TAG_ENGINES).is_ok());
-        assert!(manifest.entry("GGML-MASTER", "EDGE").is_some());
+        assert!(manifest.entry("GGML-MASTER", "BLACKWELL").is_some());
         assert_eq!(
-            manifest.entry("ggml-master", "edge").unwrap().version,
+            manifest.entry("ggml-master", "blackwell").unwrap().version,
             "0.8.0-dev"
         );
-        assert!(manifest.entry("ggml-master", "stable").is_none());
+        assert!(manifest.entry("ggml-master", "vanilla").is_none());
     }
 
     #[test]
@@ -459,10 +459,10 @@ mod tests {
         let entry = |build: &str, version: &str| {
             serde_json::json!({
                 "provider": "ggml-master",
-                "profile": "edge",
+                "profile": "blackwell",
                 "build": build,
                 "version": version,
-                "asset": format!("ENGINE_ggml-master-edge-{version}-{build}.7z"),
+                "asset": format!("ENGINE_ggml-master-blackwell-{version}-{build}.7z"),
                 "sizeBytes": 10,
                 "sha256": sha,
                 "cuda": "13.4"
@@ -479,7 +479,7 @@ mod tests {
         }))
         .unwrap();
 
-        let current = manifest.entry("ggml-master", "edge").unwrap();
+        let current = manifest.entry("ggml-master", "blackwell").unwrap();
         assert_eq!(current.build, "b12190-f7591a6a");
         assert_eq!(current.version, "0.9.0-dev");
     }

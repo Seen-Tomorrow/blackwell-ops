@@ -2,22 +2,22 @@
   "policyVersion": 2,
   "nsisCore": {
     "ggml-master": [
-      "edge"
+      "blackwell"
     ]
   },
   "enginePacks": {
     "ggml-master": [
-      "edge",
-      "stable"
+      "blackwell",
+      "vanilla"
     ]
   },
   "plugins": {},
   "recommendedEngine": {
     "provider": "ggml-master",
-    "profile": "edge"
+    "profile": "blackwell"
   },
   "defaultPluginProfiles": [
-    "edge",
-    "stable"
+    "blackwell",
+    "vanilla"
   ]
 }

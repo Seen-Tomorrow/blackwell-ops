@@ -719,8 +719,8 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
 
   // Per-provider binary profile — resolve from storage without ever clobbering it on mount
   // or while provider inventory is still loading.
-  // Switching binary profiles clears any persisted backend_sampling override so EXP starts ON
-  // and EDGE / STABLE stay pure vanilla OFF until explicitly toggled.
+  // Switching binary profiles clears any persisted backend_sampling override so BLACKWELL starts ON
+  // and VANILLA / EXP stay pure vanilla OFF until explicitly toggled.
   const handleSelectBinaryProfile = useCallback((profile: EnvProfile) => {
     if (effectiveBackendType) {
       if (profile !== selectedBinaryProfile) {

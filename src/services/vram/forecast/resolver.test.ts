@@ -988,14 +988,14 @@ describe("forecast resolver states", () => {
   it("fitProbeKey invalidates on binary_profile, unified_kv, swa_full, and reap_prune_pct", () => {
     const base = {
       backend_type: "ggml-master",
-      binary_profile: "edge",
+      binary_profile: "vanilla",
       kv_quant: "q8_0",
       split: "tensor",
       unified_kv: "on",
       swa_full: "off",
       reap_prune_pct: 0,
     };
-    expect(fitProbeKey({ ...base, binary_profile: "exp" }, false)).not.toBe(fitProbeKey(base, false));
+    expect(fitProbeKey({ ...base, binary_profile: "blackwell" }, false)).not.toBe(fitProbeKey(base, false));
     expect(fitProbeKey({ ...base, unified_kv: "off" }, false)).not.toBe(fitProbeKey(base, false));
     expect(fitProbeKey({ ...base, swa_full: "on" }, false)).not.toBe(fitProbeKey(base, false));
     expect(fitProbeKey({ ...base, reap_prune_pct: 20, reap_profile: "p.reap" }, false)).not.toBe(fitProbeKey(base, false));

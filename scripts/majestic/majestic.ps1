@@ -615,7 +615,7 @@ function Get-NsisRequiredProfiles {
     return Get-PolicyProfileRows -Map $script:NsisCoreProviders
 }
 
-# Engines published as downloadable packs (EDGE + STABLE today).
+# Engines published as downloadable packs (BLACKWELL + VANILLA today).
 function Get-ProviderPackProfiles {
     param($Config)
     return Get-PolicyProfileRows -Map $script:EnginePackProviders

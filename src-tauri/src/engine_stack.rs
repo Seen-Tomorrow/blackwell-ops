@@ -123,7 +123,7 @@ pub struct EngineSlot {
     pub split_mode: String,
     /// True when launched with `-cmoe` (experts in host RAM + optional VRAM cache).
     pub cpu_moe: bool,
-    /// Runtime profile binary env (vanguard/edge/fresh/stable) used at launch.
+    /// Runtime profile binary env (blackwell/vanilla/exp) used at launch.
     pub binary_profile: String,
     /// Engine exe this slot launched — lets a load failure name a missing dependent DLL.
     pub binary_path: Option<PathBuf>,

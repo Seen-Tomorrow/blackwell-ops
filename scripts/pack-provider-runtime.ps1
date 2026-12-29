@@ -169,7 +169,7 @@ function Pack-OneProfile {
     }
 
     $file = Get-Item -LiteralPath $zip_path
-    $label = if ($Prof -eq 'edge') { 'EDGE' } elseif ($Prof -eq 'stable') { 'STABLE' } else { $Prof.ToUpper() }
+    $label = $Prof.ToUpperInvariant()
     $recommended = $false
     if ($script:RecommendedEngine) {
         $recommended = ($script:RecommendedEngine.provider -eq $Prov) -and ($script:RecommendedEngine.profile -eq $Prof)

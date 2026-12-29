@@ -96,7 +96,7 @@ export function useSetupGuide({ models, catalogLoaded = false }: UseSetupGuideOp
         runtime_ready: boolean;
         runtime_versions?: { id: string; ready: boolean }[];
       }>("foundry_get_toolchain_install_info");
-      // Ready if the default profile OR any compatible runtime profile (e.g. STABLE for 576-609) is ready.
+      // Ready if the default profile OR any compatible runtime profile is ready.
       const anyReady = info.runtime_versions?.some((v) => v.ready) ?? false;
       const seeded = info.runtime_versions?.find((v) => v.id === DEFAULT_BINARY_PROFILE);
       const ready = anyReady || (seeded ? seeded.ready : info.runtime_ready);

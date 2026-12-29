@@ -1216,16 +1216,16 @@ export function saveFoundryLastRefresh(providerSignature: string, timestamp: num
   writeStorage(foundryLastRefreshKey(providerSignature), String(timestamp));
 }
 
-export type PersistedFoundryMode = "edge" | "stable" | "exp" | "both";
+export type PersistedFoundryMode = "blackwell" | "vanilla" | "exp" | "both";
 
 export function loadFoundryMode(): PersistedFoundryMode {
   const raw = readStorage(KEYS.foundryMode);
-  if (raw === "stable" || raw === "exp" || raw === "both") return raw;
-  return "edge";
+  if (raw === "vanilla" || raw === "exp" || raw === "both") return raw;
+  return "blackwell";
 }
 
 export function saveFoundryMode(mode: string): void {
-  if (mode === "edge" || mode === "stable" || mode === "exp" || mode === "both") {
+  if (mode === "blackwell" || mode === "vanilla" || mode === "exp" || mode === "both") {
     writeStorage(KEYS.foundryMode, mode);
   }
 }

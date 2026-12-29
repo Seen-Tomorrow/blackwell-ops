@@ -152,7 +152,7 @@ pub(crate) struct BuildState {
     auto_confirm: bool,
 }
 
-/// One build waiting behind the active one (build-both: EDGE then STABLE).
+/// One build waiting behind the active one (build-both: BLACKWELL then VANILLA).
 #[derive(Debug, Clone)]
 struct BuildRequest {
     provider_id: String,

@@ -460,9 +460,9 @@ export default function EngineVitalsSection({
                       .join(" · ")
                   : "—";
 
-              // EXP-only binary patches (large pages, Split-CCD thread pinning, fast SSE2 CPU sampling)
+              // Blackwell-fork binary patches (large pages, Split-CCD thread pinning, fast SSE2 CPU sampling)
               // travel together in the blackwell-exp fork alongside bw_fast_compiled.
-              const hasExpPatches = Boolean(cuda?.bw_fast_compiled);
+              const hasBlackwellPatches = Boolean(cuda?.bw_fast_compiled);
               const largePagesOff = env?.GGML_NO_LARGE_PAGES === "1";
 
               // Live CPU L3 working-set pressure (logits + cur[] sampling buffer vs pinned CCD L3).
@@ -474,9 +474,9 @@ export default function EngineVitalsSection({
                   : hostL3.length > 0
                     ? hostL3[0]
                     : 0;
-              const fastSamplingOn = hasExpPatches && env?.LLAMA_FAST_CPU_SAMPLING !== "0";
+              const fastSamplingOn = hasBlackwellPatches && env?.LLAMA_FAST_CPU_SAMPLING !== "0";
               const splitCcdOn =
-                hasExpPatches &&
+                hasBlackwellPatches &&
                 Boolean(env?.LLAMA_SERVER_MAIN_CPU_MASK && env?.LLAMA_SERVER_HTTP_CPU_MASK);
               const nVocab = cfg?.n_vocab ?? 0;
               const maxSlots = Math.max(1, cfg?.n_parallel ?? 1);
@@ -584,9 +584,9 @@ export default function EngineVitalsSection({
                         <span
                           className={`${styles.badge} ${styles.badgeBad}`}
                           title={
-                            hasExpPatches
+                            hasBlackwellPatches
                               ? `Sampling working set (${l3MaxMib.toFixed(1)} MiB at ×${maxSlots}) exceeds ${l3BudgetMib} MiB L3 cache and spills to RAM — enable FAST SAMPLING in CONFIG → RUNTIME`
-                              : `Vanilla CPU sampling working set (${l3MaxMib.toFixed(1)} MiB at ×${maxSlots}) exceeds ${l3BudgetMib} MiB L3 cache and spills to RAM (use EXP fast sampling or GPU SMPL)`
+                              : `Vanilla CPU sampling working set (${l3MaxMib.toFixed(1)} MiB at ×${maxSlots}) exceeds ${l3BudgetMib} MiB L3 cache and spills to RAM (use BLACKWELL profile or GPU SMPL)`
                           }
                         >
                           L3 OVERFILL
@@ -693,13 +693,13 @@ export default function EngineVitalsSection({
                           (srv?.n_kv_preempted_tokens ?? 0) > 0 ? styles.valWarn : ""
                         }`}
                         title={
-                          hasExpPatches
+                          hasBlackwellPatches
                             ? undefined
-                            : "Windows 2 MiB large pages patch is EXP-only (not compiled into EDGE/STABLE)"
+                            : "Windows 2 MiB large pages patch is BLACKWELL-only (not compiled into VANILLA/EXP)"
                         }
                       >
                         {(srv?.n_kv_preempted_tokens ?? 0).toLocaleString("en-US")} tok · LP{" "}
-                        {!hasExpPatches ? "n/a" : largePagesOff ? "OFF" : "ON"}
+                        {!hasBlackwellPatches ? "n/a" : largePagesOff ? "OFF" : "ON"}
                       </span>
                     </div>
 
@@ -720,9 +720,9 @@ export default function EngineVitalsSection({
                           title={`Vocab ${nVocab.toLocaleString("en-US")} · ${
                             fastSamplingOn
                               ? "Fast SSE2 sampling (4 B/tok, read-only)"
-                              : hasExpPatches
+                              : hasBlackwellPatches
                                 ? "Full-vocab cur[] copy (16 B/tok R/W)"
-                                : "Vanilla CPU sampling (16 B/tok R/W — fast SSE2 sampling is EXP-only)"
+                                : "Vanilla CPU sampling (16 B/tok R/W — fast SSE2 sampling is BLACKWELL-only)"
                           } · ${
                             activeSlots > 0
                               ? `Live ×${activeSlots}: ${l3LiveMib.toFixed(1)} MiB (${Math.round(l3Pct)}%) · `
