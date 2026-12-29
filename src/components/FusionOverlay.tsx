@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from "react";
+import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, type CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { FusionUpdate } from "../lib/types";
 import {
@@ -175,10 +175,11 @@ function updateMicroLatch(
   latch: MicroStatsLatch,
   fusion: FusionUpdate,
   overlapTgActive = false,
-) {
+): boolean {
   const now = Date.now();
   const seq = fusion.meterSeq ?? 0;
-  if (fusionNewPromptReset(fusion, latch, overlapTgActive)) {
+  const didReset = fusionNewPromptReset(fusion, latch, overlapTgActive);
+  if (didReset) {
     resetMicroLatch(latch, seq > 0 ? seq : latch.lastMeterSeq);
   } else if (seq > 0) {
     latch.lastMeterSeq = seq;
@@ -210,7 +211,7 @@ function updateMicroLatch(
     if (timing.decodeTtftMs != null) latch.decodeTtftMs = timing.decodeTtftMs;
     latch.elapsedMs = elapsed === 0 && suppressPpWipe ? "--" : formatMs(elapsed);
     latch.lastElapsedRaw = elapsed;
-    return;
+    return didReset;
   }
   latch.lastElapsedRaw = elapsed;
   if (latch.sessionOpen && now - latch.lastBusyAt > MICRO_STATS_IDLE_HOLD_MS) {
@@ -223,6 +224,7 @@ function updateMicroLatch(
     latch.decodeTtftMs = null;
     latch.elapsedMs = "0ms";
   }
+  return didReset;
 }
 
 export default function FusionOverlay({
@@ -262,12 +264,18 @@ export default function FusionOverlay({
   // Per-engine state stored in a Map keyed by slotIdx — no remounting needed on switch
   interface EngineStateData {
     microLatch: MicroStatsLatch;
+    peakTgTps: number;
   }
   const engineStates = useRef<Map<number, EngineStateData>>(new Map());
   const [isStopping, setIsStopping] = useState(false);
   const stoppingRef = useRef(false);
-  const [benchHero, setBenchHero] = useState<{ tg: number | null; pp: number | null }>({
+  const [benchHero, setBenchHero] = useState<{
+    tg: number | null;
+    tgParallel: number | null;
+    pp: number | null;
+  }>({
     tg: null,
+    tgParallel: null,
     pp: null,
   });
   const benchHeroMeterSeqRef = useRef<number | null>(null);
@@ -284,7 +292,7 @@ export default function FusionOverlay({
 
   useEffect(() => {
     benchHeroMeterSeqRef.current = null;
-    setBenchHero({ tg: null, pp: null });
+    setBenchHero({ tg: null, tgParallel: null, pp: null });
     setBenchSessionMode("idle");
   }, [displayPort]);
 
@@ -299,7 +307,7 @@ export default function FusionOverlay({
       !benchPort.ppRunning
     ) {
       benchHeroMeterSeqRef.current = null;
-      setBenchHero({ tg: null, pp: null });
+      setBenchHero({ tg: null, tgParallel: null, pp: null });
     }
   }, [currentMeterSeq, benchPort.tgRunning, benchPort.ppRunning]);
 
@@ -316,7 +324,7 @@ export default function FusionOverlay({
 
   useTauriListen<{ slot: number }>("slot-cleared", ({ slot }) => {
     engineStates.current.delete(slot);
-    setBenchHero({ tg: null, pp: null });
+    setBenchHero({ tg: null, tgParallel: null, pp: null });
     setBenchSessionMode("idle");
     if (fusion?.slotIdx === slot) {
       stoppingRef.current = false;
@@ -326,7 +334,7 @@ export default function FusionOverlay({
 
   useTauriListen("engines-all-stopped", () => {
     engineStates.current.clear();
-    setBenchHero({ tg: null, pp: null });
+    setBenchHero({ tg: null, tgParallel: null, pp: null });
     setBenchSessionMode("idle");
     stoppingRef.current = false;
     setIsStopping(false);
@@ -356,6 +364,7 @@ export default function FusionOverlay({
     setBenchHero((prev) => {
       const next = {
         tg: patch.tg !== undefined ? patch.tg : prev.tg,
+        tgParallel: patch.tgParallel !== undefined ? patch.tgParallel : prev.tgParallel,
         pp: patch.pp !== undefined ? patch.pp : prev.pp,
       };
       benchHeroMeterSeqRef.current =
@@ -697,17 +706,13 @@ export default function FusionOverlay({
   const tgHeroActive = tgHeroNum != null;
 
   // Parallel “per agent” meter — system tok/s ÷ concurrent slots (LIVE vs AVG follows hero toggle).
-  const concurrentSlots = liveSlotTgActive
-    ? tgSlots.length
-    : Math.max(
-        fusion.concurrentSlots ?? 0,
-        fusion.busySlotCount ?? 0,
-        isParallelLane ? 2 : 0,
-      );
-  const showPerSlotMeter =
-    !suppressTgHero
-    && concurrentSlots > 1
-    && (liveSlotTgActive || isParallelLane || (fusion.busySlotCount ?? 0) > 1 || (fusion.concurrentSlots ?? 0) > 1);
+  const concurrentSlots =
+    tgHeroTps != null && benchHero.tgParallel != null
+      ? benchHero.tgParallel
+      : liveSlotTgActive
+        ? tgSlots.length
+        : Math.max(fusion.concurrentSlots ?? 0, fusion.busySlotCount ?? 0);
+  const showPerSlotMeter = !suppressTgHero && concurrentSlots > 1;
   const perSlotFromFusion = clampHeroTps(
     liveSlotTgActive
       ? (tgSlots.length > 0 ? slotSumTgTps / tgSlots.length : 0)
@@ -726,7 +731,9 @@ export default function FusionOverlay({
   const perSlotNum = showPerSlotMeter && perSlotTps > 0 ? perSlotTps : null;
   const perSlotLabel = perSlotNum != null ? formatPerSlotHero(perSlotNum) : null;
 
-  // Micro-stats latch, updated during render.
+  const tgPhaseLive = fusion.phase === "TG" || liveSlotTgActive;
+
+  // Micro-stats & peak-TG latch, updated during render.
   //
   // This used to run in a useEffect that mutated the latch and then called
   // setMicroLatchTick to force a second pass. The latch lives in a ref and is read
@@ -734,16 +741,33 @@ export default function FusionOverlay({
   // visible — one wasted render per 25 ms tick, per engine. `updateMicroLatch` is a
   // pure function of `fusion`, so a render React later discards just leaves the latch
   // at a value the next committed render reproduces.
-  const microLatch = (() => {
-    if (fusion.slotIdx < 0) return freshMicroLatch();
+  const { microLatch, peakTgTps } = (() => {
+    if (fusion.slotIdx < 0) return { microLatch: freshMicroLatch(), peakTgTps: 0 };
     let engState = engineStates.current.get(fusion.slotIdx);
     if (!engState) {
-      engState = { microLatch: freshMicroLatch() };
+      engState = { microLatch: freshMicroLatch(), peakTgTps: 0 };
       engineStates.current.set(fusion.slotIdx, engState);
     }
-    updateMicroLatch(engState.microLatch, fusion, overlapTgActive);
-    return engState.microLatch;
+    const didReset = updateMicroLatch(engState.microLatch, fusion, overlapTgActive);
+    if (didReset) {
+      engState.peakTgTps = 0;
+    }
+    if (!suppressTgHero) {
+      const liveSampleReady =
+        tgPhaseLive && ((fusion.requestElapsedMs ?? 0) >= 500 || liveSlotTgActive);
+      if (liveSampleReady && tgTpsLive > engState.peakTgTps) {
+        engState.peakTgTps = tgTpsLive;
+      }
+      if (fusion.requestClosed && fusionTgAvg > engState.peakTgTps) {
+        engState.peakTgTps = fusionTgAvg;
+      }
+      if (tgHeroTps != null && tgHeroTps > engState.peakTgTps) {
+        engState.peakTgTps = tgHeroTps;
+      }
+    }
+    return engState;
   })();
+  const tgPeakLabel = !suppressTgHero && peakTgTps > 0 ? formatTgHero(peakTgTps) : null;
   const microReadoutLive = microLatch.sessionOpen || isActive;
   const microTokenText = microLatch.genTokens > 0 ? `${microLatch.genTokens} tok` : "--";
 
@@ -766,7 +790,6 @@ export default function FusionOverlay({
         ? `SPEC acceptance resets each run · Session: ${fusion.specDraftAccepted ?? 0}/${fusion.specDraftGenerated} accepted`
         : "SPEC draft acceptance for the current/last run (updates live during decode)";
 
-  const tgPhaseLive = fusion.phase === "TG" || liveSlotTgActive;
   const slotCol = fusionSlotColumnLayout(fusion.parallel);
 
   return (
@@ -867,7 +890,12 @@ export default function FusionOverlay({
           <div className="fusion-instrument-row flex gap-2 flex-1 min-h-0 items-stretch">
             <div
               className="fusion-instrument-slots flex-shrink-0 self-stretch min-h-0 min-w-0"
-              style={{ width: `${slotCol.widthPct}%`, minWidth: slotCol.minWidth }}
+              style={
+                {
+                  "--slot-col-w": `${slotCol.widthPct}%`,
+                  "--slot-col-min": `${slotCol.minWidth}px`,
+                } as CSSProperties
+              }
             >
               <SlotCtxBars
                 slotCtx={fusion.slotCtx}
@@ -890,96 +918,103 @@ export default function FusionOverlay({
                     ? "fusion-instrument--live"
                     : ""
                 } ${tgHeroActive ? "fusion-instrument--hot" : ""}`}
-                style={{ flex: "1 1 48%" }}
                 data-phase={
                   tgPhaseLive ? "tg" : isPrefillPhase ? "pp" : "idle"
                 }
               >
-                {showPerSlotMeter && (
-                  <div
-                    className="fusion-per-slot-meter absolute top-1 right-1.5 z-[1] flex flex-col items-end leading-none select-none pointer-events-none"
-                    title={`Per-agent TG ≈ ${perSlotLabel ?? "—"} tok/s (system ÷ concurrent slots). Big number = total system throughput.`}
-                  >
-                    <SmoothHeroValue
-                      value={perSlotNum}
-                      format={formatPerSlotHero}
-                      snapEps={0.04}
-                      tauMs={heroTauMs}
-                      resetKey={displayPort}
-                      className={`fusion-per-slot-meter__value font-mono font-bold tracking-tight ${
-                        perSlotNum != null ? "is-hot" : "is-ghost"
-                      }`}
-                    />
-                    <span className="fusion-per-slot-meter__unit">/slot</span>
-                  </div>
-                )}
-
-                <div
-                  className={`fusion-instrument__chrome flex items-center gap-1.5 w-full min-w-0 ${
-                    showPerSlotMeter ? "pr-12" : ""
-                  }`}
-                >
-                  <span
-                    className={`fusion-instrument__phase ${
-                      tgPhaseLive
-                        ? "fusion-instrument__phase--tg"
-                        : isPrefillPhase
-                          ? "fusion-instrument__phase--pp"
-                          : fusion.phase === "IDLE" && fusion.engine_state !== "ACTIVE"
-                            ? "fusion-instrument__phase--idle"
-                            : "fusion-instrument__phase--tg-dim"
-                    }`}
-                  >
-                    {overlapTgActive
-                      ? `GENERATION · ${tgSlots.length}T+${ppSlots.length}P`
-                      : liveSlotTgActive
-                        ? "GENERATION"
-                        : isPrefillPhase
-                          ? "PROMPT PROCESSING"
-                          : fusion.phase === "IDLE" && fusion.engine_state !== "ACTIVE"
-                            ? "AWAITING REQUEST"
-                            : "GENERATION"}
-                  </span>
-                  <div className="fusion-mode-seg" role="group" aria-label="Hero TPS mode">
-                    <button
-                      type="button"
-                      onClick={() => setHeroTpsMode("live")}
-                      title="Hero TPS: live (per chunk)"
-                      className={`fusion-mode-seg__btn ${heroTpsMode === "live" ? "is-active" : ""}`}
-                    >
-                      LIVE
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setHeroTpsMode("avg")}
-                      title="Hero TPS: session average (bench)"
-                      className={`fusion-mode-seg__btn ${heroTpsMode === "avg" ? "is-active" : ""}`}
-                    >
-                      AVG
-                    </button>
-                  </div>
-                  {tgHeroTps != null && (
+                <div className="fusion-instrument__chrome flex items-start justify-between gap-1.5 w-full min-w-0">
+                  <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
                     <span
-                      className="fusion-instrument__bench-lock"
-                      title="Pinned benchmark TG score (clears automatically on next run)"
+                      className={`fusion-instrument__phase ${
+                        tgPhaseLive
+                          ? "fusion-instrument__phase--tg"
+                          : isPrefillPhase
+                            ? "fusion-instrument__phase--pp"
+                            : fusion.phase === "IDLE" && fusion.engine_state !== "ACTIVE"
+                              ? "fusion-instrument__phase--idle"
+                              : "fusion-instrument__phase--tg-dim"
+                      }`}
                     >
-                      BENCH
+                      {overlapTgActive
+                        ? `GENERATION · ${tgSlots.length}T+${ppSlots.length}P`
+                        : liveSlotTgActive
+                          ? "GENERATION"
+                          : isPrefillPhase
+                            ? "PROMPT PROCESSING"
+                            : fusion.phase === "IDLE" && fusion.engine_state !== "ACTIVE"
+                              ? "AWAITING REQUEST"
+                              : "GENERATION"}
                     </span>
+                    <div className="fusion-mode-seg" role="group" aria-label="Hero TPS mode">
+                      <button
+                        type="button"
+                        onClick={() => setHeroTpsMode("live")}
+                        title="Hero TPS: live (per chunk)"
+                        className={`fusion-mode-seg__btn ${heroTpsMode === "live" ? "is-active" : ""}`}
+                      >
+                        LIVE
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setHeroTpsMode("avg")}
+                        title="Hero TPS: session average (bench)"
+                        className={`fusion-mode-seg__btn ${heroTpsMode === "avg" ? "is-active" : ""}`}
+                      >
+                        AVG
+                      </button>
+                    </div>
+                    {tgHeroTps != null && (
+                      <span
+                        className="fusion-instrument__bench-lock"
+                        title="Pinned benchmark TG score (clears automatically on next run)"
+                      >
+                        BENCH
+                      </span>
+                    )}
+                  </div>
+                  {showPerSlotMeter && (
+                    <div
+                      className="fusion-per-slot-meter flex flex-col items-end leading-none select-none pointer-events-none flex-shrink-0"
+                      title={`Per-agent TG ≈ ${perSlotLabel ?? "—"} tok/s (system ÷ concurrent slots). Big number = total system throughput.`}
+                    >
+                      <SmoothHeroValue
+                        value={perSlotNum}
+                        format={formatPerSlotHero}
+                        snapEps={0.04}
+                        tauMs={heroTauMs}
+                        resetKey={displayPort}
+                        className={`fusion-per-slot-meter__value font-mono font-bold tracking-tight ${
+                          perSlotNum != null ? "is-hot" : "is-ghost"
+                        }`}
+                      />
+                      <span className="fusion-per-slot-meter__unit">/slot</span>
+                    </div>
                   )}
                 </div>
 
                 <div className="fusion-instrument__center">
                   <div className="fusion-instrument__figure">
-                    <SmoothHeroValue
-                      value={tgHeroNum}
-                      format={formatTgHero}
-                      snapEps={0.04}
-                      tauMs={heroTauMs}
-                      resetKey={displayPort}
-                      className={`fusion-tg-hero-value fusion-instrument__value ${
-                        tgHeroActive ? "is-hot" : "is-ghost"
-                      }`}
-                    />
+                    <span className="fusion-instrument__value-wrap">
+                      {tgPeakLabel != null && (
+                        <span
+                          className="fusion-instrument__peak"
+                          title="Peak live TG throughput reached during this run (frozen through drain and idle until next request)"
+                        >
+                          <span className="fusion-instrument__peak-lab">PEAK</span>
+                          <span className="fusion-instrument__peak-val">{tgPeakLabel}</span>
+                        </span>
+                      )}
+                      <SmoothHeroValue
+                        value={tgHeroNum}
+                        format={formatTgHero}
+                        snapEps={0.04}
+                        tauMs={heroTauMs}
+                        resetKey={displayPort}
+                        className={`fusion-tg-hero-value fusion-instrument__value ${
+                          tgHeroActive ? "is-hot" : "is-ghost"
+                        }`}
+                      />
+                    </span>
                     <span className="fusion-instrument__unit">tok/s</span>
                   </div>
 
@@ -1008,7 +1043,6 @@ export default function FusionOverlay({
                 className={`fusion-instrument fusion-instrument--pp h-full min-h-0 min-w-0 ${
                   !suppressPrefillHero && isPrefillPhase ? "fusion-instrument--live" : ""
                 } ${ppHeroActive ? "fusion-instrument--hot" : ""}`}
-                style={{ flex: "1 1 36%" }}
                 data-phase={isPrefillPhase ? "pp" : "idle"}
               >
                 <div className="fusion-instrument__chrome flex items-center justify-between w-full gap-1">

@@ -12,12 +12,14 @@ export type BenchSessionMode = "idle" | "tg" | "pp" | "both";
 export interface BenchPortState {
   tgRunning: boolean;
   tgResult: bench_TGBenchResult | null;
-  tgPhase: "warmup" | "measured" | null;
+  tgPhase: "warmup" | "prefill" | "measured" | null;
   tgEffectiveLength: number | null;
+  /** Resolved in-flight concurrency for the active TG run (never mutates user's `tgParallel`). */
+  tgEffectiveParallel: number | null;
   nPredict: number;
-  /** Concurrent identical `/completion` feeds on the measured TG run (1 = single request). */
+  /** Concurrent `/completion` feeds preference (0 = ENGINE MAX, 1 = single request). */
   tgParallel: number;
-  /** User toggle — 512-tok warmup run before measured TG (any n_predict target). */
+  /** User toggle — warmup pass before measured TG (64-tok lockstep when ×N > 1, 512-tok when ×1). */
   tgWarmupEnabled: boolean;
   promptMode: bench_PromptMode;
   ppRunning: boolean;
@@ -46,6 +48,7 @@ function defaultBenchState(): BenchPortState {
     tgResult: null,
     tgPhase: null,
     tgEffectiveLength: null,
+    tgEffectiveParallel: null,
     nPredict: BENCH_CONTROL_DEFAULTS.nPredict,
     tgParallel: BENCH_CONTROL_DEFAULTS.tgParallel,
     tgWarmupEnabled: BENCH_CONTROL_DEFAULTS.tgWarmupEnabled,

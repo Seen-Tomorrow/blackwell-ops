@@ -40,6 +40,7 @@ export type { BenchSessionMode };
 
 export type BenchHeroPatch = {
   tg?: number | null;
+  tgParallel?: number | null;
   pp?: number | null;
 };
 
@@ -216,7 +217,7 @@ function formatBenchK(n: number): string {
 }
 
 const BENCH_CONCURRENCY_HELP =
-  "Measured TG only (warmup stays ×1). Each concurrent feed pins to its own engine slot — ×4 needs --parallel ≥ 4 at launch. "
+  "Each concurrent feed pins to its own engine slot — ×4 needs --parallel ≥ 4 at launch (warmup matches concurrency at 64 tok when ×N > 1). "
   + "Picking more than the engine has caps to the slot count (e.g. ×128 with 16 slots runs ×16). "
   + "MTP / speculative models can use multi-slot decode on current llama builds.";
 
@@ -264,6 +265,8 @@ const BenchWidget = memo(function BenchWidget({
 }: BenchWidgetProps) {
   const isCompact = compact || stackMode;
   const ps = getBenchPortState(port);
+  const isEngineMax = ps.tgParallel === BENCH_TG_PARALLEL_ENGINE_MAX;
+  const effectiveTgParallel = isEngineMax ? Math.max(1, engineParallel ?? 1) : ps.tgParallel;
   const parallelChipOptions = useMemo(() => parallelOptions ?? [], [parallelOptions]);
   const parallelChipKey = parallelChipOptions.join(",");
   /** Chips at or above per-slot n_ctx are not runnable (need headroom). */
@@ -282,6 +285,7 @@ const BenchWidget = memo(function BenchWidget({
   };
   const benchAbortRef = useRef(false);
   const [stopPending, setStopPending] = useState(false);
+  const [clearingKv, setClearingKv] = useState(false);
 
   const isBenchStopped = (error?: string) => error === "Cancelled" || error === "Stopped";
 
@@ -339,6 +343,7 @@ const BenchWidget = memo(function BenchWidget({
       const heroPatch: BenchHeroPatch = {};
       if (state.tgResult?.success && state.tgResult.gen_tps > 0) {
         heroPatch.tg = state.tgResult.gen_tps;
+        heroPatch.tgParallel = state.tgResult.parallel_requests ?? 1;
       }
       if (state.ppResult?.success && state.ppResult.bench_prefill_tps > 0) {
         heroPatch.pp = state.ppResult.bench_prefill_tps;
@@ -363,7 +368,7 @@ const BenchWidget = memo(function BenchWidget({
     ps.tgResult = null;
     ps.ppResult = null;
     setSessionMode("idle");
-    patchHero({ tg: null, pp: null });
+    patchHero({ tg: null, tgParallel: null, pp: null });
     benchAbortRef.current = true;
     setStopPending(false);
     bump();
@@ -383,7 +388,7 @@ const BenchWidget = memo(function BenchWidget({
   const clearBenchOnEngineStop = () => {
     resetAllBenchPortStates();
     onBenchSessionChange?.("idle");
-    patchHero({ tg: null, pp: null });
+    patchHero({ tg: null, tgParallel: null, pp: null });
     bump();
   };
 
@@ -399,9 +404,9 @@ const BenchWidget = memo(function BenchWidget({
     "bench-tg-progress",
     (payload) => {
       if (payload.port !== port) return;
-      ps.tgPhase = payload.phase as "warmup" | "measured";
+      ps.tgPhase = payload.phase as "warmup" | "prefill" | "measured";
       if (payload.effectiveLength != null) ps.tgEffectiveLength = payload.effectiveLength;
-      if (payload.parallelRequests != null) ps.tgParallel = payload.parallelRequests;
+      if (payload.parallelRequests != null) ps.tgEffectiveParallel = payload.parallelRequests;
       bump();
     },
     [port],
@@ -420,11 +425,13 @@ const BenchWidget = memo(function BenchWidget({
 
   const executeBenchTg = async (patchHeroOnSuccess = true): Promise<void> => {
     const willWarmup = tgWarmupWillRun(ps.nPredict, ps.tgWarmupEnabled);
+    const runPar = effectiveTgParallel;
     ps.tgRunning = true;
     ps.tgResult = null;
-    ps.tgPhase = willWarmup ? "warmup" : "measured";
-    ps.tgEffectiveLength = willWarmup ? 512 : ps.nPredict;
-    if (patchHeroOnSuccess) patchHero({ tg: null });
+    ps.tgPhase = willWarmup ? "warmup" : (runPar > 1 ? "prefill" : "measured");
+    ps.tgEffectiveParallel = runPar;
+    ps.tgEffectiveLength = willWarmup ? (runPar > 1 ? 64 : 512) : (runPar > 1 ? 512 : ps.nPredict);
+    if (patchHeroOnSuccess) patchHero({ tg: null, tgParallel: null });
     bump();
     try {
       const res: bench_TGBenchResult = await invoke("cmd_burst_bench", {
@@ -440,7 +447,7 @@ const BenchWidget = memo(function BenchWidget({
         return;
       }
       if (patchHeroOnSuccess && res.success && res.gen_tps > 0) {
-        patchHero({ tg: res.gen_tps });
+        patchHero({ tg: res.gen_tps, tgParallel: res.parallel_requests ?? 1 });
       }
     } catch (e) {
       const errMsg = typeof e === "string" ? e : String(e);
@@ -452,6 +459,7 @@ const BenchWidget = memo(function BenchWidget({
     } finally {
       ps.tgRunning = false;
       ps.tgPhase = null;
+      ps.tgEffectiveParallel = null;
       setStopPending(false);
       bump();
     }
@@ -521,44 +529,74 @@ const BenchWidget = memo(function BenchWidget({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [footerDocked, drawerOpen, onCloseDrawer]);
 
-  const runBenchTg = async () => {
-    if (ps.tgRunning || ps.ppRunning || !port) return;
+  const clearBenchKv = async (): Promise<boolean> => {
+    if (!port || clearingKv) return false;
+    setClearingKv(true);
+    try {
+      await invoke<number>("cmd_clear_bench_kv", { port: Number(port) });
+      return true;
+    } catch (e) {
+      const errMsg = typeof e === "string" ? e : String(e);
+      console.error("[BENCH] cmd_clear_bench_kv failed", e);
+      ps.showResults = true;
+      setSessionMode("tg");
+      ps.tgResult = {
+        prompt_tokens: 0,
+        gen_tokens: 0,
+        prompt_tps: 0,
+        gen_tps: 0,
+        itl_ms: 0,
+        success: false,
+        error: errMsg,
+      };
+      bump();
+      return false;
+    } finally {
+      setClearingKv(false);
+    }
+  };
+
+  const runBenchTg = async (clearKv = false) => {
+    if (ps.tgRunning || ps.ppRunning || clearingKv || !port) return;
     onCloseDrawer?.();
     benchAbortRef.current = false;
     setStopPending(false);
+    if (clearKv && !(await clearBenchKv())) return;
     setSessionMode("tg");
     ps.showResults = true;
     ps.ppResult = null;
-    patchHero({ tg: null, pp: null });
+    patchHero({ tg: null, tgParallel: null, pp: null });
     bump();
     dispatchBenchRunStarted({ port, mode: "tg" });
     await executeBenchTg();
   };
 
-  const runBenchPp = async () => {
-    if (ps.tgRunning || ps.ppRunning || !port) return;
+  const runBenchPp = async (clearKv = false) => {
+    if (ps.tgRunning || ps.ppRunning || clearingKv || !port) return;
     onCloseDrawer?.();
     benchAbortRef.current = false;
     setStopPending(false);
+    if (clearKv && !(await clearBenchKv())) return;
     setSessionMode("pp");
     ps.showResults = true;
     ps.tgResult = null;
-    patchHero({ tg: null, pp: null });
+    patchHero({ tg: null, tgParallel: null, pp: null });
     bump();
     dispatchBenchRunStarted({ port, mode: "pp" });
     await executeBenchPp();
   };
 
-  const runBenchBoth = async () => {
-    if (ps.tgRunning || ps.ppRunning || !port) return;
+  const runBenchBoth = async (clearKv = false) => {
+    if (ps.tgRunning || ps.ppRunning || clearingKv || !port) return;
     onCloseDrawer?.();
     benchAbortRef.current = false;
     setStopPending(false);
+    if (clearKv && !(await clearBenchKv())) return;
     setSessionMode("both");
     ps.showResults = true;
     ps.tgResult = null;
     ps.ppResult = null;
-    patchHero({ tg: null, pp: null });
+    patchHero({ tg: null, tgParallel: null, pp: null });
     bump();
     dispatchBenchRunStarted({ port, mode: "both" });
 
@@ -574,20 +612,22 @@ const BenchWidget = memo(function BenchWidget({
       patchHero({ pp: ps.ppResult.bench_prefill_tps });
     }
 
+    if (clearKv && !(await clearBenchKv())) return;
+
     await executeBenchTg(false);
     if (benchAbortRef.current || isBenchStopped(ps.tgResult?.error)) return;
 
     const heroPatch: BenchHeroPatch = {};
-    if (ps.tgResult?.success && ps.tgResult.gen_tps > 0) heroPatch.tg = ps.tgResult.gen_tps;
+    if (ps.tgResult?.success && ps.tgResult.gen_tps > 0) {
+      heroPatch.tg = ps.tgResult.gen_tps;
+      heroPatch.tgParallel = ps.tgResult.parallel_requests ?? 1;
+    }
     if (ps.ppResult?.success && ps.ppResult.bench_prefill_tps > 0) {
       heroPatch.pp = ps.ppResult.bench_prefill_tps;
     }
     patchHero(heroPatch);
     bump();
   };
-
-  const isEngineMax = ps.tgParallel === BENCH_TG_PARALLEL_ENGINE_MAX;
-  const effectiveTgParallel = isEngineMax ? Math.max(1, engineParallel ?? 1) : ps.tgParallel;
 
   const toggleTgWarmup = () => {
     ps.tgWarmupEnabled = !ps.tgWarmupEnabled;
@@ -601,8 +641,19 @@ const BenchWidget = memo(function BenchWidget({
   };
 
   const tgWarmupTitle = ps.tgWarmupEnabled
-    ? "512-token warmup decode, then measured run at selected n_predict"
+    ? effectiveTgParallel > 1
+      ? `64-token lockstep warmup at ×${effectiveTgParallel}, then measured run at selected n_predict`
+      : "512-token warmup decode, then measured run at selected n_predict"
     : "Warmup off — measured run only";
+
+  const runTgPar = ps.tgEffectiveParallel ?? effectiveTgParallel;
+  const tgParSuffix = runTgPar > 1 ? ` · ×${runTgPar}` : "";
+  const tgRunningStatus =
+    ps.tgPhase === "prefill"
+      ? `TG prefill · ${ps.tgEffectiveLength} tok${tgParSuffix}`
+      : ps.tgPhase === "warmup"
+        ? `TG warmup · ${ps.tgEffectiveLength} tok${tgParSuffix}`
+        : `TG measured · ${ps.tgEffectiveLength} tok${tgParSuffix}`;
 
   const isAnyRunning = ps.tgRunning || ps.ppRunning;
   // BOTH finishes PP first — never paint live result grids until the whole session is idle
@@ -626,6 +677,9 @@ const BenchWidget = memo(function BenchWidget({
   const runBtnClass = (_disabled: boolean) =>
     "fusion-bench-run type-tiny font-bold tracking-wider px-1.5 py-0.5 rounded cursor-pointer select-none disabled:opacity-30";
 
+  const runClearBtnClass = (_disabled: boolean) =>
+    "fusion-bench-run fusion-bench-run--clear type-tiny font-bold tracking-wider px-1.5 py-0.5 rounded cursor-pointer select-none disabled:opacity-30 whitespace-nowrap";
+
   const chipPadClass = isCompact ? "px-1 py-0 type-hairline" : "px-1.5 py-0.5 type-micro";
 
   const closeResults = () => {
@@ -634,7 +688,7 @@ const BenchWidget = memo(function BenchWidget({
     if (!isAnyRunning) {
       ps.tgResult = null;
       ps.ppResult = null;
-      patchHero({ tg: null, pp: null });
+      patchHero({ tg: null, tgParallel: null, pp: null });
     }
     bump();
   };
@@ -745,11 +799,22 @@ const BenchWidget = memo(function BenchWidget({
         </div>
         <div className="fusion-bench-table__ops" role="cell">
           <button
-            onClick={runBenchTg}
-            disabled={isAnyRunning}
-            className={runBtnClass(isAnyRunning)}
+            type="button"
+            onClick={() => { void runBenchTg(false); }}
+            disabled={isAnyRunning || clearingKv}
+            className={runBtnClass(isAnyRunning || clearingKv)}
+            title={`Run decode bench (${formatBenchK(ps.nPredict)} tok · ×${effectiveTgParallel})`}
           >
             RUN
+          </button>
+          <button
+            type="button"
+            onClick={() => { void runBenchTg(true); }}
+            disabled={isAnyRunning || clearingKv}
+            className={runClearBtnClass(isAnyRunning || clearingKv)}
+            title="Clear KV across all idle slots, then run decode bench"
+          >
+            +CLR KV
           </button>
         </div>
       </div>
@@ -787,11 +852,22 @@ const BenchWidget = memo(function BenchWidget({
         </div>
         <div className="fusion-bench-table__ops" role="cell">
           <button
-            onClick={runBenchPp}
-            disabled={isAnyRunning || !ppChipAllowed(ps.ppTargetTokens)}
-            className={runBtnClass(isAnyRunning)}
+            type="button"
+            onClick={() => { void runBenchPp(false); }}
+            disabled={isAnyRunning || clearingKv || !ppChipAllowed(ps.ppTargetTokens)}
+            className={runBtnClass(isAnyRunning || clearingKv)}
+            title={`Run prefill bench (${formatBenchK(ps.ppTargetTokens)} tok · ${ps.promptMode})`}
           >
             RUN
+          </button>
+          <button
+            type="button"
+            onClick={() => { void runBenchPp(true); }}
+            disabled={isAnyRunning || clearingKv || !ppChipAllowed(ps.ppTargetTokens)}
+            className={runClearBtnClass(isAnyRunning || clearingKv)}
+            title="Clear KV across all idle slots, then run prefill bench"
+          >
+            +CLR KV
           </button>
         </div>
       </div>
@@ -858,12 +934,22 @@ const BenchWidget = memo(function BenchWidget({
         </div>
         <div className="fusion-bench-table__ops" role="cell">
           <button
-            onClick={runBenchBoth}
-            disabled={isAnyRunning}
-            className={runBtnClass(isAnyRunning)}
+            type="button"
+            onClick={() => { void runBenchBoth(false); }}
+            disabled={isAnyRunning || clearingKv}
+            className={runBtnClass(isAnyRunning || clearingKv)}
             title="Run PREFILL then DECODE with current selections (DECODE last so the share card keeps its per-slot meter)"
           >
             BOTH
+          </button>
+          <button
+            type="button"
+            onClick={() => { void runBenchBoth(true); }}
+            disabled={isAnyRunning || clearingKv}
+            className={runClearBtnClass(isAnyRunning || clearingKv)}
+            title="Clear KV across all idle slots before PREFILL and before DECODE, then run BOTH"
+          >
+            +CLR KV
           </button>
         </div>
       </div>
@@ -942,7 +1028,17 @@ const BenchWidget = memo(function BenchWidget({
             </button>
           </div>
         </div>
-        <div className="fusion-bench-table__ops" role="cell" aria-hidden="true" />
+        <div className="fusion-bench-table__ops" role="cell">
+          <button
+            type="button"
+            onClick={() => { void clearBenchKv(); }}
+            disabled={isAnyRunning || clearingKv}
+            className={`${runClearBtnClass(isAnyRunning || clearingKv)} fusion-bench-run--clear-full`}
+            title="Instantly erase KV cache across all idle slots (<1 ms)"
+          >
+            {clearingKv ? "CLEARING…" : "CLEAR KV"}
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -1056,9 +1152,7 @@ const BenchWidget = memo(function BenchWidget({
                   {stopPending
                     ? "Stopping…"
                     : ps.tgRunning
-                      ? ps.tgPhase === "warmup"
-                        ? `TG warmup · ${ps.tgEffectiveLength} tok`
-                        : `TG measured · ${ps.tgEffectiveLength} tok${effectiveTgParallel > 1 ? ` · ×${effectiveTgParallel}` : ""}`
+                      ? tgRunningStatus
                       : ps.ppRunning
                         ? ps.ppPhase === "warmup"
                           ? `PP warmup · ${ps.ppEffectiveLength} tok`
@@ -1199,27 +1293,36 @@ const BenchWidget = memo(function BenchWidget({
               <div className={dockStyles.dockActions}>
                 <button
                   type="button"
-                  onClick={runBenchTg}
-                  disabled={isAnyRunning}
-                  className={runBtnClass(isAnyRunning)}
+                  onClick={() => { void clearBenchKv(); }}
+                  disabled={isAnyRunning || clearingKv}
+                  className={runClearBtnClass(isAnyRunning || clearingKv)}
+                  title="Instantly erase KV cache across all idle slots (<1 ms)"
+                >
+                  {clearingKv ? "CLR…" : "CLR KV"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { void runBenchTg(false); }}
+                  disabled={isAnyRunning || clearingKv}
+                  className={runBtnClass(isAnyRunning || clearingKv)}
                   title={`Run decode bench (${formatBenchK(ps.nPredict)} tok · ×${effectiveTgParallel})`}
                 >
                   RUN TG
                 </button>
                 <button
                   type="button"
-                  onClick={runBenchPp}
-                  disabled={isAnyRunning || !ppChipAllowed(ps.ppTargetTokens)}
-                  className={runBtnClass(isAnyRunning)}
+                  onClick={() => { void runBenchPp(false); }}
+                  disabled={isAnyRunning || clearingKv || !ppChipAllowed(ps.ppTargetTokens)}
+                  className={runBtnClass(isAnyRunning || clearingKv)}
                   title={`Run prefill bench (${formatBenchK(ps.ppTargetTokens)} tok · ${ps.promptMode})`}
                 >
                   RUN PP
                 </button>
                 <button
                   type="button"
-                  onClick={runBenchBoth}
-                  disabled={isAnyRunning}
-                  className={runBtnClass(isAnyRunning)}
+                  onClick={() => { void runBenchBoth(false); }}
+                  disabled={isAnyRunning || clearingKv}
+                  className={runBtnClass(isAnyRunning || clearingKv)}
                   title="Run PREFILL then DECODE with current selections"
                 >
                   BOTH
@@ -1266,9 +1369,7 @@ const BenchWidget = memo(function BenchWidget({
                        {stopPending
                          ? "Stopping…"
                          : ps.tgRunning
-                           ? (ps.tgPhase === "warmup"
-                             ? `TG warmup · ${ps.tgEffectiveLength} tok`
-                             : `TG measured · ${ps.tgEffectiveLength} tok${effectiveTgParallel > 1 ? ` · ×${effectiveTgParallel}` : ""}`)
+                           ? tgRunningStatus
                            : ps.ppRunning
                              ? (ps.ppPhase === "warmup"
                                ? `PP warmup · ${ps.ppEffectiveLength} tok`

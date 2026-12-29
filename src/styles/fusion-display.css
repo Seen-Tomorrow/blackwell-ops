@@ -4458,6 +4458,33 @@ html[data-side-bezel="brush"] {
   opacity: 0.98;
 }
 
+/* Column proportions — single pane uses CSS vars; dual-side trims SLOTS/PP so TG breathes */
+.fusion-instrument-slots {
+  width: var(--slot-col-w, 26%);
+  min-width: var(--slot-col-min, 144px);
+}
+
+.fusion-instrument--tg {
+  flex: 1 1 48%;
+}
+
+.fusion-instrument--pp {
+  flex: 1 1 36%;
+}
+
+.fusion-dual-stage--side .fusion-instrument-slots {
+  width: min(var(--slot-col-w, 26%), 35%);
+  min-width: min(var(--slot-col-min, 144px), 200px);
+}
+
+.fusion-dual-stage--side .fusion-instrument--tg {
+  flex: 1 1 56%;
+}
+
+.fusion-dual-stage--side .fusion-instrument--pp {
+  flex: 1 1 28%;
+}
+
 .display-bezel-fusion-chip {
   font-size: var(--type-tiny);
   line-height: 1;
@@ -4834,7 +4861,8 @@ html[data-side-bezel="brush"] {
     border-color 200ms ease,
     box-shadow 220ms ease,
     background 220ms ease;
-  contain: layout style;
+  container-type: inline-size;
+  container-name: fusion-inst;
   overflow: hidden;
 }
 
@@ -4869,7 +4897,11 @@ html[data-side-bezel="brush"] {
   font-size: var(--type-micro);
   font-weight: 700;
   letter-spacing: 0.16em;
-  flex-shrink: 0;
+  min-width: 0;
+  flex-shrink: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   line-height: 1;
 }
 
@@ -5006,7 +5038,7 @@ html[data-side-bezel="brush"] {
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.03em;
   line-height: 0.92;
-  font-size: clamp(1.85rem, 5.6vh, 3.35rem);
+  font-size: clamp(1.25rem, min(5.6vh, 17cqi), 3.35rem);
   contain: layout style;
   transform: translateZ(0);
   transition: color 180ms ease, opacity 180ms ease;
@@ -5047,7 +5079,7 @@ html[data-side-bezel="brush"] {
 
 /* Per-slot satellite */
 .fusion-per-slot-meter__value {
-  font-size: clamp(0.9rem, 2.4vh, 1.45rem);
+  font-size: clamp(0.75rem, min(2.4vh, 8cqi), 1.45rem);
   font-variant-numeric: tabular-nums;
   contain: layout style;
   transform: translateZ(0);
@@ -5068,6 +5100,42 @@ html[data-side-bezel="brush"] {
   letter-spacing: 0.12em;
   margin-top: 2px;
   color: color-mix(in srgb, var(--display-face-text-muted) 65%, transparent);
+}
+
+/* Hero digit anchor for frozen PEAK marker (top-left, hugging 5px above hero) */
+.fusion-instrument__value-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+}
+
+.fusion-instrument__peak {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 5px);
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+}
+
+.fusion-instrument__peak-lab {
+  font-size: var(--type-hairline);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: color-mix(in srgb, var(--display-face-text-muted) 65%, transparent);
+}
+
+.fusion-instrument__peak-val {
+  font-size: var(--type-micro);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: color-mix(in srgb, var(--display-face-text) 82%, transparent);
 }
 
 /* TG sparkline */
@@ -5180,6 +5248,47 @@ html[data-side-bezel="brush"] {
 
 .fusion-micro-readout--instrument.is-idle .fusion-micro-mtp .fusion-micro-cell__value {
   color: inherit;
+}
+
+/* Narrow instrument cards (dual side-by-side & high zoom): drop fixed ch floors and pipe rules
+   so all 5 micro cells (TOK / PP / +1ST / TIME / SPEC ACC) stay visible with zero left clip. */
+@container fusion-inst (max-width: 310px) {
+  .fusion-instrument__chrome {
+    gap: 4px;
+  }
+
+  .fusion-instrument__phase {
+    letter-spacing: 0.1em;
+  }
+
+  .fusion-mode-seg__btn {
+    padding: 0 4px;
+  }
+
+  .fusion-micro-readout--instrument {
+    justify-content: space-between;
+    gap: 2px;
+  }
+
+  .fusion-micro-readout--instrument .fusion-micro-cell {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .fusion-micro-readout--instrument .fusion-micro-pp,
+  .fusion-micro-readout--instrument .fusion-micro-decode,
+  .fusion-micro-readout--instrument .fusion-micro-elapsed,
+  .fusion-micro-readout--instrument .fusion-micro-mtp {
+    min-width: 0;
+  }
+
+  .fusion-micro-readout--instrument .fusion-micro-cell__value {
+    font-size: var(--type-micro);
+  }
+
+  .fusion-micro-readout--instrument .fusion-micro-rule {
+    display: none;
+  }
 }
 
 /* PP progress */
@@ -5627,10 +5736,10 @@ html[data-side-bezel="brush"] {
   grid-template-columns: minmax(0, 1fr);
 }
 
-/* Shared grid so RUN/BOTH share a vertical edge */
+/* Shared grid so RUN/BOTH + CLR KV share a vertical edge */
 .fusion-bench-controls__table {
   display: grid;
-  grid-template-columns: 3.4rem max-content 2.6rem;
+  grid-template-columns: 3.4rem max-content auto;
   column-gap: 5px;
   row-gap: 3px;
   align-content: center;
@@ -5644,7 +5753,7 @@ html[data-side-bezel="brush"] {
 .fusion-bench-controls--solo .fusion-bench-controls__table {
   width: 100%;
   justify-self: stretch;
-  grid-template-columns: 3.4rem minmax(0, 1fr) 2.6rem;
+  grid-template-columns: 3.4rem minmax(0, 1fr) auto;
 }
 
 .fusion-bench-table__row {
@@ -5660,7 +5769,9 @@ html[data-side-bezel="brush"] {
   min-width: 0;
   width: max-content;
   max-width: 100%;
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
   height: var(--bench-control-row-h, 18px);
 }
 
@@ -5677,20 +5788,30 @@ html[data-side-bezel="brush"] {
 .fusion-bench-table__ops {
   display: flex;
   align-items: center;
-  justify-content: stretch;
-  width: 2.6rem;
-  min-width: 2.6rem;
-  max-width: 2.6rem;
+  justify-content: flex-end;
+  gap: 3px;
+  width: 100%;
   height: var(--bench-control-row-h, 18px);
 }
 
 .fusion-bench-table__ops > .fusion-bench-run {
-  width: 100%;
+  flex: 0 0 2.6rem;
   text-align: center;
   box-sizing: border-box;
   padding-top: 1px;
   padding-bottom: 1px;
   line-height: 1.15;
+}
+
+.fusion-bench-table__ops > .fusion-bench-run--clear {
+  flex: 0 0 4.5rem;
+  letter-spacing: 0.06em;
+}
+
+.fusion-bench-table__ops > .fusion-bench-run--clear-full {
+  flex: 1 1 auto;
+  width: 100%;
+  letter-spacing: 0.08em;
 }
 
 .fusion-bench-row-label {
@@ -5735,6 +5856,18 @@ html[data-side-bezel="brush"] {
   );
   border-color: var(--display-face-control-active-border, color-mix(in srgb, var(--theme-accent) 60%, transparent));
   color: var(--display-face-control-active-text, var(--theme-accent-bright));
+}
+
+.fusion-bench-run--clear {
+  border-color: color-mix(in srgb, var(--theme-telemetry-amber) 48%, transparent);
+  background: color-mix(in srgb, var(--theme-telemetry-amber) 14%, transparent);
+  color: var(--theme-telemetry-amber);
+}
+
+.fusion-bench-run--clear:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--theme-telemetry-amber) 72%, transparent);
+  background: color-mix(in srgb, var(--theme-telemetry-amber) 24%, transparent);
+  color: var(--theme-telemetry-amber);
 }
 
 /* Amber, 2x stop — bench abort and load abort share one face. */
