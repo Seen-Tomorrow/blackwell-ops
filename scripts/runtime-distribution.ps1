@@ -41,7 +41,7 @@ function Import-RuntimeDistributionPolicy {
     }
 
     # enginePacks = every profile that ships as a downloadable engine pack. nsisCore = the
-    # subset seeded inside the installer (EDGE only). Mirroring and
+    # subset seeded inside the installer (BLACKWELL only). Mirroring and
     # packing follow enginePacks; only prepare-release-runtime follows nsisCore.
     $script:EnginePackProviders = @{}
     $pack_source = if ($policy.enginePacks) { $policy.enginePacks } else { $policy.nsisCore }
@@ -70,8 +70,8 @@ function Import-RuntimeDistributionPolicy {
 
 Import-RuntimeDistributionPolicy
 
-# Retired CUDA profiles - never sync to debug runtime or NSIS bundle.
-$script:RetiredRuntimeProfiles = @('vanguard', 'fresh', 'stable', 'edge')
+# Retired profiles - never sync to debug runtime, local REL, or NSIS bundle.
+$script:RetiredRuntimeProfiles = @('vanguard', 'fresh', 'stable', 'edge', 'frontier')
 
 # Copy one provider's factory config tree into a release bundle. Both prepare-release scripts
 # used to duplicate this block (copy + default-config check); keep it in one place.

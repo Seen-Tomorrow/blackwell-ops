@@ -375,7 +375,7 @@ function Assert-CargoLockPinned {
 
 function Get-PackKindLabel {
     param([string]$Kind)
-    if ($Kind -eq 'app') { 'App update (7z)' } else { 'Full Bundle (App .7z + NSIS with EDGE seed + engine packs)' }
+    if ($Kind -eq 'app') { 'App update (7z)' } else { 'Full Bundle (App .7z + NSIS with BLACKWELL seed + engine packs)' }
 }
 
 function Write-GhReleaseNotesFile {
@@ -503,7 +503,7 @@ function Invoke-PackAppUpdateArchive {
 }
 
 
-# The installer carries the EDGE seed only. This asserts against the
+# The installer carries the BLACKWELL seed only. This asserts against the
 # STAGING tree, not the built exe: with NSIS compression enabled the payload is no longer
 # listable as plain paths, and a stale runtime-bundle/ is exactly how engines leak back in.
 function Assert-InstallerSeed {
@@ -550,7 +550,7 @@ function Assert-InstallerSeed {
         throw "Installer is $mb MB - engine payload leaked in? Expected shell + bin/ + seed."
     }
     if ($mb -gt 700) {
-        Write-Majestic "WARN: installer is $mb MB (> 700 MB). Revisit the EDGE seed once 3-arch engines land." -Color Yellow
+        Write-Majestic "WARN: installer is $mb MB (> 700 MB). Revisit the BLACKWELL seed once 3-arch engines land." -Color Yellow
     }
     Write-Majestic ("Installer assertion passed: {0} seed(s), {1} MB" -f $staged.Count, $mb) -Color Green
 }
@@ -609,7 +609,7 @@ function Get-PolicyProfileRows {
     return $rows
 }
 
-# Engines the installer must carry (EDGE today).
+# Engines the installer must carry (BLACKWELL today).
 function Get-NsisRequiredProfiles {
     param($Config)
     return Get-PolicyProfileRows -Map $script:NsisCoreProviders
@@ -842,7 +842,7 @@ function Invoke-MajesticPack {
     if ($DryRun) {
         Write-Majestic "[dry-run] would stage $(Get-AppUpdateArchiveFileName -Version $version)" -Color Cyan
         if ($Variant -eq 'full') {
-            Write-Majestic "[dry-run] would stage App .7z + FULL setup (EDGE seed) + both ENGINE_* packs (built and digest-verified during the build)." -Color Cyan
+            Write-Majestic "[dry-run] would stage App .7z + FULL setup (BLACKWELL seed) + both ENGINE_* packs (built and digest-verified during the build)." -Color Cyan
         }
     } else {
         # The App .7z is always the templates-only bundle, even inside a full pack.

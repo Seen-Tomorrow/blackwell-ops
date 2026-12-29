@@ -5,9 +5,9 @@
 # Release bundles runtime-bundle/ -> Tauri resource "runtime/" beside the installed exe.
 #
 # Profile policy (see runtime-distribution.ps1):
-#   NSIS core: ggml-master -> edge, stable (pre-installed engines)
-#   Optional forks: catalog metadata in NSIS + App .7z; engines via provider packs only
-#   vanguard/fresh retired - not bundled
+#   NSIS core: ggml-master -> blackwell (pre-installed engine)
+#   Optional / packs: ggml-master -> vanilla (downloadable engine pack)
+#   vanguard/fresh/stable/edge/frontier retired - not bundled
 #
 # Distribution binaries per profile:
 #   - llama-server.exe + supporting DLLs

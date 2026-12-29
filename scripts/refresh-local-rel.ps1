@@ -160,8 +160,10 @@ Move-Item -LiteralPath $staged_exe -Destination $dest_exe -Force
 # 2. Engine binaries:
 #    - Mirror every built profile (blackwell, vanilla, exp, ...) -> foundry\artifacts\<provider>\<profile>\Release
 #    - Mirror bundled profiles (blackwell, vanilla)              -> runtime\<provider>\<profile> + MSVC CRT DLLs
+#    - Prune retired or stale profile dirs under both trees so REL stays 1:1 with DEV.
 $crt_files = Find-MsvcRuntimeSet -ToolchainRoot (Join-Path $root 'src-tauri\target\debug\sdk')
 $synced_summaries = [System.Collections.Generic.List[string]]::new()
+$synced_bundled = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
 
 foreach ($item in $discovered) {
     $profile_id = $item.Profile
@@ -181,9 +183,37 @@ foreach ($item in $discovered) {
         } else {
             Write-Host ("[local-rel] WARN: no complete x64 MSVC CRT set found; skipped CRT staging for runtime\{0}\{1}" -f $provider_id, $profile_id) -ForegroundColor Yellow
         }
+        [void]$synced_bundled.Add($profile_id)
     }
 
     $synced_summaries.Add(("{0}={1}" -f $profile_id, $item.Identity))
+}
+
+$pruned_dirs = [System.Collections.Generic.List[string]]::new()
+$dest_artifacts_provider = Join-Path $Dest "foundry\artifacts\$provider_id"
+if (Test-Path -LiteralPath $dest_artifacts_provider -PathType Container) {
+    foreach ($dir in @(Get-ChildItem -LiteralPath $dest_artifacts_provider -Directory -ErrorAction SilentlyContinue)) {
+        if (-not $seen_profiles.Contains($dir.Name)) {
+            Remove-Item -LiteralPath $dir.FullName -Recurse -Force
+            $pruned_dirs.Add(("foundry\artifacts\{0}\{1}" -f $provider_id, $dir.Name))
+        }
+    }
+}
+$dest_runtime_provider = Join-Path $Dest "runtime\$provider_id"
+if (Test-Path -LiteralPath $dest_runtime_provider -PathType Container) {
+    foreach ($dir in @(Get-ChildItem -LiteralPath $dest_runtime_provider -Directory -ErrorAction SilentlyContinue)) {
+        if ($dir.Name -ieq 'config') { continue }
+        if (-not $synced_bundled.Contains($dir.Name)) {
+            Remove-Item -LiteralPath $dir.FullName -Recurse -Force
+            $pruned_dirs.Add(("runtime\{0}\{1}" -f $provider_id, $dir.Name))
+        }
+    }
+}
+$retired_pruned = (Remove-RetiredRuntimeProfileDirs -Root (Join-Path $Dest 'foundry\artifacts')) +
+                  (Remove-RetiredRuntimeProfileDirs -Root (Join-Path $Dest 'runtime'))
+if ($pruned_dirs.Count -gt 0 -or $retired_pruned -gt 0) {
+    $detail = if ($pruned_dirs.Count -gt 0) { $pruned_dirs -join ', ' } else { "$retired_pruned retired dir(s)" }
+    Write-Host ("[local-rel] Pruned stale profile dir(s): {0}" -f $detail) -ForegroundColor DarkGray
 }
 
 # 3. Foundry patches: mirror the entire folder recursively (no hardcoded file list, prunes retired patches).
@@ -195,9 +225,12 @@ if (Test-Path -LiteralPath $patches_dst) {
 New-Item -ItemType Directory -Path $patches_dst -Force | Out-Null
 Copy-Item -Path (Join-Path $patches_src '*') -Destination $patches_dst -Recurse -Force
 
-# 4. Factory template: the REL reads it from runtime\<provider>\config.
-Write-Host '[local-rel] Copying factory template'
+# 4. Factory template: the REL reads it from runtime\<provider>\config (clean mirror so retired files are pruned).
+Write-Host '[local-rel] Mirroring factory template'
 $cfg_dst = Join-Path $Dest "runtime\$provider_id\config"
+if (Test-Path -LiteralPath $cfg_dst) {
+    Remove-Item -LiteralPath $cfg_dst -Recurse -Force
+}
 New-Item -ItemType Directory -Path $cfg_dst -Force | Out-Null
 Copy-Item -Path (Join-Path $cfg_src '*') -Destination $cfg_dst -Recurse -Force
 

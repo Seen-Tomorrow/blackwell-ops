@@ -3,13 +3,13 @@
 #   ENGINE_{provider}-{profile}-{buildId}.7z   stage: runtime/{provider}/{profile} + config
 #
 # The installer seeds only the profiles listed under `nsisCore` in distribution-policy.json
-# (EDGE). Everything else - STABLE, forks - is a pack, so an engine update stops re-shipping the
+# (BLACKWELL). Everything else - VANILLA, forks - is a pack, so an engine update stops re-shipping the
 # whole installer. The digest lives in a committed file that the Rust side embeds, so a swapped
 # pack is refused.
 #
 # Usage:
 #   .\scripts\pack-provider-runtime.ps1                      # every enginePacks provider
-#   .\scripts\pack-provider-runtime.ps1 -ProviderId ggml-master -ProfileId stable
+#   .\scripts\pack-provider-runtime.ps1 -ProviderId ggml-master -ProfileId vanilla
 #
 # Source: Foundry artifacts (<app_root>/foundry/artifacts/<p>/<profile>/Release) + factory config
 # (<repo>/src-tauri/runtime/<p>/config). Never runtime-bundle: that holds only the seeded profiles.

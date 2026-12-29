@@ -300,7 +300,7 @@ def print_header() -> None:
     print("=" * 60)
     print()
     print("  1  CHECK FULL  - Foundry + full bundle ready?")
-    print("  2  RELEASE PACK - NSIS (EDGE seed) + App .7z + ENGINE_* packs")
+    print("  2  RELEASE PACK - NSIS (BLACKWELL seed) + App .7z + ENGINE_* packs")
     print("  3  SHIP        - upload staged assets to GitHub (asks YES)")
     print(" 10  BUMP        - patch+1 version (run before each ship)")
     print()
