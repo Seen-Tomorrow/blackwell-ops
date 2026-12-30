@@ -45,6 +45,10 @@ All kernel work follows the **isolated sidecar** rule (`ggml/src/ggml-cuda/bw-*.
        - `Qwen3.8-27B-Q6_K` (PRO 6000): **`13,147 t/s`** (**`+42.1%` vs MXFP8**, **`2.95×` upstream**).
        - `gemma-4-31B-it-UD-Q4_K_XL` (PRO 6000): **`11,895 t/s`** (**`+46.2%` vs MXFP8**, **`2.73×` upstream**; `12,206 t/s` w/ `FASTQ=1`).
        - `Qwen3.8-27B-Q4_K_M` (**RTX 5090 32 GiB WDDM**): **`8,967 t/s`** (**`+25.1%` vs MXFP8**, **`+87.5%` vs upstream** — 89% of repack cache fits inside 32 GiB!).
+     - **Live Dual A/B (`Qwen3.8-27B Q4_K_M`, 512K ctx, `×48` + DFlash2, single PRO 6000):**
+       - `NVFP4`: `TG ×48 1,289 →` **`4,439 t/s` (`+244.4%` / `3.44×`, `92.5/slot`)**, `PP 8K 4,820 →` **`10,437 t/s` (`+116.5%` / `2.17×`)**, `SPEC ACC 95.7% → 95.3%` (`-0.4 pp`), `0 fb`.
+       - `NVFP4 MAX`: `TG ×48 1,319 →` **`4,653 t/s` (`+252.8%` / `3.53×`, `96.9/slot`, peak `5,940`)**, `PP 8K 4,838 →` **`11,329 t/s` (`+134.2%` / `2.34×`)**, `SPEC ACC 95.7% → 95.2%` (`-0.5 pp`), `0 fb`.
+     - Plain-English user & perplexity guide: [`docs/BW-QUANT-GUIDE.md`](BW-QUANT-GUIDE.md).
 - **Disproven Track #1 Prototypes (Evaluated & Dropped Cleanly):**
   - *`bw-moe-fp4.cuh` (`mxf4`/`nvf4` MoE grouped-GEMM on non-FP4 quants):* 256-expert MoEs at `ub=2048` sit at `AI = 114–228` (GDDR7 bandwidth-bound), yielding only `+1%–6%` PP at `dPPL +0.12–0.84`. Dropped (revisit only when native `GGML_TYPE_MXFP4` MoE models are in scope).
   - *`RHT16` 16-point Bent-Hadamard rotation on NVFP4:* Orthogonal `Q = (1/4) H_16 D_bent` was slower and degraded `PPL` across all 3 dense models (`11.35` vs `11.18` on `Qwen3.8-27B-Q4_K_M`, `+24%` vs `+2.7%` on `gemma-4-31B`) because NVFP4 already uses fine-grained 16-element UE4M3 scales. Dropped.
