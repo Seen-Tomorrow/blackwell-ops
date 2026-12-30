@@ -142,9 +142,23 @@ All kernel work follows the **isolated sidecar** rule (`ggml/src/ggml-cuda/bw-*.
     - Window @ 60 fps → idle GPU 1 PRO 6000 `h264_nvenc` (CCD1): **`29,876 tok/s` (`-4.7%`, `6.3 MB` X-ready MP4; Fusion-only crop cuts pixel rate ~2.5× further)**
     - Unpinned `gdigrab` + CPU `x264`: `29,979 tok/s` (`-4.4%`) while choking to `26.9 fps`.
   - **Shipped UX & Agent Automation:** Public bezel `REC ▾` split-chip (`FUSION` / `WINDOW`, `60` / `30` FPS, `AUTO (X H.264)` / `NVENC H.264` / `NVENC HEVC` / `NVENC AV1` / `AMF HEVC`, `AUTO-RECORD BENCH` for `TG`/`PP`/`BOTH`/`RUN A/B` with 1.5s hold, one-click `REVEAL CLIP`), graceful app-exit teardown, plus DEV automation actions (`engine-test.py rec-start` / `rec-stop` / `rec-status` / `rec-probe --json`).
-- **Track #5A / #5B — NVDEC Video Ingest & CUDA GPU Image/Frame Preprocess (`VISION ON`):** **NEXT BACKLOG**
-  - **Idle Silicon:** 4× NVDEC (RTX PRO 6000), 2× NVDEC (RTX 5090); `C:\Windows\System32\nvcuvid.dll` already ships with the NVIDIA driver (`nvJPEG` is not in the portable CUDA 13.4 SDK).
-  - **Target:** Hardware CUVID/NVDEC decoder in `tools/mtmd/` (`mtmd-helper-video-ffmpeg.cpp` or native `nvcuvid.dll` `mtmd_helper_video_decoder`) + CUDA kernel replacing `mtmd-image.cpp`'s scalar CPU bicubic resize + float32 RGB normalize.
+- **Track #5A — Hardware Multi-Engine NVDEC Video Ingest (`mtmd-helper-video-ffmpeg.cpp`, `mtmd-helper.cpp`, badge `NVDEC`):** **SHIPPED**
+  - **Idle Silicon Activated:** 4× NVDEC (RTX PRO 6000 Blackwell) & 2× NVDEC (RTX 5090) via `h264_cuvid` / `hevc_cuvid` / `av1_cuvid` / `vp9_cuvid` + built-in NVDEC hardware `-resize` + `select` frame-index pushdown (`1.42 GB → 25 MB` pipe savings) + 4× parallel segment workers (including RAII temp spill for large >=2 MiB HTTP base64 uploads) with automatic sub-720p skip (`>= 720p` & `>= 1 GPix` threshold) and zero-error CPU fallback.
+  - **Key Windows TCC Driver Discovery (Logged to Avoid Rediscovery):** On Windows TCC mode (PRO 6000), single-stream NVDEC completes on a ~240 Hz driver poll cadence (`~242 fps` flat across H.264/HEVC/AV1), whereas WDDM (RTX 5090) reaches **`475–611 fps`** per stream; `bw_vision_nvdec_device_hint` auto-prefers a visible WDDM NVDEC card when multi-GPU, and uses 4 parallel NVDEC workers on PRO 6000 TCC to light up all 4 physical NVDEC engines simultaneously.
+  - **Verified End-to-End (`llama-mtmd-cli` `Qwen3.5-0.8B` + `mmproj-F32`, 30s 4K60 = 60 frames / 11,969 tokens, including model load + ViT + LLM):**
+    - `4K60 H.264 (15 Mbps)`: `8,721 →` **`5,637 ms` (PRO 6000) / `5,549 ms` (5090)** (`1.55×–1.57×`, `-3.17 s` saved)
+    - `4K60 HEVC (15 Mbps)`: `8,900 →` **`5,596 ms` (PRO 6000) / `5,860 ms` (5090)** (`1.59×`, `-3.30 s` saved)
+    - `4K60 AV1 (15 Mbps)`: `9,474 →` **`5,641 ms` (PRO 6000) / `6,061 ms` (5090)** (`1.68×`, `-3.83 s` saved)
+    - `4K60 HEVC (73 Mbps)`: `11,268 →` **`6,517 ms` (PRO 6000) / `6,868 ms` (5090)** (`1.73×`, `-4.75 s` saved)
+    - HTTP base64 `llama-server` 30s 4K60 H.264 upload: **`4,931 ms`**, `/vitals` reports `bw_nvdec_calls=1, bw_nvdec_frames=60`; sub-720p `test-3.mp4` (`854×352`) auto-skips NVDEC spawn tax (`2,408 ms`).
+- **Track #5B — CUDA GPU Vision Preprocessing & Parallel Multi-Image Decode (`bw-vision.{cuh,cu}`, `mtmd-image.cpp`, `server-common.cpp`, badge `VIS`):** **SHIPPED**
+  - **Design:** Isolated `ggml-cuda` sidecar (`GGML_CUDA_BW_VISION`, follows `FAST`) resolved dynamically via `ggml_backend_reg_get_proc_address` (zero `mtmd -> ggml-cuda` link dependency). Persistent reusable pinned host + VRAM scratch pool on non-blocking stream.
+  - **Direct Silicon Kernel Parity & Speed (`3840×2160 → 1952×1120`):**
+    - `bw_vision_resize_pillow`: **`0 / 6,558,720` diffs (`max_abs_diff = 0`, 100% bit-exact!)** — `31.45 →` **`3.55 ms` (`8.9×`)** on PRO 6000 TCC, `31.13 →` **`13.93 ms` (`2.2×`)** on RTX 5090 WDDM.
+    - `bw_vision_resize_bicubic_opencv`: **`3.58e-7` (`1 ULP` exact)** — `30.55 →` **`5.91 ms` (`5.2×`)** on PRO 6000 TCC, `30.35 →` **`22.54 ms` (`1.3×`)** on RTX 5090.
+  - **Verified End-to-End (`llama-server` `Qwen3.5-4B` + `mmproj-F32`, `temp=0`, 100% `exact_text = True`):**
+    - `8× 4K JPEGs` (parallel Wuffs + CUDA resize): preprocess **`758.2 ms` upstream → `331.4 ms` (`2.29×` faster, `-427 ms` saved)**, total wall `+11.8%` vs parallel-CPU alone on PRO 6000.
+    - Single `4K JPEG` / `4K PNG`: **`+7.2%` / `+9.3%`** wall on PRO 6000, **`+12.6%` / `+14.4%`** wall on RTX 5090.
 
 ---
 

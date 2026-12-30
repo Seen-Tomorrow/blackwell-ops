@@ -122,6 +122,16 @@ pub struct EngineVitalsCuda {
     pub bw_dma_pool_live_mib: f64,
     #[serde(default)]
     pub bw_dma_pool_free_mib: f64,
+    #[serde(default)]
+    pub bw_vision_enabled: Option<bool>,
+    #[serde(default)]
+    pub bw_vision_calls: u64,
+    #[serde(default)]
+    pub bw_vision_mpix: f64,
+    #[serde(default)]
+    pub bw_nvdec_calls: u64,
+    #[serde(default)]
+    pub bw_nvdec_frames: u64,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -364,8 +374,16 @@ pub fn format_session_summary(tag: &str, port: u16, snap: &EngineVitalsSnapshot)
             } else {
                 String::new()
             };
+            let vis_tag = if c.bw_vision_calls > 0 || c.bw_nvdec_calls > 0 {
+                format!(
+                    " vis={}({:.1}MP) nvdec={}({}f)",
+                    c.bw_vision_calls, c.bw_vision_mpix, c.bw_nvdec_calls, c.bw_nvdec_frames
+                )
+            } else {
+                String::new()
+            };
             format!(
-                "on({}{} mm={} moe={} fa={} fb={}{} cache={:.1}MiB{})",
+                "on({}{} mm={} moe={} fa={} fb={}{} cache={:.1}MiB{}{})",
                 if c.bw_fast_quant_mode.is_empty() {
                     "mxfp8"
                 } else {
@@ -378,7 +396,8 @@ pub fn format_session_summary(tag: &str, port: u16, snap: &EngineVitalsSnapshot)
                 c.bw_fast_fattn_fallbacks,
                 skip,
                 c.bw_fast_repack_cache_mib,
-                dma_tag
+                dma_tag,
+                vis_tag
             )
         };
         format!(
@@ -706,7 +725,12 @@ mod tests {
                 "bw_dma_pool_hits": 10,
                 "bw_dma_pool_misses": 2,
                 "bw_dma_pool_live_mib": 1802.0,
-                "bw_dma_pool_free_mib": 512.0
+                "bw_dma_pool_free_mib": 512.0,
+                "bw_vision_enabled": true,
+                "bw_vision_calls": 8,
+                "bw_vision_mpix": 66.4,
+                "bw_nvdec_calls": 1,
+                "bw_nvdec_frames": 60
             },
             "perf": {
                 "graphs_reused": 1417,
@@ -781,6 +805,11 @@ mod tests {
         assert_eq!(cuda.bw_dma_pool_misses, 2);
         assert!((cuda.bw_dma_pool_live_mib - 1802.0).abs() < 0.01);
         assert!((cuda.bw_dma_pool_free_mib - 512.0).abs() < 0.01);
+        assert_eq!(cuda.bw_vision_enabled, Some(true));
+        assert_eq!(cuda.bw_vision_calls, 8);
+        assert!((cuda.bw_vision_mpix - 66.4).abs() < 0.01);
+        assert_eq!(cuda.bw_nvdec_calls, 1);
+        assert_eq!(cuda.bw_nvdec_frames, 60);
         assert_eq!(parsed.perf.graphs_reused, 1417);
         assert_eq!(parsed.config.n_ubatch, 1024);
         assert_eq!(parsed.env.ggml_cuda_graph_debug.as_deref(), Some("1"));

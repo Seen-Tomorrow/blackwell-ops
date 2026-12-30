@@ -1120,6 +1120,11 @@ export interface EngineVitalsCuda {
   bw_dma_pool_misses: number;
   bw_dma_pool_live_mib: number;
   bw_dma_pool_free_mib: number;
+  bw_vision_enabled?: boolean | null;
+  bw_vision_calls: number;
+  bw_vision_mpix: number;
+  bw_nvdec_calls: number;
+  bw_nvdec_frames: number;
 }
 
 export interface EngineVitalsPerf {

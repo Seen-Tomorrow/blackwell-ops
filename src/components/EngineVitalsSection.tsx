@@ -38,6 +38,9 @@ function isStaleBaseline(cur: EngineVitalsEntry, base: EngineVitalsEntry): boole
     if (cur.cuda.bw_dma_pinned_calls < base.cuda.bw_dma_pinned_calls) return true;
     if (cur.cuda.bw_dma_pool_hits < base.cuda.bw_dma_pool_hits) return true;
     if (cur.cuda.bw_dma_pool_misses < base.cuda.bw_dma_pool_misses) return true;
+    if (cur.cuda.bw_vision_calls < base.cuda.bw_vision_calls) return true;
+    if (cur.cuda.bw_nvdec_calls < base.cuda.bw_nvdec_calls) return true;
+    if (cur.cuda.bw_nvdec_frames < base.cuda.bw_nvdec_frames) return true;
   }
   if (cur.perf && base.perf) {
     if (cur.perf.graphs_reused < base.perf.graphs_reused) return true;
@@ -101,6 +104,22 @@ function applyBaseline(cur: EngineVitalsEntry, base?: EngineVitalsEntry): Engine
           bw_dma_pool_misses: Math.max(
             0,
             cur.cuda.bw_dma_pool_misses - base.cuda.bw_dma_pool_misses,
+          ),
+          bw_vision_calls: Math.max(
+            0,
+            cur.cuda.bw_vision_calls - base.cuda.bw_vision_calls,
+          ),
+          bw_vision_mpix: Math.max(
+            0,
+            cur.cuda.bw_vision_mpix - base.cuda.bw_vision_mpix,
+          ),
+          bw_nvdec_calls: Math.max(
+            0,
+            cur.cuda.bw_nvdec_calls - base.cuda.bw_nvdec_calls,
+          ),
+          bw_nvdec_frames: Math.max(
+            0,
+            cur.cuda.bw_nvdec_frames - base.cuda.bw_nvdec_frames,
           ),
         }
       : cur.cuda;
@@ -675,6 +694,10 @@ export default function EngineVitalsSection({
                 bwFastActive && cuda?.bw_fast_fattn && cuda.bw_fast_tma === true,
               );
               const bwDmaOn = Boolean(cuda?.bw_dma_enabled === true);
+              const bwVisActive = Boolean(
+                cuda?.bw_vision_enabled === true && (cuda?.bw_vision_calls ?? 0) > 0,
+              );
+              const bwNvdecActive = Boolean((cuda?.bw_nvdec_calls ?? 0) > 0);
               const dmaPoolTotal =
                 (cuda?.bw_dma_pool_hits ?? 0) + (cuda?.bw_dma_pool_misses ?? 0);
               const dmaPoolHitPct =
@@ -994,6 +1017,22 @@ export default function EngineVitalsSection({
                           DMA
                         </span>
                       ) : null}
+                      {bwVisActive ? (
+                        <span
+                          className={`${styles.kernelBadge} ${styles.kernelBadgeOk}`}
+                          title={`Blackwell CUDA bit-exact image preprocess (bw-vision.cu): ${(cuda?.bw_vision_calls ?? 0).toLocaleString("en-US")} GPU resizes (${(cuda?.bw_vision_mpix ?? 0).toFixed(1)} MP)`}
+                        >
+                          VIS
+                        </span>
+                      ) : null}
+                      {bwNvdecActive ? (
+                        <span
+                          className={`${styles.kernelBadge} ${styles.kernelBadgeOk}`}
+                          title={`Blackwell hardware CUVID/NVDEC video ingest: ${(cuda?.bw_nvdec_calls ?? 0).toLocaleString("en-US")} clips (${(cuda?.bw_nvdec_frames ?? 0).toLocaleString("en-US")} frames decoded on NVDEC)`}
+                        >
+                          NVDEC
+                        </span>
+                      ) : null}
                       {bwL2PersistMb > 0 ? (
                         <span
                           className={`${styles.kernelBadge} ${styles.kernelBadgeOk}`}
@@ -1078,7 +1117,15 @@ export default function EngineVitalsSection({
                                       : dmaPoolHeldMib > 0
                                         ? ` · DMA ${fmtMibOrGib(dmaPoolHeldMib)} pin`
                                         : "";
-                                  return `${mmStr}${moeStr} · ${faStr} · ${cacheStr}${dmaStr}`;
+                                  const visStr =
+                                    cuda.bw_vision_calls > 0
+                                      ? ` · VIS ${cuda.bw_vision_calls.toLocaleString("en-US")} (${cuda.bw_vision_mpix.toFixed(1)}MP)`
+                                      : "";
+                                  const nvdecStr =
+                                    cuda.bw_nvdec_frames > 0
+                                      ? ` · NVDEC ${cuda.bw_nvdec_frames.toLocaleString("en-US")}f`
+                                      : "";
+                                  return `${mmStr}${moeStr} · ${faStr} · ${cacheStr}${dmaStr}${visStr}${nvdecStr}`;
                                 })()}
                       </span>
                     </div>
