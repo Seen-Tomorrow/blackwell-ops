@@ -52,7 +52,7 @@ import { useEngineReasoning } from "../hooks/useEngineReasoning";
 import HarnessFusionStrip from "./HarnessFusionStrip";
 import HarnessCtxGauge from "./harness/HarnessCtxGauge";
 import HarnessTimeline from "./harness/HarnessTimeline";
-import "../styles/harness-page.css";
+import styles from "./HarnessWorkspace.module.css";
 
 type Props = {
   stack: StackEntry[];
@@ -105,7 +105,7 @@ async function downscaleImageFile(file: File, maxEdge = 2048): Promise<string> {
 function FolderIcon({ size = 13 }: { size?: number }) {
   return (
     <svg
-      className="harness-folder-icon"
+      className={styles.folderIcon}
       width={size}
       height={size}
       viewBox="0 0 24 24"
@@ -238,61 +238,61 @@ function ApprovalCard({
   const info = formatApprovalHuman(req);
 
   return (
-    <div className="harness-approval-bar">
-      <div className="harness-approval-bar__info">
-        <span className="harness-approval-bar__guard type-tiny">{info.badge}</span>
-        <span className="harness-approval-bar__headline">{info.headline}</span>
+    <div className={styles.approvalBar}>
+      <div className={styles.approvalInfo}>
+        <span className={styles.approvalGuard}>{info.badge}</span>
+        <span className={styles.approvalHeadline}>{info.headline}</span>
         {info.targets.length > 0 && (
-          <div className="harness-approval-bar__targets type-tiny">
+          <div className={styles.approvalTargets}>
             {info.targets.slice(0, 6).map((t, i) => (
-              <span key={i} className="harness-approval-bar__target" title={t}>
+              <span key={i} className={styles.approvalTarget} title={t}>
                 {t}
               </span>
             ))}
             {info.targets.length > 6 && (
-              <span className="harness-approval-bar__more">
+              <span className={styles.approvalMore}>
                 +{info.targets.length - 6} more
               </span>
             )}
           </div>
         )}
         {info.rawCmd && (
-          <div className="harness-approval-bar__raw-wrap">
+          <div className={styles.approvalRawWrap}>
             <button
               type="button"
-              className="harness-approval-bar__raw-toggle type-tiny"
+              className={styles.approvalRawToggle}
               onClick={() => setShowRaw((v) => !v)}
             >
               {showRaw ? "▾ Hide command" : "▸ Show command"}
             </button>
             {showRaw && (
-              <pre className="harness-approval-bar__raw type-tiny">{info.rawCmd}</pre>
+              <pre className={styles.approvalRaw}>{info.rawCmd}</pre>
             )}
           </div>
         )}
       </div>
-      <div className="harness-approval-bar__actions">
-        <div className="harness-topbar__group">
+      <div className={styles.approvalActions}>
+        <div className={styles.group}>
           <button
             type="button"
-            className="harness-btn harness-btn--primary"
+            className={`${styles.btn} ${styles.btnPrimary}`}
             onClick={() => onRespond(true, false)}
           >
             Approve
           </button>
           <button
             type="button"
-            className="harness-btn harness-btn--danger"
+            className={`${styles.btn} ${styles.btnDanger}`}
             onClick={() => onRespond(false, false)}
           >
             Decline
           </button>
         </div>
         {info.isRecycle && (
-          <div className="harness-topbar__group">
+          <div className={styles.group}>
             <button
               type="button"
-              className="harness-ghost-btn type-tiny"
+              className={`${styles.ghostBtn} ${styles.ghostBtnTiny}`}
               title="Approve this and all remaining Recycle Bin calls in this turn"
               onClick={() => onRespond(true, true)}
             >
@@ -300,7 +300,7 @@ function ApprovalCard({
             </button>
             <button
               type="button"
-              className="harness-ghost-btn type-tiny"
+              className={`${styles.ghostBtn} ${styles.ghostBtnTiny}`}
               title="Decline this and all remaining Recycle Bin calls in this turn"
               onClick={() => onRespond(false, true)}
             >
@@ -1265,7 +1265,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
   }, [installProgress]);
 
   return (
-    <div className="harness-page">
+    <div className={styles.page}>
       <HarnessFusionStrip
         stack={stack}
         endpoints={catalogEndpoints}
@@ -1276,26 +1276,26 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
         onWatchThread={(t) => void handleOpenSplit(t)}
       />
 
-      <div className="harness-topbar">
-        <div className="harness-topbar__left">
+      <div className={styles.topbar}>
+        <div className={styles.topbarLeft}>
           <button
             type="button"
-            className="harness-icon-btn"
+            className={styles.iconBtn}
             title={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
             onClick={() => setSidebarOpen((v) => !v)}
           >
             ◧
           </button>
-          <div className="harness-sidebar__brand">
-            <span className={`harness-dot ${status?.running ? "harness-dot--live" : ""}`} />
-            <span className="harness-sidebar__title">Codex</span>
-            {status?.elevated && <span className="harness-admin-badge">ADMIN</span>}
+          <div className={styles.brand}>
+            <span className={`${styles.dot}${status?.running ? ` ${styles.dotLive}` : ""}`} />
+            <span className={styles.brandTitle}>Codex</span>
+            {status?.elevated && <span className={styles.adminBadge}>ADMIN</span>}
           </div>
-          <span className="harness-topbar__sep" />
+          <span className={styles.topbarSep} />
           {!status?.installed ? (
             <button
               type="button"
-              className="harness-ghost-btn"
+              className={styles.ghostBtn}
               disabled={busy}
               onClick={handleInstall}
             >
@@ -1304,7 +1304,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
           ) : status.running ? (
             <button
               type="button"
-              className="harness-ghost-btn"
+              className={styles.ghostBtn}
               disabled={busy}
               onClick={handleStop}
             >
@@ -1313,7 +1313,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
           ) : (
             <button
               type="button"
-              className="harness-ghost-btn"
+              className={styles.ghostBtn}
               disabled={busy}
               onClick={handleStart}
             >
@@ -1325,7 +1325,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
             status.installedVersion !== status.pinnedVersion && (
               <button
                 type="button"
-                className="harness-ghost-btn harness-ghost-btn--warn"
+                className={`${styles.ghostBtn} ${styles.ghostBtnWarn}`}
                 disabled={busy}
                 title={`Update codex-app-server (${status.installedVersion ?? "unknown"} → ${status.pinnedVersion})`}
                 onClick={handleInstall}
@@ -1336,7 +1336,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
           {status?.running && status.configStale && (
             <button
               type="button"
-              className="harness-ghost-btn harness-ghost-btn--warn"
+              className={`${styles.ghostBtn} ${styles.ghostBtnWarn}`}
               disabled={busy}
               title="Restart Codex to apply updated seats/config"
               onClick={() => void handleRestartApply()}
@@ -1347,7 +1347,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
           {status?.running && (
             <button
               type="button"
-              className="harness-icon-btn"
+              className={styles.iconBtn}
               title="Sync threads"
               onClick={handleRefreshThreads}
             >
@@ -1356,17 +1356,17 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
           )}
         </div>
 
-        <div className="harness-topbar__right">
+        <div className={styles.topbarRight}>
           {cwd && (
-            <span className="harness-topbar__cwd type-tiny" title={cwd}>
+            <span className={styles.topbarCwd} title={cwd}>
               <FolderIcon size={12} />
               <span>{cwd}</span>
             </span>
           )}
-          <div className="harness-font-ctrl" title="Main chat text size (independent of app Alt+Scroll)">
+          <div className={styles.fontCtrl} title="Main chat text size (independent of app Alt+Scroll)">
             <button
               type="button"
-              className="harness-icon-btn"
+              className={styles.iconBtn}
               disabled={chatFontSize <= 11}
               title="Smaller chat text"
               onClick={() => updateChatFontSize(chatFontSize - 1)}
@@ -1375,7 +1375,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
             </button>
             <button
               type="button"
-              className="harness-font-ctrl__val type-tiny"
+              className={styles.fontCtrlVal}
               title="Reset chat text size to 14px"
               onClick={() => updateChatFontSize(14)}
             >
@@ -1383,7 +1383,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
             </button>
             <button
               type="button"
-              className="harness-icon-btn"
+              className={styles.iconBtn}
               disabled={chatFontSize >= 20}
               title="Larger chat text"
               onClick={() => updateChatFontSize(chatFontSize + 1)}
@@ -1395,7 +1395,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
             <>
               <button
                 type="button"
-                className="harness-ghost-btn"
+                className={styles.ghostBtn}
                 title={
                   status?.devMcpRunning
                     ? `DEV: Rebuild & restart mcp_dev sidecar (${status.devMcpElevated ? "Admin" : "Standard"})`
@@ -1415,7 +1415,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
               </button>
               <button
                 type="button"
-                className="harness-ghost-btn"
+                className={styles.ghostBtn}
                 title="DEV: Uninstall Codex binary"
                 disabled={busy}
                 onClick={handleUninstall}
@@ -1427,16 +1427,16 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
         </div>
       </div>
 
-      <div className="harness-shell">
+      <div className={styles.shell}>
         {sidebarOpen && (
           <>
-          <aside className="harness-sidebar" style={{ width: `${sidebarWidth}px` }}>
+          <aside className={styles.sidebar} style={{ width: `${sidebarWidth}px` }}>
             {installProgress && (
-              <div className="harness-install-progress">
-                <div className="harness-install-progress__text">{progressText}</div>
-                <div className="harness-install-progress__track">
+              <div className={styles.installProgress}>
+                <div className={styles.installText}>{progressText}</div>
+                <div className={styles.installTrack}>
                   <div
-                    className="harness-install-progress__fill"
+                    className={styles.installFill}
                     style={{ width: `${installProgress.percent ?? 15}%` }}
                   />
                 </div>
@@ -1445,41 +1445,39 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
 
             <button
               type="button"
-              className="harness-new-chat-btn"
+              className={styles.newChatBtn}
               onClick={() => setActiveThreadId(null)}
             >
-              <span className="harness-new-chat-btn__plus">+</span>
+              <span className={styles.newChatPlus}>+</span>
               <span>New Conversation</span>
             </button>
 
-            <div className="harness-sidebar__scroll">
+            <div className={styles.sidebarScroll}>
               {pinnedThreads.length > 0 && (
                 <>
-                  <div className="harness-sidebar__section-label">Pinned Conversations</div>
-                  <div className="harness-sidebar__group">
+                  <div className={styles.sectionLabel}>Pinned Conversations</div>
+                  <div className={styles.sidebarGroup}>
                     {pinnedThreads.map((t) => (
                       <div
                         key={t.id}
                         role="button"
                         tabIndex={0}
-                        className={`harness-pinned-row ${
-                          t.id === activeThreadId ? "harness-recent-row--active" : ""
-                        }`}
+                        className={`${styles.pinnedRow}${t.id === activeThreadId ? ` ${styles.rowActive}` : ""}`}
                         onClick={() => void handleSelectThread(t)}
                         onKeyDown={(e) => {
                           if (e.key === "Enter") void handleSelectThread(t);
                         }}
                       >
-                        <div className="harness-pinned-row__top">
-                          <span className="harness-recent-row__title">
+                        <div className={styles.pinnedTop}>
+                          <span className={styles.rowTitle}>
                             {t.title || "Untitled session"}
                           </span>
-                          <div className="harness-recent-row__right">
-                            <span className="harness-age">{formatRelativeAge(t.updatedAt)}</span>
-                            <span className="harness-recent-row__actions">
+                          <div className={styles.rowRight}>
+                            <span className={styles.age}>{formatRelativeAge(t.updatedAt)}</span>
+                            <span className={styles.rowActions}>
                               <button
                                 type="button"
-                                className="harness-icon-btn"
+                                className={styles.iconBtn}
                                 title="Unpin"
                                 onClick={(e) => {
                                   e.stopPropagation();
@@ -1490,7 +1488,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                               </button>
                               <button
                                 type="button"
-                                className="harness-icon-btn"
+                                className={styles.iconBtn}
                                 title="Archive"
                                 onClick={(e) => {
                                   e.stopPropagation();
@@ -1502,7 +1500,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                             </span>
                           </div>
                         </div>
-                        <div className="harness-pinned-row__sub">
+                        <div className={styles.pinnedSub}>
                           <FolderIcon size={11} />
                           <span>{pathBaseName(t.cwd)}</span>
                         </div>
@@ -1512,11 +1510,11 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                 </>
               )}
 
-              <div className="harness-sidebar__section-head">
-                <span className="harness-sidebar__section-label">Projects</span>
+              <div className={styles.sectionHead}>
+                <span className={styles.sectionLabel}>Projects</span>
                 <button
                   type="button"
-                  className="harness-icon-btn"
+                  className={styles.iconBtn}
                   title="Add project folder"
                   onClick={handlePickFolder}
                 >
@@ -1524,21 +1522,19 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                 </button>
               </div>
 
-              <div className="harness-sidebar__group">
+              <div className={styles.sidebarGroup}>
                 {projectGroups.map((group) => {
                   const groupKey = normCwd(group.cwd);
                   const isCollapsed = Boolean(collapsedProjects[groupKey]);
                   const isActiveProject = normCwd(cwd) === groupKey;
                   return (
-                  <div key={group.cwd} className="harness-project-group">
+                  <div key={group.cwd} className={styles.projectGroup}>
                     <div
-                      className={`harness-project-head ${
-                        isActiveProject ? "harness-project-head--active" : ""
-                      }`}
+                      className={`${styles.projectHead}${isActiveProject ? ` ${styles.projectHeadActive}` : ""}`}
                     >
                       <button
                         type="button"
-                        className="harness-project-head__btn"
+                        className={styles.projectHeadBtn}
                         title={group.cwd}
                         onClick={() => {
                           selectWorkspace(group.cwd);
@@ -1550,18 +1546,18 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                           }
                         }}
                       >
-                        <span className="harness-project-head__chev">
+                        <span className={styles.projectChev}>
                           {group.threads.length > 0 ? (isCollapsed ? "▸" : "▾") : "·"}
                         </span>
                         <FolderIcon size={13} />
-                        <span className="harness-nav-label">{group.label}</span>
+                        <span className={styles.navLabel}>{group.label}</span>
                         {group.threads.length > 0 && (
-                          <span className="harness-project-head__count">{group.threads.length}</span>
+                          <span className={styles.projectCount}>{group.threads.length}</span>
                         )}
                       </button>
                       <button
                         type="button"
-                        className="harness-icon-btn harness-project-head__new"
+                        className={`${styles.iconBtn} ${styles.projectNew}`}
                         title={`New conversation in ${group.label}`}
                         onClick={(e) => {
                           e.stopPropagation();
@@ -1574,7 +1570,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                     </div>
 
                     {!isCollapsed && group.threads.length > 0 && (
-                      <div className="harness-project-threads">
+                      <div className={styles.projectThreads}>
                         {group.threads.map((t) => {
                           const kids = childrenByParent.get(t.id) ?? [];
                           return (
@@ -1582,28 +1578,26 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                               <div
                                 role="button"
                                 tabIndex={0}
-                                className={`harness-recent-row ${
-                                  t.id === activeThreadId ? "harness-recent-row--active" : ""
-                                }`}
+                                className={`${styles.recentRow}${t.id === activeThreadId ? ` ${styles.rowActive}` : ""}`}
                                 onClick={() => void handleSelectThread(t)}
                                 onKeyDown={(e) => {
                                   if (e.key === "Enter") void handleSelectThread(t);
                                 }}
                               >
-                                <span className="harness-recent-row__title">
+                                <span className={styles.rowTitle}>
                                   {t.title || "Untitled session"}
                                 </span>
-                                <div className="harness-recent-row__right">
+                                <div className={styles.rowRight}>
                                   {t.status === "active" && (
-                                    <span className="harness-dot harness-dot--live" />
+                                    <span className={`${styles.dot} ${styles.dotLive}`} />
                                   )}
-                                  <span className="harness-age">
+                                  <span className={styles.age}>
                                     {formatRelativeAge(t.updatedAt)}
                                   </span>
-                                  <span className="harness-recent-row__actions">
+                                  <span className={styles.rowActions}>
                                     <button
                                       type="button"
-                                      className="harness-icon-btn"
+                                      className={styles.iconBtn}
                                       title="Split watch"
                                       onClick={(e) => {
                                         e.stopPropagation();
@@ -1614,7 +1608,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                                     </button>
                                     <button
                                       type="button"
-                                      className="harness-icon-btn"
+                                      className={styles.iconBtn}
                                       title="Pin"
                                       onClick={(e) => {
                                         e.stopPropagation();
@@ -1625,7 +1619,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                                     </button>
                                     <button
                                       type="button"
-                                      className="harness-icon-btn"
+                                      className={styles.iconBtn}
                                       title="Fork"
                                       onClick={(e) => {
                                         e.stopPropagation();
@@ -1636,7 +1630,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                                     </button>
                                     <button
                                       type="button"
-                                      className="harness-icon-btn"
+                                      className={styles.iconBtn}
                                       title="Archive"
                                       onClick={(e) => {
                                         e.stopPropagation();
@@ -1650,34 +1644,32 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                               </div>
 
                               {kids.length > 0 && (
-                                <div className="harness-subagent-list">
+                                <div className={styles.subagentList}>
                                   {kids.map((kid) => (
                                     <div
                                       key={kid.id}
                                       role="button"
                                       tabIndex={0}
-                                      className={`harness-subagent-row ${
-                                        kid.id === activeThreadId ? "harness-recent-row--active" : ""
-                                      }`}
+                                      className={`${styles.subagentRow}${kid.id === activeThreadId ? ` ${styles.rowActive}` : ""}`}
                                       onClick={() => void handleSelectThread(kid)}
                                       onKeyDown={(e) => {
                                         if (e.key === "Enter") void handleSelectThread(kid);
                                       }}
                                     >
-                                      <span className="harness-subagent-branch">└</span>
-                                      <span className="harness-subagent-role">
+                                      <span className={styles.subagentBranch}>└</span>
+                                      <span className={styles.subagentRole}>
                                         {kid.agentRole || kid.agentNickname || "worker"}
                                       </span>
-                                      <span className="harness-recent-row__title">
+                                      <span className={styles.rowTitle}>
                                         {kid.title || kid.id.slice(0, 8)}
                                       </span>
-                                      <div className="harness-recent-row__right">
+                                      <div className={styles.rowRight}>
                                         {kid.status === "active" && (
-                                          <span className="harness-dot harness-dot--live" />
+                                          <span className={`${styles.dot} ${styles.dotLive}`} />
                                         )}
                                         <button
                                           type="button"
-                                          className="harness-icon-btn"
+                                          className={styles.iconBtn}
                                           title="Split watch subagent"
                                           onClick={(e) => {
                                             e.stopPropagation();
@@ -1703,7 +1695,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
             </div>
           </aside>
           <div
-            className="harness-resizer"
+            className={styles.resizer}
             role="separator"
             aria-orientation="vertical"
             title="Drag to resize sidebar"
@@ -1718,25 +1710,25 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
         )}
 
         <section
-          className="harness-canvas"
+          className={styles.canvas}
           style={{ ["--harness-chat-size" as string]: `${chatFontSize}px` }}
         >
           {(error || activeThread?.lastError) && (
-            <div className="harness-error">{error ?? activeThread?.lastError}</div>
+            <div className={styles.error}>{error ?? activeThread?.lastError}</div>
           )}
 
           {runningChildren.length > 0 && (
-            <div className="harness-swarm-bar">
-              <span className="harness-swarm-bar__label type-tiny">
+            <div className={styles.swarmBar}>
+              <span className={styles.swarmLabel}>
                 ⚡ FLUX ACTIVE · {runningChildren.length} worker
                 {runningChildren.length > 1 ? "s" : ""}
               </span>
-              <div className="harness-topbar__group">
+              <div className={styles.group}>
                 {runningChildren.map((child) => (
                   <button
                     key={child.id}
                     type="button"
-                    className="harness-swarm-chip type-tiny"
+                    className={styles.swarmChip}
                     onClick={() => void handleOpenSplit(child)}
                   >
                     ◫ {child.agentNickname || child.title || child.id.slice(0, 6)}
@@ -1747,15 +1739,15 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
           )}
 
           {!activeThread ? (
-            <div className="harness-hero">
-              <div className="harness-hero__emblem">⌘_</div>
-              <div className="harness-hero__title">What should we build?</div>
+            <div className={styles.hero}>
+              <div className={styles.heroEmblem}>⌘_</div>
+              <div className={styles.heroTitle}>What should we build?</div>
             </div>
           ) : loadingThreadId === activeThread.id ? (
-            <div className="harness-loading-thread">Loading session...</div>
+            <div className={styles.loadingThread}>Loading session...</div>
           ) : splitThreadId && threads[splitThreadId] ? (
-            <div className="harness-split-panes">
-              <div className="harness-split-pane">
+            <div className={styles.splitPanes}>
+              <div className={styles.splitPane}>
                 <HarnessTimeline
                   items={activeThread.items}
                   isRunning={activeThread.status === "active"}
@@ -1766,15 +1758,15 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                   }}
                 />
               </div>
-              <div className="harness-split-pane">
-                <div className="harness-split-pane__head">
-                  <span className="harness-recent-row__title">
+              <div className={styles.splitPane}>
+                <div className={styles.splitHead}>
+                  <span className={styles.rowTitle}>
                     {threads[splitThreadId].agentRole || "SPLIT"} ·{" "}
                     {threads[splitThreadId].title || splitThreadId.slice(0, 8)}
                   </span>
                   <button
                     type="button"
-                    className="harness-icon-btn"
+                    className={styles.iconBtn}
                     title="Close split pane"
                     onClick={() => setSplitThreadId(null)}
                   >
@@ -1810,28 +1802,28 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
             />
           ))}
 
-          <div className="harness-composer-dock">
-            <div className="harness-composer-cap">
+          <div className={styles.composerDock}>
+            <div className={styles.composerCap}>
               <button
                 type="button"
-                className="harness-cap-pill"
+                className={styles.capPill}
                 title={cwd || "Select workspace folder"}
                 onClick={handlePickFolder}
               >
                 <span>📁</span>
                 <span>{cwd ? pathBaseName(cwd) : "Select workspace"}</span>
-                <span className="harness-caret">▾</span>
+                <span className={styles.caret}>▾</span>
               </button>
 
               <button
                 type="button"
-                className={`harness-cap-pill${
+                className={`${styles.capPill}${
                   deleteGuard === "readonly"
-                    ? " harness-cap-pill--guard-readonly"
+                    ? ` ${styles.capPillGuardReadonly}`
                     : deleteGuard === "block"
-                      ? " harness-cap-pill--guard-block"
+                      ? ` ${styles.capPillGuardBlock}`
                       : deleteGuard === "allow"
-                        ? " harness-cap-pill--guard-allow"
+                        ? ` ${styles.capPillGuardAllow}`
                         : ""
                 }`}
                 title={
@@ -1868,10 +1860,10 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                 </span>
               </button>
 
-              <div className="harness-tools-wrap">
+              <div className={styles.toolsWrap}>
                 <button
                   type="button"
-                  className={`harness-cap-pill${swarmMenuOpen ? " harness-cap-pill--active" : ""}`}
+                  className={`${styles.capPill}${swarmMenuOpen ? ` ${styles.capPillActive}` : ""}`}
                   title={`Flux routing: ${
                     swarmMode === "worker_pool"
                       ? "Workers Only"
@@ -1891,12 +1883,12 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                         ? "Flux: Tiered"
                         : "Flux: Brain"}
                   </span>
-                  <span className="harness-caret">▾</span>
+                  <span className={styles.caret}>▾</span>
                 </button>
                 {swarmMenuOpen && (
-                  <div className="harness-tools-popover">
-                    <div className="harness-tools-popover__title type-tiny">FLUX ROUTING MODE</div>
-                    <div className="harness-swarm-pool-summary type-tiny">
+                  <div className={styles.toolsPopover}>
+                    <div className={styles.toolsTitle}>FLUX ROUTING MODE</div>
+                    <div className={styles.swarmPoolSummary}>
                       Live pool: {swarmPoolSummary}
                     </div>
                     {(
@@ -1918,7 +1910,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                         },
                       ] as const
                     ).map((opt) => (
-                      <label key={opt.id} className="harness-tools-row">
+                      <label key={opt.id} className={styles.toolsRow}>
                         <input
                           type="radio"
                           name="harness-swarm-mode"
@@ -1930,23 +1922,23 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                             setSwarmMenuOpen(false);
                           }}
                         />
-                        <span className="harness-tools-row__text">
+                        <span className={styles.toolsRowText}>
                           <strong>{opt.title}</strong>
-                          <span className="type-tiny">{opt.desc}</span>
+                          <span className={styles.toolsDesc}>{opt.desc}</span>
                         </span>
                       </label>
                     ))}
                     {swarmMode === "tiered" && brainSeat && brainParallel <= 1 && (
-                      <div className="harness-swarm-warn type-tiny">
+                      <div className={styles.swarmWarn}>
                         BRAIN has 1 slot — specialists auto-route to WORKER until BRAIN runs with --parallel 2+ (reserves S1 for root).
                       </div>
                     )}
                     {swarmMode === "brain_first" && brainSeat && brainParallel <= 1 && (
-                      <div className="harness-swarm-warn type-tiny">
+                      <div className={styles.swarmWarn}>
                         BRAIN has 1 slot — subagents serialize on slot 0. Use --parallel 2–4 to keep slot 0 reserved for root.
                       </div>
                     )}
-                    <div className="harness-tools-popover__hint type-tiny">
+                    <div className={styles.toolsHint}>
                       Active immediately in Seat Router; Codex reloads config automatically when idle.
                     </div>
                   </div>
@@ -1955,7 +1947,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
 
               <button
                 type="button"
-                className="harness-cap-pill"
+                className={styles.capPill}
                 title="Toggle thinking accordion visibility in chat (does not change model effort)"
                 onClick={() => {
                   const next = !showThinking;
@@ -1968,7 +1960,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
 
               <button
                 type="button"
-                className={`harness-cap-pill${status?.elevated ? " harness-cap-pill--elevated" : ""}`}
+                className={`${styles.capPill}${status?.elevated ? ` ${styles.capPillElevated}` : ""}`}
                 disabled={busy || !status?.installed}
                 title={
                   status?.elevated
@@ -1978,7 +1970,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                 onClick={() => void handleToggleElevated()}
               >
                 <svg
-                  className={`harness-shield-icon ${status?.elevated ? "harness-shield-icon--admin" : "harness-shield-icon--standard"}`}
+                  className={`${styles.shieldIcon} ${status?.elevated ? styles.shieldAdmin : styles.shieldStandard}`}
                   width="13"
                   height="13"
                   viewBox="0 0 24 24"
@@ -1994,10 +1986,10 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                 <span>{status?.elevated ? "Admin" : "Standard"}</span>
               </button>
 
-              <div className="harness-tools-wrap">
+              <div className={styles.toolsWrap}>
                 <button
                   type="button"
-                  className={`harness-cap-pill${toolsMenuOpen ? " harness-cap-pill--active" : ""}`}
+                  className={`${styles.capPill}${toolsMenuOpen ? ` ${styles.capPillActive}` : ""}`}
                   title="Configure built-in MCP toolsets (Filesystem & Windows Servicing)"
                   onClick={() => {
                     setToolsMenuOpen((v) => !v);
@@ -2007,9 +1999,9 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                   <span>⚙ Tools</span>
                 </button>
                 {toolsMenuOpen && (
-                  <div className="harness-tools-popover">
-                    <div className="harness-tools-popover__title type-tiny">HARNESS MCP TOOLS</div>
-                    <label className="harness-tools-row">
+                  <div className={styles.toolsPopover}>
+                    <div className={styles.toolsTitle}>HARNESS MCP TOOLS</div>
+                    <label className={styles.toolsRow}>
                       <input
                         type="checkbox"
                         checked={mcpFs}
@@ -2020,12 +2012,12 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                           void harnessSetMcpConfig(next, mcpWin, mcpNet, mcpWeb).then(setStatus).catch(() => {});
                         }}
                       />
-                      <span className="harness-tools-row__text">
+                      <span className={styles.toolsRowText}>
                         <strong>Filesystem</strong>
-                        <span className="type-tiny">read_file · grep_search · find_files · code_outline · fs_batch</span>
+                        <span className={styles.toolsDesc}>read_file · grep_search · find_files · code_outline · fs_batch</span>
                       </span>
                     </label>
-                    <label className="harness-tools-row">
+                    <label className={styles.toolsRow}>
                       <input
                         type="checkbox"
                         checked={mcpWin}
@@ -2036,12 +2028,12 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                           void harnessSetMcpConfig(mcpFs, next, mcpNet, mcpWeb).then(setStatus).catch(() => {});
                         }}
                       />
-                      <span className="harness-tools-row__text">
+                      <span className={styles.toolsRowText}>
                         <strong>Windows Servicing</strong>
-                        <span className="type-tiny">win_run_batch · win_events · win_hw_tree · win_services_ports · win_who_locks · win_pe · win_reg · win_disk</span>
+                        <span className={styles.toolsDesc}>win_run_batch · win_events · win_hw_tree · win_services_ports · win_who_locks · win_pe · win_reg · win_disk</span>
                       </span>
                     </label>
-                    <label className="harness-tools-row">
+                    <label className={styles.toolsRow}>
                       <input
                         type="checkbox"
                         checked={mcpNet}
@@ -2052,12 +2044,12 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                           void harnessSetMcpConfig(mcpFs, mcpWin, next, mcpWeb).then(setStatus).catch(() => {});
                         }}
                       />
-                      <span className="harness-tools-row__text">
+                      <span className={styles.toolsRowText}>
                         <strong>Network Servicing</strong>
-                        <span className="type-tiny">win_net_adapters · win_net_diag · win_firewall_rules</span>
+                        <span className={styles.toolsDesc}>win_net_adapters · win_net_diag · win_firewall_rules</span>
                       </span>
                     </label>
-                    <label className="harness-tools-row">
+                    <label className={styles.toolsRow}>
                       <input
                         type="checkbox"
                         checked={mcpWeb}
@@ -2068,16 +2060,16 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                           void harnessSetMcpConfig(mcpFs, mcpWin, mcpNet, next).then(setStatus).catch(() => {});
                         }}
                       />
-                      <span className="harness-tools-row__text">
+                      <span className={styles.toolsRowText}>
                         <strong>Web Search &amp; Fetch</strong>
-                        <span className="type-tiny">web_search (+ fetch_top) · web_fetch (smart digest + RAM cache)</span>
+                        <span className={styles.toolsDesc}>web_search (+ fetch_top) · web_fetch (smart digest + RAM cache)</span>
                       </span>
                     </label>
                     {mcpWeb && (
-                      <div className="harness-tools-key-row flex items-center gap-1">
+                      <div className={styles.toolsKeyRow}>
                         <input
                           type="password"
-                          className="harness-project-input"
+                          className={styles.projectInput}
                           placeholder={
                             status?.braveKeyConfigured
                               ? "Brave key saved in OS Credential Manager"
@@ -2088,7 +2080,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                         />
                         <button
                           type="button"
-                          className="harness-mini-btn"
+                          className={styles.miniBtn}
                           disabled={!braveApiKeyInput.trim()}
                           onClick={() => {
                             const val = braveApiKeyInput.trim();
@@ -2107,7 +2099,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                         {status?.braveKeyConfigured && (
                           <button
                             type="button"
-                            className="harness-mini-btn"
+                            className={styles.miniBtn}
                             onClick={() => {
                               void invoke("delete_app_secret", { key: "brave_api_key" })
                                 .then(() => harnessSetMcpConfig(mcpFs, mcpWin, mcpNet, mcpWeb))
@@ -2120,7 +2112,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                         )}
                       </div>
                     )}
-                    <div className="harness-tools-popover__hint type-tiny">
+                    <div className={styles.toolsHint}>
                       Active immediately on /mcp; Codex refreshes its tool list automatically when idle.
                     </div>
                   </div>
@@ -2140,37 +2132,37 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
               />
             </div>
 
-            <div className="harness-composer-card">
+            <div className={styles.composerCard}>
               {filteredSlashCommands.length > 0 && (
-                <div className="harness-slash-menu" role="listbox" aria-label="Slash commands">
+                <div className={styles.slashMenu} role="listbox" aria-label="Slash commands">
                   {filteredSlashCommands.map((cmd, idx) => (
                     <button
                       key={cmd.id}
                       type="button"
                       role="option"
                       aria-selected={idx === slashIndex}
-                      className={`harness-slash-item${idx === slashIndex ? " harness-slash-item--active" : ""}`}
+                      className={`${styles.slashItem}${idx === slashIndex ? ` ${styles.slashItemActive}` : ""}`}
                       onMouseEnter={() => setSlashIndex(idx)}
                       onMouseDown={(e) => {
                         e.preventDefault();
                         void runSlashCommand(cmd);
                       }}
                     >
-                      <span className="harness-slash-item__cmd">{cmd.label}</span>
-                      <span className="harness-slash-item__desc type-tiny">{cmd.desc}</span>
+                      <span className={styles.slashCmd}>{cmd.label}</span>
+                      <span className={styles.slashDesc}>{cmd.desc}</span>
                     </button>
                   ))}
                 </div>
               )}
 
               {attachedImages.length > 0 && (
-                <div className="harness-paste-strip">
+                <div className={styles.pasteStrip}>
                   {attachedImages.map((img) => (
-                    <div key={img.id} className="harness-paste-thumb">
-                      <img src={img.dataUrl} alt={img.name} className="harness-paste-thumb__img" />
+                    <div key={img.id} className={styles.pasteThumb}>
+                      <img src={img.dataUrl} alt={img.name} className={styles.pasteImg} />
                       <button
                         type="button"
-                        className="harness-paste-thumb__remove"
+                        className={styles.pasteRemove}
                         title="Remove image"
                         onClick={() =>
                           setAttachedImages((prev) => prev.filter((x) => x.id !== img.id))
@@ -2181,10 +2173,10 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                     </div>
                   ))}
                   {visionSeats.length > 0 && (
-                    <div className="harness-paste-vision-pick">
-                      <span className="type-tiny">👁 Vision:</span>
+                    <div className={styles.pasteVisionPick}>
+                      <span>👁 Vision:</span>
                       <select
-                        className="harness-seat-select"
+                        className={styles.seatSelect}
                         title="Seat for image processing"
                         value={visionSeatId}
                         onChange={(e) => setVisionSeatId(e.target.value)}
@@ -2201,13 +2193,13 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
               )}
 
               {attachedImages.length > 0 && visionSeats.length === 0 && (
-                <div className="harness-vision-warn type-tiny">
+                <div className={styles.visionWarn}>
                   VISION is disabled on running engines — enable VISION (mmproj) on a seat in OPS to send images.
                 </div>
               )}
 
               <textarea
-                className="harness-composer__textarea"
+                className={styles.textarea}
                 placeholder={visionSeats.length > 0 ? "Do anything... (Ctrl+V to paste images)" : "Do anything..."}
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
@@ -2244,20 +2236,20 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                   }
                 }}
               />
-              <div className="harness-composer__footer">
+              <div className={styles.composerFooter}>
                 <button
                   type="button"
-                  className="harness-icon-btn"
+                  className={styles.iconBtn}
                   title="New chat"
                   onClick={() => setActiveThreadId(null)}
                 >
                   +
                 </button>
 
-                <div className="harness-composer__right">
+                <div className={styles.composerRight}>
                   {reasoningCaps?.supported && reasoningCaps.levels.length > 0 && (
                     <select
-                      className="harness-seat-select"
+                      className={styles.seatSelect}
                       title="Thinking effort"
                       value={effort}
                       onChange={(e) => setEffort(e.target.value)}
@@ -2272,7 +2264,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                   )}
 
                   <select
-                    className="harness-seat-select"
+                    className={styles.seatSelect}
                     value={selectedSeatId}
                     onChange={(e) => setSelectedSeatId(e.target.value)}
                   >
@@ -2291,7 +2283,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                     <>
                       <button
                         type="button"
-                        className="harness-send-btn"
+                        className={styles.sendBtn}
                         title="Interject / steer active turn"
                         disabled={!prompt.trim() || busy}
                         onClick={handleSend}
@@ -2300,7 +2292,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                       </button>
                       <button
                         type="button"
-                        className="harness-send-btn harness-send-btn--stop"
+                        className={`${styles.sendBtn} ${styles.sendBtnStop}`}
                         title="Stop turn"
                         onClick={handleInterrupt}
                       >
@@ -2310,7 +2302,7 @@ export default function HarnessWorkspace({ stack, visible = true }: Props) {
                   ) : (
                     <button
                       type="button"
-                      className="harness-send-btn"
+                      className={styles.sendBtn}
                       title="Send"
                       disabled={
                         (!prompt.trim() && attachedImages.length === 0) ||

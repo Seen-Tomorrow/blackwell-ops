@@ -1,4 +1,5 @@
 import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import styles from "./HarnessMarkdown.module.css";
 
 export type MarkdownBlock =
   | { type: "heading"; level: 1 | 2 | 3; text: string }
@@ -134,7 +135,7 @@ function renderInline(text: string): ReactNode[] {
   return parts.map((part, idx) => {
     if (part.startsWith("`") && part.endsWith("`") && part.length >= 2) {
       return (
-        <code key={idx} className="harness-md-inline-code">
+        <code key={idx} className={styles.inlineCode}>
           {part.slice(1, -1)}
         </code>
       );
@@ -169,30 +170,32 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
   };
 
   return (
-    <div className="harness-md-codeblock">
-      <div className="harness-md-codeblock__header type-tiny">
+    <div className={styles.codeblock}>
+      <div className={styles.codeHeader}>
         <span>{lang || "code"}</span>
-        <button type="button" className="harness-btn type-tiny" onClick={handleCopy}>
+        <button type="button" className={styles.copyBtn} onClick={handleCopy}>
           {copied ? "COPIED" : "COPY"}
         </button>
       </div>
-      <pre className="harness-md-codeblock__pre type-label">
+      <pre className={styles.codePre}>
         <code>{code}</code>
       </pre>
     </div>
   );
 }
 
+const HEADING_CLASS = { 1: styles.h1, 2: styles.h2, 3: styles.h3 } as const;
+
 const HarnessMarkdown = memo(function HarnessMarkdown({ content }: { content: string }) {
   const blocks = useMemo(() => parseMarkdownBlocks(content), [content]);
   return (
-    <div className="harness-md">
+    <div className={styles.md}>
       {blocks.map((block, idx) => {
         switch (block.type) {
           case "heading": {
             const Tag = block.level === 1 ? "h1" : block.level === 2 ? "h2" : "h3";
             return (
-              <Tag key={idx} className={`harness-md-h${block.level}`}>
+              <Tag key={idx} className={HEADING_CLASS[block.level]}>
                 {renderInline(block.text)}
               </Tag>
             );
@@ -201,8 +204,8 @@ const HarnessMarkdown = memo(function HarnessMarkdown({ content }: { content: st
             return <CodeBlock key={idx} lang={block.lang} code={block.code} />;
           case "table":
             return (
-              <div key={idx} className="harness-md-table-wrap">
-                <table className="harness-md-table type-label">
+              <div key={idx} className={styles.tableWrap}>
+                <table className={styles.table}>
                   <thead>
                     <tr>
                       {block.headers.map((h, hi) => (
@@ -224,13 +227,13 @@ const HarnessMarkdown = memo(function HarnessMarkdown({ content }: { content: st
             );
           case "quote":
             return (
-              <blockquote key={idx} className="harness-md-quote">
+              <blockquote key={idx} className={styles.quote}>
                 {renderInline(block.text)}
               </blockquote>
             );
           case "ul":
             return (
-              <ul key={idx} className="harness-md-list">
+              <ul key={idx} className={styles.list}>
                 {block.items.map((item, ii) => (
                   <li key={ii}>{renderInline(item)}</li>
                 ))}
@@ -238,7 +241,7 @@ const HarnessMarkdown = memo(function HarnessMarkdown({ content }: { content: st
             );
           case "ol":
             return (
-              <ol key={idx} className="harness-md-list harness-md-list--ol">
+              <ol key={idx} className={styles.list}>
                 {block.items.map((item, ii) => (
                   <li key={ii}>{renderInline(item)}</li>
                 ))}
@@ -246,7 +249,7 @@ const HarnessMarkdown = memo(function HarnessMarkdown({ content }: { content: st
             );
           case "paragraph":
             return (
-              <p key={idx} className="harness-md-p">
+              <p key={idx} className={styles.p}>
                 {renderInline(block.text)}
               </p>
             );

@@ -53,7 +53,6 @@ import HarnessFusionStrip from "../HarnessFusionStrip";
 import HarnessMarkdown from "../harness/HarnessMarkdown";
 import NativeDiffDrawer from "./NativeDiffDrawer";
 import NativeSettingsPopover from "./NativeSettingsPopover";
-import "../../styles/harness-page.css";
 import styles from "./NativeHarnessWorkspace.module.css";
 
 type Props = {

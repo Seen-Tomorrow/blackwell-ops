@@ -1,0 +1,200 @@
+/* Co-located styles for HarnessCtxGauge (replaces .harness-ctx* from harness-page.css). */
+
+.wrap {
+  position: relative;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.compactInline {
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid var(--warn);
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  color: var(--warn);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg) 70%, transparent);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.pill:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.ring {
+  transform: rotate(-90deg);
+  flex-shrink: 0;
+}
+
+.ringTrack {
+  fill: none;
+  stroke: var(--border);
+  stroke-width: 2.2;
+}
+
+.ringArc {
+  fill: none;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 220ms ease;
+}
+
+.ringOk {
+  stroke: var(--accent-bright);
+}
+
+.ringWarn {
+  stroke: var(--warn);
+}
+
+.ringDanger {
+  stroke: var(--danger);
+}
+
+.readout {
+  color: var(--text);
+}
+
+.pct {
+  color: var(--text-muted);
+}
+
+.kv {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent-bright);
+}
+
+.popover {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  width: 272px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.popoverDual {
+  width: 496px;
+}
+
+.dualCols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.compacted {
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent-bright);
+  font-size: 11px;
+}
+
+.popoverHead {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.bar {
+  height: 7px;
+  border-radius: 9999px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  display: flex;
+}
+
+.barSeg {
+  height: 100%;
+  transition: width 220ms ease;
+}
+
+.barCached {
+  background: var(--accent-bright);
+}
+
+.barFresh {
+  background: var(--info);
+}
+
+.barOut {
+  background: var(--warn);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cellLabel {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.cellVal {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.compactBtn {
+  width: 100%;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent-bright);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.compactBtn:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.compactBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

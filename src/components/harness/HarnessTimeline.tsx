@@ -1,6 +1,14 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { HarnessTimelineItem } from "../../lib/harnessClient";
 import HarnessMarkdown from "./HarnessMarkdown";
+import styles from "./HarnessTimeline.module.css";
+
+const TONE_CLASS: Record<"ok" | "warn" | "err" | "neutral", string> = {
+  ok: styles.toneOk,
+  warn: styles.toneWarn,
+  err: styles.toneErr,
+  neutral: "",
+};
 
 const ReasoningAccordion = memo(function ReasoningAccordion({
   text,
@@ -13,16 +21,16 @@ const ReasoningAccordion = memo(function ReasoningAccordion({
   if (!text.trim()) return null;
 
   return (
-    <div className="harness-thinking">
+    <div className={styles.thinking}>
       <button
         type="button"
-        className="harness-thinking__toggle type-tiny"
+        className={styles.thinkingToggle}
         onClick={() => setOpen((v) => !v)}
       >
         <span>{open ? "▾" : "▸"}</span>
         <span>{isRunning ? "Thinking..." : "Thought process"}</span>
       </button>
-      {open && <pre className="harness-thinking__body type-tiny">{text}</pre>}
+      {open && <pre className={styles.thinkingBody}>{text}</pre>}
     </div>
   );
 });
@@ -91,26 +99,26 @@ const WinInstrumentWidget = memo(function WinInstrumentWidget({
 
   if (showRaw) {
     return (
-      <div className="harness-win-widget">
-        <div className="harness-win-widget__bar">
-          <span className="type-tiny">RAW OUTPUT</span>
+      <div className={styles.winWidget}>
+        <div className={styles.winBar}>
+          <span>RAW OUTPUT</span>
           <button
             type="button"
-            className="harness-win-widget__toggle type-tiny"
+            className={styles.winToggle}
             onClick={() => setShowRaw(false)}
           >
             Card view
           </button>
         </div>
-        <pre className="harness-tool-card__out type-tiny">{output}</pre>
+        <pre className={styles.toolOut}>{output}</pre>
       </div>
     );
   }
 
   return (
-    <div className="harness-win-widget">
-      <div className="harness-win-widget__bar">
-        <span className="type-tiny">
+    <div className={styles.winWidget}>
+      <div className={styles.winBar}>
+        <span>
           {kind === "disk"
             ? "DISK HEALTH"
             : kind === "events"
@@ -123,30 +131,30 @@ const WinInstrumentWidget = memo(function WinInstrumentWidget({
         </span>
         <button
           type="button"
-          className="harness-win-widget__toggle type-tiny"
+          className={styles.winToggle}
           onClick={() => setShowRaw(true)}
         >
           Raw
         </button>
       </div>
       {parsedHw ? (
-        <div className="harness-win-widget__rows">
+        <div className={styles.winRows}>
           {parsedHw.devices.slice(0, 10).map((dev, i) => (
             <div
               key={i}
-              className={`harness-hw-card harness-win-widget__row--${dev.tone}`}
+              className={`${styles.hwCard}${TONE_CLASS[dev.tone] ? ` ${TONE_CLASS[dev.tone]}` : ""}`}
               title={dev.instanceId}
             >
-              <div className="harness-hw-card__top">
-                <span className="harness-hw-card__cls type-tiny">{dev.cls}</span>
-                <span className="harness-hw-card__name type-tiny">{dev.name}</span>
-                <span className="harness-hw-card__meta type-tiny">{dev.meta}</span>
+              <div className={styles.hwTop}>
+                <span className={styles.hwCls}>{dev.cls}</span>
+                <span className={styles.hwName}>{dev.name}</span>
+                <span className={styles.hwMeta}>{dev.meta}</span>
               </div>
               {dev.chain.length > 0 && (
-                <div className="harness-hw-card__chain type-tiny">
+                <div className={styles.hwChain}>
                   {dev.chain.map((hop, j) => (
-                    <span key={j} className="harness-hw-card__hop">
-                      {j > 0 && <span className="harness-hw-card__arrow">←</span>}
+                    <span key={j} className={styles.hwHop}>
+                      {j > 0 && <span className={styles.hwArrow}>←</span>}
                       <span>{hop}</span>
                     </span>
                   ))}
@@ -155,16 +163,16 @@ const WinInstrumentWidget = memo(function WinInstrumentWidget({
             </div>
           ))}
           {parsedHw.devices.length > 10 && (
-            <div className="harness-win-widget__more type-tiny">
+            <div className={styles.winMore}>
               +{parsedHw.devices.length - 10} more devices (click Raw)
             </div>
           )}
         </div>
       ) : (
-        <div className="harness-win-widget__rows">
+        <div className={styles.winRows}>
           {lines.slice(0, 14).map((line, i) => {
             const lower = line.toLowerCase();
-            const tone =
+            const tone: "ok" | "warn" | "err" | "neutral" =
               lower.includes("critical") ||
               lower.includes("unhealthy") ||
               lower.includes("error") ||
@@ -182,13 +190,13 @@ const WinInstrumentWidget = memo(function WinInstrumentWidget({
                     ? "ok"
                     : "neutral";
             return (
-              <div key={i} className={`harness-win-widget__row harness-win-widget__row--${tone} type-tiny`}>
+              <div key={i} className={`${styles.winRow}${TONE_CLASS[tone] ? ` ${TONE_CLASS[tone]}` : ""}`}>
                 {line}
               </div>
             );
           })}
           {lines.length > 14 && (
-            <div className="harness-win-widget__more type-tiny">
+            <div className={styles.winMore}>
               +{lines.length - 14} more lines (click Raw)
             </div>
           )}
@@ -255,69 +263,69 @@ const ToolCard = memo(function ToolCard({ item }: { item: HarnessTimelineItem })
 
   return (
     <div
-      className={`harness-tool-card ${
+      className={`${styles.toolCard}${
         item.guardFlag?.action === "blocked"
-          ? "harness-tool-card--guard-blocked"
+          ? ` ${styles.toolCardGuardBlocked}`
           : item.guardFlag?.action === "prompted"
-            ? "harness-tool-card--guard-prompted"
+            ? ` ${styles.toolCardGuardPrompted}`
             : item.status === "failed"
-              ? "harness-tool-card--failed"
+              ? ` ${styles.toolCardFailed}`
               : isInProgress
-                ? "harness-tool-card--running"
+                ? ` ${styles.toolCardRunning}`
                 : ""
       }`}
     >
       <button
         type="button"
-        className="harness-tool-card__header"
+        className={styles.toolHeader}
         onClick={() => {
           userToggledRef.current = true;
           setOpen((v) => !v);
         }}
       >
-        <span className="harness-tool-card__badge type-tiny">{badge}</span>
+        <span className={styles.toolBadge}>{badge}</span>
         {item.guardFlag && (
           <span
-            className={`harness-tool-card__guard-pill type-tiny ${
+            className={`${styles.toolGuardPill} ${
               item.guardFlag.action === "blocked"
-                ? "harness-tool-card__guard-pill--blocked"
-                : "harness-tool-card__guard-pill--prompted"
+                ? styles.toolGuardBlocked
+                : styles.toolGuardPrompted
             }`}
             title={`Delete Guard: ${item.guardFlag.reason}`}
           >
             {item.guardFlag.action === "blocked" ? "GUARD BLOCKED" : "GUARD ASK"}
           </span>
         )}
-        <span className="harness-tool-card__preview type-tiny">{preview}</span>
+        <span className={styles.toolPreview}>{preview}</span>
         <span
-          className={`harness-tool-card__status type-tiny${
-            isInProgress ? " harness-tool-card__status--running" : ""
+          className={`${styles.toolStatus}${
+            isInProgress ? ` ${styles.toolStatusRunning}` : ""
           }`}
         >
-          {isInProgress && <span className="harness-tool-card__pulse" aria-hidden="true" />}
+          {isInProgress && <span className={styles.toolPulse} aria-hidden="true" />}
           {statusLabel} {open ? "▾" : "▸"}
         </span>
       </button>
       {open && (
-        <div className="harness-tool-card__body">
+        <div className={styles.toolBody}>
           {item.guardFlag && (
-            <div className="harness-tool-card__guard-note type-tiny">
+            <div className={styles.toolGuardNote}>
               DELETE GUARD · {item.guardFlag.reason} (
               {item.guardFlag.action === "blocked" ? "blocked" : "approval requested"})
             </div>
           )}
           {item.command && !isMcpCmd && (
-            <pre className="harness-tool-card__cmd type-tiny">$ {item.command}</pre>
+            <pre className={styles.toolCmd}>$ {item.command}</pre>
           )}
-          {item.diff && <pre className="harness-tool-card__out type-tiny">{item.diff}</pre>}
+          {item.diff && <pre className={styles.toolOut}>{item.diff}</pre>}
           {item.output &&
             (winKind ? (
               <WinInstrumentWidget kind={winKind} output={item.output} />
             ) : (
-              <pre className="harness-tool-card__out type-tiny">{item.output}</pre>
+              <pre className={styles.toolOut}>{item.output}</pre>
             ))}
           {!item.command && !item.diff && !item.output && item.text && (
-            <pre className="harness-tool-card__out type-tiny">{item.text}</pre>
+            <pre className={styles.toolOut}>{item.text}</pre>
           )}
         </div>
       )}
@@ -352,16 +360,16 @@ const HarnessTimeline = memo(function HarnessTimeline({
   }, [items]);
 
   return (
-    <div ref={scrollRef} className="harness-timeline" onScroll={handleScroll}>
-      <div className="harness-thread-col">
+    <div ref={scrollRef} className={styles.timeline} onScroll={handleScroll}>
+      <div className={styles.threadCol}>
         {items.map((item) => {
           if (item.type === "userMessage") {
             return (
-              <div key={item.id} className="harness-msg-user type-body">
+              <div key={item.id} className={styles.msgUser}>
                 {item.images && item.images.length > 0 && (
-                  <div className="harness-msg-images">
+                  <div className={styles.msgImages}>
                     {item.images.map((src, idx) => (
-                      <img key={idx} src={src} alt="" className="harness-msg-image" />
+                      <img key={idx} src={src} alt="" className={styles.msgImage} />
                     ))}
                   </div>
                 )}
@@ -383,7 +391,7 @@ const HarnessTimeline = memo(function HarnessTimeline({
           if (item.type === "agentMessage") {
             if (!item.text.trim()) return null;
             return (
-              <div key={item.id} className="harness-msg-assistant">
+              <div key={item.id} className={styles.msgAssistant}>
                 <HarnessMarkdown content={item.text} />
               </div>
             );
@@ -393,17 +401,17 @@ const HarnessTimeline = memo(function HarnessTimeline({
           }
           if (item.filePath) {
             return (
-              <div key={item.id} className="harness-tool-card">
-                <div className="harness-tool-card__header">
-                  <span className="harness-tool-card__badge type-tiny">VIEW</span>
-                  <span className="harness-tool-card__preview type-tiny">{item.filePath}</span>
+              <div key={item.id} className={styles.toolCard}>
+                <div className={styles.toolHeader}>
+                  <span className={styles.toolBadge}>VIEW</span>
+                  <span className={styles.toolPreview}>{item.filePath}</span>
                 </div>
               </div>
             );
           }
           return (
-            <div key={item.id} className="harness-card">
-              <pre className="harness-card__pre type-body">{item.text}</pre>
+            <div key={item.id} className={styles.card}>
+              <pre className={styles.cardPre}>{item.text}</pre>
             </div>
           );
         })}

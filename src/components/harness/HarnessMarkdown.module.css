@@ -1,0 +1,112 @@
+/* Co-located styles for HarnessMarkdown (replaces .harness-md* from harness-page.css). */
+
+.md {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: var(--harness-chat-size, 14px);
+  line-height: 1.55;
+}
+
+.h1,
+.h2,
+.h3 {
+  margin: 4px 0 0;
+  font-weight: 600;
+}
+
+.p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.list {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.quote {
+  margin: 0;
+  padding: 4px 10px;
+  border-left: 2px solid var(--accent);
+  color: var(--text-muted);
+}
+
+.inlineCode {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--bg);
+  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
+.codeblock {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--surface) 60%, var(--bg));
+  overflow: hidden;
+}
+
+.codeHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: var(--type-tiny);
+}
+
+.copyBtn {
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-sunken);
+  color: var(--text);
+  font-size: var(--type-tiny);
+  cursor: pointer;
+}
+
+.copyBtn:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.codePre {
+  margin: 0;
+  padding: 8px 10px;
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+}
+
+.tableWrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--type-label);
+}
+
+.table th,
+.table td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+
+.table th {
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  font-weight: 600;
+}
+
+.table tr:last-child td {
+  border-bottom: none;
+}

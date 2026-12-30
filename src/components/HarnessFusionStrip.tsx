@@ -16,6 +16,7 @@ import FusionDualStage, { type FusionPaneIdentity } from "./FusionDualStage";
 import FusionPane from "./FusionPane";
 import HarnessSwarmStrip from "./harness/HarnessSwarmStrip";
 import { buildSwarmSummary } from "./harness/swarmTelemetry";
+import styles from "./HarnessFusionStrip.module.css";
 
 type FusionLayout = "swarm" | "side" | "stack" | "single";
 
@@ -162,32 +163,30 @@ export default function HarnessFusionStrip({
   const effectiveSwarm = layout === "swarm" && !anyLoading && liveEntries.length > 0;
 
   return (
-    <div className="harness-fusion">
-      <div className={`harness-fusion-bar ${!collapsed ? "harness-fusion-bar--open" : ""}`}>
-        <div className="harness-topbar__group">
+    <div className={styles.fusion}>
+      <div className={`${styles.bar}${!collapsed ? ` ${styles.barOpen}` : ""}`}>
+        <div className={styles.group}>
           <button
             type="button"
-            className="harness-btn type-label"
+            className={styles.toggleBtn}
             onClick={toggleCollapsed}
           >
             {collapsed ? "▸ FUSION TELEMETRY" : "▾ FUSION TELEMETRY"}
           </button>
           {collapsed && liveEntries.length > 0 && (
-            <span className="type-tiny harness-fusion-summary">
+            <span className={styles.summary}>
               {liveEntries.map((e) => `${e.alias || e.model_name} :${e.port}`).join(" · ")}
             </span>
           )}
         </div>
 
         {!collapsed && liveEntries.length >= 1 && (
-          <div className="harness-topbar__group">
+          <div className={styles.group}>
             {modeOptions.map((mode) => (
               <button
                 key={mode}
                 type="button"
-                className={`harness-fusion-mode-btn type-tiny ${
-                  layout === mode ? "harness-fusion-mode-btn--active" : ""
-                }`}
+                className={`${styles.modeBtn}${layout === mode ? ` ${styles.modeBtnActive}` : ""}`}
                 onClick={() => chooseLayout(mode)}
               >
                 {mode === "swarm" ? "FLUX" : mode.toUpperCase()}
@@ -199,40 +198,40 @@ export default function HarnessFusionStrip({
 
       {!collapsed && visible && (
         <div
-          className={`harness-fusion-screen phosphor-screen-inner phosphor-display-surface ${
+          className={`${styles.screen} phosphor-screen-inner phosphor-display-surface${
             effectiveSwarm
-              ? "harness-fusion-screen--swarm"
+              ? ` ${styles.screenSwarm}`
               : isDual && layout === "stack"
-                ? "harness-fusion-screen--stack"
+                ? ` ${styles.screenStack}`
                 : ""
           }`}
         >
           {liveEntries.length === 0 ? (
-            <div className="harness-fusion-empty type-label">
+            <div className={styles.empty}>
               No running engines — launch endpoints in OPS for live fusion telemetry.
             </div>
           ) : anyLoading ? (
-            <div className="harness-boot-strip">
+            <div className={styles.bootStrip}>
               {liveEntries.map((entry) => {
                 const loading = entry.status === "LOADING";
                 return (
-                  <div key={entry.idx} className="harness-boot-card">
-                    <div className="harness-boot-card__top">
-                      <span className="type-label">
+                  <div key={entry.idx} className={styles.bootCard}>
+                    <div className={styles.bootCardTop}>
+                      <span>
                         {entry.alias || entry.model_name} · :{entry.port}
                       </span>
                       <span
-                        className={`harness-boot-pill type-tiny ${
-                          loading ? "harness-boot-pill--loading" : "harness-boot-pill--ready"
+                        className={`${styles.bootPill} ${
+                          loading ? styles.bootPillLoading : styles.bootPillReady
                         }`}
                       >
                         {loading ? "BOOTING" : "READY"}
                       </span>
                     </div>
-                    <div className="harness-boot-bar">
+                    <div className={styles.bootBar}>
                       <div
-                        className={`harness-boot-bar__fill ${
-                          loading ? "harness-boot-bar__fill--loading" : "harness-boot-bar__fill--ready"
+                        className={`${styles.bootBarFill} ${
+                          loading ? styles.bootBarFillLoading : styles.bootBarFillReady
                         }`}
                       />
                     </div>

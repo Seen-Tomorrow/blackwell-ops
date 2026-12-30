@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { HarnessSeat } from "../../lib/harnessBinding";
 import type { HarnessThreadState } from "../../lib/harnessClient";
+import styles from "./HarnessCtxGauge.module.css";
 
 type TokenUsage = HarnessThreadState["tokenUsage"];
 
@@ -55,45 +56,45 @@ function SeatFuelColumn({
   const outBarPct = Math.min(100 - cachedBarPct - freshBarPct, (out / nCtx) * 100);
 
   return (
-    <div className="harness-ctx-col">
-      <div className="harness-ctx-popover__head">
+    <div className={styles.col}>
+      <div className={styles.popoverHead}>
         <span>{seat ? `${seat.alias} :${seat.port}` : label}</span>
-        <span className="harness-ctx-pct">{fillPct.toFixed(1)}%</span>
+        <span className={styles.pct}>{fillPct.toFixed(1)}%</span>
       </div>
-      <div className="harness-ctx-bar" title="Cached KV / Fresh Prompt / Output">
+      <div className={styles.bar} title="Cached KV / Fresh Prompt / Output">
         <div
-          className="harness-ctx-bar__seg harness-ctx-bar__seg--cached"
+          className={`${styles.barSeg} ${styles.barCached}`}
           style={{ width: `${cachedBarPct}%` }}
         />
         <div
-          className="harness-ctx-bar__seg harness-ctx-bar__seg--fresh"
+          className={`${styles.barSeg} ${styles.barFresh}`}
           style={{ width: `${freshBarPct}%` }}
         />
         <div
-          className="harness-ctx-bar__seg harness-ctx-bar__seg--out"
+          className={`${styles.barSeg} ${styles.barOut}`}
           style={{ width: `${outBarPct}%` }}
         />
       </div>
-      <div className="harness-ctx-grid">
-        <div className="harness-ctx-cell">
-          <span className="harness-ctx-cell__label">CONTEXT</span>
-          <span className="harness-ctx-cell__val">
+      <div className={styles.grid}>
+        <div className={styles.cell}>
+          <span className={styles.cellLabel}>CONTEXT</span>
+          <span className={styles.cellVal}>
             {fmtTok(used)} / {fmtTok(nCtx)}
           </span>
         </div>
-        <div className="harness-ctx-cell">
-          <span className="harness-ctx-cell__label">KV CACHE</span>
-          <span className="harness-ctx-cell__val">
+        <div className={styles.cell}>
+          <span className={styles.cellLabel}>KV CACHE</span>
+          <span className={styles.cellVal}>
             {cachePct}% ({fmtTok(cached)})
           </span>
         </div>
-        <div className="harness-ctx-cell">
-          <span className="harness-ctx-cell__label">OUT / THINK</span>
-          <span className="harness-ctx-cell__val">{fmtTok(out)}</span>
+        <div className={styles.cell}>
+          <span className={styles.cellLabel}>OUT / THINK</span>
+          <span className={styles.cellVal}>{fmtTok(out)}</span>
         </div>
-        <div className="harness-ctx-cell">
-          <span className="harness-ctx-cell__label">TOTAL</span>
-          <span className="harness-ctx-cell__val">{fmtTok(usage?.totalTokens ?? 0)}</span>
+        <div className={styles.cell}>
+          <span className={styles.cellLabel}>TOTAL</span>
+          <span className={styles.cellVal}>{fmtTok(usage?.totalTokens ?? 0)}</span>
         </div>
       </div>
     </div>
@@ -132,18 +133,21 @@ export default function HarnessCtxGauge({
   const wUsed = workerUsage?.lastInput ?? 0;
   const wPct = Math.min(100, Math.round((wUsed / wCtx) * 100));
 
+  const ringToneClass =
+    tone === "danger" ? styles.ringDanger : tone === "warn" ? styles.ringWarn : styles.ringOk;
+
   return (
-    <div className="harness-ctx-wrap">
+    <div className={styles.wrap}>
       {compacting ? (
-        <span className="harness-ctx-compacted">Compacting...</span>
+        <span className={styles.compacted}>Compacting...</span>
       ) : compactedAt ? (
-        <span className="harness-ctx-compacted">Compacted</span>
+        <span className={styles.compacted}>Compacted</span>
       ) : null}
 
       {fillPct >= 75 && onCompact && !compacting && (
         <button
           type="button"
-          className="harness-ctx-compact-inline"
+          className={styles.compactInline}
           disabled={busy}
           onClick={onCompact}
           title="Compact conversation context"
@@ -154,14 +158,14 @@ export default function HarnessCtxGauge({
 
       <button
         type="button"
-        className={`harness-ctx-pill harness-ctx-pill--${tone}`}
+        className={styles.pill}
         onClick={() => setOpen((v) => !v)}
         title="Context window & KV cache telemetry"
       >
-        <svg className="harness-ctx-ring" width="18" height="18" viewBox="0 0 18 18" aria-hidden>
-          <circle className="harness-ctx-ring__track" cx="9" cy="9" r={r} />
+        <svg className={styles.ring} width="18" height="18" viewBox="0 0 18 18" aria-hidden>
+          <circle className={styles.ringTrack} cx="9" cy="9" r={r} />
           <circle
-            className={`harness-ctx-ring__arc harness-ctx-ring__arc--${tone}`}
+            className={`${styles.ringArc} ${ringToneClass}`}
             cx="9"
             cy="9"
             r={r}
@@ -169,21 +173,21 @@ export default function HarnessCtxGauge({
             strokeDashoffset={dashOffset}
           />
         </svg>
-        <span className="harness-ctx-readout">
+        <span className={styles.readout}>
           {fmtTok(used)} / {fmtTok(nCtx)}
         </span>
-        <span className="harness-ctx-pct">{fillPct.toFixed(0)}%</span>
-        {cached > 0 && <span className="harness-ctx-kv">⚡ {cachePct}%</span>}
+        <span className={styles.pct}>{fillPct.toFixed(0)}%</span>
+        {cached > 0 && <span className={styles.kv}>⚡ {cachePct}%</span>}
         {hasDual && (
-          <span className="harness-ctx-pct">
+          <span className={styles.pct}>
             · W {fmtTok(wUsed)} ({wPct}%)
           </span>
         )}
       </button>
 
       {open && (
-        <div className={`harness-ctx-popover ${hasDual ? "harness-ctx-popover--dual" : ""}`}>
-          <div className={hasDual ? "harness-ctx-dual-cols" : ""}>
+        <div className={`${styles.popover}${hasDual ? ` ${styles.popoverDual}` : ""}`}>
+          <div className={hasDual ? styles.dualCols : undefined}>
             <SeatFuelColumn label="BRAIN" seat={brainSeat} nCtx={nCtx} usage={brainUsage} />
             {hasDual && (
               <SeatFuelColumn label="WORKER" seat={workerSeat} nCtx={wCtx} usage={workerUsage} />
@@ -193,7 +197,7 @@ export default function HarnessCtxGauge({
           {onCompact && (
             <button
               type="button"
-              className="harness-btn harness-btn--primary harness-ctx-compact-btn"
+              className={styles.compactBtn}
               disabled={busy || compacting || used === 0}
               onClick={() => {
                 setOpen(false);

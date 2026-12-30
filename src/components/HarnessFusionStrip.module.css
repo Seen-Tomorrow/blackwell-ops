@@ -1,0 +1,173 @@
+/* Co-located styles for HarnessFusionStrip (replaces .harness-fusion* and .harness-boot* from harness-page.css). */
+
+.fusion {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+}
+
+.barOpen {
+  border-bottom: 1px solid var(--border);
+}
+
+.group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.toggleBtn {
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-sunken);
+  color: var(--text);
+  font-size: var(--type-label);
+  cursor: pointer;
+}
+
+.toggleBtn:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.summary {
+  color: var(--text-muted);
+  font-size: var(--type-tiny);
+}
+
+.modeBtn {
+  padding: 3px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-muted);
+  font-size: var(--type-tiny);
+  cursor: pointer;
+}
+
+.modeBtn:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.modeBtnActive {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent-bright);
+}
+
+.screen {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 156px;
+  min-height: 146px;
+  overflow: hidden;
+}
+
+.screenStack {
+  height: 304px;
+}
+
+.screenSwarm {
+  height: 176px;
+  min-height: 160px;
+}
+
+.empty {
+  margin: auto;
+  color: var(--text-muted);
+  font-size: var(--type-label);
+}
+
+.bootStrip {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 20px;
+}
+
+.bootCard {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 70%, var(--bg));
+}
+
+.bootCardTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--type-label);
+}
+
+.bootPill {
+  padding: 2px 7px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  font-size: var(--type-tiny);
+}
+
+.bootPillLoading {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+.bootPillReady {
+  border-color: var(--accent);
+  color: var(--accent-bright);
+}
+
+.bootBar {
+  height: 5px;
+  border-radius: 9999px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  position: relative;
+}
+
+.bootBarFill {
+  height: 100%;
+  border-radius: 9999px;
+}
+
+.bootBarFillReady {
+  width: 100%;
+  background: var(--accent-bright);
+}
+
+.bootBarFillLoading {
+  width: 38%;
+  background: var(--warn);
+  animation: harnessBootSlide 1.2s ease-in-out infinite;
+}
+
+@keyframes harnessBootSlide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
