@@ -1,4 +1,4 @@
-import "../styles/stack-page.css";
+import styles from "./StackView.module.css";
 import { useEffect, useRef, useState } from "react";
 import EngineBanner from "./EngineBanner";
 import AnsiText from "./AnsiText";
@@ -38,11 +38,21 @@ function rowPhase(status: string, fusionPhase?: string): RowPhase {
 
 function phaseDotClass(key: string): string {
   switch (key) {
-    case "pp": return "status-loading";
-    case "tg": return "status-online";
-    case "loading": return "status-loading";
-    case "error": return "status-error";
-    default: return "status-offline";
+    case "pp": return styles.dotLoading;
+    case "tg": return styles.dotOnline;
+    case "loading": return styles.dotLoading;
+    case "error": return styles.dotError;
+    default: return styles.dotOffline;
+  }
+}
+
+function phaseStateClass(key: string): string {
+  switch (key) {
+    case "pp": return styles.statePp;
+    case "tg": return styles.stateTg;
+    case "loading": return styles.stateLoading;
+    case "error": return styles.stateError;
+    default: return "";
   }
 }
 
@@ -72,12 +82,12 @@ function StackRow({
   const vramGb = entry.vram_mib ? (entry.vram_mib / 1024).toFixed(1) : null;
 
   return (
-    <div className={`stack-item${expanded ? " is-open" : ""}`}>
+    <div className={`${styles.item}${expanded ? ` ${styles.itemOpen}` : ""}`}>
       <div
         role="row"
         tabIndex={0}
         aria-expanded={expanded}
-        className="stack-row"
+        className={styles.row}
         onClick={onToggle}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
@@ -86,32 +96,32 @@ function StackRow({
           }
         }}
       >
-        <span className="stack-row__cell stack-row__slot">
+        <span className={`${styles.cell} ${styles.slot}`}>
           {String(entry.idx + 1).padStart(2, "0")}
         </span>
-        <span className="stack-row__cell stack-row__engine" title={entry.alias}>
+        <span className={`${styles.cell} ${styles.engine}`} title={entry.alias}>
           {alias}
         </span>
-        <span className="stack-row__cell stack-row__model" title={entry.model_path || entry.model_name}>
+        <span className={`${styles.cell} ${styles.model}`} title={entry.model_path || entry.model_name}>
           {entry.model_name && entry.model_name !== "none" ? entry.model_name : "—"}
         </span>
-        <span className="stack-row__cell stack-row__gpu">{entry.gpu || "—"}</span>
-        <span className="stack-row__cell stack-row__port">:{entry.port}</span>
-        <span className={`stack-row__cell stack-row__state stack-row__state--${phase.key}`}>
-          <span className={`status-dot ${phaseDotClass(phase.key)}`} aria-hidden />
+        <span className={`${styles.cell} ${styles.gpu}`}>{entry.gpu || "—"}</span>
+        <span className={`${styles.cell} ${styles.port}`}>:{entry.port}</span>
+        <span className={`${styles.cell} ${styles.state} ${phaseStateClass(phase.key)}`}>
+          <span className={`${styles.dot} ${phaseDotClass(phase.key)}`} aria-hidden />
           {phase.label}
         </span>
-        <span className={`stack-row__cell stack-row__tps${tps != null ? " is-live" : ""}`}>
+        <span className={`${styles.cell} ${styles.tps}${tps != null ? ` ${styles.tpsLive}` : ""}`}>
           {tps != null ? tps.toFixed(1) : "--"}
         </span>
-        <span className="stack-row__cell stack-row__ctx">{formatCtx(entry.n_ctx)}</span>
-        <span className="stack-row__cell stack-row__caret" aria-hidden>
+        <span className={`${styles.cell} ${styles.ctx}`}>{formatCtx(entry.n_ctx)}</span>
+        <span className={`${styles.cell} ${styles.caret}`} aria-hidden>
           {expanded ? "▾" : "▸"}
         </span>
-        <span className="stack-row__cell stack-row__actions">
+        <span className={`${styles.cell} ${styles.rowActions}`}>
           <button
             type="button"
-            className="stack-row__stop"
+            className={styles.stopBtn}
             disabled={entry.status === "IDLE" || entry.status === "ERROR"}
             onClick={(e) => {
               e.stopPropagation();
@@ -125,7 +135,7 @@ function StackRow({
       </div>
 
       {expanded && (
-        <div className="stack-detail">
+        <div className={styles.detail}>
           <EngineBanner
             slotIndex={entry.idx}
             alias={entry.alias}
@@ -137,7 +147,7 @@ function StackRow({
             buildInfo={entry.build_info}
           />
           {/* Provider/profile are already in the banner above. */}
-          <div className="stack-detail__stats">
+          <div className={styles.detailStats}>
             <span><b>CTX</b> {formatCtx(entry.n_ctx)}</span>
             <span><b>SPLIT</b> {entry.splitMode || "none"}</span>
             <span><b>PARALLEL</b> {entry.parallel ?? 1}</span>
@@ -145,7 +155,7 @@ function StackRow({
             {entry.port > 0 && (entry.status === "RUNNING" || entry.status === "LOADING") && (
               <button
                 type="button"
-                className="stack-row__stop"
+                className={styles.stopBtn}
                 onClick={() => onConnect(entry.idx)}
                 title="Copy 1-click client presets for this engine"
               >
@@ -173,20 +183,20 @@ function StackLogTail({ idx, status }: { idx: number; status: string }) {
   const visible = logs.slice(-150);
 
   return (
-    <div ref={ref} className="stack-detail__log eink-scrollbar">
+    <div ref={ref} className={`${styles.detailLog} eink-scrollbar`}>
       {visible.length === 0 && events.length === 0 ? (
-        <p className="stack-detail__empty">
+        <p className={styles.detailEmpty}>
           {status === "LOADING" ? "WAITING FOR READY…" : "NO OUTPUT YET"}
         </p>
       ) : (
         <>
           {events.map((evt, i) => (
-            <p key={`sys-${i}`} className="stack-detail__line stack-detail__line--sys">
+            <p key={`sys-${i}`} className={`${styles.detailLine} ${styles.detailLineSys}`}>
               {evt.text}
             </p>
           ))}
           {visible.map((log) => (
-            <p key={log.seq} className="stack-detail__line">
+            <p key={log.seq} className={styles.detailLine}>
               <AnsiText text={log.text} />
             </p>
           ))}
@@ -218,11 +228,11 @@ export default function StackView({ stack, onStop, onStopAll }: StackViewProps) 
   }, [slotKey]);
 
   return (
-    <div className="flex flex-col h-full" data-engine-stack>
+    <div className={styles.page}>
       <TabPageHeader
         title="ENGINE STACK"
         meta={(
-          <span className="type-tiny font-mono eng-stack-meta opacity-40 shrink-0">
+          <span className={styles.meta}>
             {activeSlots.length} ENGINES
             {onlineCount > 0 ? ` · ${onlineCount} RUNNING` : ""}
             {loadingCount > 0 ? ` · ${loadingCount} LOADING` : ""}
@@ -230,7 +240,7 @@ export default function StackView({ stack, onStop, onStopAll }: StackViewProps) 
           </span>
         )}
         actions={(
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className={styles.actions}>
             <button
               type="button"
               onClick={() => {
@@ -238,7 +248,7 @@ export default function StackView({ stack, onStop, onStopAll }: StackViewProps) 
                 setConnectOpen(true);
               }}
               disabled={onlineCount + loadingCount === 0}
-              className="px-2 py-0.5 type-tiny font-mono eng-stop-all transition-colors rounded-sm disabled:opacity-30 disabled:cursor-not-allowed shrink-0"
+              className={styles.actionBtn}
               title="1-click API presets for Codex, Claude Code, Cline, Roo Code, OpenCode, Open WebUI, Continue"
             >
               CONNECT CLIENT
@@ -246,7 +256,7 @@ export default function StackView({ stack, onStop, onStopAll }: StackViewProps) 
             <button
               onClick={onStopAll}
               disabled={activeSlots.length === 0}
-              className="px-2 py-0.5 type-tiny font-mono eng-stop-all transition-colors rounded-sm disabled:opacity-30 disabled:cursor-not-allowed shrink-0"
+              className={styles.actionBtn}
             >
               STOP ALL
             </button>
@@ -254,30 +264,30 @@ export default function StackView({ stack, onStop, onStopAll }: StackViewProps) 
         )}
       />
 
-      <div className="flex-1 overflow-y-auto eink-scrollbar p-3 min-h-0">
+      <div className={`${styles.scroll} eink-scrollbar`}>
         {activeSlots.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-full eng-stack-empty fade-in">
-            <svg width="48" height="48" viewBox="0 0 28 28" fill="none" className="mb-4 opacity-30 engine-stack-empty-icon">
+          <div className={styles.empty}>
+            <svg width="48" height="48" viewBox="0 0 28 28" fill="none" className={styles.emptyIcon}>
               <path d="M14 2L6 8v10l8 6 8-6V8L14 2z" stroke="currentColor" strokeWidth="1.5" fill="none" />
             </svg>
-            <p className="text-xs font-mono tracking-wider theme-accent-text opacity-60">NO ENGINES RUNNING</p>
-            <p className="type-body font-mono mt-1 eng-stack-empty__note">
+            <p className={styles.emptyTitle}>NO ENGINES RUNNING</p>
+            <p className={styles.emptyNote}>
               LAUNCH A MODEL ON OPERATIONS — THE FLEET APPEARS HERE
             </p>
           </div>
         ) : (
-          <div className="stack-table" role="table" aria-label="Running engines">
-            <div className="stack-table__head" role="row">
-              <span className="stack-row__cell">SLOT</span>
-              <span className="stack-row__cell">ENGINE</span>
-              <span className="stack-row__cell">MODEL</span>
-              <span className="stack-row__cell">GPU</span>
-              <span className="stack-row__cell">PORT</span>
-              <span className="stack-row__cell">STATE</span>
-              <span className="stack-row__cell stack-row__cell--right">TPS</span>
-              <span className="stack-row__cell stack-row__cell--right">CTX</span>
-              <span className="stack-row__cell" />
-              <span className="stack-row__cell" />
+          <div className={styles.table} role="table" aria-label="Running engines">
+            <div className={styles.tableHead} role="row">
+              <span className={styles.cell}>SLOT</span>
+              <span className={styles.cell}>ENGINE</span>
+              <span className={styles.cell}>MODEL</span>
+              <span className={`${styles.cell} ${styles.gpu}`}>GPU</span>
+              <span className={styles.cell}>PORT</span>
+              <span className={styles.cell}>STATE</span>
+              <span className={`${styles.cell} ${styles.cellRight}`}>TPS</span>
+              <span className={`${styles.cell} ${styles.cellRight} ${styles.ctx}`}>CTX</span>
+              <span className={styles.cell} />
+              <span className={styles.cell} />
             </div>
 
             {activeSlots.map((entry) => (

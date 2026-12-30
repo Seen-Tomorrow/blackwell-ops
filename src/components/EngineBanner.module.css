@@ -1,0 +1,115 @@
+/* Co-located styles for EngineBanner (replaces .eng-banner-*, [data-engine-stack]
+   banner/pill rules from catalog.css, and status-dot rules). */
+
+.banner {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 30%, transparent);
+  background: color-mix(in srgb, var(--surface) 45%, transparent);
+  min-width: 0;
+}
+
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+@keyframes dotPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+
+.dotOnline {
+  background-color: var(--accent);
+  box-shadow: 0 0 6px var(--accent-glow);
+}
+
+.dotLoading {
+  background-color: var(--secondary);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--secondary) 40%, transparent);
+  animation: dotPulse 1.5s ease-in-out infinite;
+}
+
+.dotError {
+  background-color: var(--danger);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--danger) 60%, transparent);
+}
+
+.dotOffline {
+  background-color: color-mix(in srgb, var(--text-muted) 65%, transparent);
+}
+
+.identity {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+.slot {
+  font-size: var(--type-tiny);
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.alias {
+  font-size: var(--type-body);
+  font-family: var(--font-mono);
+  letter-spacing: 0.05em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.providerPill {
+  background: var(--solid-bg);
+  border: 1px solid var(--solid-bg);
+  color: var(--solid-text);
+  font-size: var(--type-tiny);
+  font-family: var(--font-mono);
+  padding: 0.125rem 0.5rem;
+  border-radius: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 140px;
+}
+
+.profilePill {
+  background: rgb(184 122 0 / 8%);
+  border: 1px solid rgb(184 122 0 / 40%);
+  color: #b87a00;
+  font-size: var(--type-tiny);
+  font-family: var(--font-mono);
+  padding: 0.125rem 0.5rem;
+  border-radius: 2px;
+  flex-shrink: 0;
+  letter-spacing: 0.05em;
+}
+
+.spacer {
+  flex: 1 1 0%;
+  min-width: 0;
+}
+
+.buildInfo {
+  display: none;
+  font-size: var(--type-micro);
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+@media (min-width: 640px) {
+  .buildInfo {
+    display: inline;
+  }
+}

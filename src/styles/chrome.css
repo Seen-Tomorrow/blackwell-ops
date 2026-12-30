@@ -1546,26 +1546,6 @@ button.app-status-state:hover .app-status-state__dot {
   color: var(--accent-bright);
 }
 
-.status-online {
-  background-color: var(--accent);
-  box-shadow: 0 0 6px var(--accent);
-}
-
-.status-loading {
-  background-color: var(--warn);
-  box-shadow: 0 0 6px var(--warn);
-  animation: pulse 1.5s ease-in-out infinite;
-}
-
-.status-error {
-  background-color: #ff3333;
-  box-shadow: 0 0 6px #ff3333;
-}
-
-.status-offline {
-  background-color: #4a4a5a;
-}
-
 @keyframes pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.4; }

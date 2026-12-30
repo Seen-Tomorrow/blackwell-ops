@@ -151,15 +151,6 @@
   border-color: color-mix(in srgb, var(--text-muted) 50%, transparent);
 }
 
-/* ── StackView ─────────────────────────────────────────────────── */
-.eng-stop-all {
-  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
-  color: var(--danger);
-}
-.eng-stop-all:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--danger) 10%, transparent);
-}
-
 /* ── EngineLaunchDock ──────────────────────────────────────────── */
 
 .eng-dock-label {

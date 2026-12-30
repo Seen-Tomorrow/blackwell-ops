@@ -1,5 +1,6 @@
 import { DEFAULT_BINARY_PROFILE, ENV_META, type Env } from "../lib/foundry_constants";
 import { sanitizeAlias } from "../lib/types";
+import styles from "./EngineBanner.module.css";
 
 interface EngineBannerProps {
   slotIndex: number;
@@ -19,10 +20,10 @@ function runtimeProfileLabel(binaryProfile?: string): string {
 
 function statusDotClass(status?: string): string {
   switch (status) {
-    case "RUNNING": return "status-online";
-    case "LOADING": return "status-loading";
-    case "ERROR": return "status-error";
-    default: return "status-offline";
+    case "RUNNING": return styles.dotOnline;
+    case "LOADING": return styles.dotLoading;
+    case "ERROR": return styles.dotError;
+    default: return styles.dotOffline;
   }
 }
 
@@ -37,25 +38,25 @@ export default function EngineBanner({ slotIndex, alias, providerName, providerT
   const aliasLabel = alias ? sanitizeAlias(alias).toUpperCase() : String(slotIndex + 1).padStart(2, "0");
 
   return (
-    <div className="engine-stack-banner flex items-center gap-2 px-3 py-2 border-b eng-banner-divider min-w-0">
-      <span className={`status-dot shrink-0 ${statusDotClass(status)}`} />
+    <div className={styles.banner}>
+      <span className={`${styles.dot} ${statusDotClass(status)}`} />
 
-      <div className="flex flex-col min-w-0 shrink-0">
-        <span className="type-tiny font-mono eng-banner-slot tracking-wider uppercase">
+      <div className={styles.identity}>
+        <span className={styles.slot}>
           SLOT {slotIndex + 1}{gpuMask ? ` · GPU ${gpuMask}` : ""}
         </span>
-        <span className="type-body font-mono tracking-wider truncate" title={aliasLabel}>
+        <span className={styles.alias} title={aliasLabel}>
           #{aliasLabel}
         </span>
       </div>
 
       {hasProvider && status !== "IDLE" && (
         <>
-          <span className="provider-pill-active border type-tiny font-mono px-2 py-0.5 rounded-sm truncate max-w-[140px]" title={displayName}>
+          <span className={styles.providerPill} title={displayName}>
             {displayName}
           </span>
           <span
-            className="engine-stack-profile-pill border type-tiny font-mono px-2 py-0.5 rounded-sm shrink-0 tracking-wider"
+            className={styles.profilePill}
             title={runtimeProfileLabel(binaryProfile)}
           >
             {runtimeProfileLabel(binaryProfile)}
@@ -63,10 +64,10 @@ export default function EngineBanner({ slotIndex, alias, providerName, providerT
         </>
       )}
 
-      <div className="flex-1 min-w-0" />
+      <div className={styles.spacer} />
 
       {hasProvider && status === "RUNNING" && buildInfo && (
-        <span className="type-micro font-mono eng-banner-build whitespace-nowrap shrink-0 hidden sm:inline">
+        <span className={styles.buildInfo}>
           build {buildInfo.version}
           {buildInfo.cudaVersion ? ` · CUDA ${buildInfo.cudaVersion}` : ""}
         </span>

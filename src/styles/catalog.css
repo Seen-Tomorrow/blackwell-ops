@@ -744,38 +744,6 @@ html[data-side-recess="0"] [data-model-catalog] .catalog-list-panel.eink-panel-w
   background: color-mix(in srgb, color-mix(in srgb, var(--accent) 32%, transparent) 70%, var(--accent-bright) 30%);
 }
 
-/* ── Engine Stack page — unified with MODELS tab ─── */
-[data-engine-stack] .engine-stack-empty-icon {
-  color: var(--accent);
-}
-
-[data-engine-stack] .engine-stack-banner {
-  background: color-mix(in srgb, var(--surface) 45%, transparent);
-}
-
-[data-engine-stack] .status-online {
-  background-color: var(--accent);
-  box-shadow: 0 0 6px var(--accent-glow);
-}
-
-[data-engine-stack] .status-loading {
-  background-color: var(--secondary);
-  box-shadow: 0 0 6px color-mix(in srgb, var(--secondary) 40%, transparent);
-}
-
-[data-engine-stack] .provider-pill-active {
-  background: var(--solid-bg);
-  border: 1px solid var(--solid-bg);
-  color: var(--solid-text);
-}
-
-[data-engine-stack] .engine-stack-profile-pill {
-  background: rgb(184 122 0 / 8%);
-  border: 1px solid rgb(184 122 0 / 40%);
-  color: #b87a00;
-}
-
-
 /* ── Catalog quick strip: seats bank + pins ──────────────────────────────── */
 .catalog-quick-strip {
   flex: 0 0 auto;
