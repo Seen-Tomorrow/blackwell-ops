@@ -3,7 +3,3 @@
 @import "./styles/tokens-base.css";
 @import "./styles/surfaces.css";
 @import "./styles/keyframes.css";
-
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
