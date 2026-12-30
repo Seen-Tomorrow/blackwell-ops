@@ -141,6 +141,21 @@ function resolveConfigBag(opts: {
   if (profile.reap_collect !== undefined) {
     resolved.reap_collect = profile.reap_collect;
   }
+  if (profile.ablate_profile !== undefined) {
+    resolved.ablate_profile = profile.ablate_profile;
+  }
+  if (profile.ablate_strength !== undefined) {
+    resolved.ablate_strength = profile.ablate_strength;
+  }
+  if (profile.ablate_gated !== undefined) {
+    resolved.ablate_gated = profile.ablate_gated;
+  }
+  if (profile.ablate_mid_layer !== undefined) {
+    resolved.ablate_mid_layer = profile.ablate_mid_layer;
+  }
+  if (profile.ablate_no_disclaimer !== undefined) {
+    resolved.ablate_no_disclaimer = profile.ablate_no_disclaimer;
+  }
 
   return Object.fromEntries(
     Object.entries(resolved).map(([k, v]) => [k, normalizeValue(v)]),

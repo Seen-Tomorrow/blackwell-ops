@@ -1404,6 +1404,12 @@ html[data-harness-open="1"] .launch-rail-engine-chip.harness-engine--brain {
   background: var(--cockpit-mtp);
 }
 
+/* Virtual Ablation takes warm amber as the sibling counterpoint to REAP's accent tint. */
+.loadout-stop--tone-ablate .loadout-stop__value--on {
+  border-color: var(--theme-warn);
+  background: var(--theme-warn);
+}
+
 .loadout-stop__state {
   position: absolute;
   top: 3.15rem;

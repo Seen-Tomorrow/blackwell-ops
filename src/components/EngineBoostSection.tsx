@@ -13,6 +13,7 @@ import MultiAgentBooster, {
   type CockpitSpecDetailParam,
 } from "./MultiAgentBooster";
 import type { ReapSwapBundle } from "./ReapSwapControls";
+import type { AblateSwapBundle } from "./AblateSwapControls";
 import type { CockpitFlagToggle } from "./CockpitFlagToolbar";
 import type { CockpitCtxStripProps } from "./CockpitCtxStrip";
 
@@ -79,6 +80,7 @@ export default function EngineBoostSection(props: EngineBoostSectionProps) {
     onAutoFix,
     onTakeControl,
     reap,
+    ablate,
   } = props;
 
   if (!show) return null;
@@ -166,6 +168,7 @@ export default function EngineBoostSection(props: EngineBoostSectionProps) {
         onAutoFix={onAutoFix}
         onTakeControl={onTakeControl}
         reap={reap}
+        ablate={ablate}
       />
     </div>
   );
@@ -247,4 +250,5 @@ export interface EngineBoostSectionProps {
   onAutoFix?: () => void;
   onTakeControl?: () => void;
   reap?: ReapSwapBundle;
+  ablate?: AblateSwapBundle;
 }

@@ -32,6 +32,18 @@ import {
   ReapPickerPanel,
   type ReapSwapBundle,
 } from "./ReapSwapControls";
+import {
+  AblateExtraStrip,
+  AblatePickerPanel,
+  pickAndImportAblateProfile,
+  type AblateSwapBundle,
+} from "./AblateSwapControls";
+import { useTauriListen } from "../hooks/useTauriListen";
+import type {
+  AblateCalProgress,
+  AblateCalibrateResult,
+} from "../lib/ablateProfile";
+import { formatAblateStrength } from "../lib/ablateProfile";
 import type { DeadExpertScanReport } from "../lib/reapProfile";
 import CockpitSlider from "./CockpitSlider";
 import CockpitFlagToolbar, { type CockpitFlagToggle } from "./CockpitFlagToolbar";
@@ -178,6 +190,8 @@ export interface MultiAgentBoosterProps {
   onTakeControl?: () => void;
   /** On-the-fly Virtual REAP swap slot + bottom extra strip (MoE models only). */
   reap?: ReapSwapBundle;
+  /** On-the-fly Virtual Ablation swap slot + live strip (all models, sibling to REAP). */
+  ablate?: AblateSwapBundle;
 
 }
 
@@ -253,6 +267,7 @@ export default function MultiAgentBooster({
   onAutoFix,
   onTakeControl,
   reap,
+  ablate,
 }: MultiAgentBoosterProps) {
   const hero = layout === "hero";
 
@@ -260,15 +275,26 @@ export default function MultiAgentBooster({
   // grid, which is this component's territory.
   const [companionReport, setCompanionReport] = useState<CompanionReport | null>(null);
   const [companionBusy, setCompanionBusy] = useState(false);
-  const [pickSlot, setPickSlot] = useState<{ role: CompanionRole | "reap" | null } | null>(null);
+  const [pickSlot, setPickSlot] = useState<{ role: CompanionRole | "reap" | "ablate" | null } | null>(null);
   const [reapScanBusy, setReapScanBusy] = useState(false);
   const [reapScanReport, setReapScanReport] = useState<DeadExpertScanReport | null>(null);
   const [reapScanError, setReapScanError] = useState<string | null>(null);
+  const [ablateCalBusy, setAblateCalBusy] = useState(false);
+  const [ablateCalProgress, setAblateCalProgress] = useState<AblateCalProgress | null>(null);
+  const [ablateCalResult, setAblateCalResult] = useState<AblateCalibrateResult | null>(null);
+  const [ablateCalError, setAblateCalError] = useState<string | null>(null);
+
+  useTauriListen<AblateCalProgress>("ablate-cal-progress", (payload) => {
+    setAblateCalProgress(payload);
+  });
 
   useEffect(() => {
     setReapScanReport(null);
     setReapScanError(null);
     setReapScanBusy(false);
+    setAblateCalResult(null);
+    setAblateCalError(null);
+    setAblateCalProgress(null);
     setPickSlot(null);
   }, [modelPath]);
 
@@ -895,6 +921,171 @@ export default function MultiAgentBooster({
         }
       : null;
 
+  const applyAblateAndSync = useCallback(
+    (patch: {
+      profilePath?: string;
+      strength?: number;
+      gated?: boolean;
+      midLayer?: boolean;
+      noDisclaimer?: boolean;
+    }) => {
+      if (!ablate) return;
+      const nextProfile = patch.profilePath ?? ablate.state.profileRef;
+      const nextStrength = patch.strength ?? ablate.state.effectiveStrength;
+      const nextGated = patch.gated ?? ablate.state.gated;
+      const nextMid = patch.midLayer ?? ablate.state.midLayer;
+      const nextNoDisc = patch.noDisclaimer ?? ablate.state.noDisclaimer;
+      ablate.onPatch({
+        ablate_profile: nextProfile,
+        ablate_strength: nextStrength,
+        ablate_gated: nextGated ? "on" : "off",
+        ablate_mid_layer: nextMid ? "on" : "off",
+        ablate_no_disclaimer: nextNoDisc ? "on" : "off",
+      });
+      if (ablate.livePort) {
+        void invoke<boolean>("apply_ablate_live", {
+          port: ablate.livePort,
+          profilePath: nextStrength > 0.01 ? nextProfile : null,
+          strength: nextStrength,
+          gated: nextGated,
+          midLayer: nextMid,
+          noDisclaimer: nextNoDisc,
+        }).catch((e) => {
+          setAblateCalError(typeof e === "string" ? e : e instanceof Error ? e.message : String(e));
+        });
+      }
+    },
+    [ablate],
+  );
+
+  const handleAblateCalibrate = useCallback(async () => {
+    if (!ablate || !modelPath || !ablate.livePort || ablateCalBusy) return;
+    setAblateCalBusy(true);
+    setAblateCalError(null);
+    setAblateCalResult(null);
+    setAblateCalProgress({
+      stage: "init",
+      done: 0,
+      total: 88,
+      pct: 1,
+      message: "Starting 3-pass Refusal + Disclaimer + Thinking-Guard calibration…",
+    });
+    try {
+      const res = await invoke<AblateCalibrateResult>("calibrate_ablate_profile", {
+        port: ablate.livePort,
+        modelPath,
+        profileName: "uncensored",
+        includeDisclaimerPass: true,
+      });
+      setAblateCalResult(res);
+      ablate.onRefresh();
+      ablate.onPatch({
+        ablate_profile: res.profile.path,
+        ablate_strength: 1.2,
+        ablate_gated: "on",
+        ablate_mid_layer: "on",
+        ablate_no_disclaimer: res.profile.has_disclaimer_killer ? "on" : "off",
+      });
+    } catch (e) {
+      setAblateCalError(typeof e === "string" ? e : e instanceof Error ? e.message : String(e));
+    } finally {
+      setAblateCalBusy(false);
+    }
+  }, [ablate, modelPath, ablateCalBusy]);
+
+  const handleAblateBrowseImport = useCallback(async () => {
+    if (!ablate || !modelPath) return;
+    try {
+      const imported = await pickAndImportAblateProfile(
+        modelPath,
+        ablate.nLayer,
+        ablate.nEmbd,
+        ablate.nStream,
+      );
+      if (!imported) return;
+      ablate.onRefresh();
+      applyAblateAndSync({
+        profilePath: imported.path,
+        strength: ablate.state.effectiveStrength > 0.01 ? ablate.state.effectiveStrength : 1.2,
+        noDisclaimer: imported.has_disclaimer_killer,
+      });
+      setAblateCalError(null);
+    } catch (e) {
+      setAblateCalError(typeof e === "string" ? e : e instanceof Error ? e.message : String(e));
+    }
+  }, [ablate, modelPath, applyAblateAndSync]);
+
+  const handleAblateDelete = useCallback(
+    async (profilePath: string) => {
+      if (!ablate) return;
+      try {
+        await invoke<boolean>("delete_ablate_profile", { profilePath });
+        if (ablate.state.activeProfile?.path.toLowerCase() === profilePath.toLowerCase()) {
+          applyAblateAndSync({ profilePath: "", strength: 0 });
+        }
+        ablate.onRefresh();
+      } catch (e) {
+        setAblateCalError(typeof e === "string" ? e : String(e));
+      }
+    },
+    [ablate, applyAblateAndSync],
+  );
+
+  const ablateFileSlot: LoadoutFileSlot | null =
+    ablate && ablate.supported
+      ? {
+          id: "ablate",
+          role: "ABLATE",
+          value: ablateCalBusy
+            ? `${ablateCalProgress?.pct ?? 0}%`
+            : ablate.state.effectiveStrength > 0.01
+              ? formatAblateStrength(ablate.state.effectiveStrength)
+              : ablate.state.hasProfile
+                ? "READY"
+                : "—",
+          state: ablateCalBusy
+            ? "CALIBRATING"
+            : ablate.state.effectiveStrength > 0.01
+              ? ablate.livePort
+                ? "LIVE"
+                : ablate.state.noDisclaimer && ablate.state.activeProfile?.has_disclaimer_killer
+                  ? "NO-DISC"
+                  : ablate.state.profileName.toUpperCase()
+              : ablate.state.compatibleProfiles.length > 0
+                ? `PICK · ${ablate.state.compatibleProfiles.length}`
+                : ablate.livePort
+                  ? "CALIBRATE"
+                  : "EMPTY",
+          tone: "ablate",
+          active: ablate.state.effectiveStrength > 0.01 || ablateCalBusy,
+          count: ablate.state.compatibleProfiles.length,
+          onOpen: () =>
+            setPickSlot((prev) => (prev?.role === "ablate" ? null : { role: "ablate" })),
+          onCycle:
+            ablate.state.compatibleProfiles.length > 1
+              ? () => {
+                  const list = ablate.state.compatibleProfiles;
+                  const idx = list.findIndex(
+                    (p) =>
+                      p.path.toLowerCase() ===
+                      (ablate.state.activeProfile?.path ?? "").toLowerCase(),
+                  );
+                  const next = list[(idx + 1) % list.length];
+                  if (next) {
+                    applyAblateAndSync({
+                      profilePath: next.path,
+                      strength:
+                        ablate.state.effectiveStrength > 0.01
+                          ? ablate.state.effectiveStrength
+                          : 1.2,
+                      noDisclaimer: next.has_disclaimer_killer,
+                    });
+                  }
+                }
+              : undefined,
+        }
+      : null;
+
   const loadoutRail = (
     <LoadoutRail
       specSlot={boostCell}
@@ -909,10 +1100,35 @@ export default function MultiAgentBooster({
           },
         ),
         ...(reapFileSlot ? [reapFileSlot] : []),
+        ...(ablateFileSlot ? [ablateFileSlot] : []),
       ]}
       busy={companionBusy}
     />
   );
+
+  const ablateStrip =
+    ablate &&
+    ablate.supported &&
+    (ablate.state.effectiveStrength > 0.01 ||
+      ablateCalBusy ||
+      Boolean(ablateCalResult) ||
+      (Boolean(ablate.livePort) && ablate.state.hasProfile)) ? (
+      <AblateExtraStrip
+        ablateState={ablate.state}
+        livePort={ablate.livePort}
+        calBusy={ablateCalBusy}
+        calProgress={ablateCalProgress}
+        onSetStrength={(strength) => applyAblateAndSync({ strength })}
+        onToggleNoDisclaimer={() =>
+          applyAblateAndSync({ noDisclaimer: !ablate.state.noDisclaimer })
+        }
+        onToggleGated={() => applyAblateAndSync({ gated: !ablate.state.gated })}
+        onToggleMidLayer={() => applyAblateAndSync({ midLayer: !ablate.state.midLayer })}
+        onCalibrate={() => void handleAblateCalibrate()}
+        onBrowseImport={() => void handleAblateBrowseImport()}
+        onOpenPicker={() => setPickSlot({ role: "ablate" })}
+      />
+    ) : null;
 
   const reapStrip =
     reap &&
@@ -968,7 +1184,36 @@ export default function MultiAgentBooster({
         onDeleteProfile={(p) => void handleReapDelete(p)}
         onClose={() => setPickSlot(null)}
       />
-    ) : pickSlot && pickSlot.role !== "reap" && (companionReport || pickSlot.role === null) ? (
+    ) : pickSlot?.role === "ablate" && ablate && modelPath ? (
+      <AblatePickerPanel
+        nLayer={ablate.nLayer}
+        nEmbd={ablate.nEmbd}
+        nStream={ablate.nStream}
+        profiles={ablate.profiles}
+        ablateState={ablate.state}
+        livePort={ablate.livePort}
+        calBusy={ablateCalBusy}
+        calProgress={ablateCalProgress}
+        calResult={ablateCalResult}
+        calError={ablateCalError}
+        onSelectProfile={(profilePath) => {
+          const picked = ablate.profiles.find(
+            (p) => p.path.toLowerCase() === profilePath.toLowerCase(),
+          );
+          applyAblateAndSync({
+            profilePath,
+            strength:
+              ablate.state.effectiveStrength > 0.01 ? ablate.state.effectiveStrength : 1.2,
+            noDisclaimer: picked ? picked.has_disclaimer_killer : ablate.state.noDisclaimer,
+          });
+        }}
+        onClear={() => applyAblateAndSync({ strength: 0 })}
+        onCalibrate={() => void handleAblateCalibrate()}
+        onBrowseImport={() => void handleAblateBrowseImport()}
+        onDeleteProfile={(p) => void handleAblateDelete(p)}
+        onClose={() => setPickSlot(null)}
+      />
+    ) : pickSlot && pickSlot.role !== "reap" && pickSlot.role !== "ablate" && (companionReport || pickSlot.role === null) ? (
       <LoadoutPicker
         key={`${modelPath ?? ""}:${pickSlot.role ?? "draft"}`}
         title={
@@ -1126,6 +1371,11 @@ export default function MultiAgentBooster({
                 {reapStrip}
               </div>
             ) : null}
+            {ablateStrip ? (
+              <div className="full-auto-cockpit__footer full-auto-cockpit__footer--actions">
+                {ablateStrip}
+              </div>
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -1218,6 +1468,11 @@ export default function MultiAgentBooster({
         {reapStrip ? (
           <div className="full-auto-cockpit__footer full-auto-cockpit__footer--actions">
             {reapStrip}
+          </div>
+        ) : null}
+        {ablateStrip ? (
+          <div className="full-auto-cockpit__footer full-auto-cockpit__footer--actions">
+            {ablateStrip}
           </div>
         ) : null}
         </div>

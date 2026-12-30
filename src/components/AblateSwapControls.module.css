@@ -1,0 +1,349 @@
+.picker {
+  border: 1px solid color-mix(in srgb, var(--theme-warn) 48%, var(--theme-border));
+  border-radius: 0.25rem;
+  background: color-mix(in srgb, var(--theme-panel) 96%, transparent);
+  padding: 0.55rem 0.7rem;
+  margin-top: 0.35rem;
+}
+
+.pickerHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--theme-border) 65%, transparent);
+}
+
+.pickerTitleGroup {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.pickerTitle {
+  font-size: var(--type-micro);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--theme-warn);
+}
+
+.pickerSub {
+  font-size: var(--type-hairline);
+  color: var(--theme-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.liveBadge {
+  padding: 0.04rem 0.36rem;
+  border: 1px solid color-mix(in srgb, var(--theme-warn) 65%, transparent);
+  border-radius: 0.14rem;
+  background: color-mix(in srgb, var(--theme-warn) 14%, transparent);
+  color: var(--theme-warn);
+  font-size: var(--type-hairline);
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.pickerActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.actionBtn {
+  padding: 0.14rem 0.48rem;
+  border: 1px solid color-mix(in srgb, var(--theme-border) 85%, transparent);
+  border-radius: 0.15rem;
+  background: transparent;
+  color: var(--theme-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.actionBtn:hover:not(:disabled) {
+  color: var(--theme-text);
+  border-color: color-mix(in srgb, var(--theme-warn) 65%, transparent);
+}
+
+.actionBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.actionBtnWarn {
+  color: var(--theme-warn);
+  border-color: color-mix(in srgb, var(--theme-warn) 65%, transparent);
+  background: color-mix(in srgb, var(--theme-warn) 12%, transparent);
+}
+
+.actionBtnDanger:hover:not(:disabled) {
+  color: var(--theme-danger);
+  border-color: color-mix(in srgb, var(--theme-danger) 70%, transparent);
+}
+
+.banner {
+  display: flex;
+  flex-direction: column;
+  gap: 0.32rem;
+  margin-top: 0.45rem;
+  padding: 0.32rem 0.55rem;
+  border: 1px solid color-mix(in srgb, var(--theme-warn) 50%, var(--theme-border));
+  border-radius: 0.18rem;
+  background: color-mix(in srgb, var(--theme-warn) 10%, transparent);
+  color: var(--theme-text);
+  font-size: var(--type-micro);
+}
+
+.bannerRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.bannerError {
+  border-color: color-mix(in srgb, var(--theme-danger) 55%, var(--theme-border));
+  background: color-mix(in srgb, var(--theme-danger) 12%, transparent);
+  color: var(--theme-danger);
+}
+
+.bannerInfo {
+  border-color: color-mix(in srgb, var(--theme-info) 45%, var(--theme-border));
+  background: color-mix(in srgb, var(--theme-info) 10%, transparent);
+}
+
+.progressTrack {
+  width: 100%;
+  height: 0.24rem;
+  border-radius: 0.12rem;
+  background: color-mix(in srgb, var(--theme-bg) 75%, transparent);
+  overflow: hidden;
+}
+
+.progressFill {
+  height: 100%;
+  background: var(--theme-warn);
+  transition: width 160ms ease-out;
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  margin-top: 0.4rem;
+  max-height: 14rem;
+  overflow-y: auto;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.26rem 0.45rem;
+  border: 1px solid transparent;
+  border-radius: 0.18rem;
+  background: color-mix(in srgb, var(--theme-bg) 45%, transparent);
+  font-size: var(--type-micro);
+}
+
+.rowClickable {
+  cursor: pointer;
+}
+
+.rowClickable:hover {
+  border-color: color-mix(in srgb, var(--theme-warn) 50%, transparent);
+  background: color-mix(in srgb, var(--theme-warn) 8%, transparent);
+}
+
+.rowActive {
+  border-color: color-mix(in srgb, var(--theme-warn) 75%, transparent);
+  background: color-mix(in srgb, var(--theme-warn) 14%, transparent);
+}
+
+.rowDisabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.tag {
+  padding: 0.04rem 0.34rem;
+  border: 1px solid color-mix(in srgb, var(--theme-border) 80%, transparent);
+  border-radius: 0.125rem;
+  font-size: var(--type-hairline);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--theme-text-muted);
+  white-space: nowrap;
+}
+
+.tagMatch {
+  border-color: color-mix(in srgb, var(--theme-warn) 65%, transparent);
+  color: var(--theme-warn);
+  background: color-mix(in srgb, var(--theme-warn) 12%, transparent);
+}
+
+.tagCross {
+  border-color: color-mix(in srgb, var(--theme-info) 60%, transparent);
+  color: var(--theme-info);
+  background: color-mix(in srgb, var(--theme-info) 12%, transparent);
+}
+
+.rowName {
+  color: var(--theme-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rowMeta {
+  color: var(--theme-text-muted);
+  font-size: var(--type-hairline);
+  white-space: nowrap;
+}
+
+.emptyNote {
+  padding: 0.45rem 0.2rem;
+  color: var(--theme-text-muted);
+  font-size: var(--type-micro);
+}
+
+/* Sibling bottom extra strip matching ReapExtraStrip */
+.strip {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  width: 100%;
+  padding: 0.34rem 0.65rem;
+  border: 1px solid color-mix(in srgb, var(--theme-warn) 45%, var(--theme-border));
+  border-radius: 0.25rem;
+  background: color-mix(in srgb, var(--theme-warn) 7%, var(--theme-panel));
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  overflow-x: auto;
+  flex-wrap: nowrap;
+}
+
+.stripCal {
+  border-color: color-mix(in srgb, var(--theme-warn) 75%, var(--theme-border));
+  background: color-mix(in srgb, var(--theme-warn) 12%, var(--theme-panel));
+}
+
+.stripLabel {
+  color: var(--theme-warn);
+  font-size: var(--type-hairline);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.stripGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.14rem;
+  padding: 0.1rem;
+  border: 1px solid color-mix(in srgb, var(--theme-border) 75%, transparent);
+  border-radius: 0.2rem;
+  background: color-mix(in srgb, var(--theme-bg) 65%, transparent);
+}
+
+.stepBtn {
+  padding: 0.12rem 0.38rem;
+  border: 1px solid transparent;
+  border-radius: 0.14rem;
+  background: transparent;
+  color: var(--theme-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.stepBtn:hover:not(:disabled) {
+  color: var(--theme-text);
+}
+
+.stepBtn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.stepBtnActive {
+  background: var(--theme-warn);
+  color: var(--theme-chip-solid-text);
+  font-weight: 700;
+}
+
+.flagBtn {
+  padding: 0.12rem 0.4rem;
+  border: 1px solid color-mix(in srgb, var(--theme-border) 80%, transparent);
+  border-radius: 0.14rem;
+  background: transparent;
+  color: var(--theme-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.flagBtn:hover:not(:disabled) {
+  color: var(--theme-text);
+  border-color: color-mix(in srgb, var(--theme-warn) 60%, transparent);
+}
+
+.flagBtnOn {
+  color: var(--theme-warn);
+  border-color: color-mix(in srgb, var(--theme-warn) 65%, transparent);
+  background: color-mix(in srgb, var(--theme-warn) 14%, transparent);
+}
+
+.flagBtn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.divider {
+  color: color-mix(in srgb, var(--theme-border) 90%, transparent);
+  user-select: none;
+}
+
+.profileChip {
+  padding: 0.1rem 0.42rem;
+  border: 1px solid color-mix(in srgb, var(--theme-border) 75%, transparent);
+  border-radius: 0.16rem;
+  background: color-mix(in srgb, var(--theme-bg) 55%, transparent);
+  color: var(--theme-text);
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.profileChip:hover {
+  border-color: color-mix(in srgb, var(--theme-warn) 60%, transparent);
+}
+
+.stripRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  margin-left: auto;
+  flex-shrink: 0;
+}

@@ -110,6 +110,12 @@ import {
   type ReapProfileSummary,
 } from "../lib/reapProfile";
 import type { ReapSwapBundle } from "./ReapSwapControls";
+import {
+  inspectAblateSupport,
+  resolveAblateState,
+  type AblateProfileSummary,
+} from "../lib/ablateProfile";
+import type { AblateSwapBundle } from "./AblateSwapControls";
 import { startForecastCurveRun } from "../lib/forecastCurveRun";
 import BatchRangeSlider from "./BatchRangeSlider";
 import {
@@ -1139,6 +1145,64 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     () => resolveReapState(config, reapProfiles, model?.metadata),
     [config, reapProfiles, model?.metadata],
   );
+
+  const ablateSpec = useMemo(
+    () => inspectAblateSupport(model?.metadata, model?.ggufShape),
+    [model?.metadata, model?.ggufShape],
+  );
+  const [ablateProfiles, setAblateProfiles] = useState<AblateProfileSummary[]>([]);
+  const [ablateRefreshTick, setAblateRefreshTick] = useState(0);
+  const refreshAblateProfiles = useCallback(() => {
+    setAblateRefreshTick((n) => n + 1);
+  }, []);
+  useEffect(() => {
+    const mp = model?.path;
+    if (!mp || !ablateSpec.supported) {
+      setAblateProfiles([]);
+      return;
+    }
+    let cancelled = false;
+    void invoke<AblateProfileSummary[]>("list_ablate_profiles", {
+      modelPath: mp,
+      nLayer: ablateSpec.layerCount > 0 ? ablateSpec.layerCount : null,
+      nEmbd: ablateSpec.embeddingLength > 0 ? ablateSpec.embeddingLength : null,
+      nStream: ablateSpec.streamCount > 0 ? ablateSpec.streamCount : null,
+    })
+      .then((list) => {
+        if (!cancelled) setAblateProfiles(Array.isArray(list) ? list : []);
+      })
+      .catch(() => {
+        if (!cancelled) setAblateProfiles([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    model?.path,
+    ablateSpec.supported,
+    ablateSpec.layerCount,
+    ablateSpec.embeddingLength,
+    ablateSpec.streamCount,
+    ablateRefreshTick,
+    stackIdleSig,
+  ]);
+
+  const ablateState = useMemo(
+    () => resolveAblateState(config, ablateProfiles, model?.metadata, model?.ggufShape),
+    [config, ablateProfiles, model?.metadata, model?.ggufShape],
+  );
+
+  const ablateLivePort = useMemo(() => {
+    const mp = model?.path?.replace(/\\/g, "/").toLowerCase();
+    if (!mp) return null;
+    const hit = stack.find(
+      (e) =>
+        e.status === "RUNNING" &&
+        e.port > 0 &&
+        (e.model_path ?? "").replace(/\\/g, "/").toLowerCase() === mp,
+    );
+    return hit ? hit.port : null;
+  }, [stack, model?.path]);
   const activePlanDraft = useMemo(() => {
     const specRaw = String(scenarioConfig.spec_type ?? "none").trim().toLowerCase();
     const isDflash =
@@ -2581,6 +2645,19 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
         delete params.reap_collect;
         delete params.reap_prune_pct;
       }
+      if (ablateSpec.supported && ablateState.effectiveStrength > 0.01) {
+        params.ablate_profile = ablateState.profileRef;
+        params.ablate_strength = ablateState.effectiveStrength;
+        params.ablate_gated = ablateState.gated ? "on" : "off";
+        params.ablate_mid_layer = ablateState.midLayer ? "on" : "off";
+        params.ablate_no_disclaimer = ablateState.noDisclaimer ? "on" : "off";
+      } else {
+        delete params.ablate_profile;
+        delete params.ablate_strength;
+        delete params.ablate_gated;
+        delete params.ablate_mid_layer;
+        delete params.ablate_no_disclaimer;
+      }
     }
     return built;
   }, [
@@ -2612,6 +2689,8 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     activeNcmoeStrategy,
     ncmoeOtPattern,
     reapState,
+    ablateSpec.supported,
+    ablateState,
   ]);
 
   /** HS button hint: panel model / CTX / parallel differ from the live engine. */
@@ -3874,6 +3953,21 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
                   onPatch: updateParams,
                   onRefresh: refreshReapProfiles,
                 } satisfies ReapSwapBundle)
+              : undefined
+          }
+          ablate={
+            ablateSpec.supported
+              ? ({
+                  supported: true,
+                  nLayer: ablateSpec.layerCount,
+                  nEmbd: ablateSpec.embeddingLength,
+                  nStream: ablateSpec.streamCount,
+                  profiles: ablateProfiles,
+                  state: ablateState,
+                  livePort: ablateLivePort,
+                  onPatch: updateParams,
+                  onRefresh: refreshAblateProfiles,
+                } satisfies AblateSwapBundle)
               : undefined
           }
           autoGoal={fullAutoFixed ? autoGoal : null}
