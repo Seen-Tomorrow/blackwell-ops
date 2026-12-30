@@ -4,6 +4,7 @@ import { useCompileEta } from "../hooks/useCompileEta";
 import { ENV_META, normalizeBinaryProfile } from "../lib/foundry_constants";
 import { isCompileStep, phaseKey, phaseLabel } from "../lib/foundryPhases";
 import { formatEdgeCounter, formatEta, overallPercent } from "../lib/foundryProgress";
+import styles from "./NavBadge.module.css";
 
 /**
  * Rich FOUNDRY primary-nav segment content.
@@ -35,9 +36,9 @@ export default function FoundryNavBadge() {
   const elapsed = useCompileElapsed(compileStartedAt, compileActive, complete || failed);
   if (!buildProgress) {
     return (
-      <span className="fnd-nav-badge fnd-nav-badge--idle">
-        <span className="fnd-nav-badge__name">FOUNDRY</span>
-        <span className="fnd-nav-badge__idle">NO BUILD</span>
+      <span className={`${styles.badge} ${styles.idle}`}>
+        <span className={styles.name}>FOUNDRY</span>
+        <span className={styles.idleText}>NO BUILD</span>
       </span>
     );
   }
@@ -57,9 +58,9 @@ export default function FoundryNavBadge() {
 
   if (starting) {
     return (
-      <span className="fnd-nav-badge fnd-nav-badge--starting">
-        <span className="fnd-nav-badge__name">FOUNDRY</span>
-        <span className="fnd-nav-badge__idle">STARTING…</span>
+      <span className={`${styles.badge} ${styles.starting}`}>
+        <span className={styles.name}>FOUNDRY</span>
+        <span className={styles.idleText}>STARTING…</span>
       </span>
     );
   }
@@ -71,11 +72,17 @@ export default function FoundryNavBadge() {
       : waiting
         ? "REVIEW"
         : phaseLabel(buildProgress.step);
-  const tone = complete ? "done" : failedNow ? "error" : waiting ? "paused" : "active";
+  const toneClass = complete
+    ? styles.toneDone
+    : failedNow
+      ? styles.toneError
+      : waiting
+        ? styles.tonePaused
+        : styles.toneActive;
 
   return (
     <span
-      className={`fnd-nav-badge fnd-nav-badge--${tone}`}
+      className={`${styles.badge} ${toneClass}`}
       title={[
         `${envLabel} · ${stage}`,
         counter ? `${counter} edges` : null,
@@ -84,26 +91,26 @@ export default function FoundryNavBadge() {
         buildProgress.providerId,
       ].filter(Boolean).join(" · ")}
     >
-      <span className="fnd-nav-badge__top">
-        <span className="fnd-nav-badge__mark" aria-hidden>⚒</span>
-        <span className="fnd-nav-badge__env">{envLabel}</span>
-        <span className="fnd-nav-badge__stage">{stage}</span>
-        {counter && <span className="fnd-nav-badge__counter">{counter}</span>}
-        <span className="fnd-nav-badge__pct">{Math.round(percent)}%</span>
+      <span className={styles.top}>
+        <span className={styles.mark} aria-hidden>⚒</span>
+        <span className={styles.env}>{envLabel}</span>
+        <span className={styles.stage}>{stage}</span>
+        {counter && <span className={styles.counter}>{counter}</span>}
+        <span className={styles.pct}>{Math.round(percent)}%</span>
       </span>
-      <span className="fnd-nav-badge__bottom">
+      <span className={styles.bottom}>
         <span
-          className="fnd-nav-badge__track"
+          className={styles.track}
           role="progressbar"
           aria-label="Build progress"
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={Math.round(percent)}
         >
-          <span className="fnd-nav-badge__fill" style={{ width: `${percent}%` }} />
+          <span className={styles.fill} style={{ width: `${percent}%` }} />
         </span>
-        {etaLabel && <span className="fnd-nav-badge__eta">~{etaLabel}</span>}
-        <span className="fnd-nav-badge__timer">{elapsed}</span>
+        {etaLabel && <span className={styles.eta}>~{etaLabel}</span>}
+        <span className={styles.timer}>{elapsed}</span>
       </span>
     </span>
   );

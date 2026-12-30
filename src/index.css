@@ -3,7 +3,6 @@
    Import order is canonical and enforced by `npm run css:audit`. */
 @import "./styles/tokens-base.css";
 @import "./styles/utilities.css";
-@import "./styles/chrome.css";
 @import "./styles/cockpit.css";
 @import "./styles/launch.css";
 @import "./styles/fusion-display.css";

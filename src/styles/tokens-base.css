@@ -17,6 +17,18 @@
   --type-xl: 18px;
   --type-2xl: 22px;
 
+  /* Footer + docked console footprint — single source of truth for fixed chrome. */
+  --app-footer-console-header-h: 24px;
+  --app-footer-status-h: 20px;
+  --app-footer-h: calc(var(--app-footer-console-header-h) + var(--app-footer-status-h));
+  --boc-docked-h: 100px;
+  --boc-launch-gap: 3px;
+  --boc-docked-reserve: calc(var(--boc-docked-h) + var(--app-footer-h) + var(--boc-launch-gap));
+  --config-launch-dock-pad: 2px;
+  --config-launch-dock-pad-top: 4px;
+  --app-shell-width-px: 960px;
+  --app-zoom-fallback: 1;
+
   /* Deliberate off-theme product constants */
   --dev-danger: #d40000;
   --dev-danger-deep: #8f0000;

@@ -1,0 +1,136 @@
+/* Shared co-located styles for FoundryNavBadge and DownloadNavBadge. */
+
+.badge {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+  font-family: var(--font-mono);
+  line-height: 1;
+  text-align: left;
+}
+
+.idle,
+.starting {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.idleCenter {
+  justify-content: center;
+}
+
+.name {
+  color: var(--text);
+  font-size: calc(12px * var(--text-scale, 1));
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  white-space: nowrap;
+}
+
+.idleText {
+  color: var(--text-muted);
+  font-size: calc(9px * var(--text-scale, 1));
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  gap: calc(5px * var(--text-scale, 1));
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.mark {
+  flex-shrink: 0;
+  color: var(--fnd-nav-tone, var(--warn));
+  font-size: calc(9px * var(--text-scale, 1));
+}
+
+.env {
+  flex-shrink: 0;
+  padding: 1px 3px;
+  border: 1px solid color-mix(in srgb, var(--fnd-nav-tone, var(--warn)) 55%, transparent);
+  border-radius: 1px;
+  color: var(--fnd-nav-tone, var(--warn));
+  font-size: calc(8px * var(--text-scale, 1));
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.stage {
+  min-width: 0;
+  flex-shrink: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+  font-size: calc(9px * var(--text-scale, 1));
+  letter-spacing: 0.06em;
+}
+
+.counter {
+  color: var(--text-muted);
+  font-size: calc(8px * var(--text-scale, 1));
+  font-variant-numeric: tabular-nums;
+}
+
+.pct {
+  margin-left: auto;
+  flex-shrink: 0;
+  color: var(--fnd-nav-tone, var(--warn));
+  font-size: calc(10px * var(--text-scale, 1));
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.bottom {
+  display: flex;
+  align-items: center;
+  gap: calc(5px * var(--text-scale, 1));
+  min-width: 0;
+}
+
+.track {
+  flex: 1 1 auto;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--text) 16%, transparent);
+}
+
+.fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--fnd-nav-tone, var(--warn));
+  transition: width 0.3s ease;
+}
+
+.eta,
+.timer {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-size: calc(8px * var(--text-scale, 1));
+  font-variant-numeric: tabular-nums;
+}
+
+.toneActive { --fnd-nav-tone: var(--warn); }
+.tonePaused { --fnd-nav-tone: var(--info); }
+.toneDone { --fnd-nav-tone: var(--accent); }
+.toneError { --fnd-nav-tone: var(--danger); }
+
+@keyframes navBadgePulse {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 1; }
+}
+
+.starting .idleText {
+  color: var(--warn);
+  animation: navBadgePulse 1.2s ease-in-out infinite;
+}

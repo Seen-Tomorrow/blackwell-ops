@@ -1,0 +1,45 @@
+/* Co-located styles for BlackwellBrandMark. */
+
+.brand {
+  position: relative;
+  flex-shrink: 0;
+  width: fit-content;
+  height: 40px;
+}
+
+.shareMark {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.logo {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+
+.logoHeader {
+  transform: translateY(-5px);
+}
+
+/* Share cards / legacy — header logo no longer carries version (see .footerVersion) */
+.headerVersion {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  letter-spacing: 0.025em;
+  line-height: 1.1;
+  white-space: nowrap;
+  opacity: 0.85;
+  color: color-mix(in srgb, var(--bezel-text) 42%, var(--bezel-muted) 58%);
+}
+
+.footerVersion {
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  line-height: 1;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  color: color-mix(in srgb, color-mix(in srgb, var(--text-muted) 85%, transparent) 88%, #ffffff 12%);
+  opacity: 0.9;
+}

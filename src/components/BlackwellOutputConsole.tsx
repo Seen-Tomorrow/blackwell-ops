@@ -377,7 +377,7 @@ export default function BlackwellOutputConsole({
         </div>
       )}
 
-      <div className={`${styles.body} app-console-mono ${isDetached ? styles.bodyDetached : compact ? styles.bodyCompact : styles.bodyDocked}`}>
+      <div className={`${styles.body} ${isDetached ? styles.bodyDetached : compact ? styles.bodyCompact : styles.bodyDocked}`}>
         {isLoading && <div className={styles.sync}>SYNCING TELEMETRY...</div>}
 
         {!isLoading && lines.length === 0 && (

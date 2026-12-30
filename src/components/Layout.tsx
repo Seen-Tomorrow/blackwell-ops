@@ -47,6 +47,7 @@ import { frontendPollEnabled } from "../lib/debugFlags";
 import AppUpdateMenu from "./AppUpdateMenu";
 import DevViewportTool from "./DevViewportTool";
 import DevFakeGpuTopoTool from "./DevFakeGpuTopoTool";
+import styles from "./Layout.module.css";
 
 const MIN_ZOOM = 0.7;
 const MAX_ZOOM = 1.5;
@@ -590,34 +591,41 @@ export default function Layout({
 
   const zoomIsNative = nativeZoomActive || Math.abs(zoom - 1) < 0.001;
 
+  const statusToneClass =
+    systemStatusTone === "warn"
+      ? styles.statusWarn
+      : systemStatusTone === "live"
+        ? styles.statusLive
+        : styles.statusOk;
+
   return (
     <div
-      className={`app-shell flex flex-col h-screen grid-bg relative${consoleDockedOpen ? " app-shell--console-docked" : ""}${monitorFocus ? " app-shell--monitor-focus" : ""}`}
+      className={`app-shell ${styles.shell}${consoleDockedOpen ? ` app-shell--console-docked ${styles.shellConsoleDocked}` : ""}${monitorFocus ? " app-shell--monitor-focus" : ""}`}
       data-ui-density={uiDensity}
       data-monitor-focus={monitorFocus ? "1" : undefined}
       data-app-zoom-native={zoomIsNative ? "1" : undefined}
       style={shellStyle}
     >
       {monitorFocus ? (
-        <div className="monitor-focus-exit-bar flex items-center justify-between gap-3 px-4 py-1.5 relative z-40">
-          <span className="shell-focus-hud type-label font-mono uppercase tracking-wider">
+        <div className={styles.focusExitBar}>
+          <span className={styles.focusHud}>
             Focus HUD · Esc to exit
           </span>
-          <div className="flex items-center gap-2 flex-shrink-0">
-            <div className="flex items-center gap-1" title="App zoom (Ctrl+scroll)">
-              <span className="shell-focus-hud--dim type-tiny font-mono uppercase tracking-wider">
+          <div className={styles.focusControls}>
+            <div className={styles.focusGroup} title="App zoom (Ctrl+scroll)">
+              <span className={styles.focusHudDim}>
                 Ctrl+scroll zoom
               </span>
               <button
                 type="button"
                 onClick={() => adjustZoom(-ZOOM_STEP)}
-                className="shell-focus-btn type-label font-mono leading-none px-1 rounded-sm border"
+                className={styles.focusBtn}
                 title="Decrease zoom (Ctrl+scroll)"
               >
                 −
               </button>
               <span
-                className="shell-focus-readout type-label font-mono leading-none w-9 text-center"
+                className={styles.focusReadout}
                 title="Zoom (Ctrl+scroll)"
               >
                 {Math.round(zoom * 100)}%
@@ -625,29 +633,29 @@ export default function Layout({
               <button
                 type="button"
                 onClick={() => adjustZoom(ZOOM_STEP)}
-                className="shell-focus-btn type-label font-mono leading-none px-1 rounded-sm border"
+                className={styles.focusBtn}
                 title="Increase zoom (Ctrl+scroll)"
               >
                 +
               </button>
             </div>
-            <span className="shell-focus-hud--dim type-tiny font-mono" aria-hidden>
+            <span className={styles.focusHudDim} aria-hidden>
               ·
             </span>
-            <div className="flex items-center gap-1" title="Text size (Alt+scroll)">
-              <span className="shell-focus-hud--dim type-tiny font-mono uppercase tracking-wider">
+            <div className={styles.focusGroup} title="Text size (Alt+scroll)">
+              <span className={styles.focusHudDim}>
                 Alt+scroll text
               </span>
               <button
                 type="button"
                 onClick={() => adjustTextScale(-TEXT_STEP)}
-                className="shell-focus-btn type-label font-mono leading-none px-1 rounded-sm border"
+                className={styles.focusBtn}
                 title="Decrease text size (Alt+scroll)"
               >
                 −
               </button>
               <span
-                className="shell-focus-readout type-label font-mono leading-none w-9 text-center"
+                className={styles.focusReadout}
                 title="Text size (Alt+scroll)"
               >
                 {Math.round(textScale * 100)}%
@@ -655,7 +663,7 @@ export default function Layout({
               <button
                 type="button"
                 onClick={() => adjustTextScale(TEXT_STEP)}
-                className="shell-focus-btn type-label font-mono leading-none px-1 rounded-sm border"
+                className={styles.focusBtn}
                 title="Increase text size (Alt+scroll)"
               >
                 +
@@ -664,7 +672,7 @@ export default function Layout({
           </div>
           <button
             type="button"
-            className="shell-focus-exit type-label font-mono uppercase tracking-wider px-2 py-0.5 rounded-sm border"
+            className={styles.focusExit}
             onClick={() => {
               saveMonitorFocusMode(false);
               setMonitorFocus(false);
@@ -677,9 +685,9 @@ export default function Layout({
       ) : null}
 
       {/* Top bar — primary fills free space; sub-rail docks under active parent center */}
-      <header className="app-header relative z-30 layout-header-enter min-w-0">
-        <div className="app-header__main flex items-start justify-between gap-3 min-w-0 w-full">
-          <div className="app-header__start flex items-start gap-4 min-w-0 flex-1">
+      <header className={`app-header layout-header-enter ${styles.header}`}>
+        <div className={styles.headerMain}>
+          <div className={styles.headerStart}>
             <HeaderNav
               activeTab={activeTab}
               onTabChange={onTabChange}
@@ -700,40 +708,40 @@ export default function Layout({
           </div>
 
           {/* Admin lock + zoom + appearance */}
-          <div className="app-header-actions gap-1.5 flex-shrink-0">
-            <div ref={qsRef} className="app-quick-settings flex flex-col items-end gap-px flex-shrink-0">
+          <div className={styles.headerActions}>
+            <div ref={qsRef} className={styles.quickSettings}>
               <AppearanceControls />
 
               {/* No "Quick Settings" caption — the recessed well + per-group labels read on their own. */}
-              <div className="app-quick-settings__tools app-quick-settings__row flex items-center gap-2">
+              <div className={styles.quickSettingsTools}>
                 {/* No density switch yet (unfinished) — text and zoom stay separated. */}
-                <div className="app-quick-settings__tool-group flex items-center gap-3 flex-wrap justify-end min-w-0">
-                  <div className="app-appearance-inline-group flex items-center gap-0.5 flex-shrink-0">
-                    <span className="app-appearance-section__label app-appearance-section__label--compact type-hairline font-mono tracking-widest uppercase">
+                <div className={styles.quickSettingsToolGroup}>
+                  <div className={styles.inlineGroup}>
+                    <span className={styles.scaleLabel}>
                       Text
                     </span>
-                    <button type="button" onClick={() => adjustTextScale(-TEXT_STEP)} className="app-chrome-control-btn shell-scale-btn type-label font-mono transition-colors leading-none" title="Decrease text size (Alt+scroll)">−</button>
-                    <span className="app-chrome-control-btn shell-scale-readout type-tiny font-mono opacity-60 w-8 text-center" title="Text size — multiplies the type scale only">{Math.round(textScale * 100)}%</span>
-                    <button type="button" onClick={() => adjustTextScale(TEXT_STEP)} className="app-chrome-control-btn shell-scale-btn type-label font-mono transition-colors leading-none" title="Increase text size (Alt+scroll)">+</button>
+                    <button type="button" onClick={() => adjustTextScale(-TEXT_STEP)} className={styles.scaleBtn} title="Decrease text size (Alt+scroll)">−</button>
+                    <span className={styles.scaleReadout} title="Text size — multiplies the type scale only">{Math.round(textScale * 100)}%</span>
+                    <button type="button" onClick={() => adjustTextScale(TEXT_STEP)} className={styles.scaleBtn} title="Increase text size (Alt+scroll)">+</button>
                   </div>
-                  <div className="app-appearance-inline-group flex items-center gap-0.5 flex-shrink-0">
-                    <span className="app-appearance-section__label app-appearance-section__label--compact type-hairline font-mono tracking-widest uppercase">
+                  <div className={styles.inlineGroup}>
+                    <span className={styles.scaleLabel}>
                       Zoom
                     </span>
-                    <button type="button" onClick={() => adjustZoom(-ZOOM_STEP)} className="app-chrome-control-btn shell-scale-btn type-label font-mono transition-colors leading-none" title="Decrease app zoom (Ctrl+scroll)">−</button>
-                    <span className="app-chrome-control-btn shell-scale-readout type-tiny font-mono opacity-60 w-8 text-center" title="App zoom (Ctrl+scroll)">{Math.round(zoom * 100)}%</span>
-                    <button type="button" onClick={() => adjustZoom(ZOOM_STEP)} className="app-chrome-control-btn shell-scale-btn type-label font-mono transition-colors leading-none" title="Increase app zoom (Ctrl+scroll)">+</button>
+                    <button type="button" onClick={() => adjustZoom(-ZOOM_STEP)} className={styles.scaleBtn} title="Decrease app zoom (Ctrl+scroll)">−</button>
+                    <span className={styles.scaleReadout} title="App zoom (Ctrl+scroll)">{Math.round(zoom * 100)}%</span>
+                    <button type="button" onClick={() => adjustZoom(ZOOM_STEP)} className={styles.scaleBtn} title="Increase app zoom (Ctrl+scroll)">+</button>
                   </div>
                   <AppUpdateMenu />
                 </div>
               </div>
             </div>
-            <div className="app-header__actions-sub-row flex items-center justify-end gap-2">
+            <div className={styles.actionsSubRow}>
               {__BUILD_MODE__ === "dev" && (
-                <div ref={devMenuRef} className="app-appearance-menu">
+                <div ref={devMenuRef} className={styles.devMenu}>
                   <button
                     type="button"
-                    className="app-appearance-trigger font-mono"
+                    className={styles.devTrigger}
                     data-open={devMenuOpen ? "1" : undefined}
                     aria-expanded={devMenuOpen}
                     aria-haspopup="dialog"
@@ -741,22 +749,22 @@ export default function Layout({
                     onClick={() => setDevMenuOpen((v) => !v)}
                   >
                     <span>DEV</span>
-                    <span className="app-appearance-trigger__caret" aria-hidden>▾</span>
+                    <span className={styles.devTriggerCaret} aria-hidden>▾</span>
                   </button>
                   {devMenuOpen ? (
                     <div
-                      className="app-appearance-popover app-header-dev-popover"
+                      className={styles.devPopover}
                       role="dialog"
                       aria-label="DEV tools"
                     >
-                      <div className="app-header-dev-tools flex flex-row flex-shrink-0 items-center">
+                      <div className={styles.devTools}>
                         <button
                           type="button"
                           onClick={(e) => {
                             setDevMenuOpen(false);
                             void dispatchSetupAsUser(e.shiftKey);
                           }}
-                          className="app-header-dev-tools__btn app-chrome-control-btn"
+                          className={styles.devBtn}
                           title="Dev: wipe localStorage (resets to APP_DEFAULTS) + replay onboarding as a fresh user (keeps model paths). Shift+click: full config/ reset too."
                         >
                           SETUP USER
@@ -770,7 +778,7 @@ export default function Layout({
                             }
                             void dispatchReplaySetupGuide();
                           }}
-                          className="app-header-dev-tools__btn app-chrome-control-btn"
+                          className={styles.devBtn}
                           title="Dev: reset config/ (user provider overrides, caches) + setup guide. Does NOT clear localStorage — use CLR. Optional plugins without binaries stay hidden. Shift+click: onboarding UI only (keeps paths + metadata cache)."
                         >
                           SETUP
@@ -778,7 +786,7 @@ export default function Layout({
                         <button
                           type="button"
                           onClick={() => dispatchClearLocalStorage(true)}
-                          className="app-header-dev-tools__btn app-chrome-control-btn"
+                          className={styles.devBtn}
                           title="Dev: clear BlackOps localStorage only (UI prefs) — does NOT reset config/ or replay setup. Use SETUP for fresh-install test."
                         >
                           CLR
@@ -786,7 +794,7 @@ export default function Layout({
                         <button
                           type="button"
                           onClick={() => { void toggleUpdFake(); }}
-                          className="app-header-dev-tools__btn app-chrome-control-btn"
+                          className={styles.devBtn}
                           title={
                             updFakeOn
                               ? `Updater test ON — fake v${updFakeVersion ?? "?"} (real ${updateOfferings?.currentVersion ?? "?"}) — click to disable`
@@ -804,7 +812,7 @@ export default function Layout({
               )}
               <div
                 id="app-header-ops-right"
-                className="app-header__ops-slot app-header__ops-slot--right"
+                className={styles.opsSlotRight}
                 hidden={activeTab !== "catalog"}
               />
             </div>
@@ -813,10 +821,10 @@ export default function Layout({
       </header>
 
       {/* Main content area */}
-      <main className="flex-1 min-h-0 overflow-hidden relative z-10">
-        <div className="app-main-scroll h-full min-h-0 overflow-hidden">
-          <div className="app-main-zoom">
-            <div className="app-main-frame">
+      <main className={styles.main}>
+        <div className={styles.mainScroll}>
+          <div className={`app-main-zoom ${styles.mainZoom}`}>
+            <div className={`app-main-frame ${styles.mainFrame}`}>
               {children}
             </div>
           </div>
@@ -838,8 +846,8 @@ export default function Layout({
 
       {/* Bottom status bar — mini console is flex-flow chrome (amber header + inset live line) */}
       <footer
-        className={`app-footer flex-shrink-0 relative z-20${
-          isOutputConsoleExpanded ? " app-footer--console-expanded" : ""
+        className={`app-footer ${styles.footer}${
+          isOutputConsoleExpanded ? ` ${styles.footerExpanded}` : ""
         }`}
       >
         <OutputConsoleInlineDock
@@ -862,12 +870,12 @@ export default function Layout({
           statusLeft={
             <>
               {__BUILD_MODE__ === "dev" && (
-                <span className="app-footer-dev-tag" title="Development build — not a release installer">
+                <span className={styles.footerDevTag} title="Development build — not a release installer">
                   DEV
                 </span>
               )}
               <span>PLATFORM: WINDOWS</span>
-              <span className="app-footer-status-sep" aria-hidden>
+              <span className={styles.footerStatusSep} aria-hidden>
                 ·
               </span>
               <BlackwellBrandMark
@@ -881,39 +889,39 @@ export default function Layout({
               {activeTab === "config" && configSubTab === "params" && (
                 <>
                   <span>TOTAL PARAMS: {totalParams}</span>
-                  <div className="relative inline-block">
+                  <div className={styles.hiddenWrap}>
                     <span
                       onClick={onShowAll}
                       onMouseEnter={() => setShowTooltip(true)}
                       onMouseLeave={() => setShowTooltip(false)}
-                      className={`cursor-pointer app-footer-stat-link transition-colors ${hiddenCount > 0 ? "shell-hidden--warn" : ""}`}
+                      className={`${styles.footerStatLink}${hiddenCount > 0 ? ` ${styles.hiddenWarn}` : ""}`}
                     >
                       HIDDEN: {hiddenCount}
                     </span>
                     {showTooltip && (
-                      <div className="shell-hidden-tip absolute bottom-full left-1/2 -translate-x-1/2 mb-2 px-2 py-1 border type-label font-mono whitespace-nowrap rounded-sm pointer-events-none z-[100]">
+                      <div className={styles.hiddenTip}>
                         Click to show all hidden values
                       </div>
                     )}
                   </div>
                 </>
               )}
-              <span className={`transition-colors ${flashMessage ? "status-flash" : ""}`}>
+              <span className={`${styles.statusWrap}${flashMessage ? ` ${styles.statusFlash}` : ""}`}>
                 {flashMessage ? (
                   flashMessage
                 ) : attention ? (
                   <button
                     type="button"
-                    className="app-status-state app-status-state--error"
+                    className={`${styles.statusState} ${styles.statusError}`}
                     title={`Engine fault${attention.alias ? ` [${attention.alias}]` : ""}: ${attention.message}`}
                     onClick={openEngineAttention}
                   >
-                    <span className="app-status-state__dot" aria-hidden />
+                    <span className={styles.statusDot} aria-hidden />
                     ATTENTION
                   </button>
                 ) : (
-                  <span className={`app-status-state app-status-state--${systemStatusTone}`}>
-                    <span className="app-status-state__dot" aria-hidden />
+                  <span className={`${styles.statusState} ${statusToneClass}`}>
+                    <span className={styles.statusDot} aria-hidden />
                     {systemStatusLabel}
                   </span>
                 )}

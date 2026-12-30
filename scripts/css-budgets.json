@@ -4,7 +4,6 @@
   "importOrder": [
     "tokens-base.css",
     "utilities.css",
-    "chrome.css",
     "cockpit.css",
     "launch.css",
     "fusion-display.css",

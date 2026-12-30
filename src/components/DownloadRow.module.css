@@ -348,3 +348,109 @@
   flex-direction: column;
   gap: 0.35rem;
 }
+
+/* Confirm-cancel modal — dim-only overlay (no blur, per design rule) */
+.confirmOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(0 0 0 / 55%);
+}
+
+.confirmOverlayAnchored {
+  display: block;
+}
+
+.confirmCard {
+  width: min(360px, 90vw);
+  padding: 1rem 1.1rem;
+  border: 1px solid color-mix(in srgb, var(--danger) 40%, var(--border));
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: 0 8px 30px rgb(0 0 0 / 50%);
+  font-family: var(--font-mono);
+}
+
+.confirmCardAnchored {
+  position: absolute;
+  margin: 0;
+}
+
+.confirmCardAnchored::before {
+  content: "";
+  position: absolute;
+  width: 0;
+  height: 0;
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+}
+
+.confirmCardAnchored[data-placement="below"]::before {
+  top: -6px;
+  right: 30px;
+  border-bottom: 6px solid var(--danger);
+}
+
+.confirmCardAnchored[data-placement="above"]::before {
+  bottom: -6px;
+  right: 30px;
+  border-top: 6px solid var(--danger);
+}
+
+.confirmTitle {
+  margin: 0 0 0.5rem;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--danger);
+}
+
+.confirmBody {
+  margin: 0 0 0.9rem;
+  font-size: var(--type-sm);
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.confirmActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.confirmBtn {
+  padding: 0.4rem 0.8rem;
+  font-size: var(--type-body);
+  font-family: inherit;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.confirmBtnNo {
+  color: var(--text-muted);
+  border-color: var(--border-subtle);
+  background: transparent;
+}
+
+.confirmBtnNo:hover {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--text-muted) 50%, transparent);
+}
+
+.confirmBtnYes {
+  color: #ffffff;
+  border-color: var(--danger);
+  background: var(--danger);
+}
+
+.confirmBtnYes:hover {
+  background: color-mix(in srgb, var(--danger) 82%, #000000);
+}

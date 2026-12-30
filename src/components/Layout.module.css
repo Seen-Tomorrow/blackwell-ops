@@ -1,0 +1,607 @@
+/* Co-located styles for Layout shell, header, zoom frame, focus HUD, dev menu, and footer chrome. */
+
+.shell {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  position: relative;
+  background-color: var(--bg);
+  color: var(--text);
+  background-image: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--accent) 2.5%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: 40px 40px;
+}
+
+/* Docked full console — reserve footer + console height so launch dock sits just above console */
+.shellConsoleDocked {
+  --app-footer-h: var(--app-footer-status-h);
+  --boc-docked-h: 120px;
+  --boc-docked-reserve: calc(var(--boc-docked-h) + var(--app-footer-h) + var(--boc-launch-gap));
+}
+
+/* Monitor focus — stacked HUD: fusion + optional HW below. Keep mounts hot. */
+.shell[data-monitor-focus="1"] {
+  min-height: 0;
+}
+
+.shell[data-monitor-focus="1"] .header,
+.shell[data-monitor-focus="1"] .footer {
+  display: none;
+}
+
+.focusExitBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.375rem 1rem;
+  position: relative;
+  z-index: 40;
+  background: color-mix(in srgb, var(--surface) 92%, var(--bg));
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+}
+
+.focusHud {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.focusHudDim {
+  color: color-mix(in srgb, var(--text-muted) 84%, transparent);
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.focusControls {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+.focusGroup {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.focusBtn {
+  border: 1px solid color-mix(in srgb, var(--border) 68%, transparent);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  line-height: 1;
+  padding: 0 0.25rem;
+  cursor: pointer;
+}
+
+.focusBtn:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.focusReadout {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  line-height: 1;
+  width: 2.25rem;
+  text-align: center;
+}
+
+.focusExit {
+  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 0.125rem 0.5rem;
+  cursor: pointer;
+}
+
+.focusExit:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+/* Header bezel face — same texture stack as industrial display frame */
+.header {
+  position: relative;
+  z-index: 30;
+  min-width: 0;
+  isolation: isolate;
+  overflow: visible;
+  background-color: var(--bezel);
+  background-image:
+    var(--bezel-tex-active),
+    var(--bezel-sheen-active);
+  border-bottom: 1px solid var(--edge-lo);
+  box-shadow:
+    inset 0 1px 0 var(--edge-hi),
+    inset 0 -1px 0 color-mix(in srgb, var(--edge-lo) 55%, transparent),
+    0 2px 8px rgb(0 0 0 / 35%),
+    0 10px 24px rgb(0 0 0 / 18%);
+  /*
+   * Nav density: viewport chrome only — NOT app zoom.
+   * --header-qs-h is set on .shell from measured Quick Settings height.
+   * Must not redefine --header-primary-h as a bare calc here — that shadows the
+   * inherited measured value and leaves the primary rail shorter than QS.
+   */
+  --header-primary-h: var(--header-qs-h, calc(48px * var(--text-scale, 1)));
+  --header-sub-h: calc(30px * var(--text-scale, 1));
+  /* Track pad = gap around selected thumb */
+  --header-primary-inset: max(1px, calc(2px * var(--text-scale, 1)));
+  --header-sub-inset: max(1px, calc(1.5px * var(--text-scale, 1)));
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: calc(8px * var(--text-scale, 1)) calc(20px * var(--text-scale, 1))
+    calc(7px * var(--text-scale, 1));
+}
+
+.header > * {
+  position: relative;
+  z-index: 1;
+}
+
+.headerMain {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-width: 0;
+  width: 100%;
+}
+
+.headerStart {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 1rem;
+  min-width: 0;
+  align-items: flex-start;
+}
+
+.headerActions {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+  justify-content: flex-start;
+  align-items: flex-end;
+  gap: 0.375rem;
+  max-width: min(56vw, 34rem);
+}
+
+.quickSettings {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  /* Recessed well inset into header chrome (not a floating flat panel). */
+  border: 1px solid color-mix(in srgb, var(--edge-lo) 70%, var(--border) 30%);
+  border-radius: 5px;
+  padding: calc(4px * var(--text-scale, 1)) calc(7px * var(--text-scale, 1))
+    calc(3px * var(--text-scale, 1));
+  flex-shrink: 0;
+  width: max-content;
+  max-width: 100%;
+  background: color-mix(in srgb, var(--bg) 55%, var(--surface-sunken) 45%);
+  box-shadow:
+    inset 0 2px 5px rgb(0 0 0 / 42%),
+    inset 0 1px 0 rgb(0 0 0 / 28%),
+    inset 0 -1px 0 color-mix(in srgb, var(--edge-hi) 28%, transparent),
+    0 1px 0 color-mix(in srgb, var(--edge-hi) 18%, transparent);
+}
+
+.quickSettingsTools {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  align-self: stretch;
+  border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+  margin-top: 2px;
+  padding-top: 3px;
+  min-width: 0;
+}
+
+/* flex-basis 0 so the group only absorbs free space instead of wrapping. */
+.quickSettingsToolGroup {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.inlineGroup {
+  display: flex;
+  align-items: center;
+  gap: 0.125rem;
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.scaleLabel {
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  line-height: 1;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--bezel-muted);
+  opacity: 0.45;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.scaleBtn {
+  font-family: var(--font-mono);
+  font-size: var(--type-body);
+  line-height: 1.15;
+  color: var(--bezel-muted);
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
+}
+
+.scaleBtn:hover {
+  color: var(--accent-bright);
+  background-color: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+
+.scaleReadout {
+  font-family: var(--font-mono);
+  font-size: var(--type-body);
+  line-height: 1.15;
+  color: var(--bezel-muted);
+  opacity: 0.6;
+  width: 2rem;
+  text-align: center;
+  transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
+}
+
+.scaleReadout:hover {
+  color: var(--accent-bright);
+  background-color: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+
+.actionsSubRow {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  height: var(--header-sub-h);
+}
+
+.opsSlotRight {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.opsSlotRight[hidden] {
+  display: none;
+}
+
+/* DEV menu roll-out popover + strip */
+.devMenu {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.devTrigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 2px 6px;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
+  background: color-mix(in srgb, var(--surface-sunken) 72%, transparent);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  line-height: 1.3;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.12s ease, border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.devTrigger:hover,
+.devTrigger[data-open="1"] {
+  color: var(--solid-ink);
+  border-color: color-mix(in srgb, var(--solid-bg) 52%, transparent);
+  background: color-mix(in srgb, var(--solid-bg) 14%, transparent);
+}
+
+.devTriggerCaret {
+  font-size: 0.85em;
+  opacity: 0.7;
+  line-height: 1;
+}
+
+.devPopover {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  width: max-content;
+  padding: 4px;
+  border-radius: 3px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  box-shadow: 0 8px 22px rgb(0 0 0 / 48%);
+}
+
+/* DEV tools — same recessed well as quick-settings; width hugs the button row. */
+.devTools {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+  align-items: center;
+  width: max-content;
+  max-width: 100%;
+  box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--edge-lo) 70%, var(--border) 30%);
+  border-radius: 5px;
+  padding: calc(3px * var(--text-scale, 1)) calc(5px * var(--text-scale, 1));
+  gap: 1px;
+  min-height: 0;
+  overflow: visible;
+  flex-shrink: 0;
+  background: color-mix(in srgb, var(--bg) 55%, var(--surface-sunken) 45%);
+  box-shadow:
+    inset 0 2px 5px rgb(0 0 0 / 42%),
+    inset 0 1px 0 rgb(0 0 0 / 28%),
+    inset 0 -1px 0 color-mix(in srgb, var(--edge-hi) 28%, transparent),
+    0 1px 0 color-mix(in srgb, var(--edge-hi) 18%, transparent);
+}
+
+.devBtn {
+  flex: 0 0 auto;
+  min-height: calc(12px * var(--text-scale, 1));
+  max-height: none;
+  height: auto;
+  padding: calc(1px * var(--text-scale, 1)) calc(5px * var(--text-scale, 1));
+  font-size: calc(8px * var(--text-scale, 1));
+  font-family: var(--font-mono);
+  line-height: 1.15;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  background: transparent;
+  border: 0;
+  color: var(--bezel-muted);
+  cursor: pointer;
+  transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
+}
+
+.devBtn:hover {
+  color: var(--accent-bright);
+  background-color: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+
+.devBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Main content area — keep chrome shadows above scrolling main content. */
+.main {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+  z-index: 10;
+}
+
+.mainScroll {
+  position: relative;
+  z-index: 1;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Fluid shell — width resolved in JS; scale via transform (zoom property shrinks canvas in WebView2). */
+.mainZoom {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  box-sizing: border-box;
+}
+
+.mainFrame {
+  position: relative;
+  width: calc(var(--app-shell-width-px) / var(--app-zoom-fallback));
+  height: calc(100% / var(--app-zoom-fallback));
+  min-height: 0;
+  flex-shrink: 0;
+  transform: scale(var(--app-zoom-fallback));
+  transform-origin: top center;
+}
+
+/* Native WebView2 zoom (and 100% browser fallback): skip transform so ClearType stays crisp. */
+.shell[data-app-zoom-native="1"] .mainFrame {
+  width: min(100%, var(--app-shell-width-px));
+  height: 100%;
+  transform: none;
+}
+
+.shell[data-monitor-focus="1"] .mainZoom {
+  justify-content: stretch;
+  align-items: stretch;
+}
+
+.shell[data-monitor-focus="1"] .mainFrame {
+  width: calc(100% / var(--app-zoom-fallback));
+  height: calc(100% / var(--app-zoom-fallback));
+  min-height: 0;
+  flex-shrink: 0;
+  transform: scale(var(--app-zoom-fallback));
+  transform-origin: top left;
+}
+
+/* Placed after normal native zoom rule so monitor focus fills 100% width. */
+.shell[data-monitor-focus="1"][data-app-zoom-native="1"] .mainFrame {
+  width: 100%;
+  height: 100%;
+  transform: none;
+}
+
+/* Footer status bar */
+.footer {
+  flex-shrink: 0;
+  position: relative;
+  z-index: 20;
+  background: var(--surface-sunken);
+  border-top: 1px solid color-mix(in srgb, var(--edge-hi) 55%, var(--warn) 45%);
+  box-shadow: 0 -3px 8px color-mix(in srgb, rgb(0 0 0 / 18%) 85%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 85%, transparent);
+  height: var(--app-footer-h);
+  min-height: var(--app-footer-h);
+  padding: 0;
+}
+
+/* Expanded docked console — footer is status row only */
+.footerExpanded {
+  height: var(--app-footer-status-h);
+  min-height: var(--app-footer-status-h);
+}
+
+/* Inline status-bar console — single top edge */
+.footer > :global(.app-footer-console) {
+  border: none;
+  box-shadow: none;
+  background: transparent;
+}
+
+/* DEV build — Rosso badge only; footer/console keep release chrome */
+.footerDevTag {
+  padding: 0 0.25rem;
+  font-size: var(--type-tiny);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  border-radius: 2px;
+  border: 1px solid var(--dev-danger-deep);
+  background: var(--dev-danger);
+  color: #000000;
+}
+
+.footerStatusSep {
+  opacity: 0.35;
+  user-select: none;
+}
+
+.hiddenWrap {
+  position: relative;
+  display: inline-block;
+}
+
+.footerStatLink {
+  cursor: pointer;
+  color: var(--solid-ink);
+  transition: color 150ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.footerStatLink:hover {
+  color: var(--accent-bright);
+}
+
+.hiddenWarn {
+  color: var(--warn);
+}
+
+.hiddenTip {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  margin-bottom: 0.5rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent);
+  border-radius: 2px;
+  background: var(--surface);
+  color: var(--warn);
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 100;
+}
+
+.statusWrap {
+  transition: color 150ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+@keyframes statusPulse {
+  0% { opacity: 0; transform: translateY(4px); }
+  50% { opacity: 1; transform: translateY(-2px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+.statusFlash {
+  color: #00e5ff;
+  animation: statusPulse 0.5s ease-in-out;
+}
+
+.statusState {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.statusDot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.statusOk { color: var(--solid-ink); }
+.statusLive { color: var(--accent); }
+.statusWarn { color: var(--warn); }
+.statusError { color: var(--danger); }
+
+button.statusState {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+
+button.statusState:hover .statusDot {
+  box-shadow: 0 0 0 2px color-mix(in srgb, currentColor 25%, transparent);
+}

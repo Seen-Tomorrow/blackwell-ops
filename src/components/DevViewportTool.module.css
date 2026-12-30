@@ -1,0 +1,190 @@
+/* Co-located styles for DevViewportTool (DEV-only viewport presets popover). */
+
+.wrap {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  min-height: 0;
+  align-self: stretch;
+}
+
+.triggerBtn {
+  flex: 0 0 auto;
+  min-height: calc(12px * var(--text-scale, 1));
+  max-height: none;
+  height: auto;
+  padding: calc(1px * var(--text-scale, 1)) calc(5px * var(--text-scale, 1));
+  font-size: calc(8px * var(--text-scale, 1));
+  font-family: var(--font-mono);
+  line-height: 1.15;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  background: transparent;
+  border: 0;
+  color: var(--bezel-muted);
+  cursor: pointer;
+  transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
+}
+
+.triggerBtn:hover {
+  color: var(--accent-bright);
+  background-color: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+
+.triggerBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.popover {
+  min-width: 15.5rem;
+  width: 16.25rem;
+  max-width: min(20rem, calc(100vw - 12px));
+  max-height: min(70vh, 28rem);
+  overflow-y: auto;
+  padding: 0.4rem 0.45rem 0.45rem;
+  font-family: var(--font-mono);
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--info) 35%, var(--border) 65%);
+  border-radius: 4px;
+  box-shadow:
+    0 14px 36px rgb(0 0 0 / 50%),
+    0 6px 14px rgb(0 0 0 / 35%);
+}
+
+.head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.15rem;
+}
+
+.title {
+  font-size: var(--type-tiny);
+  letter-spacing: 0.12em;
+  color: color-mix(in srgb, var(--info) 80%, var(--bezel-muted) 20%);
+}
+
+.live {
+  font-size: var(--type-tiny);
+  opacity: 0.75;
+  color: var(--bezel-muted);
+}
+
+.hint {
+  margin: 0 0 0.35rem;
+  font-size: var(--type-micro);
+  line-height: 1.25;
+  opacity: 0.55;
+  color: var(--bezel-muted);
+}
+
+.hintMetrics {
+  margin-top: -0.2rem;
+  opacity: 0.7;
+  letter-spacing: 0.02em;
+}
+
+.aspect {
+  font-weight: 500;
+  opacity: 0.75;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: min(16rem, 50vh);
+  overflow-y: auto;
+}
+
+.row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.05rem;
+  width: 100%;
+  text-align: left;
+  padding: 0.28rem 0.35rem;
+  border-radius: 2px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--bezel-muted);
+  cursor: pointer;
+}
+
+.row:hover {
+  background: color-mix(in srgb, var(--info) 12%, transparent);
+  border-color: color-mix(in srgb, var(--info) 25%, transparent);
+}
+
+.rowActive {
+  background: color-mix(in srgb, var(--info) 18%, transparent);
+  border-color: color-mix(in srgb, var(--info) 45%, transparent);
+  color: color-mix(in srgb, var(--info) 60%, #fff);
+}
+
+.size {
+  font-size: var(--type-label);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.blurb {
+  font-size: var(--type-micro);
+  opacity: 0.65;
+  line-height: 1.2;
+}
+
+.band {
+  font-size: var(--type-micro);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.75;
+}
+
+.bandMarginal {
+  color: var(--data-engram);
+}
+
+.bandOk {
+  color: #86efac;
+}
+
+.bandIdeal {
+  color: color-mix(in srgb, var(--info) 80%, #fff);
+}
+
+.native {
+  margin-top: 0.35rem;
+  width: 100%;
+  padding: 0.28rem 0.35rem;
+  font-size: var(--type-tiny);
+  letter-spacing: 0.08em;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--border) 80%, var(--data-caution) 20%);
+  background: rgb(0 0 0 / 25%);
+  color: color-mix(in srgb, var(--data-caution) 70%, var(--bezel-muted) 30%);
+  cursor: pointer;
+}
+
+.native:hover:not(:disabled) {
+  color: color-mix(in srgb, var(--data-caution) 52%, #fff);
+  border-color: color-mix(in srgb, var(--data-caution) 50%, var(--border) 50%);
+}
+
+.native:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.error {
+  margin: 0.3rem 0 0;
+  font-size: var(--type-micro);
+  color: color-mix(in srgb, var(--data-hot) 82%, #fff);
+}

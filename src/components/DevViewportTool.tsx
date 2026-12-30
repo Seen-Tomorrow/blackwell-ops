@@ -12,6 +12,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import styles from "./DevViewportTool.module.css";
 
 type DevViewportBand = "marginal" | "ok" | "ideal";
 
@@ -227,7 +228,7 @@ export default function DevViewportTool() {
       ? createPortal(
           <div
             ref={popoverRef}
-            className="dev-viewport-popover font-mono"
+            className={styles.popover}
             role="dialog"
             aria-label="Viewport presets"
             style={{
@@ -237,29 +238,35 @@ export default function DevViewportTool() {
               zIndex: 9999,
             }}
           >
-            <div className="dev-viewport-popover__head">
-              <span className="dev-viewport-popover__title">VIEWPORT</span>
+            <div className={styles.head}>
+              <span className={styles.title}>VIEWPORT</span>
               <span
-                className="dev-viewport-popover__live"
+                className={styles.live}
                 title="Windows display scale (live)"
               >
                 scale {scaleLabel}
               </span>
             </div>
-            <p className="dev-viewport-popover__hint">
+            <p className={styles.hint}>
               Physical on glass · CSS = phys ÷ scale · app zoom 100% for tests.
               Floor: 1080 marginal · 1440+ recommended · &lt;1080 not listed.
             </p>
-            <p className="dev-viewport-popover__hint dev-viewport-popover__hint--metrics">
+            <p className={`${styles.hint} ${styles.hintMetrics}`}>
               now phys {livePhys} · CSS {liveLog}
             </p>
-            <div className="dev-viewport-popover__list" role="listbox">
+            <div className={styles.list} role="listbox">
               {DEV_VIEWPORT_PRESETS.map((p) => {
                 const selected = p.id === activeId;
                 const cssW = live ? Math.round(p.width / live.scale) : p.width;
                 const cssH = live ? Math.round(p.height / live.scale) : p.height;
                 const bandLabel =
                   p.band === "ideal" ? "ideal" : p.band === "ok" ? "ok" : "marginal";
+                const bandClass =
+                  p.band === "ideal"
+                    ? styles.bandIdeal
+                    : p.band === "ok"
+                      ? styles.bandOk
+                      : styles.bandMarginal;
                 return (
                   <button
                     key={p.id}
@@ -267,23 +274,21 @@ export default function DevViewportTool() {
                     role="option"
                     aria-selected={selected}
                     disabled={busy}
-                    className={`dev-viewport-popover__row dev-viewport-popover__row--${p.band}${
-                      selected ? " dev-viewport-popover__row--active" : ""
-                    }`}
+                    className={`${styles.row}${selected ? ` ${styles.rowActive}` : ""}`}
                     onClick={() => {
                       void applyPreset(p);
                     }}
                     title={`Physical ${p.width}×${p.height} → CSS ~${cssW}×${cssH} @ ${scaleLabel} · ${bandLabel}`}
                   >
-                    <span className="dev-viewport-popover__size">
+                    <span className={styles.size}>
                       {p.width}×{p.height}
-                      <span className="dev-viewport-popover__aspect"> · {p.blurb}</span>
-                      <span className={`dev-viewport-popover__band dev-viewport-popover__band--${p.band}`}>
+                      <span className={styles.aspect}> · {p.blurb}</span>
+                      <span className={`${styles.band} ${bandClass}`}>
                         {" "}
                         · {bandLabel}
                       </span>
                     </span>
-                    <span className="dev-viewport-popover__blurb">
+                    <span className={styles.blurb}>
                       CSS ~{cssW}×{cssH} @ {scaleLabel}
                     </span>
                   </button>
@@ -293,7 +298,7 @@ export default function DevViewportTool() {
             <button
               type="button"
               disabled={busy || !nativeRef.current}
-              className="dev-viewport-popover__native"
+              className={styles.native}
               onClick={() => {
                 void applyPreset("native");
               }}
@@ -308,20 +313,20 @@ export default function DevViewportTool() {
                 ? ` · ${nativeRef.current.width}×${nativeRef.current.height} phys`
                 : " · —"}
             </button>
-            {error ? <p className="dev-viewport-popover__error">{error}</p> : null}
+            {error ? <p className={styles.error}>{error}</p> : null}
           </div>,
           document.body,
         )
       : null;
 
   return (
-    <div className="relative flex flex-shrink-0 self-stretch">
+    <div className={styles.wrap}>
       <button
         ref={btnRef}
         type="button"
         disabled={busy}
         onClick={() => setOpen((v) => !v)}
-        className="app-header-dev-tools__btn app-chrome-control-btn w-auto"
+        className={styles.triggerBtn}
         title={
           active
             ? `Physical ${active.width}×${active.height} — click for list / NATIVE (app zoom 100% recommended)`

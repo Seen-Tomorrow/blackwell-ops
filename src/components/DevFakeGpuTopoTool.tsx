@@ -19,6 +19,7 @@ import {
   subscribeDevFakeGpuExtra,
   type DevFakeGpuPlan,
 } from "../lib/devFakeGpuTopo";
+import styles from "./DevFakeGpuTopoTool.module.css";
 
 /** Presets the ballast can leave free on a card. */
 const BALLAST_TARGETS_GB = [8, 12, 16, 24, 32, 48, 72] as const;
@@ -220,47 +221,47 @@ export default function DevFakeGpuTopoTool() {
   const modal = open
     ? createPortal(
         <div
-          className="dev-fake-gpu-modal-backdrop"
+          className={styles.backdrop}
           role="presentation"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) setOpen(false);
           }}
         >
           <div
-            className="dev-fake-gpu-modal font-mono"
+            className={styles.modal}
             role="dialog"
             aria-modal="true"
             aria-labelledby="dev-fake-gpu-title"
           >
-            <div className="dev-fake-gpu-modal__head">
-              <h3 id="dev-fake-gpu-title" className="dev-fake-gpu-modal__title">
+            <div>
+              <h3 id="dev-fake-gpu-title" className={styles.title}>
                 GPU TOPO (DEV)
               </h3>
-              <p className="dev-fake-gpu-modal__hint">
+              <p className={styles.hint}>
                 Visible list is first-class: forecast, assign, split, VRAM. Session only.
                 Launch/OC still only touch real NVML cards.
               </p>
             </div>
 
-            <div className="dev-fake-gpu-modal__card" style={{ marginBottom: "0.45rem" }}>
-              <div className="dev-fake-gpu-modal__card-name">Visible real GPUs</div>
-              <div className="dev-fake-gpu-modal__card-meta">
+            <div className={styles.card} style={{ marginBottom: "0.45rem" }}>
+              <div className={styles.cardName}>Visible real GPUs</div>
+              <div className={styles.cardMeta}>
                 NVML {nvmlCount} · keep first N (safe 1-GPU) · extras append after
               </div>
-              <div className="dev-fake-gpu-modal__stepper">
+              <div className={styles.stepper}>
                 <button
                   type="button"
-                  className="dev-fake-gpu-modal__step"
+                  className={styles.step}
                   disabled={draftReal <= 1}
                   onClick={() => bumpReal(-1)}
                   aria-label="Fewer real GPUs"
                 >
                   −
                 </button>
-                <span className="dev-fake-gpu-modal__count tabular-nums">{draftReal}</span>
+                <span className={styles.count}>{draftReal}</span>
                 <button
                   type="button"
-                  className="dev-fake-gpu-modal__step"
+                  className={styles.step}
                   disabled={draftReal >= nvmlCount}
                   onClick={() => bumpReal(1)}
                   aria-label="More real GPUs"
@@ -270,31 +271,31 @@ export default function DevFakeGpuTopoTool() {
               </div>
             </div>
 
-            <div className="dev-fake-gpu-modal__grid">
+            <div className={styles.grid}>
               {DEV_FAKE_GPU_CATALOG.map((sku) => {
                 const n = Math.max(0, Math.floor(Number(draft.extras[sku.id]) || 0));
                 return (
-                  <div key={sku.id} className="dev-fake-gpu-modal__card">
-                    <div className="dev-fake-gpu-modal__card-name" title={sku.name}>
+                  <div key={sku.id} className={styles.card}>
+                    <div className={styles.cardName} title={sku.name}>
                       {sku.short}
                     </div>
-                    <div className="dev-fake-gpu-modal__card-meta">
+                    <div className={styles.cardMeta}>
                       {(sku.vramMib / 1024).toFixed(0)} GB · {sku.gen}
                     </div>
-                    <div className="dev-fake-gpu-modal__stepper">
+                    <div className={styles.stepper}>
                       <button
                         type="button"
-                        className="dev-fake-gpu-modal__step"
+                        className={styles.step}
                         disabled={n <= 0}
                         onClick={() => bumpSku(sku.id, -1)}
                         aria-label={`Fewer ${sku.short}`}
                       >
                         −
                       </button>
-                      <span className="dev-fake-gpu-modal__count tabular-nums">{n}</span>
+                      <span className={styles.count}>{n}</span>
                       <button
                         type="button"
-                        className="dev-fake-gpu-modal__step"
+                        className={styles.step}
                         disabled={n >= DEV_FAKE_GPU_COUNT_MAX}
                         onClick={() => bumpSku(sku.id, 1)}
                         aria-label={`More ${sku.short}`}
@@ -307,9 +308,9 @@ export default function DevFakeGpuTopoTool() {
               })}
             </div>
 
-            <div className="dev-fake-gpu-modal__card" style={{ marginTop: "0.45rem" }}>
-              <div className="dev-fake-gpu-modal__card-name">VRAM BALLAST (DEV)</div>
-              <div className="dev-fake-gpu-modal__card-meta">
+            <div className={styles.card} style={{ marginTop: "0.45rem" }}>
+              <div className={styles.cardName}>VRAM BALLAST (DEV)</div>
+              <div className={styles.cardMeta}>
                 Holds raw VRAM in a separate process, leaving the chosen FREE size on each real card.
                 Arm the cards, pick one free size per card, then HOLD. Not a model.
               </div>
@@ -319,12 +320,12 @@ export default function DevFakeGpuTopoTool() {
                 return (
                   <div
                     key={`ballast-gpu-${i}`}
-                    className="dev-fake-gpu-modal__presets dev-fake-gpu-modal__presets--tight"
+                    className={`${styles.presets} ${styles.presetsTight}`}
                   >
                     <button
                       type="button"
-                      className={`dev-fake-gpu-modal__preset dev-fake-gpu-modal__ballast-gpu${
-                        target != null ? " dev-fake-gpu-modal__preset--armed" : ""
+                      className={`${styles.preset} ${styles.ballastGpu}${
+                        target != null ? ` ${styles.presetArmed}` : ""
                       }`}
                       onClick={() => armDevice(i)}
                       disabled={ballastBusy}
@@ -343,11 +344,11 @@ export default function DevFakeGpuTopoTool() {
                         <button
                           key={`ballast-${i}-${gb}`}
                           type="button"
-                          className={`dev-fake-gpu-modal__preset${
+                          className={`${styles.preset}${
                             isHeld
-                              ? " dev-fake-gpu-modal__preset--active"
+                              ? ` ${styles.presetActive}`
                               : isArmed
-                                ? " dev-fake-gpu-modal__preset--armed"
+                                ? ` ${styles.presetArmed}`
                                 : ""
                           }`}
                           onClick={() => armDevice(i, gb * 1024)}
@@ -361,10 +362,10 @@ export default function DevFakeGpuTopoTool() {
                   </div>
                 );
               })}
-              <div className="dev-fake-gpu-modal__presets">
+              <div className={styles.presets}>
                 <button
                   type="button"
-                  className="dev-fake-gpu-modal__btn dev-fake-gpu-modal__btn--primary"
+                  className={`${styles.btn} ${styles.btnPrimary}`}
                   onClick={() => void holdBallast()}
                   disabled={ballastBusy || armedDevices.length === 0}
                   title="Start (or restart) the ballast on every armed card"
@@ -374,7 +375,7 @@ export default function DevFakeGpuTopoTool() {
                 {ballast?.running && (
                   <button
                     type="button"
-                    className="dev-fake-gpu-modal__preset"
+                    className={styles.preset}
                     onClick={() => void stopBallast()}
                     disabled={ballastBusy}
                   >
@@ -382,71 +383,71 @@ export default function DevFakeGpuTopoTool() {
                   </button>
                 )}
               </div>
-              <div className="dev-fake-gpu-modal__card-meta">{ballastStatusLine}</div>
+              <div className={styles.cardMeta}>{ballastStatusLine}</div>
               {ballastError && (
-                <div className="dev-fake-gpu-modal__card-meta dev-fake-gpu-modal__card-meta--warn">{ballastError}</div>
+                <div className={`${styles.cardMeta} ${styles.cardMetaWarn}`}>{ballastError}</div>
               )}
             </div>
 
-            <div className="dev-fake-gpu-modal__presets">
-              <span className="dev-fake-gpu-modal__presets-label">Quick</span>
+            <div className={styles.presets}>
+              <span className={styles.presetsLabel}>Quick</span>
               <button
                 type="button"
-                className="dev-fake-gpu-modal__preset"
+                className={styles.preset}
                 onClick={() => setDraft({ extras: {}, realLimit: 1 })}
               >
                 1 real
               </button>
               <button
                 type="button"
-                className="dev-fake-gpu-modal__preset"
+                className={styles.preset}
                 onClick={() => setDraft({ extras: {}, realLimit: null })}
               >
                 all real
               </button>
               <button
                 type="button"
-                className="dev-fake-gpu-modal__preset"
+                className={styles.preset}
                 onClick={() => setDraft({ extras: { pro6000: 4 }, realLimit: null })}
               >
                 +4×PRO
               </button>
               <button
                 type="button"
-                className="dev-fake-gpu-modal__preset"
+                className={styles.preset}
                 onClick={() => setDraft({ extras: { rtx5090: 4 }, realLimit: null })}
               >
                 +4×5090
               </button>
               <button
                 type="button"
-                className="dev-fake-gpu-modal__preset"
+                className={styles.preset}
                 onClick={() => setDraft({ extras: { rtx4090: 2 }, realLimit: null })}
               >
                 +2×4090
               </button>
             </div>
 
-            <div className="dev-fake-gpu-modal__foot">
-              <span className="dev-fake-gpu-modal__total">
+            <div className={styles.foot}>
+              <span className={styles.total}>
                 {draftExtras === 0 && draft.realLimit == null
                   ? `Real GPUs only (${nvmlCount})`
                   : `${draftReal} real + ${draftExtras} extra → ${draftReal + draftExtras} visible`}
               </span>
-              <div className="dev-fake-gpu-modal__actions">
-                <button type="button" className="dev-fake-gpu-modal__btn" onClick={clear}>
+              <div className={styles.actions}>
+                <button type="button" className={styles.btn} onClick={clear}>
                   CLEAR
                 </button>
                 <button
                   type="button"
-                  className="dev-fake-gpu-modal__btn dev-fake-gpu-modal__btn--ghost"
+                  className={`${styles.btn} ${styles.btnGhost}`}
                   onClick={() => setOpen(false)}
                 >
                   CANCEL
                 </button>
                 <button
                   type="button"
-                  className="dev-fake-gpu-modal__btn dev-fake-gpu-modal__btn--primary"
+                  className={`${styles.btn} ${styles.btnPrimary}`}
                   onClick={apply}
                 >
                   APPLY
@@ -460,11 +461,11 @@ export default function DevFakeGpuTopoTool() {
     : null;
 
   return (
-    <div className="relative flex flex-shrink-0 self-stretch">
+    <div className={styles.wrap}>
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="app-header-dev-tools__btn app-chrome-control-btn w-auto"
+        className={styles.triggerBtn}
         title={
           active
             ? `DEV: ${visibleN} visible GPU(s) — open topo builder`

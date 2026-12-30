@@ -62,18 +62,18 @@ export default function AppearanceControls() {
   return (
     <div
       ref={rootRef}
-      className="app-appearance-panel app-appearance-panel--embedded"
+      className={styles.panel}
       role="group"
       aria-label="Appearance"
     >
-      <div className="app-appearance-section app-appearance-section--inline app-quick-settings__appearance flex items-center gap-1 min-w-0">
-        <div className="app-appearance-inline-group flex items-center gap-0.5 min-w-0">
+      <div className={styles.section}>
+        <div className={styles.inlineGroup}>
           <SegmentSwitch
             ariaLabel="Theme"
             title={`Theme: ${theme.name}`}
             size="compact"
             tone="accent"
-            className="app-quick-settings__seg"
+            className={styles.seg}
             options={APP_THEMES.map((t) => ({
               id: t.id,
               label: t.name,
@@ -84,10 +84,10 @@ export default function AppearanceControls() {
           />
         </div>
 
-        <div className="app-appearance-menu">
+        <div className={styles.menu}>
           <button
             type="button"
-            className="app-appearance-trigger font-mono"
+            className={styles.trigger}
             data-open={displayOpen ? "1" : undefined}
             aria-expanded={displayOpen}
             aria-haspopup="listbox"
@@ -95,10 +95,10 @@ export default function AppearanceControls() {
             onClick={() => setOpenMenu((cur) => (cur === "display" ? null : "display"))}
           >
             <span>DISPLAY</span>
-            <span className="app-appearance-trigger__caret" aria-hidden>▾</span>
+            <span className={styles.triggerCaret} aria-hidden>▾</span>
           </button>
           {displayOpen ? (
-            <div className="app-appearance-popover" role="listbox" aria-label="DISPLAY">
+            <div className={styles.popover} role="listbox" aria-label="DISPLAY">
               {DISPLAY_TEXTURE_ORDER.map((t) => {
                 const active = t === displayTexture;
                 return (
@@ -107,7 +107,7 @@ export default function AppearanceControls() {
                     type="button"
                     role="option"
                     aria-selected={active}
-                    className="app-appearance-option font-mono"
+                    className={styles.option}
                     data-active={active ? "1" : undefined}
                     onClick={() => setDisplayTexture(t as DisplayTexture)}
                   >
@@ -119,10 +119,10 @@ export default function AppearanceControls() {
           ) : null}
         </div>
 
-        <div className="app-appearance-menu">
+        <div className={styles.menu}>
           <button
             type="button"
-            className="app-appearance-trigger font-mono"
+            className={styles.trigger}
             data-open={surfaceOpen ? "1" : undefined}
             aria-expanded={surfaceOpen}
             aria-haspopup="dialog"
@@ -130,7 +130,7 @@ export default function AppearanceControls() {
             onClick={() => setOpenMenu((cur) => (cur === "surface" ? null : "surface"))}
           >
             <span>SURFACE</span>
-            <span className="app-appearance-trigger__caret" aria-hidden>▾</span>
+            <span className={styles.triggerCaret} aria-hidden>▾</span>
           </button>
           {surfaceOpen ? (
             <div className={styles.surfacePopover} role="dialog" aria-label="Panel surfaces">
@@ -147,7 +147,7 @@ export default function AppearanceControls() {
                         type="button"
                         role="option"
                         aria-selected={active}
-                        className="app-appearance-option font-mono"
+                        className={styles.option}
                         data-active={active ? "1" : undefined}
                         onClick={() => setSideTexture(t)}
                       >
@@ -168,7 +168,7 @@ export default function AppearanceControls() {
                         type="button"
                         role="option"
                         aria-selected={active}
-                        className="app-appearance-option font-mono"
+                        className={styles.option}
                         data-active={active ? "1" : undefined}
                         onClick={() => setFrameTexture(t)}
                       >

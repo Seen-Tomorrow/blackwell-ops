@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { OutputConsoleCategory } from "../lib/outputConsole";
 import OutputConsoleHeader from "./OutputConsoleHeader";
+import styles from "./OutputConsoleInlineDock.module.css";
 
 interface OutputConsoleInlineDockProps {
   liveLine: string;
@@ -25,8 +26,8 @@ export default function OutputConsoleInlineDock({
 
   return (
     <div
-      className={`app-footer-console${
-        isExpanded ? " app-footer-console--expanded-open" : ""
+      className={`app-footer-console ${styles.console}${
+        isExpanded ? ` ${styles.expandedOpen}` : ""
       }`}
     >
       {!isExpanded && (
@@ -36,18 +37,17 @@ export default function OutputConsoleInlineDock({
           showControls={false}
           compact
           dockChevron={{ onToggle: handleToggle }}
-          className="app-footer-console__header"
+          className={styles.header}
         />
       )}
 
-      {/* min-height/flex live in chrome.css — do not add Tailwind min-h-0 (collapses click target) */}
-      <div className="app-footer-console__status font-mono">
-        <div className="app-footer-status-left flex items-center gap-2 shrink-0 min-w-0">
+      <div className={styles.status}>
+        <div className={styles.statusLeft}>
           {statusLeft}
         </div>
 
         <div
-          className="app-footer-console__live cursor-pointer"
+          className={`app-footer-console__live ${styles.live}`}
           onClick={handleToggle}
           title={isExpanded ? "Click to close console" : "Click to expand console"}
           role="button"
@@ -59,23 +59,19 @@ export default function OutputConsoleInlineDock({
             }
           }}
         >
-          <span className="app-footer-console__live-label shrink-0 tracking-widest uppercase">
+          <span className={styles.liveLabel}>
             Live
           </span>
-          <div className="app-console-mono app-footer-console__live-text flex-1 min-w-0 truncate leading-snug">
+          <div className={styles.liveText}>
             {liveLine}
           </div>
         </div>
 
-        {/*
-          Live line flex-fills the middle (see .app-footer-console__live).
-          ml-auto keeps the status readout pinned to the far right.
-        */}
-        <div className="app-footer-status-right flex items-center gap-2 shrink-0 ml-auto min-w-0">
+        <div className={styles.statusRight}>
           {isExpanded ? (
             <button
               type="button"
-              className="app-footer-console__collapse shrink-0"
+              className={`app-footer-console__collapse ${styles.collapse}`}
               onClick={handleToggle}
               title="Close console"
             >
@@ -83,7 +79,7 @@ export default function OutputConsoleInlineDock({
             </button>
           ) : null}
 
-          <div className="flex items-center gap-2 shrink-0">{statusRight}</div>
+          <div className={styles.statusRightInner}>{statusRight}</div>
         </div>
       </div>
     </div>

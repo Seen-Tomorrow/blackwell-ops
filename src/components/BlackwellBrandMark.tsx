@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { APP_BRAND_LOGO_SIZE, BrandLogoIcon } from "../lib/brandLogos";
+import styles from "./BlackwellBrandMark.module.css";
 
 interface BlackwellBrandMarkProps {
   /**
@@ -53,7 +54,7 @@ export default function BlackwellBrandMark({
   if (isFooter) {
     return (
       <span
-        className="app-footer-version font-mono tracking-wide"
+        className={styles.footerVersion}
         title={`Blackwell Ops ${versionText}`}
       >
         {versionText}
@@ -63,14 +64,14 @@ export default function BlackwellBrandMark({
 
   return (
     <div
-      className={`${isShare ? "fusion-share-brand-mark flex items-center gap-2" : "app-header-brand"}`}
+      className={isShare ? `fusion-share-brand-mark ${styles.shareMark}` : styles.brand}
     >
       <BrandLogoIcon
         height={APP_BRAND_LOGO_SIZE}
-        className="flex-shrink-0 app-header-logo"
+        className={`${styles.logo}${isShare ? "" : ` ${styles.logoHeader}`}`}
       />
       {showVersion && (
-        <p className="app-header-version font-mono tracking-wide">
+        <p className={styles.headerVersion}>
           {versionText}
         </p>
       )}

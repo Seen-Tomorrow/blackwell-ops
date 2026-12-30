@@ -27,6 +27,7 @@ import { ToastProvider } from "./components/Toast";
 import { FoundryProvider } from "./hooks/useFoundry";
 import { useSetupGuide } from "./hooks/useSetupGuide";
 import { useTauriListen } from "./hooks/useTauriListen";
+import styles from "./App.module.css";
 import {
   isPowerUserActive,
   loadPowerUserState,
@@ -606,23 +607,19 @@ function App() {
     <ToastProvider>
       {shuttingDown && (
         <div
-          className="fixed inset-0 z-[99999] flex flex-col items-center justify-center gap-4"
-          style={{
-            background: "color-mix(in srgb, #000 78%, transparent)",
-            pointerEvents: "all",
-          }}
+          className={styles.shutdownOverlay}
           role="alertdialog"
           aria-live="assertive"
           aria-busy="true"
         >
-          <p className="shell-shutdown-title font-mono font-bold tracking-widest uppercase text-center px-6">
+          <p className={styles.shutdownTitle}>
             {shutdownMessage}
           </p>
-          <p className="shell-shutdown-sub type-sm font-mono tracking-wider text-center px-6 max-w-md">
+          <p className={styles.shutdownSub}>
             Large models can take several seconds to release VRAM. Please wait — do not force-kill.
           </p>
-          <div className="shell-shutdown-track w-48 h-1 rounded-full overflow-hidden">
-            <div className="shell-shutdown-fill h-full w-1/3 animate-pulse" style={{ animationDuration: "1.2s" }} />
+          <div className={styles.shutdownTrack}>
+            <div className={styles.shutdownFill} />
           </div>
         </div>
       )}
@@ -650,7 +647,7 @@ function App() {
             >
         {(activeTab === "catalog" || keepOpsAlive) && (
           <div
-            className={activeTab === "catalog" ? "h-full min-h-0" : "hidden"}
+            className={activeTab === "catalog" ? styles.tabWrap : styles.tabHidden}
             aria-hidden={activeTab !== "catalog"}
             inert={activeTab !== "catalog" ? true : undefined}
           >
@@ -660,7 +657,7 @@ function App() {
 
         {harnessMounted && (
           <div
-            className={activeTab === "harness" ? "h-full min-h-0" : "hidden"}
+            className={activeTab === "harness" ? styles.tabWrap : styles.tabHidden}
             aria-hidden={activeTab !== "harness"}
             inert={activeTab !== "harness" ? true : undefined}
           >
@@ -672,7 +669,7 @@ function App() {
 
         {nativeHarnessMounted && (
           <div
-            className={activeTab === "native-harness" ? "h-full min-h-0" : "hidden"}
+            className={activeTab === "native-harness" ? styles.tabWrap : styles.tabHidden}
             aria-hidden={activeTab !== "native-harness"}
             inert={activeTab !== "native-harness" ? true : undefined}
           >
@@ -711,8 +708,8 @@ function App() {
           </Suspense>
         )}
         {activeTab === "modelhub" && (
-          <div className="h-full flex flex-col overflow-hidden">
-            <div className="flex-1 min-h-0 overflow-hidden">
+          <div className={styles.modelHubWrap}>
+            <div className={styles.modelHubBody}>
               <Suspense fallback={<TabFallback />}>
                 {downloadsSubTab === "models" ? <ModelHub /> : <SoftwareDownloads />}
               </Suspense>

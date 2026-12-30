@@ -3,6 +3,7 @@ import type { DownloadTask } from "@/lib/types";
 import { isHaltedDownload, isQueueDownload } from "@/lib/downloadQueue";
 import { useDownloadTasks } from "@/hooks/useDownloadTasks";
 import { dispatchAppEvent, EVENTS } from "@/lib/events";
+import styles from "./NavBadge.module.css";
 
 /** Prefer an actively downloading task, then a halted/errored task, else most recent queued/paused. */
 function pickPrimary(tasks: DownloadTask[]): DownloadTask | undefined {
@@ -56,8 +57,8 @@ export default function DownloadNavBadge() {
 
   if (!primary) {
     return (
-      <span className="fnd-nav-badge fnd-nav-badge--idle dl-nav-badge--idle">
-        <span className="fnd-nav-badge__name">DOWNLOAD</span>
+      <span className={`${styles.badge} ${styles.idle} ${styles.idleCenter}`}>
+        <span className={styles.name}>DOWNLOAD</span>
       </span>
     );
   }
@@ -69,7 +70,11 @@ export default function DownloadNavBadge() {
   const isHalted = isHaltedDownload(primary);
   const isPaused = primary.status === "paused";
   const isQueued = primary.status === "queued";
-  const tone = isHalted ? "error" : isPaused || isQueued ? "paused" : "active";
+  const toneClass = isHalted
+    ? styles.toneError
+    : isPaused || isQueued
+      ? styles.tonePaused
+      : styles.toneActive;
   const speed = !isHalted && !isPaused && !isQueued ? fmtSpeed(primary.speedBps) : "";
   const stateLabel = isHalted
     ? "ERR"
@@ -85,7 +90,7 @@ export default function DownloadNavBadge() {
 
   return (
     <span
-      className={`fnd-nav-badge fnd-nav-badge--${tone}`}
+      className={`${styles.badge} ${toneClass}`}
       title={[
         primary.hfModelId || primary.fileName,
         isHalted ? (primary.error || "ERROR") : (primary.statusMessage || primary.status.toUpperCase()),
@@ -97,24 +102,24 @@ export default function DownloadNavBadge() {
         .filter(Boolean)
         .join(" · ")}
     >
-      <span className="fnd-nav-badge__top">
-        <span className="fnd-nav-badge__mark" aria-hidden>⬇</span>
-        <span className="fnd-nav-badge__stage">{label}</span>
-        {extraCount && <span className="fnd-nav-badge__env">{extraCount}</span>}
-        <span className="fnd-nav-badge__pct">{Math.round(percent)}%</span>
+      <span className={styles.top}>
+        <span className={styles.mark} aria-hidden>⬇</span>
+        <span className={styles.stage}>{label}</span>
+        {extraCount && <span className={styles.env}>{extraCount}</span>}
+        <span className={styles.pct}>{Math.round(percent)}%</span>
       </span>
-      <span className="fnd-nav-badge__bottom">
+      <span className={styles.bottom}>
         <span
-          className="fnd-nav-badge__track"
+          className={styles.track}
           role="progressbar"
           aria-label="Download progress"
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={Math.round(percent)}
         >
-          <span className="fnd-nav-badge__fill" style={{ width: `${percent}%` }} />
+          <span className={styles.fill} style={{ width: `${percent}%` }} />
         </span>
-        <span className="fnd-nav-badge__timer">{stateLabel}</span>
+        <span className={styles.timer}>{stateLabel}</span>
       </span>
     </span>
   );

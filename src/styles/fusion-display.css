@@ -4335,16 +4335,6 @@ html[data-side-bezel="brush"] {
 }
 
 /* Monitor focus — stacked HUD: fusion + optional HW below. Keep mounts hot. */
-.app-shell[data-monitor-focus="1"] .app-header,
-.app-shell[data-monitor-focus="1"] .app-footer {
-  display: none;
-}
-
-/* OPERATIONS tab chrome */
-.app-shell[data-monitor-focus="1"] .tab-page-header {
-  display: none;
-}
-
 /* Providers bar + CTX / pin-above zone above display */
 .app-shell[data-monitor-focus="1"] .config-panel-top-chrome,
 .app-shell[data-monitor-focus="1"] .config-params-above-shell,
@@ -4362,36 +4352,6 @@ html[data-side-bezel="brush"] {
 .app-shell[data-monitor-focus="1"] .launch-rail-launch, .app-shell[data-monitor-focus="1"] .config-launch-dock, .app-shell[data-monitor-focus="1"] .config-launch-rail, .app-shell[data-monitor-focus="1"] .launch-rail-split-handle{
   display: none;
 }
-
-/* Shell must fill the real window, not the 960px cockpit floor */
-.app-shell[data-monitor-focus="1"] {
-  min-height: 0;
-}
-
-.app-shell[data-monitor-focus="1"] .app-main-zoom {
-  justify-content: stretch;
-  align-items: stretch;
-}
-
-.app-shell[data-monitor-focus="1"] .app-main-frame {
-  /* Restore app zoom: fill the HWND at the saved --app-zoom-fallback (no 960px cockpit floor).
-     Layout box is window/scale, scaled back up from top-left; .app-main-zoom's stretch
-     rules left- + top-align it so the scaled frame fills the window exactly. */
-  width: calc(100% / var(--app-zoom-fallback));
-  height: calc(100% / var(--app-zoom-fallback));
-  min-height: 0;
-  flex-shrink: 0;
-  transform: scale(var(--app-zoom-fallback));
-  transform-origin: top left;
-}
-
-.app-shell[data-monitor-focus="1"][data-app-zoom-native="1"] .app-main-frame {
-  width: 100%;
-  height: 100%;
-  transform: none;
-}
-
-
 
 /* Inner content packs to the TOP — leftover window height stays BELOW HW-below,
    never a blank band between fusion and HW. Stack + rails hug content height,
@@ -4437,11 +4397,6 @@ html[data-side-bezel="brush"] {
 /* Dual stack: each pane scrolls its own tray if needed */
 .app-shell[data-monitor-focus="1"] .fusion-dual-stage--stack > .fusion-dual-stage__pane {
   overflow: auto;
-}
-
-.monitor-focus-exit-bar {
-  background: color-mix(in srgb, var(--surface) 92%, var(--bg));
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
 }
 
 /* Lock hero figures to fixed rem in FOCUS so cropping window height (HW/Engines off) never shrinks them via vh */

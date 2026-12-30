@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef, createContext, useContext } from "react";
 import { createPortal } from "react-dom";
 import { EVENTS } from "../lib/events";
+import styles from "./Toast.module.css";
 
 export interface ToastData {
   id: number;
@@ -21,11 +22,15 @@ interface ToastProviderProps {
 
 function ToastViewport({ toasts, inline }: { toasts: ToastData[]; inline: boolean }) {
   return (
-    <div className={`toast-container${inline ? " toast-container--inline" : ""}`}>
+    <div className={`${styles.container}${inline ? ` ${styles.containerInline}` : ""}`}>
       {toasts.map(toast => (
-        <div key={toast.id} className={`toast-item ${toast.type}`} title={toast.message}>
-          <div className="toast-item__message">{toast.message}</div>
-          <div className="toast-progress" style={{ animationDuration: `${toast.duration || 3000}ms` }} />
+        <div
+          key={toast.id}
+          className={`${styles.item} ${toast.type === "success" ? styles.success : styles.error}`}
+          title={toast.message}
+        >
+          <div className={styles.message}>{toast.message}</div>
+          <div className={styles.progress} style={{ animationDuration: `${toast.duration || 3000}ms` }} />
         </div>
       ))}
     </div>
@@ -42,7 +47,7 @@ export function ToastAnchor({ className }: { className?: string }) {
   return (
     <div
       ref={ref}
-      className={className}
+      className={className ? `${styles.anchor} ${className}` : styles.anchor}
       aria-live="polite"
       aria-label="Launch notifications"
     />

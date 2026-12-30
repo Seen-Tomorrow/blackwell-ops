@@ -1,0 +1,176 @@
+/* Co-located styles for HeaderNav rail, primary/sub segment overrides, and sub-row slots.
+   Loads BEFORE launch.css in main.tsx, so segment-switch overrides use higher specificity. */
+
+.cluster {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 auto;
+  /* Reserve sub-strip height so primary does not jump when DOWNLOADS hides it. */
+  min-height: calc(var(--header-primary-h) + 4px + var(--header-sub-h));
+}
+
+/* Primary — fill free width, height = Quick Settings well (JS --header-primary-h). */
+.primarySwitch:global(.segment-switch.segment-switch--size-fit),
+.primarySwitch:global(.segment-switch.segment-switch--multi) {
+  --seg-inset: var(--header-primary-inset);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  height: var(--header-primary-h);
+  min-height: var(--header-primary-h);
+  max-height: var(--header-primary-h);
+  padding: var(--seg-inset);
+  border: 1px solid color-mix(in srgb, var(--edge-lo) 70%, var(--border) 30%);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--bg) 55%, var(--surface-sunken) 45%);
+  box-shadow:
+    inset 0 2px 5px rgb(0 0 0 / 42%),
+    inset 0 1px 0 rgb(0 0 0 / 28%),
+    inset 0 -1px 0 color-mix(in srgb, var(--edge-hi) 28%, transparent),
+    0 1px 0 color-mix(in srgb, var(--edge-hi) 18%, transparent);
+}
+
+.primarySwitch:global(.segment-switch.segment-switch--multi) {
+  display: flex;
+  width: 100%;
+  align-items: stretch;
+}
+
+.primarySwitch:global(.segment-switch.segment-switch--size-fit) :global(.segment-switch__option),
+.primarySwitch:global(.segment-switch.segment-switch--multi) :global(.segment-switch__option) {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-size: calc(13px * var(--text-scale, 1));
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  padding: 0 calc(12px * var(--text-scale, 1));
+  line-height: 1.2;
+  box-sizing: border-box;
+}
+
+.primarySwitch:global(.segment-switch) :global(.segment-switch__thumb),
+.primarySwitch:global(.segment-switch.segment-switch--multi) :global(.segment-switch__thumb) {
+  border-radius: calc(4px * var(--text-scale, 1));
+}
+
+/* FOUNDRY & DOWNLOAD primary segments — permanently wide so live readouts never resize the nav. */
+.primarySwitch:global(.segment-switch.segment-switch--size-fit) :global(.segment-switch__option).primaryOptionWide,
+.primarySwitch:global(.segment-switch.segment-switch--multi) :global(.segment-switch__option).primaryOptionWide {
+  flex: 0 0 clamp(200px, 18vw, 268px);
+  padding: 0 calc(7px * var(--text-scale, 1));
+  justify-content: stretch;
+}
+
+/* Sub-row — holds left wing portal, centered sub-switch, and right toasts + layout portal */
+.subRow {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  height: var(--header-sub-h);
+}
+
+.opsSlot {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.opsSlot[hidden],
+.subRight[hidden] {
+  display: none;
+}
+
+.opsSlotLeft {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 2;
+}
+
+.subRight {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-left: 10px;
+}
+
+/* Sub — left edge aligned to the parent option's midpoint (--sub-left) */
+.subUnder {
+  position: relative;
+  box-sizing: border-box;
+  margin-left: var(--sub-left, 0px);
+  width: max-content;
+  max-width: calc(100% - var(--sub-left, 0px));
+  min-width: 0;
+  height: var(--header-sub-h);
+  padding-left: 0;
+  flex-shrink: 0;
+}
+
+.subSwitch:global(.segment-switch.segment-switch--size-compact),
+.subSwitch:global(.segment-switch) {
+  --seg-inset: var(--header-sub-inset);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 100%;
+  height: var(--header-sub-h);
+  min-height: var(--header-sub-h);
+  max-height: var(--header-sub-h);
+  padding: var(--seg-inset);
+  border: 1px solid color-mix(in srgb, var(--edge-lo) 70%, var(--border) 30%);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--bg) 55%, var(--surface-sunken) 45%);
+  box-shadow:
+    inset 0 2px 5px rgb(0 0 0 / 42%),
+    inset 0 1px 0 rgb(0 0 0 / 28%),
+    inset 0 -1px 0 color-mix(in srgb, var(--edge-hi) 28%, transparent),
+    0 1px 0 color-mix(in srgb, var(--edge-hi) 18%, transparent);
+}
+
+.subSwitch:global(.segment-switch.segment-switch--size-compact) :global(.segment-switch__option),
+.subSwitch:global(.segment-switch.segment-switch--multi) :global(.segment-switch__option) {
+  flex: 0 0 auto;
+  height: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: calc(11px * var(--text-scale, 1));
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  padding: 0 calc(12px * var(--text-scale, 1));
+  line-height: 1.2;
+  box-sizing: border-box;
+}
+
+.subSwitch:global(.segment-switch) :global(.segment-switch__thumb),
+.subSwitch:global(.segment-switch.segment-switch--multi) :global(.segment-switch__thumb) {
+  border-radius: calc(3.5px * var(--text-scale, 1));
+}
+
+/* Emphasize OPS — primary home workspace in the Operations sub-rail */
+.subSwitch:global(.segment-switch) .subOptionOps {
+  font-weight: 800;
+  letter-spacing: 0.14em;
+}
+
+.subSwitch:global(.segment-switch) .subOptionOps:global(.segment-switch__option--active) {
+  background: var(--solid-bg);
+  color: var(--solid-text);
+  border-color: var(--accent-bright);
+  border-radius: calc(3.5px * var(--text-scale, 1));
+}

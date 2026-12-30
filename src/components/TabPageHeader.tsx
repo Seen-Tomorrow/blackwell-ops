@@ -27,7 +27,7 @@ export default function TabPageHeader({
         {meta}
         {actions}
       </div>
-      <ToastAnchor className="tab-page-header__toast-anchor" />
+      <ToastAnchor />
       {/* Background library passes (metadata → VRAM fit) */}
       <HeaderMaintenanceStrip />
       {rightActions ? (

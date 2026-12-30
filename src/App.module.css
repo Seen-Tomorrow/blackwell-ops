@@ -1,0 +1,85 @@
+/* Co-located styles for App shutdown overlay and root tab wrappers. */
+
+.shutdownOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  background: color-mix(in srgb, #000 78%, transparent);
+  pointer-events: all;
+}
+
+.shutdownTitle {
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: var(--type-xl);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  text-align: center;
+  padding-left: 1.5rem;
+  padding-right: 1.5rem;
+}
+
+@media (min-width: 768px) {
+  .shutdownTitle {
+    font-size: var(--type-2xl);
+  }
+}
+
+.shutdownSub {
+  color: color-mix(in srgb, var(--text-muted) 70%, transparent);
+  font-family: var(--font-mono);
+  font-size: var(--type-sm);
+  letter-spacing: 0.05em;
+  text-align: center;
+  padding-left: 1.5rem;
+  padding-right: 1.5rem;
+  max-width: 28rem;
+}
+
+.shutdownTrack {
+  width: 12rem;
+  height: 0.25rem;
+  border-radius: 9999px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--border) 40%, transparent);
+}
+
+@keyframes shutdownPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+
+.shutdownFill {
+  height: 100%;
+  width: 33.333333%;
+  background: color-mix(in srgb, var(--accent) 80%, transparent);
+  animation: shutdownPulse 1.2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+.tabWrap {
+  height: 100%;
+  min-height: 0;
+}
+
+.tabHidden {
+  display: none;
+}
+
+.modelHubWrap {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.modelHubBody {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow: hidden;
+}

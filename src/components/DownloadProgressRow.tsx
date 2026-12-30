@@ -325,30 +325,30 @@ export default function DownloadProgressRow({
   // the whole dialog. Portalling keeps the scrim viewport-anchored and inert.
   const confirmModal = confirmCancel ? createPortal(
     <div
-      className={`download-confirm-overlay${confirmAnchor ? " download-confirm-overlay--anchored" : ""}`}
+      className={`${styles.confirmOverlay}${confirmAnchor ? ` ${styles.confirmOverlayAnchored}` : ""}`}
       onClick={(e) => { e.stopPropagation(); setConfirmCancel(false); }}
     >
       <div
-        className={`download-confirm${confirmAnchor ? " download-confirm--anchored" : ""}`}
+        className={`${styles.confirmCard}${confirmAnchor ? ` ${styles.confirmCardAnchored}` : ""}`}
         data-placement={confirmAnchor?.placement}
         style={confirmAnchor ? { top: confirmAnchor.top, right: confirmAnchor.right } : undefined}
         onClick={(e) => e.stopPropagation()}
       >
-        <p className="download-confirm__title">Cancel this download?</p>
-        <p className="download-confirm__body">
+        <p className={styles.confirmTitle}>Cancel this download?</p>
+        <p className={styles.confirmBody}>
           This will remove the unfinished download from disk. Pause keeps your progress instead.
         </p>
-        <div className="download-confirm__actions">
+        <div className={styles.confirmActions}>
           <button
             type="button"
-            className="download-confirm__btn download-confirm__btn--no"
+            className={`${styles.confirmBtn} ${styles.confirmBtnNo}`}
             onClick={(e) => { e.stopPropagation(); setConfirmCancel(false); }}
           >
             NO — KEEP IT
           </button>
           <button
             type="button"
-            className="download-confirm__btn download-confirm__btn--yes"
+            className={`${styles.confirmBtn} ${styles.confirmBtnYes}`}
             onClick={(e) => {
               e.stopPropagation();
               setConfirmCancel(false);

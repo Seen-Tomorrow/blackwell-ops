@@ -29,6 +29,7 @@ import FoundryNavBadge from "./FoundryNavBadge";
 import DownloadNavBadge from "./DownloadNavBadge";
 import { ToastAnchor } from "./Toast";
 import HeaderMaintenanceStrip from "./HeaderMaintenanceStrip";
+import styles from "./HeaderNav.module.css";
 
 interface HeaderNavProps {
   activeTab: Tab;
@@ -115,7 +116,7 @@ function HeaderNav({
       if (p.id === "downloads") {
         return {
           id: p.id,
-          className: "app-header__primary-option--downloads",
+          className: `app-header__primary-option--downloads ${styles.primaryOptionWide}`,
           label: <DownloadNavBadge />,
           title: "Downloads — click to open the download manager",
           dataAttrs: Object.keys(dataAttrs).length > 0 ? dataAttrs : undefined,
@@ -124,7 +125,7 @@ function HeaderNav({
       if (p.id === "foundry") {
         return {
           id: p.id,
-          className: "app-header__primary-option--foundry",
+          className: `app-header__primary-option--foundry ${styles.primaryOptionWide}`,
           label: <FoundryNavBadge />,
           title: "Foundry — click to open the build page",
           disabled: setupGuideActive,
@@ -147,7 +148,7 @@ function HeaderNav({
         return {
           id: o.id,
           label: o.label,
-          className: o.id === "catalog" ? "app-header__sub-option--ops" : undefined,
+          className: o.id === "catalog" ? styles.subOptionOps : undefined,
           disabled: locked,
           title: locked
             ? "Finish first-run setup first (OPERATIONS, DOWNLOADS, or CONFIG)"
@@ -259,26 +260,26 @@ function HeaderNav({
   }, [showSubRail, primaryId, textScale, zoom, shellWidthPx, primaryOptions, qsHeightPx]);
 
   return (
-    <div ref={clusterRef} className="app-header__nav-cluster min-w-0 flex-1">
+    <div ref={clusterRef} className={styles.cluster}>
       <HeaderNavSegment
         ariaLabel="Main navigation"
         size="fit"
-        className="app-header__primary-switch"
+        className={`app-header__primary-switch ${styles.primarySwitch}`}
         options={primaryOptions}
         selectedId={primaryId}
         onSelect={onPrimarySelect}
       />
 
       {showSubRail && (
-        <div className="app-header__sub-row">
+        <div className={styles.subRow}>
           <div
             id="app-header-ops-left"
-            className="app-header__ops-slot app-header__ops-slot--left"
+            className={`${styles.opsSlot} ${styles.opsSlotLeft}`}
             hidden={activeTab !== "catalog"}
           />
           <div
             ref={subRef}
-            className="app-header__sub-under"
+            className={styles.subUnder}
             style={
               {
                 "--sub-left": `${subAnchor.left}px`,
@@ -293,7 +294,7 @@ function HeaderNav({
               <HeaderNavSegment
                 ariaLabel="Operations section"
                 size="compact"
-                className="app-header__sub-switch"
+                className={`app-header__sub-switch ${styles.subSwitch}`}
                 options={opsOptions}
                 selectedId={activeTab}
                 onSelect={(id) => onTabChange(id as Tab)}
@@ -302,7 +303,7 @@ function HeaderNav({
               <HeaderNavSegment
                 ariaLabel="Downloads section"
                 size="compact"
-                className="app-header__sub-switch"
+                className={`app-header__sub-switch ${styles.subSwitch}`}
                 options={downloadsOptions}
                 selectedId={downloadsSubTab}
                 onSelect={(id) => onDownloadsSubTabChange(id as DownloadsSubTab)}
@@ -311,7 +312,7 @@ function HeaderNav({
               <HeaderNavSegment
                 ariaLabel="Foundry section"
                 size="compact"
-                className="app-header__sub-switch"
+                className={`app-header__sub-switch ${styles.subSwitch}`}
                 options={foundryOptions}
                 selectedId={foundrySubTab}
                 onSelect={(id) => onFoundrySubTabChange(id as FoundrySubTab)}
@@ -320,17 +321,17 @@ function HeaderNav({
               <HeaderNavSegment
                 ariaLabel="Config section"
                 size="compact"
-                className="app-header__sub-switch"
+                className={`app-header__sub-switch ${styles.subSwitch}`}
                 options={configOptions}
                 selectedId={configSubTab}
                 onSelect={(id) => onConfigSubTabChange(id as ConfigSubTab)}
               />
             )}
           </div>
-          <div className="app-header__sub-right" hidden={activeTab !== "catalog"}>
+          <div className={styles.subRight} hidden={activeTab !== "catalog"}>
             {activeTab === "catalog" ? (
               <>
-                <ToastAnchor className="tab-page-header__toast-anchor" />
+                <ToastAnchor />
                 <HeaderMaintenanceStrip />
               </>
             ) : null}

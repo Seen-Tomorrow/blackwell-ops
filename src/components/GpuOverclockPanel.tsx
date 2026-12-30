@@ -33,10 +33,10 @@ interface GpuOverclockPanelProps {
   onClose?: () => void;
 }
 
-const modeBtn = `app-nav-tab ${styles.btnBase} ${styles.modeBtn}`;
-const actionBtn = `app-nav-tab ${styles.btnBase} ${styles.actionBtn}`;
-const railModeBtn = `app-nav-tab ${styles.btnBase} ${styles.railBtn} ${styles.railBtnMode}`;
-const railActionBtn = `app-nav-tab ${styles.btnBase} ${styles.railBtn} ${styles.railBtnAction}`;
+const modeBtn = `${styles.btnBase} ${styles.modeBtn}`;
+const actionBtn = `${styles.btnBase} ${styles.actionBtn}`;
+const railModeBtn = `${styles.btnBase} ${styles.railBtn} ${styles.railBtnMode}`;
+const railActionBtn = `${styles.btnBase} ${styles.railBtn} ${styles.railBtnAction}`;
 
 /** UI slider caps for clock offsets (Inspector accepts higher; these are our guardrails). */
 const OC_CORE_OFFSET_MAX_MHZ = 300;
@@ -267,7 +267,7 @@ export default function GpuOverclockPanel({
                   type="button"
                   disabled={busy}
                   onClick={() => onModeChange("sync")}
-                  className={`${railModeBtn}${ocMode === "sync" ? " app-nav-tab-active" : ""}`}
+                  className={`${railModeBtn}${ocMode === "sync" ? ` ${styles.btnActive}` : ""}`}
                 >
                   SYNC
                 </button>
@@ -275,7 +275,7 @@ export default function GpuOverclockPanel({
                   type="button"
                   disabled={busy}
                   onClick={() => onModeChange("individual")}
-                  className={`${railModeBtn}${ocMode === "individual" ? " app-nav-tab-active" : ""}`}
+                  className={`${railModeBtn}${ocMode === "individual" ? ` ${styles.btnActive}` : ""}`}
                 >
                   PER GPU
                 </button>
@@ -339,7 +339,7 @@ export default function GpuOverclockPanel({
                   type="button"
                   disabled={busy || devicesCount === 0}
                   onClick={() => void onApply()}
-                  className={`${railActionBtn} ${styles.railBtnApply} app-nav-tab-active`}
+                  className={`${railActionBtn} ${styles.railBtnApply} ${styles.btnActive}`}
                 >
                   {busy ? "…" : "APPLY"}
                   {elevated !== true && (
@@ -371,7 +371,7 @@ export default function GpuOverclockPanel({
                   type="button"
                   disabled={busy}
                   onClick={() => onModeChange("sync")}
-                  className={`${modeBtn}${ocMode === "sync" ? " app-nav-tab-active" : ""}`}
+                  className={`${modeBtn}${ocMode === "sync" ? ` ${styles.btnActive}` : ""}`}
                 >
                   SYNC
                 </button>
@@ -379,7 +379,7 @@ export default function GpuOverclockPanel({
                   type="button"
                   disabled={busy}
                   onClick={() => onModeChange("individual")}
-                  className={`${modeBtn}${ocMode === "individual" ? " app-nav-tab-active" : ""}`}
+                  className={`${modeBtn}${ocMode === "individual" ? ` ${styles.btnActive}` : ""}`}
                 >
                   PER GPU
                 </button>
@@ -441,7 +441,7 @@ export default function GpuOverclockPanel({
                 type="button"
                 disabled={busy || devicesCount === 0}
                 onClick={() => void onApply()}
-                className={`${actionBtn} ${styles.actionBtnFill} app-nav-tab-active`}
+                className={`${actionBtn} ${styles.actionBtnFill} ${styles.btnActive}`}
               >
                 {busy ? "…" : "APPLY"}
                 {elevated !== true && (

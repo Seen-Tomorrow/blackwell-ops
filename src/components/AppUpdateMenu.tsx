@@ -80,7 +80,7 @@ export default function AppUpdateMenu() {
           setOpen(next);
           if (next) void refreshOfferings(true);
         }}
-        className={`app-header-update-btn app-chrome-control-btn ${styles.trigger} ${
+        className={`${styles.trigger} ${
           highlight ? styles.triggerActive : styles.triggerIdle
         }`}
         title={

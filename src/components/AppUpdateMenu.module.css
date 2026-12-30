@@ -8,14 +8,14 @@
 
 .trigger {
   position: relative;
-  padding-left: 0.375rem;
-  padding-right: 0.375rem;
+  flex-shrink: 0;
+  padding: 0 0.375rem;
   font-family: var(--font-mono);
-  font-size: var(--type-tiny);
+  font-size: var(--type-body);
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  line-height: 1;
-  transition: color 150ms cubic-bezier(0.4, 0, 0.2, 1), background-color 150ms ease, border-color 150ms ease;
+  line-height: 1.15;
+  transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
 }
 
 .triggerActive {
@@ -23,15 +23,17 @@
 }
 
 .triggerActive:hover {
-  color: var(--warn);
+  color: var(--accent-bright);
+  background-color: color-mix(in srgb, var(--accent) 13%, transparent);
 }
 
 .triggerIdle {
-  color: color-mix(in srgb, var(--text-muted) 70%, transparent);
+  color: var(--bezel-muted);
 }
 
 .triggerIdle:hover {
-  color: color-mix(in srgb, var(--text) 70%, transparent);
+  color: var(--accent-bright);
+  background-color: color-mix(in srgb, var(--accent) 13%, transparent);
 }
 
 @keyframes pulseDot {

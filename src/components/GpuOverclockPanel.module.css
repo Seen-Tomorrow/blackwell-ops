@@ -195,17 +195,62 @@
   text-align: center;
 }
 
-.btnBase:global(.app-nav-tab) {
+.btnBase {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 100%;
+  min-height: 2.55rem;
+  padding:
+    clamp(0.45rem, calc(0.28rem + 0.45vw), 0.9rem)
+    clamp(0.3rem, calc(0.22rem + 0.75vw), 2.35rem);
   font-family: var(--font-mono);
+  font-size: clamp(0.72rem, calc(0.62rem + 0.5vw), 1.05rem);
+  letter-spacing: 0.04em;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--bezel-muted);
+  border: 1px solid transparent;
   border-radius: 2px;
+  transition:
+    color 0.2s ease,
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    padding 0.15s ease,
+    font-size 0.15s ease;
+}
+
+:global(.app-shell[data-ui-density="compact"]) .btnBase {
+  min-height: 2.15rem;
+  padding:
+    clamp(0.35rem, calc(0.2rem + 0.35vw), 0.65rem)
+    clamp(0.25rem, calc(0.18rem + 0.55vw), 1.5rem);
+  font-size: clamp(0.65rem, calc(0.55rem + 0.4vw), 0.875rem);
+}
+
+.btnBase:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+
+.btnActive {
+  background: color-mix(in srgb, var(--solid-bg) 12%, transparent);
+  color: var(--solid-ink);
+  border-color: color-mix(in srgb, var(--solid-bg) 48%, transparent);
 }
 
 .btnBase:disabled {
-  opacity: 0.4;
+  opacity: 0.35;
+  cursor: not-allowed;
+  pointer-events: none;
 }
 
-.modeBtn:global(.app-nav-tab) {
+.btnBase:disabled:hover {
+  color: var(--bezel-muted);
+  background: transparent;
+}
+
+.modeBtn {
   min-height: 0;
   padding: 6px 8px;
   font-size: var(--type-micro);
@@ -214,7 +259,7 @@
   flex: 1 1 0%;
 }
 
-.actionBtn:global(.app-nav-tab) {
+.actionBtn {
   padding-left: 0.5rem;
   padding-right: 0.5rem;
   font-size: var(--type-label);
@@ -224,44 +269,44 @@
   justify-content: center;
 }
 
-.actionBtnFill:global(.app-nav-tab) {
+.actionBtnFill {
   position: relative;
   height: 100%;
   min-height: 8.25rem;
 }
 
-.actionBtnFlex:global(.app-nav-tab) {
+.actionBtnFlex {
   flex: 1 1 0%;
 }
 
-.railBtn:global(.app-nav-tab) {
+.railBtn {
   min-height: 0;
   line-height: 1.1;
   letter-spacing: 0.05em;
   white-space: nowrap;
 }
 
-.railBtnMode:global(.app-nav-tab) {
+.railBtnMode {
   padding: 4px 9px;
   font-size: 13.5px;
 }
 
-.railBtnAction:global(.app-nav-tab) {
+.railBtnAction {
   padding: 4px 4px;
   font-size: var(--type-md);
 }
 
-.railBtnApply:global(.app-nav-tab) {
+.railBtnApply {
   position: relative;
 }
 
-:global(.app-shell[data-ui-density="compact"]) .railBtnMode:global(.app-nav-tab) {
+:global(.app-shell[data-ui-density="compact"]) .railBtnMode {
   min-height: 0;
   padding: 4px 9px;
   font-size: 13.5px;
 }
 
-:global(.app-shell[data-ui-density="compact"]) .railBtnAction:global(.app-nav-tab) {
+:global(.app-shell[data-ui-density="compact"]) .railBtnAction {
   min-height: 0;
   padding: 4px 4px;
   font-size: var(--type-md);
@@ -422,24 +467,24 @@
   line-height: 1.375;
 }
 
-.btnTcc:global(.app-nav-tab) {
+.btnTcc {
   color: color-mix(in srgb, var(--warn) 75%, transparent);
   border-color: color-mix(in srgb, var(--warn) 35%, transparent);
 }
 
-.btnTccActive:global(.app-nav-tab) {
+.btnTccActive {
   color: #1a1400;
   background: color-mix(in srgb, var(--warn) 78%, #1a1400);
   border-color: color-mix(in srgb, var(--warn) 70%, transparent);
   box-shadow: 0 0 10px color-mix(in srgb, var(--warn) 30%, transparent);
 }
 
-.btnWddm:global(.app-nav-tab) {
+.btnWddm {
   color: color-mix(in srgb, var(--text-muted) 90%, transparent);
   border-color: color-mix(in srgb, var(--border) 45%, transparent);
 }
 
-.btnWddmActive:global(.app-nav-tab) {
+.btnWddmActive {
   color: color-mix(in srgb, var(--text) 92%, transparent);
   background: color-mix(in srgb, color-mix(in srgb, var(--accent) 7%, transparent) 70%, transparent);
   border-color: color-mix(in srgb, var(--border) 55%, transparent);

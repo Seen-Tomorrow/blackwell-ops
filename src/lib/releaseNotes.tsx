@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import styles from "./releaseNotes.module.css";
 
 /** Repair common UTF-8-as-Latin-1 mojibake from GitHub / gh CLI on Windows. */
 function fixUtf8Mojibake(text: string): string {
@@ -24,7 +25,7 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
     }
     if (m[1]) {
       parts.push(
-        <strong key={`${keyPrefix}-b-${i}`} className="notes-strong font-semibold">
+        <strong key={`${keyPrefix}-b-${i}`} className={styles.strong}>
           {m[1]}
         </strong>,
       );
@@ -32,7 +33,7 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
       parts.push(
         <code
           key={`${keyPrefix}-c-${i}`}
-          className="notes-code type-label px-0.5 rounded-sm"
+          className={styles.code}
         >
           {m[2]}
         </code>,
@@ -62,7 +63,7 @@ export function ReleaseNotesBody({ text, className = "" }: { text: string; class
     blocks.push(
       <ul
         key={`list-${blockIdx++}`}
-        className="notes-list list-disc list-outside ml-4 space-y-1 type-label font-mono config-muted leading-relaxed"
+        className={styles.list}
       >
         {listItems.map((item, li) => (
           <li key={li}>{renderInline(item, `li-${li}`)}</li>
@@ -86,7 +87,7 @@ export function ReleaseNotesBody({ text, className = "" }: { text: string; class
       blocks.push(
         <h4
           key={`h-${blockIdx++}`}
-          className="notes-heading type-body font-mono tracking-wider mt-2 first:mt-0"
+          className={styles.headingH4}
         >
           {trimmed.slice(4)}
         </h4>,
@@ -99,7 +100,7 @@ export function ReleaseNotesBody({ text, className = "" }: { text: string; class
       blocks.push(
         <h3
           key={`h2-${blockIdx++}`}
-          className="notes-heading type-body font-mono tracking-widest mt-2 first:mt-0"
+          className={styles.headingH3}
         >
           {trimmed.slice(3)}
         </h3>,
@@ -112,7 +113,7 @@ export function ReleaseNotesBody({ text, className = "" }: { text: string; class
       blocks.push(
         <blockquote
           key={`q-${blockIdx++}`}
-        className="notes-quote border-l-2 pl-2.5 type-label font-mono leading-relaxed"
+          className={styles.quote}
         >
           {renderInline(trimmed.replace(/^>\s?/, ""), `q-${i}`)}
         </blockquote>,
@@ -127,12 +128,12 @@ export function ReleaseNotesBody({ text, className = "" }: { text: string; class
 
     flushList();
     blocks.push(
-      <p key={`p-${blockIdx++}`} className="notes-para type-label font-mono config-muted leading-relaxed">
+      <p key={`p-${blockIdx++}`} className={styles.para}>
         {renderInline(trimmed, `p-${i}`)}
       </p>,
     );
   }
   flushList();
 
-  return <div className={`space-y-1.5 ${className}`.trim()}>{blocks}</div>;
+  return <div className={className ? `${styles.root} ${className}` : styles.root}>{blocks}</div>;
 }

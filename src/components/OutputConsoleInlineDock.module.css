@@ -1,0 +1,140 @@
+/* Co-located styles for OutputConsoleInlineDock. */
+
+.console {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.expandedOpen .status {
+  flex: 1 1 100%;
+}
+
+.header {
+  flex: 0 0 var(--app-footer-console-header-h);
+  min-height: var(--app-footer-console-header-h);
+}
+
+.status {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  /* Restore clickable one-line height (min-height:0 collapsed the live strip) */
+  min-height: var(--app-footer-status-h);
+  height: var(--app-footer-status-h);
+  padding-left: 1rem;
+  padding-right: 1rem;
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  gap: 0.45rem;
+  background: #000000;
+  color: rgb(255 255 255 / 40%);
+  box-sizing: border-box;
+}
+
+.statusLeft {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+/* Status readout — pinned far right */
+.statusRight {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-shrink: 0;
+  margin-left: auto;
+  min-width: 0;
+}
+
+.statusRightInner {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+.collapse {
+  padding: 0 0.35rem;
+  flex-shrink: 0;
+  font-size: var(--type-tiny);
+  line-height: 1;
+  opacity: 0.65;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+
+.collapse:hover {
+  opacity: 1;
+}
+
+.live {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  min-width: 8rem;
+  min-height: calc(var(--app-footer-status-h) - 4px);
+  align-self: stretch;
+  margin: 0;
+  padding: 2px 10px;
+  gap: 6px;
+  border-radius: 2px;
+  background: var(--boc-body-bg);
+  border: 1px solid color-mix(
+    in srgb,
+    color-mix(in srgb, var(--warn) 72%, var(--accent) 28%) 50%,
+    transparent 50%
+  );
+  box-shadow: inset 0 1px 3px rgb(0 0 0 / 35%);
+  color: var(--boc-text);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  cursor: pointer;
+}
+
+.live:hover {
+  border-color: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--boc-amber) 70%, var(--accent) 30%) 42%,
+    transparent 58%
+  );
+  box-shadow:
+    inset 0 1px 3px rgb(0 0 0 / 35%),
+    0 0 0 1px color-mix(
+      in srgb,
+      color-mix(in srgb, var(--boc-amber) 65%, var(--accent) 35%) 22%,
+      transparent 78%
+    );
+}
+
+.liveLabel {
+  flex-shrink: 0;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  font-size: var(--type-micro);
+  color: color-mix(in srgb, var(--boc-sync) 78%, var(--accent) 22%);
+}
+
+.liveText {
+  flex: 1 1 0%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--type-body);
+  line-height: 1.375;
+  color: var(--boc-text);
+}
+
+.liveText ::selection {
+  background: color-mix(in srgb, var(--accent) 38%, transparent);
+  color: var(--text);
+}
