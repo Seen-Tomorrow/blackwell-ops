@@ -16,6 +16,7 @@ import { useDownloadTasks } from "../../hooks/useDownloadTasks";
 import { errorMessage } from "../../lib/blackwellError";
 import type { DownloadTask } from "../../lib/types";
 import type { ToolchainInstallInfo } from "../SdkComponentsPanel";
+import styles from "./SetupGuideDisplay.module.css";
 
 interface SetupGuideDisplayProps {
   phase: SetupPhase;
@@ -286,16 +287,16 @@ export default function SetupGuideDisplay({
   }, [pathsDone, modelsCount, modelsDeferred, catalogLoaded]);
 
   return (
-    <div className="setup-guide">
+    <div className={styles.guide}>
       {/* Header row */}
-      <div className="setup-guide__header">
-        <div className="setup-guide__header-left">
-          <span className="setup-guide__title">BLACKWELL OPS · SETUP</span>
-          <span className="setup-guide__eyebrow">Quick start checklist</span>
+      <div className={styles.header}>
+        <div className={styles.headerLeft}>
+          <span className={styles.title}>BLACKWELL OPS · SETUP</span>
+          <span className={styles.eyebrow}>Quick start checklist</span>
         </div>
         <span
-          className={`setup-guide__progress-pill${
-            canFinish ? " setup-guide__progress-pill--ready" : ""
+          className={`${styles.progressPill}${
+            canFinish ? ` ${styles.progressPillReady}` : ""
           }`}
         >
           {canFinish ? "READY TO LAUNCH" : `${requiredDoneCount} / 2 REQUIRED`}
@@ -303,32 +304,32 @@ export default function SetupGuideDisplay({
       </div>
 
       {/* Contextual 2-column checklist */}
-      <ul className="setup-checklist">
+      <ul className={styles.checklist}>
         {/* 1. MODEL LIBRARY */}
         <li
-          className={`setup-step-row${
+          className={`${styles.stepRow}${
             pathsDone
-              ? " setup-step-row--done"
+              ? ` ${styles.stepRowDone}`
               : phase === "paths"
-                ? " setup-step-row--current"
+                ? ` ${styles.stepRowCurrent}`
                 : ""
           }`}
         >
-          <div className="setup-step-row__info">
-            <span className="setup-checklist__mark" aria-hidden="true">
+          <div className={styles.stepRowInfo}>
+            <span className={styles.mark} aria-hidden="true">
               {pathsDone ? "✓" : phase === "paths" ? "▶" : "○"}
             </span>
-            <div className="setup-checklist__body">
-              <div className="setup-checklist__title-line">
-                <span className="setup-checklist__title">Model library</span>
-                <span className="setup-step-tag">REQUIRED</span>
+            <div className={styles.body}>
+              <div className={styles.titleLine}>
+                <span className={styles.stepTitle}>Model library</span>
+                <span className={styles.stepTag}>REQUIRED</span>
               </div>
-              <span className="setup-checklist__detail">{libraryDetail}</span>
+              <span className={styles.detail}>{libraryDetail}</span>
               {actionError && (
-                <p className="setup-guide__note setup-guide__note--error">{actionError}</p>
+                <p className={`${styles.note} ${styles.noteError}`}>{actionError}</p>
               )}
               {!pathsDone && catalogLoaded && modelsCount === 0 && libraryLinked && (
-                <p className="setup-guide__note setup-guide__note--amber">
+                <p className={`${styles.note} ${styles.noteAmber}`}>
                   Folder linked, but no launchable GGUF model was found in it — browse to the folder
                   holding your models, or skip for now.
                 </p>
@@ -336,22 +337,22 @@ export default function SetupGuideDisplay({
             </div>
           </div>
 
-          <div className="setup-step-row__actions">
+          <div className={styles.stepRowActions}>
             {pathsDone ? (
               <>
-                <span className="setup-step-badge setup-step-badge--ok">
+                <span className={`${styles.stepBadge} ${styles.stepBadgeOk}`}>
                   {modelsDeferred ? "DEFERRED" : "✓ LINKED"}
                 </span>
                 <button
                   type="button"
                   onClick={openPaths}
-                  className="setup-guide__btn setup-guide__btn--neutral"
+                  className={`${styles.btn} ${styles.btnNeutral}`}
                 >
                   PATHS
                 </button>
               </>
             ) : !catalogLoaded ? (
-              <span className="setup-step-badge">SCANNING…</span>
+              <span className={styles.stepBadge}>SCANNING…</span>
             ) : (
               <>
                 <button
@@ -363,7 +364,7 @@ export default function SetupGuideDisplay({
                       ? `Try default LM Studio folder (${lmStudioDefaultPath})`
                       : "Try default LM Studio models folder"
                   }
-                  className="setup-guide__btn setup-guide__btn--cyan"
+                  className={`${styles.btn} ${styles.btnCyan}`}
                 >
                   {migrating ? "LINKING…" : "LM STUDIO"}
                 </button>
@@ -372,8 +373,8 @@ export default function SetupGuideDisplay({
                   onClick={() => void browseModelLibrary()}
                   disabled={pathBusy}
                   title="Link an existing folder that already holds GGUF models"
-                  className={`setup-guide__btn ${
-                    needsBrowse ? "setup-guide__btn--primary" : "setup-guide__btn--green"
+                  className={`${styles.btn} ${
+                    needsBrowse ? styles.btnPrimary : styles.btnGreen
                   }`}
                 >
                   {browsing ? "BROWSING…" : "LINK EXISTING"}
@@ -383,7 +384,7 @@ export default function SetupGuideDisplay({
                   onClick={() => void handleCreateNewLibrary()}
                   disabled={pathBusy}
                   title="Pick or create an empty folder for future downloads (skips scan)"
-                  className="setup-guide__btn setup-guide__btn--neutral"
+                  className={`${styles.btn} ${styles.btnNeutral}`}
                 >
                   {creating ? "SETTING…" : "CREATE NEW"}
                 </button>
@@ -393,7 +394,7 @@ export default function SetupGuideDisplay({
                     onClick={handleDeferModels}
                     disabled={pathBusy}
                     title="Skip picking a folder for now"
-                    className="setup-guide__btn setup-guide__btn--neutral"
+                    className={`${styles.btn} ${styles.btnNeutral}`}
                   >
                     LATER
                   </button>
@@ -405,35 +406,35 @@ export default function SetupGuideDisplay({
 
         {/* 2. ENGINE RUNTIME */}
         <li
-          className={`setup-step-row${
+          className={`${styles.stepRow}${
             seedInstalled
-              ? " setup-step-row--done"
+              ? ` ${styles.stepRowDone}`
               : phase === "runtime" || seedBusy || seedFailed
-                ? " setup-step-row--current"
+                ? ` ${styles.stepRowCurrent}`
                 : ""
-          }${seedFailed || runtimeActionError ? " setup-step-row--error" : ""}`}
+          }${seedFailed || runtimeActionError ? ` ${styles.stepRowError}` : ""}`}
         >
-          <div className="setup-step-row__info">
-            <span className="setup-checklist__mark" aria-hidden="true">
+          <div className={styles.stepRowInfo}>
+            <span className={styles.mark} aria-hidden="true">
               {seedInstalled ? "✓" : seedFailed || runtimeActionError ? "!" : "▶"}
             </span>
-            <div className="setup-checklist__body">
-              <div className="setup-checklist__title-line">
-                <span className="setup-checklist__title">Engine runtime</span>
-                <span className="setup-step-tag setup-step-tag--meta">
+            <div className={styles.body}>
+              <div className={styles.titleLine}>
+                <span className={styles.stepTitle}>Engine runtime</span>
+                <span className={`${styles.stepTag} ${styles.stepTagMeta}`}>
                   CUDA {seedRuntime?.cuda ?? ENV_META.blackwell.cuda}
                 </span>
-                <span className="setup-step-tag">REQUIRED</span>
+                <span className={styles.stepTag}>REQUIRED</span>
               </div>
-              <span className="setup-checklist__detail">{runtimeDetail}</span>
+              <span className={styles.detail}>{runtimeDetail}</span>
 
               {!seedInstalled && (
-                <p className="setup-guide__note">
+                <p className={styles.note}>
                   Downloads directly from NVIDIA. By downloading, you agree to the{" "}
                   <button
                     type="button"
                     onClick={() => void open(NVIDIA_CUDA_EULA_URL)}
-                    className="underline cursor-pointer"
+                    className={styles.eulaLink}
                   >
                     NVIDIA CUDA EULA
                   </button>
@@ -443,8 +444,8 @@ export default function SetupGuideDisplay({
 
               {(seedBusy || seedPaused) && (
                 <div
-                  className={`setup-runtime-bar${
-                    seedExtracting || progressPct == null ? " setup-runtime-bar--indeterminate" : ""
+                  className={`${styles.runtimeBar}${
+                    seedExtracting || progressPct == null ? ` ${styles.runtimeBarIndeterminate}` : ""
                   }`}
                   role="progressbar"
                   aria-valuenow={progressPct ?? undefined}
@@ -452,7 +453,7 @@ export default function SetupGuideDisplay({
                   aria-valuemax={100}
                 >
                   <div
-                    className="setup-runtime-bar__fill"
+                    className={styles.runtimeBarFill}
                     style={{
                       width:
                         seedExtracting || progressPct == null
@@ -464,19 +465,19 @@ export default function SetupGuideDisplay({
               )}
 
               {runtimeErrorText && !seedInstalled && !seedBusy && (
-                <p className="setup-guide__note setup-guide__note--error">
+                <p className={`${styles.note} ${styles.noteError}`}>
                   {runtimeErrorText} — check firewall or network access, then click RETRY.
                 </p>
               )}
             </div>
           </div>
 
-          <div className="setup-step-row__actions">
+          <div className={styles.stepRowActions}>
             {seedInstalled ? (
-              <span className="setup-step-badge setup-step-badge--ok">✓ INSTALLED</span>
+              <span className={`${styles.stepBadge} ${styles.stepBadgeOk}`}>✓ INSTALLED</span>
             ) : seedBusy ? (
               <>
-                <span className="setup-step-badge setup-step-badge--busy">
+                <span className={`${styles.stepBadge} ${styles.stepBadgeBusy}`}>
                   {seedExtracting
                     ? "EXTRACTING"
                     : progressPct != null
@@ -487,7 +488,7 @@ export default function SetupGuideDisplay({
                   <button
                     type="button"
                     onClick={() => void cancelRuntimeDownload()}
-                    className="setup-guide__btn setup-guide__btn--neutral"
+                    className={`${styles.btn} ${styles.btnNeutral}`}
                   >
                     CANCEL
                   </button>
@@ -499,7 +500,7 @@ export default function SetupGuideDisplay({
                   type="button"
                   disabled={startingPack}
                   onClick={() => void resumeRuntimeDownload()}
-                  className="setup-guide__btn setup-guide__btn--primary"
+                  className={`${styles.btn} ${styles.btnPrimary}`}
                 >
                   {startingPack ? "RESUMING…" : "RESUME"}
                 </button>
@@ -507,7 +508,7 @@ export default function SetupGuideDisplay({
                   type="button"
                   disabled={startingPack}
                   onClick={() => void cancelRuntimeDownload()}
-                  className="setup-guide__btn setup-guide__btn--neutral"
+                  className={`${styles.btn} ${styles.btnNeutral}`}
                 >
                   CANCEL
                 </button>
@@ -516,7 +517,7 @@ export default function SetupGuideDisplay({
               <button
                 type="button"
                 onClick={() => void refreshToolchain()}
-                className="setup-guide__btn setup-guide__btn--primary"
+                className={`${styles.btn} ${styles.btnPrimary}`}
               >
                 RETRY CHECK
               </button>
@@ -525,7 +526,7 @@ export default function SetupGuideDisplay({
                 type="button"
                 disabled={!seedPack || startingPack}
                 onClick={() => void startRuntimeDownload()}
-                className="setup-guide__btn setup-guide__btn--primary"
+                className={`${styles.btn} ${styles.btnPrimary}`}
               >
                 {startingPack
                   ? "STARTING…"
@@ -539,45 +540,45 @@ export default function SetupGuideDisplay({
 
         {/* 3. NVIDIA DRIVER */}
         <li
-          className={`setup-step-row${
+          className={`${styles.stepRow}${
             !driverLoading && driverOk
-              ? " setup-step-row--done"
+              ? ` ${styles.stepRowDone}`
               : !driverLoading && !driverOk
-                ? " setup-step-row--warn"
+                ? ` ${styles.stepRowWarn}`
                 : ""
           }`}
         >
-          <div className="setup-step-row__info">
-            <span className="setup-checklist__mark" aria-hidden="true">
+          <div className={styles.stepRowInfo}>
+            <span className={styles.mark} aria-hidden="true">
               {driverLoading ? "○" : driverOk ? "✓" : "!"}
             </span>
-            <div className="setup-checklist__body">
-              <div className="setup-checklist__title-line">
-                <span className="setup-checklist__title">NVIDIA driver</span>
+            <div className={styles.body}>
+              <div className={styles.titleLine}>
+                <span className={styles.stepTitle}>NVIDIA driver</span>
                 {driverVersion && (
                   <span
-                    className={`setup-step-tag ${
-                      driverOk ? "setup-step-tag--ok" : "setup-step-tag--warn"
+                    className={`${styles.stepTag} ${
+                      driverOk ? styles.stepTagOk : styles.stepTagWarn
                     }`}
                   >
                     v{driverVersion}
                   </span>
                 )}
-                <span className="setup-checklist__optional">check</span>
+                <span className={styles.optional}>check</span>
               </div>
-              <span className="setup-checklist__detail">{driverDetail}</span>
+              <span className={styles.detail}>{driverDetail}</span>
             </div>
           </div>
 
-          <div className="setup-step-row__actions">
+          <div className={styles.stepRowActions}>
             {!driverLoading && driverOk && (
-              <span className="setup-step-badge setup-step-badge--ok">✓ OK</span>
+              <span className={`${styles.stepBadge} ${styles.stepBadgeOk}`}>✓ OK</span>
             )}
             {!driverLoading && !driverOk && (
               <button
                 type="button"
                 onClick={() => void open(NVIDIA_DRIVERS_URL)}
-                className="setup-guide__btn setup-guide__btn--amber"
+                className={`${styles.btn} ${styles.btnAmber}`}
               >
                 GET DRIVER ↗
               </button>
@@ -586,7 +587,7 @@ export default function SetupGuideDisplay({
               type="button"
               disabled={driverLoading}
               onClick={() => void checkDriver()}
-              className="setup-guide__btn setup-guide__btn--neutral"
+              className={`${styles.btn} ${styles.btnNeutral}`}
               title="Re-check installed NVIDIA driver via nvidia-smi"
             >
               {driverLoading ? "CHECKING…" : "RE-CHECK"}
@@ -596,18 +597,18 @@ export default function SetupGuideDisplay({
       </ul>
 
       {finishError && (
-        <p className="setup-guide__note setup-guide__note--error">{finishError}</p>
+        <p className={`${styles.note} ${styles.noteError}`}>{finishError}</p>
       )}
 
       {/* Footer: quiet optional HF key left, primary FINISH SETUP right */}
-      <div className="setup-guide__footer">
-        <div className="setup-guide__hf">
-          <p className="setup-guide__note setup-guide__note--muted">
+      <div className={styles.footer}>
+        <div className={styles.hf}>
+          <p className={`${styles.note} ${styles.noteMuted}`}>
             Optional: a Hugging Face token raises Hub rate limits &amp; opens gated repos.
           </p>
           <button
             type="button"
-            className="setup-guide__hf-btn font-mono uppercase"
+            className={styles.hfBtn}
             onClick={() => dispatchNavigateConfig({ subTab: "secrets" })}
           >
             ADD HF KEY
@@ -625,7 +626,7 @@ export default function SetupGuideDisplay({
                 ? "Link your model library or click LATER before finishing setup"
                 : "Complete first-run setup"
           }
-          className="setup-guide__btn setup-guide__btn--primary setup-guide__btn--finish"
+          className={`${styles.btn} ${styles.btnPrimary} ${styles.btnFinish}`}
         >
           FINISH SETUP
         </button>

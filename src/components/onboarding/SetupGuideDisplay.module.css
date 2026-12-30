@@ -1,0 +1,440 @@
+/* Co-located styles for SetupGuideDisplay (first-run checklist). */
+
+@keyframes pulse {
+  0%, 100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
+.guide {
+  --setup-fs-title: calc(14px * var(--text-scale, 1));
+  --setup-fs-eyebrow: calc(9.5px * var(--text-scale, 1));
+  --setup-fs-item: calc(11.5px * var(--text-scale, 1));
+  --setup-fs-detail: calc(10px * var(--text-scale, 1));
+  --setup-fs-note: calc(10px * var(--text-scale, 1));
+  --setup-fs-btn: calc(10px * var(--text-scale, 1));
+  --setup-pad-x: clamp(16px, 1.6vw, 24px);
+  --setup-pad-y: clamp(14px, 1.5vh, 20px);
+  --setup-gap: clamp(10px, 1.3vh, 14px);
+  flex: 1 1 auto;
+  padding: var(--setup-pad-y) var(--setup-pad-x);
+  font-family: var(--font-mono);
+  min-height: 0;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--setup-gap);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding-bottom: calc(10px * var(--text-scale, 1));
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+
+.headerLeft {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.title {
+  font-size: var(--setup-fs-title);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--accent-bright);
+}
+
+.eyebrow {
+  font-size: var(--setup-fs-eyebrow);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.progressPill {
+  font-size: var(--setup-fs-eyebrow);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  padding: 4px 10px;
+  border-radius: 3px;
+  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+  color: var(--text-muted);
+  background: color-mix(in srgb, var(--glass-track) 55%, transparent);
+  white-space: nowrap;
+}
+
+.progressPillReady {
+  border-color: color-mix(in srgb, var(--accent-bright) 60%, transparent);
+  color: var(--accent-bright);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+/* Contextual 2-column checklist rows */
+.checklist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: var(--setup-fs-item);
+  gap: calc(9px * var(--text-scale, 1));
+  flex-shrink: 0;
+}
+
+.stepRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: calc(10px * var(--text-scale, 1)) calc(18px * var(--text-scale, 1));
+  padding: calc(11px * var(--text-scale, 1)) calc(14px * var(--text-scale, 1));
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+  border-left: 2px solid color-mix(in srgb, var(--border) 80%, transparent);
+  background: color-mix(in srgb, var(--glass-track) 38%, transparent);
+  color: var(--text-muted);
+  transition: border-color 160ms ease, background 160ms ease, color 160ms ease;
+}
+
+.stepRowCurrent {
+  border-color: color-mix(in srgb, var(--accent-bright) 38%, var(--border));
+  border-left-color: var(--accent-bright);
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  color: var(--text);
+}
+
+.stepRowDone {
+  border-left-color: color-mix(in srgb, var(--accent-bright) 72%, transparent);
+  color: color-mix(in srgb, var(--text) 82%, var(--text-muted));
+}
+
+.stepRowWarn {
+  border-color: color-mix(in srgb, var(--warn) 40%, var(--border));
+  border-left-color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 6%, transparent);
+  color: var(--text);
+}
+
+.stepRowError {
+  border-color: color-mix(in srgb, var(--danger) 48%, var(--border));
+  border-left-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 7%, transparent);
+}
+
+.stepRowInfo {
+  display: flex;
+  align-items: flex-start;
+  gap: calc(10px * var(--text-scale, 1));
+  min-width: 0;
+}
+
+.stepRowActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: calc(6px * var(--text-scale, 1));
+  flex-shrink: 0;
+}
+
+.mark {
+  flex-shrink: 0;
+  width: calc(16px * var(--text-scale, 1));
+  text-align: center;
+  font-weight: 700;
+  line-height: 1.35;
+  color: color-mix(in srgb, var(--text-muted) 50%, transparent);
+}
+
+.stepRowDone .mark,
+.stepRowCurrent .mark {
+  color: var(--accent-bright);
+}
+
+.stepRowWarn .mark {
+  color: var(--warn);
+}
+
+.stepRowError .mark {
+  color: var(--danger);
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: calc(3px * var(--text-scale, 1));
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.titleLine {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.stepTitle {
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+
+.stepRowCurrent .stepTitle {
+  color: var(--accent-bright);
+}
+
+.stepTag {
+  font-size: calc(8px * var(--text-scale, 1));
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  padding: 1px 5px;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+
+.stepTagMeta {
+  border-color: color-mix(in srgb, var(--info) 42%, transparent);
+  color: var(--info);
+}
+
+.stepTagOk {
+  border-color: color-mix(in srgb, var(--accent-bright) 48%, transparent);
+  color: var(--accent-bright);
+}
+
+.stepTagWarn {
+  border-color: color-mix(in srgb, var(--warn) 50%, transparent);
+  color: var(--warn);
+}
+
+.optional {
+  font-size: calc(8.5px * var(--text-scale, 1));
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  opacity: 0.65;
+}
+
+.detail {
+  font-size: var(--setup-fs-detail);
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+.stepBadge {
+  font-size: calc(8.5px * var(--text-scale, 1));
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  padding: 3px 7px;
+  border-radius: 3px;
+  border: 1px solid color-mix(in srgb, var(--border) 68%, transparent);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.stepBadgeOk {
+  border-color: color-mix(in srgb, var(--accent-bright) 48%, transparent);
+  color: var(--accent-bright);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.stepBadgeBusy {
+  border-color: color-mix(in srgb, var(--info) 50%, transparent);
+  color: var(--info);
+  background: color-mix(in srgb, var(--info) 10%, transparent);
+}
+
+/* Inline runtime download progress bar */
+.runtimeBar {
+  width: 100%;
+  max-width: 420px;
+  height: 5px;
+  margin-top: 3px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--glass-track) 85%, var(--border));
+}
+
+.runtimeBarFill {
+  height: 100%;
+  border-radius: 3px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--accent) 72%, var(--info)),
+    var(--accent-bright)
+  );
+  transition: width 180ms ease-out;
+}
+
+.runtimeBarIndeterminate .runtimeBarFill {
+  opacity: 0.72;
+  animation: pulse 1.15s ease-in-out infinite;
+}
+
+/* Notes */
+.note {
+  font-size: var(--setup-fs-note);
+  line-height: 1.45;
+  margin: 0;
+}
+
+.noteMuted {
+  color: var(--text-muted);
+}
+
+.noteAmber {
+  color: var(--warn);
+}
+
+.noteError {
+  color: var(--danger);
+}
+
+.eulaLink {
+  text-decoration: underline;
+  cursor: pointer;
+  background: transparent;
+  border: none;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+}
+
+/* Footer bar */
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: auto;
+  padding-top: calc(8px * var(--text-scale, 1));
+  border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+}
+
+/* Buttons */
+.btn {
+  padding: calc(5px * var(--text-scale, 1)) calc(12px * var(--text-scale, 1));
+  font-size: var(--setup-fs-btn);
+  font-family: inherit;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border-radius: 3px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  white-space: nowrap;
+}
+
+.btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.btnPrimary {
+  color: var(--solid-text);
+  border-color: var(--solid-bg);
+  background: var(--solid-bg);
+  font-weight: 700;
+}
+
+.btnPrimary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--solid-bg) 88%, #ffffff);
+}
+
+.btnGreen {
+  color: var(--accent-bright);
+  border-color: color-mix(in srgb, var(--accent-bright) 48%, transparent);
+  background: transparent;
+}
+
+.btnGreen:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  border-color: color-mix(in srgb, var(--accent-bright) 72%, transparent);
+}
+
+.btnCyan {
+  color: var(--info);
+  border-color: color-mix(in srgb, var(--info) 48%, transparent);
+  background: transparent;
+}
+
+.btnCyan:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--info) 12%, transparent);
+}
+
+.btnAmber {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 52%, transparent);
+  background: color-mix(in srgb, var(--warn) 8%, transparent);
+}
+
+.btnAmber:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--warn) 16%, transparent);
+}
+
+.btnNeutral {
+  color: var(--text-muted);
+  border-color: var(--border-subtle);
+  background: transparent;
+}
+
+.btnNeutral:hover:not(:disabled) {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--text-muted) 55%, transparent);
+}
+
+.btnFinish {
+  font-size: calc(11.5px * var(--text-scale, 1));
+  padding: calc(7px * var(--text-scale, 1)) calc(20px * var(--text-scale, 1));
+  margin-left: auto;
+}
+
+/* Optional HF key row */
+.hf {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.hf .note {
+  flex: 0 1 auto;
+  margin: 0;
+}
+
+.hfBtn {
+  flex: 0 0 auto;
+  padding: 2px 0.5rem;
+  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.hfBtn:hover {
+  color: var(--accent-bright);
+  border-color: color-mix(in srgb, var(--accent-bright) 45%, var(--border));
+}

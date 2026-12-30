@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { invoke } from "@tauri-apps/api/core";
 import { useTauriListen } from "../hooks/useTauriListen";
 import type { NvramMatrixCell, NvramMatrixRow, NvramSnapshotMatrix } from "../lib/types";
+import styles from "./NvramSnapshotOverlay.module.css";
 
 /** How many snapshots sit side by side. */
 const COLUMNS = 3;
@@ -240,38 +241,38 @@ export default function NvramSnapshotOverlay({
   if (!open) return null;
 
   return (
-    <div className="vram-snap-ov" role="dialog" aria-label="Memory log" ref={rootRef}>
+    <div className={styles.overlay} role="dialog" aria-label="Memory log" ref={rootRef}>
       {columns.length === 0 ? (
-        <div className="vram-snap-ov__empty">
+        <div className={styles.empty}>
           No snapshots yet. CAPTURE on the bezel records NVML per card, the engine stack with its
           launch inventory, the learned rows, the calibration and the glass state — then change a
           knob and CAPTURE again to see the flow.
         </div>
       ) : (
-        <div className="vram-snap-ov__scroll" ref={scrollRef}>
-          <table className="vram-snap-ov__table">
+        <div className={styles.scroll} ref={scrollRef}>
+          <table className={styles.table}>
             <thead>
               <tr>
-                <th className="vram-snap-ov__rowlab" scope="col">
+                <th className={styles.rowlab} scope="col">
                   ENGINE STATE
                 </th>
                 {columns.map((column, i) => (
-                  <th key={column.file} scope="col" className="vram-snap-ov__col">
+                  <th key={column.file} scope="col" className={styles.col}>
                     {i > 0 ? (
-                      <span className="vram-snap-ov__flow" aria-hidden>
+                      <span className={styles.flow} aria-hidden>
                         →
                       </span>
                     ) : null}
-                    <span className="vram-snap-ov__phase">{stateLabel(column.phase)}</span>
-                    <span className="vram-snap-ov__when">{clock(column.captured_at)}</span>
+                    <span className={styles.phase}>{stateLabel(column.phase)}</span>
+                    <span className={styles.when}>{clock(column.captured_at)}</span>
                   </th>
                 ))}
               </tr>
             </thead>
             {groups.map((group) => (
               <tbody key={group.key}>
-                <tr className="vram-snap-ov__group-row">
-                  <th className="vram-snap-ov__group" scope="colgroup" colSpan={1 + columns.length}>
+                <tr className={styles.groupRow}>
+                  <th className={styles.group} scope="colgroup" colSpan={1 + columns.length}>
                     {group.label}
                   </th>
                 </tr>
@@ -279,21 +280,21 @@ export default function NvramSnapshotOverlay({
                   const label = rowLabel(row.scope, row.field);
                   return (
                     <tr key={`${row.scope}-${row.field}`}>
-                      <th scope="row" className="vram-snap-ov__rowlab" title={`${row.scope} ${row.field}`}>
+                      <th scope="row" className={styles.rowlab} title={`${row.scope} ${row.field}`}>
                         {label.secondary ? (
-                          <span className="vram-snap-ov__scope">{label.secondary}</span>
+                          <span className={styles.scope}>{label.secondary}</span>
                         ) : null}
-                        <span className="vram-snap-ov__field">{label.primary}</span>
-                        {row.unit ? <span className="vram-snap-ov__unit">{row.unit}</span> : null}
+                        <span className={styles.field}>{label.primary}</span>
+                        {row.unit ? <span className={styles.unit}>{row.unit}</span> : null}
                       </th>
                       {row.cells.map((cell, i) => {
                         const delta = i > 0 ? deltaText(row.cells[i - 1], cell) : null;
                         return (
-                          <td key={i} className="vram-snap-ov__cell" title={cell?.text ?? undefined}>
-                            <span className="vram-snap-ov__val">{formatCellText(row, cell)}</span>
+                          <td key={i} className={styles.cell} title={cell?.text ?? undefined}>
+                            <span className={styles.val}>{formatCellText(row, cell)}</span>
                             {delta ? (
                               <span
-                                className="vram-snap-ov__delta"
+                                className={styles.delta}
                                 data-dir={delta.startsWith("+") ? "up" : "down"}
                               >
                                 {delta}
@@ -308,14 +309,14 @@ export default function NvramSnapshotOverlay({
               </tbody>
             ))}
           </table>
-          <div className="vram-snap-ov__foot">
+          <div className={styles.foot}>
             Δ against the column to its left · files in <code>config/cache/nvram/</code> · full table:
             <code> blackwell-ops --nvram-diff a.json b.json</code>
           </div>
         </div>
       )}
 
-      {error ? <div className="vram-snap-ov__error">{error}</div> : null}
+      {error ? <div className={styles.error}>{error}</div> : null}
     </div>
   );
 }
