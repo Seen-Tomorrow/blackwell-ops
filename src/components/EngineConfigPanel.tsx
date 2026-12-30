@@ -118,6 +118,7 @@ import {
 import type { AblateSwapBundle } from "./AblateSwapControls";
 import { startForecastCurveRun } from "../lib/forecastCurveRun";
 import BatchRangeSlider from "./BatchRangeSlider";
+import serviceBayStyles from "./ServiceBay.module.css";
 import {
   COMPAT_KEYS,
   SAMPLER_KEYS,
@@ -3894,7 +3895,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
           showThink={cockpitShowThink}
           showBoost={cockpitShowBoost}
           modelPath={model?.path ?? null}
-          batchSlot={<BatchRangeSlider defs={allParamsResolved} config={config} onChange={updateParam} />}
+          batchSlot={<BatchRangeSlider variant="grid" defs={allParamsResolved} config={config} onChange={updateParam} />}
           configViewSlot={
             !fullAutoFixed ? (
               <ConfigViewToggle
@@ -4031,21 +4032,21 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
         {/* USER'S EXTRA — closed by default; every remaining param + catalog additions. */}
         {!fullAutoFixed && serviceOpen && !modelIsNonLaunchable && (
           <div className={paramsBypassedClass}>
-            <div className="service-bay">
-              <div className="service-bay__bar">
-                <span className="service-bay__title">USER'S EXTRA</span>
+            <div className={serviceBayStyles.bay}>
+              <div className={serviceBayStyles.bar}>
+                <span className={serviceBayStyles.title}>USER'S EXTRA</span>
                 <button
                   type="button"
                   onClick={() => setShowEngineCatalogSearch(true)}
-                  className="config-panel-toolbar-chip service-bay__catalog px-1.5 py-0.5 type-tiny font-mono rounded-sm flex-shrink-0"
+                  className={`config-panel-toolbar-chip ${serviceBayStyles.catalog} px-1.5 py-0.5 type-tiny font-mono rounded-sm flex-shrink-0`}
                   title="Add any parameter from the live engine catalog — the list is read from the running engine"
                 >
                   + PARAM CATALOG
                 </button>
               </div>
-              <div className="service-bay__body">
+              <div className={serviceBayStyles.body}>
                 {serviceCount === 0 ? (
-                  <div className="service-bay__empty">
+                  <div className={serviceBayStyles.empty}>
                     {allParamsForDisplay.length === 0
                       ? "No parameters in the live catalog yet."
                       : "You haven't added any custom parameters from the catalog yet — use + PARAM CATALOG above."}

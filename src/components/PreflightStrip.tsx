@@ -7,6 +7,7 @@
  */
 
 import type { ReactNode } from "react";
+import styles from "./PreflightStrip.module.css";
 
 interface PreflightStripProps {
   templateVersion?: number;
@@ -39,8 +40,16 @@ function Token({
   title?: string;
   onClick?: () => void;
 }) {
-  const className = `preflight-strip__token preflight-strip__token--${tone}${
-    onClick ? " preflight-strip__token--action" : ""
+  const toneClass =
+    tone === "text"
+      ? styles.tokenText
+      : tone === "tuned"
+        ? styles.tokenTuned
+        : tone === "compat"
+          ? styles.tokenCompat
+          : styles.tokenMuted;
+  const className = `${styles.token} ${toneClass}${
+    onClick ? ` ${styles.tokenAction}` : ""
   }`;
   if (onClick) {
     return (
@@ -77,8 +86,8 @@ export default function PreflightStrip(props: PreflightStripProps) {
   } = props;
 
   return (
-    <div className="preflight-strip" role="status" aria-label="Pre-flight configuration">
-      <span className="preflight-strip__brand">PRE-FLIGHT</span>
+    <div className={styles.strip} role="status" aria-label="Pre-flight configuration">
+      <span className={styles.brand}>PRE-FLIGHT</span>
       {templateVersion ? (
         <Token tone="muted" title="Provider template version">
           TEMPLATE v{templateVersion}
@@ -95,7 +104,7 @@ export default function PreflightStrip(props: PreflightStripProps) {
           {tweaksCount} TWEAKS
         </Token>
       ) : null}
-      <span className="preflight-strip__sep" aria-hidden />
+      <span className={styles.sep} aria-hidden />
       <Token tone="text" title="Context length">
         {ctxLabel} CTX
       </Token>
@@ -128,11 +137,11 @@ export default function PreflightStrip(props: PreflightStripProps) {
         </Token>
       ) : null}
 
-      <span className="preflight-strip__actions">
+      <span className={styles.actions}>
         {onAddParam ? (
           <button
             type="button"
-            className="preflight-strip__add"
+            className={styles.add}
             onClick={onAddParam}
             title="Add any parameter from the live engine catalog — always read from the running engine"
           >
@@ -141,7 +150,7 @@ export default function PreflightStrip(props: PreflightStripProps) {
         ) : null}
         <button
           type="button"
-          className={`preflight-strip__service${serviceOpen ? " preflight-strip__service--open" : ""}`}
+          className={`${styles.service}${serviceOpen ? ` ${styles.serviceOpen}` : ""}`}
           onClick={onToggleService}
           aria-expanded={serviceOpen}
           title={
@@ -150,9 +159,9 @@ export default function PreflightStrip(props: PreflightStripProps) {
               : "Open USER'S EXTRA — every remaining engine param, including catalog additions"
           }
         >
-          <span className="preflight-strip__service-label">USER'S EXTRA</span>
-          <span className="preflight-strip__service-count">{serviceCount}</span>
-          <span className="preflight-strip__service-action">{serviceOpen ? "CLOSE" : "OPEN"}</span>
+          <span>USER'S EXTRA</span>
+          <span className={styles.serviceCount}>{serviceCount}</span>
+          <span className={styles.serviceAction}>{serviceOpen ? "CLOSE" : "OPEN"}</span>
         </button>
       </span>
     </div>

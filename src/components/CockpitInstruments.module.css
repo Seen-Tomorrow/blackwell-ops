@@ -1,0 +1,265 @@
+/* Co-located styles for CockpitInstruments (TASK, PROMPT CACHE, DISK, drawer).
+   Loads BEFORE launch.css in main.tsx, so segment-switch overrides use higher specificity. */
+
+.root {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-areas:
+    "batch task"
+    "batch tweaks";
+  align-items: stretch;
+  gap: 8px 16px;
+  min-width: 0;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+}
+
+.standalone {
+  margin-bottom: 8px;
+  padding: 8px;
+  border: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--surface-sunken) 40%, transparent);
+}
+
+/* One continuous block: TASK + PROMPT CACHE + DISK top row; TWEAKS full-width below. */
+.row {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas:
+    "task"
+    "tweaks";
+  gap: 0;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--surface-sunken) 30%, transparent);
+  overflow: hidden;
+}
+
+.batchSlot {
+  grid-area: batch;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* Opening the CUSTOM values drawer grows TASK only — BATCH keeps its own height. */
+.root:has(.drawer) .batchSlot {
+  align-self: start;
+}
+
+/* TASK + PROMPT CACHE + DISK share this compartment, inline on one row and wrapping cleanly. */
+.group {
+  grid-area: task;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px 14px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 6px 8px;
+  border: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--surface-sunken) 35%, transparent);
+}
+
+.groupRow {
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  align-items: flex-start;
+}
+
+.instrument {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+/* Cache sits inline with the TASK chips — wraps as atomic label + switch pairs. */
+.cache {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  max-width: 100%;
+}
+
+.pair {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.task {
+  min-width: 0;
+}
+
+.taskRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.warn {
+  flex-shrink: 0;
+  color: var(--warn);
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.label {
+  flex-shrink: 0;
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+/* Allow multi-option tracks to wrap cleanly inside their border when narrow or zoomed. */
+.root :global(.segment-switch.segment-switch--multi) {
+  flex-wrap: wrap;
+  width: auto;
+  max-width: 100%;
+}
+
+.root .segment:global(.segment-switch.segment-switch--size-compact) {
+  min-height: 22px;
+  padding: 2px;
+}
+
+.root .segment:global(.segment-switch.segment-switch--size-compact) :global(.segment-switch__option) {
+  font-size: var(--type-micro);
+  letter-spacing: 0.06em;
+  padding: 3px 7px;
+  line-height: 1.15;
+}
+
+/* Saved-value badges (sampler fingerprint) — transient preview, collapsed at rest. */
+.finger {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  opacity: 0;
+  pointer-events: none;
+  width: 0;
+  min-width: 100%;
+  max-height: 0;
+  margin-top: -7px;
+  overflow: hidden;
+  transition: opacity 0.25s ease, max-height 0.25s ease, margin-top 0.25s ease;
+}
+
+.fingerVisible {
+  opacity: 1;
+  max-height: 72px;
+  margin-top: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .finger {
+    transition: none;
+  }
+}
+
+.fingerItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--surface-sunken) 70%, transparent);
+  color: var(--text);
+  line-height: 1.35;
+}
+
+.fingerKey {
+  color: color-mix(in srgb, var(--text-muted) 80%, transparent);
+  letter-spacing: 0.06em;
+}
+
+.fingerItemTuned {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 35%, transparent);
+  background: color-mix(in srgb, var(--warn) 8%, transparent);
+}
+
+/* Sampler exact-values drawer */
+.drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--surface-sunken) 80%, transparent);
+}
+
+.drawerRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.drawerLabel {
+  flex-shrink: 0;
+  width: 7.5rem;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  letter-spacing: 0.06em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  min-width: 0;
+}
+
+.value {
+  padding: 1px 5px;
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  cursor: pointer;
+}
+
+.value:hover {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.valueActive {
+  color: var(--solid-ink);
+  background: color-mix(in srgb, var(--solid-bg) 14%, transparent);
+  border-color: color-mix(in srgb, var(--solid-bg) 52%, transparent);
+}

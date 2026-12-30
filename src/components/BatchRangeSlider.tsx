@@ -18,11 +18,13 @@ import {
   sortedParamValues,
   throughputDefs,
 } from "../lib/engineSurfaces";
+import styles from "./BatchRangeSlider.module.css";
 
 interface BatchRangeSliderProps {
   defs: UserEditedTemplateParam[];
   config: Record<string, unknown>;
   onChange: (key: string, value: string | number) => void;
+  variant?: "panel" | "grid";
 }
 
 type ThumbId = "batch" | "ubatch";
@@ -40,6 +42,7 @@ export default function BatchRangeSlider({
   defs,
   config,
   onChange,
+  variant = "panel",
 }: BatchRangeSliderProps) {
   const trackRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<ThumbId | null>(null);
@@ -196,19 +199,19 @@ export default function BatchRangeSlider({
   const collide = Math.abs(batchPct - ubPct) < 4;
 
   return (
-    <div className="cockpit-instrument cockpit-instrument--batch">
+    <div className={variant === "grid" ? styles.grid : styles.panel}>
       <span className="cockpit-slider-corner-label font-mono">BATCH // UBATCH</span>
-      <div className="cockpit-batch__stage">
+      <div className={styles.stage}>
         <div
-          className="cockpit-batch__track"
+          className={`${styles.track}${variant === "grid" ? ` ${styles.trackGrid}` : ""}`}
           ref={trackRef}
           onPointerMove={moveDrag}
           onPointerUp={endDrag}
           onPointerCancel={endDrag}
         >
-          <div className="cockpit-batch__rail" aria-hidden />
+          <div className={styles.rail} aria-hidden />
           <div
-            className="cockpit-batch__band"
+            className={styles.band}
             style={{
               left: stopLeft(ubRatio),
               width: `calc(${Math.max(0, batchRatio - ubRatio)} * (100% - ${STOP_PAD * 2}px))`,
@@ -218,11 +221,19 @@ export default function BatchRangeSlider({
           {presets.map((preset) => {
             const ratio = ratioOf(preset.batchValue);
             const isActive = active === preset.id;
+            const markToneClass =
+              preset.id === "latency"
+                ? styles.markLatency
+                : preset.id === "balance"
+                  ? styles.markBalance
+                  : preset.id === "speed"
+                    ? styles.markSpeed
+                    : "";
             return (
               <button
                 key={preset.id}
                 type="button"
-                className="cockpit-batch__mark-wrap"
+                className={styles.markWrap}
                 style={{ left: stopLeft(ratio) }}
                 onClick={() => {
                   onChange("batch", preset.batchValue);
@@ -232,14 +243,14 @@ export default function BatchRangeSlider({
                 aria-label={`Set ${preset.label} batch`}
               >
                 <span
-                  className={`cockpit-batch__mark cockpit-batch__mark--${preset.id}${
-                    isActive ? " cockpit-batch__mark--active" : ""
+                  className={`${styles.mark}${markToneClass ? ` ${markToneClass}` : ""}${
+                    isActive ? ` ${styles.markActive}` : ""
                   }`}
                   aria-hidden
                 />
                 <span
-                  className={`cockpit-batch__mark-label${
-                    isActive ? " cockpit-batch__mark-label--active" : ""
+                  className={`${styles.markLabel}${
+                    isActive ? ` ${styles.markLabelActive}` : ""
                   }`}
                 >
                   {preset.label}
@@ -251,18 +262,18 @@ export default function BatchRangeSlider({
               grammar as the discrete cockpit sliders, so the readout lives with the
               control instead of in the header. */}
           <div
-            className={`cockpit-batch__stop cockpit-batch__stop--ub${
-              collide ? " cockpit-batch__stop--collide" : ""
+            className={`${styles.stop} ${styles.stopUb}${
+              collide ? ` ${styles.stopCollide}` : ""
             }`}
             style={{ left: stopLeft(ubRatio) }}
           >
-            <span className="cockpit-batch__value cockpit-batch__value--ub">
+            <span className={`${styles.value} ${styles.valueUb}`}>
               {formatParamValue(ubatch)}
             </span>
             <button
               type="button"
-              className={`cockpit-batch__thumb cockpit-batch__thumb--ub${
-                dragging === "ubatch" ? " cockpit-batch__thumb--dragging" : ""
+              className={`${styles.thumb} ${styles.thumbUb}${
+                dragging === "ubatch" ? ` ${styles.thumbDragging}` : ""
               }`}
               onPointerDown={(e) => startDrag("ubatch", e)}
               title={`uBatch ${ubatch}`}
@@ -272,18 +283,18 @@ export default function BatchRangeSlider({
             </button>
           </div>
           <div
-            className={`cockpit-batch__stop cockpit-batch__stop--b${
-              collide ? " cockpit-batch__stop--collide" : ""
+            className={`${styles.stop} ${styles.stopB}${
+              collide ? ` ${styles.stopCollide}` : ""
             }`}
             style={{ left: stopLeft(batchRatio) }}
           >
-            <span className="cockpit-batch__value cockpit-batch__value--b">
+            <span className={`${styles.value} ${styles.valueB}`}>
               {formatParamValue(batch)}
             </span>
             <button
               type="button"
-              className={`cockpit-batch__thumb cockpit-batch__thumb--b${
-                dragging === "batch" ? " cockpit-batch__thumb--dragging" : ""
+              className={`${styles.thumb} ${styles.thumbB}${
+                dragging === "batch" ? ` ${styles.thumbDragging}` : ""
               }`}
               onPointerDown={(e) => startDrag("batch", e)}
               title={`Batch ${batch}`}

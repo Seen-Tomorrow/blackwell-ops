@@ -1,0 +1,42 @@
+/* Co-located styles for USER'S EXTRA service bay in EngineConfigPanel. */
+
+.bay {
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  border-radius: 2px;
+  margin-top: 6px;
+  padding: 6px 8px 8px;
+  background: color-mix(in srgb, var(--surface-sunken) 45%, transparent);
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.title {
+  color: var(--accent-bright);
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.catalog {
+  margin-left: auto;
+}
+
+.body {
+  margin-top: 6px;
+}
+
+.empty {
+  padding: 14px 4px;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}

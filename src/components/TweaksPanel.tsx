@@ -34,6 +34,7 @@ interface TweaksPanelProps {
   modelMeta?: ModelMetadata | null;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  row?: boolean;
 }
 
 export default function TweaksPanel({
@@ -44,6 +45,7 @@ export default function TweaksPanel({
   modelMeta = null,
   open: controlledOpen,
   onOpenChange,
+  row = false,
 }: TweaksPanelProps) {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
   const open = controlledOpen ?? uncontrolledOpen;
@@ -68,28 +70,30 @@ export default function TweaksPanel({
 
   return (
     <div
-      className={`cockpit-instrument cockpit-instrument--tweaks${
-        open ? "" : " cockpit-instrument--tweaks--collapsed"
+      className={`${styles.root}${
+        row ? ` ${styles.rootRow}` : ""
+      }${
+        open ? "" : row ? ` ${styles.rootRowCollapsed}` : ` ${styles.rootCollapsed}`
       }`}
     >
       <button
         type="button"
-        className="cockpit-instrument__head cockpit-instrument__head--toggle"
+        className={`${styles.head}${row ? ` ${styles.headRow}` : ""}`}
         onClick={toggleOpen}
         aria-expanded={open}
         title={open ? "Hide TWEAKS" : "Show TWEAKS"}
       >
-        <span className="cockpit-instrument__label">TWEAKS</span>
-        <span className="cockpit-instrument__head-right">
+        <span className={styles.label}>TWEAKS</span>
+        <span className={styles.headRight}>
           <span
-            className="cockpit-instrument__state"
+            className={styles.state}
             title="Tweak values that differ from the template"
           >
             {changed} customized
           </span>
           <span
-            className={`cockpit-instrument__chevron${
-              open ? " cockpit-instrument__chevron--open" : ""
+            className={`${styles.chevron}${
+              open ? ` ${styles.chevronOpen}` : ""
             }`}
             aria-hidden
           >
@@ -99,17 +103,17 @@ export default function TweaksPanel({
       </button>
       {open ? (
         <>
-          <div className="cockpit-tweaks-grid">
+          <div className={styles.tweaksGrid}>
             {columns.map((column, columnIndex) => (
-              <div className="cockpit-tweaks-col" key={`tweak-col-${columnIndex}`}>
+              <div className={styles.tweaksCol} key={`tweak-col-${columnIndex}`}>
                 {column.map((def) => {
                   const values = visibleParamValuesOf(def);
                   const current = String(config[def.key] ?? def.defaultValue ?? "");
                   return (
                     <Fragment key={def.key}>
                       <span
-                        className={`cockpit-tweak-label${
-                          isParamTuned(def, config) ? " cockpit-tweak-label--tuned" : ""
+                        className={`${styles.tweakLabel}${
+                          isParamTuned(def, config) ? ` ${styles.tweakLabelTuned}` : ""
                         }`}
                         title={def.note ?? def.label}
                       >

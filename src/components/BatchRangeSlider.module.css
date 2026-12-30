@@ -1,0 +1,232 @@
+/* Co-located styles for BatchRangeSlider (dual-thumb log scale batch/ubatch slider). */
+
+.panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0;
+  min-width: 0;
+  flex: 1;
+  padding: 6px 8px;
+  border: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--surface-sunken) 35%, transparent);
+}
+
+/* In the cockpit grid the batch instrument is a cell, not a panel. */
+.grid {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0;
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.stage {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 0;
+  min-width: 0;
+}
+
+/* Compact band: dual-thumb rail lives on the same 46px rhythm as discrete cockpit sliders. */
+.track {
+  --cockpit-batch-center: 27px;
+  position: relative;
+  height: 46px;
+  margin: 0;
+  touch-action: none;
+  user-select: none;
+}
+
+/* Match the discrete tracks' inset so both columns start and end on the same x. */
+.trackGrid {
+  margin: 0 1rem;
+}
+
+.rail,
+.band {
+  position: absolute;
+  top: var(--cockpit-batch-center);
+  height: 8px;
+  transform: translateY(-50%);
+  border-radius: 2px;
+  pointer-events: none;
+}
+
+.rail {
+  left: 0;
+  right: 0;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--tel-ram) 30%, transparent),
+    color-mix(in srgb, var(--accent) 30%, transparent),
+    color-mix(in srgb, var(--warn) 30%, transparent)
+  );
+  opacity: 0.6;
+}
+
+.band {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--tel-ram) 70%, transparent),
+    color-mix(in srgb, var(--accent) 70%, transparent),
+    color-mix(in srgb, var(--warn) 70%, transparent)
+  );
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent-glow) 60%, transparent);
+}
+
+.markWrap {
+  position: absolute;
+  top: var(--cockpit-batch-center);
+  transform: translate(-50%, -50%);
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.mark {
+  position: relative;
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+
+.mark::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 2px;
+  height: 14px;
+  transform: translateX(-50%);
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--text-muted) 55%, transparent);
+}
+
+.markLatency::before {
+  background: var(--tel-ram);
+}
+
+.markBalance::before {
+  background: var(--accent-bright);
+}
+
+.markSpeed::before {
+  background: var(--warn);
+}
+
+.markActive::before {
+  box-shadow: 0 0 6px color-mix(in srgb, var(--accent-glow) 80%, transparent);
+}
+
+.markLabel {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 5px);
+  transform: translateX(-50%);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.markLabelActive {
+  color: var(--text);
+}
+
+/* One stop = value label + thumb, so the value rides its thumb (including collision shift). */
+.stop {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 16px;
+  transform: translateX(-50%);
+  z-index: 3;
+}
+
+.value {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.valueUb {
+  color: var(--tel-ram);
+}
+
+.valueB {
+  color: var(--warn);
+}
+
+.thumb {
+  position: absolute;
+  top: var(--cockpit-batch-center);
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: var(--accent-bright);
+  color: var(--solid-text);
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  font-weight: 700;
+  letter-spacing: 0;
+  cursor: grab;
+  box-shadow: 0 0 6px color-mix(in srgb, var(--accent-glow) 70%, transparent);
+  touch-action: none;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.thumbUb {
+  background: var(--tel-ram);
+}
+
+.thumbB {
+  background: var(--warn);
+}
+
+.thumbDragging,
+.thumb:active {
+  cursor: grabbing;
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent-glow) 80%, transparent);
+}
+
+/* Collided stops sit side by side on the rail so values never collide. */
+.stopCollide.stopUb {
+  transform: translateX(calc(-100% - 2px));
+}
+
+.stopCollide.stopB {
+  transform: translateX(2px);
+}

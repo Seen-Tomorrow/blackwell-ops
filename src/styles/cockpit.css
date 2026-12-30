@@ -1815,18 +1815,3 @@ html[data-harness-open="1"] .launch-rail-engine-chip.harness-engine--brain {
 .loadout-spec-cell {
   width: 100%;
 }
-
-/* In the grid the batch instrument is a cell, not a panel: no face of its own, so all
-   four cells are framed by the same dividers (the standalone layout keeps the face). */
-.full-auto-cockpit__grid-cell--batch .cockpit-instrument--batch {
-  width: 100%;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-}
-
-/* Match the discrete tracks' inset so both columns start and end on the same x. */
-.full-auto-cockpit__grid-cell--batch .cockpit-batch__track {
-  margin: 0 1rem;
-}

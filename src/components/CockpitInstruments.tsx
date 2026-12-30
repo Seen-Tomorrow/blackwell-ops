@@ -28,6 +28,7 @@ import {
 import BatchRangeSlider from "./BatchRangeSlider";
 import SegmentSwitch from "./SegmentSwitch";
 import TweaksPanel from "./TweaksPanel";
+import styles from "./CockpitInstruments.module.css";
 
 interface SamplerTaskProps {
   defs: UserEditedTemplateParam[];
@@ -156,9 +157,9 @@ function SamplerTask({
   };
 
   return (
-    <div className="cockpit-instrument cockpit-instrument--task">
-      <div className="cockpit-instrument__task-row">
-        <span className="cockpit-instrument__label">TASK</span>
+    <div className={`${styles.instrument} ${styles.task}`}>
+      <div className={styles.taskRow}>
+        <span className={styles.label}>TASK</span>
         <SegmentSwitch
           ariaLabel="Task sampler preset"
           options={taskOptionsWith(modelSampler)}
@@ -166,17 +167,17 @@ function SamplerTask({
           onSelect={select}
           size="compact"
           tone="accent"
-          className="segment-switch--gpu-bezel cockpit-instrument-segment cockpit-task-segment"
+          className={`segment-switch--gpu-bezel ${styles.segment}`}
         />
         {penaltyAtLoad ? (
-          <span className="cockpit-instrument__warn" title={PENALTY_WARNING}>
+          <span className={styles.warn} title={PENALTY_WARNING}>
             PENALTY CPU
           </span>
         ) : null}
       </div>
       <span
-        className={`cockpit-instrument__finger preview-fade${
-          preview ? " preview-fade--on" : ""
+        className={`${styles.finger}${
+          preview ? ` ${styles.fingerVisible}` : ""
         }`}
         aria-label="Resolved sampler values"
         aria-hidden={!preview}
@@ -184,18 +185,18 @@ function SamplerTask({
         {fingerprint.map((item) => (
           <span
             key={item.key}
-            className={`cockpit-instrument__finger-item${
-              item.tuned ? " cockpit-instrument__finger-item--tuned" : ""
+            className={`${styles.fingerItem}${
+              item.tuned ? ` ${styles.fingerItemTuned}` : ""
             }`}
             title={item.key}
           >
-            <span className="cockpit-instrument__finger-key">{item.label}</span>
+            <span className={styles.fingerKey}>{item.label}</span>
             {item.value}
           </span>
         ))}
       </span>
       {open ? (
-        <div className="cockpit-instrument__drawer">
+        <div className={styles.drawer}>
           {sampler.map((def) => {
             const values = visibleParamValuesOf(def);
             const current = config[def.key];
@@ -216,19 +217,19 @@ function SamplerTask({
               allValues.sort((a, b) => Number(a) - Number(b));
             }
             return (
-              <div key={def.key} className="cockpit-instrument__drawer-row">
-                <span className="cockpit-instrument__drawer-label" title={def.label}>
+              <div key={def.key} className={styles.drawerRow}>
+                <span className={styles.drawerLabel} title={def.label}>
                   {def.label}
                 </span>
-                <div className="cockpit-instrument__values">
+                <div className={styles.values}>
                   {allValues.map((value) => {
                     const selected = sameParamValue(current, value);
                     return (
                       <button
                         key={`${def.key}-${String(value)}`}
                         type="button"
-                        className={`cockpit-instrument__value${
-                          selected ? " cockpit-instrument__value--active" : ""
+                        className={`${styles.value}${
+                          selected ? ` ${styles.valueActive}` : ""
                         }`}
                         onClick={() => onChange(def.key, value)}
                       >
@@ -311,10 +312,10 @@ function PromptCache({
   const ramDisabled = Number(cacheCurrent) === 0;
 
   return (
-    <div className="cockpit-instrument cockpit-instrument--cache">
+    <div className={`${styles.instrument} ${styles.cache}`}>
       {cacheValues.length > 0 ? (
-        <div className="cockpit-instrument__pair">
-          <span className="cockpit-instrument__label">PROMPT CACHE</span>
+        <div className={styles.pair}>
+          <span className={styles.label}>PROMPT CACHE</span>
           <SegmentSwitch
             ariaLabel="Prompt cache"
             options={cacheOptions.map((value) => ({
@@ -328,14 +329,14 @@ function PromptCache({
             }}
             size="compact"
             tone="accent"
-            className="segment-switch--gpu-bezel cockpit-instrument-segment cockpit-cache-segment"
+            className={`segment-switch--gpu-bezel ${styles.segment}`}
           />
         </div>
       ) : null}
       {diskValues.length > 0 ? (
-        <div className="cockpit-instrument__pair">
+        <div className={styles.pair}>
           <span
-            className="cockpit-instrument__label"
+            className={styles.label}
             title={
               ramDisabled
                 ? "Disk prompt cache requires RAM prompt cache > 0"
@@ -359,7 +360,7 @@ function PromptCache({
             disabled={ramDisabled}
             size="compact"
             tone="accent"
-            className="segment-switch--gpu-bezel cockpit-instrument-segment cockpit-cache-segment"
+            className={`segment-switch--gpu-bezel ${styles.segment}`}
           />
         </div>
       ) : null}
@@ -390,14 +391,18 @@ export function CockpitInstruments({
 }: CockpitInstrumentsProps) {
   return (
     <div
-      className={`cockpit-instruments${
-        standalone ? " cockpit-instruments--standalone" : ""
-      }${showBatch ? "" : " cockpit-instruments--row"}`}
+      className={`${styles.root}${
+        standalone ? ` ${styles.standalone}` : ""
+      }${showBatch ? "" : ` ${styles.row}`}`}
     >
-      {showBatch ? <BatchRangeSlider defs={defs} config={config} onChange={onChange} /> : null}
+      {showBatch ? (
+        <div className={styles.batchSlot}>
+          <BatchRangeSlider defs={defs} config={config} onChange={onChange} />
+        </div>
+      ) : null}
       {/* TASK and PROMPT CACHE share one full-width row — the presets write
           cache_ram, so the two controls belong side by side, not in separate boxes. */}
-      <div className="cockpit-instrument-group">
+      <div className={`${styles.group}${showBatch ? "" : ` ${styles.groupRow}`}`}>
         <SamplerTask
           defs={defs}
           config={config}
@@ -414,6 +419,7 @@ export function CockpitInstruments({
         onChange={onChange}
         modelIsMoe={modelIsMoe}
         modelMeta={modelMeta}
+        row={!showBatch}
       />
     </div>
   );
