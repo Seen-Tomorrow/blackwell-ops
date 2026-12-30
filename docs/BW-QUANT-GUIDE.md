@@ -73,7 +73,45 @@ On GB202 (`sm_120a`), 5th-gen Tensor Cores run `MXFP8` (`e4m3 × e4m3`) at **1,1
 
 ---
 
-## 5. Live A/B Showcase (`Qwen3.8-27B Q4_K_M`, 512K ctx, `×48` + DFlash2, Single RTX PRO 6000)
+## 5. `BW MIN BATCH` Crossover (`N = 1..64`, `Q4_K_M` vs `Q6_K`)
+
+The `BW MIN BATCH` (`16 | 24 | 32 | 64`) default of **`64`** was originally tuned for `MXFP8`, which reads `1.03 B/weight` (1.83× more GDDR7 traffic than `Q4_K_M`) and therefore loses below `N = 64`. Because **`NVFP4` reads only `0.56 B/weight`** (matching `Q4_K_M` and **30% less than `Q6_K`**), its crossover drops to **`N = 32`** on `Q4_K_M` and **`N = 16–24`** on `Q6_K`.
+
+Measured on RTX PRO 6000 Blackwell (`Qwen3.8-27B`, warm cached, tok/s vs upstream MMQ):
+
+**`Q4_K_M` (`0.56 B/w` native):**
+
+| Batch `N` | Upstream MMQ | `MXFP8` (`1.03 B/w`) | `NVFP4` hybrid | `NVFP4 MAX` (`0.56 B/w`) |
+|---:|---:|---:|---:|---:|
+| `1` *(tg1)* | `99.7` | `97.6` (`-2.1%`) | `97.7` (`-2.1%`) | `97.5` (`-2.3%`) |
+| `8` | `678` | `420` (`-38.1%`) | `514` (`-24.1%`) | `550` (`-18.9%`) |
+| `16` | `1,235` | `815` (`-34.0%`) | `1,008` (`-18.3%`) | `1,070` (`-13.3%`) |
+| `24` | `1,667` | `1,164` (`-30.2%`) | `1,407` (`-15.6%`) | `1,518` (`-8.9%`) |
+| **`32`** | `1,905` | `1,633` (`-14.3%`) | **`1,931` (`+1.3%`)** | **`2,070` (`+8.7%`)** |
+| **`48`** | `2,456` | `2,213` (`-9.9%`) | **`2,713` (`+10.4%`)** | **`2,830` (`+15.2%`)** |
+| **`64`** | `2,922` | `2,984` (`+2.1%`) | **`3,589` (`+22.8%`)** | **`3,660` (`+25.3%`)** |
+
+**`Q6_K` (`0.82 B/w` native):**
+
+| Batch `N` | Upstream MMQ | `MXFP8` | `NVFP4` hybrid | `NVFP4 MAX` |
+|---:|---:|---:|---:|---:|
+| `1` *(tg1)* | `79.7` | `78.6` (`-1.3%`) | `78.5` (`-1.4%`) | `78.3` (`-1.7%`) |
+| `8` | `540` | `417` (`-22.8%`) | `512` (`-5.1%`) | **`546` (`+1.1%`)** |
+| **`16`** | `1,000` | `816` (`-18.4%`) | `998` (`-0.3%`) | **`1,079` (`+7.9%`)** |
+| **`24`** | `1,357` | `1,151` (`-15.2%`) | **`1,395` (`+2.9%`)** | **`1,487` (`+9.6%`)** |
+| **`32`** | `1,566` | `1,623` (`+3.6%`) | **`1,899` (`+21.2%`)** | **`2,054` (`+31.1%`)** |
+| **`48`** | `2,041` | `2,170` (`+6.3%`) | **`2,669` (`+30.8%`)** | **`2,812` (`+37.8%`)** |
+| **`64`** | `2,508` | `2,972` (`+18.5%`) | **`3,575` (`+42.5%`)** | **`3,741` (`+49.2%`)** |
+
+**Recommended `BW MIN BATCH` pairing:**
+- **`MXFP8` + `Q4_K_M`:** keep **`64`** (loses below 64).
+- **`NVFP4` / `NVFP4 MAX` + `Q4_K_M`:** set **`32`** to unlock `+8.7%` at `×32` and `+10.4%–15.2%` at `×48` while keeping `×1–×24` decode bit-exact on MMVQ/MMQ.
+- **`NVFP4` / `NVFP4 MAX` + `Q6_K` / `Q8_0`:** **`24`** (hybrid) or **`16`** (`NVFP4 MAX`) wins across the board (`+8%` at `×16`, `+31%` at `×32`, `+38%` at `×48`).
+- **Avoid `< 16`:** `cuBLASLt` pads `N` to `32` + runs quant/epilogue kernels, so `N = 1..8` loses on `Q4_K_M` and adds FP4 noise to single-user decode.
+
+---
+
+## 6. Live A/B Showcase (`Qwen3.8-27B Q4_K_M`, 512K ctx, `×48` + DFlash2, Single RTX PRO 6000)
 
 Measured side-by-side in Blackwell OPS Dual A/B (`-c 524288 -np 48 -b 4096 -ub 2048`, DFlash2 spec, `0` CUDA graph fallbacks):
 
@@ -87,7 +125,7 @@ Measured side-by-side in Blackwell OPS Dual A/B (`-c 524288 -np 48 -b 4096 -ub 2
 
 ---
 
-## 6. Which Button When — Quick Rule of Thumb
+## 7. Which Button When — Quick Rule of Thumb
 
 - **`MXFP8` (Default):** Daily driver on **RTX PRO 6000 (96 GiB)** for highest-stakes architecting, strict tool-calling, and deep debugging. Virtually lossless (`+0.10` PPL), still `+78%–108%` over upstream prefill.
 - **`NVFP4` (Hybrid — Best Speed/Quality Balance):** Ideal for **27B–31B dense models** (`Qwen3.8-27B`, `Gemma-4-31B`) in heavy context-re-prefill loops, multi-agent swarms (`×24–×48`), or when you want **~8 GiB more KV headroom** — **`+28%–32%` over `MXFP8`**, **`3.44×` concurrent TG with DFlash2**, and only **`-0.4 pp` SPEC acceptance**.
