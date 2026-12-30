@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { MemorySource } from "../lib/types";
-import {
-  MEMORY_SOURCE_ACCENT,
-  MEMORY_SOURCE_LABELS,
-} from "../services/vram/forecast/memorySource";
+import { MEMORY_SOURCE_LABELS } from "../services/vram/forecast/memorySource";
 import {
   EVENTS,
   type CtxSliderDraggingDetail,
 } from "../lib/events";
+import styles from "./MemorySourcePanel.module.css";
+
+export const reprobeButtonClass = styles.reprobe;
 
 interface MemorySourcePanelProps {
   memorySource: MemorySource;
@@ -17,7 +17,7 @@ interface MemorySourcePanelProps {
 
 export interface MemorySourceView {
   kindLabel: string;
-  accent: (typeof MEMORY_SOURCE_ACCENT)[MemorySource["kind"]];
+  accentTone: "probe" | "learned";
   isCurve: boolean;
   isFitProbe: boolean;
   isLearnedExact: boolean;
@@ -73,13 +73,12 @@ function useCtxSliderDragging(): boolean {
  * scan (CTX scrub) = slow breathing rim.
  */
 function useNeedFrameLiveDrive(active: boolean, mode: "full" | "scan") {
-  const rootRef = useRef<HTMLDivElement | null>(null);
+  const rimRef = useRef<HTMLSpanElement | null>(null);
+  const tickRef = useRef<HTMLSpanElement | null>(null);
   useEffect(() => {
     if (!active) return;
-    const root = rootRef.current;
-    if (!root) return;
-    const rim = root.querySelector<HTMLElement>(".vram-fc-need-frame__live-rim");
-    const tickEl = root.querySelector<HTMLElement>(".vram-fc-need-frame__live-tick");
+    const rim = rimRef.current;
+    const tickEl = tickRef.current;
     if (!rim) return;
 
     let raf = 0;
@@ -115,20 +114,7 @@ function useNeedFrameLiveDrive(active: boolean, mode: "full" | "scan") {
       }
     };
   }, [active, mode]);
-  return rootRef;
-}
-
-function ConfidencePips({ level }: { level: MemorySource["confidence"] }) {
-  return (
-    <span className="vram-fc-source__pips" aria-hidden>
-      {[1, 2, 3, 4].map((n) => (
-        <span
-          key={n}
-          className={`vram-fc-source__pip${n <= level ? " is-on" : ""}`}
-        />
-      ))}
-    </span>
-  );
+  return { rimRef, tickRef };
 }
 
 function kindDisplayLabel(kind: MemorySource["kind"]): string {
@@ -200,7 +186,7 @@ export function getMemorySourceView(
 
   return {
     kindLabel: kindDisplayLabel(memorySource.kind),
-    accent: MEMORY_SOURCE_ACCENT[memorySource.kind],
+    accentTone: isFitProbe ? "probe" : "learned",
     isCurve,
     isFitProbe,
     isLearnedExact,
@@ -238,22 +224,19 @@ export function MemorySourceNeedOverlay({
   const probing = isValidating;
   const liveActive = probing || scrubbing;
   const mode: "full" | "scan" = probing ? "full" : "scan";
-  const rootRef = useNeedFrameLiveDrive(liveActive, mode);
+  const { rimRef, tickRef } = useNeedFrameLiveDrive(liveActive, mode);
 
   if (!liveActive) return null;
 
   return (
     <div
-      ref={rootRef}
-      className={`vram-fc-need-frame__live${
-        probing ? " is-probing is-mode-full" : " is-mode-scan"
-      }`}
+      className={`${styles.live} ${probing ? styles.liveFull : styles.liveScan}`}
       data-live-mode={mode}
       data-live="1"
       aria-hidden
     >
-      <span className="vram-fc-need-frame__live-rim" />
-      {mode === "full" ? <span className="vram-fc-need-frame__live-tick" /> : null}
+      <span ref={rimRef} className={styles.liveRim} />
+      {mode === "full" ? <span ref={tickRef} className={styles.liveTick} /> : null}
     </div>
   );
 }
@@ -284,10 +267,10 @@ export function MemorySourceReprobe({
   };
 
   return (
-    <span className={`vram-fc-header__reprobe-pair${wrap}`}>
+    <span className={`${styles.reprobePair}${wrap}`}>
       <button
         type="button"
-        className="vram-fc-source__reprobe vram-fc-header__reprobe"
+        className={`${styles.reprobe} ${styles.reprobeHeader}`}
         data-probe-state={isValidating ? "probing" : "reprobe"}
         disabled={isValidating}
         onClick={fire}
@@ -313,15 +296,15 @@ export function MemorySourceStatusMark({
 
   return (
     <div
-      className={`vram-fc-need-frame__status-row${className ? ` ${className}` : ""}`}
+      className={`${styles.statusRow}${className ? ` ${className}` : ""}`}
       data-source-kind={memorySource.kind}
       data-has-status="1"
       data-precision={memorySource.confidence}
     >
-      <div className="vram-fc-need-frame__status-stack">
+      <div className={styles.statusStack}>
         <span
-          className={`vram-fc-need-frame__status${
-            view.isExact ? " is-exact" : " is-incomplete"
+          className={`${styles.status} ${
+            view.isExact ? styles.statusExact : styles.statusIncomplete
           }`}
           data-status={view.idleStatus}
           title={
@@ -341,12 +324,12 @@ export function MemorySourceStatusMark({
         >
           {view.idleStatus}
         </span>
-        <span className="vram-fc-need-frame__precision" aria-label={`Precision ${memorySource.confidence} of 4`}>
-          <span className="vram-fc-need-frame__precision-label">precision</span>
+        <span className={styles.precision} aria-label={`Precision ${memorySource.confidence} of 4`}>
+          <span className={styles.precisionLabel}>precision</span>
           {[1, 2, 3, 4].map((n) => (
             <span
               key={n}
-              className={`vram-fc-need-frame__pip${n <= memorySource.confidence ? " is-on" : ""}`}
+              className={`${styles.pip}${n <= memorySource.confidence ? ` ${styles.pipOn}` : ""}`}
             />
           ))}
         </span>
@@ -369,10 +352,13 @@ export default function MemorySourcePanel({
   const show = useCallback(() => setOpen(true), []);
   const hide = useCallback(() => setOpen(false), []);
 
+  const accentClass =
+    view.accentTone === "probe" ? styles.accentProbe : styles.accentLearned;
+
   return (
     <div
       ref={rootRef}
-      className="vram-fc-source memory-source-strip vram-fc-source--inline vram-fc-source--dominant"
+      className={styles.root}
       data-source-kind={memorySource.kind}
       data-source-exact={view.isExact ? "1" : "0"}
       data-source-layout="inline"
@@ -382,22 +368,22 @@ export default function MemorySourcePanel({
       onFocus={show}
       onBlur={hide}
     >
-      <div className="vram-fc-source__head memory-source-header">
-        <div className="vram-fc-source__line1">
-          <span className="vram-fc-source__lab">MEMORY FORECAST SOURCE</span>
-          <span className={`vram-fc-source__kind ${view.accent.text}`}>
-            <span className="memory-source-kind-label vram-fc-source__kind-lab">
+      <div className={styles.head}>
+        <div className={styles.line1}>
+          <span className={styles.lab}>MEMORY FORECAST SOURCE</span>
+          <span className={`${styles.kind} ${accentClass}`}>
+            <span className={styles.kindLab}>
               {view.kindLabel}
             </span>
           </span>
         </div>
-        <div className="vram-fc-source__line2">
+        <div className={styles.line2}>
           {memorySource.confidence <= 2 ? (
-            <span className="vram-fc-source__curve-hint">
+            <span className={styles.curveHint}>
               Do two LAUNCHES on any CTX to get best precision
             </span>
           ) : (
-            <span className="vram-fc-source__curve-hint vram-fc-source__curve-hint--slot" aria-hidden>
+            <span className={`${styles.curveHint} ${styles.curveHintSlot}`} aria-hidden>
               Do two LAUNCHES on any CTX to get best precision
             </span>
           )}
@@ -407,43 +393,43 @@ export default function MemorySourcePanel({
       {open ? (
         <div
           id={tipId}
-          className="vram-fc-recap"
+          className={styles.recap}
           role="tooltip"
           data-source-kind={memorySource.kind}
         >
           {recap.summary ? (
-            <div className="vram-fc-recap__summary">{recap.summary}</div>
+            <div className={styles.recapSummary}>{recap.summary}</div>
           ) : null}
-          <div className="vram-fc-recap__row">
-            <span className="vram-fc-recap__k">SOURCE</span>
-            <span className={`vram-fc-recap__v vram-fc-recap__v--kind ${view.accent.text}`}>
+          <div className={styles.recapRow}>
+            <span className={styles.recapK}>SOURCE</span>
+            <span className={`${styles.recapV} ${styles.recapVKind} ${accentClass}`}>
               {sourceRecapLabel(memorySource)}
             </span>
           </div>
           {recap.detail ? (
-            <div className="vram-fc-recap__row">
-              <span className="vram-fc-recap__k">WHEN</span>
-              <span className="vram-fc-recap__v">{recap.detail}</span>
+            <div className={styles.recapRow}>
+              <span className={styles.recapK}>WHEN</span>
+              <span className={styles.recapV}>{recap.detail}</span>
             </div>
           ) : null}
           {recap.breakdown ? (
-            <div className="vram-fc-recap__block">
-              <span className="vram-fc-recap__k">SPLIT</span>
-              <span className="vram-fc-recap__v vram-fc-recap__v--mono">{recap.breakdown}</span>
+            <div className={styles.recapBlock}>
+              <span className={styles.recapK}>SPLIT</span>
+              <span className={`${styles.recapV} ${styles.recapVMono}`}>{recap.breakdown}</span>
             </div>
           ) : null}
           {recap.secondary ? (
-            <div className="vram-fc-recap__block">
-              <span className="vram-fc-recap__k">HOST</span>
-              <span className="vram-fc-recap__v vram-fc-recap__v--mono">{recap.secondary}</span>
+            <div className={styles.recapBlock}>
+              <span className={styles.recapK}>HOST</span>
+              <span className={`${styles.recapV} ${styles.recapVMono}`}>{recap.secondary}</span>
             </div>
           ) : null}
           {view.isIncomplete ? (
-            <div className="vram-fc-recap__foot">
+            <div className={styles.recapFoot}>
               prediction — RE-PROBE at this CTX to lock a measured point
             </div>
           ) : (
-            <div className="vram-fc-recap__foot">hover recap · cockpit has the knobs</div>
+            <div className={styles.recapFoot}>hover recap · cockpit has the knobs</div>
           )}
         </div>
       ) : null}

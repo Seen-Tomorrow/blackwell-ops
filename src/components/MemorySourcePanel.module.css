@@ -1,0 +1,482 @@
+/* Co-located styles for MemorySourcePanel (SOURCE strip, recap tooltip,
+ * RE-PROBE button, NEED-frame live perimeter rim, and status/precision mark). */
+
+.root {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0;
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+  min-height: calc(16px * var(--text-scale, 1));
+  margin-left: 0;
+  margin-right: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  box-sizing: border-box;
+}
+
+.head {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+  gap: 3px;
+  width: auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.line1 {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+  gap: calc(5px * var(--text-scale, 1));
+}
+
+.line2 {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.curveHint {
+  font-family: var(--font-sans);
+  font-size: calc(7.5px * var(--text-scale, 1));
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1.15;
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--glass-text) 48%, transparent);
+}
+
+.curveHintSlot {
+  visibility: hidden;
+}
+
+.lab {
+  font-family: var(--font-sans);
+  font-size: calc(7px * var(--text-scale, 1));
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--glass-text) 85%, #fff 15%);
+  opacity: 0.8;
+  white-space: nowrap;
+  flex-shrink: 0;
+  order: 1;
+}
+
+.kind {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(3px * var(--text-scale, 1));
+  min-width: 0;
+  flex-shrink: 0;
+  order: 2;
+  padding: 1px 6px;
+  border-radius: 0.1875rem;
+  border: 1px solid color-mix(in srgb, var(--glass-text) 34%, transparent);
+  background: color-mix(in srgb, var(--surface-sunken) 88%, transparent);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 28%);
+  font-family: var(--font-sans);
+  font-size: calc(7.5px * var(--text-scale, 1));
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  line-height: 1;
+}
+
+.kindLab {
+  display: inline-block;
+  min-width: 0;
+  font-size: calc(9px * var(--text-scale, 1));
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  opacity: 0.88;
+}
+
+.accentProbe {
+  color: var(--info);
+}
+
+.accentLearned {
+  color: var(--warn);
+}
+
+/* ── RE-PROBE button ──────────────────────────────────────────────── */
+
+.reprobePair {
+  display: contents;
+}
+
+.reprobe {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 2px 8px;
+  border-radius: 0.125rem;
+  border: 1px solid color-mix(in srgb, var(--solid-bg) 48%, var(--border));
+  background: color-mix(in srgb, var(--solid-bg) 8%, var(--surface-sunken));
+  color: var(--solid-ink);
+  font-family: var(--font-sans);
+  font-size: var(--type-label);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  line-height: 1.25;
+  cursor: pointer;
+  white-space: nowrap;
+  text-align: center;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 30%);
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.reprobeHeader {
+  flex: 0 0 auto;
+  align-self: center;
+  margin-left: calc(8px * var(--text-scale, 1));
+}
+
+.reprobe:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--solid-bg) 78%, var(--text));
+  color: var(--solid-ink);
+  background: color-mix(
+    in srgb,
+    var(--solid-bg) 14%,
+    color-mix(in srgb, var(--solid-bg) 8%, var(--surface-sunken))
+  );
+}
+
+.reprobe:focus-visible {
+  outline: 1px solid color-mix(in srgb, var(--solid-bg) 78%, var(--text));
+  outline-offset: 1px;
+}
+
+.reprobe[data-probe-state="probing"],
+.reprobe:disabled {
+  cursor: wait;
+  font-weight: 600;
+  color: var(--solid-text);
+  background: var(--solid-bg);
+  border-color: var(--solid-bg);
+}
+
+.reprobe[data-probe-state="over-free"] {
+  color: #ffffff;
+  -webkit-text-fill-color: #ffffff;
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 82%, #000000);
+  animation: overFreePulse 0.9s ease-in-out infinite;
+}
+
+.reprobe[data-probe-state="over-free"]:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+
+@keyframes overFreePulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--danger) 0%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 12px 2px color-mix(in srgb, var(--danger) 65%, transparent);
+  }
+}
+
+/* ── Hover recap tooltip ──────────────────────────────────────────── */
+
+.recap {
+  position: absolute;
+  left: auto;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 40;
+  min-width: min(280px, 72vw);
+  max-width: min(340px, 90vw);
+  padding: 8px 10px 7px;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+  background: var(--surface);
+  box-shadow:
+    0 8px 28px rgb(0 0 0 / 55%),
+    0 0 0 1px rgb(0 0 0 / 40%),
+    inset 0 1px 0 rgb(255 255 255 / 6%);
+  pointer-events: none;
+  animation: recapIn 0.12s ease-out;
+}
+
+.recapSummary {
+  margin: 0 0 7px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid color-mix(in srgb, var(--glass-text) 12%, transparent);
+  font-family: var(--font-sans);
+  font-size: var(--type-body);
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: 0.02em;
+  color: color-mix(in srgb, var(--glass-text) 92%, transparent);
+}
+
+.recapRow,
+.recapBlock {
+  display: grid;
+  grid-template-columns: 4.2rem 1fr;
+  gap: 6px 8px;
+  align-items: start;
+  margin-top: 4px;
+}
+
+.recapK {
+  font-family: var(--font-sans);
+  font-size: var(--type-micro);
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: color-mix(in srgb, var(--glass-muted) 85%, transparent);
+  padding-top: 2px;
+}
+
+.recapV {
+  font-family: var(--font-mono);
+  font-size: var(--type-body);
+  font-weight: 600;
+  line-height: 1.35;
+  color: color-mix(in srgb, var(--glass-text) 90%, transparent);
+  min-width: 0;
+}
+
+.recapVKind {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.recapVMono {
+  font-size: var(--type-label);
+  font-weight: 500;
+  opacity: 0.92;
+  word-break: break-word;
+}
+
+.recapFoot {
+  margin-top: 7px;
+  padding-top: 5px;
+  border-top: 1px solid color-mix(in srgb, var(--glass-text) 10%, transparent);
+  font-family: var(--font-sans);
+  font-size: var(--type-micro);
+  letter-spacing: 0.08em;
+  color: color-mix(in srgb, var(--glass-muted) 70%, transparent);
+}
+
+.root[data-source-kind="fit_probe"] .recap {
+  border-color: color-mix(in srgb, var(--info) 35%, transparent);
+}
+
+.root[data-source-kind="learned"] .recap,
+.root[data-source-kind="learned_curve"] .recap {
+  border-color: color-mix(in srgb, var(--data-engram) 40%, transparent);
+}
+
+@keyframes recapIn {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ── NEED frame live perimeter rim ────────────────────────────────── */
+
+.live {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+.liveRim,
+.liveTick {
+  --rim-angle: 0deg;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 2px;
+  box-sizing: border-box;
+  pointer-events: none;
+  -webkit-mask:
+    linear-gradient(#ffffff 0 0) content-box,
+    linear-gradient(#ffffff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#ffffff 0 0) content-box,
+    linear-gradient(#ffffff 0 0);
+  mask-composite: exclude;
+}
+
+.liveRim {
+  opacity: 0.55;
+  background: conic-gradient(
+    from var(--rim-angle),
+    rgb(255 255 255 / 8%) 0deg,
+    rgb(255 255 255 / 8%) 200deg,
+    rgb(255 255 255 / 55%) 250deg,
+    rgb(255 255 255 / 95%) 280deg,
+    rgb(255 255 255 / 55%) 310deg,
+    rgb(255 255 255 / 8%) 360deg
+  );
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.2);
+}
+
+.liveScan .liveRim {
+  background: conic-gradient(
+    from var(--rim-angle),
+    rgb(255 255 255 / 90%) 0deg 14deg,
+    transparent 14deg 28deg,
+    rgb(255 255 255 / 55%) 28deg 40deg,
+    transparent 40deg 54deg,
+    rgb(255 255 255 / 90%) 54deg 68deg,
+    transparent 68deg 82deg,
+    rgb(255 255 255 / 55%) 82deg 94deg,
+    transparent 94deg 108deg,
+    rgb(255 255 255 / 90%) 108deg 122deg,
+    transparent 122deg 136deg,
+    rgb(255 255 255 / 55%) 136deg 148deg,
+    transparent 148deg 162deg,
+    rgb(255 255 255 / 90%) 162deg 176deg,
+    transparent 176deg 190deg,
+    rgb(255 255 255 / 55%) 190deg 202deg,
+    transparent 202deg 216deg,
+    rgb(255 255 255 / 90%) 216deg 230deg,
+    transparent 230deg 244deg,
+    rgb(255 255 255 / 55%) 244deg 256deg,
+    transparent 256deg 270deg,
+    rgb(255 255 255 / 90%) 270deg 284deg,
+    transparent 284deg 298deg,
+    rgb(255 255 255 / 55%) 298deg 310deg,
+    transparent 310deg 324deg,
+    rgb(255 255 255 / 90%) 324deg 338deg,
+    transparent 338deg 360deg
+  );
+  box-shadow: 0 0 5px rgb(255 255 255 / 22%);
+}
+
+.liveTick {
+  opacity: 0.7;
+  padding: 2.5px;
+  background: conic-gradient(
+    from var(--rim-angle),
+    transparent 0deg,
+    transparent 262deg,
+    rgb(255 255 255 / 35%) 272deg,
+    #ffffff 280deg,
+    rgb(255 255 255 / 35%) 288deg,
+    transparent 298deg,
+    transparent 360deg
+  );
+  filter: drop-shadow(0 0 3px rgb(255 255 255 / 75%));
+}
+
+.liveFull .liveRim {
+  padding: 2.5px;
+}
+
+/* ── NEED frame status & precision mark ───────────────────────────── */
+
+.statusRow {
+  min-width: 0;
+}
+
+.statusStack {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+}
+
+.precision {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.precisionLabel {
+  margin-right: 2px;
+  font-family: var(--font-sans);
+  font-size: calc(6.5px * var(--text-scale, 1));
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--glass-text) 68%, transparent);
+}
+
+.pip {
+  width: 5px;
+  height: 5px;
+  border: 1px solid color-mix(in srgb, var(--glass-text) 38%, transparent);
+  background: transparent;
+  opacity: 0.32;
+}
+
+.pipOn {
+  opacity: 1;
+  background: color-mix(in srgb, var(--glass-text) 72%, transparent);
+  border-color: color-mix(in srgb, var(--glass-text) 55%, transparent);
+}
+
+.status {
+  flex: 0 1 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  font-family: var(--font-sans);
+  font-size: calc(13.5px * var(--text-scale, 1));
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  line-height: 1;
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--glass-text) 94%, transparent);
+  text-shadow: 0 0 8px color-mix(in srgb, var(--need-frame-accent) 26%, transparent);
+  user-select: none;
+}
+
+.statusExact {
+  opacity: 1;
+  letter-spacing: 0.12em;
+}
+
+.statusIncomplete {
+  opacity: 0.96;
+}
+
+.status[data-status="INCOMPLETE"] {
+  font-size: calc(10.5px * var(--text-scale, 1));
+  letter-spacing: 0.06em;
+  opacity: 0.94;
+}
+
+.statusRow[data-source-kind="learned"] .status,
+.statusRow[data-source-kind="learned_curve"] .status {
+  color: color-mix(in srgb, var(--warn) 82%, var(--text));
+}
+
+.statusRow[data-source-kind="fit_probe"] .status {
+  color: color-mix(in srgb, var(--info) 82%, var(--glass-text));
+}

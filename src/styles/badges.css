@@ -47,19 +47,3 @@
 .bar-need-fill.bar-need--caution { color: var(--data-caution); }
 .bar-need-fill.bar-need--warn { color: var(--data-warn); }
 .bar-need-fill.bar-need--hot { color: var(--data-hot); }
-
-/* ── Memory forecast SOURCE accent (MEMORY_SOURCE_ACCENT) ───────
-   probe = cyan instrument (was cyan-400) · learned = amber premium
-   (was yellow-400). Border alpha tails keep exact percentages. */
-.src-accent--probe { color: var(--info); }
-.src-accent--learned { color: var(--warn); }
-
-.src-accent-border.src-accent--probe {
-  border-color: color-mix(in srgb, var(--info) 50%, transparent);
-}
-.src-accent-border.src-accent--learned {
-  border-color: color-mix(in srgb, var(--warn) 50%, transparent);
-}
-.src-accent-border.src-accent--curve {
-  border-color: color-mix(in srgb, var(--warn) 40%, transparent);
-}

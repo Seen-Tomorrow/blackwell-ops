@@ -219,24 +219,3 @@ export const MEMORY_SOURCE_LABELS: Record<MemorySource["kind"], string> = {
   learned: "LEARNED",
   learned_curve: "LEARNED",
 };
-
-/** Surface classes for the SOURCE readout (paint in src/styles/badges.css). */
-export const MEMORY_SOURCE_ACCENT: Record<
-  MemorySource["kind"],
-  { text: string; border: string }
-> = {
-  /* Instrument / active measure */
-  fit_probe: {
-    text: "src-accent src-accent--probe",
-    border: "src-accent-border src-accent--probe",
-  },
-  /* Premium locked / trusted launches */
-  learned: {
-    text: "src-accent src-accent--learned",
-    border: "src-accent-border src-accent--learned",
-  },
-  learned_curve: {
-    text: "src-accent src-accent--learned",
-    border: "src-accent-border src-accent--curve",
-  },
-};

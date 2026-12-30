@@ -19,6 +19,7 @@ import MemorySourcePanel, {
   MemorySourceReprobe,
   MemorySourceStatusMark,
   getMemorySourceView,
+  reprobeButtonClass,
 } from "./MemorySourcePanel";
 import type { FusionShareLaunchConfig } from "../lib/fusionShareCapture";
 import type { FusionDualOrient } from "../lib/storage";
@@ -591,7 +592,7 @@ export default function VramBadge({
             {onValidate ? (
               <button
                 type="button"
-                className="vram-fc-source__reprobe vram-fc-skeleton__probe"
+                className={`${reprobeButtonClass} vram-fc-skeleton__probe`}
                 onClick={() => onValidate()}
                 disabled={isValidating}
                 aria-hidden={isValidating || undefined}
