@@ -1388,6 +1388,7 @@
      status-right still has ml-auto as a safety pin for NOMINAL/IPC. */
   display: flex;
   flex: 1 1 auto;
+  align-items: center;
   min-width: 8rem;
   min-height: calc(var(--app-footer-status-h) - 4px);
   align-self: stretch;

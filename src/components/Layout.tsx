@@ -839,7 +839,7 @@ export default function Layout({
       {/* Bottom status bar — mini console is flex-flow chrome (amber header + inset live line) */}
       <footer
         className={`app-footer flex-shrink-0 relative z-20${
-          isOutputConsoleExpanded && !isConsoleDetached ? " app-footer--console-expanded" : ""
+          isOutputConsoleExpanded ? " app-footer--console-expanded" : ""
         }`}
       >
         <OutputConsoleInlineDock
