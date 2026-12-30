@@ -47,16 +47,32 @@
 }
 
 .confirmCard {
+  position: relative;
   padding: 1.25rem;
   max-width: 36rem;
   width: 100%;
   margin-left: 1rem;
   margin-right: 1rem;
+  background-color: var(--surface-raised);
+  background-image: var(--bezel-tex-active);
   border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent);
-  border-radius: 2px;
+  border-radius: 6px;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--text) 8%, transparent);
   display: flex;
   flex-direction: column;
   max-height: 80%;
+}
+
+.confirmCard::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 6px;
+  bottom: 6px;
+  width: 3px;
+  background: var(--solid-bg);
+  border-radius: 2px;
+  box-shadow: 0 0 3px color-mix(in srgb, var(--solid-bg) 30%, transparent);
 }
 
 .confirmTitle {

@@ -1,0 +1,37 @@
+/* Co-located styles for ModelStatsRow (replaces .stats-row* in badges.css). */
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.cell {
+  text-align: center;
+}
+
+.num {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  line-height: 1rem;
+  color: var(--text);
+}
+
+.numExtra {
+  color: color-mix(in srgb, var(--text-muted) 85%, transparent);
+}
+
+.lab {
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.rule {
+  height: 1.5rem;
+  width: 1px;
+  background: color-mix(in srgb, var(--border) 40%, transparent);
+}

@@ -1,0 +1,145 @@
+/* Co-located styles for ModelSearchPalette (replaces .model-search-palette* in chrome.css and .pal-* in badges.css). */
+
+.root {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 10vh 1rem 0;
+  pointer-events: auto;
+}
+
+.backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 42%);
+}
+
+.panel {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 480px;
+  border-radius: 2px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  animation: paletteIn 0.12s ease-out;
+  isolation: isolate;
+  direction: ltr;
+  background-color: var(--bezel);
+  background-image: var(--bezel-tex-active);
+  border: 1.5px solid var(--border-strong);
+  box-shadow:
+    0 12px 40px rgb(0 0 0 / 45%),
+    0 0 0 1px color-mix(in srgb, var(--edge-hi) 35%, transparent);
+}
+
+.header {
+  padding: 0.625rem 0.75rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+  background: color-mix(in srgb, var(--bezel) 40%, transparent);
+}
+
+.input {
+  flex: 1 1 0%;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 1.05rem;
+  line-height: 1.35;
+  min-height: 2.5rem;
+  padding: 0.5rem 0 0.5rem 0.75rem;
+  border-radius: 2px;
+}
+
+.legend {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.list {
+  direction: ltr;
+  min-height: 6rem;
+  max-height: min(54vh, 30rem);
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 0.625rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.empty {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  color: var(--text-muted);
+  text-align: center;
+  padding: 2rem 0;
+  opacity: 0.7;
+}
+
+.item {
+  border-radius: 2px;
+}
+
+.itemFocus {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--warn) 80%, transparent);
+}
+
+.current {
+  margin: -0.125rem 0 0;
+  padding: 0 0.375rem 0.25rem;
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  color: color-mix(in srgb, var(--warn) 80%, transparent);
+}
+
+.currentFocus {
+  color: color-mix(in srgb, var(--warn) 90%, transparent);
+}
+
+.footer {
+  padding: 0.5rem 0.75rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  justify-content: space-between;
+  border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+  background: color-mix(in srgb, var(--bezel) 40%, transparent);
+}
+
+.footerText {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--type-body);
+  color: var(--text-muted);
+}
+
+.fullBtn {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: var(--type-body);
+  padding: 0.25rem 0.5rem;
+  border-radius: 2px;
+}
+
+@keyframes paletteIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

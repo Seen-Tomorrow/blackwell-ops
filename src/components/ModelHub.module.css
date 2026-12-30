@@ -429,12 +429,6 @@
   flex-shrink: 0;
 }
 
-.detailHeaderCard :global(.stats-row) {
-  margin-bottom: 0;
-  padding-bottom: 0;
-  border-bottom: 0;
-}
-
 .detailTitle {
   font-family: var(--font-sans);
   font-size: var(--type-md);

@@ -3,33 +3,6 @@
    var(--x,#hex) fallback). Sizes = var(--type-*); opacity via color-mix.
    Model cards live in catalog.css — this file is the small states. */
 
-/* ── ModelStatsRow (catalog card stats strip) ─────────────────── */
-
-/* Rule under the strip (was border-stealth-border/40) */
-.stats-row {
-  border-bottom-color: color-mix(in srgb, var(--border) 40%, transparent);
-}
-
-/* Vertical hairline dividers (was bg-stealth-border/40) */
-.stats-row__rule {
-  background: color-mix(in srgb, var(--border) 40%, transparent);
-}
-
-/* Count values (was text-white) */
-.stats-row__num {
-  color: var(--text);
-}
-
-/* Downloads / Likes / Quants labels (was text-stealth-muted) */
-.stats-row__lab {
-  color: var(--text-muted);
-}
-
-/* Extras count — non-quant artifacts the repo also ships */
-.stats-row__num--extra {
-  color: color-mix(in srgb, var(--text-muted) 85%, transparent);
-}
-
 /* ── VramBadge RAM bar fill (tone from ramNeedToneForHost) ──────
    ok = blue info (was bg-blue-700) · warn/caution = amber 70% (was
    bg-orange-400/70) · hot = red (was bg-red-500).
@@ -38,27 +11,6 @@
 .ram-fill--ok { color: var(--info); }
 .ram-fill--warn { color: color-mix(in srgb, var(--warn) 70%, transparent); }
 .ram-fill--hot { color: var(--danger); }
-
-.badge-quant__size {
-  color: color-mix(in srgb, var(--text-muted) 40%, transparent);
-}
-
-/* ── ModelSearchPalette ───────────────────────────────────────── */
-
-/* Keyboard focus ring (was ring-amber-400/80) */
-.pal-focus {
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--warn) 80%, transparent);
-}
-
-/* CURRENT ENGINE caption (was text-amber-400/80) */
-.pal-current {
-  color: color-mix(in srgb, var(--warn) 80%, transparent);
-}
-
-/* CURRENT · focus caption (was text-amber-300/90) */
-.pal-current--focus {
-  color: color-mix(in srgb, var(--warn) 90%, transparent);
-}
 
 /* ── VRAM forecast NEED tone (barStyleFromNeedTone) ─────────────
    State decision stays in services/vram/shared.ts; paint here.

@@ -1,3 +1,5 @@
+import styles from "./ModelStatsRow.module.css";
+
 interface ModelStatsRowProps {
   downloads: number;
   likes: number;
@@ -10,36 +12,36 @@ interface ModelStatsRowProps {
 
 export default function ModelStatsRow({ downloads, likes, quants, extras = 0, totalBytes = 0 }: ModelStatsRowProps) {
   return (
-    <div className="stats-row mb-3 flex flex-wrap items-center gap-3 border-b pb-2">
-      <div className="text-center">
-        <div className="stats-row__num text-xs font-mono">{formatNum(downloads)}</div>
-        <div className="stats-row__lab type-tiny font-mono uppercase tracking-wider">Downloads</div>
+    <div className={styles.row}>
+      <div className={styles.cell}>
+        <div className={styles.num}>{formatNum(downloads)}</div>
+        <div className={styles.lab}>Downloads</div>
       </div>
-      <div className="stats-row__rule h-6 w-px" />
-      <div className="text-center">
-        <div className="stats-row__num text-xs font-mono">{formatNum(likes)}</div>
-        <div className="stats-row__lab type-tiny font-mono uppercase tracking-wider">Likes</div>
+      <div className={styles.rule} />
+      <div className={styles.cell}>
+        <div className={styles.num}>{formatNum(likes)}</div>
+        <div className={styles.lab}>Likes</div>
       </div>
-      <div className="stats-row__rule h-6 w-px" />
-      <div className="text-center">
-        <div className="stats-row__num text-xs font-mono">{quants}</div>
-        <div className="stats-row__lab type-tiny font-mono uppercase tracking-wider">Quants</div>
+      <div className={styles.rule} />
+      <div className={styles.cell}>
+        <div className={styles.num}>{quants}</div>
+        <div className={styles.lab}>Quants</div>
       </div>
       {extras > 0 && (
         <>
-          <div className="stats-row__rule h-6 w-px" />
-          <div className="text-center">
-            <div className="stats-row__num stats-row__num--extra text-xs font-mono">{extras}</div>
-            <div className="stats-row__lab type-tiny font-mono uppercase tracking-wider">Extras</div>
+          <div className={styles.rule} />
+          <div className={styles.cell}>
+            <div className={`${styles.num} ${styles.numExtra}`}>{extras}</div>
+            <div className={styles.lab}>Extras</div>
           </div>
         </>
       )}
       {totalBytes > 0 && (
         <>
-          <div className="stats-row__rule h-6 w-px" />
-          <div className="text-center">
-            <div className="stats-row__num text-xs font-mono">{formatSize(totalBytes)}</div>
-            <div className="stats-row__lab type-tiny font-mono uppercase tracking-wider">Repo</div>
+          <div className={styles.rule} />
+          <div className={styles.cell}>
+            <div className={styles.num}>{formatSize(totalBytes)}</div>
+            <div className={styles.lab}>Repo</div>
           </div>
         </>
       )}

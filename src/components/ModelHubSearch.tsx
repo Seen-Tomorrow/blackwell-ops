@@ -895,7 +895,7 @@ export default function ModelHubSearch() {
 
       {confirmPlan && confirmState && (
         <div className={`${styles.confirmScrim} fade-in`}>
-          <div className={`${styles.confirmCard} gunmetal-card`}>
+          <div className={styles.confirmCard}>
             <div className={styles.confirmTitle}>
               ⬇ DOWNLOAD FROM THIS REPO
             </div>

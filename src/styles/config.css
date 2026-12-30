@@ -758,46 +758,6 @@
 
 
 
-/* ── Gunmetal Card — selected model, frame texture + accent rail ─── */
-.gunmetal-card {
-  background-color: var(--surface-raised);
-  background-image: var(--bezel-tex-active);
-  border: 1px solid color-mix(in srgb, var(--solid-bg) 32%, var(--border-subtle));
-  border-radius: 6px;
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--text) 8%, transparent);
-}
-
-
-.gunmetal-card::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 6px;
-  bottom: 6px;
-  width: 3px;
-  background: var(--solid-bg);
-  border-radius: 2px;
-  box-shadow: 0 0 3px color-mix(in srgb, var(--solid-bg) 30%, transparent);
-}
-
-/* Selected model card text — keep readable on gunmetal bg. Re-keyed to the mcard-*
-   surface classes that replaced the dead utilities (text-white -> mcard-params,
-   text-stealth-muted -> mcard-meta-mut, border-stealth-border/30 -> mcard-footer).
-   The mcard-* classes already paint the same values in all three faces
-   (--theme-text / --theme-text-muted / border 30% mix), so the dead utility
-   selectors are dropped. */
-.gunmetal-card .mcard-params {
-  color: #e0e0e0;
-}
-
-.gunmetal-card .mcard-meta-mut {
-  color: #9a9488;
-}
-
-.gunmetal-card .mcard-footer {
-  border-top-color: rgba(154, 148, 136, 0.25);
-}
-
 /* ── E-ink Panel — parameters section, themed phosphor text ─── */
 .eink-panel {
   background: var(--surface-sunken);
@@ -1383,18 +1343,6 @@
   background: var(--surface-sunken);
 }
 
-/* ── Selected model card name color ─── */
-.gunmetal-card .model-card-name {
-  color: #b87a00;
-}
-
-
-/* ARCTIC catalog — unselected cards sample rail aluminium; selected lifts to white face */
-
-
-/* ARCTIC catalog — quant badge: dark teal ink on white/light cards */
-
-
 /* ── Select option styling (WebView2 ignores inline styles on <option>) ─── */
 select option {
   background: var(--surface) !important;
@@ -1652,6 +1600,74 @@ select option {
   color: var(--text-muted);
   opacity: 0.72;
   letter-spacing: 0.06em;
+}
+
+/* Temporary hand-off from deleted catalog.css (EngineConfigPanel.tsx:3824 until Room 12). */
+.catalog-endpoint-edit-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 5px 8px;
+  border: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.catalog-endpoint-edit-banner--brain {
+  border-left: 2px solid var(--solid-bg);
+}
+
+.catalog-endpoint-edit-banner--worker {
+  border-left: 2px solid var(--role-worker);
+}
+
+.catalog-endpoint-edit-banner__label {
+  flex: 0 0 auto;
+  color: var(--text);
+  font-weight: 700;
+}
+
+.catalog-endpoint-edit-banner__hint {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+  text-transform: none;
+  letter-spacing: 0.02em;
+}
+
+.catalog-endpoint-edit-banner__actions {
+  flex: 0 0 auto;
+  display: inline-flex;
+  gap: 4px;
+}
+
+.catalog-endpoint-edit-banner__btn {
+  margin: 0;
+  padding: 1px 7px;
+  border: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.catalog-endpoint-edit-banner__btn--save {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.catalog-endpoint-edit-banner__btn:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 8%, transparent);
 }
 
 /*

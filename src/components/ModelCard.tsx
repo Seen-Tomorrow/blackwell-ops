@@ -4,6 +4,7 @@ import { BAKED_MTP_BADGE, draftRoleBadge, draftRoleFromModel, hasBakedMtp, isAtt
 import { revealPathInExplorer } from "../lib/utils";
 import { dispatchNavigateModelHub } from "../lib/events";
 import { ENDPOINT_ROLE_LABEL, type EndpointRole } from "../lib/catalogQuickAccess";
+import styles from "./ModelCard.module.css";
 
 const CARD_DATE_FMT = new Intl.DateTimeFormat("en-US", {
   month: "short",
@@ -97,6 +98,7 @@ interface ModelCardProps {
   model: ModelEntry;
   isSelected: boolean;
   onSelect: (model: ModelEntry) => void;
+  variant?: "row" | "card";
   hfUpdateKind?: "header" | "full" | "current" | null;
   hfUpdateBusy?: boolean;
   onApplyHfUpdate?: (modelPath: string) => void;
@@ -123,6 +125,7 @@ const ModelCard = memo(function ModelCard({
   model,
   isSelected,
   onSelect,
+  variant = "row",
   hfUpdateKind = null,
   hfUpdateBusy = false,
   onApplyHfUpdate,
@@ -191,11 +194,6 @@ const ModelCard = memo(function ModelCard({
     ? `Vision-capable — projector on disk: ${visionProjector}`
     : "Vision-capable — no projector paired yet (add an mmproj to an extras folder)";
 
-  const isNvfp = quantBadge && (quantBadge.toLowerCase().includes('nvfp4') || quantBadge.toLowerCase().includes('mxfp4'));
-  const quantBadgeClass = isNvfp
-    ? 'model-card-quant-badge model-card-quant-badge--nvfp mcard-quant--nvfp border'
-    : 'model-card-quant-badge model-card-quant-badge--cyan mcard-quant--cyan border';
-
   const dateLabel = model.metadata?.file_created
     ? CARD_DATE_FMT.format(model.metadata.file_created * 1000)
     : "--";
@@ -244,16 +242,31 @@ const ModelCard = memo(function ModelCard({
   })();
 
 
+  const HATCH_CLASS: Record<string, string> = {
+    draft: styles.hatchDraft,
+    ple: styles.hatchPle,
+    mmproj: styles.hatchMmproj,
+    adapter: styles.hatchAdapter,
+  };
+  const BUBBLE_VARIANT_CLASS = {
+    current: styles.bubbleCurrent,
+    header: styles.bubbleHeader,
+    full: styles.bubbleFull,
+    none: styles.bubbleNone,
+  };
+  const TRAY_VARIANT_CLASS = {
+    header: styles.trayHeader,
+    full: styles.trayFull,
+    current: "",
+    none: "",
+  };
+
   return (
     <div
       onClick={() => onSelect(model)}
-      className={`relative cursor-pointer rounded-sm px-2.5 py-1.5 model-catalog-card ${
-        isDraftOnly ? "model-catalog-card--draft " : ""
-      }${
-        isSelected
-          ? "gunmetal-card border"
-          : "buried-card"
-      }`}
+      className={`${styles.root} ${variant === "card" ? styles.card : styles.row}${
+        isDraftOnly ? ` ${styles.draft}` : ""
+      }${isSelected ? ` ${styles.selected}` : ""}`}
       title={
         isBlockedMain
           ? attachmentRole
@@ -279,41 +292,41 @@ const ModelCard = memo(function ModelCard({
           const shardHint = activeDownload.statusMessage || activeDownload.fileName;
           return (
             <div
-              className="model-card-update-tray model-card-update-tray--progress"
+              className={`${styles.tray} ${styles.trayProgress}`}
               role="status"
               aria-live="polite"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="model-card-update-tray__row">
-                <span className="model-card-update-tray__label truncate" title={shardHint}>
+              <div className={styles.trayRow}>
+                <span className={styles.trayLabel} title={shardHint}>
                   {shardHint}
                 </span>
-                <span className="model-card-update-tray__meta">
+                <span className={styles.trayMeta}>
                   {activeDownload.totalBytes > 0
                     ? `${fmtGb(activeDownload.downloadedBytes)} / ${fmtGb(activeDownload.totalBytes)}`
                     : ""}
                   {speed ? ` · ${speed}` : ""}
                 </span>
-                <span className="model-card-update-tray__pct">{Math.round(pct)}%</span>
+                <span className={styles.trayPct}>{Math.round(pct)}%</span>
               </div>
-              <div className="model-card-update-tray__row">
+              <div className={styles.trayRow}>
                 <span
-                  className="model-card-update-tray__track"
+                  className={styles.trayTrack}
                   role="progressbar"
                   aria-valuemin={0}
                   aria-valuemax={100}
                   aria-valuenow={Math.round(pct)}
                 >
                   <span
-                    className={`model-card-update-tray__fill${
-                      activeDownload.status === "paused" ? " model-card-update-tray__fill--paused" : ""
+                    className={`${styles.trayFill}${
+                      activeDownload.status === "paused" ? ` ${styles.trayFillPaused}` : ""
                     }`}
                     style={{ width: `${pct}%` }}
                   />
                 </span>
                 <button
                   type="button"
-                  className="model-card-check-bubble__btn"
+                  className={styles.bubbleBtn}
                   onClick={(e) => {
                     e.stopPropagation();
                     dispatchNavigateModelHub();
@@ -328,15 +341,15 @@ const ModelCard = memo(function ModelCard({
         })()
       ) : checkVerdict?.noRemote && onPairHfRepo ? (
         <div
-          className="model-card-update-tray model-card-update-tray--pair"
+          className={`${styles.tray} ${styles.trayPair}`}
           role="dialog"
           aria-label="Pair model with Hugging Face repository"
           onClick={(e) => e.stopPropagation()}
         >
-          <div className="model-card-update-tray__row">
+          <div className={styles.trayRow}>
             <input
               type="text"
-              className="model-card-check-bubble__input"
+              className={styles.bubbleInput}
               value={pairInput}
               placeholder="owner/repo-GGUF"
               autoFocus
@@ -357,7 +370,7 @@ const ModelCard = memo(function ModelCard({
             />
             <button
               type="button"
-              className="model-card-check-bubble__btn"
+              className={styles.bubbleBtn}
               onClick={() => void submitPair()}
               disabled={pairBusy || !pairInput.trim()}
             >
@@ -365,7 +378,7 @@ const ModelCard = memo(function ModelCard({
             </button>
             <button
               type="button"
-              className="model-card-check-bubble__dismiss"
+              className={styles.bubbleDismiss}
               onClick={() => onBubbleDismiss?.(model.path)}
               aria-label="Dismiss"
               title="Dismiss"
@@ -373,13 +386,13 @@ const ModelCard = memo(function ModelCard({
               ✕
             </button>
           </div>
-          <div className="model-card-update-tray__row">
+          <div className={styles.trayRow}>
             {pairError ? (
-              <span className="model-card-check-bubble__err" title={pairError}>
+              <span className={styles.bubbleErr} title={pairError}>
                 {pairError}
               </span>
             ) : (
-              <span className="model-card-update-tray__hint">
+              <span className={styles.trayHint}>
                 Not paired — enter Hugging Face owner/repo ID
               </span>
             )}
@@ -387,26 +400,26 @@ const ModelCard = memo(function ModelCard({
         </div>
       ) : checkBubble && checkBubble.actionable ? (
         <div
-          className={`model-card-update-tray model-card-update-tray--${checkBubble.variant}`}
+          className={`${styles.tray}${TRAY_VARIANT_CLASS[checkBubble.variant] ? ` ${TRAY_VARIANT_CLASS[checkBubble.variant]}` : ""}`}
           role="status"
           aria-live="polite"
           onClick={(e) => e.stopPropagation()}
         >
-          <div className="model-card-update-tray__row">
-            <span className="model-card-check-bubble__icon" aria-hidden>{checkBubble.icon}</span>
-            <span className="model-card-update-tray__title">{checkBubble.text}</span>
+          <div className={styles.trayRow}>
+            <span className={styles.bubbleIcon} aria-hidden>{checkBubble.icon}</span>
+            <span className={styles.trayTitle}>{checkBubble.text}</span>
           </div>
-          <div className="model-card-update-tray__row model-card-update-tray__row--split">
+          <div className={`${styles.trayRow} ${styles.trayRowSplit}`}>
             {checkVerdict?.reason && (
-              <span className="model-card-update-tray__meta model-card-update-tray__meta--grow truncate" title={checkVerdict.reason}>
+              <span className={`${styles.trayMeta} ${styles.trayMetaGrow}`} title={checkVerdict.reason}>
                 {checkVerdict.reason}
               </span>
             )}
-            <span className="model-card-update-tray__actions">
+            <span className={styles.trayActions}>
               {onApplyHfUpdate && (
                 <button
                   type="button"
-                  className="model-card-check-bubble__btn"
+                  className={styles.bubbleBtn}
                   onClick={(e) => {
                     e.stopPropagation();
                     onApplyHfUpdate(model.path);
@@ -418,7 +431,7 @@ const ModelCard = memo(function ModelCard({
               )}
               <button
                 type="button"
-                className="model-card-check-bubble__dismiss"
+                className={styles.bubbleDismiss}
                 onClick={() => onBubbleDismiss?.(model.path)}
                 aria-label="Dismiss"
                 title="Dismiss"
@@ -430,7 +443,7 @@ const ModelCard = memo(function ModelCard({
         </div>
       ) : checkBubble && (
         <div
-          className={`model-card-check-bubble model-card-check-bubble--${checkBubble.variant}`}
+          className={`${styles.bubble} ${BUBBLE_VARIANT_CLASS[checkBubble.variant]}`}
           role="status"
           aria-live="polite"
           title={checkVerdict?.reason || undefined}
@@ -439,17 +452,16 @@ const ModelCard = memo(function ModelCard({
             onBubbleDismiss?.(model.path);
           }}
         >
-          <span className="model-card-check-bubble__icon" aria-hidden>{checkBubble.icon}</span>
+          <span className={styles.bubbleIcon} aria-hidden>{checkBubble.icon}</span>
           {checkBubble.text}
         </div>
       )}
       {isBlockedMain && (
-        <div className={`model-card-draft-hatch model-card-draft-hatch--${attachmentKind || "draft"}`} aria-hidden="true" />
+        <div className={`${styles.hatch} ${HATCH_CLASS[attachmentKind || "draft"] ?? ""}`} aria-hidden="true" />
       )}
-      {/* Name row: the name leads; endpoint role + star ride on the right. The old hover
-          path row is gone — the path lives in the title, double-click opens it. */}
+      {/* Name row: the name leads; endpoint role + star ride on the right. */}
       <div
-        className="model-card-head"
+        className={styles.head}
         title={`${model.sourcePathLabel ? `${model.sourcePathLabel} — ` : ""}${model.path}\nDouble-click to open in Explorer`}
         onDoubleClick={(e) => {
           e.preventDefault();
@@ -457,12 +469,12 @@ const ModelCard = memo(function ModelCard({
           void revealPathInExplorer(model.path);
         }}
       >
-        <span className="type-md font-mono block truncate model-card-name min-w-0">
+        <span className={styles.name}>
           {model.name}
         </span>
         {endpointRole && (
           <span
-            className={`model-card-endpoint model-card-endpoint--${endpointRole} type-micro font-mono px-1 py-0.5 rounded-sm`}
+            className={`${styles.endpoint}${endpointRole === "worker" ? ` ${styles.endpointWorker}` : ""}`}
             title={`In the active endpoint set: ${ENDPOINT_ROLE_LABEL[endpointRole]}`}
           >
             {ENDPOINT_ROLE_LABEL[endpointRole]}
@@ -475,9 +487,7 @@ const ModelCard = memo(function ModelCard({
               e.stopPropagation();
               onTogglePin(model);
             }}
-            className={`model-card-pin type-label leading-none px-0.5 py-0 border-0 bg-transparent cursor-pointer flex-shrink-0 ${
-              pinned ? "model-card-pin--on" : "model-card-pin--off"
-            }`}
+            className={`${styles.pin} ${pinned ? styles.pinOn : styles.pinOff}`}
             title={pinned ? "Unpin from catalog quick strip" : "Pin to catalog quick strip"}
             aria-label={pinned ? "Unpin model" : "Pin model"}
             aria-pressed={pinned}
@@ -488,27 +498,27 @@ const ModelCard = memo(function ModelCard({
       </div>
 
       {/* One meta line: author · params · arch · draft. Quant stays in the foot. */}
-      <div className="model-card-sub">
-        {model.author && <span className="mcard-author truncate">{model.author}</span>}
-        {paramsNum && <span className="mcard-params shrink-0">{paramsNum}</span>}
+      <div className={styles.sub}>
+        {model.author && <span className={styles.author}>{model.author}</span>}
+        {paramsNum && <span className={styles.params}>{paramsNum}</span>}
         {archBadge && (
-          <span className="type-micro font-mono mcard-inkchip px-1 py-0.5 rounded-sm shrink-0">
+          <span className={styles.inkchip}>
             {archBadge}
           </span>
         )}
         {attachmentRole.length > 0 && (
-          <span className="type-micro font-mono mcard-inkchip px-1 py-0.5 rounded-sm shrink-0">
+          <span className={styles.inkchip}>
             {attachmentRole}
           </span>
         )}
         {draftBadge && !isDraftOnly && (
-          <span className="type-micro font-mono mcard-inkchip px-1 py-0.5 rounded-sm shrink-0">
+          <span className={styles.inkchip}>
             {draftBadge}
           </span>
         )}
         {visionCapable && (
           <span
-            className="mcard-mm type-micro font-mono px-1 py-0.5 rounded-sm border shrink-0 whitespace-nowrap"
+            className={styles.vision}
             title={visionTitle}
           >
             VISION
@@ -517,12 +527,12 @@ const ModelCard = memo(function ModelCard({
       </div>
 
       {/* Foot: size · date, then per-model actions + quant on the right. */}
-      <div className="model-card-footer mcard-footer">
-        <div className="model-card-meta">
-          <span className="model-card-size font-mono mcard-meta-mut">{model.size_str}</span>
-          <span className="model-card-date font-mono mcard-date">{dateLabel}</span>
+      <div className={styles.footer}>
+        <div className={styles.meta}>
+          <span className={styles.size}>{model.size_str}</span>
+          <span className={styles.date}>{dateLabel}</span>
         </div>
-        <div className="model-card-badges">
+        <div className={styles.badges}>
           {onCheckUpdate && (
             <button
               type="button"
@@ -531,11 +541,11 @@ const ModelCard = memo(function ModelCard({
                 onCheckUpdate(model.path);
               }}
               disabled={checkBusy || checkDisabled}
-              className={`mcard-check${checkBusy ? " mcard-check--busy" : ""}`}
+              className={`${styles.checkBtn}${checkBusy ? ` ${styles.checkBusy}` : ""}`}
               title={checkBusy ? "Checking Hugging Face…" : "Check this model against Hugging Face"}
               aria-label={`Check ${model.name} for updates`}
             >
-              <span className="mcard-check__glyph" aria-hidden>{"\u21bb"}</span>
+              <span className={styles.checkGlyph} aria-hidden>{"\u21bb"}</span>
             </button>
           )}
           {hfUpdateKind === "header" && (
@@ -546,7 +556,7 @@ const ModelCard = memo(function ModelCard({
                 onApplyHfUpdate?.(model.path);
               }}
               disabled={hfUpdateBusy}
-              className="mcard-hf type-micro font-mono px-1 py-0.5 rounded-sm border mcard-hf--header disabled:opacity-40"
+              className={`${styles.hfChip} ${styles.hfHeader}`}
               title="Xet chunk-level delta update — downloads only changed chunks"
             >
               {hfUpdateBusy ? "UPDATING…" : "XET"}
@@ -560,19 +570,19 @@ const ModelCard = memo(function ModelCard({
                 onApplyHfUpdate?.(model.path);
               }}
               disabled={hfUpdateBusy}
-              className="mcard-hf type-micro font-mono px-1 py-0.5 rounded-sm border mcard-hf--full disabled:opacity-40"
+              className={`${styles.hfChip} ${styles.hfFull}`}
               title="Weights changed — full re-download (confirmation required)"
             >
               {hfUpdateBusy ? "QUEUING…" : "FULL"}
             </button>
           )}
           {draftBadge && isDraftOnly && (
-            <span className="model-card-draft-badge type-micro font-mono px-1 py-0.5 rounded-sm">
+            <span className={styles.draftBadge}>
               {draftBadge}
             </span>
           )}
           {quantBadge && (
-            <span className={`type-tiny font-mono px-1 py-0.5 rounded-sm whitespace-nowrap ${quantBadgeClass}`}>
+            <span className={styles.quantBadge}>
               {quantBadge}
             </span>
           )}

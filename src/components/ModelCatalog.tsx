@@ -17,6 +17,7 @@ import { useWorkspaceLayout } from "../hooks/useWorkspaceLayout";
 import { useGpuFitTelemetry } from "../context/TelemetryContext";
 import { dispatchNavigateConfig } from "../lib/events";
 import { LeftWingControls, RightWingControls } from "./WorkspaceWingControls";
+import styles from "./ModelCatalog.module.css";
 
 
 interface ModelCatalogProps {
@@ -485,12 +486,12 @@ export default function ModelCatalog(props: ModelCatalogProps) {
     if (batchScanState.active) {
       return (
         <>
-          <span className="catalog-scan-status type-micro font-mono whitespace-nowrap">
+          <span className={styles.scanStatus}>
             {batchScanState.scanned}/{batchScanState.total}
           </span>
           <button
             onClick={handleCancelScan}
-            className="catalog-scan-btn cat-scan-btn--danger type-micro font-mono px-1.5 py-0.5 border transition-colors rounded-sm"
+            className={`${styles.scanBtn} ${styles.scanBtnDanger}`}
             title="Stop batch scan"
           >
             STOP
@@ -505,7 +506,7 @@ export default function ModelCatalog(props: ModelCatalogProps) {
       <button
         onClick={() => handleScanAll(8)}
         disabled={scanningPath !== null || scanBlockedByToolchain}
-        className="catalog-scan-btn type-micro font-mono px-1.5 py-0.5 transition-colors rounded-sm disabled:opacity-30 whitespace-nowrap"
+        className={styles.scanBtn}
         title={
           scanBlockedByToolchain
             ? "Install the portable toolchain in setup before scanning GGUF metadata"
@@ -525,7 +526,7 @@ export default function ModelCatalog(props: ModelCatalogProps) {
             type="button"
             onClick={openRename}
             disabled={editActionsDisabled}
-            className="catalog-scan-btn type-micro font-mono px-1.5 py-0.5 transition-colors rounded-sm disabled:opacity-30 whitespace-nowrap"
+            className={styles.scanBtn}
             title={
               editTargetRunning
                 ? "Stop the engine before renaming"
@@ -544,7 +545,7 @@ export default function ModelCatalog(props: ModelCatalogProps) {
               setFileEditError(null);
             }}
             disabled={editActionsDisabled}
-            className="catalog-scan-btn cat-scan-btn--danger type-micro font-mono px-1.5 py-0.5 border transition-colors rounded-sm disabled:opacity-30 whitespace-nowrap"
+            className={`${styles.scanBtn} ${styles.scanBtnDanger}`}
             title={
               editTargetRunning
                 ? "Stop the engine before deleting"
@@ -560,10 +561,10 @@ export default function ModelCatalog(props: ModelCatalogProps) {
               type="button"
               onClick={() => handleScanModel(editTarget)}
               disabled={scanningPath !== null}
-              className={`catalog-scan-btn type-micro font-mono px-1.5 py-0.5 transition-colors rounded-sm whitespace-nowrap ${
+              className={`${styles.scanBtn} ${
                 scanningPath === editTarget.path
-                  ? 'cat-scan-btn--scanning border'
-                  : 'cat-scan-btn--rescan border disabled:opacity-30'
+                  ? styles.scanBtnScanning
+                  : styles.scanBtnRescan
               }`}
               title="Re-scan GGUF metadata — updates draft role, architecture, param count, etc."
             >
@@ -573,7 +574,7 @@ export default function ModelCatalog(props: ModelCatalogProps) {
           <button
             type="button"
             onClick={closeEditMode}
-            className="catalog-scan-btn type-micro font-mono px-1 py-0.5 transition-colors rounded-sm opacity-60"
+            className={`${styles.scanBtn} ${styles.scanBtnTight}`}
             title="Close file edit"
           >
             ✕
@@ -589,7 +590,7 @@ export default function ModelCatalog(props: ModelCatalogProps) {
           setFileEditError(null);
         }}
         disabled={fileEditBusy}
-        className="catalog-scan-btn type-micro font-mono px-1.5 py-0.5 transition-colors rounded-sm disabled:opacity-30 whitespace-nowrap"
+        className={styles.scanBtn}
         title="Rename or delete the selected model file"
       >
         EDIT ▾
@@ -607,7 +608,7 @@ export default function ModelCatalog(props: ModelCatalogProps) {
     if (draftFilter !== "extras" && sortField === "type") handleSort("author");
   }, [draftFilter, sortField, handleSort]);
   const renderKindBar = () => (
-    <div className="catalog-kind-bar" role="tablist" aria-label="Model kind">
+    <div className={styles.kindBar} role="tablist" aria-label="Model kind">
       {DRAFT_FILTER_CYCLE.map((kind) => (
         <button
           key={kind}
@@ -616,15 +617,13 @@ export default function ModelCatalog(props: ModelCatalogProps) {
           aria-selected={draftFilter === kind}
           data-kind={draftFilter === kind ? draftFilter : undefined}
           onClick={() => setCatalogDraftFilter(kind)}
-          className={`catalog-kind-bar__stop font-mono uppercase${
-            draftFilter === kind ? " catalog-kind-bar__stop--on" : ""
-          }`}
+          className={`${styles.kindStop}${draftFilter === kind ? ` ${styles.kindStopOn}` : ""}`}
           title={`${draftFilterLabels[kind]} — ${catalog.kindCounts[kind]} entr${
             catalog.kindCounts[kind] === 1 ? "y" : "ies"
           }`}
         >
-          <span className="catalog-kind-bar__label">{draftFilterLabels[kind]}</span>
-          <span className="catalog-kind-bar__count">{catalog.kindCounts[kind]}</span>
+          <span className={styles.kindLabel}>{draftFilterLabels[kind]}</span>
+          <span className={styles.kindCount}>{catalog.kindCounts[kind]}</span>
         </button>
       ))}
     </div>
@@ -633,9 +632,9 @@ export default function ModelCatalog(props: ModelCatalogProps) {
   // ── List toolbar — search is contextual with the sort + library tools, so it
   // sits directly above the list instead of floating at the top of the panel. ──
   const renderSearchField = () => (
-    <div className="catalog-search-wrap min-w-0">
+    <div className={styles.searchWrap}>
       {renderKindBar()}
-      <div className="catalog-search-field">
+      <div className={styles.searchField}>
         <input
           ref={catalogSearchInputRef}
           type="text"
@@ -649,11 +648,11 @@ export default function ModelCatalog(props: ModelCatalogProps) {
             }
           }}
           autoFocus
-          className="catalog-search-input theme-input w-full text-xs font-mono rounded-sm"
+          className={`theme-input ${styles.searchInput}`}
         />
-        <div className="catalog-search-field__rail">
+        <div className={styles.searchRail}>
           <span
-            className="catalog-search-count"
+            className={styles.searchCount}
             aria-hidden="true"
             title={`${catalogModels.length} shown / ${catalog.kindCounts[draftFilter]} total`}
           >
@@ -668,15 +667,15 @@ export default function ModelCatalog(props: ModelCatalogProps) {
   // ── Sort + tools bar — one compact row above the list. Per-model checks live
   // on the cards; only library-wide actions stay here. ──
   const renderToolsBar = () => (
-    <div className="catalog-list-panel__chrome-tools">
-      <div className="catalog-chrome-row catalog-chrome-row--search">
+    <div className={styles.tools}>
+      <div className={`${styles.chromeRow} ${styles.chromeRowSearch}`}>
         {renderSearchField()}
       </div>
-      <div className="catalog-chrome-row catalog-chrome-row--filters">
-        <div className="catalog-sort-compact">
-          <span className="catalog-sort-compact__label">SORT</span>
+      <div className={`${styles.chromeRow} ${styles.chromeRowFilters}`}>
+        <div className={styles.sortCompact}>
+          <span className={styles.sortLabel}>SORT</span>
           <select
-            className="catalog-sort-select"
+            className={styles.sortSelect}
             value={sortField}
             onChange={(e) => handleSort(e.target.value as SortField)}
             aria-label="Sort models"
@@ -691,7 +690,7 @@ export default function ModelCatalog(props: ModelCatalogProps) {
           </select>
           <button
             type="button"
-            className="catalog-sort-dir"
+            className={styles.sortDir}
             onClick={() => handleSort(sortField)}
             title="Flip sort direction"
             aria-label="Flip sort direction"
@@ -699,7 +698,7 @@ export default function ModelCatalog(props: ModelCatalogProps) {
             {sortDirection === "asc" ? "\u2191" : "\u2193"}
           </button>
         </div>
-        <div className="catalog-tools-right">
+        <div className={styles.toolsRight}>
           {renderScanMetaControl()}
           {renderEditControl()}
         </div>
@@ -709,7 +708,7 @@ export default function ModelCatalog(props: ModelCatalogProps) {
 
 
   return (
-    <div className="flex flex-col h-full min-h-0 overflow-hidden" data-model-catalog>
+    <div className={styles.root}>
       {headerLeftSlot
         ? createPortal(
             <LeftWingControls
@@ -726,11 +725,11 @@ export default function ModelCatalog(props: ModelCatalogProps) {
 
       {/* Error banner */}
       {error && (
-        <div className="cat-error-banner px-4 py-3 border-b">
-          <p className="type-body font-mono cat-dng mb-2 break-all">{error}</p>
+        <div className={styles.errorBanner}>
+          <p className={styles.errorMsg}>{error}</p>
           <button
             onClick={onReload}
-            className="cat-error-reload type-label font-mono px-3 py-1 border transition-colors rounded-sm"
+            className={styles.errorReload}
           >
             RELOAD
           </button>
@@ -741,21 +740,22 @@ export default function ModelCatalog(props: ModelCatalogProps) {
       {/* Split panels — drag handle resets to default on double-click */}
       <div
         ref={splitContainerRef}
-        className={`catalog-split-workspace flex flex-1 overflow-hidden min-h-0${
-          catalogCollapsed ? " catalog-split-workspace--collapsed" : ""
+        className={`${styles.workspace}${
+          catalogCollapsed ? ` ${styles.workspaceCollapsed}` : ""
         }`}
       >
         {/* Left panel — model browser */}
         {!catalogCollapsed && (
         <div
-          className="catalog-list-panel flex flex-col eink-panel-wrapper flex-shrink-0 min-h-0 min-w-0 overflow-hidden"
+          className={`catalog-list-panel ${styles.listPanel}`}
           style={{ width: catalogWidth }}
         >
           {/* Head — endpoints / favorites sit above a contextual search + sort toolbar. */}
-          <div className="catalog-list-panel__head">
+          <div className={styles.head}>
           {/* Quick access — ENDPOINTS then FAVORITE (favorites below endpoints).
               Endpoints stay hidden through first-run setup: they need models to pair. */}
           <CatalogQuickStrip
+            className={styles.quickStripHost}
             models={models}
             stack={stack}
             endpoints={catalogEndpoints}
@@ -773,22 +773,22 @@ export default function ModelCatalog(props: ModelCatalogProps) {
           />
 
           {(fileEditError || (renameOpen && editTarget) || fullConfirm || (deleteConfirmOpen && editTarget)) && (
-          <div className="catalog-list-panel__alerts">
+          <div className={styles.alerts}>
             {fileEditError && (
-              <p className="catalog-list-panel__chrome-msg type-micro font-mono cat-dng--soft break-all">
+              <p className={styles.alertMsg}>
                 {fileEditError}
               </p>
             )}
             {renameOpen && editTarget && (
               <div
-                className="catalog-list-panel__chrome-dialog cat-dialog--neutral rounded-sm border px-2 py-2 space-y-2"
+                className={`${styles.dialog} ${styles.dialogNeutral}`}
                 role="dialog"
                 aria-label="Rename model file"
               >
-                <p className="type-micro font-mono cat-mut truncate" title={editTarget.path}>
+                <p className={styles.dialogTitle} title={editTarget.path}>
                   RENAME — {editTarget.name}
                 </p>
-                <p className="type-micro font-mono cat-mut--soft leading-relaxed">
+                <p className={styles.dialogNote}>
                   Renames the .gguf filename on disk. The catalog label ({editTarget.name}) is heuristic and updates after rescan.
                 </p>
                 <input
@@ -800,14 +800,14 @@ export default function ModelCatalog(props: ModelCatalogProps) {
                     if (e.key === "Escape") setRenameOpen(false);
                   }}
                   autoFocus
-                  className="theme-input w-full type-body font-mono px-2 py-1 rounded-sm"
+                  className={`theme-input ${styles.dialogInput}`}
                 />
-                <div className="flex gap-1.5">
+                <div className={styles.dialogActions}>
                   <button
                     type="button"
                     onClick={() => void confirmRename()}
                     disabled={fileEditBusy || !renameValue.trim()}
-                    className="value-chip-active type-micro font-mono px-2 py-0.5 rounded-sm disabled:opacity-30"
+                    className={`value-chip-active ${styles.dialogBtn}`}
                   >
                     REN
                   </button>
@@ -815,7 +815,7 @@ export default function ModelCatalog(props: ModelCatalogProps) {
                     type="button"
                     onClick={() => setRenameOpen(false)}
                     disabled={fileEditBusy}
-                    className="value-chip type-micro font-mono px-2 py-0.5 rounded-sm"
+                    className={`value-chip ${styles.dialogBtn}`}
                   >
                     CANCEL
                   </button>
@@ -824,27 +824,27 @@ export default function ModelCatalog(props: ModelCatalogProps) {
             )}
             {fullConfirm && (
               <div
-                className="catalog-list-panel__chrome-dialog cat-dialog--warn rounded-sm border px-2 py-2 space-y-2"
+                className={`${styles.dialog} ${styles.dialogWarn}`}
                 role="alertdialog"
                 aria-label="Confirm full weight re-download"
               >
-                <p className="type-micro font-mono cat-txt leading-relaxed">
-                  FULL update for <span className="cat-warn">{fullConfirm.quant}</span> re-downloads weights
+                <p className={styles.dialogTxt}>
+                  FULL update for <span className={styles.dialogWarnText}>{fullConfirm.quant}</span> re-downloads weights
                   ({fullConfirm.reason || "tensor data changed"}).
                 </p>
-                <div className="flex gap-1.5">
+                <div className={styles.dialogActions}>
                   <button
                     type="button"
                     onClick={() => void applyFullUpdate(fullConfirm)}
                     disabled={updateBusyPath === fullConfirm.path}
-                    className="value-chip-active type-micro font-mono px-2 py-0.5 rounded-sm border cat-warn-btn disabled:opacity-30"
+                    className={`value-chip-active ${styles.dialogBtn} ${styles.dialogBtnWarn}`}
                   >
                     DOWNLOAD
                   </button>
                   <button
                     type="button"
                     onClick={() => setFullConfirm(null)}
-                    className="value-chip type-micro font-mono px-2 py-0.5 rounded-sm"
+                    className={`value-chip ${styles.dialogBtn}`}
                   >
                     CANCEL
                   </button>
@@ -853,19 +853,19 @@ export default function ModelCatalog(props: ModelCatalogProps) {
             )}
             {deleteConfirmOpen && editTarget && (
               <div
-                className="catalog-list-panel__chrome-dialog cat-dialog--danger rounded-sm border px-2 py-2 space-y-2"
+                className={`${styles.dialog} ${styles.dialogDanger}`}
                 role="alertdialog"
                 aria-label="Confirm delete model file"
               >
-                <p className="type-micro font-mono cat-txt leading-relaxed">
-                  Move <span className="cat-dng">{editTarget.name}</span> to Recycle Bin?
+                <p className={styles.dialogTxt}>
+                  Move <span className={styles.dialogDangerText}>{editTarget.name}</span> to Recycle Bin?
                 </p>
-                <div className="flex gap-1.5">
+                <div className={styles.dialogActions}>
                   <button
                     type="button"
                     onClick={() => void confirmDelete()}
                     disabled={fileEditBusy}
-                    className="value-chip-active type-micro font-mono px-2 py-0.5 rounded-sm border cat-dng-btn disabled:opacity-30"
+                    className={`value-chip-active ${styles.dialogBtn} ${styles.dialogBtnDanger}`}
                   >
                     YES
                   </button>
@@ -873,7 +873,7 @@ export default function ModelCatalog(props: ModelCatalogProps) {
                     type="button"
                     onClick={() => setDeleteConfirmOpen(false)}
                     disabled={fileEditBusy}
-                    className="value-chip type-micro font-mono px-2 py-0.5 rounded-sm"
+                    className={`value-chip ${styles.dialogBtn}`}
                   >
                     NO
                   </button>
@@ -887,22 +887,22 @@ export default function ModelCatalog(props: ModelCatalogProps) {
           {renderToolsBar()}
           </div>
 
-          <div className="catalog-list-panel__body">
+          <div className={styles.body}>
           <div
             ref={catalogScrollRef}
             id="model-table-container"
-            className="catalog-list-scroll overflow-y-auto eink-scrollbar pt-3 px-3 pb-5 flex-1 min-h-0"
+            className={`${styles.scroll} eink-scrollbar`}
           >
             {catalogModels.length === 0 ? (
-              <div className="flex flex-col items-center justify-center h-full min-h-[8rem] text-center px-4 py-6 gap-3">
-                <p className="cat-mut text-xs font-mono opacity-50">
+              <div className={styles.empty}>
+                <p className={styles.emptyHeadline}>
                   {emptyState?.headline ?? "NO MODELS FOUND"}
                 </p>
 
                 {/* Models were found but a filter hid every one — name it, clear it. */}
                 {emptyState?.kind === "filtered" && (
                   <>
-                    <p className="type-body font-mono cat-mut--soft leading-relaxed max-w-[260px]">
+                    <p className={styles.emptyDetail}>
                       {emptyState.detail || "FILTERS ACTIVE"}
                     </p>
                     <button
@@ -912,7 +912,7 @@ export default function ModelCatalog(props: ModelCatalogProps) {
                         setCatalogDraftFilter("all");
                         setUpdatesOnly(false);
                       }}
-                      className="cat-paths-btn type-tiny font-mono px-2 py-0.5 tracking-widest rounded-sm border transition-colors"
+                      className={styles.pathsBtn}
                     >
                       CLEAR FILTERS
                     </button>
@@ -922,9 +922,9 @@ export default function ModelCatalog(props: ModelCatalogProps) {
                 {/* A configured path produced nothing — name it and say why. */}
                 {emptyState?.kind === "paths" && (
                   <>
-                    <ul className="type-micro font-mono cat-dng--soft leading-relaxed max-w-[340px] space-y-1">
+                    <ul className={styles.emptyPaths}>
                       {emptyState.paths.map((p) => (
-                        <li key={p.resolvedPath} className="break-all">
+                        <li key={p.resolvedPath} className={styles.emptyPathItem}>
                           {!p.exists
                             ? `FOLDER MISSING — ${p.resolvedPath}`
                             : p.error
@@ -936,7 +936,7 @@ export default function ModelCatalog(props: ModelCatalogProps) {
                     <button
                       type="button"
                       onClick={() => dispatchNavigateConfig({ subTab: "paths" })}
-                      className="cat-paths-btn type-tiny font-mono px-2 py-0.5 tracking-widest rounded-sm border transition-colors"
+                      className={styles.pathsBtn}
                     >
                       CONFIG → PATHS
                     </button>
@@ -945,13 +945,13 @@ export default function ModelCatalog(props: ModelCatalogProps) {
 
                 {emptyState?.kind === "unconfigured" && (
                   <>
-                    <p className="type-body font-mono cat-mut--soft leading-relaxed max-w-[220px]">
+                    <p className={`${styles.emptyDetail} ${styles.emptyDetailNarrow}`}>
                       Did you add your model path?
                     </p>
                     <button
                       type="button"
                       onClick={() => dispatchNavigateConfig({ subTab: "paths" })}
-                      className="cat-paths-btn type-tiny font-mono px-2 py-0.5 tracking-widest rounded-sm border transition-colors"
+                      className={styles.pathsBtn}
                     >
                       CONFIG → PATHS
                     </button>
@@ -959,18 +959,16 @@ export default function ModelCatalog(props: ModelCatalogProps) {
                 )}
               </div>
             ) : (
-              <div className="catalog-list-rows" key={draftFilter}>
+              <div className={styles.rows} key={draftFilter}>
                 {catalogModels.map((model) => {
                   const isSelected = catalogSelectedModel?.path === model.path;
                   return (
                     <div
                       key={model.path}
                       data-model-path={model.path}
-                      className={
-                        isSelected
-                          ? "catalog-list-card-wrap catalog-list-card-wrap--selected"
-                          : "catalog-list-card-wrap"
-                      }
+                      className={`${styles.cardWrap}${
+                        isSelected ? ` ${styles.cardWrapSelected}` : ""
+                      }`}
                     >
                       <ModelCard
                         model={model}
@@ -1012,7 +1010,7 @@ export default function ModelCatalog(props: ModelCatalogProps) {
         )}
 
         <div
-          className={`catalog-split-rail flex-shrink-0${catalogCollapsed ? " catalog-split-rail--collapsed" : ""}${
+          className={`${styles.splitRail}${catalogCollapsed ? ` ${styles.splitRailCollapsed}` : ""}${
             isDragging ? " is-dragging" : ""
           }`}
         >
@@ -1039,7 +1037,7 @@ export default function ModelCatalog(props: ModelCatalogProps) {
         </div>
 
         {/* Right panel — config + diagnostics (height-bound; internal scroll only) */}
-        <div className="flex-1 min-w-0 min-h-0 eink-panel-wrapper overflow-hidden flex flex-col">
+        <div className={`eink-panel-wrapper ${styles.rightPane}`}>
           <EngineConfigPanel
             model={panelActiveModel}
             gpus={gpus}

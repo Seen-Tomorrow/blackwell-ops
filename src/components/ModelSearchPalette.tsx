@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ModelEntry } from "../lib/types";
 import ModelCard from "./ModelCard";
+import styles from "./ModelSearchPalette.module.css";
 
 const PALETTE_LIMIT = 5;
 
@@ -88,19 +89,18 @@ export default function ModelSearchPalette({
 
   return (
     <div
-      className="model-search-palette-root fixed inset-0 z-[80] flex items-start justify-center pt-[10vh] px-4"
+      className={styles.root}
       role="dialog"
       aria-label="Search models"
     >
       <button
         type="button"
-        className="model-search-palette-backdrop absolute inset-0"
+        className={styles.backdrop}
         aria-label="Close model search"
         onClick={onClose}
       />
-      {/* Dedicated palette chrome — do NOT use catalog-list-scroll (that forces RTL for the left rail). */}
-      <div className="model-search-palette relative z-[1] w-full max-w-[480px] rounded-sm overflow-hidden flex flex-col">
-        <div className="model-search-palette__header px-3 py-2.5 flex items-center gap-2">
+      <div className={styles.panel}>
+        <div className={styles.header}>
           <input
             ref={inputRef}
             type="text"
@@ -113,17 +113,17 @@ export default function ModelSearchPalette({
               }
             }}
             placeholder="▶  SEARCH MODELS…"
-            className="model-search-palette-input theme-input flex-1 min-w-0 font-mono pl-3 py-2 rounded-sm"
+            className={`theme-input ${styles.input}`}
             autoComplete="off"
             spellCheck={false}
           />
-          <span className="model-search-palette-legend font-mono config-muted shrink-0 tracking-wider">
+          <span className={styles.legend}>
             ↑↓ · ↵ · Esc
           </span>
         </div>
-        <div className="model-search-palette__list p-2.5 space-y-2 max-h-[min(54vh,30rem)] overflow-y-auto overflow-x-hidden">
+        <div className={styles.list}>
           {hits.length === 0 ? (
-            <p className="text-sm font-mono config-muted text-center py-8 opacity-70">
+            <p className={styles.empty}>
               {search.trim() ? "NO MATCHING MODELS" : "NO MODELS IN CATALOG"}
             </p>
           ) : (
@@ -133,26 +133,23 @@ export default function ModelSearchPalette({
               return (
                 <div
                   key={model.path}
-                  className={
-                    isFocus
-                      ? "pal-focus ring-2 rounded-sm"
-                      : "rounded-sm"
-                  }
+                  className={`${styles.item}${isFocus ? ` ${styles.itemFocus}` : ""}`}
                   data-palette-index={i}
                 >
                   {/* Keyboard focus only drives ModelCard selection chrome — not last engine model */}
                   <ModelCard
+                    variant="card"
                     model={model}
                     isSelected={isFocus}
                     onSelect={(m) => onSelect(m)}
                   />
                   {isEngineCurrent && !isFocus && (
-                    <p className="pal-current px-1.5 pb-1 type-tiny font-mono -mt-0.5">
+                    <p className={styles.current}>
                       CURRENT ENGINE
                     </p>
                   )}
                   {isEngineCurrent && isFocus && (
-                    <p className="pal-current pal-current--focus px-1.5 pb-1 type-tiny font-mono -mt-0.5">
+                    <p className={`${styles.current} ${styles.currentFocus}`}>
                       CURRENT · ↑↓ to move · ↵ select
                     </p>
                   )}
@@ -161,8 +158,8 @@ export default function ModelSearchPalette({
             })
           )}
         </div>
-        <div className="model-search-palette__footer px-3 py-2 flex flex-wrap items-center gap-2 justify-between">
-          <p className="type-body font-mono config-muted">
+        <div className={styles.footer}>
+          <p className={styles.footerText}>
             {models.length > PALETTE_LIMIT
               ? `Showing ${hits.length} of ${models.length}`
               : `${hits.length} model${hits.length === 1 ? "" : "s"}`}
@@ -171,7 +168,7 @@ export default function ModelSearchPalette({
             <button
               type="button"
               onClick={onOpenFullCatalog}
-              className="value-chip type-body font-mono px-2 py-1 rounded-sm shrink-0"
+              className={`value-chip ${styles.fullBtn}`}
               title="Open full model catalog (Ctrl+Shift+F)"
             >
               FULL CATALOG ↗

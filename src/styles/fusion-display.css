@@ -4340,12 +4340,8 @@ html[data-side-bezel="brush"] {
   display: none;
 }
 
-/* OPERATIONS tab chrome + leftover catalog column (width was the left crop). */
-.app-shell[data-monitor-focus="1"] .tab-page-header,
-.app-shell[data-monitor-focus="1"] .catalog-list-panel,
-.app-shell[data-monitor-focus="1"] .catalog-split-rail,
-.app-shell[data-monitor-focus="1"] .catalog-split-handle,
-.app-shell[data-monitor-focus="1"] [data-model-catalog] > .tab-page-header {
+/* OPERATIONS tab chrome */
+.app-shell[data-monitor-focus="1"] .tab-page-header {
   display: none;
 }
 
@@ -4365,21 +4361,6 @@ html[data-side-bezel="brush"] {
 /* Launch dock + leftover right rail (eject strip stays visible — monitor model switcher) */
 .app-shell[data-monitor-focus="1"] .launch-rail-launch, .app-shell[data-monitor-focus="1"] .config-launch-dock, .app-shell[data-monitor-focus="1"] .config-launch-rail, .app-shell[data-monitor-focus="1"] .launch-rail-split-handle{
   display: none;
-}
-
-/* Fill remaining width — no reserved catalog gutter */
-.app-shell[data-monitor-focus="1"] .catalog-split-workspace {
-  display: flex;
-}
-
-.app-shell[data-monitor-focus="1"] .catalog-split-workspace > .eink-panel-wrapper:not(.catalog-list-panel) {
-  flex: 1 1 auto;
-  width: 100%;
-  max-width: none;
-}
-
-.app-shell[data-monitor-focus="1"] [data-model-catalog] {
-  min-width: 0;
 }
 
 /* Shell must fill the real window, not the 960px cockpit floor */

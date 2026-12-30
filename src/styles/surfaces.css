@@ -54,3 +54,101 @@
     inset 0 -1px 0 color-mix(in srgb, var(--edge-lo) 40%, transparent);
 }
 
+/* Shared panel wrapper — promoted from catalog.css. */
+.eink-panel-wrapper {
+  background: var(--surface-sunken);
+  border: 1px solid var(--border-subtle);
+  position: relative;
+  overflow: hidden;
+}
+
+.eink-panel-wrapper::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--accent-glow), transparent);
+}
+
+/* Shared vertical split resize handle — promoted from catalog.css. */
+.catalog-split-handle {
+  position: relative;
+  flex-shrink: 0;
+  width: 12px;
+  margin: 0 -1px;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 0;
+  background: transparent;
+  box-shadow: none;
+  transition: background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.catalog-split-handle::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 2px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--accent) 35%, #808080 65%);
+  opacity: 0.65;
+  transition: opacity 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.catalog-split-handle::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 4px;
+  height: 28px;
+  border-radius: 2px;
+  background:
+    radial-gradient(circle, color-mix(in srgb, var(--text-muted) 90%, #ffffff) 0.75px, transparent 0.8px)
+      center 2px / 4px 6px repeat-y;
+  opacity: 0.75;
+  transition: opacity 0.15s ease;
+}
+
+.catalog-split-handle:hover,
+.catalog-split-handle.is-dragging {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.catalog-split-handle:hover::before,
+.catalog-split-handle.is-dragging::before {
+  opacity: 1;
+  background: var(--accent);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--accent-glow) 50%, transparent);
+}
+
+.catalog-split-handle:hover::after,
+.catalog-split-handle.is-dragging::after {
+  opacity: 1;
+}
+
+/* Shared thin themed scrollbar — promoted from catalog.css. */
+.eink-scrollbar::-webkit-scrollbar {
+  width: 4px;
+}
+
+.eink-scrollbar::-webkit-scrollbar-track {
+  background: color-mix(in srgb, var(--surface-sunken) 70%, transparent);
+}
+
+.eink-scrollbar::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--accent) 32%, transparent);
+  border-radius: 2px;
+}
+
+.eink-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, color-mix(in srgb, var(--accent) 32%, transparent) 70%, var(--accent-bright) 30%);
+}
+

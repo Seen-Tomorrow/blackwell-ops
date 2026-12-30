@@ -28,8 +28,10 @@ import {
   saveCatalogEndpointsOpen,
 } from "../lib/storage";
 import { loadEndpointBag } from "../lib/endpointBags";
+import styles from "./CatalogQuickStrip.module.css";
 
 export type CatalogQuickStripProps = {
+  className?: string;
   models: ModelEntry[];
   stack?: StackEntry[];
   endpoints: EndpointSet;
@@ -99,9 +101,9 @@ function QuickModelChip({
   return (
     <div
       className={[
-        "catalog-quick-chip",
-        `catalog-quick-chip--${variant}`,
-        selected ? "catalog-quick-chip--selected" : "",
+        styles.chip,
+        variant === "pin" ? styles.chipPin : "",
+        selected ? styles.chipSelected : "",
       ]
         .filter(Boolean)
         .join(" ")}
@@ -109,21 +111,21 @@ function QuickModelChip({
       onClick={onSelect}
       onContextMenu={onContextMenu}
     >
-      <span className="catalog-quick-chip__text">
-        <span className="catalog-quick-chip__name">
+      <span className={styles.chipText}>
+        <span className={styles.chipName}>
           {catalogPathChipLabel(model.path, model.name)}
         </span>
-        <span className="catalog-quick-chip__meta">
-          <span className="catalog-quick-chip__quant">{modelQuantLabel(model)}</span>
+        <span className={styles.chipMeta}>
+          <span className={styles.chipQuant}>{modelQuantLabel(model)}</span>
           {model.size_str ? (
-            <span className="catalog-quick-chip__size">{model.size_str}</span>
+            <span className={styles.chipSize}>{model.size_str}</span>
           ) : null}
         </span>
       </span>
       {onUnpin && (
         <button
           type="button"
-          className="catalog-quick-chip__unpin"
+          className={styles.chipUnpin}
           title="Unpin from FAVORITE"
           aria-label={`Unpin ${model.name}`}
           onClick={(e) => {
@@ -142,6 +144,7 @@ function QuickModelChip({
 const VISIBLE_ROWS = 3;
 
 export default function CatalogQuickStrip({
+  className,
   models,
   stack = [],
   endpoints,
@@ -247,58 +250,58 @@ export default function CatalogQuickStrip({
       <div
         key={endpoint.id}
         className={[
-          "catalog-quick-seat",
-          `catalog-quick-seat--${endpoint.role}`,
-          "catalog-quick-seat--filled",
-          isSelected ? "catalog-quick-seat--selected" : "",
-          isEditing ? "catalog-quick-seat--editing" : "",
+          styles.seat,
+          endpoint.role === "brain" ? styles.seatBrain : styles.seatWorker,
+          styles.seatFilled,
+          isSelected ? styles.seatSelected : "",
+          isEditing ? styles.seatEditing : "",
         ]
           .filter(Boolean)
           .join(" ")}
       >
-        <div className="catalog-quick-seat__body">
+        <div className={styles.seatBody}>
           <button
             type="button"
-            className="catalog-quick-seat__main"
+            className={styles.seatMain}
             title={`${ENDPOINT_ROLE_LABEL[endpoint.role]} · ${model?.name || endpoint.path}\nClick = select this model`}
             onClick={() => onSelectPath(endpoint.path)}
           >
-            <span className="catalog-quick-seat__top">
-              <span className="catalog-quick-seat__role">
+            <span className={styles.seatTop}>
+              <span className={styles.seatRole}>
                 {abCompare
                   ? String.fromCharCode(65 + Math.min(index, 25))
                   : ENDPOINT_ROLE_LABEL[endpoint.role]}
               </span>
-              <span className="catalog-quick-seat__state">
+              <span className={styles.seatState}>
                 {String(index + 1).padStart(2, "0")}
               </span>
             </span>
-            <span className="catalog-quick-seat__name">
+            <span className={styles.seatName}>
               {model?.name || catalogPathChipLabel(endpoint.path)}
             </span>
-            <span className="catalog-quick-seat__sub">
+            <span className={styles.seatSub}>
               {model ? (
                 <>
-                  <span className="catalog-quick-seat__quant">{modelQuantLabel(model)}</span>
+                  <span className={styles.seatQuant}>{modelQuantLabel(model)}</span>
                   {model.size_str ? (
-                    <span className="catalog-quick-seat__size">{model.size_str}</span>
+                    <span className={styles.seatSize}>{model.size_str}</span>
                   ) : null}
                   {profileTag ? (
-                    <span className="catalog-quick-seat__size">{profileTag}</span>
+                    <span className={styles.seatSize}>{profileTag}</span>
                   ) : null}
                 </>
               ) : (
-                <span className="catalog-quick-seat__hint">Not in the library</span>
+                <span className={styles.seatHint}>Not in the library</span>
               )}
             </span>
           </button>
 
-          <div className="catalog-quick-seat__actions">
+          <div className={styles.seatActions}>
             {isEditing ? (
               <>
                 <button
                   type="button"
-                  className="catalog-quick-seat__btn catalog-quick-seat__btn--save"
+                  className={`${styles.seatBtn} ${styles.seatBtnSave}`}
                   title="Save the cockpit's current knobs to this endpoint"
                   onClick={(e) => {
                     e.stopPropagation();
@@ -309,7 +312,7 @@ export default function CatalogQuickStrip({
                 </button>
                 <button
                   type="button"
-                  className="catalog-quick-seat__btn catalog-quick-seat__btn--clear"
+                  className={`${styles.seatBtn} ${styles.seatBtnClear}`}
                   title="Leave without saving"
                   onClick={(e) => {
                     e.stopPropagation();
@@ -324,7 +327,7 @@ export default function CatalogQuickStrip({
                 {model ? (
                   <button
                     type="button"
-                    className="catalog-quick-seat__btn catalog-quick-seat__btn--edit"
+                    className={`${styles.seatBtn} ${styles.seatBtnEdit}`}
                     title="Edit this endpoint's config in the cockpit"
                     onClick={(e) => {
                       e.stopPropagation();
@@ -347,7 +350,7 @@ export default function CatalogQuickStrip({
                 {canSet ? (
                   <button
                     type="button"
-                    className="catalog-quick-seat__btn catalog-quick-seat__btn--replace"
+                    className={styles.seatBtn}
                     title={
                       endpoint.role === "brain"
                         ? "Move the selected model to BRAIN"
@@ -364,7 +367,7 @@ export default function CatalogQuickStrip({
                 ) : null}
                 <button
                   type="button"
-                  className="catalog-quick-seat__btn catalog-quick-seat__btn--clear"
+                  className={`${styles.seatBtn} ${styles.seatBtnClear}`}
                   title={`Remove ${ENDPOINT_ROLE_LABEL[endpoint.role]} from this set`}
                   onClick={(e) => {
                     e.stopPropagation();
@@ -382,28 +385,27 @@ export default function CatalogQuickStrip({
   };
 
   return (
-    <div className="catalog-quick-strip" data-catalog-quick-strip>
+    <div className={`${styles.strip}${className ? ` ${className}` : ""}`}>
       {showEndpoints && (
         <section
           className={[
-            "catalog-quick-section catalog-quick-section--seats",
-            expanded ? "" : "catalog-quick-section--seats-collapsed",
+            styles.section,
+            styles.sectionSeats,
+            expanded ? "" : styles.seatsCollapsed,
           ]
             .filter(Boolean)
             .join(" ")}
         >
           <header
-            className="catalog-quick-section__head catalog-quick-section__head--seats"
+            className={`${styles.sectionHead} ${styles.sectionHeadSeats}`}
             title="Endpoints — one BRAIN plus any number of WORKER models. Launching a set starts every filled row with the cockpit's current config."
           >
-            <div className="catalog-quick-section__head-row catalog-quick-section__head-row--label">
-              <div className="catalog-quick-section__title-cluster">
-                <span className="catalog-quick-section__title">ENDPOINTS</span>
+            <div className={styles.headRowLabel}>
+              <div className={styles.titleCluster}>
+                <span className={styles.sectionTitle}>ENDPOINTS</span>
                 <button
                   type="button"
-                  className={`catalog-quick-section__api${
-                    apiOpen ? " catalog-quick-section__api--active" : ""
-                  }`}
+                  className={`${styles.apiBtn}${apiOpen ? ` ${styles.apiBtnActive}` : ""}`}
                   title="Local OpenAI-compatible API endpoints for external harnesses and tools"
                   aria-label="Local API endpoints"
                   aria-expanded={apiOpen}
@@ -417,9 +419,7 @@ export default function CatalogQuickStrip({
                 </button>
                 <button
                   type="button"
-                  className={`catalog-quick-section__help${
-                    helpOpen ? " catalog-quick-section__help--active" : ""
-                  }`}
+                  className={`${styles.helpBtn}${helpOpen ? ` ${styles.helpBtnActive}` : ""}`}
                   title="What are endpoints?"
                   aria-label="What are endpoints?"
                   aria-expanded={helpOpen}
@@ -434,7 +434,7 @@ export default function CatalogQuickStrip({
               </div>
               <button
                 type="button"
-                className="catalog-quick-section__collapse"
+                className={styles.collapseBtn}
                 title={expanded ? "Collapse endpoints" : "Expand endpoints"}
                 aria-label={expanded ? "Collapse endpoints" : "Expand endpoints"}
                 aria-expanded={expanded}
@@ -451,7 +451,7 @@ export default function CatalogQuickStrip({
                 {expanded ? "\u25BC" : "\u25B6"}
               </button>
             </div>
-            <div className="catalog-quick-section__sets" role="tablist" aria-label="Endpoint sets">
+            <div className={styles.sets} role="tablist" aria-label="Endpoint sets">
               {Array.from({ length: CATALOG_SET_COUNT }, (_, i) => {
                 const idx = i as CatalogSetIndex;
                 const active = activeSet === idx;
@@ -461,7 +461,7 @@ export default function CatalogQuickStrip({
                     type="button"
                     role="tab"
                     aria-selected={active}
-                    className={`catalog-quick-set-btn${active ? " catalog-quick-set-btn--active" : ""}`}
+                    className={`${styles.setBtn}${active ? ` ${styles.setBtnActive}` : ""}`}
                     title={`Endpoint set ${idx + 1}${active ? " (active)" : ""}`}
                     onClick={() => {
                       if (editingId) {
@@ -482,8 +482,8 @@ export default function CatalogQuickStrip({
           <div
             id="catalog-endpoints-list"
             className={[
-              "catalog-quick-seat-bank",
-              overlayOpen ? "catalog-quick-seat-bank--help" : "",
+              styles.seatBank,
+              overlayOpen ? styles.seatBankHelp : "",
             ]
               .filter(Boolean)
               .join(" ")}
@@ -491,16 +491,16 @@ export default function CatalogQuickStrip({
             {apiOpen ? (
               <div
                 id="catalog-endpoints-api"
-                className="catalog-seats-help"
+                className={styles.help}
                 role="dialog"
                 aria-label="Local API endpoints"
               >
-                <div className="catalog-seats-help__panel">
-                  <div className="catalog-seats-help__top">
-                    <span className="catalog-seats-help__kicker">LOCAL API · OPENAI /V1</span>
+                <div className={styles.helpPanel}>
+                  <div className={styles.helpTop}>
+                    <span className={styles.helpKicker}>LOCAL API · OPENAI /V1</span>
                     <button
                       type="button"
-                      className="catalog-seats-help__close"
+                      className={styles.helpClose}
                       onClick={() => setApiOpen(false)}
                     >
                       CLOSE
@@ -508,38 +508,38 @@ export default function CatalogQuickStrip({
                   </div>
                   {liveEngines.length > 0 ? (
                     <>
-                      <div className="catalog-seats-api__list">
+                      <div className={styles.apiList}>
                         {liveEngines.map((eng) => {
                           const baseUrl = `http://127.0.0.1:${eng.port}/v1`;
                           const modelId = eng.alias || eng.model_name || `engine-${eng.idx + 1}`;
                           const urlKey = `url-${eng.idx}`;
                           const idKey = `id-${eng.idx}`;
                           return (
-                            <div key={eng.idx} className="catalog-seats-api__row">
-                              <div className="catalog-seats-api__row-head">
-                                <span className="catalog-seats-api__alias">{modelId}</span>
+                            <div key={eng.idx} className={styles.apiRow}>
+                              <div className={styles.apiRowHead}>
+                                <span className={styles.apiAlias}>{modelId}</span>
                                 <span
-                                  className={`catalog-seats-api__status${
-                                    eng.status === "RUNNING" ? " catalog-seats-api__status--live" : ""
+                                  className={`${styles.apiStatus}${
+                                    eng.status === "RUNNING" ? ` ${styles.apiStatusLive}` : ""
                                   }`}
                                 >
                                   {eng.status} · :{eng.port}
                                 </span>
                               </div>
-                              <div className="catalog-seats-api__url-row">
-                                <span className="catalog-seats-api__code" title={baseUrl}>
+                              <div className={styles.apiUrlRow}>
+                                <span className={styles.apiCode} title={baseUrl}>
                                   {baseUrl}
                                 </span>
                                 <button
                                   type="button"
-                                  className="catalog-seats-api__copy"
+                                  className={styles.apiCopy}
                                   onClick={() => copyText(urlKey, baseUrl)}
                                 >
                                   {copiedKey === urlKey ? "COPIED" : "COPY URL"}
                                 </button>
                                 <button
                                   type="button"
-                                  className="catalog-seats-api__copy"
+                                  className={styles.apiCopy}
                                   title={`Copy model id: ${modelId}`}
                                   onClick={() => copyText(idKey, modelId)}
                                 >
@@ -553,17 +553,17 @@ export default function CatalogQuickStrip({
                       <ConnectClientPresets engines={liveEngines} compact />
                     </>
                   ) : (
-                    <p className="catalog-seats-help__blurb">
+                    <p className={styles.helpBlurb}>
                       No running engines yet. Launch a set to expose local OpenAI-compatible
                       endpoints (<code>http://127.0.0.1:8888/v1</code>).
                     </p>
                   )}
-                  <div className="catalog-seats-api__foot">
+                  <div className={styles.apiFoot}>
                     <span>API KEY: local (any non-empty string)</span>
                     {liveEngines.length > 0 ? (
                       <button
                         type="button"
-                        className="catalog-seats-api__copy"
+                        className={styles.apiCopy}
                         onClick={() => {
                           const payload = JSON.stringify(
                             {
@@ -589,54 +589,54 @@ export default function CatalogQuickStrip({
             {helpOpen ? (
               <div
                 id="catalog-endpoints-help"
-                className="catalog-seats-help"
+                className={styles.help}
                 role="dialog"
                 aria-label="Endpoints help"
               >
-                <div className="catalog-seats-help__panel">
-                  <div className="catalog-seats-help__top">
-                    <span className="catalog-seats-help__kicker">ENDPOINTS</span>
+                <div className={styles.helpPanel}>
+                  <div className={styles.helpTop}>
+                    <span className={styles.helpKicker}>ENDPOINTS</span>
                     <button
                       type="button"
-                      className="catalog-seats-help__close"
+                      className={styles.helpClose}
                       onClick={() => setHelpOpen(false)}
                     >
                       CLOSE
                     </button>
                   </div>
-                  <p className="catalog-seats-help__blurb">
+                  <p className={styles.helpBlurb}>
                     A model pairing for harness. One BRAIN + single/multiple WORKERs.
                   </p>
-                  <div className="catalog-seats-help__flow" aria-hidden>
-                    <div className="catalog-seats-help__step">
-                      <span className="catalog-seats-help__n">1</span>
-                      <span className="catalog-seats-help__step-title">PAIR</span>
-                      <span className="catalog-seats-help__roles">
-                        <span className="catalog-seats-help__role catalog-seats-help__role--brain">
+                  <div className={styles.helpFlow} aria-hidden>
+                    <div className={styles.helpStep}>
+                      <span className={styles.helpN}>1</span>
+                      <span className={styles.helpStepTitle}>PAIR</span>
+                      <span className={styles.helpRoles}>
+                        <span className={`${styles.helpRole} ${styles.helpRoleBrain}`}>
                           BRAIN
                         </span>
-                        <span className="catalog-seats-help__role catalog-seats-help__role--worker">
+                        <span className={`${styles.helpRole} ${styles.helpRoleWorker}`}>
                           WORKER
                         </span>
                       </span>
-                      <span className="catalog-seats-help__step-copy">pick models · + adds workers</span>
+                      <span className={styles.helpStepCopy}>pick models · + adds workers</span>
                     </div>
-                    <span className="catalog-seats-help__arrow">→</span>
-                    <div className="catalog-seats-help__step">
-                      <span className="catalog-seats-help__n">2</span>
-                      <span className="catalog-seats-help__step-title">LAUNCH</span>
-                      <span className="catalog-seats-help__launch">▶</span>
-                      <span className="catalog-seats-help__step-copy">start the set</span>
+                    <span className={styles.helpArrow}>→</span>
+                    <div className={styles.helpStep}>
+                      <span className={styles.helpN}>2</span>
+                      <span className={styles.helpStepTitle}>LAUNCH</span>
+                      <span className={styles.helpLaunch}>▶</span>
+                      <span className={styles.helpStepCopy}>start the set</span>
                     </div>
-                    <span className="catalog-seats-help__arrow">→</span>
-                    <div className="catalog-seats-help__step">
-                      <span className="catalog-seats-help__n">3</span>
-                      <span className="catalog-seats-help__step-title">CONNECT</span>
-                      <span className="catalog-seats-help__connect">HARNESS</span>
-                      <span className="catalog-seats-help__step-copy">open CODEX on BRAIN + first worker</span>
+                    <span className={styles.helpArrow}>→</span>
+                    <div className={styles.helpStep}>
+                      <span className={styles.helpN}>3</span>
+                      <span className={styles.helpStepTitle}>CONNECT</span>
+                      <span className={styles.helpConnect}>HARNESS</span>
+                      <span className={styles.helpStepCopy}>open CODEX on BRAIN + first worker</span>
                     </div>
                   </div>
-                  <p className="catalog-seats-help__foot">
+                  <p className={styles.helpFoot}>
                     Sets <b>1 – 5</b> store alternate pairings. EDIT loads an endpoint's saved
                     knobs into the cockpit; SAVE stores the cockpit's current knobs on it.
                   </p>
@@ -647,8 +647,8 @@ export default function CatalogQuickStrip({
               <>
                 <div
                   className={[
-                    "catalog-quick-strip__seats",
-                    scrolls ? "catalog-quick-strip__seats--scroll" : "",
+                    styles.seats,
+                    scrolls ? styles.seatsScroll : "",
                     scrolls ? "eink-scrollbar" : "",
                   ]
                     .filter(Boolean)
@@ -657,11 +657,11 @@ export default function CatalogQuickStrip({
                   {brain ? (
                     renderRow(brain, 0)
                   ) : (
-                    <div className="catalog-quick-seat catalog-quick-seat--brain catalog-quick-seat--empty">
-                      <div className="catalog-quick-seat__body">
+                    <div className={`${styles.seat} ${styles.seatBrain} ${styles.seatEmpty}`}>
+                      <div className={styles.seatBody}>
                         <button
                           type="button"
-                          className="catalog-quick-seat__main"
+                          className={styles.seatMain}
                           title={
                             hasSelection
                               ? "Set the selected model as BRAIN"
@@ -671,17 +671,17 @@ export default function CatalogQuickStrip({
                             if (hasSelection) onAssignEndpoint("brain");
                           }}
                         >
-                          <span className="catalog-quick-seat__top">
-                            <span className="catalog-quick-seat__role">
+                          <span className={styles.seatTop}>
+                            <span className={styles.seatRole}>
                               {abCompare ? "A" : "BRAIN"}
                             </span>
-                            <span className="catalog-quick-seat__state">EMPTY</span>
+                            <span className={styles.seatState}>EMPTY</span>
                           </span>
-                          <span className="catalog-quick-seat__name">
+                          <span className={styles.seatName}>
                             {hasSelection ? "Set selected model" : "No model"}
                           </span>
-                          <span className="catalog-quick-seat__sub">
-                            <span className="catalog-quick-seat__hint">
+                          <span className={styles.seatSub}>
+                            <span className={styles.seatHint}>
                               {hasSelection
                                 ? "Click to fill BRAIN"
                                 : "Select a model in the list first"}
@@ -696,20 +696,20 @@ export default function CatalogQuickStrip({
 
                   <div
                     className={[
-                      "catalog-quick-seat",
-                      "catalog-quick-seat--worker",
-                      "catalog-quick-seat--empty",
+                      styles.seat,
+                      styles.seatWorker,
+                      styles.seatEmpty,
                       atLimit || !hasSelection || !brain
-                        ? "catalog-quick-seat--add-idle"
+                        ? styles.seatAddIdle
                         : "",
                     ]
                       .filter(Boolean)
                       .join(" ")}
                   >
-                    <div className="catalog-quick-seat__body">
+                    <div className={styles.seatBody}>
                       <button
                         type="button"
-                        className="catalog-quick-seat__main"
+                        className={styles.seatMain}
                         disabled={atLimit || !hasSelection || !brain}
                         title={
                           !brain
@@ -726,13 +726,13 @@ export default function CatalogQuickStrip({
                           }
                         }}
                       >
-                        <span className="catalog-quick-seat__top">
-                          <span className="catalog-quick-seat__role">+ ADD ENDPOINT</span>
-                          <span className="catalog-quick-seat__state">
+                        <span className={styles.seatTop}>
+                          <span className={styles.seatRole}>+ ADD ENDPOINT</span>
+                          <span className={styles.seatState}>
                             {endpoints.length} / {CATALOG_ENDPOINTS_MAX}
                           </span>
                         </span>
-                        <span className="catalog-quick-seat__name">
+                        <span className={styles.seatName}>
                           {!brain
                             ? "Fill BRAIN first"
                             : atLimit
@@ -741,8 +741,8 @@ export default function CatalogQuickStrip({
                                 ? "Add selected model as WORKER"
                                 : "No model selected"}
                         </span>
-                        <span className="catalog-quick-seat__sub">
-                          <span className="catalog-quick-seat__hint">
+                        <span className={styles.seatSub}>
+                          <span className={styles.seatHint}>
                             {!brain
                               ? "One BRAIN per set"
                               : atLimit
@@ -758,11 +758,11 @@ export default function CatalogQuickStrip({
             ) : null}
           </div>
           {expanded && !overlayOpen ? (
-            <div className="catalog-quick-section__actions-row">
-              <div className="catalog-quick-section__launch-actions">
+            <div className={styles.actionsRow}>
+              <div className={styles.launchActions}>
                 <button
                   type="button"
-                  className="catalog-quick-section__action catalog-quick-section__action--launch"
+                  className={`${styles.action} ${styles.actionLaunch}`}
                   disabled={!brain}
                   title={
                     brain
@@ -777,8 +777,8 @@ export default function CatalogQuickStrip({
                 </button>
                 <button
                   type="button"
-                  className={`catalog-quick-section__action catalog-quick-section__action--toggle${
-                    abCompare ? " is-on" : ""
+                  className={`${styles.action} ${styles.actionToggle}${
+                    abCompare ? ` ${styles.actionToggleOn}` : ""
                   }`}
                   aria-pressed={abCompare}
                   title={
@@ -797,8 +797,8 @@ export default function CatalogQuickStrip({
                 </button>
                 <button
                   type="button"
-                  className={`catalog-quick-section__action catalog-quick-section__action--toggle${
-                    autoHarness ? " is-on" : ""
+                  className={`${styles.action} ${styles.actionToggle}${
+                    autoHarness ? ` ${styles.actionToggleOn}` : ""
                   }`}
                   aria-pressed={autoHarness}
                   title={
@@ -815,7 +815,7 @@ export default function CatalogQuickStrip({
                   {autoHarness ? "AUTO HARNESS ON" : "AUTO HARNESS OPEN"}
                 </button>
               </div>
-              <span className="catalog-quick-section__endpoint-count">
+              <span className={styles.endpointCount}>
                 {endpoints.length} / {CATALOG_ENDPOINTS_MAX}
               </span>
             </div>
@@ -823,19 +823,19 @@ export default function CatalogQuickStrip({
         </section>
       )}
       {pinModels.length > 0 && !expanded && (
-        <section className="catalog-quick-section catalog-quick-section--pins">
-          <header className="catalog-quick-section__head catalog-quick-section__head--pins">
-            <span className="catalog-quick-section__count">
+        <section className={`${styles.section} ${styles.sectionPins}`}>
+          <header className={`${styles.sectionHead} ${styles.sectionHeadPins}`}>
+            <span className={styles.count}>
               {pinModels.length} / {CATALOG_PINS_MAX}
             </span>
-            <span className="catalog-quick-section__title">
-              <span className="catalog-quick-section__star" aria-hidden>
+            <span className={styles.sectionTitle}>
+              <span className={styles.star} aria-hidden>
                 ★
               </span>
               FAVORITE
             </span>
           </header>
-          <div className="catalog-quick-section__grid">
+          <div className={styles.pinGrid}>
             {pinModels.map((m) => (
               <QuickModelChip
                 key={`pin-${m.path}`}

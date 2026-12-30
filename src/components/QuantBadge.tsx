@@ -1,4 +1,4 @@
-import type { GgufFile } from '@/lib/types';
+import styles from "./QuantBadge.module.css";
 
 interface QuantBadgeProps {
   type: string;
@@ -24,15 +24,11 @@ export default function QuantBadge({ type, sizeBytes, isActive = false, onClick 
   return (
     <span
       onClick={onClick}
-      className={`type-tiny font-mono px-1.5 py-0.5 rounded-sm flex-shrink-0 ${
-        isActive
-          ? 'value-chip-active'
-          : 'value-chip'
-      } ${onClick ? 'cursor-pointer' : ''}`}
+      className={`${styles.badge} ${isActive ? 'value-chip-active' : 'value-chip'}${onClick ? ` ${styles.clickable}` : ''}`}
     >
       {name}
       {sizeBytes && (
-        <span className="badge-quant__size ml-1">{formatSize(sizeBytes)}</span>
+        <span className={styles.size}>{formatSize(sizeBytes)}</span>
       )}
     </span>
   );
