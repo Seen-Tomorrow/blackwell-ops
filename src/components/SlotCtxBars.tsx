@@ -82,12 +82,12 @@ function SlotCtxBars({
 
   return (
     <div
-      className={`fusion-slot-bank flex w-full h-full min-h-0${bankLive ? " fusion-slot-bank--live" : ""}`}
+      className={`${styles.bank}${bankLive ? ` ${styles.bankLive}` : ""}`}
     >
-      <div className="fusion-slot-bank__well flex flex-col flex-1 min-w-0 h-full min-h-0">
-        <div className="fusion-slot-bank__chrome flex items-center justify-between gap-1 flex-shrink-0">
+      <div className={styles.well}>
+        <div className={styles.chrome}>
           <div className={styles.headerLeft}>
-            <span className="fusion-slot-bank__title">SLOTS</span>
+            <span className={styles.title}>SLOTS</span>
             <div className={styles.modeToggle} role="group" aria-label="Slot visualizer mode">
               {TEMPLATE_OPTIONS.map((opt) => (
                 <button
@@ -103,14 +103,14 @@ function SlotCtxBars({
               ))}
             </div>
           </div>
-          <span className="fusion-slot-bank__meta">
+          <span className={styles.meta}>
             ×{summary.total}
             {summary.perSlotBudget > 0 ? ` · ${formatTokenCount(summary.perSlotBudget)}` : ""}
             {summary.activeCount > 0 ? ` · ${summary.activeCount}↑` : ""}
           </span>
         </div>
 
-        <div className="fusion-slot-bank__body flex flex-col flex-1 min-h-0 min-w-0">
+        <div className={styles.body}>
           {template === "die" && (
             <SlotDieMatrix
               items={items}

@@ -9,6 +9,7 @@ import {
   type FusionShareMeta,
   type FusionShareVariant,
 } from "../lib/fusionShareCapture";
+import styles from "./FusionShareMenu.module.css";
 
 const VARIANTS: { id: FusionShareVariant; title: string }[] = [
   { id: "white", title: "Share light card (ARCTIC · phosphor light)" },
@@ -228,7 +229,7 @@ export default function FusionShareMenu({
   return (
     <div
       ref={rootRef}
-      className="relative flex items-center flex-shrink-0 gap-0.5"
+      className={styles.root}
       data-fusion-share-exclude
     >
       {VARIANTS.map(({ id, title }) => {
@@ -236,7 +237,7 @@ export default function FusionShareMenu({
         return (
           <div
             key={id}
-            className="relative"
+            className={styles.anchor}
             ref={(node) => {
               anchorRefs.current[id] = node;
             }}
@@ -249,11 +250,11 @@ export default function FusionShareMenu({
               aria-label={title}
               aria-expanded={isOpen}
               aria-haspopup="menu"
-              className={`fusion-share-variant-btn flex items-center justify-center h-5 w-5 rounded-sm border transition-colors select-none fusion-share-variant-btn--icon fusion-share-variant-btn--${id} ${
-                isOpen ? "fusion-share-variant-btn--open" : ""
-              } ${busy ? "opacity-50 cursor-wait" : "cursor-pointer"}`}
+              className={`${styles.variantBtn} ${
+                id === "white" ? styles.variantWhite : styles.variantBlack
+              }${isOpen ? ` ${styles.variantOpen}` : ""}${busy ? ` ${styles.variantBusy}` : ""}`}
             >
-              <ShareGlyph className="w-3 h-3 flex-shrink-0" />
+              <ShareGlyph className={styles.glyph} />
             </button>
           </div>
         );
@@ -264,7 +265,7 @@ export default function FusionShareMenu({
         createPortal(
           <div
             ref={menuPortalRef}
-            className="fusion-share-menu flex flex-col gap-0.5 min-w-[8.5rem] pointer-events-auto"
+            className={styles.menu}
             style={menuStyle}
             role="menu"
           >
@@ -272,20 +273,20 @@ export default function FusionShareMenu({
               type="button"
               disabled={busy}
               onClick={() => void runCapture(openVariant, "clipboard")}
-              className="fusion-share-menu__btn fusion-share-menu__btn--icon"
+              className={styles.menuBtn}
               role="menuitem"
             >
-              <ClipboardGlyph className="w-3 h-3 flex-shrink-0 opacity-80" />
+              <ClipboardGlyph className={styles.menuGlyph} />
               <span>CLIPBOARD</span>
             </button>
             <button
               type="button"
               disabled={busy}
               onClick={() => void runCapture(openVariant, "download")}
-              className="fusion-share-menu__btn fusion-share-menu__btn--icon"
+              className={styles.menuBtn}
               role="menuitem"
             >
-              <DownloadGlyph className="w-3 h-3 flex-shrink-0 opacity-80" />
+              <DownloadGlyph className={styles.menuGlyph} />
               <span>PNG</span>
             </button>
           </div>,

@@ -199,3 +199,515 @@
 .clusterLabelLive {
   color: var(--glass-text);
 }
+
+/* ── Slot bank shell & well (moved from fusion-display.css) ───────── */
+
+.bank {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+}
+
+.well {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0%;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--glass-border) 70%, transparent);
+  background:
+    linear-gradient(
+      180deg,
+      rgb(255 255 255 / 4%) 0%,
+      transparent 28%
+    ),
+    color-mix(in srgb, var(--glass-track) 55%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 6%),
+    inset 0 -1px 0 rgb(0 0 0 / 35%);
+  padding: 3px 4px 2px;
+}
+
+.bankLive .well {
+  border-color: color-mix(in srgb, var(--accent) 46%, var(--glass-border));
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 7%),
+    inset 0 -1px 0 rgb(0 0 0 / 30%),
+    0 0 0 1px color-mix(in srgb, var(--accent) 20%, transparent),
+    0 0 10px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.chrome {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem;
+  flex-shrink: 0;
+  min-height: 11px;
+  margin-bottom: 2px;
+  padding: 0 1px;
+}
+
+.title {
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  line-height: 1;
+  color: color-mix(in srgb, var(--glass-muted) 88%, transparent);
+}
+
+.meta {
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: color-mix(in srgb, var(--glass-muted) 72%, transparent);
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0%;
+  min-height: 0;
+  min-width: 0;
+}
+
+/* ── Single-slot (×1) horizontal precision context gauge ──────────── */
+
+.soloGauge {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 2px 3px 1px;
+  font-family: var(--font-mono);
+}
+
+.soloReadout {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.soloNums {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.soloPct {
+  font-size: var(--type-md);
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--glass-text);
+}
+
+.soloGaugeLive .soloPct {
+  color: var(--accent-bright);
+}
+
+.soloRatio {
+  font-size: var(--type-hairline);
+  font-variant-numeric: tabular-nums;
+  color: color-mix(in srgb, var(--glass-muted) 86%, transparent);
+  white-space: nowrap;
+}
+
+.soloState {
+  font-size: var(--type-hairline);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--glass-border) 78%, transparent);
+  color: color-mix(in srgb, var(--glass-muted) 80%, transparent);
+  background: color-mix(in srgb, var(--glass-track) 50%, transparent);
+  flex-shrink: 0;
+}
+
+.soloStateLive {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  color: var(--accent-bright);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.soloStateSpec {
+  border-color: color-mix(in srgb, var(--warn) 55%, transparent);
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+}
+
+.soloStateCached {
+  border-color: color-mix(in srgb, var(--glass-muted) 38%, transparent);
+  color: var(--glass-text);
+}
+
+.soloTrack {
+  position: relative;
+  width: 100%;
+  height: 10px;
+  border-radius: 2px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--glass-border) 82%, transparent);
+  background: color-mix(in srgb, var(--glass-track) 70%, transparent);
+}
+
+.soloTick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: color-mix(in srgb, var(--glass-border) 68%, transparent);
+  z-index: 2;
+  pointer-events: none;
+}
+
+.soloFill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  z-index: 1;
+  transform-origin: left center;
+  transition: transform 0.25s ease;
+}
+
+.soloScale {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--type-hairline);
+  line-height: 1;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+  color: color-mix(in srgb, var(--glass-muted) 65%, transparent);
+}
+
+/* ── Classic BANK tracks, fills, ticks, and labels ────────────────── */
+
+.barTrack {
+  position: relative;
+  flex: 1 1 0%;
+  min-height: 0;
+  width: 100%;
+  overflow: hidden;
+  border-width: 1px;
+  border-style: solid;
+  border-radius: 2px;
+}
+
+.barTrackActive {
+  background: color-mix(in srgb, var(--glass-track) 65%, transparent);
+  border-color: transparent;
+}
+
+.barTrackEmpty {
+  background: transparent;
+  border-color: color-mix(in srgb, var(--glass-border) 55%, transparent);
+}
+
+.barTrackLive {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent);
+}
+
+.barTrackSpec {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 30%, transparent);
+}
+
+.barTrackLive.barTrackSpec {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent),
+    0 0 6px color-mix(in srgb, var(--warn) 18%, transparent);
+}
+
+.barTrackRoot {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.barTrackPp {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 52%, transparent);
+}
+
+.barPctOverlay {
+  position: absolute;
+  top: 0.125rem;
+  left: 0;
+  right: 0;
+  text-align: center;
+  z-index: 10;
+  pointer-events: none;
+  padding-left: 0.125rem;
+  padding-right: 0.125rem;
+}
+
+.barPctOverlayDense {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  z-index: 10;
+  pointer-events: none;
+  text-align: center;
+}
+
+.barPct {
+  display: inline-block;
+  font-size: var(--type-hairline);
+  font-family: var(--font-mono);
+  font-weight: 700;
+  line-height: 1;
+}
+
+.barPctActive {
+  color: color-mix(in srgb, var(--glass-text) 92%, #ffffff);
+  text-shadow: 0 0 4px color-mix(in srgb, var(--bg) 80%, transparent), 0 1px 2px rgb(0 0 0 / 55%);
+}
+
+.barPctIdle {
+  color: transparent;
+}
+
+.barFill {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 1;
+}
+
+.fillProcessing {
+  background: color-mix(in srgb, var(--spec-mtp) 85%, #000);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 32%, transparent);
+}
+
+.soloFill.fillProcessing {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--accent) 82%, #000000 18%) 0%,
+    var(--accent) 60%,
+    color-mix(in srgb, var(--accent-bright) 92%, #ffffff 8%) 100%
+  );
+}
+
+.fillIdle {
+  background: color-mix(in srgb, var(--glass-text) 38%, transparent);
+}
+
+.fillSpec {
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--data-engram) 88%, #ffffff) 0%,
+      var(--warn) 60%,
+      color-mix(in srgb, color-mix(in srgb, var(--warn) 78%, #000) 90%, #000000) 100%
+    );
+}
+
+.fillPp {
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--warn) 88%, var(--glass-text) 12%) 0%,
+      var(--warn) 65%,
+      color-mix(in srgb, var(--warn) 78%, var(--bg) 22%) 100%
+    );
+  box-shadow: 0 0 8px color-mix(in srgb, var(--warn) 35%, transparent);
+}
+
+.fillCached {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--accent-bright) 70%, transparent);
+}
+
+.slotTps {
+  position: absolute;
+  bottom: 2px;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  pointer-events: none;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: var(--glass-text);
+  text-shadow: 0 1px 2px color-mix(in srgb, var(--bg) 90%, transparent);
+}
+
+.specTick {
+  position: absolute;
+  top: 0;
+  left: 15%;
+  right: 15%;
+  height: 2px;
+  border-radius: 0 0 1px 1px;
+  background: color-mix(in srgb, var(--data-engram) 85%, transparent);
+  box-shadow: 0 0 4px color-mix(in srgb, var(--warn) 55%, transparent);
+  z-index: 2;
+  pointer-events: none;
+}
+
+.rootTick {
+  position: absolute;
+  top: 0;
+  left: 15%;
+  right: 15%;
+  height: 2px;
+  border-radius: 0 0 1px 1px;
+  background: var(--accent);
+  box-shadow: 0 0 4px color-mix(in srgb, var(--accent) 55%, transparent);
+  z-index: 2;
+  pointer-events: none;
+}
+
+.capChip {
+  border: 1px solid var(--glass-border);
+  color: color-mix(in srgb, var(--glass-muted) 72%, transparent);
+  font-size: var(--type-hairline);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1.1;
+  padding: 1px 2px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--bg) 40%, transparent);
+}
+
+.slotLabel {
+  background: color-mix(in srgb, var(--bg) 50%, transparent);
+  color: color-mix(in srgb, var(--glass-text) 78%, transparent);
+  font-family: var(--font-mono);
+  line-height: 1;
+  border-radius: 0.125rem;
+}
+
+.slotLabelStd {
+  font-size: var(--type-micro);
+  padding: 0.125rem 0.25rem;
+}
+
+.slotLabelDense {
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.slotLabelLive {
+  color: var(--accent-bright);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--accent) 32%, transparent);
+}
+
+.slotLabelSpec {
+  color: color-mix(in srgb, var(--data-engram) 90%, var(--glass-text));
+}
+
+.slotLabelLive.slotLabelSpec {
+  color: color-mix(in srgb, var(--data-caution) 52%, #fff);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--warn) 40%, transparent);
+}
+
+.slotLabelRoot {
+  color: var(--accent-bright);
+  font-weight: 700;
+}
+
+.slotLabelPp {
+  color: var(--warn);
+  font-weight: 700;
+  box-shadow: 0 0 6px color-mix(in srgb, var(--warn) 35%, transparent);
+}
+
+/* Layout helpers for Classic BANK 2–32 slot rows */
+.colWrap {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0%;
+  min-height: 0;
+  height: 100%;
+  min-width: 0;
+}
+
+.barsRow {
+  position: relative;
+  display: flex;
+  gap: 0.125rem;
+  flex: 1 1 0%;
+  min-height: 28px;
+  height: 100%;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.barCol {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: 100%;
+}
+
+.labelsRow {
+  display: flex;
+  gap: 0.125rem;
+  margin-top: 0.125rem;
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.labelCol {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+}
+
+.multiWrap {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0%;
+  min-height: 0;
+  height: 100%;
+  gap: 0.125rem;
+  min-width: 0;
+}
+
+.multiRow {
+  display: flex;
+  flex: 1 1 0%;
+  min-height: 0;
+  gap: 1px;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.multiCol {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: 100%;
+  gap: 1px;
+}
+
+.multiPad {
+  min-width: 0;
+}

@@ -42,23 +42,23 @@ function BarTrack({
       : 0;
   return (
     <div
-      className={`ctx-bar-track flex-1 min-h-0 w-full overflow-hidden relative ${
-        isActive ? "ctx-bar-track--active" : "ctx-bar-track--empty"
-      }${slot.speculative ? " ctx-bar-track--spec" : ""}${slot.isRoot ? " ctx-bar-track--root" : ""}${
-        isPp ? " ctx-bar-track--pp" : slot.isProcessing ? " ctx-bar-track--live" : ""
+      className={`${styles.barTrack} ${
+        isActive ? styles.barTrackActive : styles.barTrackEmpty
+      }${slot.speculative ? ` ${styles.barTrackSpec}` : ""}${slot.isRoot ? ` ${styles.barTrackRoot}` : ""}${
+        isPp ? ` ${styles.barTrackPp}` : slot.isProcessing ? ` ${styles.barTrackLive}` : ""
       }`}
       onMouseEnter={onEnter}
     >
       {emptyLabel && slot.pct <= 0 && (
-        <span className="absolute top-0.5 left-0 right-0 text-center z-10 pointer-events-none px-0.5">
+        <span className={styles.barPctOverlay}>
           {emptyLabel}
         </span>
       )}
       {slot.pct > 0 && !dense && (
-        <span className="absolute top-0.5 left-0 right-0 text-center z-10 pointer-events-none px-0.5">
+        <span className={styles.barPctOverlay}>
           <span
-            className={`inline-block type-hairline font-mono font-bold leading-none ctx-bar-fill-pct ${
-              slot.isProcessing ? "ctx-bar-fill-pct--active" : "ctx-bar-fill-pct--idle"
+            className={`${styles.barPct} ${
+              slot.isProcessing ? styles.barPctActive : styles.barPctIdle
             }`}
           >
             {`${Math.round(slot.pct)}%`}
@@ -66,10 +66,10 @@ function BarTrack({
         </span>
       )}
       {slot.pct > 0 && dense && (
-        <span className="absolute inset-x-0 top-0 z-10 pointer-events-none text-center">
+        <span className={styles.barPctOverlayDense}>
           <span
-            className={`inline-block type-hairline font-mono font-bold leading-none ctx-bar-fill-pct ${
-              slot.isProcessing ? "ctx-bar-fill-pct--active" : "ctx-bar-fill-pct--idle"
+            className={`${styles.barPct} ${
+              slot.isProcessing ? styles.barPctActive : styles.barPctIdle
             }`}
           >
             {Math.round(slot.pct)}
@@ -78,13 +78,13 @@ function BarTrack({
       )}
       {slot.pct > 0 && (
         <div
-          className={`ctx-bar-fill absolute bottom-0 left-0 right-0 z-[1] ${
+          className={`${styles.barFill} ${
             isPp
-              ? "ctx-bar-fill--pp"
+              ? styles.fillPp
               : slot.isProcessing
-                ? "ctx-bar-fill--processing"
-                : "ctx-bar-fill--idle"
-          }${slot.speculative && !isPp ? " ctx-bar-fill--spec" : ""}`}
+                ? styles.fillProcessing
+                : styles.fillIdle
+          }${slot.speculative && !isPp ? ` ${styles.fillSpec}` : ""}`}
           style={{
             height: "100%",
             transformOrigin: "bottom",
@@ -95,17 +95,17 @@ function BarTrack({
       )}
       {slot.pct > 0 && cachedSlicePct > 0 && (
         <div
-          className="ctx-bar-fill--cached absolute bottom-0 left-0 right-0 z-[2] pointer-events-none"
+          className={styles.fillCached}
           style={{ height: `${(slot.pct * cachedSlicePct) / 100}%` }}
         />
       )}
       {slot.phase === "TG" && !dense && slot.genTps > 0 && (
-        <span className="ctx-bar-slot-tps font-mono" aria-hidden>
+        <span className={styles.slotTps} aria-hidden>
           {slot.genTps >= 100 ? Math.round(slot.genTps) : slot.genTps.toFixed(0)}
         </span>
       )}
-      {slot.speculative && <span className="ctx-bar-spec-tick" aria-hidden />}
-      {slot.isRoot && !slot.speculative && <span className="ctx-bar-root-tick" aria-hidden />}
+      {slot.speculative && <span className={styles.specTick} aria-hidden />}
+      {slot.isRoot && !slot.speculative && <span className={styles.rootTick} aria-hidden />}
     </div>
   );
 }
@@ -139,52 +139,50 @@ const SlotClassicBank = memo(function SlotClassicBank({
         : "IDLE";
     const stateClass = slot.isProcessing
       ? slot.speculative
-        ? "ctx-solo-gauge__state--spec"
-        : "ctx-solo-gauge__state--live"
+        ? styles.soloStateSpec
+        : styles.soloStateLive
       : slot.pct > 0
-        ? "ctx-solo-gauge__state--cached"
+        ? styles.soloStateCached
         : "";
 
     return (
       <div
-        className={`ctx-solo-gauge${slot.isProcessing ? " ctx-solo-gauge--live" : ""}${
-          slot.speculative ? " ctx-solo-gauge--spec" : ""
-        }`}
+        className={`${styles.soloGauge}${slot.isProcessing ? ` ${styles.soloGaugeLive}` : ""}`}
         onMouseEnter={() => onHoverChange(0)}
         onMouseLeave={() => onHoverChange(null)}
       >
-        <div className="ctx-solo-gauge__readout">
-          <div className="ctx-solo-gauge__nums">
-            <span className="ctx-solo-gauge__pct">{roundedPct}%</span>
-            <span className="ctx-solo-gauge__ratio">
+        <div className={styles.soloReadout}>
+          <div className={styles.soloNums}>
+            <span className={styles.soloPct}>{roundedPct}%</span>
+            <span className={styles.soloRatio}>
               {formatTokenCount(usedTokens)} / {formatTokenCount(slot.capacity)}
             </span>
           </div>
-          <span className={`ctx-solo-gauge__state ${stateClass}`}>{stateLabel}</span>
+          <span className={`${styles.soloState}${stateClass ? ` ${stateClass}` : ""}`}>{stateLabel}</span>
         </div>
 
         <div
-          className={`ctx-solo-gauge__track ctx-bar-track ${
-            slot.isProcessing || slot.pct > 0 ? "ctx-bar-track--active" : "ctx-bar-track--empty"
-          }${slot.speculative ? " ctx-bar-track--spec" : ""}${
-            slot.isProcessing ? " ctx-bar-track--live" : ""
+          className={`${styles.soloTrack} ${
+            slot.isProcessing || slot.pct > 0 ? styles.barTrackActive : styles.barTrackEmpty
+          }${slot.speculative ? ` ${styles.barTrackSpec}` : ""}${
+            slot.isProcessing ? ` ${styles.barTrackLive}` : ""
           }`}
         >
-          <span className="ctx-solo-gauge__tick" style={{ left: "25%" }} aria-hidden />
-          <span className="ctx-solo-gauge__tick" style={{ left: "50%" }} aria-hidden />
-          <span className="ctx-solo-gauge__tick" style={{ left: "75%" }} aria-hidden />
+          <span className={styles.soloTick} style={{ left: "25%" }} aria-hidden />
+          <span className={styles.soloTick} style={{ left: "50%" }} aria-hidden />
+          <span className={styles.soloTick} style={{ left: "75%" }} aria-hidden />
           {slot.pct > 0 && (
             <div
-              className={`ctx-solo-gauge__fill ctx-bar-fill ${
-                slot.isProcessing ? "ctx-bar-fill--processing" : "ctx-bar-fill--idle"
-              }${slot.speculative ? " ctx-bar-fill--spec" : ""}`}
+              className={`${styles.soloFill} ${
+                slot.isProcessing ? styles.fillProcessing : styles.fillIdle
+              }${slot.speculative ? ` ${styles.fillSpec}` : ""}`}
               style={{ transform: `scaleX(${Math.max(2, slot.pct) / 100})` }}
             />
           )}
         </div>
 
-        <div className="ctx-solo-gauge__scale" aria-hidden>
-          <span className={slot.isRoot ? "ctx-bar-slot-label--root" : undefined}>
+        <div className={styles.soloScale} aria-hidden>
+          <span className={slot.isRoot ? styles.slotLabelRoot : undefined}>
             {slot.isRoot ? "S1·ROOT" : "S1"}
           </span>
           <span>25%</span>
@@ -262,17 +260,17 @@ const SlotClassicBank = memo(function SlotClassicBank({
   if (numSlots <= BARS_PER_ROW) {
     return (
       <div
-        className="flex flex-col flex-1 min-h-0 h-full min-w-0"
+        className={styles.colWrap}
         onMouseLeave={() => onHoverChange(null)}
       >
-        <div className="relative flex gap-0.5 flex-1 min-h-[28px] h-full items-stretch min-w-0">
+        <div className={styles.barsRow}>
           {items.map((slot) => (
-            <div key={slot.index} className="flex flex-col min-w-0 h-full" style={equalBarStyle}>
+            <div key={slot.index} className={styles.barCol} style={equalBarStyle}>
               <BarTrack
                 slot={slot}
                 smooth
                 emptyLabel={
-                  <span className="ctx-bar-capacity-chip fusion-slot-cap-chip">
+                  <span className={styles.capChip}>
                     {formatTokenCount(slot.capacity)}
                   </span>
                 }
@@ -282,23 +280,23 @@ const SlotClassicBank = memo(function SlotClassicBank({
           ))}
         </div>
 
-        <div className="flex gap-0.5 mt-0.5 flex-shrink-0 min-w-0">
+        <div className={styles.labelsRow}>
           {items.map((slot) => (
             <div
               key={slot.index}
-              className="flex flex-col items-center min-w-0"
+              className={styles.labelCol}
               style={equalBarStyle}
               onMouseEnter={() => onHoverChange(slot.index)}
             >
               <span
-                className={`ctx-bar-slot-label type-micro font-mono px-1 py-0.5 rounded-sm leading-none${
+                className={`${styles.slotLabel} ${styles.slotLabelStd}${
                   slot.phase === "PP"
-                    ? " ctx-bar-slot-label--pp"
+                    ? ` ${styles.slotLabelPp}`
                     : slot.isProcessing
-                      ? " ctx-bar-slot-label--live"
+                      ? ` ${styles.slotLabelLive}`
                       : ""
-                }${slot.speculative ? " ctx-bar-slot-label--spec" : ""}${
-                  slot.isRoot ? " ctx-bar-slot-label--root" : ""
+                }${slot.speculative ? ` ${styles.slotLabelSpec}` : ""}${
+                  slot.isRoot ? ` ${styles.slotLabelRoot}` : ""
                 }`}
               >
                 {slot.isRoot ? `S${slot.index + 1}·ROOT` : `S${slot.index + 1}`}
@@ -314,20 +312,20 @@ const SlotClassicBank = memo(function SlotClassicBank({
   const rows = chunkSlots(items, BARS_PER_ROW);
   return (
     <div
-      className="flex flex-col flex-1 min-h-0 h-full gap-0.5 min-w-0"
+      className={styles.multiWrap}
       data-slot-bank-rows={rows.length}
       onMouseLeave={() => onHoverChange(null)}
     >
       {rows.map((row, rowIdx) => (
         <div
           key={rowIdx}
-          className="flex flex-1 min-h-0 gap-px items-stretch min-w-0"
+          className={styles.multiRow}
           style={{ flex: "1 1 0%" }}
         >
           {row.map((slot) => (
             <div
               key={slot.index}
-              className="flex flex-col min-w-0 h-full gap-px"
+              className={styles.multiCol}
               style={equalBarStyle}
               onMouseEnter={() => onHoverChange(slot.index)}
             >
@@ -337,14 +335,14 @@ const SlotClassicBank = memo(function SlotClassicBank({
                 onEnter={() => onHoverChange(slot.index)}
               />
               <span
-                className={`ctx-bar-slot-label text-center font-mono leading-none rounded-sm flex-shrink-0 ${
+                className={`${styles.slotLabel} ${styles.slotLabelDense}${
                   slot.phase === "PP"
-                    ? "ctx-bar-slot-label--pp"
+                    ? ` ${styles.slotLabelPp}`
                     : slot.isProcessing
-                      ? "ctx-bar-slot-label--live"
+                      ? ` ${styles.slotLabelLive}`
                       : ""
-                }${slot.speculative ? " ctx-bar-slot-label--spec" : ""}${
-                  slot.isRoot ? " ctx-bar-slot-label--root" : ""
+                }${slot.speculative ? ` ${styles.slotLabelSpec}` : ""}${
+                  slot.isRoot ? ` ${styles.slotLabelRoot}` : ""
                 }`}
                 style={{ fontSize: numSlots > 16 ? 6 : 7, padding: "1px 0" }}
               >
@@ -354,7 +352,7 @@ const SlotClassicBank = memo(function SlotClassicBank({
           ))}
           {row.length < BARS_PER_ROW &&
             Array.from({ length: BARS_PER_ROW - row.length }, (_, pad) => (
-              <div key={`pad-${pad}`} className="min-w-0" style={equalBarStyle} aria-hidden />
+              <div key={`pad-${pad}`} className={styles.multiPad} style={equalBarStyle} aria-hidden />
             ))}
         </div>
       ))}

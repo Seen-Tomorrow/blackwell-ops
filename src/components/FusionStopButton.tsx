@@ -7,6 +7,8 @@
  * bigger and amber so they read as a different thing.
  */
 
+import styles from "./FusionStopButton.module.css";
+
 interface FusionStopButtonProps {
   label: string;
   onClick: () => void;
@@ -28,7 +30,7 @@ export default function FusionStopButton({
       onClick={onClick}
       disabled={disabled}
       title={title}
-      className={className ? `fusion-stop-btn ${className}` : "fusion-stop-btn"}
+      className={className ? `${styles.btn} ${className}` : styles.btn}
     >
       {label}
     </button>

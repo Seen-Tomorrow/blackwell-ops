@@ -143,12 +143,24 @@
   min-width: 0;
 }
 
+@keyframes benchPulse {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
 .runDot {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
   border-radius: 999px;
   flex-shrink: 0;
-  background: var(--accent);
+  background: var(--spec-mtp);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--spec-mtp) 55%, transparent);
+  animation: benchPulse 1.1s ease-in-out infinite;
 }
 
 .runStatus {
@@ -263,7 +275,8 @@
   background: color-mix(in srgb, var(--glass-bg) 96%, var(--glass-track));
   box-shadow:
     0 -8px 22px rgb(0 0 0 / 45%),
-    inset 0 1px 0 rgb(255 255 255 / 6%);
+    inset 0 1px 4px var(--edge-lo);
+  overflow: visible;
 }
 
 .drawerHead {
@@ -297,5 +310,343 @@
   line-height: 1;
   align-self: center;
   margin-bottom: 0;
+}
+
+/* ── Bench config controls table (moved from fusion-display.css) ──── */
+
+.controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  align-items: stretch;
+  width: 100%;
+  min-height: 0;
+}
+
+.controlsSolo {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.table {
+  display: grid;
+  grid-template-columns: 3.4rem max-content auto;
+  column-gap: 5px;
+  row-gap: 3px;
+  align-content: center;
+  align-items: center;
+  min-width: 0;
+  width: max-content;
+  max-width: 100%;
+  justify-self: end;
+}
+
+.controlsSolo .table {
+  width: 100%;
+  justify-self: stretch;
+  grid-template-columns: 3.4rem minmax(0, 1fr) auto;
+}
+
+.tableRow {
+  display: contents;
+}
+
+.tableChips {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: nowrap;
+  gap: 3px;
+  min-width: 0;
+  width: max-content;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  height: var(--bench-control-row-h, 18px);
+}
+
+.controlsSolo .tableChips {
+  width: auto;
+}
+
+.tableChipsConcur {
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tableOps {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  width: 100%;
+  height: var(--bench-control-row-h, 18px);
+}
+
+.tableOps > .runBtn {
+  flex: 0 0 2.6rem;
+  text-align: center;
+  box-sizing: border-box;
+  padding-top: 1px;
+  padding-bottom: 1px;
+  line-height: 1.15;
+}
+
+.tableOps > .runBtnClear {
+  flex: 0 0 4.5rem;
+  letter-spacing: 0.06em;
+}
+
+.tableOps > .runBtnClearFull {
+  flex: 1 1 auto;
+  width: 100%;
+  letter-spacing: 0.08em;
+}
+
+.rowLabel {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  min-width: 0;
+  height: var(--bench-control-row-h, 18px);
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  line-height: 1;
+  color: color-mix(in srgb, var(--glass-muted) 92%, transparent);
+}
+
+.inlineChipGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.125rem;
+}
+
+.chip {
+  border-radius: 2px;
+  border: 1px solid var(--glass-border);
+  background: color-mix(in srgb, var(--glass-text) 7%, transparent);
+  color: var(--glass-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  font-weight: 600;
+  line-height: 1.15;
+  min-height: 14px;
+  padding: 0.125rem 0.375rem;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.chip:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--solid-bg) 48%, transparent);
+  color: var(--solid-ink);
+  background: color-mix(in srgb, var(--solid-bg) 14%, transparent);
+}
+
+.chip:focus {
+  outline: none;
+}
+
+.chip:focus-visible {
+  outline: 1px solid rgb(0 229 255 / 80%);
+  outline-offset: 1px;
+  box-shadow: 0 0 8px rgba(0, 229, 255, 0.3);
+}
+
+.chip:disabled {
+  opacity: 0.3;
+}
+
+.chipActive {
+  background: var(--solid-bg);
+  border-color: var(--solid-bg);
+  color: var(--solid-text);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--solid-bg) 45%, transparent);
+}
+
+.chipActive:focus-visible {
+  outline: 1px solid rgb(0 229 255 / 80%);
+  outline-offset: 1px;
+  box-shadow: 0 0 12px rgba(0, 229, 255, 0.4);
+}
+
+.chipConcurrency {
+  border-color: rgba(239, 68, 68, 0.42);
+}
+
+.chipConcurrency.chipActive {
+  border-color: rgba(248, 113, 113, 0.95);
+  box-shadow: 0 0 0 1px rgba(239, 68, 68, 0.25);
+}
+
+.chipOverCtx {
+  border-radius: 2px;
+  border: 1px solid transparent;
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  line-height: 1.15;
+  padding: 0.125rem 0.375rem;
+  opacity: 0.3;
+  cursor: not-allowed;
+  text-decoration: line-through;
+}
+
+.chipOverEngine {
+  opacity: 0.55;
+}
+
+.chipOverEngineActive {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--warn) 55%, transparent);
+}
+
+.chipConcurrency.chipActive.chipEngineMaxActive {
+  border-color: var(--solid-bg);
+  box-shadow:
+    inset 0 0 0 1px var(--glass-bg),
+    inset 0 0 0 2px color-mix(in srgb, var(--solid-bg) 90%, transparent);
+  padding-left: 7px;
+  padding-right: 7px;
+}
+
+.chipConcurrency.chipEngineMatch {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--solid-text);
+  font-weight: 700;
+  text-shadow: 0 0 8px color-mix(in srgb, var(--solid-bg) 55%, transparent);
+}
+
+.chipConcurrency.chipEngineMatch:hover:not(:disabled) {
+  border-color: var(--glass-border);
+  background: color-mix(in srgb, var(--glass-text) 7%, transparent);
+}
+
+.parHint {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-left: 2px;
+  padding: 0 3px;
+  min-height: 14px;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  font-family: var(--font-mono);
+  font-size: 5.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  color: color-mix(in srgb, var(--data-engram) 92%, transparent);
+  white-space: nowrap;
+  cursor: help;
+}
+
+.runBtn {
+  border: 1px solid var(--solid-bg);
+  border-radius: 0.25rem;
+  background: var(--solid-bg);
+  color: var(--solid-text);
+  font-size: var(--type-tiny);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  padding: 0.125rem 0.375rem;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.runBtn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--solid-bg) 88%, #ffffff 12%);
+  border-color: var(--solid-bg);
+  color: var(--solid-text);
+}
+
+.runBtn:disabled {
+  opacity: 0.3;
+}
+
+.runBtnClear {
+  border-color: color-mix(in srgb, var(--warn) 48%, transparent);
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  color: var(--warn);
+  white-space: nowrap;
+}
+
+.runBtnClear:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--warn) 72%, transparent);
+  background: color-mix(in srgb, var(--warn) 24%, transparent);
+  color: var(--warn);
+}
+
+.mutedToggle {
+  background: color-mix(in srgb, var(--glass-text) 88%, transparent);
+  color: color-mix(in srgb, var(--glass-bg) 65%, transparent);
+  border: 1px solid var(--glass-border);
+  border-radius: 2px;
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  letter-spacing: 0.04em;
+  padding: 0.125rem 0.375rem;
+  cursor: pointer;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.mutedToggle:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--glass-text) 95%, transparent);
+  color: var(--glass-bg);
+}
+
+.mutedToggle:focus {
+  outline: none;
+}
+
+.mutedToggle:disabled {
+  opacity: 0.3;
+}
+
+.mutedToggleOn {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
+  border-color: var(--solid-bg);
+  color: var(--solid-text);
+  background: var(--solid-bg);
+}
+
+.field {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.field + .field {
+  margin-left: 4px;
+  padding-left: 5px;
+  border-left: 1px solid color-mix(in srgb, var(--glass-border) 70%, transparent);
+}
+
+.fieldLab {
+  font-family: var(--font-mono);
+  font-size: 5.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  line-height: 1;
+  color: color-mix(in srgb, var(--glass-muted) 78%, transparent);
+  white-space: nowrap;
+  user-select: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .runDot {
+    animation: none;
+  }
 }
 

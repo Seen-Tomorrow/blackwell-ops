@@ -564,18 +564,15 @@ const BenchWidget = memo(function BenchWidget({
   const hasResults = showTgResults || showPpResults;
 
   const chipBtnClass = (active: boolean, _disabled: boolean) =>
-    `value-chip fusion-bench-chip ${active ? "value-chip-active" : ""} whitespace-nowrap focus:outline-none cursor-pointer select-none disabled:opacity-30`;
+    `${dockStyles.chip}${active ? ` ${dockStyles.chipActive}` : ""}`;
 
   const concurrencyChipClass = (active: boolean, _disabled: boolean) =>
-    `bench-concurrency-chip value-chip fusion-bench-chip ${active ? "value-chip-active" : ""} whitespace-nowrap focus:outline-none cursor-pointer select-none disabled:opacity-30`;
+    `${dockStyles.chip} ${dockStyles.chipConcurrency}${active ? ` ${dockStyles.chipActive}` : ""}`;
 
-  const runBtnClass = (_disabled: boolean) =>
-    "fusion-bench-run type-tiny font-bold tracking-wider px-1.5 py-0.5 rounded cursor-pointer select-none disabled:opacity-30";
+  const runBtnClass = (_disabled: boolean) => dockStyles.runBtn;
 
   const runClearBtnClass = (_disabled: boolean) =>
-    "fusion-bench-run fusion-bench-run--clear type-tiny font-bold tracking-wider px-1.5 py-0.5 rounded cursor-pointer select-none disabled:opacity-30 whitespace-nowrap";
-
-  const chipPadClass = "px-1.5 py-0.5 type-micro";
+    `${dockStyles.runBtn} ${dockStyles.runBtnClear}`;
 
   const closeResults = () => {
     ps.showResults = false;
@@ -603,22 +600,22 @@ const BenchWidget = memo(function BenchWidget({
   const dismissResults = onCloseResults ?? closeResults;
 
   const controlsTableJsx = (
-    <div className="fusion-bench-controls__table" role="table" aria-label="Benchmark controls">
-      <div className="fusion-bench-table__row" role="row">
-        <span className="fusion-bench-row-label" role="rowheader" title="Token generation (decode) length">DECODE</span>
-        <div className="fusion-bench-table__chips" role="cell">
+    <div className={dockStyles.table} role="table" aria-label="Benchmark controls">
+      <div className={dockStyles.tableRow} role="row">
+        <span className={dockStyles.rowLabel} role="rowheader" title="Token generation (decode) length">DECODE</span>
+        <div className={dockStyles.tableChips} role="cell">
           {BENCH_TG_PREDICT_OPTIONS.map((tok) => (
             <button
               key={tok}
               onClick={() => { ps.nPredict = tok; bumpControls(); }}
               disabled={isAnyRunning}
-              className={`font-mono rounded-sm ${chipPadClass} ${chipBtnClass(ps.nPredict === tok, isAnyRunning)}`}
+              className={chipBtnClass(ps.nPredict === tok, isAnyRunning)}
             >
               {formatBenchK(tok)}
             </button>
           ))}
         </div>
-        <div className="fusion-bench-table__ops" role="cell">
+        <div className={dockStyles.tableOps} role="cell">
           <button
             type="button"
             onClick={() => { void runBenchTg(false); }}
@@ -640,9 +637,9 @@ const BenchWidget = memo(function BenchWidget({
         </div>
       </div>
 
-      <div className="fusion-bench-table__row" role="row">
-        <span className="fusion-bench-row-label" role="rowheader" title="Prompt prefill size">PREFILL</span>
-        <div className="fusion-bench-table__chips" role="cell">
+      <div className={dockStyles.tableRow} role="row">
+        <span className={dockStyles.rowLabel} role="rowheader" title="Prompt prefill size">PREFILL</span>
+        <div className={dockStyles.tableChips} role="cell">
           {BENCH_PP_TOKEN_OPTIONS.map((tok) => {
             const overCtx = !ppChipAllowed(tok);
             const disabled = isAnyRunning || overCtx;
@@ -664,18 +661,18 @@ const BenchWidget = memo(function BenchWidget({
                       ? `Full-slot prefill — auto-clamps slightly below ${maxPpTokens.toLocaleString()} tok for headroom.`
                       : undefined
                 }
-                className={`font-mono rounded-sm ${chipPadClass} ${
+                className={
                   overCtx
-                    ? "opacity-30 cursor-not-allowed line-through"
+                    ? dockStyles.chipOverCtx
                     : chipBtnClass(ps.ppTargetTokens === tok, isAnyRunning)
-                }`}
+                }
               >
                 {formatBenchK(tok)}
               </button>
             );
           })}
         </div>
-        <div className="fusion-bench-table__ops" role="cell">
+        <div className={dockStyles.tableOps} role="cell">
           <button
             type="button"
             onClick={() => { void runBenchPp(false); }}
@@ -697,15 +694,15 @@ const BenchWidget = memo(function BenchWidget({
         </div>
       </div>
 
-      <div className="fusion-bench-table__row" role="row">
+      <div className={dockStyles.tableRow} role="row">
         <span
-          className="fusion-bench-row-label"
+          className={dockStyles.rowLabel}
           role="rowheader"
           title={BENCH_CONCURRENCY_HELP}
         >
           AGENTS
         </span>
-        <div className="fusion-bench-table__chips fusion-bench-table__chips--concur" role="cell">
+        <div className={`${dockStyles.tableChips} ${dockStyles.tableChipsConcur}`} role="cell">
           {parallelChipOptions.map((n) => {
             const overEngine =
               engineParallel != null && engineParallel > 0 && n > engineParallel;
@@ -723,10 +720,10 @@ const BenchWidget = memo(function BenchWidget({
                       ? `×${n}: active live engine --parallel (followed by ENGINE MAX). Click to pin ×${n} explicitly.`
                       : benchConcurrencyChipTitle(n)
                 }
-                className={`font-mono rounded-sm ${chipPadClass} ${concurrencyChipClass(ps.tgParallel === n, isAnyRunning)}${
-                  overEngine && ps.tgParallel !== n ? " fusion-bench-chip--over-engine" : ""
-                }${overEngine && ps.tgParallel === n ? " fusion-bench-chip--over-engine-active" : ""}${
-                  isEngineMatch ? " fusion-bench-chip--engine-match" : ""
+                className={`${concurrencyChipClass(ps.tgParallel === n, isAnyRunning)}${
+                  overEngine && ps.tgParallel !== n ? ` ${dockStyles.chipOverEngine}` : ""
+                }${overEngine && ps.tgParallel === n ? ` ${dockStyles.chipOverEngineActive}` : ""}${
+                  isEngineMatch ? ` ${dockStyles.chipEngineMatch}` : ""
                 }`}
               >
                 ×{n}
@@ -742,22 +739,22 @@ const BenchWidget = memo(function BenchWidget({
                 ? `ENGINE MAX: follows the live engine's --parallel slot count (currently ×${engineParallel})`
                 : "ENGINE MAX: follows whatever --parallel slot count the live engine started with"
             }
-            className={`font-mono rounded-sm whitespace-nowrap ${chipPadClass} ${concurrencyChipClass(isEngineMax, isAnyRunning)}${
-              isEngineMax ? " fusion-bench-chip--engine-max-active" : ""
+            className={`${concurrencyChipClass(isEngineMax, isAnyRunning)}${
+              isEngineMax ? ` ${dockStyles.chipEngineMaxActive}` : ""
             }`}
           >
             ENGINE MAX
           </button>
           {!isEngineMax && engineParallel != null && engineParallel > 0 && ps.tgParallel > engineParallel ? (
             <span
-              className="fusion-bench-par-hint"
+              className={dockStyles.parHint}
               title={`Selected ×${ps.tgParallel} exceeds live engine --parallel ×${engineParallel}. Run caps to ×${engineParallel}. Use HS on the running engine card after raising Agents in the panel.`}
             >
               ENG×{engineParallel}
             </span>
           ) : null}
         </div>
-        <div className="fusion-bench-table__ops" role="cell">
+        <div className={dockStyles.tableOps} role="cell">
           <button
             type="button"
             onClick={() => { void runBenchBoth(false); }}
@@ -779,26 +776,26 @@ const BenchWidget = memo(function BenchWidget({
         </div>
       </div>
 
-      <div className="fusion-bench-table__row" role="row">
-        <span className="fusion-bench-row-label" role="rowheader" title="Decode warmup + prompt style">SETTINGS</span>
-        <div className="fusion-bench-table__chips" role="cell">
-          <div className="fusion-bench-field">
-            <span className="fusion-bench-field__lab" title="TG warmup pass before measured decode">WARMUP </span>
+      <div className={dockStyles.tableRow} role="row">
+        <span className={dockStyles.rowLabel} role="rowheader" title="Decode warmup + prompt style">SETTINGS</span>
+        <div className={dockStyles.tableChips} role="cell">
+          <div className={dockStyles.field}>
+            <span className={dockStyles.fieldLab} title="TG warmup pass before measured decode">WARMUP </span>
             <button
               type="button"
               onClick={toggleTgWarmup}
               disabled={isAnyRunning}
               title={tgWarmupTitle}
-              className={`bench-muted-btn fusion-bench-toggle font-mono rounded-sm focus:outline-none cursor-pointer select-none disabled:opacity-30 flex-shrink-0 ${chipPadClass} ${
-                ps.tgWarmupEnabled ? "fusion-bench-toggle--on" : ""
+              className={`${dockStyles.mutedToggle}${
+                ps.tgWarmupEnabled ? ` ${dockStyles.mutedToggleOn}` : ""
               }`}
             >
               {ps.tgWarmupEnabled ? "ON" : "OFF"}
             </button>
           </div>
-          <div className="fusion-bench-field">
-            <span className="fusion-bench-field__lab" title="Prompt & continuation style (Prose · Code · JSON)">CONTENT style</span>
-            <span className="inline-flex items-center gap-0.5" role="group" aria-label="Content style">
+          <div className={dockStyles.field}>
+            <span className={dockStyles.fieldLab} title="Prompt & continuation style (Prose · Code · JSON)">CONTENT style</span>
+            <span className={dockStyles.inlineChipGroup} role="group" aria-label="Content style">
               {(
                 [
                   {
@@ -827,7 +824,7 @@ const BenchWidget = memo(function BenchWidget({
                   }}
                   disabled={isAnyRunning}
                   aria-pressed={ps.promptMode === opt.id}
-                  className={`font-mono rounded-sm ${chipPadClass} ${chipBtnClass(ps.promptMode === opt.id, isAnyRunning)}`}
+                  className={chipBtnClass(ps.promptMode === opt.id, isAnyRunning)}
                   title={opt.title}
                 >
                   {opt.label}
@@ -835,14 +832,14 @@ const BenchWidget = memo(function BenchWidget({
               ))}
             </span>
           </div>
-          <div className="fusion-bench-field">
+          <div className={dockStyles.field}>
             <span
-              className="fusion-bench-field__lab"
+              className={dockStyles.fieldLab}
               title="TG starting prompt context depth per slot (512 = weight-bound, 4K–32K = attention-bound)"
             >
               TG CTX
             </span>
-            <span className="inline-flex items-center gap-0.5" role="group" aria-label="TG context depth">
+            <span className={dockStyles.inlineChipGroup} role="group" aria-label="TG context depth">
               {BENCH_TG_PREFILL_OPTIONS.map((tok) => {
                 const allowed = tgPrefillAllowed(tok);
                 const disabled = isAnyRunning || !allowed;
@@ -862,11 +859,11 @@ const BenchWidget = memo(function BenchWidget({
                         ? `Disabled — ${formatBenchK(tok)} + ${formatBenchK(ps.nPredict)} across ×${cappedTgParallel} exceeds available KV context`
                         : `TG prefill depth: ${formatBenchK(tok)} tok/slot before decode`
                     }
-                    className={`font-mono rounded-sm ${chipPadClass} ${
+                    className={
                       !allowed
-                        ? "opacity-30 cursor-not-allowed line-through"
+                        ? dockStyles.chipOverCtx
                         : chipBtnClass(ps.tgPrefillTokens === tok, isAnyRunning)
-                    }`}
+                    }
                   >
                     {formatBenchK(tok)}
                   </button>
@@ -874,14 +871,14 @@ const BenchWidget = memo(function BenchWidget({
               })}
             </span>
           </div>
-          <div className="fusion-bench-field">
-            <span className="fusion-bench-field__lab" title="PP measured runs; median is reported. x1 = fastest, x3/x5 = publishable spread">
+          <div className={dockStyles.field}>
+            <span className={dockStyles.fieldLab} title="PP measured runs; median is reported. x1 = fastest, x3/x5 = publishable spread">
               REPS
             </span>
             <button
               onClick={cycleReps}
               disabled={isAnyRunning || ps.tgRunning}
-              className={`bench-muted-btn fusion-bench-toggle font-mono rounded-sm focus:outline-none cursor-pointer select-none disabled:opacity-30 ${chipPadClass}`}
+              className={dockStyles.mutedToggle}
               title={
                 ps.reps === 1
                   ? "1 measured PP run — quick iteration"
@@ -892,12 +889,12 @@ const BenchWidget = memo(function BenchWidget({
             </button>
           </div>
         </div>
-        <div className="fusion-bench-table__ops" role="cell">
+        <div className={dockStyles.tableOps} role="cell">
           <button
             type="button"
             onClick={() => { void clearBenchKv(); }}
             disabled={isAnyRunning || clearingKv}
-            className={`${runClearBtnClass(isAnyRunning || clearingKv)} fusion-bench-run--clear-full`}
+            className={`${runClearBtnClass(isAnyRunning || clearingKv)} ${dockStyles.runBtnClearFull}`}
             title="Instantly erase KV cache across all idle slots (<1 ms)"
           >
             {clearingKv ? "CLEARING…" : "CLEAR KV"}
@@ -1001,7 +998,7 @@ const BenchWidget = memo(function BenchWidget({
                   </button>
                 </div>
               </div>
-              <div className="fusion-bench-controls fusion-bench-controls--solo">
+              <div className={`${dockStyles.controls} ${dockStyles.controlsSolo}`}>
                 {controlsTableJsx}
               </div>
             </div>
@@ -1012,7 +1009,7 @@ const BenchWidget = memo(function BenchWidget({
           {isAnyRunning ? (
             <>
               <div className={dockStyles.dockLeft}>
-                <span className={`${dockStyles.runDot} fusion-bench-running__dot`} aria-hidden />
+                <span className={dockStyles.runDot} aria-hidden />
                 <span className={dockStyles.runStatus}>
                   {stopPending
                     ? "Stopping…"
@@ -1037,7 +1034,7 @@ const BenchWidget = memo(function BenchWidget({
                   onClick={() => { void stopBench(); }}
                   disabled={stopPending}
                   title="Abort the in-flight completion and stop the benchmark"
-                  className={`fusion-stop-btn--bench ${dockStyles.dockStopBtn}`}
+                  className={dockStyles.dockStopBtn}
                 />
               </div>
             </>
