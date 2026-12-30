@@ -30,8 +30,6 @@
     "css:audit": "node scripts/css-tools.mjs audit --check",
     "css:audit:report": "node scripts/css-tools.mjs audit --write-report",
     "css:minify": "node scripts/css-minify-gate.mjs",
-    "css:locate": "node scripts/css-locate.mjs",
-    "css:map": "node scripts/css-locate.mjs map --write",
     "majestic:check": "pwsh -ExecutionPolicy Bypass -File scripts/majestic/majestic.ps1 -Mode check -Variant full",
     "majestic:check:app": "pwsh -ExecutionPolicy Bypass -File scripts/majestic/majestic.ps1 -Mode check -Variant app",
     "majestic:bump": "pwsh -ExecutionPolicy Bypass -File scripts/majestic/majestic.ps1 -Mode bump",
