@@ -1204,14 +1204,6 @@
   color: color-mix(in srgb, var(--info) 80%, #fff);
 }
 
-.app-update-menu-popover {
-  background: var(--surface);
-  border-color: color-mix(in srgb, var(--data-caution) 30%, var(--border) 70%);
-  box-shadow:
-    0 14px 36px rgb(0 0 0 / 48%),
-    0 6px 14px rgb(0 0 0 / 32%);
-}
-
 .app-appearance-panel {
   border: 1px solid var(--border);
   flex-shrink: 0;
