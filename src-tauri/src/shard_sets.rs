@@ -266,11 +266,6 @@ impl SetStatus {
     }
 }
 
-/// Resolve one set (without an explicit companion pin).
-pub fn set_status(files: &[ShardFact], pool: &[ShardFact]) -> SetStatus {
-    set_status_with_pin(files, pool, None)
-}
-
 /// Resolve one set.
 ///
 /// `files` are the files found beside the model (the model file itself included).
@@ -1009,6 +1004,10 @@ fn launch_externals_at(path: &std::path::Path, model_path: &str) -> Vec<String> 
 mod tests {
 
     use super::*;
+
+    fn set_status(files: &[ShardFact], pool: &[ShardFact]) -> SetStatus {
+        set_status_with_pin(files, pool, None)
+    }
 
     fn model(idx: u32, total: u32, tensors: u64) -> ShardFact {
         ShardFact::new(

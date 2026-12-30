@@ -50,18 +50,14 @@ const PROSE_PARAGRAPHS: &[&str] = &[
     "Vascular plants lift water from soil to canopy without mechanical pumps by coupling evaporation at leaf stomata to continuous hydrogen-bonded columns inside narrow xylem vessels. During drought, microscopic pit membranes isolate air embolisms before cavitation can disable adjacent conduits.",
 ];
 
-/// Build realistic natural-prose text targeting `target_words` words.
+/// Build realistic natural-prose text targeting `target_words` words, starting at
+/// paragraph/section `offset` so concurrent TG feeds follow distinct continuations
+/// instead of collapsing onto identical tokens/MoE experts.
 ///
 /// Cycles through distinct multi-domain paragraphs with unique section headers so both
 /// short TG continuations (512 tok) and long PP targets (2K–100K) remain fluent English prose
 /// without collapsing into word salad or verbatim phrase loops.
-pub fn build_prose_prompt(target_words: usize) -> String {
-    build_prose_prompt_offset(target_words, 0)
-}
-
-/// Like [`build_prose_prompt`], starting at paragraph/section `offset` so concurrent TG feeds
-/// follow distinct continuations instead of collapsing onto identical tokens/MoE experts.
-pub fn build_prose_prompt_offset(target_words: usize, offset: usize) -> String {
+fn build_prose_prompt_offset(target_words: usize, offset: usize) -> String {
     if target_words == 0 {
         return String::new();
     }
@@ -374,14 +370,10 @@ pub fn pick_next_job(queue: &mut Vec<WorkItem>, max_retries: u8) -> Option<WorkI
 "#,
 ];
 
-/// Build a realistic idiomatic code prompt by assembling distinct modules until `target_words`.
-pub fn build_code_prompt(target_words: usize) -> String {
-    build_code_prompt_offset(target_words, 0)
-}
-
-/// Like [`build_code_prompt`], starting at module `offset` so parallel TG feeds diverge cleanly
-/// while trimming on line boundaries to stay close to `target_words` across every offset.
-pub fn build_code_prompt_offset(target_words: usize, offset: usize) -> String {
+/// Build a realistic idiomatic code prompt by assembling distinct modules until `target_words`,
+/// starting at module `offset` so parallel TG feeds diverge cleanly while trimming on line
+/// boundaries to stay close to `target_words` across every offset.
+fn build_code_prompt_offset(target_words: usize, offset: usize) -> String {
     if target_words == 0 {
         return String::new();
     }
@@ -417,13 +409,9 @@ pub fn build_code_prompt_offset(target_words: usize, offset: usize) -> String {
 }
 
 /// Build a typed structured JSON Lines stream — real production schema/telemetry workload
-/// with consistent keys & syntax that lets speculative decoding reach peak throughput.
-pub fn build_json_prompt(target_words: usize) -> String {
-    build_json_prompt_offset(target_words, 0)
-}
-
-/// Like [`build_json_prompt`], rotating record IDs/services/regions by `offset`.
-pub fn build_json_prompt_offset(target_words: usize, offset: usize) -> String {
+/// with consistent keys & syntax that lets speculative decoding reach peak throughput —
+/// rotating record IDs/services/regions by `offset`.
+fn build_json_prompt_offset(target_words: usize, offset: usize) -> String {
     if target_words == 0 {
         return String::new();
     }
@@ -789,7 +777,7 @@ mod tests {
 
     #[test]
     fn prose_prompt_near_word_budget_and_real_sentences() {
-        let text = build_prose_prompt(160);
+        let text = PromptMode::Prose.build(160);
         let n = text.split_whitespace().count();
         assert_eq!(n, 160);
         assert!(text.contains("Section 1."));
@@ -807,7 +795,7 @@ mod tests {
 
     #[test]
     fn code_prompt_is_realistic_varied_code_not_one_template() {
-        let text = build_code_prompt(400);
+        let text = PromptMode::Code.build(400);
         for needle in ["struct RingBuffer", "struct TokenBucket", "fn match_route", "enum HealthState", "fn parse_csv_line"] {
             assert!(text.contains(needle), "code prompt missing {needle:?}");
         }
@@ -818,7 +806,7 @@ mod tests {
 
     #[test]
     fn json_prompt_produces_valid_structured_jsonl_records() {
-        let text = build_json_prompt(200);
+        let text = PromptMode::Json.build(200);
         let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
         assert!(lines.len() >= 10);
         for line in &lines {
@@ -832,7 +820,7 @@ mod tests {
 
     #[test]
     fn code_prompt_scales_to_the_tolerated_budget() {
-        let text = build_code_prompt(4_000);
+        let text = PromptMode::Code.build(4_000);
         let words = text.split_whitespace().count();
         assert!((4_000..=4_800).contains(&words), "unexpected size {words}");
     }
