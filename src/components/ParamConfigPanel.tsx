@@ -19,6 +19,7 @@ import {
 } from "../lib/launchProfile";
 import ValueBubbles from "./ValueBubbles";
 import ParamCatalogSearch from "./ParamCatalogSearch";
+import styles from "./ParamConfigPanel.module.css";
 import ConfigParamLegend from "./ConfigParamLegend";
 import ConfigTabShell, { configShellStyles } from "./ConfigTabShell";
 import { IconEye, IconFoundry, IconLock, IconUnlock } from "./UiIcons";
@@ -1166,14 +1167,14 @@ export default function ParamConfigPanel({
       }
       subRow={
         enabledProviders.length > 1 ? (
-          <div className="flex items-center gap-2">
-            <span className="type-label font-mono config-muted uppercase tracking-wider">Provider:</span>
+          <div className={styles.providerBar}>
+            <span className={styles.providerLabel}>Provider:</span>
             {enabledProviders.map((p) => (
               <button
                 key={p.id}
                 type="button"
                 onClick={() => setSelectedProviderId(p.id)}
-                className={`px-2 py-0.5 type-label font-mono rounded-sm transition-colors ${selectedProviderId === p.id ? "provider-pill-active border" : "provider-pill border"}`}
+                className={`${styles.providerPill} ${selectedProviderId === p.id ? "provider-pill-active" : "provider-pill"}`}
               >
                 {p.display_name}
               </button>
@@ -1183,20 +1184,19 @@ export default function ParamConfigPanel({
       }
     >
 
-        {/* Confirm dialogs + saved flash */}
-        <div className="relative">
+        <div className={styles.overlayAnchor}>
           {showExportConfirm && (
-            <div className="absolute inset-0 bg-black/60 z-50" onClick={() => setShowExportConfirm(false)}>
-              <div className="config-form-panel rounded-sm p-6 max-w-sm absolute top-[85px] right-4 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-                <h3 className="text-xs font-mono theme-accent-text mb-3">EXPORT FACTORY TEMPLATE</h3>
-                <p className="type-body font-mono config-muted mb-4">
+            <div className={styles.modalScrim} onClick={() => setShowExportConfirm(false)}>
+              <div className={styles.modalCard} onClick={(e) => e.stopPropagation()}>
+                <h3 className={styles.modalTitle}>EXPORT FACTORY TEMPLATE</h3>
+                <p className={styles.modalBody}>
                   Writes param defaults, groups, and Essentials list to factory JSON and bumps templateVersion. Dev build also updates src-tauri/runtime.
                 </p>
-                <div className="flex gap-2 justify-end">
+                <div className={styles.modalActions}>
                   <button
                     type="button"
                     onClick={() => setShowExportConfirm(false)}
-                    className="value-chip type-label font-mono px-3 py-1 rounded-sm"
+                    className={`value-chip ${styles.modalBtn}`}
                   >
                     CANCEL
                   </button>
@@ -1206,7 +1206,7 @@ export default function ParamConfigPanel({
                       setShowExportConfirm(false);
                       void handleExportFactoryTemplate();
                     }}
-                    className="value-chip-active type-label font-mono px-3 py-1 rounded-sm"
+                    className={`value-chip-active ${styles.modalBtn}`}
                   >
                     YES, EXPORT
                   </button>
@@ -1216,22 +1216,22 @@ export default function ParamConfigPanel({
           )}
 
           {showResetConfirm && (
-            <div className="absolute inset-0 bg-black/60 z-50" onClick={() => setShowResetConfirm(false)}>
-              <div className="config-form-panel rounded-sm p-6 max-w-sm absolute top-[85px] right-4 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-                <h3 className="text-xs font-mono theme-accent-text mb-3">CONFIRM RESET TO FACTORY</h3>
-                <p className="type-body font-mono config-muted mb-4">
+            <div className={styles.modalScrim} onClick={() => setShowResetConfirm(false)}>
+              <div className={styles.modalCard} onClick={(e) => e.stopPropagation()}>
+                <h3 className={styles.modalTitle}>CONFIRM RESET TO FACTORY</h3>
+                <p className={styles.modalBody}>
                   Resets all parameters, custom values, hidden items, and mode overrides for this provider back to the factory template. Compiled binaries, endpoints, and per-model settings are kept.
                 </p>
-                <div className="flex gap-2 justify-end">
+                <div className={styles.modalActions}>
                   <button
                     onClick={() => setShowResetConfirm(false)}
-                    className="value-chip type-label font-mono px-3 py-1 rounded-sm"
+                    className={`value-chip ${styles.modalBtn}`}
                   >
                     CANCEL
                   </button>
                   <button
                     onClick={confirmReset}
-                    className="value-chip-active type-label font-mono px-3 py-1 rounded-sm"
+                    className={`value-chip-active ${styles.modalBtn}`}
                   >
                     YES, RESET
                   </button>
@@ -1241,14 +1241,13 @@ export default function ParamConfigPanel({
           )}
 
           {savedFlash && (
-            <div className="absolute top-0 right-0 px-3 py-1 value-chip-active type-label font-mono rounded-sm animate-pulse">{savedFlash}</div>
+            <div className={`value-chip-active ${styles.savedFlash}`}>{savedFlash}</div>
           )}
         </div>
 
-        {/* Template update banner */}
         {currentProvider?.needsTemplateAttention && (
-          <div className="mb-2 px-3 py-2 foundry-profile-row rounded-sm flex items-center justify-between gap-3 shrink-0">
-            <span className="type-label font-mono config-muted leading-tight">
+          <div className={styles.attentionBanner}>
+            <span className={styles.attentionText}>
               Factory template updated to v{currentProvider.templateVersion} — reset to new defaults (previous custom config backed up to config/backups/).
             </span>
             <button
@@ -1260,28 +1259,27 @@ export default function ParamConfigPanel({
                   needsTemplateAttention: false,
                 });
               }}
-              className="value-chip type-micro font-mono px-2 py-0.5 rounded-sm shrink-0"
+              className={`value-chip ${styles.attentionBtn}`}
             >
               DISMISS
             </button>
           </div>
         )}
 
-        {/* Param rows */}
-        <div className="config-params-list flex-1 overflow-y-auto eink-scrollbar py-1 pr-0.5 min-h-0">
+        <div className={`${styles.list} eink-scrollbar`}>
           {catalogVisibleParams.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-full gap-3 px-4 text-center">
-              <p className="cfg-mut text-xs font-mono">
+            <div className={styles.empty}>
+              <p className={styles.emptyText}>
                 {editorUnlocked
                   ? "No parameters yet — add from catalog or seed a starter pack."
                   : "No parameters on this provider. Unlock EDITOR to add from catalog."}
               </p>
               {editorUnlocked && (
-                <div className="flex flex-col sm:flex-row gap-2 w-full max-w-md">
+                <div className={styles.emptyBtns}>
                   <button
                     type="button"
                     onClick={() => setShowCatalogSearch(true)}
-                    className="flex-1 py-3 text-sm font-mono cfg-fill--a15 border cfg-bord--acc--a40 cfg-acc hover:cfg-fill--a25 transition-colors rounded tracking-wider"
+                    className={styles.emptyBtnAdd}
                   >
                     + ADD FROM CATALOG
                   </button>
@@ -1289,7 +1287,7 @@ export default function ParamConfigPanel({
                     <button
                       type="button"
                       onClick={() => { void handleAddEssentialsPack(); }}
-                      className="flex-1 py-3 text-sm font-mono border cfg-bord--a50 cfg-mut hover:cfg-acc hover:cfg-bord--acc--a40 transition-colors rounded tracking-wider"
+                      className={styles.emptyBtnStarter}
                       title="Insert Master-aligned ctx/parallel/kv/port/split/… as normal user-editable rows"
                     >
                       + STARTER PACK
@@ -1308,12 +1306,12 @@ export default function ParamConfigPanel({
               }
 
               return (
-                <div className="config-param-group-block space-y-3">
+                <div className={styles.groupBlock}>
                   {editorUnlocked && (
-                    <div className="mb-3 flex flex-col gap-2">
+                    <div className={styles.addBar}>
                       <button
                         onClick={() => setShowCatalogSearch(true)}
-                        className="w-full py-3 text-xl font-mono cfg-fill--a15 border cfg-bord--acc--a40 cfg-acc hover:cfg-fill--a25 transition-colors rounded tracking-wider"
+                        className={styles.addPrimary}
                       >
                         + ADD NEW FROM CATALOG
                       </button>
@@ -1321,7 +1319,7 @@ export default function ParamConfigPanel({
                         <button
                           type="button"
                           onClick={() => { void handleAddEssentialsPack(); }}
-                          className="w-full py-2 type-body font-mono border cfg-bord--a40 cfg-mut hover:cfg-acc hover:cfg-bord--acc--a40 transition-colors rounded tracking-wider"
+                          className={styles.addStarter}
                           title="Insert Master-aligned essentials as editable user rows"
                         >
                           + STARTER PACK (MASTER KEYS)
@@ -1341,30 +1339,30 @@ export default function ParamConfigPanel({
                       <div
                         key={groupName}
                         data-group-idx={groupIdx}
-                        className={isUserAddedGroup ? "config-param-group--user-added" : undefined}
+                        className={isUserAddedGroup ? styles.groupUserAdded : undefined}
                       >
                         <div
-                          className={`config-param-group-header flex items-center gap-1 type-tiny font-mono tracking-widest uppercase mb-1.5 pb-1 border-b ${
-                            isEmpty ? "border-dashed cfg-bord" : "cfg-bord"
-                          } ${
+                          className={`${styles.groupHeader}${
+                            isEmpty ? ` ${styles.groupHeaderEmpty}` : ""
+                          }${
                             isUserAddedGroup
-                              ? "config-param-group-header--user-added"
+                              ? ` ${styles.groupHeaderUserAdded}`
                               : draggingGroup === groupName
-                                ? "cfg-warn"
-                                : "cfg-mut--a60"
+                                ? ` ${styles.groupHeaderDragging}`
+                                : ""
                           }`}
                         >
                           {editorUnlocked && gCaps.reorder && (
                             <button
                               onMouseDown={(e) => handleGroupDragStart(e, groupName)}
-                              className="select-none px-1 cursor-grab active:cursor-grabbing cfg-acc transition-colors"
+                              className={styles.dragHandle}
                               title="Click and drag to reorder group (DEV)"
                             >
                               &#x2630;
                             </button>
                           )}
                           {isRenaming ? (
-                            <div className="flex items-center gap-1 flex-1 min-w-0">
+                            <div className={styles.renameRow}>
                               <input
                                 type="text"
                                 value={renameGroupDraft}
@@ -1376,13 +1374,13 @@ export default function ParamConfigPanel({
                                     setRenameGroupDraft("");
                                   }
                                 }}
-                                className="flex-1 min-w-0 bg-transparent border-b cfg-bord--warn--a40 type-label font-mono text-white focus:outline-none px-1 py-0.5"
+                                className={styles.renameInput}
                                 autoFocus
                               />
                               <button
                                 type="button"
                                 onClick={() => void renameGroup(groupName, renameGroupDraft)}
-                                className="px-1.5 py-0 type-micro font-mono rounded-sm border cfg-bord--acc--a40 cfg-acc--a90"
+                                className={styles.renameOk}
                               >
                                 OK
                               </button>
@@ -1392,7 +1390,7 @@ export default function ParamConfigPanel({
                                   setRenamingGroup(null);
                                   setRenameGroupDraft("");
                                 }}
-                                className="px-1 py-0 type-tiny font-mono cfg-mut"
+                                className={styles.renameCancel}
                               >
                                 ✕
                               </button>
@@ -1401,16 +1399,16 @@ export default function ParamConfigPanel({
                             <button
                               type="button"
                               onClick={() => toggleConfigGroupCollapsed(groupName)}
-                              className="flex items-center gap-1.5 flex-1 min-w-0 text-left hover:text-white transition-colors"
+                              className={styles.groupToggle}
                               title={isGroupCollapsed ? "Expand group" : "Collapse group"}
                             >
-                              <span className="type-micro flex-shrink-0">{isGroupCollapsed ? "▶" : "▼"}</span>
-                              <span className="truncate">{groupName}</span>
-                              <span className="opacity-50 flex-shrink-0">
+                              <span className={styles.groupChev}>{isGroupCollapsed ? "▶" : "▼"}</span>
+                              <span className={styles.groupName}>{groupName}</span>
+                              <span className={styles.groupCount}>
                                 {isEmpty ? "(empty)" : `(${groupParams.length})`}
                               </span>
                               {isUserAddedGroup && (
-                                <span className="config-param-group-desc type-micro font-mono truncate ml-1">
+                                <span className={styles.groupDesc}>
                                   — custom CLI flags added from catalog (full edit &amp; delete control)
                                 </span>
                               )}
@@ -1423,7 +1421,7 @@ export default function ParamConfigPanel({
                                 setRenamingGroup(groupName);
                                 setRenameGroupDraft(groupName);
                               }}
-                              className="flex-shrink-0 px-1.5 py-0 type-micro font-mono rounded-sm border cfg-bord--a40 cfg-mut--a55 hover:cfg-mut transition-colors"
+                              className={styles.groupRenBtn}
                               title="Rename group (DEV)"
                             >
                               REN
@@ -1433,7 +1431,7 @@ export default function ParamConfigPanel({
                             <button
                               type="button"
                               onClick={() => { void deleteEmptyGroup(groupName); }}
-                              className="flex-shrink-0 px-1.5 py-0 type-micro font-mono rounded-sm border cfg-bord--dng--a35 cfg-dng--a75 hover:cfg-dng hover:cfg-bord--dng--a55 transition-colors"
+                              className={styles.groupDelBtn}
                               title="Remove empty group (DEV)"
                             >
                               DEL
@@ -1442,7 +1440,7 @@ export default function ParamConfigPanel({
                         </div>
 
                         {!isGroupCollapsed && !isEmpty && (
-                          <div className="space-y-1.5">
+                          <div className={styles.rows}>
                             {groupParams.map((def, localIdx) => {
                               const catalogIdx = catalogVisibleParams.findIndex(
                                 (d) => d.key === def.key && d.order === def.order,
@@ -1471,37 +1469,37 @@ export default function ParamConfigPanel({
                                   <div
                                     data-row-idx={catalogIdx}
                                     title={structureLocked ? FACTORY_PARAM_LOCKED_TOOLTIP : def.key}
-                                    className={`config-param-row flex items-center gap-2 p-2 rounded transition-colors duration-150 ${
+                                    className={`${styles.row}${
                                       (dragging && def.key === dragKeyRef.current)
-                                        ? "cfg-bord--warn--a60 cfg-fill--warn--a10 opacity-70"
+                                        ? ` ${styles.rowDragging}`
                                         : isRowDimmed
-                                          ? "opacity-30 grayscale"
-                                          : `border ${isUserAdded ? "cfg-bord--warn--a30" : "cfg-bord"} hover:cfg-bord ${isUserAdded ? "cfg-fill--warn--a3" : ""}`
+                                          ? ` ${styles.rowDimmed}`
+                                          : isUserAdded
+                                            ? ` ${styles.rowUserAdded}`
+                                            : ""
                                     }`}
                                   >
-                                    {/* Drag handle (DEV only) */}
                                     {editorUnlocked && caps.reorderParam && (
                                       <button
                                         onMouseDown={(e) => handleDragStart(e, catalogIdx)}
-                                        className="type-tiny cfg-mut select-none px-1 cursor-grab active:cursor-grabbing cfg-acc transition-colors"
+                                        className={`${styles.dragHandle} ${styles.dragHandleRow}`}
                                         title="Click and drag to reorder (DEV)"
                                       >
                                         &#x2630;
                                       </button>
                                     )}
 
-                                    {/* Essentials toggle (DEV only) */}
                                     {editorUnlocked && caps.essentialsCurate && (
                                       <button
                                         onClick={() => toggleParamEssential(def.key)}
-                                        className={`config-param-ess type-tiny font-mono px-0.5 select-none transition-colors ${
+                                        className={`${styles.essBtn}${
                                           essentialExcluded
-                                            ? "cfg-mut--a30 line-through"
+                                            ? ` ${styles.essBtnExcluded}`
                                             : essentialActive
                                               ? essentialForced
-                                                ? "config-param-ess--forced cfg-acc"
-                                                : "cfg-acc"
-                                              : "cfg-mut hover:cfg-mut"
+                                                ? ` ${styles.essBtnForced}`
+                                                : ` ${styles.essBtnActive}`
+                                              : ""
                                         }`}
                                         title={
                                           essentialActive
@@ -1517,24 +1515,22 @@ export default function ParamConfigPanel({
                                       </button>
                                     )}
 
-                                    {/* Hidden toggle — whole param row (user-added / custom / DEV) */}
                                     {editorUnlocked && caps.hideParam && (
                                       <button
                                         onClick={() => toggleRowHidden(def.key)}
-                                        className={`type-body select-none transition-colors ${def.hidden ? "cfg-warn--a35" : "cfg-acc--a25 hover:cfg-acc"}`}
+                                        className={`${styles.hideBtn}${def.hidden ? ` ${styles.hideBtnHidden}` : ""}`}
                                         title={def.hidden ? "Show parameter" : "Hide parameter"}
                                       >
                                         {def.hidden ? "\u2713" : "\u25EF"}
                                       </button>
                                     )}
 
-                                    {/* Edit meta / Restore / Delete */}
                                     {editorUnlocked && (caps.editMetadata || caps.restoreParam || caps.deleteParam) && (
-                                      <div className="flex items-center gap-1 mr-2">
+                                      <div className={styles.rowActions}>
                                         {caps.editMetadata && (
                                           <button
                                             onClick={() => openParamMetaEditor(def)}
-                                            className="leading-none type-lg font-mono cfg-acc--a40 hover:cfg-warn transition-colors"
+                                            className={`${styles.actBtn} ${styles.actEdit}`}
                                             title="Edit param metadata"
                                           >
                                             E
@@ -1543,7 +1539,7 @@ export default function ParamConfigPanel({
                                         {caps.restoreParam && isFactoryParam && (
                                           <button
                                             onClick={() => handleRestoreParam(def.key)}
-                                            className="leading-none type-lg font-mono cfg-inf--a50 hover:cfg-inf transition-colors"
+                                            className={`${styles.actBtn} ${styles.actRestore}`}
                                             title="Restore this parameter row to factory default"
                                           >
                                             R
@@ -1552,7 +1548,7 @@ export default function ParamConfigPanel({
                                         {caps.deleteParam && (
                                           <button
                                             onClick={() => handleRemoveParam(def.key)}
-                                            className="leading-none type-lg font-mono cfg-dng--a50 hover:cfg-dng transition-colors"
+                                            className={`${styles.actBtn} ${styles.actDelete}`}
                                             title={isUserAdded ? "Remove this parameter" : "Remove factory param from config (excluded until reset)"}
                                           >
                                             D
@@ -1561,14 +1557,13 @@ export default function ParamConfigPanel({
                                       </div>
                                     )}
 
-                                    <span className="w-32 flex flex-col gap-0.5 px-1 py-0.5 truncate" title={def.key}>
-                                      <span className={`type-md font-mono leading-tight ${isUserAdded ? "cfg-warn" : ""}`}>
+                                    <span className={styles.labelCol} title={def.key}>
+                                      <span className={`${styles.labelTitle}${isUserAdded ? ` ${styles.labelTitleUser}` : ""}`}>
                                         {def.label}
                                       </span>
-                                      <span className="type-tiny font-mono leading-tight cfg-mut">{def.key}</span>
+                                      <span className={styles.labelKey}>{def.key}</span>
                                     </span>
 
-                                    {/* Value bubbles */}
                                     <ValueBubbles
                                       paramKey={def.key}
                                       editorUnlocked={editorUnlocked}
@@ -1637,14 +1632,13 @@ export default function ParamConfigPanel({
           )}
         </div>
 
-        {/* Status bar footer */}
-        <div className="flex-shrink-0 pt-2 border-t cfg-bord flex items-center justify-between">
-          <span className="type-label font-mono config-muted">
+        <div className={styles.footer}>
+          <span className={styles.footerMeta}>
             {catalogVisibleParams.length} parameter{catalogVisibleParams.length !== 1 ? "s" : ""}
             {hiddenCount > 0 ? ` (${hiddenCount} hidden)` : ""}
           </span>
           {currentProvider && (
-            <span className="type-label font-mono theme-accent-text">{currentProvider.display_name}</span>
+            <span className={styles.footerProvider}>{currentProvider.display_name}</span>
           )}
         </div>
 

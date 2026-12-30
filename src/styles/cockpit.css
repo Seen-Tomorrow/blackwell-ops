@@ -331,14 +331,6 @@
   font-style: italic;
 }
 
-/* Param catalog modal — solid panel (engine panel is outside [data-config-page]) */
-.param-catalog-modal.config-form-panel,
-.param-catalog-modal {
-  background: var(--surface);
-  border: 1px solid var(--border-subtle);
-  box-shadow: 0 16px 40px rgb(0 0 0 / 55%);
-}
-
 
 
 

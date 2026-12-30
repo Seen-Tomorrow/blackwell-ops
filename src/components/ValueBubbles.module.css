@@ -1,0 +1,174 @@
+/* Co-located styles for ValueBubbles (Config tab only; keeps .value-chip* classes for semantic variants). */
+
+.root {
+  flex: 1 1 0%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+}
+
+.list {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.bubble {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.125rem 0.5rem;
+  font-family: var(--font-mono);
+  font-size: var(--type-sm);
+  border-radius: 2px;
+  cursor: pointer;
+  user-select: none;
+  transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease;
+}
+
+.bubbleHidden {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.125rem 0.5rem;
+  font-family: var(--font-mono);
+  font-size: var(--type-sm);
+  border-radius: 2px;
+  text-decoration: line-through;
+  opacity: 0.4;
+}
+
+.bubbleEssHidden {
+  opacity: 0.55;
+}
+
+.eyeBtn {
+  line-height: 1;
+  color: var(--accent-bright);
+  padding-right: 0.25rem;
+  transition: color 150ms ease;
+}
+
+.eyeBtnNoPad {
+  padding-right: 0;
+}
+
+.eyeBtn:hover {
+  color: var(--warn);
+}
+
+.starBtn {
+  line-height: 1;
+  font-weight: 700;
+  font-size: var(--type-md);
+  color: var(--accent-bright);
+  padding-left: 0.25rem;
+  transition: color 150ms ease;
+}
+
+.starBtn:hover {
+  color: var(--warn);
+}
+
+.essBtn {
+  min-width: 1.65rem;
+  letter-spacing: 0.06em;
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  padding: 0 0.125rem;
+  user-select: none;
+  color: var(--accent-bright);
+  transition: color 150ms ease;
+}
+
+.essBtnOff {
+  color: color-mix(in srgb, var(--text-muted) 30%, transparent);
+  text-decoration: line-through;
+}
+
+.valTextEssHidden {
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--text-muted) 40%, transparent);
+  opacity: 0.7;
+}
+
+.subToggle {
+  line-height: 1;
+  transition: color 150ms ease;
+}
+
+.subArrowOpen {
+  font-size: var(--type-sm);
+  color: var(--warn);
+  font-weight: 700;
+}
+
+.subArrowClosed {
+  font-size: var(--type-label);
+  color: var(--warn);
+}
+
+.subArgs {
+  margin-left: 0.25rem;
+  padding: 0.125rem 0.25rem;
+  background: var(--warn);
+  color: var(--on-warn);
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+}
+
+.delBtn {
+  line-height: 1;
+  color: color-mix(in srgb, var(--danger) 60%, transparent);
+  transition: color 150ms ease;
+}
+
+.delBtn:hover {
+  color: var(--danger);
+}
+
+.overrideChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.125rem;
+  padding: 0.125rem 0.375rem;
+  border: 1px solid color-mix(in srgb, var(--warn) 60%, transparent);
+  background: color-mix(in srgb, var(--warn) 25%, transparent);
+  color: var(--warn);
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  border-radius: 2px;
+}
+
+.overrideClear {
+  margin-left: 0.125rem;
+  line-height: 1;
+  color: color-mix(in srgb, var(--danger) 40%, transparent);
+  transition: color 150ms ease;
+}
+
+.overrideClear:hover {
+  color: var(--danger);
+}
+
+.addInput {
+  width: 3rem;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  color: var(--accent-bright);
+  padding: 0.125rem 0.25rem;
+}
+
+.addInput:focus {
+  outline: none;
+}
+
+.addInput::placeholder {
+  color: color-mix(in srgb, var(--text-muted) 75%, transparent);
+}

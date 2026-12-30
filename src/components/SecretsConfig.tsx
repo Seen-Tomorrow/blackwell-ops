@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { SecretStatus } from "../lib/types";
 import ConfigTabShell, { configShellStyles } from "./ConfigTabShell";
+import styles from "./SecretsConfig.module.css";
 
 export default function SecretsConfig() {
   const [slots, setSlots] = useState<SecretStatus[]>([]);
@@ -91,8 +92,8 @@ export default function SecretsConfig() {
 
   if (loading) {
     return (
-      <div className="flex-1 flex items-center justify-center">
-        <span className="type-body font-mono cfg-mut animate-pulse">LOADING SECRETS…</span>
+      <div className={styles.loadingWrap}>
+        <span className={styles.loadingText}>LOADING SECRETS…</span>
       </div>
     );
   }
@@ -117,7 +118,7 @@ export default function SecretsConfig() {
       }
       banner={
         flash || error ? (
-          <div className="flex flex-col gap-1.5 shrink-0">
+          <div className={styles.bannerStack}>
             {flash && (
               <div className={`${configShellStyles.banner} ${configShellStyles.bannerOk}`}>
                 {flash}
@@ -132,39 +133,35 @@ export default function SecretsConfig() {
         ) : null
       }
     >
-      <div className="space-y-3">
+      <div className={styles.list}>
         {slots.map((slot) => {
           const isEditing = editingKey === slot.key;
           const busy = busyKey === slot.key;
           return (
             <div
               key={slot.key}
-              className="theme-surface-row rounded-sm p-3 flex flex-col gap-2"
+              className={styles.card}
             >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="type-body font-mono theme-accent-text tracking-wider">{slot.label}</p>
-                  <p className="type-tiny font-mono cfg-mut mt-0.5">{slot.description}</p>
+              <div className={styles.cardTop}>
+                <div className={styles.cardMeta}>
+                  <p className={styles.label}>{slot.label}</p>
+                  <p className={styles.desc}>{slot.description}</p>
                 </div>
                 <span
-                  className={`type-micro font-mono px-1.5 py-0.5 rounded-sm border flex-shrink-0 ${
-                    slot.configured
-                      ? "cfg-bord--acc--a40 cfg-acc--a90 cfg-fill--a10"
-                      : "border-[color:var(--border-strong)] cfg-mut"
-                  }`}
+                  className={`${styles.badge}${slot.configured ? ` ${styles.badgeSet}` : ""}`}
                 >
                   {slot.configured ? "SET" : "NOT SET"}
                 </span>
               </div>
 
               {slot.configured && !isEditing && slot.preview && (
-                <p className="type-label font-mono cfg-mut--a80">
-                  Saved: <span className="cfg-mut">{slot.preview}</span>
+                <p className={styles.preview}>
+                  Saved: <span className={styles.previewVal}>{slot.preview}</span>
                 </p>
               )}
 
               {isEditing ? (
-                <div className="flex flex-col gap-2">
+                <div className={styles.editStack}>
                   <input
                     type="password"
                     autoComplete="off"
@@ -172,9 +169,9 @@ export default function SecretsConfig() {
                     placeholder={slot.key === "hf_token" ? "hf_…" : "ghp_…"}
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
-                    className="theme-input w-full px-2 py-1.5 type-body font-mono rounded-sm focus:outline-none focus:cfg-bord--acc--a50"
+                    className={`theme-input ${styles.input}`}
                   />
-                  <div className="flex items-center gap-2 justify-end">
+                  <div className={styles.actions}>
                     <button
                       type="button"
                       onClick={cancelEdit}
@@ -187,20 +184,20 @@ export default function SecretsConfig() {
                       type="button"
                       onClick={() => void handleSave(slot.key)}
                       disabled={busy}
-                      className="type-tiny font-mono px-2 py-0.5 rounded-sm cfg-fill--a20 border cfg-bord--acc--a50 cfg-acc hover:cfg-fill--a30 disabled:opacity-40"
+                      className={styles.btnSave}
                     >
                       {busy ? "SAVING…" : slot.configured ? "UPDATE" : "SAVE"}
                     </button>
                   </div>
                 </div>
               ) : (
-                <div className="flex items-center gap-2 justify-end">
+                <div className={styles.actions}>
                   {slot.configured && (
                     <button
                       type="button"
                       onClick={() => void handleDelete(slot)}
                       disabled={busy}
-                      className="type-tiny font-mono px-2 py-0.5 rounded-sm border cfg-bord--dng--a40 cfg-dng--a80 hover:cfg-fill--dng--a10 disabled:opacity-40"
+                      className={styles.btnRemove}
                     >
                       {busy ? "…" : "REMOVE"}
                     </button>

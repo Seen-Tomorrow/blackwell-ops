@@ -512,7 +512,7 @@ export default function CustomSliderParam({
         aria-valuemax={max}
         aria-valuenow={safeValue}
         aria-label="Context length"
-        className={`ctx-slider-thumb absolute z-[3] rounded-[2px] outline-none focus-visible:ring-1 focus-visible:cfg-ring--inf--a70 ${
+        className={`ctx-slider-thumb absolute z-[3] rounded-[2px] outline-none ${
           dragging ? "cursor-grabbing" : "cursor-grab"
         }`}
         style={{

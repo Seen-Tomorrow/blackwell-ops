@@ -12,6 +12,7 @@
 
 import React, { useState, useCallback, useMemo } from "react";
 import { compareParamValues, isNumericLiteral } from "../lib/paramValueSort";
+import styles from "./ValueBubbles.module.css";
 
 type ValueBubbleItem = { val: string | number; isUserAdded: boolean };
 
@@ -154,11 +155,11 @@ export default function ValueBubbles({
     if (hidden) {
       return (
         <span key={`hidden-${paramKey}-${idx}`}
-          className="value-chip value-chip--hidden inline-flex items-center gap-1 px-2 py-0.5 type-sm font-mono rounded-sm line-through opacity-40">
+          className={`value-chip value-chip--hidden ${styles.bubbleHidden}`}>
           {String(val)}
           {editorUnlocked && toggleHiddenValue && (
             <button onClick={() => toggleHiddenValue(paramKey, val)}
-              className="leading-none cfg-acc--a50 hover:cfg-warn transition-colors"
+              className={`${styles.eyeBtn} ${styles.eyeBtnNoPad}`}
               title="Show value in catalog">
               <svg width="12" height="12" viewBox="0 0 24 24"><path d="M3 12s4-7 9-7 9 7 9 7-4 7-9 7-9-7-9-7z" fill="none" stroke="currentColor" strokeWidth="2"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" strokeWidth="2"/></svg>
             </button>
@@ -202,13 +203,12 @@ export default function ValueBubbles({
             onOverrideChange(val);
           }
         }}
-        className={`inline-flex items-center gap-1 px-2 py-0.5 type-sm font-mono rounded-sm transition-colors cursor-pointer select-none ${chipClass}${
+        className={`${styles.bubble} ${chipClass}${
           selected ? " value-chip-active" : ""
-        }${essHidden ? " opacity-55" : ""}`}
+        }${essHidden ? ` ${styles.bubbleEssHidden}` : ""}`}
         data-selected={selected ? "1" : undefined}
       >
 
-        {/* Set as default button — admin only (only on non-default values) */}
         {editorUnlocked && defaultValue !== undefined && String(val) !== String(defaultValue) && onChangeDefault && (
           <button
             type="button"
@@ -216,14 +216,13 @@ export default function ValueBubbles({
               e.stopPropagation();
               onChangeDefault(val);
             }}
-            className="leading-none font-bold type-md cfg-acc--a60 hover:cfg-warn transition-colors pl-1"
+            className={styles.starBtn}
             title="Set as default value"
           >
             *
           </button>
         )}
 
-        {/* Essentials value flag — same ESS on/off visual as param row */}
         {editorUnlocked && toggleEssentialsHiddenValue && (
           <button
             type="button"
@@ -231,11 +230,7 @@ export default function ValueBubbles({
               e.stopPropagation();
               toggleEssentialsHiddenValue(paramKey, val);
             }}
-            className={`config-param-ess type-tiny font-mono px-0.5 select-none transition-colors ${
-              essHidden
-                ? "cfg-mut--a30 line-through"
-                : "cfg-acc cfg-acc"
-            }`}
+            className={`${styles.essBtn}${essHidden ? ` ${styles.essBtnOff}` : ""}`}
             title={
               essHidden
                 ? "Excluded from Essentials engine view — click to include"
@@ -246,27 +241,25 @@ export default function ValueBubbles({
           </button>
         )}
 
-        <span className={essHidden ? "line-through cfg-dec--a40 opacity-70" : undefined}>
+        <span className={essHidden ? styles.valTextEssHidden : undefined}>
           {String(val)}
         </span>
 
-        {/* Expand sub-args disclosure — show on any value with sub_args */}
         {hasSubArgs(String(val)) && (
           <button onClick={(e) => {
             e.stopPropagation();
             setExpandedSubs(prev => ({ ...prev, [String(val)]: !prev[String(val)] }));
           }}
-            className="leading-none transition-colors"
+            className={styles.subToggle}
             title="Show injected CLI args">
             {expandedSubs[String(val)]
-              ? <span className="type-sm cfg-warn font-bold">&#x25B2;</span>
-              : <span className="type-label cfg-warn hover:cfg-warn">&#x25BC;</span>}
+              ? <span className={styles.subArrowOpen}>&#x25B2;</span>
+              : <span className={styles.subArrowClosed}>&#x25BC;</span>}
           </button>
         )}
 
-        {/* Sub-args disclosure — inline below this bubble */}
         {hasSubArgs(String(val)) && expandedSubs[String(val)] && (
-          <span className="ml-1 px-1 py-0.5 cfg-fill--warn text-black type-label font-mono">
+          <span className={styles.subArgs}>
             {(() => {
               const args = getSubArgs(String(val));
               return args.map((arg, i) => {
@@ -274,39 +267,36 @@ export default function ValueBubbles({
                 if (i >= args.length - 1) return <span key={i}>{arg}</span>;
                 const nextFlag = args[i + 1]?.startsWith("-");
                 if (nextFlag) suffix = "\u00A0\u2022\u00A0";
-                else if (!arg.startsWith("-")) {} // plain value before flag — no extra space
-                else suffix = " ";               // flag followed by value — add space
+                else if (!arg.startsWith("-")) {}
+                else suffix = " ";
                 return <span key={i}>{arg}{suffix}</span>;
               });
             })()}
           </span>
         )}
 
-        {/* Remove value — admin only; factory chips may be hide-only under protected policy */}
         {editorUnlocked && removeValue && (canRemoveValue ? canRemoveValue(val, isUserAdded) : true) && (
           <button onClick={(e) => { e.stopPropagation(); removeValue(val); }}
-            className="leading-none cfg-dng--a60 hover:cfg-dng transition-colors"
+            className={styles.delBtn}
             title={isUserAdded ? "Remove user value" : "Remove this value"}>
             ×
           </button>
         )}
 
-        {/* Hide toggle — admin only */}
         {editorUnlocked && (
           <button onClick={() => toggleHiddenValue?.(paramKey, val)}
-            className="leading-none cfg-acc--a50 hover:cfg-warn transition-colors pr-1"
+            className={styles.eyeBtn}
             title="Hide this value (persists)">
             <svg width="12" height="12" viewBox="0 0 24 24"><path d="M3 12s4-7 9-7 9 7 9 7-4 7-9 7-9-7-9-7z" fill="none" stroke="currentColor" strokeWidth="2"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" strokeWidth="2"/></svg>
           </button>
         )}
 
-        {/* Edit sub-params — admin only, shown when value has sub_params */}
         {editorUnlocked && onEditValue && hasSubArgs(String(val)) && (
           <button onClick={(e) => {
             e.stopPropagation();
             onEditValue(val);
           }}
-            className="leading-none cfg-acc--a50 hover:cfg-warn transition-colors pr-1"
+            className={styles.eyeBtn}
             title="Edit sub-args for this value">
             E
           </button>
@@ -318,29 +308,25 @@ export default function ValueBubbles({
 
 
   return (
-    <div className="flex-1 flex flex-col gap-0.5 min-w-0">
-      {/* Themed value chips + add/override — CONFIG editor page keeps its own
-          .value-chip treatment (no engine-config segment rail) */}
-      <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+    <div className={styles.root}>
+      <div className={styles.list}>
         {allDisplayValues.map((item, idx) => renderBubble(item, idx))}
 
-        {/* Override selector — show current override when not in any list (skip for slider — custom values are normal) */}
         {onOverrideChange && currentValue && ptype !== 'slider' &&
          !allDisplayValues.some(d => String(d.val) === String(currentValue)) && (
-          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 border type-label font-mono rounded-sm cfg-fill--warn--a25 cfg-bord--warn--a60 cfg-warn">
+          <span className={styles.overrideChip}>
             {String(currentValue)}
             <button onClick={() => onClearOverride?.()}
-              className="ml-0.5 leading-none cfg-dng--a40 hover:cfg-dng transition-colors"
+              className={styles.overrideClear}
               title="Remove override">×</button>
           </span>
         )}
 
-        {/* Add value input — admin only */}
         {addValue && (
           <input type="text" placeholder="+ add" value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); submitValue(); } }}
-            className="config-param-add-input w-12 bg-transparent border-b cfg-bord--a50 type-label font-mono cfg-acc focus:outline-none px-1 py-0.5" />
+            className={styles.addInput} />
         )}
       </div>
     </div>

@@ -1,0 +1,170 @@
+/* Co-located styles for ConfigParamLegend. */
+
+.collapsedArrow {
+  opacity: 0.6;
+}
+
+.panel {
+  background-color: var(--bezel);
+  background-image:
+    var(--bezel-tex-active),
+    var(--bezel-sheen-active);
+  border: 1px solid color-mix(in srgb, var(--edge-lo) 55%, var(--border));
+  border-radius: 2px;
+  padding: 0.625rem;
+  max-width: 440px;
+}
+
+.toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  width: 100%;
+  margin-bottom: 0.5rem;
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  transition: color 150ms ease;
+}
+
+.toggle:hover {
+  color: color-mix(in srgb, var(--accent) 80%, transparent);
+}
+
+.toggleArrow {
+  font-size: var(--type-tiny);
+  line-height: 1;
+  opacity: 0.6;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 1rem;
+  row-gap: 0.75rem;
+}
+
+.section {
+  min-width: 0;
+}
+
+.sectionTitle {
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  margin-bottom: 0.375rem;
+}
+
+.sectionBody {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.chipSlot {
+  flex-shrink: 0;
+  width: 3.5rem;
+  display: flex;
+  justify-content: center;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2rem;
+  padding: 0.125rem 0.375rem;
+  font-family: var(--font-mono);
+  font-size: var(--type-body);
+  border-radius: 2px;
+}
+
+.chipHidden {
+  text-decoration: line-through;
+  opacity: 0.4;
+}
+
+.rowLabel {
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  color: var(--text-muted);
+  line-height: 1.375;
+}
+
+.glyphAcc {
+  font-family: var(--font-mono);
+  color: var(--accent-bright);
+}
+
+.glyphSm {
+  font-size: var(--type-sm);
+}
+
+.glyphMd {
+  font-size: var(--type-md);
+}
+
+.glyphBody {
+  font-size: var(--type-body);
+}
+
+.glyphTiny {
+  font-size: var(--type-tiny);
+}
+
+.glyphDng {
+  font-family: var(--font-mono);
+  color: var(--danger);
+}
+
+.glyphMut {
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+}
+
+.glyphRen {
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  color: var(--text-muted);
+  padding: 0 0.25rem;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+}
+
+.note {
+  margin: 0.5rem 0 0;
+  padding-top: 0.5rem;
+  border-top: 1px solid color-mix(in srgb, var(--border) 25%, transparent);
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  color: var(--text-muted);
+  line-height: 1.625;
+}
+
+.noteSub {
+  margin: 0.25rem 0 0;
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  color: var(--text-muted);
+  line-height: 1.625;
+}
+
+.noteWarn {
+  color: var(--warn);
+}
+
+.noteMut {
+  color: var(--text-muted);
+}

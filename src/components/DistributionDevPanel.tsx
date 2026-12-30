@@ -9,6 +9,21 @@ import { invoke } from "@tauri-apps/api/core";
 import { isDevBuild } from "@/lib/build";
 import { useDistributionSplitResize } from "@/hooks/useCatalogSplitResize";
 import ConfigTabShell, { configShellStyles } from "./ConfigTabShell";
+import styles from "./DistributionDevPanel.module.css";
+
+const STATE_CLASS: Record<string, string> = {
+  published: styles.statePublished,
+  packed: styles.statePacked,
+  "needs-pack": styles.stateNeedsPack,
+  "needs-ship": styles.stateNeedsShip,
+  absent: styles.stateAbsent,
+};
+
+const STEP_CLASS: Record<string, string> = {
+  ok: styles.stepOk,
+  running: styles.stepRunning,
+  failed: styles.stepFailed,
+};
 
 type Tab = "app" | "engines";
 
@@ -121,7 +136,7 @@ function stateLabel(state: string): string {
 
 function Chip({ ok, label, title }: { ok: boolean; label: string; title?: string }) {
   return (
-    <span className={`dist-chip${ok ? " dist-chip--ok" : " dist-chip--bad"}`} title={title}>
+    <span className={`${styles.chip} ${ok ? styles.chipOk : styles.chipBad}`} title={title}>
       {ok ? "✓" : "✕"} {label}
     </span>
   );
@@ -147,17 +162,19 @@ function ArtifactRow({
     ? `packed ${[artifact.packedVersion, artifact.packedBuild].filter(Boolean).join(" ")}`
     : "";
   return (
-    <div className={`dist-artifact${artifact.state === "published" ? " dist-artifact--published" : ""}`}>
-      <label className="dist-artifact__check">
+    <div className={`${styles.artifact}${artifact.state === "published" ? ` ${styles.artifactPublished}` : ""}`}>
+      <label className={styles.artifactCheck}>
         <input type="checkbox" checked={checked} onChange={onToggle} />
       </label>
-      <div className="dist-artifact__body min-w-0">
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="dist-artifact__label type-body font-mono">{artifact.label}</span>
-          <span className={`dist-state dist-state--${artifact.state}`}>{stateLabel(artifact.state)}</span>
-          <span className="dist-artifact__meta type-tiny font-mono">{meta.join(" · ")}</span>
+      <div className={styles.artifactBody}>
+        <div className={styles.artifactTitleRow}>
+          <span className={styles.artifactLabel}>{artifact.label}</span>
+          <span className={`${styles.state} ${STATE_CLASS[artifact.state] ?? styles.stateAbsent}`}>
+            {stateLabel(artifact.state)}
+          </span>
+          <span className={styles.artifactMeta}>{meta.join(" · ")}</span>
         </div>
-        <div className="dist-artifact__sub type-tiny font-mono">
+        <div className={styles.artifactSub}>
           {artifact.published
             ? `channel: ${artifact.publishedVersion || "?"}${artifact.publishedBuild ? ` (${artifact.publishedBuild})` : ""}`
             : "channel: not published"}
@@ -165,7 +182,7 @@ function ArtifactRow({
           {artifact.notes.length > 0 ? ` — ${artifact.notes[0]}` : ""}
         </div>
       </div>
-      {children && <div className="dist-artifact__actions flex gap-1 shrink-0">{children}</div>}
+      {children && <div className={styles.artifactActions}>{children}</div>}
     </div>
   );
 }
@@ -499,7 +516,7 @@ export default function DistributionDevPanel() {
 
   if (!isDevBuild()) {
     return (
-      <div className="p-4 type-body font-mono config-muted">
+      <div className={styles.devOnly}>
         Distribution tools are DEV-only.
       </div>
     );
@@ -513,7 +530,7 @@ export default function DistributionDevPanel() {
     <ConfigTabShell
       kicker="DISTRIBUTION"
       layout="flex"
-      className="dist-panel"
+      className={styles.panel}
       left={
         <div className={configShellStyles.pills}>
           <span className={`${configShellStyles.pill} ${configShellStyles.pillOk}`}>
@@ -569,7 +586,7 @@ export default function DistributionDevPanel() {
       }
       subRow={
         preflight ? (
-          <div className="dist-preflight flex flex-wrap gap-1.5">
+          <div className={styles.preflight}>
             <Chip ok={preflight.shipUnlocked} label="ship unlock" />
             <Chip ok={preflight.releaseExe} label="REL exe" />
             <Chip
@@ -596,9 +613,9 @@ export default function DistributionDevPanel() {
         ) : null
       }
     >
-      <div ref={containerRef} className="catalog-split-workspace flex flex-1 overflow-hidden min-h-0">
-        <div className="dist-controls flex flex-col min-h-0 overflow-hidden" style={{ width: panelWidth }}>
-          <nav className="dist-tabs flex gap-1 px-3 pt-2 pb-1 shrink-0">
+      <div ref={containerRef} className={styles.workspace}>
+        <div className={styles.controls} style={{ width: panelWidth }}>
+          <nav className={styles.tabs}>
             {(
               [
                 ["app", "MAIN APP"],
@@ -612,29 +629,27 @@ export default function DistributionDevPanel() {
                   setTab(id);
                   setSelected(new Set());
                 }}
-                className={`dist-tab type-tiny font-mono uppercase tracking-wider px-2 py-1 rounded-sm border${
-                  tab === id ? " dist-tab--active" : ""
-                }`}
+                className={`${styles.tab}${tab === id ? ` ${styles.tabActive}` : ""}`}
               >
                 {label}
               </button>
             ))}
           </nav>
 
-          <div className="flex-1 overflow-y-auto px-3 py-2 space-y-2 eink-scrollbar">
+          <div className={`${styles.scrollList} eink-scrollbar`}>
             {tab === "app" && (
               <>
-                <div className="dist-presets grid gap-2">
+                <div className={styles.presets}>
                   <button
                     type="button"
                     disabled={busy}
                     onClick={() => runPreset("app")}
-                    className="dist-preset"
+                    className={styles.preset}
                   >
-                    <span className="dist-preset__title type-body font-mono uppercase tracking-wider">
+                    <span className={styles.presetTitle}>
                       App update
                     </span>
-                    <span className="dist-preset__sub type-tiny font-mono">
+                    <span className={styles.presetSub}>
                       bump → pack App .7z → ship app channel
                     </span>
                   </button>
@@ -642,12 +657,12 @@ export default function DistributionDevPanel() {
                     type="button"
                     disabled={busy}
                     onClick={() => runPreset("full")}
-                    className="dist-preset"
+                    className={styles.preset}
                   >
-                    <span className="dist-preset__title type-body font-mono uppercase tracking-wider">
+                    <span className={styles.presetTitle}>
                       Full release
                     </span>
-                    <span className="dist-preset__sub type-tiny font-mono">
+                    <span className={styles.presetSub}>
                       bump → engines → app + NSIS → ship app/full/engines
                     </span>
                   </button>
@@ -655,13 +670,13 @@ export default function DistributionDevPanel() {
                     type="button"
                     disabled={busy}
                     onClick={() => void refreshLocalRel()}
-                    className="dist-preset dist-preset--local"
+                    className={`${styles.preset} ${styles.presetLocal}`}
                     title="Build a REL exe and sync it + all built Foundry profiles (BLACKWELL/VANILLA/EXP) + full foundry/patches + factory template + learned cache into the local portable install. No release is published."
                   >
-                    <span className="dist-preset__title type-body font-mono uppercase tracking-wider">
+                    <span className={styles.presetTitle}>
                       Refresh local REL
                     </span>
-                    <span className="dist-preset__sub type-tiny font-mono">
+                    <span className={styles.presetSub}>
                       build REL → sync exe + BLACKWELL/VANILLA/EXP + foundry patches + template + learned cache to the portable test install · no release
                     </span>
                   </button>
@@ -674,17 +689,17 @@ export default function DistributionDevPanel() {
                     onToggle={() => toggle(a.id)}
                   />
                 ))}
-                <div className="dist-notes space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="dist-notes__label type-tiny font-mono uppercase tracking-wider">
+                <div className={styles.notes}>
+                  <div className={styles.notesHead}>
+                    <span className={styles.notesLabel}>
                       What's new (release notes)
                     </span>
-                    <div className="flex items-center gap-1">
+                    <div className={styles.notesBtns}>
                       <button
                         type="button"
                         disabled={busy || draftingNotes}
                         onClick={() => void draftNotes()}
-                        className="dist-rowbtn type-tiny font-mono uppercase px-1.5 py-0.5 rounded-sm border disabled:opacity-40"
+                        className={styles.rowBtn}
                         title="Load from CHANGELOG.md or categorize git commits since the last tag"
                       >
                         {draftingNotes ? "Drafting…" : "Draft"}
@@ -694,7 +709,7 @@ export default function DistributionDevPanel() {
                           type="button"
                           disabled={busy}
                           onClick={() => setReleaseNotes("")}
-                          className="dist-rowbtn type-tiny font-mono uppercase px-1.5 py-0.5 rounded-sm border disabled:opacity-40"
+                          className={styles.rowBtn}
                           title="Clear override (ship will fall back to CHANGELOG.md / git log)"
                         >
                           Clear
@@ -708,7 +723,7 @@ export default function DistributionDevPanel() {
                     disabled={busy}
                     rows={5}
                     placeholder="Leave blank to auto-pull from CHANGELOG.md or git commits since last release…"
-                    className="dist-notes__textarea w-full type-tiny font-mono rounded-sm border px-2 py-1.5 eink-scrollbar"
+                    className={`${styles.notesTextarea} eink-scrollbar`}
                   />
                 </div>
               </>
@@ -716,12 +731,12 @@ export default function DistributionDevPanel() {
 
             {tab === "engines" && (
               <>
-                <div className="flex gap-1.5 flex-wrap">
+                <div className={styles.btnRow}>
                   <button
                     type="button"
                     disabled={busy}
                     onClick={() => runEngine(engineRows.map((a) => a.id), ["pack"])}
-                    className="value-chip fnd-dev-btn fnd-dev-btn--accent-ghost type-tiny font-mono uppercase px-2 py-1 rounded-sm border disabled:opacity-40"
+                    className={`${styles.devBtn} ${styles.devBtnGhost}`}
                   >
                     Pack all
                   </button>
@@ -729,7 +744,7 @@ export default function DistributionDevPanel() {
                     type="button"
                     disabled={busy}
                     onClick={() => runEngine(engineRows.map((a) => a.id), ["pack", "ship"])}
-                    className="value-chip fnd-dev-btn fnd-dev-btn--accent type-tiny font-mono uppercase px-2 py-1 rounded-sm border disabled:opacity-40"
+                    className={`${styles.devBtn} ${styles.devBtnAccent}`}
                   >
                     Pack+Ship all
                   </button>
@@ -737,7 +752,7 @@ export default function DistributionDevPanel() {
                     type="button"
                     disabled={busy || selectedEngineIds.length === 0}
                     onClick={() => runEngine(selectedEngineIds, ["pack", "ship"])}
-                    className="value-chip fnd-dev-btn fnd-dev-btn--warn type-tiny font-mono uppercase px-2 py-1 rounded-sm border disabled:opacity-40"
+                    className={`${styles.devBtn} ${styles.devBtnWarn}`}
                   >
                     Pack+Ship selected
                   </button>
@@ -753,7 +768,7 @@ export default function DistributionDevPanel() {
                       type="button"
                       disabled={busy}
                       onClick={() => runEngine([a.id], ["pack"])}
-                      className="dist-rowbtn type-tiny font-mono uppercase px-1.5 py-0.5 rounded-sm border disabled:opacity-40"
+                      className={styles.rowBtn}
                     >
                       Pack
                     </button>
@@ -761,7 +776,7 @@ export default function DistributionDevPanel() {
                       type="button"
                       disabled={busy || !a.staged || a.state === "published"}
                       onClick={() => runEngine([a.id], ["ship"])}
-                      className="dist-rowbtn type-tiny font-mono uppercase px-1.5 py-0.5 rounded-sm border disabled:opacity-40"
+                      className={styles.rowBtn}
                       title={a.staged ? "Publish the staged pack" : "Nothing staged — pack first"}
                     >
                       Ship
@@ -770,14 +785,14 @@ export default function DistributionDevPanel() {
                       type="button"
                       disabled={busy}
                       onClick={() => runEngine([a.id], ["pack", "ship"])}
-                      className="dist-rowbtn dist-rowbtn--accent type-tiny font-mono uppercase px-1.5 py-0.5 rounded-sm border disabled:opacity-40"
+                      className={`${styles.rowBtn} ${styles.rowBtnAccent}`}
                     >
                       Pack+Ship
                     </button>
                   </ArtifactRow>
                 ))}
                 {engineRows.length === 0 && (
-                  <p className="type-label font-mono config-muted">
+                  <p className={styles.emptyNote}>
                     No engine packs declared in this build's engines.json.
                   </p>
                 )}
@@ -785,13 +800,13 @@ export default function DistributionDevPanel() {
             )}
           </div>
 
-          <div className="dist-actionbar shrink-0 px-3 py-2 space-y-1.5">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <span className={`dist-plan type-tiny font-mono${previewError ? " dist-plan--error" : ""}`}>
+          <div className={styles.actionbar}>
+            <div className={styles.actionTop}>
+              <span className={`${styles.plan}${previewError ? ` ${styles.planError}` : ""}`}>
                 {planText}
               </span>
-              <div className="flex items-center gap-2">
-                <label className="dist-opt type-tiny font-mono">
+              <div className={styles.opts}>
+                <label className={styles.opt}>
                   <input
                     type="checkbox"
                     checked={bump}
@@ -799,7 +814,7 @@ export default function DistributionDevPanel() {
                   />{" "}
                   bump
                 </label>
-                <label className="dist-opt type-tiny font-mono">
+                <label className={styles.opt}>
                   <input
                     type="checkbox"
                     checked={dryRun}
@@ -808,7 +823,7 @@ export default function DistributionDevPanel() {
                   dry run
                 </label>
                 <label
-                  className="dist-opt type-tiny font-mono"
+                  className={styles.opt}
                   title="Skip vitest + cargo test gate (use when you already ran npm run check)"
                 >
                   <input
@@ -820,12 +835,12 @@ export default function DistributionDevPanel() {
                 </label>
               </div>
             </div>
-            <div className="flex gap-1.5 flex-wrap">
+            <div className={styles.btnRow}>
               <button
                 type="button"
                 disabled={busy || selected.size === 0}
                 onClick={() => actionsFor(["pack"])}
-                className="value-chip fnd-dev-btn fnd-dev-btn--accent-ghost type-tiny font-mono uppercase px-2 py-1 rounded-sm border disabled:opacity-40"
+                className={`${styles.devBtn} ${styles.devBtnGhost}`}
               >
                 Pack
               </button>
@@ -833,7 +848,7 @@ export default function DistributionDevPanel() {
                 type="button"
                 disabled={busy || selected.size === 0}
                 onClick={() => actionsFor(["ship"])}
-                className="value-chip fnd-dev-btn fnd-dev-btn--accent-ghost type-tiny font-mono uppercase px-2 py-1 rounded-sm border disabled:opacity-40"
+                className={`${styles.devBtn} ${styles.devBtnGhost}`}
               >
                 Ship
               </button>
@@ -841,7 +856,7 @@ export default function DistributionDevPanel() {
                 type="button"
                 disabled={busy || selected.size === 0}
                 onClick={() => actionsFor(["pack", "ship"])}
-                className="value-chip fnd-dev-btn fnd-dev-btn--accent type-tiny font-mono uppercase px-2 py-1 rounded-sm border disabled:opacity-40"
+                className={`${styles.devBtn} ${styles.devBtnAccent}`}
               >
                 Pack+Ship
               </button>
@@ -858,21 +873,21 @@ export default function DistributionDevPanel() {
           title="Drag to resize · double-click to reset"
         />
 
-        <section className="dist-output flex-1 flex flex-col min-w-0 min-h-0">
-          <div className="dist-jobbar px-3 py-1.5 flex items-center justify-between gap-2 shrink-0">
-            <span className="type-tiny font-mono uppercase tracking-wider">
+        <section className={styles.output}>
+          <div className={styles.jobbar}>
+            <span className={styles.jobTitle}>
               Job · {job?.state ?? "idle"}
               {job?.running ? ` · ${job.message}` : planned ? ` · ${planned.summary}` : ""}
             </span>
-            <span className="type-tiny font-mono dist-muted">
+            <span className={styles.muted}>
               {job?.updatedAt ? new Date(job.updatedAt).toLocaleTimeString() : ""}
             </span>
           </div>
 
           {(job?.steps?.length ?? 0) > 0 && (
-            <div className="dist-steps flex flex-wrap gap-1 px-3 py-1.5 shrink-0">
+            <div className={styles.steps}>
               {job?.steps.map((s) => (
-                <span key={s.id} className={`dist-step dist-step--${s.state}`} title={s.label}>
+                <span key={s.id} className={`${styles.step} ${STEP_CLASS[s.state] ?? ""}`} title={s.label}>
                   {s.state === "ok" ? "✓" : s.state === "failed" ? "✕" : s.state === "running" ? "●" : "○"}{" "}
                   {s.label}
                 </span>
@@ -880,23 +895,25 @@ export default function DistributionDevPanel() {
             </div>
           )}
 
-          <pre ref={logRef} className="dist-log flex-1 min-h-0 overflow-auto type-tiny font-mono px-3 py-2 whitespace-pre-wrap eink-scrollbar">
+          <pre ref={logRef} className={`${styles.log} eink-scrollbar`}>
             {logLines.length > 0 ? logLines.join("\n") : "(no job output yet)"}
           </pre>
 
-          <div className="dist-history px-3 py-1.5 shrink-0">
-            <div className="type-tiny font-mono uppercase tracking-wider dist-muted mb-1">
+          <div className={styles.history}>
+            <div className={styles.historyTitle}>
               Recent
             </div>
-            <div className="space-y-0.5">
+            <div className={styles.historyList}>
               {(dash?.history ?? []).slice(0, 5).map((h) => (
-                <div key={h.id} className="type-tiny font-mono flex gap-2">
-                  <span className={`dist-hist dist-hist--${h.result}`}>{h.result}</span>
-                  <span className="truncate">{h.summary || h.id}</span>
+                <div key={h.id} className={styles.historyRow}>
+                  <span className={`${styles.hist} ${h.result === "ok" ? styles.histOk : styles.histFailed}`}>
+                    {h.result}
+                  </span>
+                  <span className={styles.histSummary}>{h.summary || h.id}</span>
                 </div>
               ))}
               {(dash?.history?.length ?? 0) === 0 && (
-                <span className="type-tiny font-mono dist-muted">no jobs yet</span>
+                <span className={styles.muted}>no jobs yet</span>
               )}
             </div>
           </div>

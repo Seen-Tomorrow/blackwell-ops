@@ -1,0 +1,514 @@
+/* Co-located styles for DistributionDevPanel (absorbs .dist-* from config-page.css and .fnd-dev-btn*). */
+
+.panel {
+  padding-bottom: 0.25rem;
+  box-sizing: border-box;
+}
+
+:global(.app-shell--console-docked) .panel {
+  padding-bottom: 0;
+}
+
+.devOnly {
+  padding: 1rem;
+  font-family: var(--font-mono);
+  font-size: var(--type-body);
+  color: var(--text-muted);
+}
+
+.preflight {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.chip {
+  font-size: var(--type-tiny);
+  padding: 0 5px;
+  border: 1px solid;
+  border-radius: 2px;
+  white-space: nowrap;
+}
+
+.chipOk {
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  color: color-mix(in srgb, var(--accent) 90%, transparent);
+}
+
+.chipBad {
+  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+  color: var(--danger);
+}
+
+.workspace {
+  display: flex;
+  flex: 1 1 0%;
+  overflow: hidden;
+  min-height: 0;
+}
+
+.controls {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.tabs {
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.5rem 0.75rem 0.25rem;
+  flex-shrink: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--text) 7%, transparent);
+}
+
+.tab {
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 0.25rem 0.5rem;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 70%, transparent);
+}
+
+.tab:hover {
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+
+.tabActive {
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  color: var(--accent);
+}
+
+.scrollList {
+  flex: 1 1 0%;
+  overflow-y: auto;
+  padding: 0.5rem 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.presets {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.5rem;
+}
+
+.preset {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  padding: 7px 9px;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+}
+
+.preset:hover {
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
+}
+
+.presetTitle {
+  font-family: var(--font-mono);
+  font-size: var(--type-body);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--accent);
+}
+
+.presetSub {
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  color: color-mix(in srgb, var(--text-muted) 70%, transparent);
+}
+
+.presetLocal {
+  border-color: color-mix(in srgb, var(--info) 32%, transparent);
+  background: color-mix(in srgb, var(--info) 5%, transparent);
+}
+
+.presetLocal:hover {
+  background: color-mix(in srgb, var(--info) 11%, transparent);
+}
+
+.presetLocal .presetTitle {
+  color: var(--info);
+}
+
+.artifact {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid color-mix(in srgb, var(--text) 9%, transparent);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--text) 3%, var(--surface-sunken));
+}
+
+.artifactPublished {
+  border-color: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.artifactCheck input {
+  accent-color: var(--accent);
+}
+
+.artifactBody {
+  min-width: 0;
+}
+
+.artifactTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.artifactLabel {
+  font-family: var(--font-mono);
+  font-size: var(--type-body);
+  color: color-mix(in srgb, var(--text) 90%, transparent);
+}
+
+.artifactMeta {
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  color: color-mix(in srgb, var(--text-muted) 60%, transparent);
+}
+
+.artifactSub {
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  color: color-mix(in srgb, var(--text-muted) 60%, transparent);
+}
+
+.artifactActions {
+  display: flex;
+  gap: 0.25rem;
+  flex-shrink: 0;
+}
+
+.state {
+  font-size: var(--type-tiny);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 0 4px;
+  border: 1px solid;
+  border-radius: 2px;
+}
+
+.statePublished {
+  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+  color: color-mix(in srgb, var(--accent) 90%, transparent);
+}
+
+.statePacked {
+  border-color: color-mix(in srgb, var(--warn) 40%, transparent);
+  color: color-mix(in srgb, var(--warn) 90%, transparent);
+}
+
+.stateNeedsPack {
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+  color: color-mix(in srgb, var(--warn) 95%, transparent);
+}
+
+.stateNeedsShip {
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  color: color-mix(in srgb, var(--accent) 90%, transparent);
+}
+
+.stateAbsent {
+  border-color: color-mix(in srgb, var(--text) 16%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 70%, transparent);
+}
+
+.rowBtn {
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  text-transform: uppercase;
+  padding: 0.125rem 0.375rem;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--text) 16%, transparent);
+  color: color-mix(in srgb, var(--text) 80%, transparent);
+}
+
+.rowBtn:disabled {
+  opacity: 0.4;
+}
+
+.rowBtnAccent {
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  color: color-mix(in srgb, var(--accent) 90%, transparent);
+}
+
+.btnRow {
+  display: flex;
+  gap: 0.375rem;
+  flex-wrap: wrap;
+}
+
+.devBtn {
+  --fnd-tone: var(--accent);
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  text-transform: uppercase;
+  padding: 0.25rem 0.5rem;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--fnd-tone) var(--fnd-border-mix, 50%), transparent);
+  color: color-mix(in srgb, var(--fnd-tone) var(--fnd-color-mix, 100%), transparent);
+  background-color: color-mix(in srgb, var(--fnd-tone) var(--fnd-bg-mix, 10%), transparent);
+}
+
+.devBtn:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--fnd-tone) var(--fnd-bg-mix-hover, 15%), transparent);
+}
+
+.devBtn:disabled {
+  opacity: 0.4;
+}
+
+.devBtnWarn {
+  --fnd-tone: var(--warn);
+}
+
+.devBtnAccent {
+  --fnd-tone: var(--accent);
+}
+
+.devBtnGhost {
+  --fnd-tone: var(--accent);
+  --fnd-border-mix: 30%;
+  --fnd-color-mix: 80%;
+  --fnd-bg-mix: 0%;
+  --fnd-bg-mix-hover: 10%;
+}
+
+.emptyNote {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  color: var(--text-muted);
+}
+
+.notes {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  padding: 7px 8px;
+  border: 1px solid color-mix(in srgb, var(--text) 9%, transparent);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--text) 2%, var(--surface-sunken));
+}
+
+.notesHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.notesLabel {
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.notesBtns {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.notesTextarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 76px;
+  padding: 0.375rem 0.5rem;
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  background: color-mix(in srgb, var(--surface) 80%, transparent);
+  color: var(--text);
+  line-height: 1.4;
+}
+
+.notesTextarea:focus {
+  outline: none;
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.actionbar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  flex-shrink: 0;
+  padding: 0.5rem 0.75rem;
+  border-top: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
+  background: color-mix(in srgb, var(--text) 3%, var(--surface-sunken));
+}
+
+.actionTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.plan {
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  color: color-mix(in srgb, var(--text-muted) 70%, transparent);
+}
+
+.planError {
+  color: var(--danger);
+}
+
+.opts {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.opt {
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  color: color-mix(in srgb, var(--text-muted) 80%, transparent);
+}
+
+.opt input {
+  accent-color: var(--accent);
+}
+
+.output {
+  flex: 1 1 0%;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.jobbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.375rem 0.75rem;
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  border-bottom: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
+  background: color-mix(in srgb, var(--text) 4%, var(--surface-sunken));
+}
+
+.jobTitle {
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.muted {
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  color: color-mix(in srgb, var(--text-muted) 55%, transparent);
+}
+
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.375rem 0.75rem;
+  flex-shrink: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+.step {
+  font-size: var(--type-tiny);
+  padding: 0 5px;
+  border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
+  border-radius: 2px;
+  color: color-mix(in srgb, var(--text-muted) 75%, transparent);
+}
+
+.stepOk {
+  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+  color: color-mix(in srgb, var(--accent) 90%, transparent);
+}
+
+.stepRunning {
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+  color: color-mix(in srgb, var(--warn) 95%, transparent);
+}
+
+.stepFailed {
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  color: var(--danger);
+}
+
+.log {
+  margin: 0;
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow: auto;
+  padding: 0.5rem 0.75rem;
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  white-space: pre-wrap;
+  border-top: 1px solid color-mix(in srgb, var(--text) 6%, transparent);
+  background: color-mix(in srgb, var(--text) 5%, var(--surface-sunken));
+  color: color-mix(in srgb, var(--text) 85%, transparent);
+}
+
+.history {
+  padding: 0.375rem 0.75rem;
+  flex-shrink: 0;
+  border-top: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
+}
+
+.historyTitle {
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: color-mix(in srgb, var(--text-muted) 55%, transparent);
+  margin-bottom: 0.25rem;
+}
+
+.historyList {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.historyRow {
+  display: flex;
+  gap: 0.5rem;
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+}
+
+.hist {
+  text-transform: uppercase;
+}
+
+.histOk {
+  color: color-mix(in srgb, var(--accent) 90%, transparent);
+}
+
+.histFailed {
+  color: var(--danger);
+}
+
+.histSummary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

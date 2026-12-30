@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { ToastAnchor } from "./Toast";
 import HeaderMaintenanceStrip from "./HeaderMaintenanceStrip";
+import styles from "./TabPageHeader.module.css";
 
 interface TabPageHeaderProps {
   title: string;
@@ -18,9 +19,9 @@ export default function TabPageHeader({
   rightActions,
 }: TabPageHeaderProps) {
   return (
-    <div className="tab-page-header px-4 py-1 border-b cfg-bord--a50 flex items-center gap-3 min-w-0 flex-shrink-0">
-      <div className="flex items-center gap-3 shrink-0 min-w-0">
-        <h2 className="text-xs font-mono theme-accent-text tracking-widest whitespace-nowrap">
+    <div className={styles.header}>
+      <div className={styles.left}>
+        <h2 className={styles.title}>
           {showIcon ? `✦ ${title}` : title}
         </h2>
         {meta}
@@ -30,7 +31,7 @@ export default function TabPageHeader({
       {/* Background library passes (metadata → VRAM fit) */}
       <HeaderMaintenanceStrip />
       {rightActions ? (
-        <div className="flex items-center gap-1.5 shrink-0">{rightActions}</div>
+        <div className={styles.rightActions}>{rightActions}</div>
       ) : null}
     </div>
   );

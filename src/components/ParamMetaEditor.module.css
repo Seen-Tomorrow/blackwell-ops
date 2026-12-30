@@ -1,0 +1,256 @@
+/* Co-located styles for ParamMetaEditor. */
+
+.root {
+  margin-top: 0.5rem;
+  border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent);
+  background: var(--surface);
+  border-radius: 4px;
+  padding: 0.75rem;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.75rem;
+}
+
+.title {
+  font-family: var(--font-mono);
+  font-size: var(--type-body);
+  color: var(--warn);
+}
+
+.closeBtn {
+  color: var(--text-muted);
+  line-height: 1;
+  transition: color 150ms ease;
+}
+
+.closeBtn:hover {
+  color: var(--text);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+.fieldFlex {
+  flex: 1 1 0%;
+}
+
+.labelRow {
+  margin-bottom: 0.5rem;
+}
+
+.rowGap {
+  display: flex;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+.groupRow {
+  display: flex;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid color-mix(in srgb, var(--border) 30%, transparent);
+}
+
+.fieldLabel {
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  color: var(--text-muted);
+}
+
+.input {
+  width: 100%;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
+  font-family: var(--font-mono);
+  font-size: var(--type-body);
+  color: var(--text);
+  padding: 0.125rem 0.25rem;
+}
+
+.input:focus {
+  outline: none;
+}
+
+.inputFlag {
+  width: 8rem;
+}
+
+.inputPattern {
+  width: 6rem;
+}
+
+.inputCustomGroup {
+  margin-top: 0.25rem;
+  border-bottom-color: color-mix(in srgb, var(--warn) 30%, transparent);
+}
+
+.inputCustomGroup::placeholder {
+  color: color-mix(in srgb, var(--text-muted) 50%, transparent);
+}
+
+.select {
+  border: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
+  font-family: var(--font-mono);
+  font-size: var(--type-body);
+  color: var(--text);
+  background: var(--surface-sunken);
+  padding: 0.125rem 0.25rem;
+  border-radius: 4px;
+}
+
+.select:focus {
+  outline: none;
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+.selectFull {
+  width: 100%;
+}
+
+.select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.valuesBlock {
+  margin-bottom: 0.5rem;
+}
+
+.valuesLabel {
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  color: var(--text-muted);
+  margin-right: 0.5rem;
+}
+
+.valChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.125rem;
+  padding: 0.125rem 0.25rem;
+  border: 1px solid color-mix(in srgb, var(--border) 40%, transparent);
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  color: var(--text);
+  border-radius: 2px;
+  margin-right: 0.25rem;
+  margin-bottom: 0.25rem;
+}
+
+.valChipDefault {
+  border-color: color-mix(in srgb, var(--accent) 70%, transparent);
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  color: var(--accent-bright);
+}
+
+.valDel {
+  color: color-mix(in srgb, var(--danger) 50%, transparent);
+  line-height: 1;
+}
+
+.valDel:hover {
+  color: var(--danger);
+}
+
+.valStar {
+  line-height: 1;
+  color: color-mix(in srgb, var(--text-muted) 50%, transparent);
+}
+
+.valStar:hover,
+.valStarActive {
+  color: var(--accent-bright);
+}
+
+.addValInput {
+  width: 4rem;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  color: var(--text);
+  padding: 0 0.25rem;
+}
+
+.addValInput:focus {
+  outline: none;
+}
+
+.addValInput::placeholder {
+  color: color-mix(in srgb, var(--text-muted) 75%, transparent);
+}
+
+.addValBtn {
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  color: var(--accent-bright);
+  margin-left: 0.25rem;
+  transition: color 150ms ease;
+}
+
+.subSection {
+  border-top: 1px solid color-mix(in srgb, var(--border) 30%, transparent);
+  padding-top: 0.5rem;
+}
+
+.subRow {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-bottom: 0.25rem;
+}
+
+.subKeyBtn {
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  padding: 0.125rem 0.25rem;
+  border: 1px solid color-mix(in srgb, var(--border) 40%, transparent);
+  color: var(--text);
+  border-radius: 2px;
+}
+
+.subKeyBtnActive {
+  border-color: color-mix(in srgb, var(--warn) 60%, transparent);
+  color: var(--warn);
+}
+
+.subInput {
+  flex: 1 1 0%;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 30%, transparent);
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  color: var(--text);
+  padding: 0 0.25rem;
+}
+
+.subInput:focus {
+  outline: none;
+}
+
+.applyBtn {
+  margin-top: 0.75rem;
+  padding: 0.25rem 0.75rem;
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  color: var(--accent-bright);
+  transition: background-color 150ms ease;
+}
+
+.applyBtn:hover {
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+}

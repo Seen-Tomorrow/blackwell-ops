@@ -1,0 +1,344 @@
+/* Co-located styles for ConfigPage and ModelPathsPanel (replaces [data-config-page] shell). */
+
+.page {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  --warn: var(--secondary);
+}
+
+.subFill {
+  flex: 1 1 0%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-height: 0;
+}
+
+.loadingWrap {
+  flex: 1 1 0%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.loadingText {
+  font-family: var(--font-mono);
+  font-size: var(--type-body);
+  color: var(--text-muted);
+  animation: cfgPulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+@keyframes cfgPulse {
+  50% { opacity: 0.5; }
+}
+
+.bannerStack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  flex-shrink: 0;
+}
+
+.bodyStack {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.sectionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sectionKicker {
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--accent-bright);
+}
+
+.sectionKickerMuted {
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.sectionNote {
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  color: var(--text-muted);
+}
+
+.storageCard {
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+.storageDivider {
+  height: 1px;
+  background: var(--border);
+}
+
+.storageBlock {
+  padding: 0.875rem;
+}
+
+.rowBetween {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.rowBetweenCenter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.rowMain {
+  flex: 1 1 0%;
+  min-width: 0;
+}
+
+.badgeLine {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.25rem;
+  flex-wrap: wrap;
+}
+
+.badgeLineNowrap {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.25rem;
+}
+
+.badgeAccent {
+  padding: 0.125rem 0.375rem;
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  color: var(--accent-bright);
+  border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  border-radius: 2px;
+}
+
+.badgeAccentSoft {
+  padding: 0.125rem 0.375rem;
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  color: var(--accent-bright);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  border-radius: 2px;
+}
+
+.badgeWarn {
+  padding: 0.125rem 0.375rem;
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  color: var(--warn);
+  border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent);
+  border-radius: 2px;
+}
+
+.badgeNeutral {
+  padding: 0.125rem 0.375rem;
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  border-radius: 2px;
+}
+
+.entryTitle {
+  font-family: var(--font-mono);
+  font-size: var(--type-body);
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.entryTitlePlain {
+  font-family: var(--font-mono);
+  font-size: var(--type-body);
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.entryPath {
+  font-family: var(--font-mono);
+  font-size: var(--type-body);
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.entrySubPath {
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.entryMeta {
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  color: var(--text-muted);
+  margin-top: 0.25rem;
+}
+
+.entryMetaHint {
+  opacity: 0.7;
+  margin-left: 0.5rem;
+}
+
+.entryHint {
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  color: var(--text-muted);
+}
+
+.entryHintLabel {
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  color: var(--text-muted);
+}
+
+.usageRow {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.375rem;
+}
+
+.usageText {
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  color: color-mix(in srgb, var(--text-muted) 70%, transparent);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+.actionsTight {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  flex-shrink: 0;
+}
+
+.extraList {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.extraCard {
+  padding: 0.75rem;
+  border-color: var(--border);
+  transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease;
+}
+
+.btnUnlink {
+  padding: 0.25rem 0.625rem;
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease;
+}
+
+.btnUnlinkCompact {
+  padding: 0.125rem 0.5rem;
+}
+
+.btnUnlink:hover {
+  border-color: color-mix(in srgb, var(--warn) 50%, transparent);
+  color: var(--warn);
+}
+
+.btnAccent {
+  padding: 0.25rem 0.75rem;
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  color: var(--accent-bright);
+  flex-shrink: 0;
+  transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease;
+}
+
+.btnAccent:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+}
+
+.btnAccent:disabled {
+  opacity: 0.5;
+}
+
+.btnNeutral {
+  padding: 0.25rem 0.75rem;
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  flex-shrink: 0;
+  transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease;
+}
+
+.btnNeutral:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+}
+
+.btnNeutral:disabled {
+  opacity: 0.4;
+}
+
+.btnSetDefault {
+  padding: 0.125rem 0.5rem;
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent);
+  color: color-mix(in srgb, var(--warn) 70%, transparent);
+  transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease;
+}
+
+.btnSetDefault:hover {
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
+}
+
+.footer {
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  color: color-mix(in srgb, var(--text-muted) 50%, transparent);
+}

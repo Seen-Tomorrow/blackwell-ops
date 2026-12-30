@@ -1,0 +1,17 @@
+/* Co-located role accents for EngineParamGroups (replaces the 6 cfg-* utilities). */
+
+.labelColor {
+  color: var(--text-muted);
+}
+
+.userBar {
+  background: color-mix(in srgb, var(--warn) 40%, transparent);
+}
+
+.userLabel {
+  color: color-mix(in srgb, var(--warn) 80%, transparent);
+}
+
+.headerBorder {
+  border-bottom-color: color-mix(in srgb, var(--border) 30%, transparent);
+}

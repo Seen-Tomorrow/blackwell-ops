@@ -430,29 +430,6 @@
   color: var(--text);
 }
 
-[data-config-page] .config-param-group--user-added {
-  padding: 0.625rem 0.75rem;
-  border-radius: 4px;
-  border: 1px solid color-mix(in srgb, var(--warn) 34%, var(--border));
-  background: color-mix(in srgb, var(--warn) 5%, transparent);
-}
-
-[data-config-page] .config-param-group-header--user-added {
-  color: var(--warn);
-  border-color: color-mix(in srgb, var(--warn) 28%, transparent);
-}
-
-[data-config-page] .config-param-group-desc {
-  color: var(--text-muted);
-  text-transform: none;
-  letter-spacing: 0.01em;
-}
-
-[data-config-page] .config-param-ess {
-  min-width: 1.65rem;
-  letter-spacing: 0.06em;
-}
-
 /* ── Eject panel — running engines, gunmetal bg, flush below display bevel ─── */
 .industrial-eject-panel {
   margin: -6px 24px 8px;
@@ -1388,154 +1365,17 @@
   min-height: 18px;
 }
 
-/* ── CONFIG page — reuse chip/panel tokens, no rainbow profiles ─── */
-[data-config-page] {
-  background: var(--bg);
-  color: var(--text);
-  /* Re-scoped warn (replaces the dead yellow-utility hooks). The pre-migration
-     correction covered warn on ALL FOUR properties, so a token scope is faithful:
-     text (text-yellow-400[/60-90], text-yellow-300[/90] -> secondary-bright),
-     border (border-yellow-400/20-50 -> secondary 48%), background
-     (bg-yellow-400/[0.05-0.06]/5/10/15 + hover -> secondary 12-16%), ring
-     (ring-yellow-400/35,40 -> secondary 40%). Migrated cfg-warn / cfg-warn--a*
-     classes now pick up --theme-warn here. MATRIX #ffb800->#f5971f, SLATE
-     #ffb800->#a0a0b0, ARCTIC #ffb800->#ea580c. Alpha tails: the class's own
-     color-mix percentage now governs (accepted micro-delta vs the old flat 100%). */
-  --warn: var(--secondary);
-}
-
-/* Accent TEXT on the CONFIG page rendered one step brighter (the nv-green text
-   utility and its /60 /80 /85 /90 variants -> var(--accent-bright)). Kept as
-   an explicit list instead of re-scoping --theme-accent: the pre-migration hook
-   corrected TEXT only, while this page's accent SOLIDs and BORDERS (launch CTA
-   fill, selected chips, slider tracks, cfg-fill--a* accents, focus rings) were
-   never corrected and must keep the base accent. Every cfg-acc / cfg-acc--a*
-   class in the Config room (ConfigPage, ConfigParamLegend,
-   LaunchPreset* / LaunchPresets*, Param* / SubParamsEditor, ProvidersConfig,
-   RecoveryConfig, SecretsConfig, ValueBubbles) inherits it. Update this list when
-   a Config-room class starts or stops painting accent ink. */
-[data-config-page] .cfg-acc,
-[data-config-page] .cfg-acc--a25,
-[data-config-page] .cfg-acc--a40,
-[data-config-page] .cfg-acc--a50,
-[data-config-page] .cfg-acc--a60,
-[data-config-page] .cfg-acc--a70,
-[data-config-page] .cfg-acc--a80,
-[data-config-page] .cfg-acc--a90 {
-  color: var(--accent-bright);
-}
-
-/* Telemetry-cyan TEXT on the CONFIG page (the telemetry-cyan text utility and its
-   /70 /80 variants -> var(--accent-bright)). The cyan-400/300 family was a
-   SEPARATE pre-migration hook mapped to --theme-dist-cyan (not accent-bright), so
-   --theme-info is NOT re-scoped here: the info classes (fnd-build-step,
-   fnd-tc-cache-box__path, fnd-tc-btn--manual-active) keep the base info token.
-   The migrated cfg-inf / cfg-inf--a* classes carry the old telemetry-cyan text.
-   Update this list when a Config-room class starts or stops painting info ink. */
-[data-config-page] .cfg-inf,
-[data-config-page] .cfg-inf--a50 {
-  color: var(--accent-bright);
-}
-
-[data-config-page] .config-muted {
-  color: var(--text-muted);
-}
-
-
-[data-config-page] .text-white,
-[data-config-page] .text-white\/80,
-[data-config-page] .text-white\/70 {
-  color: var(--text);
-}
-
-
-
-
-[data-config-page] .config-section-bar {
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-[data-config-page] .config-provider-card {
-  background: color-mix(in srgb, var(--surface) 45%, transparent);
-  border: 1px solid var(--border-subtle);
-  border-radius: 6px;
-  transition: border-color 0.15s ease, background 0.15s ease;
-}
-
-[data-config-page] .config-provider-card:hover {
-  border-color: var(--border-strong);
-  background: color-mix(in srgb, var(--surface) 78%, transparent);
-}
-
-[data-config-page] .config-provider-card.is-expanded {
-  border-color: color-mix(in srgb, var(--solid-bg) 52%, transparent);
-  background: color-mix(in srgb, var(--solid-bg) 12%, transparent);
-}
-
-[data-config-page] .config-provider-card.is-editing {
-  border-color: color-mix(in srgb, var(--secondary) 45%, transparent);
-}
-
-[data-config-page] .foundry-profile-row {
-  background: color-mix(in srgb, var(--surface) 45%, transparent);
-  border: 1px solid transparent;
-  border-left: 3px solid transparent;
-}
-
-[data-config-page] .config-form-panel {
-  background: var(--surface);
-  border: 1px solid var(--border-subtle);
-}
-
-[data-config-page] .config-input,
-[data-config-page] .config-textarea {
-  background: transparent;
-  color: var(--text);
-  border-color: color-mix(in srgb, var(--accent) 26%, var(--border-subtle));
-}
-
-[data-config-page] .config-input {
-  border-bottom: 1px solid color-mix(in srgb, var(--accent) 26%, var(--border-subtle));
-}
-
-[data-config-page] .config-input:focus,
-[data-config-page] .config-textarea:focus {
-  border-color: color-mix(in srgb, var(--solid-bg) 52%, transparent);
-  outline: none;
-}
-
-[data-config-page] .config-input::placeholder,
-[data-config-page] .config-textarea::placeholder {
-  color: var(--text-muted);
-}
-
-[data-config-page] .value-chip,
-[data-config-page] .value-chip-active {
-  font-family: var(--font-mono);
-}
-
 /* Ensure CONFIG PARAMETER chips always paint themed borders (not bare Tailwind grey) */
-[data-config-page] .value-chip:not(.value-chip-active),
 [data-config-panel] .value-chip:not(.value-chip-active) {
   border-color: color-mix(in srgb, var(--accent) 26%, var(--border-subtle));
   background: color-mix(in srgb, var(--accent) 7%, transparent);
   color: var(--text-muted);
 }
 
-[data-config-page] .value-chip-active,
 [data-config-panel] .value-chip-active {
   border-color: color-mix(in srgb, var(--solid-bg) 52%, transparent);
   background: color-mix(in srgb, var(--solid-bg) 14%, transparent);
   color: var(--solid-ink);
-}
-
-[data-config-page] .param-catalog-modal {
-  border-radius: 4px;
-  overflow: hidden;
-}
-
-[data-config-page] .param-catalog-modal .config-provider-card {
-  padding: 0;
 }
 
 /* ── Config panel root background ─── */
@@ -1647,6 +1487,10 @@ select option {
   background: var(--accent-bright);
   box-shadow: 0 0 6px var(--accent-glow);
   pointer-events: none;
+}
+
+.ctx-slider-thumb:focus-visible {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--info) 70%, transparent);
 }
 
 .ctx-slider-tick {
@@ -1820,9 +1664,7 @@ select option {
 [data-config-panel] .config-params-scroll [data-param-row] .value-chip,
 [data-config-panel] .config-params-scroll [data-param-row] .value-chip-active,
 [data-config-panel] .config-params-scroll [data-param-row] input.value-chip,
-[data-config-panel] .config-params-scroll [data-param-row] input.value-chip-active,
-[data-config-page] [data-param-row] .value-chip,
-[data-config-page] [data-param-row] .value-chip-active {
+[data-config-panel] .config-params-scroll [data-param-row] input.value-chip-active {
   background: color-mix(in srgb, var(--accent) 7%, transparent);
   border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--border-subtle));
   color: var(--text-muted);
@@ -1833,8 +1675,7 @@ select option {
 
 [data-config-panel] .gpu-assign-panel .value-chip:hover,
 [data-config-panel] .config-params-scroll [data-param-row] .value-chip:hover,
-[data-config-panel] .config-params-scroll [data-param-row] input.value-chip:hover,
-[data-config-page] [data-param-row] .value-chip:hover {
+[data-config-panel] .config-params-scroll [data-param-row] input.value-chip:hover {
   background: color-mix(in srgb, var(--solid-bg) 14%, transparent);
   border-color: color-mix(in srgb, var(--solid-bg) 48%, transparent);
   color: var(--solid-ink);
@@ -1842,143 +1683,37 @@ select option {
 
 [data-config-panel] .gpu-assign-panel .value-chip-active,
 [data-config-panel] .config-params-scroll [data-param-row] .value-chip-active,
-[data-config-panel] .config-params-scroll [data-param-row] input.value-chip-active,
-[data-config-page] [data-param-row] .value-chip-active {
+[data-config-panel] .config-params-scroll [data-param-row] input.value-chip-active {
   background: color-mix(in srgb, var(--solid-bg) 14%, transparent);
   border-color: color-mix(in srgb, var(--solid-bg) 52%, transparent);
   color: var(--solid-ink);
   box-shadow: 0 0 0 1px color-mix(in srgb, color-mix(in srgb, var(--solid-bg) 52%, transparent) 40%, transparent);
 }
 
-/* Semantic param-value chips (ValueBubbles) — sit on value-chip base */
-[data-config-panel] .value-chip--factory-default,
-[data-config-page] .value-chip--factory-default {
+/* Semantic param-value chips (ValueBubbles) — sit on value-chip base.
+   Double class (.value-chip.value-chip--*) keeps (0,2,0) to beat .value-chip-active.value-chip-active
+   on selected bubbles while still losing to config-value-segment overrides (0,4,0). */
+.value-chip.value-chip--factory-default {
   background: color-mix(in srgb, var(--solid-bg) 14%, transparent);
   border: 2px double color-mix(in srgb, var(--solid-bg) 52%, transparent);
   color: var(--solid-ink);
   box-shadow: 0 0 6px color-mix(in srgb, var(--accent-glow) 50%, transparent);
 }
 
-[data-config-panel] .value-chip--user-default,
-[data-config-page] .value-chip--user-default {
+.value-chip.value-chip--user-default {
   background: color-mix(in srgb, var(--secondary) 18%, color-mix(in srgb, var(--accent) 7%, transparent));
   border: 2px double color-mix(in srgb, var(--secondary) 75%, transparent);
   color: var(--secondary);
 }
 
-[data-config-panel] .value-chip--user-added,
-[data-config-page] .value-chip--user-added {
+.value-chip.value-chip--user-added {
   background: color-mix(in srgb, var(--secondary) 10%, color-mix(in srgb, var(--accent) 7%, transparent));
   border: 1px solid color-mix(in srgb, var(--secondary) 45%, transparent);
   color: var(--secondary);
 }
 
-[data-config-panel] .value-chip--hidden,
-[data-config-page] .value-chip--hidden {
+.value-chip.value-chip--hidden {
   background: color-mix(in srgb, var(--accent) 7%, transparent);
   border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--border-subtle));
   color: var(--text-muted);
-}
-
-/* ── Runtime telemetry polling sliders (CONFIG → RUNTIME) ─────────── */
-.cfg-poll-rows {
-  padding-top: 2px;
-}
-
-.cfg-poll-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  cursor: pointer;
-}
-
-.cfg-poll-row--toggle {
-  cursor: default;
-}
-
-.cfg-poll-row__note {
-  flex: 1 1 auto;
-  min-width: 0;
-  font-family: var(--font-mono);
-  font-size: var(--type-hairline);
-  line-height: 1.3;
-  color: var(--text-muted);
-  opacity: 0.7;
-}
-
-.cfg-poll-row__label {
-  flex: 0 0 auto;
-  width: 3.25rem;
-  font-family: var(--font-mono);
-  font-size: var(--type-tiny);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-}
-
-/* Monitor rows above, app-wide engine ticks below. */
-.cfg-poll-divider {
-  height: 1px;
-  margin: 3px 0 1px;
-  background: color-mix(in srgb, var(--border) 45%, transparent);
-}
-
-.cfg-poll-row__value {
-  flex: 0 0 auto;
-  width: 7rem;
-  text-align: right;
-  font-family: var(--font-mono);
-  font-size: var(--type-tiny);
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
-}
-
-.cfg-poll-row__hz {
-  color: var(--text-muted);
-  opacity: 0.7;
-}
-
-.cfg-poll-slider {
-  -webkit-appearance: none;
-  appearance: none;
-  flex: 1 1 auto;
-  min-width: 8rem;
-  height: 3px;
-  border-radius: 2px;
-  background: color-mix(in srgb, var(--border) 70%, transparent);
-  outline: none;
-  cursor: pointer;
-}
-
-.cfg-poll-slider::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--accent-bright);
-  border: 1px solid color-mix(in srgb, var(--edge-hi) 40%, transparent);
-  box-shadow: 0 0 4px color-mix(in srgb, var(--accent-glow) 45%, transparent);
-  cursor: pointer;
-}
-
-.cfg-poll-slider::-moz-range-thumb {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--accent-bright);
-  border: 1px solid color-mix(in srgb, var(--edge-hi) 40%, transparent);
-  cursor: pointer;
-}
-
-.cfg-poll-slider::-moz-range-track {
-  height: 3px;
-  border-radius: 2px;
-  background: color-mix(in srgb, var(--border) 70%, transparent);
-}
-
-.cfg-poll-slider:focus-visible {
-  outline: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
-  outline-offset: 3px;
 }

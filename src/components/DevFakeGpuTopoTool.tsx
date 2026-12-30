@@ -384,7 +384,7 @@ export default function DevFakeGpuTopoTool() {
               </div>
               <div className="dev-fake-gpu-modal__card-meta">{ballastStatusLine}</div>
               {ballastError && (
-                <div className="dev-fake-gpu-modal__card-meta cfg-warn">{ballastError}</div>
+                <div className="dev-fake-gpu-modal__card-meta dev-fake-gpu-modal__card-meta--warn">{ballastError}</div>
               )}
             </div>
 

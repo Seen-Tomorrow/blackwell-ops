@@ -39,7 +39,6 @@ export default function ConfigTabShell({
   return (
     <div
       className={`${styles.shell}${className ? ` ${className}` : ""}`}
-      data-config-page
     >
       <header className={`${styles.topStrip} industrial-panel-face`}>
         <div className={styles.stripRow}>

@@ -15,6 +15,7 @@ import {
   type TelemetryPollSource,
 } from "../lib/storage";
 import ConfigTabShell, { configShellStyles } from "./ConfigTabShell";
+import styles from "./RuntimeConfig.module.css";
 
 const MONITOR_ROWS: Array<{ source: TelemetryPollSource; label: string }> = [
   { source: "gpu", label: "GPU" },
@@ -76,9 +77,7 @@ function Chip({
       type="button"
       disabled={disabled}
       onClick={onClick}
-      className={`type-label font-mono px-2 py-0.5 rounded-sm border ${
-        active ? "value-chip-active" : "value-chip"
-      } disabled:opacity-40`}
+      className={`${styles.chip} ${active ? "value-chip-active" : "value-chip"}`}
     >
       {label}
     </button>
@@ -133,11 +132,11 @@ export default function RuntimeConfig() {
           ? `DISK I/O PDH sampler — ${ms} ms, active only while a model is booting`
           : `${label} polling — ${ms} ms`;
     return (
-      <label key={source} className="cfg-poll-row" title={title}>
-        <span className="cfg-poll-row__label">{label}</span>
+      <label key={source} className={styles.pollRow} title={title}>
+        <span className={styles.pollLabel}>{label}</span>
         <input
           type="range"
-          className="cfg-poll-slider"
+          className={styles.pollSlider}
           min={spec.minMs}
           max={spec.maxMs}
           step={spec.stepMs}
@@ -145,9 +144,9 @@ export default function RuntimeConfig() {
           onChange={(e) => setPoll(source, Number(e.target.value))}
           aria-label={`${label} polling interval`}
         />
-        <span className="cfg-poll-row__value">
+        <span className={styles.pollValue}>
           {ms} ms
-          <span className="cfg-poll-row__hz"> · {(1000 / ms).toFixed(1)} Hz</span>
+          <span className={styles.pollHz}> · {(1000 / ms).toFixed(1)} Hz</span>
         </span>
       </label>
     );
@@ -231,8 +230,8 @@ export default function RuntimeConfig() {
 
   if (!status) {
     return (
-      <div className="flex-1 flex items-center justify-center">
-        <span className="type-body font-mono cfg-mut animate-pulse">LOADING RUNTIME…</span>
+      <div className={styles.loadingWrap}>
+        <span className={styles.loadingText}>LOADING RUNTIME…</span>
       </div>
     );
   }
@@ -316,17 +315,17 @@ export default function RuntimeConfig() {
         ) : null
       }
     >
-      <div className="space-y-3">
-        <div className="theme-surface-row rounded-sm p-3 flex flex-col gap-2">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <p className="type-body font-mono theme-accent-text tracking-wider">SESSION LOG</p>
-              <p className="type-tiny font-mono cfg-mut mt-0.5 leading-relaxed">
+      <div className={styles.list}>
+        <div className={styles.card}>
+          <div className={styles.head}>
+            <div className={styles.meta}>
+              <p className={styles.title}>SESSION LOG</p>
+              <p className={styles.desc}>
                 Engine stderr, stdout, and launch.cmd. On by default. BLACKWELL_SESSION_LOG=0/1
                 overrides this switch.
               </p>
             </div>
-            <div className="flex gap-1 flex-shrink-0">
+            <div className={styles.chipGroup}>
               <Chip
                 label="ON"
                 active={status.session_log && !envLocked || status.session_log_env === true}
@@ -341,7 +340,7 @@ export default function RuntimeConfig() {
               />
             </div>
           </div>
-          <p className="type-tiny font-mono cfg-mut--a70">
+          <p className={styles.foot}>
             {envLocked
               ? `Env lock: BLACKWELL_SESSION_LOG=${status.session_log_env ? "1" : "0"} — switch ignored.`
               : status.session_log_active
@@ -351,13 +350,13 @@ export default function RuntimeConfig() {
           </p>
         </div>
 
-        <div className="theme-surface-row rounded-sm p-3 flex flex-col gap-2">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <p className="type-body font-mono theme-accent-text tracking-wider">
+        <div className={styles.card}>
+          <div className={styles.head}>
+            <div className={styles.meta}>
+              <p className={styles.title}>
                 CPU AFFINITY &amp; SAMPLING
               </p>
-              <p className="type-tiny font-mono cfg-mut mt-0.5 leading-relaxed">
+              <p className={styles.desc}>
                 PIN 8T pins the high half of the V-Cache CCD (8 threads). PIN 16T pins the full
                 V-Cache CCD (16 threads). HTTP SPLIT (dual-CCD X3D only) keeps main loop + sampling
                 on V-Cache CCD0 while offloading HTTP/SSE streaming workers to compute CCD1
@@ -367,9 +366,9 @@ export default function RuntimeConfig() {
                 (OFF sets LLAMA_FAST_CPU_SAMPLING=0 for A/B).
               </p>
             </div>
-            <div className="flex flex-col items-end gap-1.5 flex-shrink-0">
-              <div className="flex items-center gap-1">
-                <span className="type-tiny font-mono cfg-mut--a70 mr-1">AFFINITY</span>
+            <div className={styles.chipCol}>
+              <div className={styles.chipGroup}>
+                <span className={styles.chipRowLabel}>AFFINITY</span>
                 <Chip
                   label="PIN 8T"
                   active={affinityMode === "auto"}
@@ -390,8 +389,8 @@ export default function RuntimeConfig() {
                 />
               </div>
               {affinityMode !== "off" && (
-                <div className="flex items-center gap-1">
-                  <span className="type-tiny font-mono cfg-mut--a70 mr-1">HTTP SPLIT</span>
+                <div className={styles.chipGroup}>
+                  <span className={styles.chipRowLabel}>HTTP SPLIT</span>
                   <Chip
                     label="CCD1"
                     active={status.cpu_http_split_ccd}
@@ -406,8 +405,8 @@ export default function RuntimeConfig() {
                   />
                 </div>
               )}
-              <div className="flex items-center gap-1">
-                <span className="type-tiny font-mono cfg-mut--a70 mr-1">FAST SAMPLING</span>
+              <div className={styles.chipGroup}>
+                <span className={styles.chipRowLabel}>FAST SAMPLING</span>
                 <Chip
                   label="ON"
                   active={status.cpu_fast_sampling}
@@ -423,7 +422,7 @@ export default function RuntimeConfig() {
               </div>
             </div>
           </div>
-          <p className="type-tiny font-mono cfg-mut--a70">
+          <p className={styles.foot}>
             {status.cpu_has_dual_ccd
               ? "Asymmetric dual-CCD X3D topology detected — HTTP SPLIT available."
               : "Single-CCD or symmetric CPU detected — HTTP SPLIT inactive."}{" "}
@@ -431,19 +430,19 @@ export default function RuntimeConfig() {
           </p>
         </div>
 
-        <div className="theme-surface-row rounded-sm p-3 flex flex-col gap-2">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <p className="type-body font-mono theme-accent-text tracking-wider">
+        <div className={styles.card}>
+          <div className={styles.head}>
+            <div className={styles.meta}>
+              <p className={styles.title}>
                 LARGE PAGES (2 MiB)
               </p>
-              <p className="type-tiny font-mono cfg-mut mt-0.5 leading-relaxed">
+              <p className={styles.desc}>
                 Uses Windows 2 MiB pages for host CPU weight arenas (&ge; 64 MiB) on DIO/none
                 loads — cuts page-table teardown on exit and reduces TLB pressure on large MoE
                 offloads. OFF sets GGML_NO_LARGE_PAGES=1 on spawned engines for A/B testing.
               </p>
             </div>
-            <div className="flex gap-1 flex-shrink-0">
+            <div className={styles.chipGroup}>
               <Chip
                 label="ON"
                 active={status.large_pages}
@@ -458,7 +457,7 @@ export default function RuntimeConfig() {
               />
             </div>
           </div>
-          <p className="type-tiny font-mono cfg-mut--a70">
+          <p className={styles.foot}>
             {status.large_pages_privilege
               ? "SeLockMemoryPrivilege held on this account."
               : "SeLockMemoryPrivilege not assigned — Windows will fall back to 4 KiB pages until Lock Pages in Memory is granted."}{" "}
@@ -466,13 +465,13 @@ export default function RuntimeConfig() {
           </p>
         </div>
 
-        <div className="theme-surface-row rounded-sm p-3 flex flex-col gap-2">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <p className="type-body font-mono theme-accent-text tracking-wider">
+        <div className={styles.card}>
+          <div className={styles.head}>
+            <div className={styles.meta}>
+              <p className={styles.title}>
                 MOE SMART CACHE
               </p>
-              <p className="type-tiny font-mono cfg-mut mt-0.5 leading-relaxed">
+              <p className={styles.desc}>
                 Persists per-model expert hotness profiles (MCP1) under config/cache/moe-profiles
                 to bulk-DMA pre-warm VRAM cache slots on boot (instant hot hit rate from token 1)
                 and unlock entropy-guided SMART layer trimming. NVMe prefetch runs a low-priority
@@ -480,9 +479,9 @@ export default function RuntimeConfig() {
                 below 15% prediction accuracy.
               </p>
             </div>
-            <div className="flex flex-col items-end gap-1.5 flex-shrink-0">
-              <div className="flex items-center gap-1">
-                <span className="type-tiny font-mono cfg-mut--a70 mr-1">PRE-WARM</span>
+            <div className={styles.chipCol}>
+              <div className={styles.chipGroup}>
+                <span className={styles.chipRowLabel}>PRE-WARM</span>
                 <Chip
                   label="ON"
                   active={status.moe_cache_prewarm}
@@ -496,8 +495,8 @@ export default function RuntimeConfig() {
                   onClick={() => void save({ moe_cache_prewarm: false })}
                 />
               </div>
-              <div className="flex items-center gap-1">
-                <span className="type-tiny font-mono cfg-mut--a70 mr-1">NVME PREFETCH</span>
+              <div className={styles.chipGroup}>
+                <span className={styles.chipRowLabel}>NVME PREFETCH</span>
                 <Chip
                   label="AUTO"
                   active={status.moe_cache_prefetch === "auto"}
@@ -519,18 +518,18 @@ export default function RuntimeConfig() {
               </div>
             </div>
           </div>
-          <p className="type-tiny font-mono cfg-mut--a70">
+          <p className={styles.foot}>
             Applied automatically on next MoE engine launch.
           </p>
         </div>
 
-        <div className="theme-surface-row rounded-sm p-3 flex flex-col gap-2">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <p className="type-body font-mono theme-accent-text tracking-wider">
+        <div className={styles.card}>
+          <div className={styles.head}>
+            <div className={styles.meta}>
+              <p className={styles.title}>
                 CUDA INTERNALS &amp; VITALS
               </p>
-              <p className="type-tiny font-mono cfg-mut mt-0.5 leading-relaxed">
+              <p className={styles.desc}>
                 Launch-time CUDA scheduler switches for diagnostics and A/B testing. GRAPH DEBUG
                 sets GGML_CUDA_GRAPH_DEBUG=1 to log the exact op whenever CUDA graphs fall back or
                 rebuild. PDL controls Programmatic Dependent Launch (GGML_CUDA_PDL=0 when OFF).
@@ -541,9 +540,9 @@ export default function RuntimeConfig() {
                 bottom-bezel VITALS eject tray.
               </p>
             </div>
-            <div className="flex flex-col items-end gap-1.5 flex-shrink-0">
-              <div className="flex items-center gap-1">
-                <span className="type-tiny font-mono cfg-mut--a70 mr-1">GRAPH DEBUG</span>
+            <div className={styles.chipCol}>
+              <div className={styles.chipGroup}>
+                <span className={styles.chipRowLabel}>GRAPH DEBUG</span>
                 <Chip
                   label="ON"
                   active={status.cuda_graph_debug}
@@ -557,8 +556,8 @@ export default function RuntimeConfig() {
                   onClick={() => void save({ cuda_graph_debug: false })}
                 />
               </div>
-              <div className="flex items-center gap-1">
-                <span className="type-tiny font-mono cfg-mut--a70 mr-1">CUDA PDL</span>
+              <div className={styles.chipGroup}>
+                <span className={styles.chipRowLabel}>CUDA PDL</span>
                 <Chip
                   label="ON"
                   active={status.cuda_pdl}
@@ -572,8 +571,8 @@ export default function RuntimeConfig() {
                   onClick={() => void save({ cuda_pdl: false })}
                 />
               </div>
-              <div className="flex items-center gap-1">
-                <span className="type-tiny font-mono cfg-mut--a70 mr-1">CUDA P2P</span>
+              <div className={styles.chipGroup}>
+                <span className={styles.chipRowLabel}>CUDA P2P</span>
                 <Chip
                   label="ON"
                   active={status.cuda_p2p}
@@ -587,8 +586,8 @@ export default function RuntimeConfig() {
                   onClick={() => void save({ cuda_p2p: false })}
                 />
               </div>
-              <div className="flex items-center gap-1">
-                <span className="type-tiny font-mono cfg-mut--a70 mr-1">BW FAST</span>
+              <div className={styles.chipGroup}>
+                <span className={styles.chipRowLabel}>BW FAST</span>
                 <Chip
                   label="ON"
                   active={status.cuda_blackwell_fast}
@@ -604,25 +603,25 @@ export default function RuntimeConfig() {
               </div>
             </div>
           </div>
-          <p className="type-tiny font-mono cfg-mut--a70">
+          <p className={styles.foot}>
             Engine needs restart (model reload) for these switches to take effect.
           </p>
         </div>
 
         {(status.cuda_p2p || status.cuda_blackwell_fast) && (
-          <div className="theme-surface-row rounded-sm p-3 flex flex-col gap-2">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <p className="type-body font-mono theme-accent-text tracking-wider">
+          <div className={styles.card}>
+            <div className={styles.head}>
+              <div className={styles.meta}>
+                <p className={styles.title}>
                   P2P ALLREDUCE &amp; BLACKWELL A/B TUNING
                 </p>
-                <p className="type-tiny font-mono cfg-mut mt-0.5 leading-relaxed">
+                <p className={styles.desc}>
                   Experimental launch knobs for A/B benchmarking P2P AllReduce decode overhead
                   (AR RING slots, CTA BLOCKS, local-VRAM SPIN) and Blackwell fast-path batch cutoff
                   (MIN BATCH + per-track MOE / FATTN gates). Only non-default values emit env vars.
                 </p>
               </div>
-              <div className="flex gap-1 flex-shrink-0">
+              <div className={styles.chipGroup}>
                 <Chip
                   label="DEFAULTS"
                   active={false}
@@ -646,14 +645,14 @@ export default function RuntimeConfig() {
                 />
               </div>
             </div>
-            <div className="flex flex-col gap-1.5">
+            <div className={styles.tuningRows}>
               {status.cuda_p2p && (
                 <>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="type-tiny font-mono cfg-mut--a70">
+                  <div className={styles.tuningRow}>
+                    <span className={styles.tuningLabel}>
                       AR RING (GGML_CUDA_AR_P2P_SLOTS — 2=L2-hot default; 16/32/64 for A/B)
                     </span>
-                    <div className="flex items-center gap-1 flex-shrink-0">
+                    <div className={styles.chipGroup}>
                       {[2, 16, 32, 64].map((v) => (
                         <Chip
                           key={v}
@@ -665,11 +664,11 @@ export default function RuntimeConfig() {
                       ))}
                     </div>
                   </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="type-tiny font-mono cfg-mut--a70">
+                  <div className={styles.tuningRow}>
+                    <span className={styles.tuningLabel}>
                       AR BLOCKS (GGML_CUDA_AR_P2P_BLOCKS — AUTO=8 CTAs; 1/2/4 for A/B)
                     </span>
-                    <div className="flex items-center gap-1 flex-shrink-0">
+                    <div className={styles.chipGroup}>
                       {[0, 1, 2, 4, 8].map((v) => (
                         <Chip
                           key={v}
@@ -681,11 +680,11 @@ export default function RuntimeConfig() {
                       ))}
                     </div>
                   </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="type-tiny font-mono cfg-mut--a70">
+                  <div className={styles.tuningRow}>
+                    <span className={styles.tuningLabel}>
                       AR SPIN (GGML_CUDA_AR_P2P_SPIN_NS — local VRAM arrival poll)
                     </span>
-                    <div className="flex items-center gap-1 flex-shrink-0">
+                    <div className={styles.chipGroup}>
                       {[0, 20, 100].map((v) => (
                         <Chip
                           key={v}
@@ -697,11 +696,11 @@ export default function RuntimeConfig() {
                       ))}
                     </div>
                   </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="type-tiny font-mono cfg-mut--a70">
+                  <div className={styles.tuningRow}>
+                    <span className={styles.tuningLabel}>
                       AR GRAPH (GGML_CUDA_AR_GRAPH — whole-model 1-graph/GPU over P2P AR)
                     </span>
-                    <div className="flex items-center gap-1 flex-shrink-0">
+                    <div className={styles.chipGroup}>
                       <Chip
                         label="ON"
                         active={status.cuda_ar_graph}
@@ -720,11 +719,11 @@ export default function RuntimeConfig() {
               )}
               {status.cuda_blackwell_fast && (
                 <>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="type-tiny font-mono cfg-mut--a70">
+                  <div className={styles.tuningRow}>
+                    <span className={styles.tuningLabel}>
                       BW MIN BATCH (GGML_CUDA_BLACKWELL_FAST_MIN_N — 64=default; &lt;32 hurts x24 TG)
                     </span>
-                    <div className="flex items-center gap-1 flex-shrink-0">
+                    <div className={styles.chipGroup}>
                       {[16, 24, 32, 64].map((v) => (
                         <Chip
                           key={v}
@@ -736,11 +735,11 @@ export default function RuntimeConfig() {
                       ))}
                     </div>
                   </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="type-tiny font-mono cfg-mut--a70">
+                  <div className={styles.tuningRow}>
+                    <span className={styles.tuningLabel}>
                       BW SUB-TRACKS (isolate MXFP8 MoE / FA / HC / Top-K / M-Pad sidecars for A/B)
                     </span>
-                    <div className="flex items-center gap-1 flex-shrink-0">
+                    <div className={styles.chipGroup}>
                       <Chip
                         label={`MOE ${status.cuda_bw_moe ? "ON" : "OFF"}`}
                         active={status.cuda_bw_moe}
@@ -773,11 +772,11 @@ export default function RuntimeConfig() {
                       />
                     </div>
                   </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="type-tiny font-mono cfg-mut--a70">
+                  <div className={styles.tuningRow}>
+                    <span className={styles.tuningLabel}>
                       BW REPACK (CACHE=persistent MXFP8 · STREAM/ASYNC=0 GiB on-the-fly)
                     </span>
-                    <div className="flex items-center gap-1 flex-shrink-0">
+                    <div className={styles.chipGroup}>
                       {(
                         [
                           { id: "cache", label: "CACHE" },
@@ -795,14 +794,14 @@ export default function RuntimeConfig() {
                       ))}
                     </div>
                   </div>
-                  <div className="flex items-center justify-between gap-2">
+                  <div className={styles.tuningRow}>
                     <span
-                      className="type-tiny font-mono cfg-mut--a70"
+                      className={styles.tuningLabel}
                       title="Opt-in CUDA persisting L2 window (clamped to GPU hardware cap: 80 MiB RTX PRO 6000 / 60 MiB RTX 5090). Measured fastest OFF on dense and Qwen4 MoE (cuBLASLt MXFP8 uses full 128 MiB normal L2); exposed for A/B."
                     >
                       L2 PERSIST MiB (GGML_CUDA_L2_PERSIST_MB — OFF=fastest default; HW cap 80M/60M)
                     </span>
-                    <div className="flex items-center gap-1 flex-shrink-0">
+                    <div className={styles.chipGroup}>
                       {[0, 16, 32, 48, 64].map((mb) => (
                         <Chip
                           key={mb}
@@ -817,54 +816,54 @@ export default function RuntimeConfig() {
                 </>
               )}
             </div>
-            <p className="type-tiny font-mono cfg-mut--a70">
+            <p className={styles.foot}>
               Engine needs restart (model reload) for tuning overrides to take effect.
             </p>
           </div>
         )}
 
-        <div className="theme-surface-row rounded-sm p-3 flex flex-col gap-2">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <p className="type-body font-mono theme-accent-text tracking-wider">
+        <div className={styles.card}>
+          <div className={styles.head}>
+            <div className={styles.meta}>
+              <p className={styles.title}>
                 TELEMETRY POLLING
               </p>
-              <p className="type-tiny font-mono cfg-mut mt-0.5 leading-relaxed">
+              <p className={styles.desc}>
                 Refresh cadence for the hardware monitor (GPU / CPU / RAM) and the app-wide engine
                 ticks (FUSION drives stderr log batching and SSE fusion meters, DISK I/O is the PDH
                 sampler). Lower is fresher and costs more CPU/GPU — 250 ms is 4 Hz, 100 ms is
                 10 Hz.
               </p>
             </div>
-            <div className="flex gap-1 flex-shrink-0">
+            <div className={styles.chipGroup}>
               <Chip label="DEFAULT" active={false} onClick={resetPoll} />
             </div>
           </div>
-          <div className="cfg-poll-rows flex flex-col gap-1.5">
+          <div className={styles.pollRows}>
             {MONITOR_ROWS.map(renderPollRow)}
-            <div className="cfg-poll-row cfg-poll-row--toggle">
-              <span className="cfg-poll-row__label">PCIE</span>
+            <div className={`${styles.pollRow} ${styles.pollRowToggle}`}>
+              <span className={styles.pollLabel}>PCIE</span>
               <span
-                className="cfg-poll-row__note"
+                className={styles.pollNote}
                 title="nvmlDeviceGetPcieThroughput costs ~32 ms per call per card. One card refreshes per scan, cached 1 s; OFF reads no link counters at all."
               >
                 Link counters ~32 ms/card — one card per scan, 1 s cache
               </span>
-              <div className="flex items-center gap-1 flex-shrink-0">
+              <div className={styles.chipGroup}>
                 <Chip label="ON" active={pcieOn} onClick={() => setPcie(true)} />
                 <Chip label="OFF" active={!pcieOn} onClick={() => setPcie(false)} />
               </div>
             </div>
-            <div className="cfg-poll-divider" aria-hidden="true" />
-            <div className="cfg-poll-row cfg-poll-row--toggle">
-              <span className="cfg-poll-row__label">ENGINE SSE</span>
+            <div className={styles.pollDivider} aria-hidden="true" />
+            <div className={`${styles.pollRow} ${styles.pollRowToggle}`}>
+              <span className={styles.pollLabel}>ENGINE SSE</span>
               <span
-                className="cfg-poll-row__note"
+                className={styles.pollNote}
                 title="Live /events/sse decode-progress cadence on llama-server (auto-scales up to 500 ms/slot above 8 busy slots). MIN suppresses mid-decode frames completely while keeping exact end-of-run TG / PP / SPEC ACC."
               >
                 Live decode stream (auto-scales at 9+ slots; MIN = end-of-run only)
               </span>
-              <div className="flex items-center gap-1 flex-shrink-0">
+              <div className={styles.chipGroup}>
                 {SSE_GEN_CADENCE_OPTIONS.map((opt) => (
                   <Chip
                     key={opt.ms}
@@ -877,7 +876,7 @@ export default function RuntimeConfig() {
             </div>
             {ENGINE_ROWS.map(renderPollRow)}
           </div>
-          <p className="type-tiny font-mono cfg-mut--a70">
+          <p className={styles.foot}>
             GPU background {gpuTiers.normal} ms · idle {gpuTiers.idle} ms. ENGINE SSE controls
             llama-server&apos;s live decode push rate (reconnects live, no engine restart). FUSION
             is the app render/stderr tick. DISK I/O only samples while a model boots. All changes

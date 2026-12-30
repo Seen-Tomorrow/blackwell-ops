@@ -1,4 +1,3 @@
-import "../styles/config-page.css";
 // Config tab shell — content only. Section switching lives in the app header
 // sub-rail (Layout). This file keeps the sub-tab body + PATHS panel.
 
@@ -36,6 +35,7 @@ import {
   type ConfigActor,
 } from "../lib/paramSurface";
 import type { ConfigSubTab } from "../lib/appNav";
+import styles from "./ConfigPage.module.css";
 
 interface ConfigPageProps {
   providers?: ProviderConfig[];
@@ -105,15 +105,15 @@ export default function ConfigPage({
     subTab === "distribution" && !factoryExportEnabled ? "providers" : subTab;
 
   return (
-    <div className="h-full flex flex-col overflow-hidden" data-config-page>
+    <div className={styles.page}>
       <TabPageHeader title="CONFIG" />
 
       {effectiveSub === "providers" ? (
-        <div className="flex-1 flex flex-col overflow-hidden min-h-0">
+        <div className={styles.subFill}>
           <EngineConfig />
         </div>
       ) : effectiveSub === "distribution" && factoryExportEnabled ? (
-        <div className="flex-1 flex flex-col overflow-hidden min-h-0">
+        <div className={styles.subFill}>
           <DistributionDevPanel />
         </div>
       ) : effectiveSub === "paths" ? (
@@ -125,7 +125,7 @@ export default function ConfigPage({
       ) : effectiveSub === "recovery" ? (
         <RecoveryConfig />
       ) : (
-        <div className="flex-1 flex flex-col overflow-hidden min-h-0">
+        <div className={styles.subFill}>
           <ParamConfigPanel
             providers={allProviders}
             selectedProviderId={selectedProviderId}
@@ -375,8 +375,8 @@ function ModelPathsPanel() {
 
   if (loading) {
     return (
-      <div className="flex-1 flex items-center justify-center">
-        <span className="type-body font-mono cfg-mut animate-pulse">LOADING PATHS...</span>
+      <div className={styles.loadingWrap}>
+        <span className={styles.loadingText}>LOADING PATHS...</span>
       </div>
     );
   }
@@ -426,7 +426,7 @@ function ModelPathsPanel() {
       }
       banner={
         pairReport || pathError ? (
-          <div className="flex flex-col gap-1.5 shrink-0">
+          <div className={styles.bannerStack}>
             {pairReport && <div className={configShellStyles.banner}>{pairReport}</div>}
             {pathError && (
               <div className={`${configShellStyles.banner} ${configShellStyles.bannerError}`}>
@@ -437,71 +437,68 @@ function ModelPathsPanel() {
         ) : null
       }
     >
-      {/* Scrollable storage body */}
-      <div className="space-y-4">
-        {/* Section 1: ACTIVE STORAGE — Default download library paired visually with SWAP store */}
-        <section className="space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="type-tiny font-mono tracking-widest uppercase cfg-acc">
+      <div className={styles.bodyStack}>
+        <section className={styles.section}>
+          <div className={styles.sectionHead}>
+            <span className={styles.sectionKicker}>
               ACTIVE STORAGE
             </span>
-            <span className="type-tiny font-mono cfg-mut">
+            <span className={styles.sectionNote}>
               Primary download destination &amp; shared SWAP extras store
             </span>
           </div>
 
-          <div className="industrial-panel-face cfg-bord--acc--a40 divide-y cfg-bord">
-            {/* Default Download Library */}
-            <div className="p-3.5">
+          <div className={`industrial-panel-face ${styles.storageCard}`}>
+            <div className={styles.storageBlock}>
               {defaultEntry ? (
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 mb-1 flex-wrap">
-                      <span className="px-1.5 py-0.5 type-label font-mono cfg-fill--a15 cfg-acc border cfg-bord--acc--a60 rounded-sm">
+                <div className={styles.rowBetween}>
+                  <div className={styles.rowMain}>
+                    <div className={styles.badgeLine}>
+                      <span className={styles.badgeAccent}>
                         DEFAULT LIBRARY
                       </span>
-                      <span className="type-body font-mono cfg-text font-semibold truncate">
+                      <span className={styles.entryTitle}>
                         {defaultEntry.label || defaultEntry.path}
                       </span>
-                      <span className="type-tiny font-mono cfg-mut">
+                      <span className={styles.entryHint}>
                         — new model downloads land here
                       </span>
                     </div>
-                    <div className="type-body font-mono cfg-text truncate">
+                    <div className={styles.entryPath}>
                       {displayModelPath(defaultEntry.path)}
                     </div>
-                    <div className="type-label font-mono cfg-mut mt-1">
+                    <div className={styles.entryMeta}>
                       {defaultUsage
                         ? `${defaultUsage.fileCount} ${defaultUsage.fileCount === 1 ? "model" : "models"} · ${formatBytes(defaultUsage.totalGgufBytes)}`
                         : "EMPTY"}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className={styles.actions}>
                     <button
                       onClick={() => handleRemovePath(defaultEntry.path)}
                       title="Unlink this folder from Blackwell OPS (your files on disk are never touched or deleted)"
-                      className="px-2.5 py-1 type-tiny font-mono border cfg-bord cfg-mut hover:cfg-bord--warn--a50 hover:cfg-warn transition-colors"
+                      className={styles.btnUnlink}
                     >
                       UNLINK
                     </button>
                   </div>
                 </div>
               ) : (
-                <div className="flex items-center justify-between gap-3">
+                <div className={styles.rowBetweenCenter}>
                   <div>
-                    <div className="flex items-center gap-2 mb-1">
-                      <span className="px-1.5 py-0.5 type-label font-mono border cfg-bord--warn--a40 cfg-warn rounded-sm">
+                    <div className={styles.badgeLineNowrap}>
+                      <span className={styles.badgeWarn}>
                         DEFAULT LIBRARY
                       </span>
-                      <span className="type-label font-mono cfg-mut">Not set yet</span>
+                      <span className={styles.entryHintLabel}>Not set yet</span>
                     </div>
-                    <p className="type-tiny font-mono cfg-mut">
+                    <p className={styles.entryHint}>
                       Pick an existing GGUF folder or create a new empty folder to receive downloads.
                     </p>
                   </div>
                   <button
                     onClick={handleAddPath}
-                    className="px-3 py-1 type-label font-mono border cfg-bord--acc--a60 cfg-acc hover:cfg-fill--a15 transition-colors shrink-0"
+                    className={styles.btnAccent}
                   >
                     + CHOOSE FOLDER
                   </button>
@@ -509,42 +506,43 @@ function ModelPathsPanel() {
               )}
             </div>
 
-            {/* SWAP Store — paired right under Default Library */}
-            <div className="p-3.5">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 mb-1 flex-wrap">
-                    <span className="px-1.5 py-0.5 type-label font-mono cfg-fill--a15 cfg-acc border cfg-bord--acc--a40 rounded-sm">
+            <div className={styles.storageDivider} />
+
+            <div className={styles.storageBlock}>
+              <div className={styles.rowBetween}>
+                <div className={styles.rowMain}>
+                  <div className={styles.badgeLine}>
+                    <span className={styles.badgeAccentSoft}>
                       SWAP STORE
                     </span>
-                    <span className="type-tiny font-mono cfg-mut">
+                    <span className={styles.entryHint}>
                       DRAFT HEADS · MMPROJ · ENGRAM
                     </span>
                     {store?.path ? (
-                      <span className="px-1.5 py-0.5 type-micro font-mono border cfg-bord cfg-mut rounded-sm">
+                      <span className={styles.badgeNeutral}>
                         {storeFollowsDefault ? "AUTO · UNDER DEFAULT" : "CUSTOM LOCATION"}
                       </span>
                     ) : null}
                   </div>
-                  <div className="type-body font-mono cfg-text truncate">
+                  <div className={styles.entryPath}>
                     {store?.path
                       ? displayModelPath(store.path)
                       : "Waiting for a default library — auto-creates <default>\\model_EXTRAS on first download"}
                   </div>
-                  <div className="type-label font-mono cfg-mut mt-1">
+                  <div className={styles.entryMeta}>
                     {store && store.exists
                       ? `${store.files} FILES · ${formatBytes(store.bytes)}`
                       : "EMPTY"}
-                    <span className="opacity-70 ml-2">
+                    <span className={styles.entryMetaHint}>
                       · picking a model library or drive root lands in its model_EXTRAS
                     </span>
                   </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
+                <div className={styles.actions}>
                   <button
                     onClick={changeStore}
                     disabled={storeBusy}
-                    className="px-3 py-1 type-label font-mono border cfg-bord--acc--a60 cfg-acc hover:cfg-fill--a15 transition-colors disabled:opacity-50"
+                    className={styles.btnAccent}
                   >
                     CHANGE
                   </button>
@@ -552,7 +550,7 @@ function ModelPathsPanel() {
                     onClick={moveStore}
                     disabled={storeBusy || !store?.exists || store.files === 0}
                     title="Move every SWAP file to another folder and re-point the setting"
-                    className="px-3 py-1 type-label font-mono border cfg-bord cfg-mut hover:cfg-fill--a15 transition-colors disabled:opacity-40"
+                    className={styles.btnNeutral}
                   >
                     {storeBusy ? "WORKING…" : "MOVE…"}
                   </button>
@@ -562,57 +560,56 @@ function ModelPathsPanel() {
           </div>
         </section>
 
-        {/* Section 2: ADDITIONAL LINKED LIBRARIES */}
         {additionalPaths.length > 0 && (
-          <section className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="type-tiny font-mono tracking-widest uppercase cfg-mut">
+          <section className={styles.section}>
+            <div className={styles.sectionHead}>
+              <span className={styles.sectionKickerMuted}>
                 ADDITIONAL LINKED LIBRARIES ({additionalPaths.length})
               </span>
-              <span className="type-tiny font-mono cfg-mut">
+              <span className={styles.sectionNote}>
                 Merged into catalog alongside the default library
               </span>
             </div>
 
-            <div className="space-y-2">
+            <div className={styles.extraList}>
               {additionalPaths.map((entry) => {
                 const usage = getUsage(entry.path);
                 return (
                   <div
                     key={entry.path}
-                    className="industrial-panel-face p-3 cfg-bord transition-colors"
+                    className={`industrial-panel-face ${styles.extraCard}`}
                   >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 mb-1">
-                          <span className="type-body font-mono cfg-text truncate">
+                    <div className={styles.rowBetween}>
+                      <div className={styles.rowMain}>
+                        <div className={styles.badgeLineNowrap}>
+                          <span className={styles.entryTitlePlain}>
                             {entry.label || entry.path}
                           </span>
                         </div>
-                        <div className="type-label font-mono cfg-mut truncate">
+                        <div className={styles.entrySubPath}>
                           {displayModelPath(entry.path)}
                         </div>
                         {usage && (
-                          <div className="flex items-center gap-3 mt-1.5">
-                            <span className="type-tiny font-mono cfg-mut--a70">
+                          <div className={styles.usageRow}>
+                            <span className={styles.usageText}>
                               {usage.fileCount} {usage.fileCount === 1 ? "model" : "models"} · {formatBytes(usage.totalGgufBytes)}
                             </span>
                           </div>
                         )}
                       </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      <div className={styles.actionsTight}>
                         <button
                           onClick={() => handleSetDefault(entry.path)}
                           title="Make this your primary download library"
-                          className="px-2 py-0.5 type-tiny font-mono border cfg-bord--warn--a30 cfg-warn--a70 hover:cfg-fill--warn--a10 transition-colors"
+                          className={styles.btnSetDefault}
                         >
                           SET AS DEFAULT
                         </button>
                         <button
                           onClick={() => handleRemovePath(entry.path)}
                           title="Unlink this folder from Blackwell OPS (your files on disk are never touched or deleted)"
-                          className="px-2 py-0.5 type-tiny font-mono border cfg-bord cfg-mut hover:cfg-bord--warn--a50 hover:cfg-warn transition-colors"
+                          className={`${styles.btnUnlink} ${styles.btnUnlinkCompact}`}
                         >
                           UNLINK
                         </button>
@@ -626,8 +623,7 @@ function ModelPathsPanel() {
         )}
       </div>
 
-      {/* Footer hint */}
-      <div className="pt-2 border-t cfg-bord type-tiny font-mono cfg-mut--a50">
+      <div className={styles.footer}>
         {paths.length === 0
           ? "NO MODEL LIBRARY LINKED — ADD OR CREATE A FOLDER TO ENABLE DOWNLOADS AND SCANNING"
           : `DOWNLOADS GO TO ${defaultEntry?.label || "DEFAULT LIBRARY"} · CATALOG MERGES ALL ${paths.length} ${paths.length === 1 ? "FOLDER" : "FOLDERS"} · UNLINK NEVER DELETES FILES`}

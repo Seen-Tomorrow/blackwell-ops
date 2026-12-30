@@ -5,6 +5,7 @@ import {
   type ConfigParamLegendState,
 } from "../lib/storage";
 import { configShellStyles } from "./ConfigTabShell";
+import styles from "./ConfigParamLegend.module.css";
 
 interface ConfigParamLegendProps {
   editorUnlocked: boolean;
@@ -19,9 +20,7 @@ function LegendChip({
   className: string;
 }) {
   return (
-    <span
-      className={`inline-flex items-center justify-center min-w-[2rem] px-1.5 py-0.5 type-body font-mono rounded-sm ${className}`}
-    >
+    <span className={`${styles.chip} ${className}`}>
       {children}
     </span>
   );
@@ -29,9 +28,9 @@ function LegendChip({
 
 function LegendRow({ chip, label }: { chip: ReactNode; label: string }) {
   return (
-    <div className="flex items-center gap-2 min-w-0">
-      <div className="flex-shrink-0 w-14 flex justify-center">{chip}</div>
-      <span className="type-tiny font-mono config-muted leading-snug">{label}</span>
+    <div className={styles.row}>
+      <div className={styles.chipSlot}>{chip}</div>
+      <span className={styles.rowLabel}>{label}</span>
     </div>
   );
 }
@@ -44,11 +43,11 @@ function LegendSection({
   children: ReactNode;
 }) {
   return (
-    <div className="min-w-0">
-      <div className="type-micro font-mono config-muted uppercase tracking-widest mb-1.5">
+    <div className={styles.section}>
+      <div className={styles.sectionTitle}>
         {title}
       </div>
-      <div className="space-y-1">{children}</div>
+      <div className={styles.sectionBody}>{children}</div>
     </div>
   );
 }
@@ -70,7 +69,7 @@ export default function ConfigParamLegend({
 
   if (!editorUnlocked) {
     return (
-      <span className={`${configShellStyles.hint} config-param-legend config-param-legend--locked`}>
+      <span className={configShellStyles.hint}>
         Unlock EDITOR to customize values or add CLI flags · RESET TO DEFAULTS restores the shipped preset.
       </span>
     );
@@ -81,27 +80,27 @@ export default function ConfigParamLegend({
       <button
         type="button"
         onClick={() => setLegendState(true)}
-        className={`${configShellStyles.btn} config-param-legend config-param-legend--collapsed`}
+        className={configShellStyles.btn}
         title="Show value chip and control legend"
       >
         <span>LEGEND</span>
-        <span className="opacity-60">▶</span>
+        <span className={styles.collapsedArrow}>▶</span>
       </button>
     );
   }
 
   return (
-    <div className="config-param-legend config-form-panel rounded-sm p-2.5 max-w-[440px]">
+    <div className={styles.panel}>
       <button
         type="button"
         onClick={() => setLegendState(false)}
-        className="flex items-center justify-between gap-2 w-full type-micro font-mono config-muted uppercase tracking-widest mb-2 hover:cfg-acc--a80 transition-colors"
+        className={styles.toggle}
         title="Collapse legend"
       >
         <span>Legend</span>
-        <span className="type-tiny leading-none opacity-60">▼</span>
+        <span className={styles.toggleArrow}>▼</span>
       </button>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3">
+      <div className={styles.grid}>
         <LegendSection title="Value chips">
           <LegendRow
             chip={
@@ -137,7 +136,7 @@ export default function ConfigParamLegend({
           />
           <LegendRow
             chip={
-              <LegendChip className="value-chip value-chip--hidden line-through opacity-40">
+              <LegendChip className={`value-chip value-chip--hidden ${styles.chipHidden}`}>
                 old
               </LegendChip>
             }
@@ -146,11 +145,11 @@ export default function ConfigParamLegend({
         </LegendSection>
 
         <LegendSection title="Controls">
-          <LegendRow chip={<span className="type-sm font-mono cfg-acc--a70">*</span>} label="Set as default" />
-          <LegendRow chip={<span className="type-sm font-mono cfg-dng">×</span>} label="Delete custom value" />
+          <LegendRow chip={<span className={`${styles.glyphAcc} ${styles.glyphSm}`}>*</span>} label="Set as default" />
+          <LegendRow chip={<span className={`${styles.glyphDng} ${styles.glyphSm}`}>×</span>} label="Delete custom value" />
           <LegendRow
             chip={
-              <svg width="12" height="12" viewBox="0 0 24 24" className="cfg-acc--a50">
+              <svg width="12" height="12" viewBox="0 0 24 24" className={styles.glyphAcc}>
                 <path
                   d="M3 12s4-7 9-7 9 7 9 7-4 7-9 7-9-7-9-7z"
                   fill="none"
@@ -162,29 +161,29 @@ export default function ConfigParamLegend({
             }
             label="Hide or show value"
           />
-          <LegendRow chip={<span className="type-md font-mono cfg-inf">R</span>} label="Restore factory row" />
-          <LegendRow chip={<span className="type-body font-mono cfg-mut">◯</span>} label="Hide catalog-added row" />
-          <LegendRow chip={<span className="type-md font-mono cfg-acc--a50">E</span>} label="Edit catalog-added param" />
-          <LegendRow chip={<span className="type-md font-mono cfg-dng">D</span>} label="Delete catalog-added param" />
+          <LegendRow chip={<span className={`${styles.glyphAcc} ${styles.glyphMd}`}>R</span>} label="Restore factory row" />
+          <LegendRow chip={<span className={`${styles.glyphMut} ${styles.glyphBody}`}>◯</span>} label="Hide catalog-added row" />
+          <LegendRow chip={<span className={`${styles.glyphAcc} ${styles.glyphMd}`}>E</span>} label="Edit catalog-added param" />
+          <LegendRow chip={<span className={`${styles.glyphDng} ${styles.glyphMd}`}>D</span>} label="Delete catalog-added param" />
           {isDevActor && (
             <>
-              <LegendRow chip={<span className="type-body font-mono cfg-mut">☰</span>} label="Drag to reorder (DEV)" />
-              <LegendRow chip={<span className="type-tiny font-mono cfg-acc--a70">ESS</span>} label="Curate Essentials (DEV)" />
+              <LegendRow chip={<span className={`${styles.glyphMut} ${styles.glyphBody}`}>☰</span>} label="Drag to reorder (DEV)" />
+              <LegendRow chip={<span className={`${styles.glyphAcc} ${styles.glyphTiny}`}>ESS</span>} label="Curate Essentials (DEV)" />
               <LegendRow
-                chip={<span className="type-micro font-mono cfg-mut px-1 border cfg-bord rounded-sm">REN</span>}
+                chip={<span className={styles.glyphRen}>REN</span>}
                 label="Rename group (DEV)"
               />
             </>
           )}
         </LegendSection>
       </div>
-      <p className="mt-2 pt-2 border-t cfg-bord--a25 type-micro font-mono config-muted leading-relaxed">
+      <p className={styles.note}>
         Factory parameter rows are wired to cockpit controls: add/delete your own values, hide/show shipped options, or change defaults.
       </p>
-      <p className="mt-1 type-micro font-mono config-muted leading-relaxed">
-        Params added via <span className="cfg-warn">+ ADD NEW FROM CATALOG</span> appear at the top in{" "}
-        <span className="cfg-warn">USER-ADDED-FROM-CATALOG</span> with full edit &amp; delete control.{" "}
-        <span className="cfg-mut">RESET TO DEFAULTS</span> restores the shipped template immediately while keeping binaries, endpoints, and per-model settings.
+      <p className={styles.noteSub}>
+        Params added via <span className={styles.noteWarn}>+ ADD NEW FROM CATALOG</span> appear at the top in{" "}
+        <span className={styles.noteWarn}>USER-ADDED-FROM-CATALOG</span> with full edit &amp; delete control.{" "}
+        <span className={styles.noteMut}>RESET TO DEFAULTS</span> restores the shipped template immediately while keeping binaries, endpoints, and per-model settings.
       </p>
     </div>
   );

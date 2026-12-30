@@ -10,6 +10,7 @@ import {
   type CatalogIdentityParam,
 } from "../lib/catalog";
 import { CATALOG_BLOCKED_PARAM_KEYS } from "../lib/paramSurface";
+import styles from "./ParamCatalogSearch.module.css";
 
 interface ParamCatalogSearchProps {
   providerId: string;
@@ -119,26 +120,21 @@ export default function ParamCatalogSearch({
 
   return (
     <div
-      className="fixed inset-0 bg-black/70 z-50 flex items-start justify-center pt-14"
+      className={styles.backdrop}
       onClick={onClose}
     >
       <div
-        className="param-catalog-modal config-form-panel rounded-sm w-full max-w-3xl mx-4 max-h-[80vh] flex flex-col shadow-2xl"
+        className={styles.modal}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 config-section-bar flex-shrink-0">
-          <div className="flex items-center gap-3">
-            <h2 className="type-sm font-mono theme-accent-text tracking-widest">PARAMETER CATALOG</h2>
-            <span className="type-label font-mono config-muted">
+        <div className={styles.bar}>
+          <div className={styles.headLeft}>
+            <h2 className={styles.title}>PARAMETER CATALOG</h2>
+            <span className={styles.count}>
               {loading ? "LOADING..." : `${entries.length} params`}
             </span>
             {!loading && (
-              <span className={`type-tiny font-mono px-1.5 py-0.5 rounded-sm tracking-wide ${
-                editorUnlocked
-                  ? "border cfg-bord--warn--a50 cfg-warn cfg-fill--warn--a10"
-                  : "border cfg-bord config-muted"
-              }`}>
+              <span className={`${styles.badge}${editorUnlocked ? ` ${styles.badgeUnfiltered}` : ""}`}>
                 {editorUnlocked
                   ? "UNFILTERED list — be reasonable with what you add!"
                   : "FILTERED"}
@@ -147,43 +143,41 @@ export default function ParamCatalogSearch({
           </div>
           <button
             onClick={onClose}
-            className="config-muted hover:theme-accent-text transition-colors text-lg leading-none"
+            className={styles.closeBtn}
           >
             ✕
           </button>
         </div>
 
-        {/* Search */}
-        <div className="px-4 py-3 config-section-bar flex-shrink-0">
+        <div className={styles.barSearch}>
           <input
             ref={inputRef}
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search by flag, label, description..."
-            className="config-input w-full type-sm font-mono px-3 py-2 rounded-sm"
+            className={styles.input}
           />
         </div>
 
-        {/* Results */}
-        <div className="flex-1 overflow-y-auto eink-scrollbar p-3 min-h-0 space-y-1.5">
+        <div className={`${styles.results} eink-scrollbar`}>
           {loading && (
-            <div className="flex items-center justify-center py-16 config-muted type-body font-mono animate-pulse tracking-wider">
+            <div className={styles.stateLoading}>
               RUNNING {providerId.toUpperCase()} --help...
             </div>
           )}
 
           {error && (
-            <div className="flex items-center justify-center py-12 cfg-dng type-body font-mono">
-              <div className="text-center space-y-1">
-                <div className="font-semibold tracking-wider">CATALOG PARSE FAILED</div>
-                <div className="config-muted">{error}</div>
+            <div className={styles.stateError}>
+              <div>
+                <div className={styles.stateErrorTitle}>CATALOG PARSE FAILED</div>
+                <div className={styles.stateErrorSub}>{error}</div>
               </div>
             </div>
           )}
 
           {!loading && !error && filtered.length === 0 && (
-            <div className="flex items-center justify-center py-16 config-muted type-body font-mono tracking-wider">
+            <div className={styles.stateEmpty}>
               {query ? "NO MATCHES" : "NO PARAMETERS AVAILABLE"}
             </div>
           )}
@@ -194,22 +188,20 @@ export default function ParamCatalogSearch({
             return (
               <div
                 key={rowKey}
-                className={`config-provider-card rounded-sm transition-colors ${
-                  status !== "free" ? "opacity-50" : "hover:border-[color:var(--border-strong)]"
-                }`}
+                className={`${styles.card}${status !== "free" ? ` ${styles.cardDimmed}` : ""}`}
               >
-                <div className="flex items-center gap-2 px-3 pt-2.5 pb-1">
-                  <span className="type-md font-mono font-semibold tracking-tight">
+                <div className={styles.cardTop}>
+                  <span className={styles.cardLabel}>
                     {entry.label}
                   </span>
-                  <div className="flex-1" />
+                  <div className={styles.spacer} />
                   {status === "active" ? (
-                    <span className="value-chip-active type-tiny font-mono px-2 py-1 rounded-sm tracking-wider">
+                    <span className={`value-chip-active ${styles.chipActive}`}>
                       ACTIVE
                     </span>
                   ) : status === "system" ? (
                     <span
-                      className="type-tiny font-mono px-2 py-1 rounded-sm tracking-wider border cfg-bord--acc--a35 cfg-acc--a80"
+                      className={styles.chipSystem}
                       title="SYSTEM / cockpit chrome — not addable"
                     >
                       SYSTEM
@@ -218,31 +210,31 @@ export default function ParamCatalogSearch({
                     <button
                       type="button"
                       onClick={() => handleAdd(entry)}
-                      className="value-chip-active type-label font-mono px-3 py-1 rounded-sm tracking-wider"
+                      className={`value-chip-active ${styles.btnAdd}`}
                     >
                       ADD
                     </button>
                   )}
                 </div>
 
-                <div className="px-3 pb-2.5 flex items-baseline gap-2 min-h-[1.5em]">
-                  <span className="type-body font-mono theme-accent-text opacity-80 shrink-0">
+                <div className={styles.cardBottom}>
+                  <span className={styles.flag}>
                     {entry.flag}
                     {entry.short && (
-                      <span className="config-muted ml-1">{entry.short}</span>
+                      <span className={styles.shortFlag}>{entry.short}</span>
                     )}
                   </span>
 
                   {entry.default_value !== undefined && entry.default_value !== null && (
                     <>
-                      <span className="type-tiny config-muted opacity-40">·</span>
-                      <span className="type-label font-mono config-muted shrink-0">
+                      <span className={styles.dot}>·</span>
+                      <span className={styles.defVal}>
                         default: {String(entry.default_value)}
                       </span>
                     </>
                   )}
 
-                  <span className="flex-1 min-w-0 type-body config-muted leading-relaxed break-words">
+                  <span className={styles.desc}>
                     {entry.description}
                   </span>
                 </div>
@@ -251,12 +243,11 @@ export default function ParamCatalogSearch({
           })}
         </div>
 
-        {/* Footer */}
-        <div className="px-4 py-2.5 config-section-bar flex items-center justify-between flex-shrink-0">
-          <span className="type-label font-mono config-muted">
+        <div className={styles.barFooter}>
+          <span className={styles.footerMeta}>
             {filtered.length} of {entries.length} shown
           </span>
-          <span className="type-label font-mono config-muted tracking-wider">
+          <span className={styles.footerHint}>
             ESC to close
           </span>
         </div>

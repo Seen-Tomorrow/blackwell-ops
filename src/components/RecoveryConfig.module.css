@@ -1,7 +1,156 @@
+/* Co-located styles for RecoveryConfig (replaces .config-form-panel bezel face and Tailwind). */
+
 .emphasis {
   color: var(--text);
 }
 
 .backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
   background: color-mix(in srgb, var(--bg) 72%, transparent);
+}
+
+.modalCard {
+  background-color: var(--bezel);
+  background-image:
+    var(--bezel-tex-active),
+    var(--bezel-sheen-active);
+  border: 1px solid color-mix(in srgb, var(--edge-lo) 55%, var(--border));
+  border-radius: 2px;
+  padding: 1.5rem;
+  max-width: 28rem;
+  width: 100%;
+  box-shadow: 0 25px 50px -12px rgb(0 0 0 / 55%);
+}
+
+.modalTitle {
+  margin: 0 0 0.75rem;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  line-height: 1rem;
+  color: var(--accent);
+  letter-spacing: 0.1em;
+}
+
+.modalBody {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-bottom: 1.25rem;
+  font-family: var(--font-mono);
+  font-size: var(--type-body);
+  line-height: 1.625;
+  color: var(--text-muted);
+}
+
+.modalBody p {
+  margin: 0;
+}
+
+.modalBodyPspaced {
+  margin-top: 0.25rem;
+}
+
+.modalMuted {
+  color: var(--text-muted);
+}
+
+.modalWarn {
+  color: color-mix(in srgb, var(--warn) 80%, transparent);
+}
+
+.modalActions {
+  display: flex;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}
+
+.modalBtn {
+  padding: 0.25rem 0.75rem;
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  border-radius: 2px;
+}
+
+.modalBtn:disabled {
+  opacity: 0.4;
+}
+
+.modalBtnWarn {
+  color: color-mix(in srgb, var(--warn) 90%, transparent);
+  border-color: color-mix(in srgb, var(--warn) 40%, transparent);
+}
+
+.sections {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.panel {
+  background-color: var(--bezel);
+  background-image:
+    var(--bezel-tex-active),
+    var(--bezel-sheen-active);
+  border: 1px solid color-mix(in srgb, var(--edge-lo) 55%, var(--border));
+  border-radius: 2px;
+  padding: 1rem;
+}
+
+.panelWarn {
+  border-color: color-mix(in srgb, var(--warn) 20%, transparent);
+}
+
+.heading {
+  margin: 0 0 0.375rem;
+  font-family: var(--font-mono);
+  font-size: var(--type-body);
+  color: var(--accent);
+  letter-spacing: 0.05em;
+}
+
+.headingWarn {
+  color: var(--warn);
+}
+
+.copy {
+  margin: 0 0 0.75rem;
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  line-height: 1.625;
+  color: var(--text-muted);
+}
+
+.list {
+  margin: 0 0 0.75rem;
+  padding-left: 1rem;
+  list-style-type: disc;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  line-height: 1.625;
+  color: var(--text-muted);
+}
+
+.notText {
+  color: var(--accent-bright);
+}
+
+.actionBtn {
+  padding: 0.25rem 0.625rem;
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  border-radius: 2px;
+}
+
+.actionBtnWarn {
+  color: color-mix(in srgb, var(--warn) 90%, transparent);
+  border-color: color-mix(in srgb, var(--warn) 30%, transparent);
 }

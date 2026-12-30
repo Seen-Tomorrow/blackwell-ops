@@ -22,9 +22,10 @@ import {
   SPEC_PROFILE_DFLASH,
 } from "../lib/specProfiles";
 import SliderParam from "./SliderParam";
+import styles from "./EngineParamGroups.module.css";
 
 const PARAM_LABEL_CLASS =
-  "font-mono w-24 flex-shrink-0 uppercase tracking-wider truncate type-label cfg-mut";
+  `font-mono w-24 flex-shrink-0 uppercase tracking-wider truncate type-label ${styles.labelColor}`;
 
 function paramChipClass(active: boolean): string {
   // Segment-rail options (config-value-segment) — same language as cockpit flags / VRAM bezel.
@@ -238,10 +239,10 @@ export function renderParamRow(
         data-param-row
         className={`ctx-slider-param-row flex items-start min-h-[22px] ${isLocked ? "opacity-50" : ""}`}
       >
-        {isUserAdded && <div className="w-0.5 h-4 flex-shrink-0 cfg-fill--warn--a40 mr-1.5 mt-0.5" />}
+        {isUserAdded && <div className={`w-0.5 h-4 flex-shrink-0 ${styles.userBar} mr-1.5 mt-0.5`} />}
         {!isUserAdded && <div className="w-0.5 h-4 flex-shrink-0 mr-1.5 mt-0.5" />}
         <span
-          className={`ctx-slider-param-label ${PARAM_LABEL_CLASS} mt-0.5 ${def.key === "ctx" && ctxPerSlot > 0 ? "!w-auto max-w-[40%]" : ""} ${isUserAdded ? "cfg-warn--a80" : ""}`}
+          className={`ctx-slider-param-label ${PARAM_LABEL_CLASS} mt-0.5 ${def.key === "ctx" && ctxPerSlot > 0 ? "!w-auto max-w-[40%]" : ""} ${isUserAdded ? styles.userLabel : ""}`}
           title={def.key === "ctx" && ctxPerSlot > 0
             ? `${formatCtxChipLabel(ctxNumeric)} (${ctxNumeric}) ÷ ${ctxSlotCount} slots = ${formatCtxChipLabel(ctxPerSlot)} per slot`
             : def.label}
@@ -273,10 +274,10 @@ export function renderParamRow(
 
   return (
     <div key={paramRowKey(def, rowIdx)} data-param-row className={`flex items-start min-h-[22px] ${isLocked ? 'opacity-50' : ''}`}>
-      {isUserAdded && <div className="w-0.5 h-4 flex-shrink-0 cfg-fill--warn--a40 mr-1.5 mt-0.5" />}
+      {isUserAdded && <div className={`w-0.5 h-4 flex-shrink-0 ${styles.userBar} mr-1.5 mt-0.5`} />}
       {!isUserAdded && <div className="w-0.5 h-4 flex-shrink-0 mr-1.5 mt-0.5" />}
       <span
-        className={`${PARAM_LABEL_CLASS} mt-0.5 ${isUserAdded ? 'cfg-warn--a80' : ''}`}
+        className={`${PARAM_LABEL_CLASS} mt-0.5 ${isUserAdded ? styles.userLabel : ""}`}
         title={def.label}
       >
         {specSimpleMode && def.key === "spec_type" ? "MODE" : def.label}
@@ -350,7 +351,7 @@ export function renderParamGroup(
 
   const isCollapsed = collapsedGroups.has(group.id);
   const headerClass =
-    "config-group-header flex items-center gap-1.5 type-tiny font-mono tracking-widest uppercase mb-2 pb-1 border-b cfg-bord--a30 w-full";
+    `config-group-header flex items-center gap-1.5 type-tiny font-mono tracking-widest uppercase mb-2 pb-1 border-b ${styles.headerBorder} w-full`;
 
   return (
     <div key={group.id}>
