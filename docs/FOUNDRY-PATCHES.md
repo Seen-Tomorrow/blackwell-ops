@@ -151,13 +151,18 @@ and compatible with both CUDA 13.4 (`edge`, multi-arch `sm_86;sm_89;sm_120a`) an
     `IQ2_XS`, `IQ2_S`, `IQ3_XXS`, `IQ3_S` (up to `+88.0%` lossless PP on `Qwen3.8-Flash-Next-IQ3_S`),
     and `IQ4_NL`.
 
-- **`ggml-master-blackwell-fattn.patch`** (`EXP`, 3 files: `bw-fattn.{cu,cuh}`, `fattn.cu +4`)
+- **`ggml-master-blackwell-fattn.patch`** (`EXP`, 4 files: `bw-fattn.{cu,cuh}`, `bw-tma.cuh`, `fattn.cu +4`)
   - **Purpose:** Self-contained `sm_120a` MXFP8 FlashAttention prefill kernel (`Q >= 64`, `KV >= 512`)
-    supporting `D ∈ {64, 128, 256, 512}`, `F16`/`BF16`/`Q8_0` KV, attention `sinks` (`dst->src[4]`),
-    `kv_rows` indirection (`dst->src[5]`), 2-stage `cp.async.cg.16`, `ldmatrix.m8n8.x4`, `nsm`-adaptive
-    `split_kv`, and a dedicated zero-spill 2-D-warp split-D `D=512` MLA kernel (`DKQ=576, DV=512` /
-    `DKQ=192, DV=128`) with per-query sparse compaction (`n_kv_max`, `BR=64`/`BR=32`) for DeepSeek-V4.1
-    (+40–108% vs upstream `fattn-mma-f16`).
+    supporting `D ∈ {64, 128, 256, 512}`, `F16`/`BF16`/`Q8_0`/`F8_E4M3` KV, attention `sinks`
+    (`dst->src[4]`), `kv_rows` indirection (`dst->src[5]`), single-CTA **TMA (`cp.async.bulk` +
+    hardware sleep-wait `mbarrier` + zero-padding `64B`/`128B`/`32B` XOR-swizzled SMEM)** for all
+    dense `D ∈ {64, 128, 256, 512}` (`GGML_CUDA_BW_TMA`, default follows `FAST`, `/vitals`
+    `bw_fast_tma`, `+22%–40%` kernel speedup on PRO 6000 / `+22%–50%` on RTX 5090, `+5%–9.5%`
+    end-to-end long-context prefill, 100% bit-exact vs `cp.async.cg.16` fallback), `ldmatrix.m8n8.x4`,
+    `nsm`-adaptive `split_kv`, and a dedicated zero-spill 2-D-warp split-D `D=512` MLA kernel
+    (`DKQ=576, DV=512` / `DKQ=192, DV=128`) with per-query sparse compaction (`n_kv_max`,
+    `BR=64`/`BR=32`, staying on 256-thread parallel `cp.async.cg.16` for scattered rows) for
+    DeepSeek-V4.1 (+40–108% vs upstream `fattn-mma-f16`).
 
 - **`bw-hc.cuh` / `bw-topk-rows.cuh` / `bw-l2.{cu,cuh}` / `bw-dma.{cu,cuh}` (Blackwell Fork Sidecars — `llama.cpp-blackwell` `blackwell-exp`):**
   - **Dedicated Hardware Copy Engines & Reusable Pinned State Pool (`bw-dma.{cu,cuh}`, `batch-copy.{cu,cuh}`, `ggml-cuda.cu`, `ggml-backend.cpp`, `ggml-backend-meta.cpp`, `common.{h,cpp}`, `llama-context.cpp`, `server-context.cpp`, `GGML_CUDA_BW_DMA`, default follows `FAST`):**

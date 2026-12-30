@@ -80,10 +80,31 @@ All kernel work follows the **isolated sidecar** rule (`ggml/src/ggml-cuda/bw-*.
 
 ---
 
-### Track #3 — Single-CTA TMA (`cp.async.bulk` + `mbarrier`) in `bw-moe` / `bw-fattn`
-- **Status:** **NEXT (Queued)**
-- **Idle Silicon:** Per-SM Blackwell **Tensor Memory Accelerator (TMA)** hardware unit (`cp.async.bulk` / `cp.async.bulk.tensor` + asynchronous transaction barriers). Currently **0 uses** in `llama.cpp-blackwell`; `bw-moe.cuh` and `bw-fattn.cu` still use Ampere per-thread `cp.async`.
-- **Expected Impact:** Realistic **+3% to +10%** SM efficiency win in SMEM/compute-bound `bw-moe` and `bw-fattn` tiles via single-thread async tile issue, reduced register pressure, and hardware zero-padding/swizzle.
+### Track #3 — Single-CTA TMA (`cp.async.bulk` + `mbarrier`) in `bw-fattn` (Zero-Padding XOR-Swizzled SMEM)
+- **Status:** **SHIPPED**
+- **Idle Silicon Activated:** Per-SM Blackwell **Tensor Memory Accelerator (TMA)** (`cp.async.bulk.shared::cta.global.mbarrier::complete_tx::bytes`) + hardware asynchronous transaction barriers (`mbarrier.init` / `arrive.expect_tx` / sleep-wait `try_wait.parity` with `10 ms` hardware suspend hint). Header-only inline PTX in `bw-tma.cuh` — zero `CUtensorMap` / `cuda.lib` driver dependency and **100% CUDA-graph capture safe**.
+- **Design (`bw-tma.cuh`, `bw-fattn.cu`, `bw-common.cuh`, `ggml-cuda.cu`, `GGML_CUDA_BW_TMA`, default follows `FAST`):**
+  - **Pre-swizzled ephemeral Stage-1 buffers (1 XOR, 0 extra memory traffic):** Stage 1A (`k_bw_fattn_quant_k*`) XOR-swizzles `K_fp8` stores in-place (`64B` swizzle `((kv >> 1) & 3)` for `D=64`, `128B` swizzle `(kv & 7)` for `D=128/256/512`) and Stage 1B (`k_bw_fattn_quant_v*`) applies `32B` XOR swizzle `((d_glob >> 2) & 1)` across `F16`/`BF16`/`Q8_0`/`F8_E4M3` KV caches.
+  - **Zero-padding SMEM & 4-instruction bulk issue:** Eliminates all bank-conflict padding (`K_STRIDE: D+16 → D`, `V_STRIDE: 48 → 32` / `-33%` V SMEM, cutting total SMEM `-19%` to `-26%` across `D=64/128/256/512`), replaces `1,056–1,536` per-thread `cp.async.cg.16` calls per KV block with **4 single-thread (`tid == 0`) `cp.async.bulk` calls**, cuts per-block `__syncthreads()` from `2 → 1`, overlaps block-0 TMA with `Q` load/quantization, and drops register usage by `10–12` regs on `D=64/128` (`0` spills across all dense head dims; `D=128` uses `MIN_BLKS=1` while sustaining 2 CTAs/SM at `198` regs / `33.1 KB`).
+  - **Hardware sleep-wait `mbarrier` (`10000000` ns hint):** Suspends waiting warps in hardware instead of busy-spinning, freeing SM warp-scheduler slots for sibling CTAs and avoiding TDP power throttling on long sweeps.
+  - **`/vitals`:** Exposes `bw_fast_tma: true|false`.
+- **Direct Full-Kernel Silicon Probe (Random Non-Constant Inputs, `diff = 0.0e+00 / 0` Bit-Exact on All Dims):**
+  - **RTX PRO 6000 Blackwell (188 SMs, TCC):**
+    - `D= 64, BC=64 (8K)`: `0.386 →` **`0.290 ms`** (**`+33.5%`**, `356 → 473 TF`, SMEM `22.5 → 16.6 KB`)
+    - `D=128, BC=64 (8K / 32K)`: `0.596 →` **`0.486 ms`** (**`+22.6%`**) | `2.377 →` **`1.918 ms`** (**`+23.9%`**, `463 → 573 TF`, SMEM `43.0 → 33.1 KB`)
+    - `D=256, BC=32 (8K / 32K)`: `1.050 →` **`0.748 ms`** (**`+40.4%`**) | `4.081 →` **`2.987 ms`** (**`+36.6%`**, `404 → 552 TF`, SMEM `42.0 → 33.1 KB`)
+    - `D=512, BC=32 (8K / 16K)`: `1.440 →` **`1.179 ms`** (**`+22.1%`**) | `2.810 →` **`2.296 ms`** (**`+22.4%`**, `391 → 479 TF`, SMEM `91.0 → 74.1 KB`)
+  - **RTX 5090 (170 SMs, WDDM):**
+    - `D= 64 (8K)`: **`+31.9%`** (`276 → 364 TF`) | `D=128 (8K / 32K)`: **`+27.5%` / `+23.2%`** (`367 → 452 TF`)
+    - `D=256 (8K / 32K)`: **`+49.5%` / `+43.3%`** (`351 → 503 TF`) | `D=512 (8K / 16K)`: **`+22.5%` / `+22.4%`** (`275 → 337 TF`)
+- **Verified End-to-End A-B-A Model Speedups (`GGML_CUDA_BW_TMA=0` vs `1`, 100% Bit-Exact `temp=0`, `0` FA/Graph Fallbacks across `D=64/128/256/512`, `F16`/`BF16`/`Q8_0` KV, TCC & WDDM):**
+  - **`gemma-4-31B-it-UD-Q4_K_XL` (`D=256` sliding + `D=512` global dense, NVFP4 MAX, PRO 6000):** fresh `pp16K` **`+4.67%`**, agentic depth `pp2048 @ d=16K` **`+6.31%` to `+7.94%`** (`8,351 → 8,878` / `8,465 → 9,137 t/s`), `pp2048 @ d=32K` **`+7.29%` to `+9.47%`** (`6,371 → 6,835` / `6,512 → 7,129 t/s`).
+  - **`Qwen2.5-0.5B-Q8_0` (`D=64` dense, PRO 6000):** `pp2048 @ d=16K` **`+7.04%`** (`62,992 → 67,426 t/s`), `d=32K` **`+6.99%`** (`45,167 → 48,323 t/s`).
+  - **`Ornith-1.0-35B-UD-Q4_K_XL` (`D=128` full attn MoE, PRO 6000):** `pp2048 @ d=16K` **`+2.35%` to `+3.70%`**, `d=32K` **`+6.26%`** (`18,260 → 19,403 t/s`).
+  - **`Qwen3.8-27B-Q4_K_M` (`D=256` hybrid — 25% full-attn layers, NVFP4 MAX, PRO 6000):** `pp2048 @ d=16K` **`+3.20%`–`+3.29%`**, `d=64K` **`+3.12%` to `+7.82%`** (`6,240 → 6,728 t/s`).
+  - **`Qwen3.5-4B-UD-Q4_K_XL` (`D=256` hybrid, NVFP4 MAX):** PRO 6000 fresh `pp8K` `+2.25%`, `pp16K` `+3.48%`, `pp32K` **`+5.29%`** (`41,838 → 44,053 t/s`); **RTX 5090 WDDM** `pp2048 @ d=16K` **`+2.90%`**, `d=64K` **`+3.32%`** (`8,936 → 9,232 t/s`).
+- **Evaluated & Dropped Track #3 Sub-Targets (GB202 Silicon Law Discovered):**
+  - *`bw-moe.cuh` `sB` gather (`32–64` threads issuing `256 B` scattered TMA rows) & `bw-fattn.cu` `SPARSE D=512` `K` gather (`32` threads issuing `512 B + 16 B` scattered TMA rows):* Measured **`-52.0%` slower** in isolated sparse `D=512` gather (`0.071 → 0.148 ms` PRO 6000, `-49.4%` 5090) and flat **`-1.2%` to `+0.4%`** on `Qwen3.6-35B-IQ4_NL` / `Qwen3.8-Flash-Next-IQ3_S` MoEs. On GB202, TMA shines when **1 thread** issues 1–4 large contiguous tiles (`>= 4–16 KB`); multi-thread scattered TMA serializes in the TMA descriptor issue queue and loses to 256-thread parallel `cp.async.cg.16`. Both dropped cleanly (`bw-moe.cuh` untouched; `SPARSE D=512` stays on `cp.async.cg.16`).
 - **Hardware Constraint:** `sm_120a` (GB202) supports single-CTA TMA, **not** datacenter B200 (`sm_100a`) multi-CTA TMA multicast or `tcgen05` TMEM.
 
 ---
