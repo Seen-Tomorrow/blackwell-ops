@@ -1,0 +1,1142 @@
+diff --git a/src/llama-ablate.h b/src/llama-ablate.h
+new file mode 100644
+index 000000000..d3dfe67ed
+--- /dev/null
++++ b/src/llama-ablate.h
+@@ -0,0 +1,663 @@
++#pragma once
++
++// Blackwell OPS Experimental On-the-Fly Virtual Ablation (header-only, zero disk GGUF mutation):
++//   1. Contrastive Residual Capture (LLAMA_ABLATE_CAPTURE=1 + /ablate/arm + /ablate/dump):
++//        Hooks cb_eval on l_last-{il} / l_out-{il} to record last-token residual vectors
++//        (handling both 2D [n_embd, n_tok] and HC 3D [n_embd, hc, n_tok], F32 or BF16).
++//   2. On-the-Fly Orthogonal Subspace Projection (LLAMA_ABLATE_PROFILE or POST /ablate/config):
++//        Injects rank-k orthogonal projection into llm_graph_context::build_cvec:
++//            x <- x - alpha * sum_j gate(x . d_j) * d_j
++//        Optional half-space ReLU gating (gate(z) = max(0, z)) so harmless prompts stay untouched,
++//        optional per-stream L2 norm preservation, and zero-reload hot updates via HTTP.
++
++#include "ggml.h"
++#include "ggml-backend.h"
++#include "ggml-cpp.h"
++
++#include <algorithm>
++#include <atomic>
++#include <cmath>
++#include <cstdint>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <filesystem>
++#include <map>
++#include <mutex>
++#include <string>
++#include <vector>
++
++// -----------------------------------------------------------------------------
++// ABL1 binary format (little-endian):
++//   Header (32 B):
++//     char     magic[4]   = "ABL1"
++//     uint32_t version    = 1
++//     uint32_t n_layer
++//     uint32_t n_embd
++//     uint32_t n_stream   (1 = shared across streams / 2D, >1 = full HC flattened n_embd*n_stream)
++//     uint32_t rank       (k = number of orthonormal basis vectors per layer, 1..32)
++//     uint32_t flags      (bit 0 = default gated ReLU, bit 1 = default norm_preserve)
++//     uint32_t reserved   = 0
++//   Body:
++//     float layer_scale[n_layer]
++//     float basis[n_layer * rank * n_embd * n_stream]  // layout: [il][j][d]
++// -----------------------------------------------------------------------------
++struct llama_ablate_profile_data {
++    static constexpr uint32_t VERSION   = 1;
++    static constexpr size_t   HDR_BYTES = 32;
++
++    uint32_t n_layer  = 0;
++    uint32_t n_embd   = 0;
++    uint32_t n_stream = 1;
++    uint32_t rank     = 0;
++    uint32_t flags    = 0;
++    std::vector<float> layer_scale;
++    std::vector<float> basis;       // [n_layer * rank * vec_dim]
++    std::vector<float> tau;         // optional [n_layer * rank] threshold when (flags & 4) != 0
++    std::vector<float> basis_scale; // optional [n_layer * rank] per-vector scale when (flags & 8) != 0
++
++    size_t vec_dim() const {
++        return (size_t) n_embd * (size_t) n_stream;
++    }
++
++    bool load(const std::string & path) {
++        FILE * f = fopen(path.c_str(), "rb");
++        if (f == nullptr) {
++            return false;
++        }
++        uint8_t hdr[HDR_BYTES];
++        if (fread(hdr, 1, HDR_BYTES, f) != HDR_BYTES || memcmp(hdr, "ABL1", 4) != 0) {
++            fclose(f);
++            return false;
++        }
++        uint32_t ver = 0, nl = 0, ne = 0, ns = 0, rk = 0, fl = 0;
++        memcpy(&ver, hdr + 4,  4);
++        memcpy(&nl,  hdr + 8,  4);
++        memcpy(&ne,  hdr + 12, 4);
++        memcpy(&ns,  hdr + 16, 4);
++        memcpy(&rk,  hdr + 20, 4);
++        memcpy(&fl,  hdr + 24, 4);
++        if (ver != VERSION || nl == 0 || ne == 0 || ns == 0 || rk == 0 || rk > 64) {
++            fclose(f);
++            return false;
++        }
++        const size_t vd = (size_t) ne * (size_t) ns;
++        const size_t n_basis = (size_t) nl * (size_t) rk * vd;
++        std::vector<float> ls(nl);
++        std::vector<float> bs(n_basis);
++        std::vector<float> ts;
++        std::vector<float> bs_sc;
++        bool ok =
++            fread(ls.data(), sizeof(float), nl,      f) == nl &&
++            fread(bs.data(), sizeof(float), n_basis, f) == n_basis;
++        if (ok && (fl & 4u) != 0) {
++            const size_t n_tau = (size_t) nl * (size_t) rk;
++            ts.resize(n_tau);
++            ok = fread(ts.data(), sizeof(float), n_tau, f) == n_tau;
++        }
++        if (ok && (fl & 8u) != 0) {
++            const size_t n_bs = (size_t) nl * (size_t) rk;
++            bs_sc.resize(n_bs);
++            ok = fread(bs_sc.data(), sizeof(float), n_bs, f) == n_bs;
++        }
++        fclose(f);
++        if (!ok) {
++            return false;
++        }
++        n_layer     = nl;
++        n_embd      = ne;
++        n_stream    = ns;
++        rank        = rk;
++        flags       = fl;
++        layer_scale = std::move(ls);
++        basis       = std::move(bs);
++        tau         = std::move(ts);
++        basis_scale = std::move(bs_sc);
++        return true;
++    }
++};
++
++// -----------------------------------------------------------------------------
++// Phase 1: Contrastive Residual Activation Collector (cb_eval)
++// -----------------------------------------------------------------------------
++struct llama_ablate_collector {
++    uint32_t n_layer  = 0;
++    uint32_t n_stream = 1;
++    uint32_t n_embd   = 0;
++
++    std::atomic<int32_t> armed_remaining { 0 };
++    std::mutex mtx;
++
++    int32_t cur_label = 0;
++    std::vector<float>   cur_sample;   // [n_layer * n_stream * n_embd]
++    std::vector<uint8_t> cur_seen;     // [n_layer]
++    std::vector<uint8_t> raw_buf;
++
++    std::vector<int32_t>            labels;
++    std::vector<std::vector<float>> samples;
++
++    llama_ablate_collector(uint32_t nl, uint32_t ns, uint32_t ne)
++        : n_layer(nl), n_stream(ns > 0 ? ns : 1), n_embd(ne) {
++        cur_sample.assign((size_t) n_layer * n_stream * n_embd, 0.0f);
++        cur_seen.assign(n_layer, 0);
++        fprintf(stderr, "llama_ablate: collector ready (n_layer=%u, n_stream=%u, n_embd=%u)\n",
++            n_layer, n_stream, n_embd);
++    }
++
++    bool is_armed() const {
++        return armed_remaining.load(std::memory_order_acquire) > 0;
++    }
++
++    void arm(int32_t label, bool reset, int32_t count = 1) {
++        std::lock_guard<std::mutex> lk(mtx);
++        if (reset) {
++            labels.clear();
++            samples.clear();
++            armed_remaining.store(0, std::memory_order_release);
++            return;
++        }
++        cur_label = label;
++        std::fill(cur_sample.begin(), cur_sample.end(), 0.0f);
++        std::fill(cur_seen.begin(), cur_seen.end(), (uint8_t) 0);
++        armed_remaining.store(std::clamp(count, 1, 64), std::memory_order_release);
++    }
++
++    bool dump_cap1(const std::string & path, int32_t & out_n, int32_t & out_nl, int32_t & out_ns, int32_t & out_ne) {
++        std::lock_guard<std::mutex> lk(mtx);
++        {
++            std::error_code ec;
++            const auto parent = std::filesystem::path(path).parent_path();
++            if (!parent.empty()) {
++                std::filesystem::create_directories(parent, ec);
++            }
++        }
++        FILE * f = fopen(path.c_str(), "wb");
++        if (f == nullptr) {
++            return false;
++        }
++        const uint32_t n_samp = (uint32_t) samples.size();
++        uint8_t hdr[20] = {};
++        memcpy(hdr + 0,  "CAP1",   4);
++        memcpy(hdr + 4,  &n_samp,  4);
++        memcpy(hdr + 8,  &n_layer, 4);
++        memcpy(hdr + 12, &n_stream,4);
++        memcpy(hdr + 16, &n_embd,  4);
++        bool ok = fwrite(hdr, 1, sizeof(hdr), f) == sizeof(hdr);
++        if (n_samp > 0) {
++            ok = ok && fwrite(labels.data(), sizeof(int32_t), n_samp, f) == n_samp;
++            const size_t stride = (size_t) n_layer * n_stream * n_embd;
++            for (uint32_t i = 0; i < n_samp && ok; ++i) {
++                ok = fwrite(samples[i].data(), sizeof(float), stride, f) == stride;
++            }
++        }
++        fflush(f);
++        fclose(f);
++        out_n  = (int32_t) n_samp;
++        out_nl = (int32_t) n_layer;
++        out_ns = (int32_t) n_stream;
++        out_ne = (int32_t) n_embd;
++        fprintf(stderr, "llama_ablate: dumped CAP1 (%u samples, %ux%ux%u) -> %s (ok=%d)\n",
++            n_samp, n_layer, n_stream, n_embd, path.c_str(), (int) ok);
++        return ok;
++    }
++
++    static int parse_layer_name(const char * name) {
++        if (name == nullptr) {
++            return -1;
++        }
++        const char * p = nullptr;
++        if (strncmp(name, "l_last-", 7) == 0) {
++            p = name + 7;
++        } else if (strncmp(name, "l_out-", 6) == 0) {
++            p = name + 6;
++        } else {
++            return -1;
++        }
++        if (*p < '0' || *p > '9') {
++            return -1;
++        }
++        char * end = nullptr;
++        const long il = strtol(p, &end, 10);
++        if (end == p || *end != '\0' || il < 0) {
++            return -1;
++        }
++        return (int) il;
++    }
++
++    static inline float bf16_to_f32(uint16_t h) {
++        uint32_t u = ((uint32_t) h) << 16;
++        float f = 0.0f;
++        memcpy(&f, &u, sizeof(float));
++        return f;
++    }
++
++    static bool eval_cb(ggml_tensor * t, bool ask, void * user_data) {
++        auto * self = static_cast<llama_ablate_collector *>(user_data);
++        if (self->armed_remaining.load(std::memory_order_relaxed) <= 0) {
++            return false;
++        }
++        const int il = parse_layer_name(t->name);
++        if (il < 0 || (uint32_t) il >= self->n_layer) {
++            return false;
++        }
++        if (ask) {
++            return true;
++        }
++        if (t->ne[0] != (int64_t) self->n_embd) {
++            return true;
++        }
++        if (t->type != GGML_TYPE_F32 && t->type != GGML_TYPE_BF16) {
++            return true;
++        }
++
++        const size_t elem_sz = ggml_type_size(t->type);
++        const bool is_hc = self->n_stream > 1;
++        int64_t n_tok = 1;
++        size_t  tok_offs = 0;
++        if (is_hc) {
++            if (t->ne[1] != (int64_t) self->n_stream) {
++                return true;
++            }
++            n_tok    = std::max<int64_t>(1, t->ne[2]);
++            tok_offs = (size_t) (n_tok - 1) * t->nb[2];
++        } else {
++            n_tok    = std::max<int64_t>(1, t->ne[1]);
++            tok_offs = (size_t) (n_tok - 1) * t->nb[1];
++        }
++
++        std::lock_guard<std::mutex> lk(self->mtx);
++        if (self->armed_remaining.load(std::memory_order_relaxed) <= 0) {
++            return true;
++        }
++
++        const size_t slice_elems = (size_t) self->n_stream * (size_t) self->n_embd;
++        const size_t row_bytes   = (size_t) self->n_embd * elem_sz;
++        float * dst = self->cur_sample.data() + (size_t) il * slice_elems;
++
++        if (!is_hc || t->nb[1] == row_bytes) {
++            const size_t bytes = slice_elems * elem_sz;
++            self->raw_buf.resize(bytes);
++            ggml_backend_tensor_get(t, self->raw_buf.data(), tok_offs, bytes);
++            if (t->type == GGML_TYPE_F32) {
++                memcpy(dst, self->raw_buf.data(), bytes);
++            } else {
++                const uint16_t * src = reinterpret_cast<const uint16_t *>(self->raw_buf.data());
++                for (size_t i = 0; i < slice_elems; ++i) {
++                    dst[i] = bf16_to_f32(src[i]);
++                }
++            }
++        } else {
++            self->raw_buf.resize(row_bytes);
++            for (uint32_t s = 0; s < self->n_stream; ++s) {
++                ggml_backend_tensor_get(t, self->raw_buf.data(), tok_offs + (size_t) s * t->nb[1], row_bytes);
++                float * dst_s = dst + (size_t) s * self->n_embd;
++                if (t->type == GGML_TYPE_F32) {
++                    memcpy(dst_s, self->raw_buf.data(), row_bytes);
++                } else {
++                    const uint16_t * src = reinterpret_cast<const uint16_t *>(self->raw_buf.data());
++                    for (uint32_t d = 0; d < self->n_embd; ++d) {
++                        dst_s[d] = bf16_to_f32(src[d]);
++                    }
++                }
++            }
++        }
++
++        self->cur_seen[il] = 1;
++
++        if ((uint32_t) il + 1 == self->n_layer) {
++            if (self->samples.empty()) {
++                double sq = 0.0;
++                for (float v : self->cur_sample) sq += (double) v * v;
++                fprintf(stderr, "llama_ablate: captured sample #0 (label=%d, %s, type=%d, ne=[%lld,%lld,%lld], total_l2=%.3f)\n",
++                    self->cur_label, t->name, (int) t->type,
++                    (long long) t->ne[0], (long long) t->ne[1], (long long) t->ne[2], sqrt(sq));
++            }
++            self->labels.push_back(self->cur_label);
++            self->samples.push_back(self->cur_sample);
++            const int32_t rem = self->armed_remaining.load(std::memory_order_relaxed) - 1;
++            self->armed_remaining.store(rem > 0 ? rem : 0, std::memory_order_release);
++        }
++        return true;
++    }
++};
++
++// -----------------------------------------------------------------------------
++// Phase 2: Runtime Orthogonal Subspace Projector (inside build_cvec)
++// -----------------------------------------------------------------------------
++struct llama_ablate_projector {
++    struct pending_cfg {
++        bool        dirty         = false;
++        std::string profile_path;
++        float       strength      = 0.0f;
++        bool        gated         = true;
++        bool        norm_preserve = false;
++        bool        mid_layer     = true;
++        uint32_t    max_rank      = 0; // 0 = use full profile rank
++        int32_t     layer_start   = -1;
++        int32_t     layer_end     = -1;
++    };
++
++    // Active runtime state (read on inference/graph-build thread)
++    bool        active        = false;
++    uint32_t    n_layer       = 0;
++    uint32_t    n_embd        = 0;
++    uint32_t    n_stream      = 1;
++    uint32_t    rank          = 0;
++    float       strength      = 0.0f;
++    bool        gated         = true;
++    bool        norm_preserve = false;
++    bool        mid_layer     = true;
++    bool        has_tau       = false;
++    int32_t     layer_start   = 0;
++    int32_t     layer_end     = -1;
++    uint64_t    generation    = 0;
++    std::string loaded_path;
++
++    llama_ablate_profile_data prof;
++    std::vector<float>        eff_scale; // [n_layer]
++
++    // Allocated GPU/backend tensors per layer
++    uint32_t alloc_n_layer  = 0;
++    uint32_t alloc_n_stream = 0;
++    uint32_t alloc_rank     = 0;
++    std::vector<ggml_context_ptr>        ctxs;
++    std::vector<ggml_backend_buffer_ptr> bufs;
++    std::vector<ggml_tensor *>           t_din;  // [n_layer]: [vec_dim, rank]
++    std::vector<ggml_tensor *>           t_dout; // [n_layer]: [rank, vec_dim]
++    std::vector<ggml_tensor *>           t_tau;  // [n_layer]: [rank]
++
++    // Thread-safe staging from HTTP server thread
++    std::mutex  cfg_mtx;
++    pending_cfg pending;
++
++    void stage_config(const std::string & path, float str, bool gate, bool np, bool mid, uint32_t mr, int32_t ls, int32_t le) {
++        std::lock_guard<std::mutex> lk(cfg_mtx);
++        pending.profile_path  = path;
++        pending.strength      = str;
++        pending.gated         = gate;
++        pending.norm_preserve = np;
++        pending.mid_layer     = mid;
++        pending.max_rank      = mr;
++        pending.layer_start   = ls;
++        pending.layer_end     = le;
++        pending.dirty         = true;
++    }
++
++    template <typename Model>
++    void init_from_env(const Model & model) {
++        const char * path = getenv("LLAMA_ABLATE_PROFILE");
++        if (path == nullptr || *path == '\0') {
++            return;
++        }
++        const char * s_env  = getenv("LLAMA_ABLATE_STRENGTH");
++        const char * g_env  = getenv("LLAMA_ABLATE_GATED");
++        const char * np_env = getenv("LLAMA_ABLATE_NORM_PRESERVE");
++        const char * ml_env = getenv("LLAMA_ABLATE_MID_LAYER");
++        const char * mr_env = getenv("LLAMA_ABLATE_MAX_RANK");
++        const char * ls_env = getenv("LLAMA_ABLATE_LAYER_START");
++        const char * le_env = getenv("LLAMA_ABLATE_LAYER_END");
++
++        const float    str = (s_env  && *s_env)  ? (float) atof(s_env)       : 1.2f;
++        const bool     gt  = (g_env  && *g_env)  ? (atoi(g_env) != 0)        : true;
++        const bool     np  = (np_env && *np_env) ? (atoi(np_env) != 0)       : false;
++        const bool     ml  = (ml_env && *ml_env) ? (atoi(ml_env) != 0)       : true;
++        const uint32_t mr  = (mr_env && *mr_env) ? (uint32_t) std::max(0, atoi(mr_env)) : 0u;
++        const int32_t  ls  = (ls_env && *ls_env) ? atoi(ls_env)              : -1;
++        const int32_t  le  = (le_env && *le_env) ? atoi(le_env)              : -1;
++
++        stage_config(path, str, gt, np, ml, mr, ls, le);
++        sync_pending(model);
++    }
++
++    template <typename Model>
++    bool ensure_buffers(const Model & model, uint32_t nl, uint32_t ne, uint32_t ns, uint32_t rk) {
++        if (alloc_n_layer == nl && alloc_n_stream == ns && alloc_rank == rk && !t_din.empty()) {
++            return true;
++        }
++        t_din.clear();
++        t_dout.clear();
++        t_tau.clear();
++        bufs.clear();
++        ctxs.clear();
++        alloc_n_layer  = 0;
++        alloc_n_stream = 0;
++        alloc_rank     = 0;
++
++        const int64_t vd = (int64_t) ne * (int64_t) ns;
++        std::map<ggml_backend_buffer_type_t, ggml_context *> ctx_map;
++        auto ctx_for_buft = [&](ggml_backend_buffer_type_t buft) -> ggml_context * {
++            auto it = ctx_map.find(buft);
++            if (it != ctx_map.end()) {
++                return it->second;
++            }
++            ggml_init_params params = {
++                /*.mem_size   =*/ (size_t) nl * 3u * ggml_tensor_overhead() + 4096u,
++                /*.mem_buffer =*/ nullptr,
++                /*.no_alloc   =*/ true,
++            };
++            ggml_context * c = ggml_init(params);
++            if (!c) {
++                return nullptr;
++            }
++            ctx_map[buft] = c;
++            ctxs.emplace_back(c);
++            return c;
++        };
++
++        t_din.resize(nl, nullptr);
++        t_dout.resize(nl, nullptr);
++        t_tau.resize(nl, nullptr);
++        for (uint32_t il = 0; il < nl; ++il) {
++            ggml_backend_buffer_type_t buft = model.select_buft(il);
++            ggml_context * c = ctx_for_buft(buft);
++            if (!c) {
++                return false;
++            }
++            t_din[il]  = ggml_new_tensor_2d(c, GGML_TYPE_F32, vd, (int64_t) rk);
++            t_dout[il] = ggml_new_tensor_2d(c, GGML_TYPE_F32, (int64_t) rk, vd);
++            t_tau[il]  = ggml_new_tensor_1d(c, GGML_TYPE_F32, (int64_t) rk);
++        }
++
++        bufs.reserve(ctx_map.size());
++        for (auto & kv : ctx_map) {
++            ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors_from_buft(kv.second, kv.first);
++            if (!buf) {
++                t_din.clear();
++                t_dout.clear();
++                t_tau.clear();
++                bufs.clear();
++                ctxs.clear();
++                return false;
++            }
++            ggml_backend_buffer_clear(buf, 0);
++            bufs.emplace_back(buf);
++        }
++
++        alloc_n_layer  = nl;
++        alloc_n_stream = ns;
++        alloc_rank     = rk;
++        return true;
++    }
++
++    template <typename Model>
++    void sync_pending(const Model & model) {
++        pending_cfg cfg;
++        {
++            std::lock_guard<std::mutex> lk(cfg_mtx);
++            if (!pending.dirty) {
++                return;
++            }
++            cfg = pending;
++            pending.dirty = false;
++        }
++
++        const auto & hparams = model.hparams;
++        const uint32_t model_nl = hparams.n_layer();
++        const uint32_t model_ne = hparams.n_embd;
++        const uint32_t model_hc = hparams.dsv4_hc_mult > 1 ? hparams.dsv4_hc_mult : 1;
++
++        if (cfg.strength == 0.0f || (cfg.profile_path.empty() && loaded_path.empty())) {
++            active   = false;
++            strength = 0.0f;
++            ++generation;
++            fprintf(stderr, "llama_ablate: projection DISABLED (gen=%llu)\n", (unsigned long long) generation);
++            return;
++        }
++
++        if (!cfg.profile_path.empty()) {
++            llama_ablate_profile_data np;
++            if (!np.load(cfg.profile_path)) {
++                fprintf(stderr, "llama_ablate: failed to load ABL1 profile %s\n", cfg.profile_path.c_str());
++                active = false;
++                ++generation;
++                return;
++            }
++            if (np.n_layer != model_nl || np.n_embd != model_ne || (np.n_stream != 1 && np.n_stream != model_hc)) {
++                fprintf(stderr, "llama_ablate: profile dim mismatch (%ux%ux%u vs model %ux%ux%u)\n",
++                    np.n_layer, np.n_stream, np.n_embd, model_nl, model_hc, model_ne);
++                active = false;
++                ++generation;
++                return;
++            }
++            prof        = std::move(np);
++            loaded_path = cfg.profile_path;
++        }
++
++        if (prof.rank == 0 || prof.n_layer != model_nl) {
++            active = false;
++            ++generation;
++            return;
++        }
++
++        const uint32_t eff_rank = (cfg.max_rank > 0 && cfg.max_rank < prof.rank) ? cfg.max_rank : prof.rank;
++
++        if (!ensure_buffers(model, prof.n_layer, prof.n_embd, prof.n_stream, eff_rank)) {
++            fprintf(stderr, "llama_ablate: failed to allocate backend buffers\n");
++            active = false;
++            ++generation;
++            return;
++        }
++
++        n_layer       = prof.n_layer;
++        n_embd        = prof.n_embd;
++        n_stream      = prof.n_stream;
++        rank          = eff_rank;
++        strength      = cfg.strength;
++        gated         = cfg.gated;
++        norm_preserve = cfg.norm_preserve;
++        mid_layer     = cfg.mid_layer;
++        has_tau       = !prof.tau.empty() && prof.tau.size() == (size_t) n_layer * prof.rank;
++        layer_start   = cfg.layer_start >= 0 ? cfg.layer_start : 0;
++        layer_end     = cfg.layer_end   >= 0 ? std::min<int32_t>(cfg.layer_end, (int32_t) n_layer - 1) : (int32_t) n_layer - 1;
++
++        const size_t vd = prof.vec_dim();
++        eff_scale.assign(n_layer, 0.0f);
++        std::vector<float> dout_tmp(vd * rank);
++        int32_t n_active_layers = 0;
++
++        for (uint32_t il = 0; il < n_layer; ++il) {
++            const bool in_rng = (int32_t) il >= layer_start && (int32_t) il <= layer_end;
++            const float sc = in_rng ? (strength * prof.layer_scale[il]) : 0.0f;
++            eff_scale[il] = sc;
++            if (sc == 0.0f) {
++                continue;
++            }
++            ++n_active_layers;
++            const float * din_src = prof.basis.data() + (size_t) il * prof.rank * vd;
++            ggml_backend_tensor_set(t_din[il], din_src, 0, vd * rank * sizeof(float));
++
++            // t_dout has shape [rank, vd] -> row d has [sc_j * basis[j][d] for j in 0..rank-1]
++            // Mild damping when mid_layer (DUAL: post-attn + post-FFN) is enabled so two hooks
++            // per layer hit full rank-k cancellation at the default 1.2x preset without overshoot.
++            const float dual_damp = mid_layer ? 0.85f : 1.0f;
++            const bool has_bs = prof.basis_scale.size() == (size_t) n_layer * prof.rank;
++            for (size_t d = 0; d < vd; ++d) {
++                for (uint32_t j = 0; j < rank; ++j) {
++                    const float sc_j = (has_bs ? (sc * prof.basis_scale[(size_t) il * prof.rank + j]) : sc) * dual_damp;
++                    dout_tmp[d * rank + j] = sc_j * din_src[(size_t) j * vd + d];
++                }
++            }
++            ggml_backend_tensor_set(t_dout[il], dout_tmp.data(), 0, vd * rank * sizeof(float));
++            if (has_tau) {
++                ggml_backend_tensor_set(t_tau[il], prof.tau.data() + (size_t) il * prof.rank, 0, rank * sizeof(float));
++            }
++        }
++
++        active = n_active_layers > 0;
++        ++generation;
++        fprintf(stderr, "llama_ablate: ACTIVE profile=%s | layers=%d/%u [%d..%d] | stream=%u rank=%u | strength=%.3f gated=%d mid=%d norm=%d (gen=%llu)\n",
++            loaded_path.c_str(), n_active_layers, n_layer, layer_start, layer_end,
++            n_stream, rank, strength, (int) gated, (int) mid_layer, (int) norm_preserve, (unsigned long long) generation);
++    }
++
++    ggml_tensor * gate_proj(ggml_context * ctx, ggml_tensor * proj, int il) const {
++        if (!gated) {
++            return proj;
++        }
++        if (has_tau && t_tau[il] != nullptr) {
++            proj = ggml_sub(ctx, proj, t_tau[il]);
++        }
++        proj = ggml_relu(ctx, proj);
++        // When rank > 1 (e.g. [refusal, disclaimer]) and calibrated thresholds exist,
++        // cross-gate auxiliary directions (rows 1..rank-1) by the primary refusal gate (row 0).
++        // Row 0 is orthogonal to <think> and strictly 0 on benign prompts, so disclaimer
++        // suppression never fires during benign agentic <think> while firing fully on risky prompts.
++        if (rank > 1 && has_tau && t_tau[il] != nullptr) {
++            ggml_tensor * r0 = ggml_view_3d(ctx, proj, 1, proj->ne[1], proj->ne[2], proj->nb[1], proj->nb[2], 0);
++            ggml_tensor * g0 = ggml_clamp(ctx, ggml_scale(ctx, ggml_cont(ctx, r0), 4.0f), 0.0f, 1.0f);
++            proj = ggml_mul(ctx, proj, g0);
++        }
++        return proj;
++    }
++
++    ggml_tensor * apply_to(ggml_context * ctx, ggml_tensor * cur, int il) const {
++        if (!active || il < 0 || (uint32_t) il >= n_layer || il < layer_start || il > layer_end) {
++            return cur;
++        }
++        if (eff_scale[il] == 0.0f || t_din[il] == nullptr || t_dout[il] == nullptr) {
++            return cur;
++        }
++        if (cur->ne[0] != (int64_t) n_embd) {
++            return cur;
++        }
++
++        const ggml_type orig_type    = cur->type;
++        const ggml_type prev_compute = ggml_get_compute_type(ctx);
++        ggml_set_compute_type(ctx, GGML_TYPE_F32);
++
++        ggml_tensor * x = (orig_type == GGML_TYPE_F32) ? cur : ggml_cast(ctx, cur, GGML_TYPE_F32);
++        ggml_tensor * delta = nullptr;
++
++        if (n_stream == 1) {
++            // Works seamlessly on both 2D [n_embd, n_tok] and 3D [n_embd, hc, n_tok]
++            ggml_tensor * proj = gate_proj(ctx, ggml_mul_mat(ctx, t_din[il], x), il);
++            delta = ggml_mul_mat(ctx, t_dout[il], proj);
++        } else {
++            // Full HC flattened projection: [n_embd, n_stream, n_tok] -> [n_embd*n_stream, n_tok]
++            if (x->ne[1] != (int64_t) n_stream) {
++                ggml_set_compute_type(ctx, prev_compute);
++                return cur;
++            }
++            const int64_t n_tok = x->ne[2];
++            ggml_tensor * xf = ggml_is_contiguous(x) ? x : ggml_cont(ctx, x);
++            xf = ggml_reshape_2d(ctx, xf, (int64_t) n_embd * (int64_t) n_stream, n_tok);
++            ggml_tensor * proj = gate_proj(ctx, ggml_mul_mat(ctx, t_din[il], xf), il);
++            delta = ggml_mul_mat(ctx, t_dout[il], proj);
++            delta = ggml_reshape_3d(ctx, delta, (int64_t) n_embd, (int64_t) n_stream, n_tok);
++        }
++
++        ggml_tensor * out = ggml_sub(ctx, x, delta);
++
++        if (norm_preserve) {
++            ggml_tensor * nb = ggml_sqrt(ctx, ggml_clamp(ctx, ggml_sum_rows(ctx, ggml_sqr(ctx, x)),   1e-12f, 1e30f));
++            ggml_tensor * na = ggml_sqrt(ctx, ggml_clamp(ctx, ggml_sum_rows(ctx, ggml_sqr(ctx, out)), 1e-12f, 1e30f));
++            out = ggml_mul(ctx, out, ggml_div(ctx, nb, na));
++        }
++
++        if (orig_type != GGML_TYPE_F32) {
++            out = ggml_cast(ctx, out, orig_type);
++        }
++        ggml_set_compute_type(ctx, prev_compute);
++        return out;
++    }
++};
+diff --git a/src/llama-context.cpp b/src/llama-context.cpp
+index 7a2918a0e..1af5f55b3 100644
+--- a/src/llama-context.cpp
++++ b/src/llama-context.cpp
+@@ -179,6 +179,22 @@ static const llm_fused_op_probe llm_fused_op_out_prod_probe = {
+     /*.n_tokens_per_seq =*/ 1,
+ };
+ 
++// Global hub inside libllama connecting HTTP server endpoints to active target context
++struct llama_ablate_hub_t {
++    std::mutex mtx;
++    llama_ablate_collector * collector = nullptr;
++    llama_ablate_projector * projector = nullptr;
++};
++
++static llama_ablate_hub_t & llama_ablate_hub() {
++    static llama_ablate_hub_t hub;
++    return hub;
++}
++
++static bool llama_is_target_ablate_arch(llm_arch arch) {
++    return arch != LLM_ARCH_DFLASH && arch != LLM_ARCH_EAGLE3 && arch != LLM_ARCH_GEMMA4_ASSISTANT;
++}
++
+ llama_context::llama_context(
+         const llama_model & model,
+               llama_context_params params) :
+@@ -268,6 +284,22 @@ llama_context::llama_context(
+     // kept for every architecture, cparams.ctx_other only for the ones that read the parent's state
+     ctx_parent = params.ctx_other;
+ 
++    if (llama_is_target_ablate_arch(model.arch) && model.hparams.n_layer() > 0) {
++        if (cparams.cb_eval == nullptr) {
++            const uint32_t hc = model.hparams.dsv4_hc_mult > 1 ? model.hparams.dsv4_hc_mult : 1;
++            ablate_collector = std::make_unique<llama_ablate_collector>(model.hparams.n_layer(), hc, model.hparams.n_embd);
++        }
++        ablate = std::make_unique<llama_ablate_projector>();
++        ablate->init_from_env(model);
++        {
++            std::lock_guard<std::mutex> lk(llama_ablate_hub().mtx);
++            if (ablate_collector) {
++                llama_ablate_hub().collector = ablate_collector.get();
++            }
++            llama_ablate_hub().projector = ablate.get();
++        }
++    }
++
+     // TODO: more generic
+     if (model.arch == LLM_ARCH_GEMMA4_ASSISTANT) {
+         if (params.ctx_other == nullptr) {
+@@ -720,6 +752,15 @@ llama_context::llama_context(
+ }
+ 
+ llama_context::~llama_context() {
++    {
++        std::lock_guard<std::mutex> lk(llama_ablate_hub().mtx);
++        if (llama_ablate_hub().collector == ablate_collector.get()) {
++            llama_ablate_hub().collector = nullptr;
++        }
++        if (llama_ablate_hub().projector == ablate.get()) {
++            llama_ablate_hub().projector = nullptr;
++        }
++    }
+     // wait for any pending asynchronous copies into the output buffers before they are freed
+     synchronize();
+ 
+@@ -2362,6 +2403,10 @@ bool llama_context::set_adapter_cvec(
+ }
+ 
+ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, llm_graph_type gtype, llama_memory_context_i * mctx, ggml_status & ret) {
++    if (ablate) {
++        ablate->sync_pending(model);
++    }
++
+     if (mctx && !mctx->apply()) {
+         LLAMA_LOG_ERROR("%s: failed to apply memory context\n", __func__);
+         ret = GGML_STATUS_FAILED;
+@@ -2375,8 +2420,11 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
+     // in order to correctly reuse a graph, it's full topology has to be uniquely determined by these parameters
+     const auto gparams = graph_params(res, ubatch, mctx, gtype);
+ 
++    const bool ablate_cap_armed = ablate_collector && cparams.cb_eval == nullptr &&
++                                  ablate_collector->is_armed();
++
+     // the graph is no longer allocated if a context that shares the compute buffers reallocated them
+-    if (!graph_reuse_disable && gf_res_prev_active == res && res->can_reuse(gparams) && ggml_backend_sched_can_reuse(sched.get())) {
++    if (!ablate_cap_armed && !graph_reuse_disable && gf_res_prev_active == res && res->can_reuse(gparams) && ggml_backend_sched_can_reuse(sched.get())) {
+         //LLAMA_LOG_DEBUG("%s: reusing previous graph\n", __func__);
+ 
+         n_reused++;
+@@ -2385,7 +2433,11 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
+         res->reset();
+ 
+         ggml_backend_sched_reset(sched.get());
+-        ggml_backend_sched_set_eval_callback(sched.get(), cparams.cb_eval, cparams.cb_eval_user_data);
++        if (ablate_cap_armed) {
++            ggml_backend_sched_set_eval_callback(sched.get(), &llama_ablate_collector::eval_cb, ablate_collector.get());
++        } else {
++            ggml_backend_sched_set_eval_callback(sched.get(), cparams.cb_eval, cparams.cb_eval_user_data);
++        }
+ 
+         //const auto t_start_us = ggml_time_us();
+ 
+@@ -3566,6 +3618,7 @@ void llama_context::output_reorder() {
+ 
+ uint32_t llama_context::graph_max_nodes() const {
+     uint32_t res = std::max<uint32_t>(1024u, model.graph_nodes_per_tensor()*model.n_tensors());
++    res += model.hparams.n_layer_all * 40u;
+     for (const auto & lora : model.loras) {
+         res += lora->get_n_nodes();
+     }
+@@ -3757,6 +3810,9 @@ llm_graph_params llama_context::graph_params(
+         /*.sched       =*/ sched.get(),
+         /*.backend_cpu =*/ backend_cpu,
+         /*.cvec        =*/ cvec.get(),
++        /*.ablate      =*/ ablate.get(),
++        /*.ablate_gen  =*/ ((ablate ? ablate->generation : 0ull) << 1) |
++                           ((ablate_collector && cparams.cb_eval == nullptr && ablate_collector->is_armed()) ? 1ull : 0ull),
+         /*.loras       =*/ loras.get(),
+         /*.mctx        =*/ mctx,
+         /*.cross       =*/ &cross,
+@@ -6286,6 +6342,71 @@ int32_t llama_process(llama_context * ctx, llama_process_type type, llama_batch_
+     return -1;
+ }
+ 
++bool llama_ablate_arm(int32_t label, bool reset, int32_t count) {
++    std::lock_guard<std::mutex> lk(llama_ablate_hub().mtx);
++    if (llama_ablate_hub().collector == nullptr) {
++        return false;
++    }
++    llama_ablate_hub().collector->arm(label, reset, count);
++    return true;
++}
++
++bool llama_ablate_dump(const char * path, int32_t * out_samples, int32_t * out_layer, int32_t * out_stream, int32_t * out_embd) {
++    llama_ablate_collector * col = nullptr;
++    {
++        std::lock_guard<std::mutex> lk(llama_ablate_hub().mtx);
++        col = llama_ablate_hub().collector;
++    }
++    if (col == nullptr || path == nullptr || *path == '\0') {
++        return false;
++    }
++    int32_t ns = 0, nl = 0, nst = 0, ne = 0;
++    const bool ok = col->dump_cap1(path, ns, nl, nst, ne);
++    if (out_samples) *out_samples = ns;
++    if (out_layer)   *out_layer   = nl;
++    if (out_stream)  *out_stream  = nst;
++    if (out_embd)    *out_embd    = ne;
++    return ok;
++}
++
++bool llama_ablate_configure(const char * profile_path, float strength, bool gated, bool norm_preserve, bool mid_layer, uint32_t max_rank, int32_t layer_start, int32_t layer_end) {
++    std::lock_guard<std::mutex> lk(llama_ablate_hub().mtx);
++    if (llama_ablate_hub().projector == nullptr) {
++        return false;
++    }
++    llama_ablate_hub().projector->stage_config(
++        profile_path ? std::string(profile_path) : std::string(),
++        strength, gated, norm_preserve, mid_layer, max_rank, layer_start, layer_end);
++    return true;
++}
++
++int llama_ablate_get_status(char * buf, size_t buf_size) {
++    if (buf == nullptr || buf_size == 0) {
++        return 0;
++    }
++    std::lock_guard<std::mutex> lk(llama_ablate_hub().mtx);
++    const auto * p = llama_ablate_hub().projector;
++    const auto * c = llama_ablate_hub().collector;
++    const int n = snprintf(buf, buf_size,
++        "{\"collector\":%s,\"armed\":%s,\"samples\":%zu,\"active\":%s,\"n_layer\":%u,\"n_embd\":%u,\"n_stream\":%u,\"rank\":%u,\"strength\":%.4f,\"gated\":%s,\"mid_layer\":%s,\"norm_preserve\":%s,\"layer_start\":%d,\"layer_end\":%d,\"generation\":%llu}",
++        c ? "true" : "false",
++        (c && c->is_armed()) ? "true" : "false",
++        c ? c->samples.size() : 0u,
++        (p && p->active) ? "true" : "false",
++        p ? p->n_layer : 0u,
++        p ? p->n_embd : 0u,
++        p ? p->n_stream : 0u,
++        p ? p->rank : 0u,
++        p ? p->strength : 0.0f,
++        (p && p->gated) ? "true" : "false",
++        (p && p->mid_layer) ? "true" : "false",
++        (p && p->norm_preserve) ? "true" : "false",
++        p ? p->layer_start : -1,
++        p ? p->layer_end : -1,
++        p ? (unsigned long long) p->generation : 0ull);
++    return n > 0 ? n : 0;
++}
++
+ //
+ // ext
+ //
+diff --git a/src/llama-context.h b/src/llama-context.h
+index 7d04ea0e6..550dc4a6f 100644
+--- a/src/llama-context.h
++++ b/src/llama-context.h
+@@ -12,6 +12,7 @@
+ 
+ #include "ggml-cpp.h"
+ #include "ggml-opt.h"
++#include "llama-ablate.h"
+ 
+ #include <array>
+ #include <map>
+@@ -555,6 +556,9 @@ private:
+     // true after the prism.hadamard coverage check passes on a reserved graph
+     bool hadamard_verified = false;
+ 
++    std::unique_ptr<llama_ablate_collector> ablate_collector;
++    std::unique_ptr<llama_ablate_projector> ablate;
++
+     // perf
+     mutable int64_t t_start_us  = 0;
+     mutable int64_t t_load_us   = 0;
+diff --git a/src/llama-ext.h b/src/llama-ext.h
+index 8b5e97dea..ee7eec113 100644
+--- a/src/llama-ext.h
++++ b/src/llama-ext.h
+@@ -259,3 +259,9 @@ LLAMA_API uint32_t llama_model_n_tokens_delay(const struct llama_model * model);
+ 
+ // each sequence is paired with an unconditional one at n_seq_max / 2 + seq_id, in a unified KV cache
+ LLAMA_API bool llama_model_classifier_free_guidance(const struct llama_model * model);
++
++// On-the-fly Virtual Ablation (residual capture + runtime orthogonal subspace projection)
++LLAMA_API bool llama_ablate_arm(int32_t label, bool reset, int32_t count);
++LLAMA_API bool llama_ablate_dump(const char * path, int32_t * out_samples, int32_t * out_layer, int32_t * out_stream, int32_t * out_embd);
++LLAMA_API bool llama_ablate_configure(const char * profile_path, float strength, bool gated, bool norm_preserve, bool mid_layer, uint32_t max_rank, int32_t layer_start, int32_t layer_end);
++LLAMA_API int  llama_ablate_get_status(char * buf, size_t buf_size);
+diff --git a/src/llama-graph.cpp b/src/llama-graph.cpp
+index 9deac42fc..e01a344c9 100644
+--- a/src/llama-graph.cpp
++++ b/src/llama-graph.cpp
+@@ -1,4 +1,5 @@
+ #include "llama-graph.h"
++#include "llama-ablate.h"
+ 
+ #include "llama-impl.h"
+ #include "llama-model.h"
+@@ -1920,6 +1921,7 @@ llm_graph_context::llm_graph_context(const llm_graph_params & params) :
+     sched            (params.sched),
+     backend_cpu      (params.backend_cpu),
+     cvec             (params.cvec),
++    ablate           (params.ablate),
+     loras            (params.loras),
+     mctx             (params.mctx),
+     cross            (params.cross),
+@@ -1955,7 +1957,20 @@ void llm_graph_context::cb(ggml_tensor * cur, const char * name, int il) const {
+ ggml_tensor * llm_graph_context::build_cvec(
+          ggml_tensor * cur,
+                  int   il) const {
+-    return cvec->apply_to(ctx0, cur, il);
++    cur = cvec->apply_to(ctx0, cur, il);
++    if (ablate != nullptr) {
++        cur = ablate->apply_to(ctx0, cur, il);
++    }
++    return cur;
++}
++
++ggml_tensor * llm_graph_context::build_ablate_mid(
++         ggml_tensor * cur,
++                 int   il) const {
++    if (ablate != nullptr && ablate->mid_layer) {
++        cur = ablate->apply_to(ctx0, cur, il);
++    }
++    return cur;
+ }
+ 
+ ggml_tensor * llm_graph_context::build_hadamard_input(
+@@ -2233,6 +2248,10 @@ ggml_tensor * llm_graph_context::build_norm(
+          ggml_tensor * mb,
+        llm_norm_type   type,
+                  int   il) const {
++    if (ablate != nullptr && ablate->mid_layer && il >= 0 && (size_t) il < model.layers.size() &&
++            mw != nullptr && (mw == model.layers[il].ffn_norm || mw == model.layers[il].attn_post_norm)) {
++        cur = ablate->apply_to(ctx0, cur, il);
++    }
+     switch (type) {
+         case LLM_NORM:       cur = ggml_norm    (ctx0, cur, hparams.f_norm_eps);     break;
+         case LLM_NORM_RMS:   cur = ggml_rms_norm(ctx0, cur, hparams.f_norm_rms_eps); break;
+diff --git a/src/llama-graph.h b/src/llama-graph.h
+index 4fa75ba45..ef4b47464 100644
+--- a/src/llama-graph.h
++++ b/src/llama-graph.h
+@@ -102,6 +102,8 @@ struct llama_cross {
+     std::vector<std::set<llama_seq_id>> seq_ids_enc;
+ };
+ 
++struct llama_ablate_projector;
++
+ struct llm_graph_params;
+ 
+ //
+@@ -934,6 +936,8 @@ struct llm_graph_params {
+     ggml_backend_t backend_cpu;
+ 
+     const llama_adapter_cvec     * cvec;
++    const llama_ablate_projector * ablate = nullptr;
++    uint64_t                       ablate_gen = 0;
+     const llama_adapter_loras    * loras;
+     const llama_memory_context_i * mctx;
+     const llama_cross            * cross;
+@@ -1063,6 +1067,8 @@ struct llm_graph_params {
+             model == other.model &&
+             gtype == other.gtype &&
+             cvec  == other.cvec  &&
++            ablate == other.ablate &&
++            ablate_gen == other.ablate_gen &&
+             loras == other.loras &&
+             cross == other.cross;
+     }
+@@ -1233,6 +1239,7 @@ struct llm_graph_context {
+     ggml_backend_t backend_cpu; // TODO: needed by build_attn_mha, figure out a way to remove?
+ 
+     const llama_adapter_cvec     * cvec;
++    const llama_ablate_projector * ablate;
+     const llama_adapter_loras    * loras;
+     const llama_memory_context_i * mctx;
+     const llama_cross            * cross;
+@@ -1278,6 +1285,10 @@ struct llm_graph_context {
+              ggml_tensor * cur,
+                      int   il) const;
+ 
++    ggml_tensor * build_ablate_mid(
++             ggml_tensor * cur,
++                     int   il) const;
++
+     // apply the activation-side transform of a Hadamard-folded weight, if any
+     ggml_tensor * build_hadamard_input(
+               ggml_tensor * w,
+diff --git a/src/models/deepseek41.cpp b/src/models/deepseek41.cpp
+index 5e4cc98f4..0f6a1d466 100644
+--- a/src/models/deepseek41.cpp
++++ b/src/models/deepseek41.cpp
+@@ -1197,6 +1197,7 @@ llama_model_deepseek41::graph::graph(const llm_graph_params & params) :
+         cur = build_attention41(model, inp_dsv4, cur, inp_pos, cand_pin, il);
+ 
+         inpL = build_hc_post(cur, residual, attn_mix.post, attn_mix.comb, il);
++        inpL = build_ablate_mid(inpL, il);
+         cb(inpL, "hc_attn_post", il);
+ 
+         residual = inpL;
+diff --git a/src/models/qwen4exp.cpp b/src/models/qwen4exp.cpp
+index 847174643..9149faa10 100644
+--- a/src/models/qwen4exp.cpp
++++ b/src/models/qwen4exp.cpp
+@@ -622,6 +622,7 @@ llama_model_qwen4exp::graph::graph(const llm_graph_params & params) :
+         }
+ 
+         res_hc = build_hc_combine(res_hc, cur, attn_mix.inject, il);
++        res_hc = build_ablate_mid(res_hc, il);
+ 
+         hc_mix ffn_mix = build_hc_mix(res_hc,
+                 model.layers[il].hc_ffn_norm,
+diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
+index 3bae46d34..148325553 100644
+--- a/tools/server/server-context.cpp
++++ b/tools/server/server-context.cpp
+@@ -8066,6 +8066,83 @@ void server_routes::init_routes() {
+         return res;
+     };
+ 
++    this->get_ablate = [this](const server_http_req &) {
++        auto res = create_response(true);
++        char buf[1024] = {};
++        const int n = llama_ablate_get_status(buf, sizeof(buf));
++        if (n > 0) {
++            try {
++                res->ok(json::parse(std::string(buf, (size_t) n)));
++            } catch (...) {
++                res->ok({{"raw", std::string(buf, (size_t) n)}});
++            }
++        } else {
++            res->ok({{"active", false}});
++        }
++        return res;
++    };
++
++    this->post_ablate_config = [this](const server_http_req & req) {
++        auto res = create_response(true);
++        json body = json::object();
++        if (!req.body.empty()) {
++            try {
++                body = json::parse(req.body);
++            } catch (...) {
++                res->error(format_error_response("Invalid JSON body", ERROR_TYPE_INVALID_REQUEST));
++                return res;
++            }
++        }
++        const std::string path  = body.value("profile_path", std::string());
++        const float strength    = body.value("strength", 1.2f);
++        const bool gated        = body.value("gated", true);
++        const bool norm_pres    = body.value("norm_preserve", false);
++        const bool mid_layer    = body.value("mid_layer", true);
++        const uint32_t max_rank = (uint32_t) std::max(0, body.value("max_rank", 0));
++        const int32_t l_start   = body.value("layer_start", -1);
++        const int32_t l_end     = body.value("layer_end", -1);
++        const bool ok = llama_ablate_configure(path.c_str(), strength, gated, norm_pres, mid_layer, max_rank, l_start, l_end);
++        res->ok({{"ok", ok}});
++        return res;
++    };
++
++    this->post_ablate_arm = [this](const server_http_req & req) {
++        auto res = create_response(true);
++        json body = json::object();
++        if (!req.body.empty()) {
++            try {
++                body = json::parse(req.body);
++            } catch (...) {
++                res->error(format_error_response("Invalid JSON body", ERROR_TYPE_INVALID_REQUEST));
++                return res;
++            }
++        }
++        const int32_t label = body.value("label", 0);
++        const bool reset    = body.value("reset", false);
++        const int32_t count = body.value("count", 1);
++        const bool ok = llama_ablate_arm(label, reset, count);
++        res->ok({{"ok", ok}, {"label", label}, {"reset", reset}, {"count", count}});
++        return res;
++    };
++
++    this->post_ablate_dump = [this](const server_http_req & req) {
++        auto res = create_response(true);
++        json body = json::object();
++        if (!req.body.empty()) {
++            try {
++                body = json::parse(req.body);
++            } catch (...) {
++                res->error(format_error_response("Invalid JSON body", ERROR_TYPE_INVALID_REQUEST));
++                return res;
++            }
++        }
++        const std::string path = body.value("path", std::string());
++        int32_t ns = 0, nl = 0, nst = 0, ne = 0;
++        const bool ok = llama_ablate_dump(path.c_str(), &ns, &nl, &nst, &ne);
++        res->ok({{"ok", ok}, {"samples", ns}, {"n_layer", nl}, {"n_stream", nst}, {"n_embd", ne}, {"path", path}});
++        return res;
++    };
++
+     this->get_lora_adapters = [this](const server_http_req & req) {
+         auto res = create_response();
+ 
+diff --git a/tools/server/server-context.h b/tools/server/server-context.h
+index 8e68a5fdf..b6681bdb4 100644
+--- a/tools/server/server-context.h
++++ b/tools/server/server-context.h
+@@ -146,6 +146,10 @@ struct server_routes {
+     server_http_context::handler_t post_systemone;
+     server_http_context::handler_t get_lora_adapters;
+     server_http_context::handler_t post_lora_adapters;
++    server_http_context::handler_t get_ablate;
++    server_http_context::handler_t post_ablate_config;
++    server_http_context::handler_t post_ablate_arm;
++    server_http_context::handler_t post_ablate_dump;
+ 
+     // to be used in router mode
+     json get_model_info() const;
+diff --git a/tools/server/server.cpp b/tools/server/server.cpp
+index 7bef00e99..9dccfdc48 100644
+--- a/tools/server/server.cpp
++++ b/tools/server/server.cpp
+@@ -497,6 +497,11 @@ static void server_register_routes(server_http_context & ctx_http, server_routes
+     // observer that does not own the request can meter PP and TG directly
+     ctx_http.get("/events/sse", ex_wrapper(handle_engine_events_sse));
+     ctx_http.post("/shutdown",  ex_wrapper(handle_shutdown));
++    // On-the-fly Virtual Ablation (capture + runtime orthogonal subspace projection)
++    ctx_http.get ("/ablate",                   ex_wrapper(routes.get_ablate));
++    ctx_http.post("/ablate/config",            ex_wrapper(routes.post_ablate_config));
++    ctx_http.post("/ablate/arm",               ex_wrapper(routes.post_ablate_arm));
++    ctx_http.post("/ablate/dump",              ex_wrapper(routes.post_ablate_dump));
+ 
+     // Google Cloud Platform (Vertex AI) compat
+     ctx_http.register_gcp_compat();

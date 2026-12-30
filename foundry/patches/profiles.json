@@ -15,6 +15,7 @@
           "ggml-master-no-prompt-save-uncached.patch",
           "ggml-master-telemetry-sse.patch",
           "ggml-master-unlock-slot-erase.patch",
+          "ggml-master-virtual-ablate.patch",
           "ggml-master-virtual-reap.patch",
           "ggml-master-vitals-endpoint.patch",
           "ggml-master-win-crash-log.patch",
