@@ -462,7 +462,7 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
                       ? "Close the memory log (Esc)"
                       : "Memory log - one launch as IDLE -> RUNNING -> STOPPED"
                   }
-                  className="display-bezel-nvram-log uppercase tracking-wider shrink-0 ml-auto"
+                  className={`${styles.bezelNvramLog} ${styles.bezelNvramLogAuto}`}
                   data-snap-log={snapLogOpen ? "open" : "closed"}
                 >
                   MEMORY LOG
@@ -475,7 +475,7 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
                     void invoke("capture_nvram_snapshot", { path: null, phase: "manual" });
                   }}
                   title="Capture a snapshot of what the app can see right now"
-                  className="display-bezel-nvram-log uppercase tracking-wider shrink-0"
+                  className={styles.bezelNvramLog}
                   data-snap-capture="1"
                 >
                   CAPTURE
@@ -486,7 +486,7 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
                   type="button"
                   onClick={() => void onStopAllEngines()}
                   title="Stop all running engines"
-                  className="display-bezel-stop-all uppercase tracking-wider shrink-0"
+                  className={styles.bezelStopAll}
                 >
                   STOP ALL
                 </button>

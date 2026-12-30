@@ -1,0 +1,573 @@
+/* Co-located styles for FusionBooter (boot telemetry cluster + shared phase ladder). */
+
+@keyframes pulse {
+  0%, 100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
+@keyframes flow {
+  from {
+    stroke-dashoffset: 360;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.boot {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  gap: 6px;
+  padding: 6px 8px 5px;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.failed {
+  justify-content: flex-start;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.title {
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  line-height: 1;
+  color: color-mix(in srgb, var(--glass-text) 78%, transparent);
+  flex-shrink: 0;
+}
+
+.titleFail {
+  color: color-mix(in srgb, var(--data-hot) 92%, transparent);
+}
+
+.src {
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--glass-border) 55%, transparent);
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  line-height: 1.2;
+  color: color-mix(in srgb, var(--glass-muted) 70%, transparent);
+  background: color-mix(in srgb, var(--glass-track) 55%, transparent);
+}
+
+.srcSse {
+  color: color-mix(in srgb, var(--info) 88%, transparent);
+  border-color: color-mix(in srgb, var(--info) 40%, transparent);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--info) 22%, transparent);
+}
+
+.srcLogs {
+  color: color-mix(in srgb, var(--glass-text) 78%, transparent);
+  border-color: color-mix(in srgb, var(--glass-text) 28%, transparent);
+}
+
+.srcNone {
+  opacity: 0.72;
+}
+
+.timer {
+  font-family: var(--font-mono);
+  font-size: var(--type-md);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  color: var(--glass-text);
+  text-shadow: 0 0 10px color-mix(in srgb, var(--glass-text) 28%, transparent);
+  flex-shrink: 0;
+}
+
+.ident {
+  margin-left: auto;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: color-mix(in srgb, var(--glass-muted) 78%, transparent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: right;
+}
+
+.body {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 12px;
+  flex: 1 1 auto;
+  min-height: 0;
+  align-items: center;
+  overflow: hidden;
+}
+
+.stream {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 100%;
+  height: 65%;
+  pointer-events: none;
+  z-index: 0;
+  color: var(--info);
+}
+
+.streamRail {
+  stroke: color-mix(in srgb, var(--glass-border) 65%, transparent);
+  stroke-width: 1;
+}
+
+.streamRailCore {
+  stroke: color-mix(in srgb, var(--info) 24%, transparent);
+}
+
+.streamPulse {
+  stroke: color-mix(in srgb, var(--info) 75%, transparent);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  opacity: 0.22;
+}
+
+.streamFlowing .streamPulse {
+  opacity: 0.78;
+}
+
+.streamHot .streamPulse {
+  stroke: var(--accent-bright);
+  opacity: 0.92;
+}
+
+.streamPulse1 { stroke-dasharray: 28 190 12 130; }
+.streamPulse2 { stroke-dasharray: 52 160 18 110; }
+.streamPulse3 { stroke-dasharray: 76 140 24 120; stroke-width: 2; }
+.streamPulse4 { stroke-dasharray: 40 175 14 115; }
+.streamPulse5 { stroke-dasharray: 22 200 10 140; }
+
+.streamFlowing .streamPulse1 { animation: flow 2.6s linear infinite; }
+.streamFlowing .streamPulse2 { animation: flow 1.9s linear infinite; }
+.streamFlowing .streamPulse3 { animation: flow 1.45s linear infinite; }
+.streamFlowing .streamPulse4 { animation: flow 2.15s linear infinite; }
+.streamFlowing .streamPulse5 { animation: flow 2.9s linear infinite; }
+
+.streamHot .streamPulse1 { animation-duration: 1.5s; }
+.streamHot .streamPulse2 { animation-duration: 1.1s; }
+.streamHot .streamPulse3 { animation-duration: 0.85s; }
+.streamHot .streamPulse4 { animation-duration: 1.25s; }
+.streamHot .streamPulse5 { animation-duration: 1.7s; }
+
+.body > .disk {
+  position: relative;
+  z-index: 1;
+  grid-column: 2;
+  justify-self: center;
+  align-self: center;
+  width: auto;
+  max-width: none;
+}
+
+.stopBtn {
+  align-self: center;
+}
+
+.body > .stopBtn {
+  position: relative;
+  z-index: 2;
+  grid-column: 3;
+  justify-self: start;
+  background: color-mix(in srgb, var(--glass-bg) 94%, var(--warn) 14%);
+}
+
+/* NVMe disk hero — wide side-dissolving telemetry visor over the data stream */
+.disk {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex-shrink: 0;
+  min-width: 260px;
+  padding: 11px 44px 10px;
+  border: 0;
+  border-radius: 0;
+  --boot-visor-edge: color-mix(in srgb, var(--glass-border) 72%, transparent);
+  --boot-visor-glow: transparent;
+  background:
+    linear-gradient(
+      90deg,
+      transparent 0%,
+      var(--boot-visor-edge) 22%,
+      var(--boot-visor-edge) 78%,
+      transparent 100%
+    ) top left / 100% 1px no-repeat,
+    linear-gradient(
+      90deg,
+      transparent 0%,
+      var(--boot-visor-edge) 22%,
+      var(--boot-visor-edge) 78%,
+      transparent 100%
+    ) bottom left / 100% 1px no-repeat,
+    radial-gradient(ellipse 56% 78% at 50% 50%, var(--boot-visor-glow) 0%, transparent 72%),
+    linear-gradient(
+      90deg,
+      transparent 0%,
+      color-mix(in srgb, var(--glass-bg) 82%, transparent) 18%,
+      color-mix(in srgb, var(--glass-bg) 92%, transparent) 50%,
+      color-mix(in srgb, var(--glass-bg) 82%, transparent) 82%,
+      transparent 100%
+    );
+  overflow: hidden;
+  box-sizing: border-box;
+  transition: background 220ms ease;
+}
+
+.disk > span {
+  max-width: 100%;
+}
+
+.diskHot {
+  --boot-visor-edge: color-mix(in srgb, var(--info) 74%, transparent);
+  --boot-visor-glow: color-mix(in srgb, var(--info) 16%, transparent);
+}
+
+.diskWarm {
+  --boot-visor-edge: color-mix(in srgb, var(--info) 46%, transparent);
+  --boot-visor-glow: color-mix(in srgb, var(--info) 10%, transparent);
+}
+
+.diskReady {
+  --boot-visor-edge: color-mix(in srgb, var(--accent-bright) 68%, transparent);
+  --boot-visor-glow: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.diskHead {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.diskDot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--info) 45%, transparent);
+}
+
+.diskWarm .diskDot,
+.diskHot .diskDot {
+  background: var(--info);
+  box-shadow: 0 0 6px var(--info);
+  animation: pulse 0.9s ease-in-out infinite;
+}
+
+.diskReady .diskDot {
+  background: var(--accent-bright);
+  box-shadow: 0 0 6px var(--accent-bright);
+}
+
+.diskLab {
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  line-height: 1;
+  color: color-mix(in srgb, var(--glass-muted) 90%, transparent);
+}
+
+.diskReadout {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 5px;
+}
+
+.diskValue {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+  font-size: clamp(1.55rem, 5vh, 2.25rem);
+  min-width: 7ch;
+  line-height: 0.94;
+  text-align: center;
+  white-space: nowrap;
+  contain: layout style;
+  transform: translateZ(0);
+  color: color-mix(in srgb, var(--info) 48%, transparent);
+  text-shadow: none;
+  transition: color 180ms ease, text-shadow 220ms ease;
+}
+
+:global(.app-shell[data-monitor-focus="1"]) .diskValue {
+  font-size: 2.15rem;
+}
+
+.diskWarm .diskValue {
+  color: color-mix(in srgb, var(--info) 84%, transparent);
+  text-shadow: 0 0 10px color-mix(in srgb, var(--info) 24%, transparent);
+}
+
+.diskHot .diskValue {
+  color: var(--info);
+  text-shadow:
+    0 0 12px color-mix(in srgb, var(--info) 40%, transparent),
+    0 0 26px color-mix(in srgb, var(--info) 16%, transparent);
+}
+
+.diskUnit {
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: color-mix(in srgb, var(--glass-muted) 80%, transparent);
+}
+
+.diskReadyText {
+  font-family: var(--font-mono);
+  font-size: var(--type-sm);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--accent-bright);
+  padding: 5px 0 3px;
+}
+
+.diskMeter {
+  width: 100%;
+  height: 4px;
+  margin-top: 2px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--glass-track) 85%, transparent);
+}
+
+.diskMeterFill {
+  width: 100%;
+  height: 100%;
+  border-radius: 2px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--info) 70%, transparent), var(--info));
+  transform-origin: left center;
+  transition: transform 160ms linear;
+}
+
+.diskReady .diskMeterFill {
+  background: var(--accent-bright);
+}
+
+/* Phase rail — shared with MemoryCalibrationOverlay */
+.phase {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+  width: 100%;
+  padding: 2px 1px;
+}
+
+.phaseSteps {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  width: 100%;
+}
+
+.phaseStep {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.phaseBar {
+  width: 100%;
+  height: 9px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--glass-border) 55%, transparent);
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 25%);
+  transition: background 200ms ease, box-shadow 220ms ease;
+}
+
+.phaseStepDone .phaseBar {
+  background: color-mix(in srgb, var(--accent) 78%, var(--glass-text));
+}
+
+.phaseStepActive .phaseBar {
+  background: var(--accent-bright);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--accent-bright) 38%, transparent);
+  animation: pulse 1.15s ease-in-out infinite;
+}
+
+.phaseLab {
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  line-height: 1;
+  width: 100%;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: color-mix(in srgb, var(--glass-muted) 55%, transparent);
+}
+
+.phaseStepDone .phaseLab,
+.phaseStepActive .phaseLab {
+  color: color-mix(in srgb, var(--glass-text) 88%, transparent);
+}
+
+.phaseProgress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.phaseProgressTrack {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 8px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--glass-track) 75%, transparent);
+  border: 1px solid color-mix(in srgb, var(--glass-border) 55%, transparent);
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 25%);
+}
+
+.phaseProgressFill {
+  width: 100%;
+  height: 100%;
+  border-radius: 2px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--info) 75%, var(--accent)),
+    var(--accent-bright)
+  );
+  box-shadow: 0 0 10px color-mix(in srgb, var(--info) 32%, transparent);
+  transform-origin: left center;
+  transition: transform 180ms linear;
+}
+
+.phaseProgressVal {
+  flex: 0 0 auto;
+  min-width: 3.2ch;
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: color-mix(in srgb, var(--glass-text) 82%, transparent);
+  text-align: right;
+}
+
+/* Footer meta */
+.footer {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.metaCell {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+}
+
+.metaLab {
+  font-family: var(--font-mono);
+  font-size: 5.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: color-mix(in srgb, var(--glass-muted) 80%, transparent);
+}
+
+.metaVal {
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  color: color-mix(in srgb, var(--glass-text) 88%, transparent);
+}
+
+.metaUnit {
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  font-weight: 600;
+  color: color-mix(in srgb, var(--glass-muted) 70%, transparent);
+}
+
+/* Fail state */
+.fail {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
+  padding: 8px 12px;
+  border-radius: 3px;
+  border: 1px solid color-mix(in srgb, var(--data-hot) 35%, transparent);
+  background: color-mix(in srgb, #7f1d1d 18%, transparent);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 4%);
+}
+
+.failReason {
+  margin: 0;
+  max-width: 22rem;
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  line-height: 1.45;
+  color: color-mix(in srgb, var(--danger) 92%, transparent);
+}
+
+.failHint {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  letter-spacing: 0.06em;
+  color: color-mix(in srgb, var(--glass-muted) 70%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .phaseStepActive .phaseBar {
+    animation: none;
+  }
+}

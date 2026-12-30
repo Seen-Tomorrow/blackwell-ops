@@ -63,17 +63,3 @@
 .toast-enter {
   animation: toastEnter 0.3s ease-out both;
 }
-
-/* FusionBooter — NVMe read hero: fixed MiB/s slot (no GiB flip / font resize during load) */
-.fusion-disk-hero {
-  box-sizing: border-box;
-}
-
-.fusion-disk-hero > span {
-  max-width: 100%;
-}
-
-.fusion-disk-hero__value {
-  font-size: clamp(1.55rem, 5vh, 2.25rem);
-  min-width: 7ch;
-}

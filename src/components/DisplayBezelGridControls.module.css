@@ -1,0 +1,136 @@
+/* Co-located styles for DisplayBezelGridControls (bottom-bezel density + dual/focus chips).
+   Loads BEFORE surfaces.css, so segment-switch--gpu-bezel overrides use higher specificity. */
+
+.controls {
+  position: relative;
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  justify-content: space-between;
+}
+
+.group {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+.groupFusion {
+  margin-left: auto;
+}
+
+.label {
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: color-mix(in srgb, var(--bezel-muted) 55%, transparent);
+  flex-shrink: 0;
+}
+
+.enginesCenter {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.enginesBanner {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--warn);
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  line-height: 1.2;
+  text-transform: uppercase;
+  white-space: nowrap;
+  text-shadow: 0 1px 0 var(--edge-hi);
+  cursor: pointer;
+  transition: color 0.12s ease, background-color 0.12s ease;
+}
+
+.enginesBanner:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+
+.chip {
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  line-height: 1;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 3px 6px;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  background: color-mix(in srgb, var(--surface-sunken) 82%, #000000 18%);
+  color: var(--bezel-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 140ms ease, border-color 140ms ease, background 140ms ease;
+}
+
+.chip:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 58%, transparent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--solid-ink);
+}
+
+.chip:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+/* Matches fusion-display.css cascade where .display-bezel-fusion-chip overrode padding/font-size/line-height of --compact. */
+.chipCompact {
+  min-height: 0;
+  opacity: 0.78;
+}
+
+.chipArmed {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  color: var(--solid-ink);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.chipActive {
+  border-color: color-mix(in srgb, var(--solid-bg) 52%, transparent);
+  color: var(--solid-ink);
+  background: color-mix(in srgb, var(--solid-bg) 14%, transparent);
+  text-shadow: none;
+}
+
+.chipHarnessReady {
+  border-color: color-mix(in srgb, var(--solid-bg) 80%, transparent);
+  color: var(--solid-ink);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--solid-bg) 35%, transparent);
+}
+
+.controls :global(.segment-switch.segment-switch--gpu-bezel) {
+  min-height: 1.35rem;
+}
+
+.controls :global(.segment-switch.segment-switch--gpu-bezel) :global(.segment-switch__option) {
+  font-size: var(--type-tiny);
+  padding: 0.1rem 0.45rem;
+  min-width: 1.35rem;
+}
+
+.controls :global(.segment-switch.segment-switch--gpu-bezel) :global(.segment-switch__option--active) {
+  color: var(--solid-ink);
+  text-shadow: none;
+}

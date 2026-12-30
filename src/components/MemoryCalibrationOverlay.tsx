@@ -3,8 +3,9 @@ import {
   skipForecastCurveCalibration,
   type CurveRunSnapshot,
 } from "../lib/forecastCurveRun";
-import { useFusionBooterState, phaseIndex } from "../hooks/useFusionBooterState";
-import { LOAD_PHASE_LABELS, LOAD_PHASE_ORDER } from "../lib/fusionLoadParser";
+import { useFusionBooterState } from "../hooks/useFusionBooterState";
+import { LOAD_PHASE_LABELS } from "../lib/fusionLoadParser";
+import { BootPhaseLadder } from "./FusionBooter";
 import type { GpuInfo } from "../lib/types";
 import styles from "./MemoryCalibrationOverlay.module.css";
 
@@ -57,8 +58,6 @@ export default function MemoryCalibrationOverlay({
     ? `STEP 2/2 · TARGET LAUNCH (${fmtCtx(run.fromCtx)})`
     : `STEP 1/2 · LOW-CTX ANCHOR (${fmtCtx(run.toCtx)})`;
 
-  const currentPhase = phaseIndex(boot.phase);
-  const fillPct = boot.loadProgress01 >= 0 ? Math.min(100, Math.round(boot.loadProgress01 * 100)) : null;
   const layerLabel =
     boot.layerTotal > 0
       ? `${Math.min(boot.layerCurrent, boot.layerTotal)}/${boot.layerTotal}`
@@ -155,30 +154,11 @@ export default function MemoryCalibrationOverlay({
             </div>
           ) : hasSlot ? (
             <div className={styles.progress}>
-              <div className="fusion-boot-phase__steps" role="list">
-                {LOAD_PHASE_ORDER.map((id, i) => {
-                  const done = i < currentPhase;
-                  const active = i === currentPhase;
-                  const state = done ? "is-done" : active ? "is-active" : "is-todo";
-                  return (
-                    <div key={id} className={`fusion-boot-phase__step ${state}`} role="listitem">
-                      <div className="fusion-boot-phase__bar" />
-                      <span className="fusion-boot-phase__lab">{LOAD_PHASE_LABELS[id]}</span>
-                    </div>
-                  );
-                })}
-              </div>
-              {fillPct != null && (
-                <div className="fusion-boot-phase__progress" aria-label={`Load progress ${fillPct} percent`}>
-                  <div className="fusion-boot-phase__progress-track">
-                    <div
-                      className="fusion-boot-phase__progress-fill"
-                      style={{ transform: `scaleX(${Math.max(2, fillPct) / 100})` }}
-                    />
-                  </div>
-                  <span className="fusion-boot-phase__progress-val">{fillPct}%</span>
-                </div>
-              )}
+              <BootPhaseLadder
+                phase={boot.phase}
+                loadProgress01={boot.loadProgress01}
+                hidePendingProgress
+              />
               <div className={styles.meta}>
                 <span>LAYER {layerLabel}</span>
                 <span>PHASE {LOAD_PHASE_LABELS[boot.phase]}</span>

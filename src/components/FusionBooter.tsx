@@ -7,6 +7,7 @@ import {
   type LoadPhaseId,
 } from "../lib/fusionLoadParser";
 import FusionStopButton from "./FusionStopButton";
+import styles from "./FusionBooter.module.css";
 
 interface FusionBooterProps {
   slotIdx: number;
@@ -40,7 +41,7 @@ function BootDataStream({ active, hot }: { active: boolean; hot: boolean }) {
   const maskId = `fusion-boot-edge-mask-${uid}`;
   return (
     <svg
-      className={`fusion-boot-stream${active ? " is-flowing" : ""}${hot ? " is-hot" : ""}`}
+      className={`${styles.stream}${active ? ` ${styles.streamFlowing}` : ""}${hot ? ` ${styles.streamHot}` : ""}`}
       viewBox="0 0 800 90"
       preserveAspectRatio="none"
       aria-hidden
@@ -57,17 +58,17 @@ function BootDataStream({ active, hot }: { active: boolean; hot: boolean }) {
         </mask>
       </defs>
       <g mask={`url(#${maskId})`}>
-        <line x1="0" y1="15" x2="800" y2="15" className="fusion-boot-stream__rail" />
-        <line x1="0" y1="30" x2="800" y2="30" className="fusion-boot-stream__rail" />
-        <line x1="0" y1="45" x2="800" y2="45" className="fusion-boot-stream__rail fusion-boot-stream__rail--core" />
-        <line x1="0" y1="60" x2="800" y2="60" className="fusion-boot-stream__rail" />
-        <line x1="0" y1="75" x2="800" y2="75" className="fusion-boot-stream__rail" />
+        <line x1="0" y1="15" x2="800" y2="15" className={styles.streamRail} />
+        <line x1="0" y1="30" x2="800" y2="30" className={styles.streamRail} />
+        <line x1="0" y1="45" x2="800" y2="45" className={`${styles.streamRail} ${styles.streamRailCore}`} />
+        <line x1="0" y1="60" x2="800" y2="60" className={styles.streamRail} />
+        <line x1="0" y1="75" x2="800" y2="75" className={styles.streamRail} />
 
-        <line x1="0" y1="15" x2="800" y2="15" className="fusion-boot-stream__pulse fusion-boot-stream__pulse--1" />
-        <line x1="0" y1="30" x2="800" y2="30" className="fusion-boot-stream__pulse fusion-boot-stream__pulse--2" />
-        <line x1="0" y1="45" x2="800" y2="45" className="fusion-boot-stream__pulse fusion-boot-stream__pulse--3" />
-        <line x1="0" y1="60" x2="800" y2="60" className="fusion-boot-stream__pulse fusion-boot-stream__pulse--4" />
-        <line x1="0" y1="75" x2="800" y2="75" className="fusion-boot-stream__pulse fusion-boot-stream__pulse--5" />
+        <line x1="0" y1="15" x2="800" y2="15" className={`${styles.streamPulse} ${styles.streamPulse1}`} />
+        <line x1="0" y1="30" x2="800" y2="30" className={`${styles.streamPulse} ${styles.streamPulse2}`} />
+        <line x1="0" y1="45" x2="800" y2="45" className={`${styles.streamPulse} ${styles.streamPulse3}`} />
+        <line x1="0" y1="60" x2="800" y2="60" className={`${styles.streamPulse} ${styles.streamPulse4}`} />
+        <line x1="0" y1="75" x2="800" y2="75" className={`${styles.streamPulse} ${styles.streamPulse5}`} />
       </g>
     </svg>
   );
@@ -88,8 +89,8 @@ function DiskIoHero({
 
   return (
     <div
-      className={`fusion-boot-disk fusion-disk-hero${
-        readyWaiting ? " is-ready" : hot ? " is-hot" : warm ? " is-warm" : " is-idle"
+      className={`${styles.disk}${
+        readyWaiting ? ` ${styles.diskReady}` : hot ? ` ${styles.diskHot}` : warm ? ` ${styles.diskWarm}` : ""
       }`}
       aria-label={
         readyWaiting
@@ -97,27 +98,27 @@ function DiskIoHero({
           : `NVMe read ${value} mebibytes per second`
       }
     >
-      <div className="fusion-boot-disk__head">
-        <span className="fusion-boot-disk__dot" aria-hidden />
-        <span className="fusion-boot-disk__lab">
+      <div className={styles.diskHead}>
+        <span className={styles.diskDot} aria-hidden />
+        <span className={styles.diskLab}>
           {readyWaiting ? "ENGINE READY" : "NVMe DMA READ"}
         </span>
       </div>
 
       {readyWaiting ? (
-        <span className="fusion-boot-disk__ready-text">WAITING FOR PAIR</span>
+        <span className={styles.diskReadyText}>WAITING FOR PAIR</span>
       ) : (
-        <div className="fusion-boot-disk__readout">
-          <span className="fusion-boot-disk__value fusion-disk-hero__value fusion-instrument__value">
+        <div className={styles.diskReadout}>
+          <span className={styles.diskValue}>
             {value}
           </span>
-          <span className="fusion-boot-disk__unit">MiB/s</span>
+          <span className={styles.diskUnit}>MiB/s</span>
         </div>
       )}
 
-      <div className="fusion-boot-disk__meter" aria-hidden>
+      <div className={styles.diskMeter} aria-hidden>
         <div
-          className="fusion-boot-disk__meter-fill"
+          className={styles.diskMeterFill}
           style={{
             transform: `scaleX(${Math.max(readyWaiting ? 100 : warm || hot ? 4 : 0, meterPct) / 100})`,
           }}
@@ -127,45 +128,53 @@ function DiskIoHero({
   );
 }
 
-function PhaseLadder({
+export function BootPhaseLadder({
   phase,
   loadProgress01,
+  hidePendingProgress = false,
 }: {
   phase: LoadPhaseId;
   loadProgress01: number;
+  hidePendingProgress?: boolean;
 }) {
   const current = phaseIndex(phase);
   const hasPct = loadProgress01 >= 0;
   const fillPct = hasPct ? Math.min(100, Math.round(loadProgress01 * 100)) : null;
+  const showProgress = !hidePendingProgress || fillPct != null;
   return (
-    <div className="fusion-boot-phase" aria-label="Load phase">
-      <div className="fusion-boot-phase__steps" role="list">
+    <div className={styles.phase} aria-label="Load phase">
+      <div className={styles.phaseSteps} role="list">
         {LOAD_PHASE_ORDER.map((id, i) => {
           const done = i < current;
           const active = i === current;
-          const state = done ? "is-done" : active ? "is-active" : "is-todo";
           return (
-            <div key={id} className={`fusion-boot-phase__step ${state}`} role="listitem">
-              <div className="fusion-boot-phase__bar" />
-              <span className="fusion-boot-phase__lab">{LOAD_PHASE_LABELS[id]}</span>
+            <div
+              key={id}
+              className={`${styles.phaseStep}${done ? ` ${styles.phaseStepDone}` : active ? ` ${styles.phaseStepActive}` : ""}`}
+              role="listitem"
+            >
+              <div className={styles.phaseBar} />
+              <span className={styles.phaseLab}>{LOAD_PHASE_LABELS[id]}</span>
             </div>
           );
         })}
       </div>
-      <div
-        className={`fusion-boot-phase__progress${fillPct == null ? " is-pending" : ""}`}
-        aria-label={fillPct != null ? `Load progress ${fillPct} percent` : "Load progress pending"}
-      >
-        <div className="fusion-boot-phase__progress-track">
-          <div
-            className="fusion-boot-phase__progress-fill"
-            style={{ transform: `scaleX(${fillPct != null ? Math.max(2, fillPct) / 100 : 0})` }}
-          />
+      {showProgress ? (
+        <div
+          className={styles.phaseProgress}
+          aria-label={fillPct != null ? `Load progress ${fillPct} percent` : "Load progress pending"}
+        >
+          <div className={styles.phaseProgressTrack}>
+            <div
+              className={styles.phaseProgressFill}
+              style={{ transform: `scaleX(${fillPct != null ? Math.max(2, fillPct) / 100 : 0})` }}
+            />
+          </div>
+          <span className={styles.phaseProgressVal}>
+            {fillPct != null ? `${fillPct}%` : "—"}
+          </span>
         </div>
-        <span className="fusion-boot-phase__progress-val">
-          {fillPct != null ? `${fillPct}%` : "—"}
-        </span>
-      </div>
+      ) : null}
     </div>
   );
 }
@@ -196,16 +205,16 @@ export default function FusionBooter({
 
   if (state.loadFailed) {
     return (
-      <div className="fusion-boot fusion-boot--failed">
-        <div className="fusion-boot__header">
-          <span className="fusion-boot__title fusion-boot__title--fail">LOAD FAILED</span>
-          <span className="fusion-boot__ident">
+      <div className={`${styles.boot} ${styles.failed}`}>
+        <div className={styles.header}>
+          <span className={`${styles.title} ${styles.titleFail}`}>LOAD FAILED</span>
+          <span className={styles.ident}>
             {alias.toUpperCase()} :{port}
           </span>
         </div>
-        <div className="fusion-boot-fail">
-          <p className="fusion-boot-fail__reason">{state.loadErrorReason}</p>
-          <p className="fusion-boot-fail__hint">Check engine logs · adjust CTX / layers / VRAM</p>
+        <div className={styles.fail}>
+          <p className={styles.failReason}>{state.loadErrorReason}</p>
+          <p className={styles.failHint}>Check engine logs · adjust CTX / layers / VRAM</p>
         </div>
       </div>
     );
@@ -236,36 +245,34 @@ export default function FusionBooter({
       : state.progressSource === "logs"
         ? "Progress from engine stderr / system events only"
         : "No progress feed yet (waiting for SSE or logs)";
+  const srcClass =
+    state.progressSource === "sse"
+      ? styles.srcSse
+      : state.progressSource === "logs"
+        ? styles.srcLogs
+        : styles.srcNone;
 
   return (
-    <div
-      className={`fusion-boot${
-        state.progressSource === "sse"
-          ? " fusion-boot--src-sse"
-          : state.progressSource === "logs"
-            ? " fusion-boot--src-logs"
-            : ""
-      }`}
-    >
-      <div className="fusion-boot__header">
-        <span className="fusion-boot__title">
+    <div className={styles.boot}>
+      <div className={styles.header}>
+        <span className={styles.title}>
           {readyWaiting ? "ENGINE READY" : "ENGINE BOOT"}
         </span>
         <span
-          className={`fusion-boot__src fusion-boot__src--${state.progressSource}`}
+          className={`${styles.src} ${srcClass}`}
           title={srcTitle}
         >
           SRC {srcLabel}
         </span>
-        <span className="fusion-boot__timer" title="Time since load started">
+        <span className={styles.timer} title="Time since load started">
           {formatTimer(state.elapsedSec)}
         </span>
-        <span className="fusion-boot__ident">
+        <span className={styles.ident}>
           {alias.toUpperCase()} :{port}
         </span>
       </div>
 
-      <div className="fusion-boot__body">
+      <div className={styles.body}>
         <BootDataStream active={!readyWaiting} hot={!readyWaiting && state.diskReadMibPerS >= 4096} />
         <DiskIoHero mibPerS={readyWaiting ? 0 : state.diskReadMibPerS} readyWaiting={readyWaiting} />
         {onStop ? (
@@ -274,42 +281,42 @@ export default function FusionBooter({
             onClick={onStop}
             disabled={stopPending}
             title="Abort this model load and stop the engine slot"
-            className="fusion-boot__stop"
+            className={styles.stopBtn}
           />
         ) : null}
       </div>
 
-      <PhaseLadder phase={effectivePhase} loadProgress01={effectiveProgress01} />
+      <BootPhaseLadder phase={effectivePhase} loadProgress01={effectiveProgress01} />
 
-      <div className="fusion-boot__footer">
-        <div className="fusion-boot-meta">
-          <div className="fusion-boot-meta__cell">
-            <span className="fusion-boot-meta__lab">LAYER</span>
-            <span className="fusion-boot-meta__val">{layerLabel}</span>
+      <div className={styles.footer}>
+        <div className={styles.meta}>
+          <div className={styles.metaCell}>
+            <span className={styles.metaLab}>LAYER</span>
+            <span className={styles.metaVal}>{layerLabel}</span>
             {layerPct != null && (
-              <span className="fusion-boot-meta__unit">{layerPct}%</span>
+              <span className={styles.metaUnit}>{layerPct}%</span>
             )}
           </div>
-          <div className="fusion-boot-meta__cell">
-            <span className="fusion-boot-meta__lab">LOAD</span>
-            <span className="fusion-boot-meta__val">
+          <div className={styles.metaCell}>
+            <span className={styles.metaLab}>LOAD</span>
+            <span className={styles.metaVal}>
               {effectiveProgress01 >= 0
                 ? `${Math.round(effectiveProgress01 * 100)}%`
                 : "—"}
             </span>
             {!readyWaiting && state.loadStage ? (
-              <span className="fusion-boot-meta__unit" title={state.loadStage}>
+              <span className={styles.metaUnit} title={state.loadStage}>
                 {state.loadStage.replace(/_/g, " ").slice(0, 14)}
               </span>
             ) : null}
           </div>
-          <div className="fusion-boot-meta__cell">
-            <span className="fusion-boot-meta__lab">PHASE</span>
-            <span className="fusion-boot-meta__val">{LOAD_PHASE_LABELS[effectivePhase]}</span>
+          <div className={styles.metaCell}>
+            <span className={styles.metaLab}>PHASE</span>
+            <span className={styles.metaVal}>{LOAD_PHASE_LABELS[effectivePhase]}</span>
           </div>
-          <div className="fusion-boot-meta__cell">
-            <span className="fusion-boot-meta__lab">ELAPSED</span>
-            <span className="fusion-boot-meta__val">{state.elapsedSec}s</span>
+          <div className={styles.metaCell}>
+            <span className={styles.metaLab}>ELAPSED</span>
+            <span className={styles.metaVal}>{state.elapsedSec}s</span>
           </div>
         </div>
       </div>

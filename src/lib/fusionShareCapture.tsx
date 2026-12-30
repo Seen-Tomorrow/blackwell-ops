@@ -93,8 +93,6 @@ const NV_GREEN = "#76B900";
 const CAPTURE_STRIP_SELECTORS = [
   "[data-fusion-share-exclude]",
   "[data-frame-bottom-chrome]",
-  ".display-texture-toggle",
-  ".industrial-bezel-texture-toggle",
   ".vram-forecast-scenario-badge",
   ".display-chrome-hints",
 ].join(",");

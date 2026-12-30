@@ -5,6 +5,7 @@
 
 import type { DisplayCardsPerRow, FusionDualOrient } from "../lib/storage";
 import { GpuSegmentSwitch } from "./GpuAssignPanel";
+import styles from "./DisplayBezelGridControls.module.css";
 
 export interface DisplayBezelGridControlsProps {
   gpuPerRow: DisplayCardsPerRow;
@@ -84,10 +85,10 @@ export default function DisplayBezelGridControls({
       className="industrial-display-frame__bottom-chrome"
       data-frame-bottom-chrome
     >
-      <div className="display-bezel-grid-controls flex items-center gap-3 min-w-0">
+      <div className={styles.controls}>
         {showGpuDensity ? (
-          <div className="display-bezel-grid-controls__group flex items-center gap-1.5 min-w-0">
-            <span className="display-bezel-grid-controls__label font-mono uppercase tracking-wider">
+          <div className={styles.group}>
+            <span className={styles.label}>
               SHOW GPU
             </span>
             <GpuSegmentSwitch
@@ -106,7 +107,7 @@ export default function DisplayBezelGridControls({
                 disabled={rescanningGpus}
                 onClick={onRescanGpus}
                 title="Re-initialize NVML to detect hot-plugged GPUs (e.g. TB3 eGPU) or WDDM/TCC switches"
-                className="display-bezel-fusion-chip display-bezel-fusion-chip--compact font-mono uppercase tracking-wider"
+                className={`${styles.chip} ${styles.chipCompact}`}
               >
                 {rescanningGpus ? "SCAN…" : "RESCAN"}
               </button>
@@ -114,13 +115,13 @@ export default function DisplayBezelGridControls({
           </div>
         ) : null}
         {(showEnginesControl || onToggleVitals) && liveEngineCount > 0 ? (
-          <div className="display-bezel-engines-center">
+          <div className={styles.enginesCenter}>
             {showEnginesControl ? (
               <>
                 <button
                   type="button"
                   onClick={onToggleEnginesPanel}
-                  className="display-bezel-engines-banner font-mono uppercase"
+                  className={styles.enginesBanner}
                   data-open={enginesPanelVisible ? "1" : undefined}
                   aria-expanded={enginesPanelVisible}
                   title={
@@ -156,8 +157,8 @@ export default function DisplayBezelGridControls({
                     ? "Collapse Engine Vitals in eject tray (Esc)"
                     : "Expand Engine Vitals (/vitals) inside eject tray — CUDA graphs, PDL, P2P, checkpoints, sampling"
                 }
-                className={`display-bezel-fusion-chip display-bezel-fusion-chip--compact font-mono uppercase tracking-wider${
-                  vitalsOpen ? " display-bezel-fusion-chip--active" : ""
+                className={`${styles.chip} ${styles.chipCompact}${
+                  vitalsOpen ? ` ${styles.chipActive}` : ""
                 }`}
               >
                 {vitalsOpen ? "▼" : "▶"} VITALS
@@ -167,13 +168,13 @@ export default function DisplayBezelGridControls({
         ) : null}
 
         {showFusionControls ? (
-          <div className="display-bezel-grid-controls__group display-bezel-grid-controls__group--fusion flex items-center gap-1.5 min-w-0 ml-auto">
+          <div className={`${styles.group} ${styles.groupFusion}`}>
             {showHarnessOpen && onOpenHarness ? (
               <button
                 type="button"
                 onClick={onOpenHarness}
                 title="Open Harness workspace"
-                className="display-bezel-fusion-chip display-bezel-fusion-chip--harness-ready font-mono uppercase tracking-wider"
+                className={`${styles.chip} ${styles.chipHarnessReady}`}
               >
                 HARNESS ↗
               </button>
@@ -187,8 +188,8 @@ export default function DisplayBezelGridControls({
                     ? "Hide HW monitor"
                     : "Show HW monitor"
                 }
-                className={`display-bezel-fusion-chip font-mono uppercase tracking-wider${
-                  hwMonitorOpen ? " display-bezel-fusion-chip--active" : ""
+                className={`${styles.chip}${
+                  hwMonitorOpen ? ` ${styles.chipActive}` : ""
                 }`}
               >
                 HW
@@ -210,11 +211,11 @@ export default function DisplayBezelGridControls({
                       ? "Dual armed — need 2 running engines"
                       : "Need 2 running engines for dual fusion"
                 }
-                className={`display-bezel-fusion-chip font-mono uppercase tracking-wider${
+                className={`${styles.chip}${
                   dualActive
-                    ? " display-bezel-fusion-chip--active"
+                    ? ` ${styles.chipActive}`
                     : dualArmed
-                      ? " display-bezel-fusion-chip--armed"
+                      ? ` ${styles.chipArmed}`
                       : ""
                 }`}
               >
@@ -230,7 +231,7 @@ export default function DisplayBezelGridControls({
                     ? "Dual layout: side-by-side — click for STACK A/B"
                     : "Dual layout: STACK A/B — click for side-by-side"
                 }
-                className="display-bezel-fusion-chip font-mono uppercase tracking-wider display-bezel-fusion-chip--armed"
+                className={`${styles.chip} ${styles.chipArmed}`}
               >
                 {dualOrient === "side" ? "SIDE" : "STACK A/B"}
               </button>
@@ -244,11 +245,11 @@ export default function DisplayBezelGridControls({
                     ? "Exit focus HUD (show app chrome)"
                     : "Focus HUD — fusion display + HW only"
                 }
-                className={`display-bezel-fusion-chip font-mono uppercase tracking-wider${
+                className={`${styles.chip}${
                   monitorFocus
-                    ? " display-bezel-fusion-chip--active"
+                    ? ` ${styles.chipActive}`
                     : liveEngineCount >= 1
-                      ? " display-bezel-fusion-chip--harness-ready"
+                      ? ` ${styles.chipHarnessReady}`
                       : ""
                 }`}
               >
@@ -260,7 +261,7 @@ export default function DisplayBezelGridControls({
                 type="button"
                 onClick={onCycleEngine}
                 title="Cycle to the next live engine (RUNNING/LOADING)"
-                className="display-bezel-fusion-chip display-bezel-fusion-chip--compact font-mono uppercase tracking-wider"
+                className={`${styles.chip} ${styles.chipCompact}`}
               >
                 CYCLE
               </button>
