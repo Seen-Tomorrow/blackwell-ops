@@ -97,9 +97,16 @@ function cssFiles() {
   if (fs.existsSync(styles)) {
     for (const f of fs.readdirSync(styles)) if (f.endsWith(".css")) out.push(path.join(styles, f));
   }
-  for (const p of ["src/index.css", "src/controls.css"]) {
-    const full = path.join(ROOT, p);
-    if (fs.existsSync(full)) out.push(full);
+  const idx = path.join(ROOT, "src", "index.css");
+  if (fs.existsSync(idx)) out.push(idx);
+  return out.sort();
+}
+
+function moduleCssFiles(dir = path.join(ROOT, "src"), out = []) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) moduleCssFiles(p, out);
+    else if (e.isFile() && e.name.endsWith(".module.css")) out.push(p);
   }
   return out.sort();
 }
@@ -460,6 +467,16 @@ function analyze() {
     if (refCount <= defCount) orphanKeyframes.push(k);
   }
 
+  // Count !important across all co-located CSS Modules too so the tripwire guards the whole app.
+  const moduleFiles = moduleCssFiles();
+  let moduleImportant = 0;
+  for (const mf of moduleFiles) {
+    const mtext = fs.readFileSync(mf, "utf8");
+    const count = (mtext.match(/!important/g) || []).length;
+    moduleImportant += count;
+    totalImportant += count;
+  }
+
   const distCss = (() => {
     const dir = path.join(ROOT, "dist", "assets");
     if (!fs.existsSync(dir)) return null;
@@ -481,6 +498,8 @@ function analyze() {
     },
     source: { files: css.length, bytes: sourceBytes, bytesLf: sourceBytesLf, imports: indexImports, lines: css.reduce((n, f) => n + fs.readFileSync(f, "utf8").split("\n").length, 0) },
     dist: distCss,
+    moduleCssCount: moduleFiles.length,
+    moduleImportant,
     important: totalImportant,
     literalColors: { hexOutsideTokens: totalHex, rgbaOutsideTokens: totalRgba },
     type: { pxFontSizes: pxFont, varFontSizes: varFont, fontFamilyDecls: fontFamily },
@@ -580,7 +599,7 @@ function printReport(a) {
   console.log(`source: ${a.source.files} files, ${a.source.bytes} bytes (LF-normalized ${a.source.bytesLf}), ${a.source.lines} lines`);
   console.log(`usage index: ${a.usage.scannedFiles} files scanned, ${a.usage.used} literal tokens, ${a.usage.prefixes} prefixes, ${a.usage.suffixes} suffixes`);
   if (a.dist) console.log(`dist:   ${a.dist.bytes} bytes (gzip ${a.dist.gzip}), ${a.dist.rules} rules, ${a.dist.important} !important`);
-  console.log(`!important: ${a.important}`);
+  console.log(`!important: ${a.important} (global ${a.important - (a.moduleImportant || 0)} + ${a.moduleImportant || 0} across ${a.moduleCssCount || 0} CSS modules)`);
   console.log(`literal colors outside tokens: ${a.literalColors.hexOutsideTokens} hex + ${a.literalColors.rgbaOutsideTokens} rgba`);
   console.log(`type: ${a.type.pxFontSizes} px font-size / ${a.type.varFontSizes} var(), ${a.type.fontFamilyDecls} font-family decls`);
   console.log(`color-mix: ${a.colorMix.total} total, ${a.colorMix.withLiteralColor} with literal color`);

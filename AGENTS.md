@@ -54,33 +54,21 @@ enough; everything here is a rule that costs real time or data when missed.
 
 ## CSS / themes
 
-- Color lives in `src/themes/app-themes.ts` + `src/styles/tokens-base.css`; CSS/TSX **name** tokens
-  only. Frozen set MATRIX / SLATE / ARCTIC × DOTTED / CLEAN — no new themes or `[data-theme]` forks.
-- `var(--x, <literal>)` is a decoy, not defense. Non-color fallbacks written by JS at runtime are the
-  idiom — do **not** strip those.
-- Off-theme by decision: `--boc-*`, `--dev-danger*`, `--custom-flags-amber*`.
-  `--theme-nv-green` / `--theme-telemetry-*` are aliases, not a third palette.
-- Styles live in domain partials (`src/styles/*.css`) or co-located CSS Modules (`*.module.css`);
-  `src/index.css` is Tailwind + imports only, and `type-scale.css` stays last.
-- **Prefer co-located `Component.module.css`** for new components and components being reworked —
-  keeps styles local, avoids global cascade/hover collisions, and deletes cleanly with the component.
-  Still name `--theme-*` tokens only (no color literals, no `[data-theme]` forks). Migrate existing
-  global partials opportunistically; never bulk-rewrite them.
-- **No per-widget token sprawl:** before adding a new `--theme-*` token to `tokens-base.css` /
-  `app-themes.ts`, reuse existing surface/ink roles (`--theme-chip-solid-*`, `--theme-launch-*`,
-  `--theme-panel`/`--theme-text`, `--theme-warn`/`--theme-danger`/`--theme-info`). Add a new token
-  only for a genuinely distinct semantic role.
-- Tailwind = layout only: no color utilities, no arbitrary `text-[Npx]`.
-- `bg-black/NN` reproductions are face-unsafe; `/NN` alpha tails always
-  `color-mix(in srgb, var(--x) NN%, transparent)`.
-- A CSS comment must never contain `*/`. Gate: `node scripts/css-minify-gate.mjs`.
-- `npm run css:audit` is in the gate. Two things fail it: a change to partial order, and source
-  `!important` above 50. Treat its counts as a report, not a budget.
-- An `!important` may only be removed with one of three proofs (out-specifies / tie → duplicate the
-  class / only tool against an inline style).
-- Never let a scripted CSS edit double the CR.
-- **Before editing these areas, read `docs/AGENTS-REFERENCE.md` → CSS / themes** — `cfg-*` / `!important` /
-  container-hook / `text-[Npx]` / shadowed-rule rules and their detectors live there.
+- **One paradigm:** co-located `Component.module.css` + a 3-file global base (`src/styles/tokens-base.css`,
+  `src/styles/surfaces.css`, `src/styles/keyframes.css`). No Tailwind, no PostCSS, no new global
+  partials, no ancestor `[data-*]` style-rewriting hooks.
+- **50 typed semantic tokens** in `src/themes/app-themes.ts` (frozen: MATRIX / SLATE / ARCTIC ×
+  DOTTED / CLEAN). CSS/TSX name tokens only — no `[data-theme]` forks, no color literals in modules,
+  no `var(--x, <color>)` decoy fallbacks (non-color JS-runtime fallbacks stay).
+- **Off-theme/data constants** live in `tokens-base.css` only: `--boc-*`, `--dev-danger*`,
+  `--custom-flags-amber*`, `--data-*`.
+- **One typography scale:** `--text-scale` + `--type-*` (`hairline` through `2xl`).
+- **Alpha tails:** `color-mix(in srgb, var(--x) NN%, transparent)` — never `bg-black/NN` or `rgba()`.
+- **No `backdrop-filter: blur`** (pegs WebView2 iGPU); dim with semi-opaque backgrounds instead.
+- **No `*/` inside CSS comments** (`npm run css:minify` gates it); `npm run css:audit` enforces
+  `!important <= 50` across global + module CSS.
+- **Never double CRs** during scripted CSS edits; remove `!important` only with a specificity/tie/inline
+  proof. Detail: `docs/AGENTS-REFERENCE.md` → CSS / themes.
 
 ## Product floor / layout density
 

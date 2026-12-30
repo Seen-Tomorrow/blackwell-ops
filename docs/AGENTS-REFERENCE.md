@@ -104,145 +104,63 @@ this tree, so there is no CRLF checkout to manage — one form means `git diff` 
 
 ## CSS / themes (frontend)
 
-**Themes law** — Color lives in `src/themes/app-themes.ts` + `src/styles/tokens-base.css`. CSS/TSX only *name* tokens. To recolor an element: grep the class → if it’s a `var(--token)`, edit the token (all three themes, or base if shared); if it’s a hex, that site is the source of truth until someone wires a token. Frozen set: MATRIX / SLATE / ARCTIC × DOTTED / CLEAN. Do not add themes, faces, `[data-theme="…"]` forks, or `var(--x, #hex)` “just in case.”
+**Architecture** — Co-located `Component.module.css` per component/feature + a 3-file global base
+(`src/styles/tokens-base.css` for tokens/type-scale/minimal reset, `src/styles/surfaces.css` for
+shared bezel/glass/chip/switch primitives, `src/styles/keyframes.css` for `@keyframes fadeIn`).
+Tailwind, PostCSS, and legacy domain partials are fully removed (2026-12 migration).
 
-**A texture token cannot go in a `background-image` list.** `--theme-industrial-texture-active`
-(resolved from `sandblast` / `diamond` / `brush`) ends in `1.5px 1.5px / 3px 3px` — a position/size
-pair, which is `background` **shorthand**-only syntax. Put it inside `background-image: …,
-var(--theme-industrial-texture-active)` and the declaration is invalid at computed-value time, so the
-browser drops the *entire* property to `none` with no console error and no cascade fallback — the
-element simply paints flat while CSSOM still shows your rule (a `.matches()` sweep confirms the rule
-fired, which is why this reads as "my CSS is ignored"). Either use the `background` shorthand with it,
-or match the colour (`--theme-industrial-bg` is what the header bezel paints) and skip the texture.
+**Themes & tokens** — `src/themes/app-themes.ts` is the sole home of the 50 typed semantic tokens
+for MATRIX / SLATE / ARCTIC × DOTTED / CLEAN. CSS/TSX only name tokens (`--bg`, `--surface`,
+`--surface-raised`, `--surface-sunken`, `--glass-*`, `--border*`, `--text*`, `--accent*`,
+`--solid-*`, `--warn`, `--danger`, `--info`, etc.). Do not add themes, `[data-theme]` forks, or
+`var(--x, <color>)` fallbacks. Non-color JS-runtime fallbacks (`var(--seg-thumb-width, 0px)`,
+`var(--text-scale, 1)`, `var(--bench-control-row-h, 18px)`) are intentional — do **not** strip them.
+Deliberately off-theme/data constants live in `tokens-base.css`: `--boc-*`, `--dev-danger*`,
+`--custom-flags-amber*`, and `--data-*`.
 
-**`var(--x, <literal>)` fallbacks are a decoy, not defense** — if the token is undefined there the
-literal *is* the paint and the theme switch silently does nothing; if defined it is never read and only
-pollutes a hex grep. Meter: `python scripts/fb-triage.py` (`DEAD` / `DEAD-CHAIN` unreachable → strip to
-`var(--x)`; `DEAD-FLAT` base literal never switches; `LIVE-LITERAL` = token undefined, the literal
-paints on **every** face → always fix). Face presence is read off `app-themes.ts` only, so a token
-themed via a `[data-theme]` CSS block is mislabelled — `LIVE-LITERAL` is the one category whose
-conclusion does not depend on that.
+**`var(--bezel-tex-active)` / texture tokens** — Texture variables that contain position/size
+pairs cannot sit inside a `background-image` list; pair them with separate `background-color` +
+`background-image` layers (matching `.industrial-display-frame::before`) or use `background`
+shorthand.
 
-**Non-color fallbacks are the JS-runtime idiom — do NOT strip them** — `var(--seg-thumb-width, 0px)`, `var(--device-pixel-ratio, 1)`, `var(--bench-control-row-h, 18px)` and ~143 siblings are not decoys: the token is written at runtime by JS (`style.setProperty`) and the CSS literal is the documented pre-JS default, so removing it would break layout before the first measurement, not "clean a shadow". `scripts/fb-triage.py` matches hex / `rgba()` only and therefore ignores these, plus nested `var(--a, var(--b))` (184 sites, which still theme-switch). Target state is zero hex/`rgba()` fallbacks; a non-zero count of these two families is expected forever.
+**Alpha tails** — Write `color-mix(in srgb, var(--x) NN%, transparent)` with exact percentages.
+Avoid mixing `--surface` with `black` (turns charcoal on ARCTIC paper).
 
-**Deliberately off-theme — do NOT theme these** — owner verdict 2026-09-03, recorded so nobody
-re-litigates: `--boc-*` (ops output console) and `--dev-danger*` (DEV-only chrome) stay fixed;
-`--theme-nv-green` and `--theme-telemetry-*` are legacy **aliases**, not a third palette — point them at
-`--theme-accent` / `--theme-tel-*` / `--theme-secondary-bright`; `--custom-flags-amber*` is fixed
-product amber (`--theme-tel-amber` is the themed variant — do not invent another). ARCTIC-only tokens
-are not a bug: dark defaults live in `tokens-base.css`, ARCTIC overrides them. Never copy ARCTIC ice
-onto MATRIX/SLATE; a token missing from base needs the **dark** default, not the light one.
+**CSS comment must never contain `*/`** — A class glob in prose terminates the comment early and
+fails `lightningcss` at build time (`Invalid empty selector`). Gate: `node scripts/css-minify-gate.mjs`.
 
-**Domain partials** — Styles live under `src/styles/*.css`; `src/index.css` is Tailwind + `@import` only. Edit the matching partial (chrome, cockpit, fusion-display, config, launch, …).
+**`!important` tripwire & proofs** — `npm run css:audit` counts `!important` across global base CSS
+**and** all `src/**/*.module.css` files and fails above **50** (currently 3: two on `select option`
+for WebView2 native popup paint, one on `.provider-pill`). Remove an `!important` only with one of
+three proofs: selector already out-specifies every competitor, duplicate the class (`.x.x`) to win a
+tie, or keep it when beating an inline `style=` attribute.
 
-**`cfg-mut` / `cfg-bord` / `cfg-acc` are room-role vocabulary, not drift** — owner decision 2026-09-03; do NOT "fix" them into per-element surface classes (rejected: churn across hundreds of sites, zero gain). A site resolves to a ROLE — muted ink, hairline border, accent text — inside the Config room, all defined in `src/styles/config-params.css`, so one edit re-tones the whole room coherently. That is the trade being made: the blast radius spans many files and is **not** readable from the rule, so grep the class before editing and treat it as a room-wide change. When a single element must diverge, add a narrow surface class beside the family.
+**Never double CRs during scripted CSS edits** — Round-trip LF (`\n`) only and check for `\r\r`
+before committing.
 
-**Tailwind = layout only** — no Tailwind **color** utility and no arbitrary `text-[Npx]` in TSX/TS
-(migration closed 2026-09-03; meter: `python scripts/tw-census.py` → paint 0 / px 0). Paint lives in
-named surface classes inside the partials, so "grep the class → change the color without opening TSX"
-keeps working. Named sizes (`text-xs` … `text-2xl`) stay — they carry `line-height`. The `stealth` /
-`nv` / `telemetry` / `theme` color maps are physically **gone** from `tailwind.config.js`: a new color
-utility compiles to nothing instead of painting.
+**Industrial display (bezel / glass)** — One glass only: frame pad = metal, `.phosphor-screen-inner`
+= full face + unified recess shadow, children = content (no nested phosphor surface). HW monitor
+widgets share `.hw-mon .phosphor-display-surface`. Do not revive `DisplayGlitchOverlay`.
 
-**Container corrections must not match utility names** — pre-migration CSS repaired bad hues with
-selectors like `[data-config-page] .text-yellow-400\/70`. Deleting the utility kills the correction
-**silently**: no build error, one wrong color on one face. Correct shape: (a) re-scope the semantic
-token on the container — valid ONLY when the old hook corrected *every* property that token drives in
-that subtree — or (b) a **property-scoped class list** (`[data-model-hub] .cfg-acc… { color: … }`) when
-the hook was text-only and the token also paints fills/borders there. Detector:
-`python scripts/hook-check.py` (diffs hook lists against `a38f23abf`; require `broken=0`).
-
-**`bg-black/NN` reproductions are face-unsafe** — `color-mix(in srgb, var(--theme-panel) 25%, black)` renders **charcoal on ARCTIC paper** (`--theme-panel` is `#ffffff` there). Face-correct inset fill: `color-mix(in srgb, var(--theme-text) 6%, var(--theme-panel-accent))` — see `.fnd-cache-row`.
-
-**`/NN` alpha tails never fold onto the plain token** — write `color-mix(in srgb, var(--x) NN%, transparent)` with the exact percentage (no `rgba()`, no hex). Folding turned hairlines into hard borders once already. Literal hex stays legal for **data**, not chrome: ANSI terminal output, GPU swatches, the VRAM forecast bar ramp (`badges.css` `.bar-need--*`), MoE gold.
-
-**CSS comment must never contain `*/`** — a class glob in prose (`text-*/60`) terminates the comment
-early and the leftover parses as a selector. **postcss accepts it**, so DEV and scratch parsers look
-fine and only `vite build` fails (`[lightningcss minify] Invalid empty selector`). Gate:
-`node scripts/css-minify-gate.mjs`.
-
-**Type scale is the LAST `@import`** — `src/styles/type-scale.css` must stay last in `src/index.css`
-(immediately before `@tailwind`): `.type-*` replaces Tailwind `text-[Npx]`, which was emitted after
-every partial and therefore won every same-specificity tie; declaring the scale earlier lets later
-partials (`value-chip`, `fnd-*`, `config.css`) silently resize migrated text. Related trap: `chrome.css`
-keys some font-size overrides on the **literal utility name** (`.foundry-window .text-\[9px\]`, a
-compact-density `.config-spec-decoding ~ div.text-\[8px\]`) so Foundry text follows `--foundry-scale`.
-Swap the class and the override stops matching — text shrinks in that container. When removing a
-`text-[Npx]`, grep `text-\\[` in `src/styles/` and re-key every hit onto the matching `.type-*` selector
-(keep the utility selector for unmigrated rooms).
-
-**CSS counts are REPORTED, with one tripwire** — the 2026-10 reduction campaign took source
-`!important` 525 -> 22 and left literal hex/rgba largely **data-owned**; that work is closed.
-`npm run css:audit` (inside `npm run check`) prints source/dist bytes, `!important`, literal
-colors, `color-mix`, px font sizes and dead CSS every run. Two things fail it: a change to the
-canonical `src/index.css` partial order, and source `!important` above **50** — a
-campaign-scale-regression alarm, not a budget. Do not reintroduce size or paint ceilings, and
-do not tighten the `!important` tripwire toward the current count: its old ceilings were a
-snapshot of that campaign's baseline and turned every legitimate UI addition into
-declaration-shaving. Treat a big jump in the report as a signal to look, not a build failure.
-
-**An `!important` may only be removed with one of three proofs** — a declaration loses to exactly
-three things: another `!important`, a rule at equal-or-higher specificity, or an **inline style**.
-
-- Selector already out-specifies every competitor -> delete `!important`.
-- Tie -> **raise specificity by duplicating the class** (`.x.x`), never by adding `!important`.
-- Competitor is an inline style -> `!important` is the **only** tool that beats it. Keep it, and
-  comment why. That is the single surviving `!important` in `fusion-display.css`: the
-  compact-topology `grid-template-rows`, because `GpuTopology.tsx` writes `gridTemplateRows`
-  inline. A CSS rule cannot win against `style=` by specificity at all.
-
-Mutually exclusive selectors are **not** competitors: `.a:not([data-x="1"])` vs `.a[data-x="1"]`,
-or `[data-need-tone="caution"]` vs `[data-need-tone="hot"]`, never match the same element. A
-scanner that reports them as competing is wrong — check the pair before believing it.
-
-**Generated Tailwind utilities are invisible to a `src/styles` scan** — they are emitted at build
-time and come **last** (after `type-scale.css`), at (0,1,0). So a one-class selector ties with a
-utility and loses on source order, while two classes or more wins outright. Grep the TSX for
-utilities on that element before trusting a cascade analysis that only read the partials.
-
-**A shadowed base rule is not necessarily dead** — `.running-engine-card { background: #222522 }`
-at (0,1,0) is beaten by `[data-config-panel] .running-engine-card` at (0,2,0) on the Config page,
-yet the same class mounts inside `EngineGpuForecast` and `EngineLaunchDock`, where it paints.
-Grep the class across TSX for **every** mount point before deleting a base rule or calling it
-shadowed.
-
-**Do not re-open the cross-domain primitives refactor** — the "15-25% source reduction" premise was
-measured and is false: identical declaration blocks are 8.9% of declaration bytes, **5.0% of
-source**, and the largest groups are single declarations already at token level
-(`color: var(--theme-text-muted)` x55). Capturing even that needs a primitive class at ~1,000 TSX
-sites for ~1% gzip. Re-open only with new evidence.
-
-**Never let a scripted CSS edit double the CR** — nine partials once carried `\r\r\n`
-(`chrome.css` even `\r\r\r\n`): 11,585 bytes of padding that no parser sees but that corrupts
-every byte metric and every diff. It comes from writing `"\r\n"` into a buffer that is already
-CRLF. Round-trip the file's own EOL, and check for `/\r\r/` before committing a scripted edit.
-
-**Removed modules** — Mobile Sentinel Bridge (`mobile_bridge.rs`, WebSocket `0.0.0.0:3814`, `tokio-tungstenite`) is fully removed — backend and UI. Do not revive it.
-
-**Industrial display (bezel / glass)** — One glass only: frame pad = metal, `.phosphor-screen-inner` = full face + unified recess shadow, children = content (no nested phosphor surface). HW monitor widgets use the same face (`.hw-mon .phosphor-display-surface`). Do not revive `DisplayGlitchOverlay` / `.display-glitch-*`.
-
-**No `backdrop-filter: blur` (or `-webkit-backdrop-filter: blur`)** — Modal/scrim overlays must **dim only** (semi-opaque `background`, e.g. `color-mix(in srgb, #000 60%, transparent)`). Blur forces continuous full-compositor work in WebView2 and pegs the **iGPU at ~100%** for as long as the overlay is open (harness confirm, etc.). Prefer stronger dim over blur. Do not reintroduce blur for “frosted glass” aesthetics without an explicit exception.
+**No `backdrop-filter: blur` (or `-webkit-backdrop-filter: blur`)** — Modal/scrim overlays must
+**dim only** (semi-opaque `background`). Blur forces continuous full-compositor work in WebView2 and
+pegs the **iGPU at ~100%** while open.
 
 **Vite/Rolldown barrel re-exports** — Never mix `type` into a value re-export list:
-`export { type Foo, bar } from "./x"`. Vite 8 / Rolldown can emit an **empty module** (only a sourcemap):
-black WebView, DevTools `Uncaught SyntaxError`, while `tsc` / `npm run build` stay clean. Split:
-`export { bar } from "./x"` + `export type { Foo } from "./x"`. Sanity-check a suspect URL:
-`curl http://127.0.0.1:1420/src/.../file.ts` must show real `export { ... }`.
+`export { type Foo, bar } from "./x"`. Vite 8 / Rolldown can emit an **empty module** (only a
+sourcemap): black WebView, DevTools `Uncaught SyntaxError`, while `tsc` / `npm run build` stay
+clean. Split: `export { bar } from "./x"` + `export type { Foo } from "./x"`.
 
-**WebView2 module cache** — After a bad transform (empty barrel, half-HMR), F5 / Vite restart / rebuild
-may still black-screen: Chromium caches the broken JS under
+**WebView2 module cache** — After a bad transform (empty barrel, half-HMR), F5 / Vite restart /
+rebuild may still black-screen: Chromium caches broken JS under
 `%LOCALAPPDATA%\com.blackwell-ops.app.dev\EBWebView\Default\` (`Cache`, `Code Cache`, `GPUCache`,
-`Service Worker`). Clear those folders (close the DEV window first if locked), then reload. REL profile
-is `com.blackwell-ops.app`. **Not** localStorage — wiping storage keys will not fix a cached module.
+`Service Worker`). Clear those folders (close DEV first if locked), then reload. REL profile is
+`com.blackwell-ops.app`.
 
 **VRAM forecast is measured-only** — No GGUF formula path. Paint sources `LEARNED` / `LEARNED≈` /
 `FIT PROBE` only (`src/services/vram/forecast/`, default adapter `ggml_master`); `evaluate()` returns
-`null` → skeleton until probe/learned lands. `scenarios/scenarios_factory.ts` is a thin compat re-export
-only. Formula evaluators (`auto_fit` / `hw_locked`) and old scenarios live under gitignored
-`tmp/archive_vram_formula/`, never imported. **One** ASSISTED forecast glass: `VramBadge` is the shell
-(ASSISTED cluster or fusion fill), height lives in `EngineGpuForecast` — no second FULL AUTO UI;
-`EVALUATING` copy is pre-manifest only. Library FIT tensor is usually noΔ (`Meta` ≈ none): do not
-`Meta`×N fit-print; the layer tax from a library Δ is real. Law: `docs/VRAM-FORECAST.md`.
+`null` → skeleton until probe/learned lands. One ASSISTED forecast glass (`VramBadge`); height lives
+in `EngineGpuForecast`. Law: `docs/VRAM-FORECAST.md`.
 
 ---
 

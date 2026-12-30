@@ -1,9 +1,4 @@
 {
-  "note": "One numeric tripwire, generously set: source `!important` must stay <= 50 across global base CSS and all CSS Modules.",
-  "important": 50,
-  "importOrder": [
-    "tokens-base.css",
-    "surfaces.css",
-    "keyframes.css"
-  ]
+  "note": "One numeric tripwire, generously set: source `!important` must stay <= 50 across global base CSS and all co-located CSS Modules.",
+  "important": 50
 }

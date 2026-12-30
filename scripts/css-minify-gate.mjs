@@ -1,6 +1,6 @@
-// Build gate: run the SAME minifier Vite uses (lightningcss) over index.css + every partial.
-// postcss is lenient about a comment terminated early by `*/` inside comment text
-// (e.g. "(was text-*/60)"); lightningcss is not -> "Invalid empty selector" at build.
+// Build gate: run the SAME minifier Vite uses (lightningcss) over index.css + every base
+// file + every CSS Module. Catches comments terminated early by `*/` inside comment text
+// (e.g. "(was text-*/60)"), which cause "Invalid empty selector" at build.
 // Also does a structural scan: flags any comment terminator whose rest-of-line still
 // contains `*/`, which is the fingerprint of that bug.
 import { transform } from "lightningcss";
