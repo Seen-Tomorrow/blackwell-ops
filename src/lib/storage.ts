@@ -15,6 +15,7 @@ import type {
   GpuControlSharedPreset,
   ScreenRecordEncoder,
   ScreenRecordFps,
+  ScreenRecordQuality,
   ScreenRecordTarget,
 } from "./types";
 
@@ -1499,6 +1500,7 @@ export interface ScreenRecorderPrefs {
   fps: ScreenRecordFps;
   encoder: ScreenRecordEncoder;
   target: ScreenRecordTarget;
+  quality: ScreenRecordQuality;
   autoRecordBench: boolean;
 }
 
@@ -1506,6 +1508,7 @@ const DEFAULT_SCREEN_RECORDER_PREFS: ScreenRecorderPrefs = {
   fps: 60,
   encoder: "auto",
   target: "fusion",
+  quality: "master",
   autoRecordBench: false,
 };
 
@@ -1515,6 +1518,12 @@ const VALID_ENCODERS: ReadonlySet<string> = new Set([
   "nvenc_hevc",
   "nvenc_av1",
   "amf_hevc",
+]);
+
+const VALID_QUALITIES: ReadonlySet<string> = new Set([
+  "master",
+  "native",
+  "compact",
 ]);
 
 export function loadScreenRecorderPrefs(): ScreenRecorderPrefs {
@@ -1529,6 +1538,10 @@ export function loadScreenRecorderPrefs(): ScreenRecorderPrefs {
           ? (p.encoder as ScreenRecordEncoder)
           : "auto",
       target: p.target === "window" ? "window" : "fusion",
+      quality:
+        typeof p.quality === "string" && VALID_QUALITIES.has(p.quality)
+          ? (p.quality as ScreenRecordQuality)
+          : "master",
       autoRecordBench: Boolean(p.autoRecordBench),
     };
   } catch {

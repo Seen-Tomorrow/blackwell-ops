@@ -24,6 +24,7 @@ import type {
   ScreenRecordEncoder,
   ScreenRecordFps,
   ScreenRecordProbe,
+  ScreenRecordQuality,
   ScreenRecordStatus,
   ScreenRecordTarget,
 } from "../lib/types";
@@ -187,6 +188,7 @@ export default function ScreenRecorderControl() {
           fps: p.fps,
           encoder: p.encoder,
           target: p.target,
+          quality: p.quality,
           crop_rect: cropRect,
           label: label ?? null,
           output_dir: null,
@@ -390,6 +392,45 @@ export default function ScreenRecorderControl() {
                   }`}
                 >
                   {f} FPS
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className={styles.row}>
+            <span className={styles.rowLabel}>QUALITY</span>
+            <div className={styles.seg}>
+              {(
+                [
+                  {
+                    id: "master",
+                    label: "X MASTER",
+                    title:
+                      "CQ 10 + Spatial/Temporal AQ + BT.709 + 2× crisp integer upscale (<=1080p) so text stays razor-sharp after X re-encoding",
+                  },
+                  {
+                    id: "native",
+                    label: "1× HQ",
+                    title: "Native 1:1 resolution, CQ 12 + AQ + BT.709",
+                  },
+                  {
+                    id: "compact",
+                    label: "SMALL",
+                    title: "Lightweight 1:1 clip (CQ 18) for quick chat sharing",
+                  },
+                ] as const
+              ).map((q) => (
+                <button
+                  key={q.id}
+                  type="button"
+                  disabled={isRecording}
+                  title={q.title}
+                  onClick={() => updatePrefs({ quality: q.id as ScreenRecordQuality })}
+                  className={`${styles.segBtn}${
+                    prefs.quality === q.id ? ` ${styles.segBtnActive}` : ""
+                  }`}
+                >
+                  {q.label}
                 </button>
               ))}
             </div>

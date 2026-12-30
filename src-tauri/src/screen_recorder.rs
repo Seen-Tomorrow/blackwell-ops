@@ -103,6 +103,10 @@ pub struct ScreenRecordStartRequest {
     pub encoder: String,
     #[serde(default = "default_target")]
     pub target: String,
+    /// `"master"` (X Master: CQ 10 + AQ + BT.709 + 2× chroma-preserving upscale when <=1080p),
+    /// `"native"` (1× HQ: CQ 12 + AQ + BT.709), or `"compact"` (1× small: CQ 18 + BT.709).
+    #[serde(default = "default_quality")]
+    pub quality: String,
     #[serde(default)]
     pub crop_rect: Option<ScreenCropRect>,
     #[serde(default)]
@@ -119,6 +123,35 @@ fn default_encoder() -> String {
 }
 fn default_target() -> String {
     "fusion".to_string()
+}
+fn default_quality() -> String {
+    "master".to_string()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RecordQuality {
+    Master,
+    Native,
+    Compact,
+}
+
+impl RecordQuality {
+    fn parse(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "native" | "1x" | "hq" => Self::Native,
+            "compact" | "small" | "light" => Self::Compact,
+            _ => Self::Master,
+        }
+    }
+
+    /// Integer 2× pixel doubling on captures <= 1920×1080 preserves full 4:4:4 RGB chroma under
+    /// X-required `yuv420p` and lifts compact Fusion bars (e.g. 1480×488) into X's HD bitrate tier.
+    fn should_upscale_2x(self, rect: CaptureRect, encoder: &ResolvedEncoder) -> bool {
+        matches!(self, Self::Master)
+            && !matches!(encoder, ResolvedEncoder::AmfHevc)
+            && rect.width <= 1920
+            && rect.height <= 1080
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -572,6 +605,7 @@ fn build_ffmpeg_args(
     rect: CaptureRect,
     fps: u32,
     encoder: &ResolvedEncoder,
+    quality: RecordQuality,
     has_ddagrab: bool,
     output_path: &Path,
 ) -> Vec<String> {
@@ -618,100 +652,179 @@ fn build_ffmpeg_args(
         ]);
     }
 
+    // Exact ITU-R BT.709 limited-range conversion fixes the ffmpeg ddagrab->nvenc `color_space=gbr`
+    // VUI mismatch so dark/light themes keep true colors across Windows, Chrome, and X transcodes.
+    let upscale_2x = quality.should_upscale_2x(rect, encoder);
+    let scale_clause = if upscale_2x {
+        "scale=w=iw*2:h=ih*2:flags=neighbor:out_color_matrix=bt709:out_range=tv"
+    } else {
+        "scale=out_color_matrix=bt709:out_range=tv"
+    };
+    let bt709_params = "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv";
+    let nvenc_vf = if has_ddagrab {
+        format!("hwdownload,format=bgra,{scale_clause},{bt709_params},format=nv12,hwupload_cuda")
+    } else {
+        format!("format=bgra,{scale_clause},{bt709_params},format=nv12,hwupload_cuda")
+    };
+
+    let gop = (fps.saturating_mul(2)).max(60).to_string();
+
     match encoder {
         ResolvedEncoder::NvencH264(gpu) => {
-            if has_ddagrab {
-                args.extend(["-vf".into(), "hwdownload,format=bgra,hwupload_cuda".into()]);
-            } else {
-                args.extend(["-vf".into(), "format=bgra,hwupload_cuda".into()]);
-            }
+            let (preset, cq, aq_strength, maxrate, bufsize) = match quality {
+                RecordQuality::Master => ("p5", "10", "10", "60M", "120M"),
+                RecordQuality::Native => ("p5", "12", "8", "45M", "90M"),
+                RecordQuality::Compact => ("p2", "18", "8", "20M", "40M"),
+            };
             args.extend([
+                "-vf".into(),
+                nvenc_vf,
                 "-c:v".into(),
                 "h264_nvenc".into(),
                 "-gpu".into(),
                 gpu.to_string(),
                 "-preset".into(),
-                "p2".into(),
+                preset.into(),
                 "-tune".into(),
                 "hq".into(),
                 "-profile:v".into(),
                 "high".into(),
                 "-rc".into(),
-                "constqp".into(),
-                "-qp".into(),
-                "20".into(),
+                "vbr".into(),
+                "-cq".into(),
+                cq.into(),
+                "-b:v".into(),
+                "0".into(),
+                "-maxrate".into(),
+                maxrate.into(),
+                "-bufsize".into(),
+                bufsize.into(),
+                "-spatial-aq".into(),
+                "1".into(),
+                "-aq-strength".into(),
+                aq_strength.into(),
+                "-temporal-aq".into(),
+                "1".into(),
+                "-g".into(),
+                gop,
             ]);
         }
         ResolvedEncoder::NvencHevc(gpu) => {
-            if has_ddagrab {
-                args.extend(["-vf".into(), "hwdownload,format=bgra,hwupload_cuda".into()]);
-            } else {
-                args.extend(["-vf".into(), "format=bgra,hwupload_cuda".into()]);
-            }
+            let (preset, cq, aq_strength, maxrate, bufsize) = match quality {
+                RecordQuality::Master => ("p5", "12", "10", "60M", "120M"),
+                RecordQuality::Native => ("p5", "14", "8", "45M", "90M"),
+                RecordQuality::Compact => ("p2", "20", "8", "20M", "40M"),
+            };
             args.extend([
+                "-vf".into(),
+                nvenc_vf,
                 "-c:v".into(),
                 "hevc_nvenc".into(),
                 "-gpu".into(),
                 gpu.to_string(),
                 "-preset".into(),
-                "p2".into(),
+                preset.into(),
                 "-tune".into(),
                 "hq".into(),
                 "-rc".into(),
-                "constqp".into(),
-                "-qp".into(),
-                "22".into(),
+                "vbr".into(),
+                "-cq".into(),
+                cq.into(),
+                "-b:v".into(),
+                "0".into(),
+                "-maxrate".into(),
+                maxrate.into(),
+                "-bufsize".into(),
+                bufsize.into(),
+                "-spatial-aq".into(),
+                "1".into(),
+                "-aq-strength".into(),
+                aq_strength.into(),
+                "-temporal-aq".into(),
+                "1".into(),
+                "-g".into(),
+                gop,
                 "-tag:v".into(),
                 "hvc1".into(),
             ]);
         }
         ResolvedEncoder::NvencAv1(gpu) => {
-            if has_ddagrab {
-                args.extend(["-vf".into(), "hwdownload,format=bgra,hwupload_cuda".into()]);
-            } else {
-                args.extend(["-vf".into(), "format=bgra,hwupload_cuda".into()]);
-            }
+            let (preset, cq, aq_strength, maxrate, bufsize) = match quality {
+                RecordQuality::Master => ("p5", "14", "10", "60M", "120M"),
+                RecordQuality::Native => ("p5", "16", "8", "45M", "90M"),
+                RecordQuality::Compact => ("p2", "22", "8", "20M", "40M"),
+            };
             args.extend([
+                "-vf".into(),
+                nvenc_vf,
                 "-c:v".into(),
                 "av1_nvenc".into(),
                 "-gpu".into(),
                 gpu.to_string(),
                 "-preset".into(),
-                "p2".into(),
+                preset.into(),
                 "-tune".into(),
                 "hq".into(),
                 "-rc".into(),
-                "constqp".into(),
-                "-qp".into(),
-                "24".into(),
+                "vbr".into(),
+                "-cq".into(),
+                cq.into(),
+                "-b:v".into(),
+                "0".into(),
+                "-maxrate".into(),
+                maxrate.into(),
+                "-bufsize".into(),
+                bufsize.into(),
+                "-spatial-aq".into(),
+                "1".into(),
+                "-aq-strength".into(),
+                aq_strength.into(),
+                "-temporal-aq".into(),
+                "1".into(),
+                "-g".into(),
+                gop,
             ]);
         }
         ResolvedEncoder::AmfHevc => {
             // Direct zero-copy D3D11 path from ddagrab -> AMD VCN HEVC (no CPU download!).
+            let (usage, qual, qp) = match quality {
+                RecordQuality::Master => ("transcoding", "quality", "14"),
+                RecordQuality::Native => ("transcoding", "balanced", "16"),
+                RecordQuality::Compact => ("ultralowlatency", "balanced", "22"),
+            };
             args.extend([
                 "-c:v".into(),
                 "hevc_amf".into(),
                 "-usage".into(),
-                "ultralowlatency".into(),
+                usage.into(),
                 "-quality".into(),
-                "balanced".into(),
+                qual.into(),
                 "-rc".into(),
                 "cqp".into(),
                 "-qp_i".into(),
-                "22".into(),
+                qp.into(),
                 "-qp_p".into(),
-                "22".into(),
+                qp.into(),
+                "-g".into(),
+                gop,
                 "-tag:v".into(),
                 "hvc1".into(),
             ]);
         }
         ResolvedEncoder::CpuX264 => {
-            if has_ddagrab {
-                args.extend(["-vf".into(), "hwdownload,format=bgra,format=yuv420p".into()]);
+            let crf = match quality {
+                RecordQuality::Master => "12",
+                RecordQuality::Native => "15",
+                RecordQuality::Compact => "20",
+            };
+            let cpu_vf = if has_ddagrab {
+                format!("hwdownload,format=bgra,{scale_clause},{bt709_params},format=yuv420p")
             } else {
-                args.extend(["-vf".into(), "format=yuv420p".into()]);
-            }
+                format!("format=bgra,{scale_clause},{bt709_params},format=yuv420p")
+            };
             args.extend([
+                "-vf".into(),
+                cpu_vf,
                 "-c:v".into(),
                 "libx264".into(),
                 "-preset".into(),
@@ -719,7 +832,9 @@ fn build_ffmpeg_args(
                 "-profile:v".into(),
                 "high".into(),
                 "-crf".into(),
-                "20".into(),
+                crf.into(),
+                "-g".into(),
+                gop,
             ]);
         }
     }
@@ -965,16 +1080,25 @@ pub async fn start_screen_recording(
     let gpu_count = crate::telemetry::detect_gpu_count();
     let idle_gpu = pick_idle_gpu(gpu_count, &busy);
     let encoder = resolve_encoder(&request.encoder, probe, idle_gpu)?;
+    let quality = RecordQuality::parse(&request.quality);
     let output_path = build_output_path(request.output_dir.as_deref(), request.label.as_deref())?;
-    let args = build_ffmpeg_args(rect, fps, &encoder, probe.has_ddagrab, &output_path);
+    let args = build_ffmpeg_args(rect, fps, &encoder, quality, probe.has_ddagrab, &output_path);
+    let (out_width, out_height) = if quality.should_upscale_2x(rect, &encoder) {
+        (rect.width * 2, rect.height * 2)
+    } else {
+        (rect.width, rect.height)
+    };
 
     log::debug!(
-        "[recorder] starting {} ({}x{} @ {}fps, target={}) -> {} | args={:?}",
+        "[recorder] starting {} ({}x{} -> {}x{} @ {}fps, target={}, quality={:?}) -> {} | args={:?}",
         encoder.label(),
         rect.width,
         rect.height,
+        out_width,
+        out_height,
         fps,
         target,
+        quality,
         output_path.display(),
         args
     );
@@ -1060,8 +1184,8 @@ pub async fn start_screen_recording(
             encoder_label: encoder_label.clone(),
             gpu_index,
             ccd_pinned,
-            width: rect.width,
-            height: rect.height,
+            width: out_width,
+            height: out_height,
             fps,
             target: target.clone(),
         });
@@ -1135,8 +1259,8 @@ pub async fn start_screen_recording(
         format!(
             "[REC] Started {} · {}x{} @ {}fps ({}{}) -> {}",
             encoder_label,
-            rect.width,
-            rect.height,
+            out_width,
+            out_height,
             fps,
             target.to_uppercase(),
             if ccd_pinned { " · CCD1" } else { "" },
@@ -1265,25 +1389,67 @@ mod tests {
     }
 
     #[test]
-    fn builds_zero_cpu_conv_nvenc_and_zero_copy_amf_args() {
-        let rect = CaptureRect {
+    fn builds_bt709_master_nvenc_and_zero_copy_amf_args() {
+        let small_fusion = CaptureRect {
+            output_idx: 0,
+            offset_x: 0,
+            offset_y: 4,
+            width: 1480,
+            height: 488,
+        };
+        let large_window = CaptureRect {
             output_idx: 0,
             offset_x: 0,
             offset_y: 4,
             width: 2384,
-            height: 1100,
+            height: 2100,
         };
         let out = Path::new("clip.mp4");
 
-        let nvenc_args =
-            build_ffmpeg_args(rect, 60, &ResolvedEncoder::NvencH264(1), true, out);
-        assert!(nvenc_args.contains(&"cuda=cu:1".to_string()));
-        assert!(nvenc_args.contains(&"hwdownload,format=bgra,hwupload_cuda".to_string()));
-        assert!(nvenc_args.contains(&"h264_nvenc".to_string()));
-        assert!(nvenc_args.contains(&"+faststart".to_string()));
-        assert!(!nvenc_args.iter().any(|a| a.contains("format=nv12")));
+        // X Master on compact Fusion frame -> 2× chroma-preserving integer upscale + BT.709 + CQ 10 + Spatial AQ.
+        let master_args = build_ffmpeg_args(
+            small_fusion,
+            60,
+            &ResolvedEncoder::NvencH264(1),
+            RecordQuality::Master,
+            true,
+            out,
+        );
+        assert!(master_args.contains(&"cuda=cu:1".to_string()));
+        assert!(master_args
+            .iter()
+            .any(|a| a.contains("w=iw*2:h=ih*2:flags=neighbor:out_color_matrix=bt709:out_range=tv")));
+        assert!(master_args
+            .iter()
+            .any(|a| a.contains("colorspace=bt709:range=tv,format=nv12,hwupload_cuda")));
+        assert!(master_args.contains(&"h264_nvenc".to_string()));
+        assert!(master_args.contains(&"10".to_string()));
+        assert!(master_args.contains(&"-spatial-aq".to_string()));
+        assert!(master_args.contains(&"+faststart".to_string()));
 
-        let amf_args = build_ffmpeg_args(rect, 60, &ResolvedEncoder::AmfHevc, true, out);
+        // X Master on >1080p full window -> stays 1× (avoids >4096 H.264 limit) while keeping BT.709 + CQ 10.
+        let large_args = build_ffmpeg_args(
+            large_window,
+            60,
+            &ResolvedEncoder::NvencH264(1),
+            RecordQuality::Master,
+            true,
+            out,
+        );
+        assert!(!large_args.iter().any(|a| a.contains("iw*2")));
+        assert!(large_args
+            .iter()
+            .any(|a| a.contains("out_color_matrix=bt709:out_range=tv")));
+
+        // Zero-copy AMD AMF stays direct D3D11 (no hwdownload).
+        let amf_args = build_ffmpeg_args(
+            large_window,
+            60,
+            &ResolvedEncoder::AmfHevc,
+            RecordQuality::Master,
+            true,
+            out,
+        );
         assert!(amf_args.contains(&"hevc_amf".to_string()));
         assert!(!amf_args.iter().any(|a| a.contains("hwdownload")));
         assert!(amf_args.contains(&"hvc1".to_string()));

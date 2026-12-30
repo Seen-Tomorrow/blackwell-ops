@@ -1612,6 +1612,8 @@ export type ScreenRecordEncoder =
 
 export type ScreenRecordTarget = "fusion" | "window";
 
+export type ScreenRecordQuality = "master" | "native" | "compact";
+
 export type ScreenRecordFps = 30 | 60;
 
 export interface ScreenCropRect {

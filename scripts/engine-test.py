@@ -245,6 +245,11 @@ def main() -> int:
         help="rec-start: auto | nvenc_h264 | nvenc_hevc | nvenc_av1 | amf_hevc",
     )
     ap.add_argument("--target", default="fusion", help="rec-start: fusion | window")
+    ap.add_argument(
+        "--quality",
+        default="master",
+        help="rec-start: master (X 2x BT.709 CQ 10) | native (1x CQ 12) | compact (1x CQ 18)",
+    )
     ap.add_argument("--label", default="", help="rec-start: optional filename tag slug")
     ap.add_argument("--out-dir", dest="out_dir", default="", help="rec-start: custom output folder")
     ap.add_argument("--crop", default="", help="rec-start: explicit webview crop x,y,w,h (physical px)")
@@ -300,6 +305,7 @@ def main() -> int:
             "fps": args.fps,
             "encoder": args.encoder,
             "target": args.target,
+            "quality": args.quality,
         }
         if args.label:
             rec_params["label"] = args.label
