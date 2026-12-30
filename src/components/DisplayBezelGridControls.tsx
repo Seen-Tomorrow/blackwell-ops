@@ -5,6 +5,7 @@
 
 import type { DisplayCardsPerRow, FusionDualOrient } from "../lib/storage";
 import { GpuSegmentSwitch } from "./GpuAssignPanel";
+import ScreenRecorderControl from "./ScreenRecorderControl";
 import styles from "./DisplayBezelGridControls.module.css";
 
 export interface DisplayBezelGridControlsProps {
@@ -167,107 +168,110 @@ export default function DisplayBezelGridControls({
           </div>
         ) : null}
 
-        {showFusionControls ? (
-          <div className={`${styles.group} ${styles.groupFusion}`}>
-            {showHarnessOpen && onOpenHarness ? (
-              <button
-                type="button"
-                onClick={onOpenHarness}
-                title="Open Harness workspace"
-                className={`${styles.chip} ${styles.chipHarnessReady}`}
-              >
-                HARNESS ↗
-              </button>
-            ) : null}
-            {monitorFocus && onToggleHwMonitor ? (
-              <button
-                type="button"
-                onClick={onToggleHwMonitor}
-                title={
-                  hwMonitorOpen
-                    ? "Hide HW monitor"
-                    : "Show HW monitor"
-                }
-                className={`${styles.chip}${
-                  hwMonitorOpen ? ` ${styles.chipActive}` : ""
-                }`}
-              >
-                HW
-              </button>
-            ) : null}
-            {onToggleDual ? (
-              <button
-                type="button"
-                onClick={onToggleDual}
-                disabled={!canDual && !dualArmed}
-                title={
-                  canDual
-                    ? dualArmed
-                      ? dualActive
-                        ? "Dual fusion on — click for single pane"
-                        : "Dual armed — waiting for 2 live engines"
-                      : "Show two live engines side-by-side / stacked"
-                    : dualArmed
-                      ? "Dual armed — need 2 running engines"
-                      : "Need 2 running engines for dual fusion"
-                }
-                className={`${styles.chip}${
-                  dualActive
-                    ? ` ${styles.chipActive}`
-                    : dualArmed
-                      ? ` ${styles.chipArmed}`
-                      : ""
-                }`}
-              >
-                DUAL
-              </button>
-            ) : null}
-            {onToggleOrient && (dualArmed || dualActive) ? (
-              <button
-                type="button"
-                onClick={onToggleOrient}
-                title={
-                  dualOrient === "side"
-                    ? "Dual layout: side-by-side — click for STACK A/B"
-                    : "Dual layout: STACK A/B — click for side-by-side"
-                }
-                className={`${styles.chip} ${styles.chipArmed}`}
-              >
-                {dualOrient === "side" ? "SIDE" : "STACK A/B"}
-              </button>
-            ) : null}
-            {onToggleMonitor ? (
-              <button
-                type="button"
-                onClick={onToggleMonitor}
-                title={
-                  monitorFocus
-                    ? "Exit focus HUD (show app chrome)"
-                    : "Focus HUD — fusion display + HW only"
-                }
-                className={`${styles.chip}${
-                  monitorFocus
-                    ? ` ${styles.chipActive}`
-                    : liveEngineCount >= 1
-                      ? ` ${styles.chipHarnessReady}`
-                      : ""
-                }`}
-              >
-                FOCUS
-              </button>
-            ) : null}
-            {onCycleEngine && monitorFocus && !dualActive && liveEngineCount >= 2 ? (
-              <button
-                type="button"
-                onClick={onCycleEngine}
-                title="Cycle to the next live engine (RUNNING/LOADING)"
-                className={`${styles.chip} ${styles.chipCompact}`}
-              >
-                CYCLE
-              </button>
-            ) : null}
-          </div>
-        ) : null}
+        <div className={`${styles.group} ${styles.groupFusion}`}>
+          <ScreenRecorderControl />
+          {showFusionControls ? (
+            <>
+              {showHarnessOpen && onOpenHarness ? (
+                <button
+                  type="button"
+                  onClick={onOpenHarness}
+                  title="Open Harness workspace"
+                  className={`${styles.chip} ${styles.chipHarnessReady}`}
+                >
+                  HARNESS ↗
+                </button>
+              ) : null}
+              {monitorFocus && onToggleHwMonitor ? (
+                <button
+                  type="button"
+                  onClick={onToggleHwMonitor}
+                  title={
+                    hwMonitorOpen
+                      ? "Hide HW monitor"
+                      : "Show HW monitor"
+                  }
+                  className={`${styles.chip}${
+                    hwMonitorOpen ? ` ${styles.chipActive}` : ""
+                  }`}
+                >
+                  HW
+                </button>
+              ) : null}
+              {onToggleDual ? (
+                <button
+                  type="button"
+                  onClick={onToggleDual}
+                  disabled={!canDual && !dualArmed}
+                  title={
+                    canDual
+                      ? dualArmed
+                        ? dualActive
+                          ? "Dual fusion on — click for single pane"
+                          : "Dual armed — waiting for 2 live engines"
+                        : "Show two live engines side-by-side / stacked"
+                      : dualArmed
+                        ? "Dual armed — need 2 running engines"
+                        : "Need 2 running engines for dual fusion"
+                  }
+                  className={`${styles.chip}${
+                    dualActive
+                      ? ` ${styles.chipActive}`
+                      : dualArmed
+                        ? ` ${styles.chipArmed}`
+                        : ""
+                  }`}
+                >
+                  DUAL
+                </button>
+              ) : null}
+              {onToggleOrient && (dualArmed || dualActive) ? (
+                <button
+                  type="button"
+                  onClick={onToggleOrient}
+                  title={
+                    dualOrient === "side"
+                      ? "Dual layout: side-by-side — click for STACK A/B"
+                      : "Dual layout: STACK A/B — click for side-by-side"
+                  }
+                  className={`${styles.chip} ${styles.chipArmed}`}
+                >
+                  {dualOrient === "side" ? "SIDE" : "STACK A/B"}
+                </button>
+              ) : null}
+              {onToggleMonitor ? (
+                <button
+                  type="button"
+                  onClick={onToggleMonitor}
+                  title={
+                    monitorFocus
+                      ? "Exit focus HUD (show app chrome)"
+                      : "Focus HUD — fusion display + HW only"
+                  }
+                  className={`${styles.chip}${
+                    monitorFocus
+                      ? ` ${styles.chipActive}`
+                      : liveEngineCount >= 1
+                        ? ` ${styles.chipHarnessReady}`
+                        : ""
+                  }`}
+                >
+                  FOCUS
+                </button>
+              ) : null}
+              {onCycleEngine && monitorFocus && !dualActive && liveEngineCount >= 2 ? (
+                <button
+                  type="button"
+                  onClick={onCycleEngine}
+                  title="Cycle to the next live engine (RUNNING/LOADING)"
+                  className={`${styles.chip} ${styles.chipCompact}`}
+                >
+                  CYCLE
+                </button>
+              ) : null}
+            </>
+          ) : null}
+        </div>
       </div>
     </div>
   );

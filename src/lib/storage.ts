@@ -13,6 +13,9 @@ import type {
   GpuControlPreset,
   GpuControlSavedState,
   GpuControlSharedPreset,
+  ScreenRecordEncoder,
+  ScreenRecordFps,
+  ScreenRecordTarget,
 } from "./types";
 
 /**
@@ -144,6 +147,8 @@ export const KEYS = {
   monitorFocusMode: `${STORAGE_PREFIX}monitor-focus-mode`,
   /** Running engines panel under VRAM display — show/hide. */
   enginesPanelVisible: `${STORAGE_PREFIX}engines-panel-visible`,
+  /** Built-in screen recorder preferences (FPS, encoder, target, auto-record bench). */
+  screenRecorderPrefs: `${STORAGE_PREFIX}screen-recorder-prefs`,
 
 
   configParamLegend: `${STORAGE_PREFIX}config-param-legend`,
@@ -1488,4 +1493,49 @@ export function saveExcludedAutoSplitGpus(indices: number[]): void {
     new Set(indices.filter((v) => Number.isInteger(v) && v >= 0)),
   ).sort((a, b) => a - b);
   writeStorage(KEYS.excludedAutoSplitGpus, JSON.stringify(clean));
+}
+
+export interface ScreenRecorderPrefs {
+  fps: ScreenRecordFps;
+  encoder: ScreenRecordEncoder;
+  target: ScreenRecordTarget;
+  autoRecordBench: boolean;
+}
+
+const DEFAULT_SCREEN_RECORDER_PREFS: ScreenRecorderPrefs = {
+  fps: 60,
+  encoder: "auto",
+  target: "fusion",
+  autoRecordBench: false,
+};
+
+const VALID_ENCODERS: ReadonlySet<string> = new Set([
+  "auto",
+  "nvenc_h264",
+  "nvenc_hevc",
+  "nvenc_av1",
+  "amf_hevc",
+]);
+
+export function loadScreenRecorderPrefs(): ScreenRecorderPrefs {
+  const raw = readStorage(KEYS.screenRecorderPrefs);
+  if (!raw) return { ...DEFAULT_SCREEN_RECORDER_PREFS };
+  try {
+    const p = JSON.parse(raw) as Partial<ScreenRecorderPrefs>;
+    return {
+      fps: p.fps === 30 ? 30 : 60,
+      encoder:
+        typeof p.encoder === "string" && VALID_ENCODERS.has(p.encoder)
+          ? (p.encoder as ScreenRecordEncoder)
+          : "auto",
+      target: p.target === "window" ? "window" : "fusion",
+      autoRecordBench: Boolean(p.autoRecordBench),
+    };
+  } catch {
+    return { ...DEFAULT_SCREEN_RECORDER_PREFS };
+  }
+}
+
+export function saveScreenRecorderPrefs(prefs: ScreenRecorderPrefs): void {
+  writeStorage(KEYS.screenRecorderPrefs, JSON.stringify(prefs));
 }

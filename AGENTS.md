@@ -101,6 +101,9 @@ python scripts/engine-test.py snapshot                  # writes config/cache/nv
 python scripts/engine-test.py ui --ui select-slot --slot 0   # fusion dashboard for that engine
 python scripts/engine-test.py ui --ui memory-log --open      # memory log (auto-refreshes on capture)
 python scripts/engine-test.py ui --ui bench-tray --open      # bench tray; bench-run-tg / bench-run-pp / bench-stop
+python scripts/engine-test.py rec-start --target fusion --fps 60 --encoder auto --label my-clip --json
+python scripts/engine-test.py rec-stop --json                # flushes faststart MP4; returns last_output_path
+python scripts/engine-test.py rec-status --json              # active/last clip state (rec-probe for encoders)
 ```
 
 Results land in `{app_root}/config/automation/results/<job>.json`; UI state in

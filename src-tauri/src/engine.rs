@@ -1273,6 +1273,7 @@ pub async fn teardown_all_for_app_exit(app_handle: &tauri::AppHandle) {
     crate::session_log::append_session_line("[teardown] fusion brains stopped");
 
     crate::engine_stack::clear_live_seats_manifest();
+    crate::screen_recorder::shutdown_for_app_exit();
     if let Some(hm) = app_handle.try_state::<crate::harness::HarnessManager>() {
         hm.shutdown().await;
         emit_blackwell_output_console_debug_line("[teardown] embedded harness stopped");

@@ -2,7 +2,7 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { bench_TGBenchResult, bench_PPBurstResult } from "../lib/types";
 import { benchFailureLine } from "../lib/benchErrorUtils";
-import { dispatchBenchRunStarted } from "../lib/events";
+import { dispatchBenchRunEnded, dispatchBenchRunStarted } from "../lib/events";
 import { mergeBenchLastRun, type BenchLastRunGhost } from "../lib/benchLastRun";
 import { isPpChipAllowed, isTgPrefillAllowed } from "../lib/benchBudget";
 import {
@@ -452,7 +452,15 @@ const BenchWidget = memo(function BenchWidget({
     patchHero({ tg: null, tgParallel: null, pp: null });
     bump();
     dispatchBenchRunStarted({ port, mode: "tg" });
-    await executeBenchTg();
+    try {
+      await executeBenchTg();
+    } finally {
+      dispatchBenchRunEnded({
+        port,
+        mode: "tg",
+        aborted: benchAbortRef.current || isBenchStopped(ps.tgResult?.error),
+      });
+    }
   };
 
   const runBenchPp = async (clearKv = false) => {
@@ -467,7 +475,15 @@ const BenchWidget = memo(function BenchWidget({
     patchHero({ tg: null, tgParallel: null, pp: null });
     bump();
     dispatchBenchRunStarted({ port, mode: "pp" });
-    await executeBenchPp();
+    try {
+      await executeBenchPp();
+    } finally {
+      dispatchBenchRunEnded({
+        port,
+        mode: "pp",
+        aborted: benchAbortRef.current || isBenchStopped(ps.ppResult?.error),
+      });
+    }
   };
 
   const runBenchBoth = async (clearKv = false) => {
@@ -484,33 +500,44 @@ const BenchWidget = memo(function BenchWidget({
     bump();
     dispatchBenchRunStarted({ port, mode: "both" });
 
-    // PP first, then TG — so the display ends in the TG state. The share card's
-    // per-slot TG meter (concurrent ÷ slots) is only present while the engine sits in
-    // a concurrent TG state; running PP last left it without the per-slot value.
-    await executeBenchPp(false);
-    if (benchAbortRef.current || isBenchStopped(ps.ppResult?.error)) return;
+    try {
+      // PP first, then TG — so the display ends in the TG state. The share card's
+      // per-slot TG meter (concurrent ÷ slots) is only present while the engine sits in
+      // a concurrent TG state; running PP last left it without the per-slot value.
+      await executeBenchPp(false);
+      if (benchAbortRef.current || isBenchStopped(ps.ppResult?.error)) return;
 
-    // Pin the PP result as soon as it lands so the hero keeps it during the TG run
-    // (otherwise the live PP metric resets when the PP bench ends, briefly clearing it).
-    if (ps.ppResult?.success && ps.ppResult.bench_prefill_tps > 0) {
-      patchHero({ pp: ps.ppResult.bench_prefill_tps });
+      // Pin the PP result as soon as it lands so the hero keeps it during the TG run
+      // (otherwise the live PP metric resets when the PP bench ends, briefly clearing it).
+      if (ps.ppResult?.success && ps.ppResult.bench_prefill_tps > 0) {
+        patchHero({ pp: ps.ppResult.bench_prefill_tps });
+      }
+
+      if (clearKv && !(await clearBenchKv())) return;
+
+      await executeBenchTg(false);
+      if (benchAbortRef.current || isBenchStopped(ps.tgResult?.error)) return;
+
+      const heroPatch: BenchHeroPatch = {};
+      if (ps.tgResult?.success && ps.tgResult.gen_tps > 0) {
+        heroPatch.tg = ps.tgResult.gen_tps;
+        heroPatch.tgParallel = ps.tgResult.parallel_requests ?? 1;
+      }
+      if (ps.ppResult?.success && ps.ppResult.bench_prefill_tps > 0) {
+        heroPatch.pp = ps.ppResult.bench_prefill_tps;
+      }
+      patchHero(heroPatch);
+      bump();
+    } finally {
+      dispatchBenchRunEnded({
+        port,
+        mode: "both",
+        aborted:
+          benchAbortRef.current ||
+          isBenchStopped(ps.ppResult?.error) ||
+          isBenchStopped(ps.tgResult?.error),
+      });
     }
-
-    if (clearKv && !(await clearBenchKv())) return;
-
-    await executeBenchTg(false);
-    if (benchAbortRef.current || isBenchStopped(ps.tgResult?.error)) return;
-
-    const heroPatch: BenchHeroPatch = {};
-    if (ps.tgResult?.success && ps.tgResult.gen_tps > 0) {
-      heroPatch.tg = ps.tgResult.gen_tps;
-      heroPatch.tgParallel = ps.tgResult.parallel_requests ?? 1;
-    }
-    if (ps.ppResult?.success && ps.ppResult.bench_prefill_tps > 0) {
-      heroPatch.pp = ps.ppResult.bench_prefill_tps;
-    }
-    patchHero(heroPatch);
-    bump();
   };
 
   const runnerRef = useRef({ runBoth: runBenchBoth, stop: stopBench });

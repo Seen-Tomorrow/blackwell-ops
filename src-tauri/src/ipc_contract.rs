@@ -243,6 +243,10 @@ ipc_registry! {
     // ── embedded Codex harness ────────────────────────────────────────
     "HarnessStatus" => crate::harness::HarnessStatus,
     "HarnessSeatTarget" => harness_bridge::seat_router::SeatTarget,
+
+    // ── built-in screen recorder ──────────────────────────────────────
+    "ScreenRecordProbe" => crate::screen_recorder::ScreenRecordProbe,
+    "ScreenRecordStatus" => crate::screen_recorder::ScreenRecordStatus,
 }
 
 /// Committed key list, read by `src/lib/ipcContract.test.ts`.

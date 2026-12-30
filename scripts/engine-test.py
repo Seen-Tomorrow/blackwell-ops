@@ -130,9 +130,34 @@ def print_result(payload: dict) -> int:
     if payload.get("ok"):
         result = payload.get("result") or {}
         print("OK")
-        for key in ("slot", "port", "alias", "ready", "startup_ms", "stopped", "stop_error", "path"):
-            if key in result:
-                print(f"  {key:12} {result[key]}")
+        for key in (
+            "slot",
+            "port",
+            "alias",
+            "ready",
+            "startup_ms",
+            "stopped",
+            "stop_error",
+            "path",
+            "recording",
+            "output_path",
+            "last_output_path",
+            "last_file_bytes",
+            "last_duration_ms",
+            "encoder_used",
+            "gpu_index",
+            "ccd_pinned",
+            "width",
+            "height",
+            "fps",
+            "target",
+            "available",
+            "ffmpeg_path",
+            "default_output_dir",
+            "error",
+        ):
+            if key in result and result[key] is not None:
+                print(f"  {key:18} {result[key]}")
         for key in ("weights_mib", "kv_mib", "compute_mib", "total_mib"):
             if key in result:
                 print(f"  {key:12} {result[key]:.0f}")
@@ -153,7 +178,21 @@ def print_result(payload: dict) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("action", choices=["launch", "cold", "status", "stop", "snapshot", "ui"])
+    ap.add_argument(
+        "action",
+        choices=[
+            "launch",
+            "cold",
+            "status",
+            "stop",
+            "snapshot",
+            "ui",
+            "rec-start",
+            "rec-stop",
+            "rec-status",
+            "rec-probe",
+        ],
+    )
     ap.add_argument("--app-root", default=DEFAULT_APP_ROOT)
     ap.add_argument("--hold", type=int, default=0, help="ms to hold after RUNNING, then stop (0 = leave running)")
     ap.add_argument("--timeout", type=float, default=240.0, help="seconds to wait for the result")
@@ -199,6 +238,17 @@ def main() -> int:
     ap.add_argument("--slot", type=int)
     ap.add_argument("--exclude-model", dest="exclude_model")
     ap.add_argument("--id")
+    ap.add_argument("--fps", type=int, default=60, help="rec-start: capture FPS (30 or 60)")
+    ap.add_argument(
+        "--encoder",
+        default="auto",
+        help="rec-start: auto | nvenc_h264 | nvenc_hevc | nvenc_av1 | amf_hevc",
+    )
+    ap.add_argument("--target", default="fusion", help="rec-start: fusion | window")
+    ap.add_argument("--label", default="", help="rec-start: optional filename tag slug")
+    ap.add_argument("--out-dir", dest="out_dir", default="", help="rec-start: custom output folder")
+    ap.add_argument("--crop", default="", help="rec-start: explicit webview crop x,y,w,h (physical px)")
+    ap.add_argument("--json", dest="as_json", action="store_true", help="print raw JSON payload")
     args = ap.parse_args()
 
     job_id = args.id or f"job-{int(time.time())}-{uuid.uuid4().hex[:5]}"
@@ -245,9 +295,36 @@ def main() -> int:
             print("stop needs --slot", file=sys.stderr)
             return 2
         job["slot"] = args.slot
+    elif args.action == "rec-start":
+        rec_params: dict = {
+            "fps": args.fps,
+            "encoder": args.encoder,
+            "target": args.target,
+        }
+        if args.label:
+            rec_params["label"] = args.label
+        if args.out_dir:
+            rec_params["output_dir"] = args.out_dir
+        if args.crop:
+            parts = [float(p.strip()) for p in args.crop.split(",")]
+            if len(parts) != 4:
+                print("--crop must be x,y,w,h", file=sys.stderr)
+                return 2
+            rec_params["crop_rect"] = {
+                "x": parts[0],
+                "y": parts[1],
+                "width": parts[2],
+                "height": parts[3],
+            }
+        job["params"] = rec_params
+    elif args.action in ("rec-stop", "rec-status", "rec-probe"):
+        pass
 
     write_job(args.app_root, job)
     payload = wait_result(args.app_root, job_id, args.timeout)
+    if args.as_json:
+        print(json.dumps(payload, indent=2))
+        return 0 if payload.get("ok") else 1
     code = print_result(payload)
     print(f"\njournal: {os.path.join(args.app_root, 'config', 'cache', 'forecast-log.jsonl')}")
     return code

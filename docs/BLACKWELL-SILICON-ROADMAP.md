@@ -132,10 +132,19 @@ All kernel work follows the **isolated sidecar** rule (`ggml/src/ggml-cuda/bw-*.
 
 ---
 
-### Track #5 — NVDEC / NVJPEG Hardware Media Engines for Multimodal (`VISION ON`)
-- **Status:** App-level feature backlog
-- **Idle Silicon:** 4× NVDEC / 4× NVENC (RTX PRO 6000), 2× NVDEC / 3× NVENC (RTX 5090).
-- **Scope:** No use for text LLM matmuls; valuable for zero-CPU hardware JPEG/video frame decoding directly into VRAM for `mmproj` vision pipelines (and optional zero-overhead NVENC benchmark/UI recording).
+### Track #5 — Hardware Media Engines (NVENC / NVDEC / GPU Vision Preprocess)
+- **Track #5C — Built-In Zero-Overhead Benchmark & Social Video Recorder (`screen_recorder.rs`, `ScreenRecorderControl.tsx`, `REC ▾`):** **SHIPPED**
+  - **Idle Silicon Activated:** 4× 9th-Gen NVENC per RTX PRO 6000 Blackwell (including TCC mode via CUDA), 3× NVENC on RTX 5090, plus zero-copy D3D11 AMD iGPU VCN `hevc_amf` when the display sits on the iGPU; strictly pinned to compute CCD1 (`0xFFFF0000` + `BelowNormal`) with zero live preview canvas.
+  - **Verified Live A-B-A on `LFM2.5-1.2B-Instruct ×128` (`GPU0`, `2384×2100` window on `7680×2160` AMD iGPU monitor, baseline `31,342 → 31,484 tok/s`):**
+    - Window @ 30 fps zero-copy D3D11 → iGPU `hevc_amf` (CCD1): **`31,224 tok/s` (`~0.0%` delta)**
+    - Window @ 60 fps zero-copy D3D11 → iGPU `hevc_amf` (CCD1): **`30,581 tok/s` (`-2.4%`)**
+    - Window @ 30 fps → idle GPU 1 PRO 6000 `h264_nvenc` (CCD1): **`30,321 tok/s` (`-3.3%`, `3.7 MB` X-ready MP4)**
+    - Window @ 60 fps → idle GPU 1 PRO 6000 `h264_nvenc` (CCD1): **`29,876 tok/s` (`-4.7%`, `6.3 MB` X-ready MP4; Fusion-only crop cuts pixel rate ~2.5× further)**
+    - Unpinned `gdigrab` + CPU `x264`: `29,979 tok/s` (`-4.4%`) while choking to `26.9 fps`.
+  - **Shipped UX & Agent Automation:** Public bezel `REC ▾` split-chip (`FUSION` / `WINDOW`, `60` / `30` FPS, `AUTO (X H.264)` / `NVENC H.264` / `NVENC HEVC` / `NVENC AV1` / `AMF HEVC`, `AUTO-RECORD BENCH` for `TG`/`PP`/`BOTH`/`RUN A/B` with 1.5s hold, one-click `REVEAL CLIP`), graceful app-exit teardown, plus DEV automation actions (`engine-test.py rec-start` / `rec-stop` / `rec-status` / `rec-probe --json`).
+- **Track #5A / #5B — NVDEC Video Ingest & CUDA GPU Image/Frame Preprocess (`VISION ON`):** **NEXT BACKLOG**
+  - **Idle Silicon:** 4× NVDEC (RTX PRO 6000), 2× NVDEC (RTX 5090); `C:\Windows\System32\nvcuvid.dll` already ships with the NVIDIA driver (`nvJPEG` is not in the portable CUDA 13.4 SDK).
+  - **Target:** Hardware CUVID/NVDEC decoder in `tools/mtmd/` (`mtmd-helper-video-ffmpeg.cpp` or native `nvcuvid.dll` `mtmd_helper_video_decoder`) + CUDA kernel replacing `mtmd-image.cpp`'s scalar CPU bicubic resize + float32 RGB normalize.
 
 ---
 

@@ -73,6 +73,8 @@
   "ProviderDefaultParam": ["key", "label", "flag", "flag_pair", "ptype", "values", "step", "default", "ui_group", "note", "pattern", "sub_params", "dock", "hidden_default", "essentialsHiddenValues"],
   "ProviderTemplate": ["binary_name", "description", "spawn_profile", "params"],
   "RepoCompanion": ["repo_id", "path_in_repo", "file_name", "size_bytes", "size_str", "precision", "url", "lfs_oid"],
+  "ScreenRecordProbe": ["available", "ffmpeg_path", "has_nvenc_h264", "has_nvenc_hevc", "has_nvenc_av1", "has_amf_hevc", "gpu_count", "ccd_pinned_supported", "default_output_dir"],
+  "ScreenRecordStatus": ["recording", "started_at_ms", "elapsed_ms", "output_path", "last_output_path", "last_file_bytes", "last_duration_ms", "encoder_used", "gpu_index", "ccd_pinned", "width", "height", "fps", "target", "error"],
   "SecretStatus": ["key", "label", "description", "configured", "preview"],
   "SlotCtxInfo": ["id", "n_decoded", "sessionNDecoded", "totalTokensLifetime", "is_processing", "promptTokens", "promptTokensProcessed", "promptTokensCache", "nRemain", "idTask", "speculative", "nCtxSlot", "phase", "genTps", "ppTps"],
   "SpawnProfile": ["model_flag", "port_flag", "alias_flag", "verbosity_args", "spawn_flags", "fit_binary_provider", "enable_metrics", "supports_fusion", "fusion_adapter", "fit_adapter", "gpu_env", "ngl_flag", "mmproj_flag", "max_engine_slots", "help_flag_max_indent", "auto_vram", "fit_style", "essentialParamKeys", "tensor_split"],

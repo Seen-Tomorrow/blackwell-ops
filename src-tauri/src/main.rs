@@ -38,6 +38,7 @@ mod forecast_log;
 mod automation;
 mod vram_profile;
 mod nvram_snapshot;
+mod screen_recorder;
 mod launch_memory_parse;
 mod bench_prompts;
 mod bench_archive;
@@ -672,6 +673,12 @@ async fn main() {
             distribution::run_dev_release_action,
             distribution::get_dev_release_job_status,
             distribution::open_oym_control_room,
+            // Built-in screen recorder (social / benchmark capture)
+            screen_recorder::probe_screen_recorder,
+            screen_recorder::set_fusion_capture_rect,
+            screen_recorder::get_screen_record_status,
+            screen_recorder::start_screen_recording,
+            screen_recorder::stop_screen_recording,
             // Embedded Codex harness + Seat Router
             harness::harness_status,
             harness::harness_install,

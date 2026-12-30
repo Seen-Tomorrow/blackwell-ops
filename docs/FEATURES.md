@@ -98,6 +98,8 @@
   - **Best part:** Reproducible, no-BS parallel throughput numbers.
 - **16:9 Shareable PNG Benchmark Cards (`fusionShareCapture.tsx`):** Generates 2x 1800x1012 ARCTIC/SLATE benchmark cards to clipboard or PNG with GPU swatches, driver/CUDA badges, and full launch chips.
   - **Best part:** Instant, verifiable benchmark sharing.
+- **Zero-Overhead Built-In Benchmark & Social Video Recorder (`screen_recorder.rs`, `ScreenRecorderControl.tsx`, `REC ▾`):** Public 60/30 fps headless DXGI capture (`ddagrab`) cropped directly to the `Fusion` bezel or full app `Window`, auto-routed to an idle Blackwell GPU's NVENC (`h264_nvenc` / `hevc_nvenc` / `av1_nvenc` via direct `BGRA -> hwupload_cuda`, zero CPU color conversion, X-ready `yuv420p` High Profile + `faststart` MP4) or zero-copy D3D11 AMD iGPU `hevc_amf`, strictly pinned to compute CCD1 (`BelowNormal` priority) so CCD0 3D V-Cache stays untouched (`30.3K–31.2K tok/s` vs `31.4K` baseline on `LFM2.5-1.2B ×128`). Includes **Auto-record Bench** (auto-captures `TG` / `PP` / `BOTH` / `RUN A/B` with a 1.5s result hold) and full DEV automation CLI (`engine-test.py rec-start` / `rec-stop` / `rec-status`).
+  - **Best part:** Social-ready 60 fps MP4 benchmark clips with ~0–3% overhead instead of the ~20% hit from preview-compositing screen recorders.
 - **External `llama-bench` & Nsight (`nsys`) Launchers:** Spawns external `llama-bench` sweeps or Nsight Systems (`nsys.exe`) profiling sessions with portable CUDA paths.
   - **Best part:** Cross-checks in-app numbers against standalone CLI tools.
 

@@ -1603,6 +1603,54 @@ export interface HarnessSeatTarget {
   slotCtx?: number;
 }
 
+export type ScreenRecordEncoder =
+  | "auto"
+  | "nvenc_h264"
+  | "nvenc_hevc"
+  | "nvenc_av1"
+  | "amf_hevc";
+
+export type ScreenRecordTarget = "fusion" | "window";
+
+export type ScreenRecordFps = 30 | 60;
+
+export interface ScreenCropRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface ScreenRecordProbe {
+  available: boolean;
+  ffmpeg_path: string | null;
+  has_nvenc_h264: boolean;
+  has_nvenc_hevc: boolean;
+  has_nvenc_av1: boolean;
+  has_amf_hevc: boolean;
+  gpu_count: number;
+  ccd_pinned_supported: boolean;
+  default_output_dir: string;
+}
+
+export interface ScreenRecordStatus {
+  recording: boolean;
+  started_at_ms: number | null;
+  elapsed_ms: number;
+  output_path: string | null;
+  last_output_path: string | null;
+  last_file_bytes: number | null;
+  last_duration_ms: number | null;
+  encoder_used: string | null;
+  gpu_index: number | null;
+  ccd_pinned: boolean;
+  width: number | null;
+  height: number | null;
+  fps: number | null;
+  target: string | null;
+  error: string | null;
+}
+
 /** Sanitize alias for CLI/API use — replaces spaces and commas with hyphens. */
 export function sanitizeAlias(alias: string): string {
     return alias.replace(/[\s,]/g, "-");

@@ -258,6 +258,24 @@ async fn run_job(app: &AppHandle, job: &Job) -> Result<Value, String> {
                 .map(|_| json!({ "message": "stored" }))
                 .map_err(|e| e.to_string())
         }
+        "rec-probe" => crate::screen_recorder::probe_screen_recorder()
+            .await
+            .and_then(|probe| serde_json::to_value(probe).map_err(|e| e.to_string())),
+        "rec-status" => crate::screen_recorder::get_screen_record_status()
+            .await
+            .and_then(|status| serde_json::to_value(status).map_err(|e| e.to_string())),
+        "rec-start" => {
+            let params = job.params.clone().unwrap_or_else(|| json!({}));
+            let req: crate::screen_recorder::ScreenRecordStartRequest =
+                serde_json::from_value(params)
+                    .map_err(|e| format!("rec-start invalid params: {e}"))?;
+            crate::screen_recorder::start_screen_recording(app.clone(), req)
+                .await
+                .and_then(|status| serde_json::to_value(status).map_err(|e| e.to_string()))
+        }
+        "rec-stop" => crate::screen_recorder::stop_screen_recording(app.clone())
+            .await
+            .and_then(|status| serde_json::to_value(status).map_err(|e| e.to_string())),
         other => Err(format!("unknown action: {other}")),
     }
 }

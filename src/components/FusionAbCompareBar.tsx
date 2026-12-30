@@ -4,6 +4,7 @@
  * to both slots and both bench port stores so parent trees stay off 25–40 Hz telemetry ticks.
  */
 import { useEffect, useRef, useState } from "react";
+import { dispatchBenchRunEnded, dispatchBenchRunStarted } from "../lib/events";
 import type { FusionDualOrient } from "../lib/storage";
 import { useFusionSlot } from "../lib/fusionSlotStore";
 import {
@@ -87,6 +88,7 @@ export default function FusionAbCompareBar({
     if (!runnerA || !runnerB) return;
 
     abAbortRef.current = false;
+    dispatchBenchRunStarted({ port: 0, mode: "ab" });
     try {
       if (runMode === "sim") {
         setAbPhase("AB");
@@ -100,6 +102,7 @@ export default function FusionAbCompareBar({
       }
     } finally {
       setAbPhase(null);
+      dispatchBenchRunEnded({ port: 0, mode: "ab", aborted: abAbortRef.current });
     }
   };
 

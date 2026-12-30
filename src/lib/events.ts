@@ -62,8 +62,10 @@ export const EVENTS = {
   catalogEndpointCancel: `${STORAGE_PREFIX}catalog-endpoint-cancel`,
   /** Panel → strip: endpoint edit session ended (clear the row chrome). */
   catalogEndpointEditEnded: `${STORAGE_PREFIX}catalog-endpoint-edit-ended`,
-  /** Fusion benchmark started (TG / PP / BOTH) — lets Vitals auto-reset delta baselines. */
+  /** Fusion benchmark started (TG / PP / BOTH / A/B) — Vitals auto-reset + optional auto-record. */
   benchRunStarted: `${STORAGE_PREFIX}bench-run-started`,
+  /** Fusion benchmark ended (TG / PP / BOTH / A/B) — lets optional auto-record finalize clip. */
+  benchRunEnded: `${STORAGE_PREFIX}bench-run-ended`,
 } as const;
 
 /**
@@ -102,11 +104,22 @@ export type CtxSliderDraggingDetail = {
 /** Detail for `EVENTS.benchRunStarted`. */
 export type BenchRunStartedDetail = {
   port: number;
-  mode: "tg" | "pp" | "both";
+  mode: "tg" | "pp" | "both" | "ab";
+};
+
+/** Detail for `EVENTS.benchRunEnded`. */
+export type BenchRunEndedDetail = {
+  port: number;
+  mode: "tg" | "pp" | "both" | "ab";
+  aborted?: boolean;
 };
 
 export function dispatchBenchRunStarted(detail: BenchRunStartedDetail): void {
   dispatchAppEvent(EVENTS.benchRunStarted, detail);
+}
+
+export function dispatchBenchRunEnded(detail: BenchRunEndedDetail): void {
+  dispatchAppEvent(EVENTS.benchRunEnded, detail);
 }
 
 export type AppEventName = (typeof EVENTS)[keyof typeof EVENTS];
