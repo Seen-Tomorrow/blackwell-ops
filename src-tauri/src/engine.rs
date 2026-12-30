@@ -1593,6 +1593,17 @@ fn write_nobsproof_batch(
         }
         crate::reap_profile::ReapLaunchEnv::None => String::new(),
     };
+    let ablate_env = match crate::ablate_profile::resolve_launch_env_from_config(config) {
+        Some(a) => format!(
+            "set \"LLAMA_ABLATE_PROFILE={}\"\r\nset \"LLAMA_ABLATE_STRENGTH={:.2}\"\r\nset \"LLAMA_ABLATE_GATED={}\"\r\nset \"LLAMA_ABLATE_MID_LAYER={}\"\r\nset \"LLAMA_ABLATE_MAX_RANK={}\"\r\n",
+            a.path.display(),
+            a.strength,
+            if a.gated { 1 } else { 0 },
+            if a.mid_layer { 1 } else { 0 },
+            a.max_rank,
+        ),
+        None => String::new(),
+    };
     let body = format!(
         "@echo off\r\n\
          chcp 65001 >nul\r\n\
@@ -1604,6 +1615,7 @@ fn write_nobsproof_batch(
          {cuda_vitals_env}\
          {moe_cache_env}\
          {reap_env}\
+         {ablate_env}\
          echo NoBSproof - portable CUDA {} / profile {}\r\n\
          echo CWD: {}\r\n\
          echo GPU mask: {}\r\n\

@@ -53,6 +53,7 @@ mod gpu_calibration;
 mod layer_plan;
 mod moe_profile;
 mod reap_profile;
+mod ablate_profile;
 mod gguf_shape;
 mod model_cache;
 mod download_manager;
@@ -535,6 +536,13 @@ async fn main() {
             reap_profile::delete_reap_profile,
             reap_profile::import_reap_profile,
             reap_profile::scan_dead_experts,
+            ablate_profile::get_ablate_store_dir,
+            ablate_profile::list_ablate_profiles,
+            ablate_profile::delete_ablate_profile,
+            ablate_profile::import_ablate_profile,
+            ablate_profile::get_ablate_live_status,
+            ablate_profile::apply_ablate_live,
+            ablate_profile::calibrate_ablate_profile,
             gpu_calibration::get_gpu_calibration,
             vram_profile::get_cold_forecast,
             vram_profile::get_fit_projection,

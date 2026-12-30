@@ -420,6 +420,21 @@ impl EngineStack {
                 }
                 crate::reap_profile::ReapLaunchEnv::None => {}
             }
+            if let Some(a) = crate::ablate_profile::resolve_launch_env_from_config(config) {
+                log::info!(
+                    "[ABLATE] Virtual Ablation {:.2}x active (gated={}, mid={}, max_rank={}) ({})",
+                    a.strength,
+                    a.gated,
+                    a.mid_layer,
+                    a.max_rank,
+                    a.path.display()
+                );
+                cmd.env("LLAMA_ABLATE_PROFILE", &a.path);
+                cmd.env("LLAMA_ABLATE_STRENGTH", format!("{:.3}", a.strength));
+                cmd.env("LLAMA_ABLATE_GATED", if a.gated { "1" } else { "0" });
+                cmd.env("LLAMA_ABLATE_MID_LAYER", if a.mid_layer { "1" } else { "0" });
+                cmd.env("LLAMA_ABLATE_MAX_RANK", a.max_rank.to_string());
+            }
         }
         crate::engine_utils::apply_cuda_toolchain_for_profile(&mut cmd, profile_for_toolchain)?;
         // MSVC runtime (vcruntime140 / vcruntime140_1 / msvcp140 / vcomp140) — imported by

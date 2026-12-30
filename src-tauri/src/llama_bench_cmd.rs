@@ -276,6 +276,13 @@ fn bench_runtime_env_pairs(
         }
         crate::reap_profile::ReapLaunchEnv::None => {}
     }
+    if let Some(a) = crate::ablate_profile::resolve_launch_env_from_config(config) {
+        out.push(("LLAMA_ABLATE_PROFILE".into(), a.path.to_string_lossy().into_owned()));
+        out.push(("LLAMA_ABLATE_STRENGTH".into(), format!("{:.3}", a.strength)));
+        out.push(("LLAMA_ABLATE_GATED".into(), if a.gated { "1" } else { "0" }.into()));
+        out.push(("LLAMA_ABLATE_MID_LAYER".into(), if a.mid_layer { "1" } else { "0" }.into()));
+        out.push(("LLAMA_ABLATE_MAX_RANK".into(), a.max_rank.to_string()));
+    }
     out
 }
 
