@@ -1,0 +1,25 @@
+/* Co-located styles for GpuTopology card hover & split toggle button. */
+
+.cardHoverable:hover {
+  border-color: color-mix(in srgb, var(--text-muted) 50%, transparent);
+}
+
+.splitToggle {
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  line-height: 1.15;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  background: color-mix(in srgb, var(--text-muted) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--text-muted) 24%, transparent);
+  cursor: pointer;
+}
+
+.splitToggle[data-excluded="true"] {
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+}

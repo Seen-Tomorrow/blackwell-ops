@@ -13,12 +13,18 @@
   color: var(--text-muted);
 }
 
+@keyframes emptyEnter {
+  from { opacity: 0; transform: scale(0.9); }
+  to { opacity: 1; transform: scale(1); }
+}
+
 .stack {
   width: 100%;
   max-width: 780px;
   display: flex;
   flex-direction: column;
   gap: 1rem;
+  animation: emptyEnter 0.5s ease-out both;
 }
 
 /* ── Live Hardware Readout ─────────────────────────────────────────── */
@@ -273,4 +279,50 @@
   font-size: var(--type-micro);
   line-height: 1.5;
   color: var(--danger);
+}
+
+.btn {
+  padding: 5px 12px;
+  font-family: inherit;
+  font-size: var(--type-tiny);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.btn:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.btnCyan {
+  color: var(--info);
+  border-color: color-mix(in srgb, var(--info) 45%, transparent);
+}
+
+.btnCyan:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--info) 10%, transparent);
+  border-color: color-mix(in srgb, var(--info) 70%, transparent);
+}
+
+.btnPrimary {
+  color: var(--solid-text);
+  border-color: var(--solid-bg);
+  background: var(--solid-bg);
+  font-weight: 700;
+}
+
+.btnPrimary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--solid-bg) 88%, #ffffff);
 }

@@ -26,6 +26,7 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import { useTauriListen } from "../hooks/useTauriListen";
 import { computeForecastPhosphorHeightPx } from "../lib/onboardingDisplay";
+import styles from "./EngineGpuForecast.module.css";
 
 /** Extra glass height while the NVRAM log is open (no fusion tray to borrow). */
 const SNAP_LOG_GLASS_EXTRA_PX = 300;
@@ -619,7 +620,7 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
       {/* Running Engines + contextual Engine Vitals — shared brushed eject tray below VRAM bezel */}
       {((showEjectBelowVram && enginesPanelVisible) ||
         (vitalsOpen && liveEngineSlots.length > 0)) && (
-        <div className="industrial-eject-panel relative flex-shrink-0 min-h-0">
+        <div className={styles.ejectPanel}>
           {showEjectBelowVram && enginesPanelVisible && (
             <RunningEnginesPanel
               stack={stack}

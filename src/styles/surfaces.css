@@ -165,3 +165,406 @@
   box-shadow: 0 0 12px rgba(0, 229, 255, 0.4);
 }
 
+/* Provider pill button — promoted from launch.css */
+.provider-pill {
+  background: color-mix(in srgb, var(--solid-bg) 8%, var(--surface-sunken)) !important;
+  border: 1px solid color-mix(in srgb, var(--solid-bg) 48%, var(--border));
+  color: var(--solid-ink);
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.provider-pill:hover {
+  border-color: color-mix(in srgb, var(--solid-bg) 78%, var(--text));
+  color: var(--solid-ink);
+}
+
+.provider-pill-active.provider-pill-active {
+  background: var(--solid-bg);
+  border-color: var(--solid-bg);
+  color: var(--solid-text);
+  font-weight: 600;
+  box-shadow: 0 0 6px color-mix(in srgb, var(--solid-bg) 40%, transparent);
+}
+
+/* Value chip — promoted from launch.css + semantic modifiers from config.css */
+.value-chip {
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--border-subtle));
+  color: var(--text-muted);
+  font-weight: 600;
+  border-radius: 0.125rem;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.value-chip:hover {
+  border-color: color-mix(in srgb, var(--solid-bg) 48%, transparent);
+  color: var(--solid-ink);
+  background: color-mix(in srgb, var(--solid-bg) 14%, transparent);
+}
+
+.value-chip-active.value-chip-active {
+  background: color-mix(in srgb, var(--solid-bg) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--solid-bg) 52%, transparent);
+  color: var(--solid-ink);
+}
+
+/* Double class (.value-chip.value-chip--*) keeps (0,2,0) to beat .value-chip-active.value-chip-active */
+.value-chip.value-chip--factory-default {
+  background: color-mix(in srgb, var(--solid-bg) 14%, transparent);
+  border: 2px double color-mix(in srgb, var(--solid-bg) 52%, transparent);
+  color: var(--solid-ink);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--accent-glow) 50%, transparent);
+}
+
+.value-chip.value-chip--user-default {
+  background: color-mix(in srgb, var(--secondary) 18%, color-mix(in srgb, var(--accent) 7%, transparent));
+  border: 2px double color-mix(in srgb, var(--secondary) 75%, transparent);
+  color: var(--secondary);
+}
+
+.value-chip.value-chip--user-added {
+  background: color-mix(in srgb, var(--secondary) 10%, color-mix(in srgb, var(--accent) 7%, transparent));
+  border: 1px solid color-mix(in srgb, var(--secondary) 45%, transparent);
+  color: var(--secondary);
+}
+
+.value-chip.value-chip--hidden {
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--border-subtle));
+  color: var(--text-muted);
+}
+
+/* Segmented switch base primitive — promoted from launch.css */
+.segment-switch {
+  position: relative;
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: stretch;
+  gap: 0;
+  padding: 2px;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
+  background: linear-gradient(165deg, color-mix(in srgb, var(--surface-sunken) 88%, #000000 12%) 0%, var(--surface-sunken) 100%);
+  box-shadow:
+    inset 0 1px 1px rgb(0 0 0 / 24%),
+    inset 0 2px 3px rgb(0 0 0 / 12%),
+    inset 0 -1px 0 color-mix(in srgb, var(--edge-hi) 18%, transparent);
+  user-select: none;
+}
+
+.segment-switch__thumb {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  width: calc(50% - 2px);
+  border-radius: 3px;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent-bright) 22%, var(--surface)) 0%,
+    color-mix(in srgb, var(--accent) 14%, var(--surface-sunken)) 100%
+  );
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, transparent);
+  box-shadow:
+    0 0 8px color-mix(in srgb, var(--accent-glow) 55%, transparent),
+    inset 0 1px 0 rgb(255 255 255 / 12%);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.segment-switch[data-active="right"] .segment-switch__thumb {
+  transform: translateX(100%);
+}
+
+.segment-switch__option {
+  position: relative;
+  z-index: 1;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  padding: 4px 10px;
+  line-height: 1.2;
+  color: var(--text-muted);
+  transition: color 0.18s ease;
+  white-space: nowrap;
+}
+
+.segment-switch__option:hover:not(.segment-switch__option--active):not(:disabled):not(.segment-switch__option--disabled) {
+  color: var(--solid-ink);
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+  border-radius: 3px;
+}
+
+.segment-switch__option--active {
+  color: var(--accent-bright);
+  text-shadow: 0 0 10px color-mix(in srgb, var(--accent-glow) 65%, transparent);
+}
+
+.segment-switch--fit-launch {
+  min-width: 9.5rem;
+}
+
+.segment-switch--config-view {
+  min-width: 10.5rem;
+}
+
+.segment-switch--config-view .segment-switch__option {
+  font-size: var(--type-micro);
+  padding: 4px 8px;
+}
+
+.segment-switch.segment-switch--multi {
+  display: inline-flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  grid-template-columns: none;
+  width: max-content;
+  max-width: 100%;
+  min-width: 0;
+  gap: 0;
+  flex: 0 0 auto;
+}
+
+.segment-switch.segment-switch--multi .segment-switch__option {
+  flex: 0 0 auto;
+}
+
+.segment-switch.segment-switch--multi .segment-switch__thumb {
+  top: 0;
+  left: 0;
+  width: var(--seg-thumb-width, 0px);
+  height: var(--seg-thumb-height, 0px);
+  bottom: auto;
+  transform: translate3d(var(--seg-thumb-left, 2px), var(--seg-thumb-top, 2px), 0);
+  transition:
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  border-radius: 3px;
+}
+
+.segment-switch.segment-switch--size-fit {
+  min-height: 26px;
+  padding: 2px;
+  border-radius: 4px;
+}
+
+.segment-switch.segment-switch--size-fit .segment-switch__option {
+  padding: 5px 12px;
+  font-size: var(--type-tiny);
+  letter-spacing: 0.16em;
+  line-height: 1.2;
+}
+
+.segment-switch.segment-switch--size-compact {
+  min-height: 22px;
+  padding: 2px;
+  border-radius: 4px;
+}
+
+.segment-switch.segment-switch--size-compact .segment-switch__option {
+  font-size: var(--type-micro);
+  letter-spacing: 0.06em;
+  padding: 4px 7px;
+  line-height: 1.15;
+}
+
+.segment-switch.segment-switch--single {
+  display: inline-flex;
+  width: max-content;
+  grid-template-columns: none;
+}
+
+.segment-switch--single .segment-switch__thumb {
+  width: calc(100% - 4px);
+}
+
+.segment-switch--single .segment-switch__option {
+  cursor: default;
+  white-space: nowrap;
+}
+
+.segment-switch.segment-switch--disabled {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.segment-switch__option:disabled,
+.segment-switch__option--disabled {
+  opacity: 0.28;
+  cursor: not-allowed;
+}
+
+.segment-switch__option:disabled:hover,
+.segment-switch__option--disabled:hover {
+  color: inherit;
+}
+
+.segment-switch__option.segment-switch__option--building,
+.segment-switch__option.segment-switch__option--building:disabled {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  opacity: 1;
+  cursor: wait;
+  color: var(--solid-ink);
+  text-shadow: 0 0 8px color-mix(in srgb, var(--solid-bg) 45%, transparent);
+  animation: segment-switch-build-glow 1.6s ease-in-out infinite;
+}
+
+.segment-switch__option.segment-switch__option--building::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(
+    105deg,
+    transparent 0%,
+    transparent 20%,
+    color-mix(in srgb, var(--solid-bg) 38%, transparent) 50%,
+    transparent 80%,
+    transparent 100%
+  );
+  animation: segment-switch-build-shine 1.35s ease-in-out infinite;
+}
+
+@keyframes segment-switch-build-shine {
+  0% {
+    transform: translate3d(-120%, 0, 0);
+  }
+  100% {
+    transform: translate3d(120%, 0, 0);
+  }
+}
+
+@keyframes segment-switch-build-glow {
+  0%,
+  100% {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--solid-bg) 28%, transparent);
+  }
+  50% {
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--solid-bg) 55%, transparent),
+      0 0 10px color-mix(in srgb, var(--solid-bg) 40%, transparent);
+  }
+}
+
+.segment-switch.segment-switch--tone-accent .segment-switch__option--active {
+  color: var(--accent-bright);
+  text-shadow: 0 0 10px color-mix(in srgb, var(--accent-glow) 65%, transparent);
+}
+
+.segment-switch.segment-switch--tone-amber {
+  border-color: color-mix(in srgb, color-mix(in srgb, var(--solid-bg) 48%, var(--border)) 72%, transparent);
+  background: linear-gradient(
+    165deg,
+    color-mix(in srgb, color-mix(in srgb, var(--solid-bg) 8%, var(--surface-sunken)) 70%, var(--surface-sunken) 30%) 0%,
+    color-mix(in srgb, color-mix(in srgb, var(--solid-bg) 8%, var(--surface-sunken)) 45%, var(--surface-sunken) 55%) 100%
+  );
+}
+
+.segment-switch.segment-switch--tone-amber .segment-switch__thumb {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--solid-bg) 92%, var(--surface)) 0%,
+    color-mix(in srgb, var(--solid-bg) 78%, var(--surface-sunken)) 100%
+  );
+  border-color: var(--solid-bg);
+  box-shadow:
+    0 0 10px color-mix(in srgb, var(--solid-bg) 55%, transparent),
+    inset 0 1px 0 rgb(255 255 255 / 18%);
+}
+
+.segment-switch.segment-switch--tone-amber .segment-switch__option {
+  color: var(--solid-ink);
+}
+
+.segment-switch.segment-switch--tone-amber .segment-switch__option:hover:not(.segment-switch__option--active):not(:disabled):not(.segment-switch__option--disabled) {
+  color: var(--solid-ink);
+  background: color-mix(in srgb, var(--solid-bg) 14%, transparent);
+  border-radius: 3px;
+}
+
+.segment-switch.segment-switch--tone-amber .segment-switch__option--active {
+  color: var(--solid-text);
+  text-shadow: none;
+  font-weight: 600;
+}
+
+/* Multi-option bezel segment switch — promoted from fusion-display.css */
+.segment-switch.segment-switch--gpu-bezel {
+  display: inline-flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  grid-template-columns: none;
+  width: max-content;
+  max-width: none;
+  min-height: 22px;
+  padding: 2px;
+  border-radius: 4px;
+  flex: 0 0 auto;
+  gap: 0;
+}
+
+.segment-switch.segment-switch--gpu-bezel .segment-switch__option {
+  flex: 0 0 auto;
+  font-size: var(--type-micro);
+  letter-spacing: 0.06em;
+  padding: 4px 7px;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.segment-switch.segment-switch--gpu-bezel.segment-switch--gpu-multi {
+  gap: 2px;
+}
+
+.segment-switch.segment-switch--gpu-bezel.segment-switch--gpu-multi .segment-switch__option {
+  border-radius: 3px;
+  border: 1px solid transparent;
+}
+
+.segment-switch.segment-switch--gpu-bezel.segment-switch--gpu-multi .segment-switch__option.segment-switch__option--active {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent-bright) 22%, var(--surface)) 0%,
+    color-mix(in srgb, var(--accent) 14%, var(--surface-sunken)) 100%
+  );
+  border-color: color-mix(in srgb, var(--accent) 42%, transparent);
+  box-shadow:
+    0 0 8px color-mix(in srgb, var(--accent-glow) 55%, transparent),
+    inset 0 1px 0 rgb(255 255 255 / 12%);
+  color: var(--solid-ink);
+}
+
+.segment-switch.segment-switch--gpu-bezel .segment-switch__thumb {
+  top: 0;
+  left: 0;
+  width: var(--seg-thumb-width, 0px);
+  height: var(--seg-thumb-height, 0px);
+  bottom: auto;
+  transform: translate3d(var(--seg-thumb-left, 2px), var(--seg-thumb-top, 2px), 0);
+  transition:
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  border-radius: 3px;
+}
+
+.segment-switch--gpu-bezel-disabled {
+  opacity: 0.55;
+  pointer-events: none;
+}
+

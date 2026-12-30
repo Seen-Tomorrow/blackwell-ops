@@ -1,18 +1,11 @@
 import type { GpuInfo, VramManifest } from "../lib/types";
 import { parseDeviceSelection } from "../lib/gpuSelection";
 import SegmentSwitch from "./SegmentSwitch";
-
-const DEVICE_LABEL_CLASS =
-  "gpu-assign-panel__label font-mono flex-shrink-0 uppercase tracking-wider truncate type-label eng-assign-label";
-
-const SPLIT_LABEL_CLASS =
-  "gpu-assign-panel__label font-mono flex-shrink-0 uppercase tracking-wider truncate type-label eng-assign-label text-right";
+import styles from "./GpuAssignPanel.module.css";
 
 function paramChipClass(active: boolean, disabled?: boolean): string {
-  const base = `px-2 py-0.5 type-label font-mono rounded-sm focus:outline-none ${
-    active ? "value-chip-active" : "value-chip"
-  }`;
-  return disabled ? `${base} gpu-assign-chip--locked` : base;
+  const base = active ? "value-chip-active" : "value-chip";
+  return disabled ? `${base} ${styles.chipLocked}` : base;
 }
 
 function isSplitModeActive(split: unknown): boolean {
@@ -115,10 +108,6 @@ export default function GpuAssignPanel({
     return true;
   });
   const showSplitRow = gpus.length > 1;
-  const panelClass =
-    (chromeDisabled ? " gpu-assign-panel--chrome-disabled" : "")
-    + (bezel ? " gpu-assign-panel--bezel" : "");
-
   const chipDisabled = (locked: boolean) => chromeDisabled || locked;
 
   if (bezel) {
@@ -136,17 +125,17 @@ export default function GpuAssignPanel({
 
     return (
       <div
-        className={`gpu-assign-panel flex-shrink-0 min-w-0${panelClass}`}
+        className={`${styles.panel} ${styles.panelBezel}${chromeDisabled ? ` ${styles.chromeDisabled}` : ""}`}
         data-gpu-assign-panel
         data-bezel="1"
       >
         {/* Split first (content-hug), Device last (claims space to the right) */}
-        <div className={`gpu-assign-panel__grid${!showSplitRow ? " gpu-assign-panel__grid--solo" : ""}`}>
+        <div className={`${styles.gridBezel}${!showSplitRow ? ` ${styles.gridBezelSolo}` : ""}`}>
           {showSplitRow && (
             <>
-              <div className="gpu-assign-panel__half gpu-assign-panel__half--split">
-                <div className="gpu-assign-panel__split-head">
-                  <span className="gpu-assign-panel__label gpu-assign-panel__label--bezel">Select split</span>
+              <div className={`${styles.half} ${styles.halfBezel} ${styles.halfBezelSplit}`}>
+                <div className={styles.splitHead}>
+                  <span className={`${styles.label} ${styles.labelBezel}`}>Select split</span>
                 </div>
                 <GpuSegmentSwitch
                   ariaLabel="Split"
@@ -156,11 +145,11 @@ export default function GpuAssignPanel({
                   onSelect={(id) => onSplitChange(id)}
                 />
               </div>
-              <div className="gpu-assign-panel__divider" aria-hidden />
+              <div className={styles.dividerBezel} aria-hidden />
             </>
           )}
-          <div className="gpu-assign-panel__half gpu-assign-panel__half--device">
-            <span className="gpu-assign-panel__label gpu-assign-panel__label--bezel">Select devices</span>
+          <div className={`${styles.half} ${styles.halfBezel} ${styles.halfBezelDevice}`}>
+            <span className={`${styles.label} ${styles.labelBezel}`}>Select devices</span>
             <div
               className={[
                 "segment-switch",
@@ -210,15 +199,15 @@ export default function GpuAssignPanel({
 
   return (
     <div
-      className={`gpu-assign-panel flex-shrink-0 min-w-0${panelClass}`}
+      className={`${styles.panel}${chromeDisabled ? ` ${styles.chromeDisabled}` : ""}`}
       data-gpu-assign-panel
     >
-      <div className={`gpu-assign-panel__grid${!showSplitRow ? " gpu-assign-panel__grid--solo" : ""}`}>
+      <div className={`${styles.grid}${!showSplitRow ? ` ${styles.gridSolo}` : ""}`}>
         {showSplitRow && (
           <>
-            <div className="gpu-assign-panel__half gpu-assign-panel__half--split">
-              <span className={SPLIT_LABEL_CLASS}>Select split</span>
-              <div className="gpu-assign-panel__chips config-chip-row flex items-center gap-1.5 min-w-0">
+            <div className={`${styles.half} ${styles.halfSplit}`}>
+              <span className={`${styles.label} ${styles.labelSplit}`}>Select split</span>
+              <div className={`${styles.chips} config-chip-row`}>
                 {visibleSplitValues.map((val) => (
                   <button
                     key={String(val)}
@@ -235,12 +224,12 @@ export default function GpuAssignPanel({
                 ))}
               </div>
             </div>
-            <div className="gpu-assign-panel__divider" aria-hidden />
+            <div className={styles.divider} aria-hidden />
           </>
         )}
-        <div className="gpu-assign-panel__half gpu-assign-panel__half--device">
-          <span className={DEVICE_LABEL_CLASS}>Select devices</span>
-          <div className="gpu-assign-panel__chips config-chip-row flex items-center gap-1.5 min-w-0">
+        <div className={`${styles.half} ${styles.halfDevice}`}>
+          <span className={styles.label}>Select devices</span>
+          <div className={`${styles.chips} config-chip-row`}>
             {deviceOptions.map((opt) => {
               const isSelected = activeSet.has(opt.index);
               return (

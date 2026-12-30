@@ -120,7 +120,7 @@ export default function LibraryEmptyState({
 
   return (
     <div className={`${styles.root} font-mono`}>
-      <div className={`${styles.stack} config-empty-enter`}>
+      <div className={styles.stack}>
         {/* Live hardware readout — proves the rig is detected and ready */}
         {(gpus.length > 0 || totalRamMib > 0) && (
           <div className={styles.hwCard}>
@@ -198,7 +198,7 @@ export default function LibraryEmptyState({
                 type="button"
                 onClick={() => void createNewLibrary()}
                 disabled={busy}
-                className="eng-empty__btn"
+                className={styles.btn}
               >
                 {creating ? "SETTING…" : "+ SET FOLDER"}
               </button>
@@ -220,7 +220,7 @@ export default function LibraryEmptyState({
               type="button"
               onClick={() => void handleInstallStarter()}
               disabled={busy}
-              className="eng-empty__btn eng-empty__btn--primary"
+              className={`${styles.btn} ${styles.btnPrimary}`}
               title={`Download ${STARTER_FILE_NAME} (~731 MB) from Hugging Face`}
             >
               {installingStarter ? "QUEUEING…" : "INSTALL STARTER (731 MB)"}
@@ -233,7 +233,7 @@ export default function LibraryEmptyState({
               type="button"
               onClick={() => dispatchNavigateModelHub()}
               disabled={busy}
-              className="eng-empty__btn eng-empty__btn--primary"
+              className={`${styles.btn} ${styles.btnPrimary}`}
               title="Browse trending GGUF models on Hugging Face"
             >
               BROWSE TRENDING MODELS
@@ -243,7 +243,7 @@ export default function LibraryEmptyState({
               type="button"
               onClick={() => void migrateFromLmStudio()}
               disabled={busy}
-              className="eng-empty__btn eng-empty__btn--cyan"
+              className={`${styles.btn} ${styles.btnCyan}`}
               title="Link the LM Studio models folder"
             >
               {migrating ? "LINKING…" : "LM STUDIO"}
@@ -252,7 +252,7 @@ export default function LibraryEmptyState({
               type="button"
               onClick={() => void browseModelLibrary()}
               disabled={busy}
-              className="eng-empty__btn"
+              className={styles.btn}
               title="Link an existing folder that already contains GGUF models"
             >
               {browsing ? "BROWSING…" : "LINK EXISTING FOLDER"}

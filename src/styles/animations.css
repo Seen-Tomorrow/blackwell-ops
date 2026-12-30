@@ -193,16 +193,6 @@
 
 
 
-/* ── RunningEnginesPanel animations ─── */
-@keyframes enginePanelEnter {
-  from { opacity: 0; transform: scale(0.95); }
-  to { opacity: 1; transform: scale(1); }
-}
-
-.engine-panel-enter {
-  animation: enginePanelEnter 0.2s ease-out both;
-}
-
 /* ── Toast animation ─── */
 @keyframes toastEnter {
   from { opacity: 0; transform: translateY(-20px); }

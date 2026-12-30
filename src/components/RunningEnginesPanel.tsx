@@ -69,7 +69,7 @@ function GpuTopoBadges({
 
   if (indices.length === 0) {
     return (
-      <span className="running-engine-gpu-badge" title={title}>
+      <span className={styles.gpuBadge} title={title}>
         GPU?
       </span>
     );
@@ -80,14 +80,14 @@ function GpuTopoBadges({
     if (i > 0) {
       if (split !== "none") {
         nodes.push(
-          <span key={`link-${i}`} className="running-engine-gpu-link" aria-hidden>
+          <span key={`link-${i}`} className={styles.gpuLink} aria-hidden>
             ⇄{split}⇄
           </span>,
         );
       }
     }
     nodes.push(
-      <span key={`gpu-${id}-${i}`} className="running-engine-gpu-badge">
+      <span key={`gpu-${id}-${i}`} className={styles.gpuBadge}>
         {gpuTag(id, short)}
       </span>,
     );
@@ -95,7 +95,7 @@ function GpuTopoBadges({
 
   return (
     <span
-      className={`running-engine-gpu-badges${compact ? " running-engine-gpu-badges--compact" : ""}`}
+      className={`${styles.gpuBadges}${compact ? ` ${styles.gpuBadgesCompact}` : ""}`}
       title={title}
     >
       {nodes}
@@ -247,26 +247,26 @@ export default function RunningEnginesPanel({
 
   if (variant === "rail") {
     return (
-      <div className="launch-rail-engines shrink-0">
-        <p className="launch-rail-engines__label type-micro font-mono uppercase tracking-wider eng-rail-label px-0.5 mb-1">
+      <div className={styles.railWrap}>
+        <p className={styles.railLabel}>
           Running · {instances.length}
         </p>
-        <div className="launch-rail-engines__list flex flex-col gap-1">
+        <div className={styles.railList}>
           {instances.map((item) => {
             const isThisSelected = selectedSlotIdx === item.entry.idx;
             const role = abCompare ? null : aliasRole(item.entry.alias);
             const roleClass =
               role === "brain"
-                ? " harness-engine--brain"
+                ? ` ${styles.harnessBrain}`
                 : role === "worker"
-                  ? " harness-engine--worker"
+                  ? ` ${styles.harnessWorker}`
                   : "";
             return (
               <div
                 key={`slot-${item.entry.idx}`}
-                className={`launch-rail-engine-chip w-full rounded-sm px-2 py-1 border flex items-center gap-1 min-w-0 transition-colors ${
-                  isThisSelected ? "launch-rail-engine-chip--selected" : ""
-                }${secondarySlotIdx === item.entry.idx ? " launch-rail-engine-chip--secondary" : ""}${roleClass}`}
+                className={`${styles.railChip}${
+                  isThisSelected ? ` ${styles.railChipSelected}` : ""
+                }${secondarySlotIdx === item.entry.idx ? ` ${styles.railChipSecondary}` : ""}${roleClass}`}
                 data-engine-port={item.entry.port}
                 data-engine-slot={item.entry.idx}
               >
@@ -286,25 +286,25 @@ export default function RunningEnginesPanel({
                     onPinSecondary(item.entry.idx);
                   }}
                   title={onPinSecondary ? "Click primary · Alt/Shift/right-click pin dual B" : undefined}
-                  className="flex items-center gap-1.5 min-w-0 flex-1 text-left bg-transparent border-0 p-0 cursor-pointer"
+                  className={styles.railChipBtn}
                 >
                   {role && (
                     <span
-                      className={`harness-engine-role-chip harness-engine-role-chip--${role} shrink-0`}
+                      className={`${styles.roleChip} ${role === "brain" ? styles.roleChipBrain : styles.roleChipWorker}`}
                     >
                       {role === "brain" ? "1·B" : "2·W"}
                     </span>
                   )}
-                  <span className="type-tiny font-mono eng-rail-port shrink-0 tabular-nums">
+                  <span className={styles.railPort}>
                     :{item.entry.port}
                   </span>
                   {aliasRole(item.entry.alias) ? null : (
-                    <span className="type-tiny font-mono eng-rail-alias shrink-0 truncate max-w-[3.5rem]" title={item.entry.alias}>
+                    <span className={styles.railAlias} title={item.entry.alias}>
                       {item.entry.alias}
                     </span>
                   )}
                   <span
-                    className="type-hairline font-mono eng-rail-source shrink-0 truncate max-w-[5.5rem] uppercase tracking-wide"
+                    className={styles.railSource}
                     title={runtimeEngineSourceLabel(item.entry)}
                   >
                     {runtimeEngineSourceLabel(item.entry)}
@@ -314,15 +314,15 @@ export default function RunningEnginesPanel({
                     splitMode={item.entry.splitMode}
                     compact
                   />
-                  <span className="type-micro font-mono eng-rail-model truncate flex-1 min-w-0" title={item.modelName}>
+                  <span className={styles.railModel} title={item.modelName}>
                     {item.modelName}
                   </span>
                 </button>
                 {onHotSwap && item.entry.status === "RUNNING" && (
                   <button
                     type="button"
-                    className={`running-engine-hs-btn shrink-0 font-mono${
-                      isHotSwapStale?.(item.entry) ? " running-engine-hs-btn--hint" : ""
+                    className={`${styles.hsTriggerBtn}${
+                      isHotSwapStale?.(item.entry) ? ` ${styles.hsTriggerBtnHint}` : ""
                     }`}
                     title={
                       isHotSwapStale?.(item.entry)
@@ -347,22 +347,21 @@ export default function RunningEnginesPanel({
   }
 
   return (
-    <div className="eng-engines-divider">
-      <div className="running-engines-scroll px-3 pt-1.5 pb-2 eink-scrollbar">
+    <div className={styles.divider}>
+      <div className={`${styles.scroll} eink-scrollbar`}>
       <div
-        className={`grid gap-1 ${perRow === 3 ? "grid-cols-3" : "grid-cols-2"}`}
+        className={`${styles.grid}${perRow === 3 ? ` ${styles.gridThree}` : ""}`}
         data-engines-per-row={perRow === 3 ? 3 : 2}
       >
         {instances.map(item => {
           const isThisSelected = selectedSlotIdx === item.entry.idx;
-          const isNvfp = item.quant.toLowerCase().includes("nvfp");
           const sourceLabel = runtimeEngineSourceLabel(item.entry);
           const role = abCompare ? null : aliasRole(item.entry.alias);
           const roleClass =
             role === "brain"
-              ? " harness-engine--brain"
+              ? ` ${styles.harnessBrain}`
               : role === "worker"
-                ? " harness-engine--worker"
+                ? ` ${styles.harnessWorker}`
                 : "";
           return (
             <div
@@ -383,55 +382,51 @@ export default function RunningEnginesPanel({
               title={onPinSecondary ? "Click primary · Alt/Shift/right-click pin dual B" : undefined}
               data-engine-port={item.entry.port}
               data-engine-slot={item.entry.idx}
-              className={`cursor-pointer rounded-sm px-2.5 py-1.5 border flex flex-col gap-0.5 min-w-0 running-engine-card engine-panel-enter ${
-                isThisSelected
-                  ? "running-engine-card-selected"
-                  : ""
-              }${secondarySlotIdx === item.entry.idx ? " running-engine-card-secondary" : ""}${roleClass}`}
+              className={`${styles.card}${
+                isThisSelected ? ` ${styles.cardSelected}` : ""
+              }${secondarySlotIdx === item.entry.idx ? ` ${styles.cardSecondary}` : ""}${roleClass}`}
             >
               {/* Row 1: fixed-width alias → model names align across cards */}
-              <div className="flex items-center gap-2 min-w-0 w-full">
+              <div className={styles.cardRow}>
                 {role && (
                   <span
-                    className={`harness-engine-role-chip harness-engine-role-chip--${role} shrink-0`}
+                    className={`${styles.roleChip} ${role === "worker" ? styles.roleChipWorker : styles.roleChipBrain}`}
                   >
                     {role === "worker" ? "WORKER" : "BRAIN"}
                   </span>
                 )}
                 {aliasRole(item.entry.alias) ? null : (
                   <span
-                    className="running-engine-alias font-mono type-label eng-engine-alias shrink-0 truncate"
+                    className={styles.alias}
                     title={item.entry.alias}
                   >
                     {item.entry.alias}
                   </span>
                 )}
                 <span
-                  className={`type-body font-mono truncate flex-1 min-w-0 ${isThisSelected ? "eng-engine-model--selected" : "eng-engine-model"}`}
+                  className={styles.model}
                   title={item.modelName}
                 >
                   {item.modelName}
                 </span>
                 {item.quant && (
-                  <span className={`type-micro font-mono px-1 py-0.5 rounded-sm shrink-0 ${isNvfp
-                    ? "eng-quant-badge--nvfp"
-                    : "eng-quant-badge"}`}>
+                  <span className={styles.quantBadge}>
                     {item.quant}
                   </span>
                 )}
                 {item.vramUsedGb != null && (
-                  <span className="type-tiny font-mono eng-engine-vram shrink-0">
+                  <span className={styles.vram}>
                     {item.vramUsedGb.toFixed(1)} GB
                   </span>
                 )}
-                <span className="running-engine-port font-mono shrink-0">
+                <span className={styles.port}>
                   :{item.entry.port}
                 </span>
                 {onHotSwap && item.entry.status === "RUNNING" && (
                   <button
                     type="button"
-                    className={`running-engine-hs-btn shrink-0 font-mono${
-                      isHotSwapStale?.(item.entry) ? " running-engine-hs-btn--hint" : ""
+                    className={`${styles.hsTriggerBtn}${
+                      isHotSwapStale?.(item.entry) ? ` ${styles.hsTriggerBtnHint}` : ""
                     }`}
                     title={
                       isHotSwapStale?.(item.entry)
@@ -447,16 +442,13 @@ export default function RunningEnginesPanel({
                   </button>
                 )}
               </div>
-              {/*
-                Row 2: per-GPU badges (+ split links); provider|profile hugs right.
-              */}
-              <div className="running-engine-card__meta flex items-center gap-1.5 min-w-0 w-full">
+              <div className={styles.cardMeta}>
                 <GpuTopoBadges
                   gpuField={item.entry.gpu}
                   splitMode={item.entry.splitMode}
                 />
                 <span
-                  className="running-engine-profile-label font-mono uppercase tracking-wider shrink-0 whitespace-nowrap ml-auto"
+                  className={styles.profileLabel}
                   title={sourceLabel}
                 >
                   {sourceLabel}

@@ -1,0 +1,236 @@
+/* Co-located styles for GpuAssignPanel (standalone + industrial-display bezel chrome).
+   Loads BEFORE surfaces.css, so segment-switch--gpu-bezel overrides use higher specificity. */
+
+.panel {
+  margin: 0 0 -6px;
+  padding: 2px 10px 5px;
+  width: 100%;
+  box-sizing: border-box;
+  flex-shrink: 0;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  position: relative;
+  z-index: 2;
+}
+
+.panelBezel {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0 0 0 10px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  isolation: auto;
+  width: auto;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 1px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  min-height: 28px;
+  width: 100%;
+}
+
+.gridSolo {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.gridBezel {
+  display: flex;
+  align-items: center;
+  min-height: 0;
+  gap: 0;
+  width: 100%;
+}
+
+.gridBezelSolo {
+  display: flex;
+}
+
+.divider {
+  align-self: stretch;
+  width: 1px;
+  background: color-mix(in srgb, var(--border-subtle) 90%, transparent);
+}
+
+.dividerBezel {
+  flex: 0 0 auto;
+  width: 1px;
+  height: 20px;
+  align-self: center;
+  margin: 0 10px;
+  background: color-mix(in srgb, var(--edge-lo) 75%, transparent);
+}
+
+.half {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 22px;
+}
+
+.halfBezel {
+  min-height: 0;
+  gap: 6px;
+  align-items: center;
+}
+
+.halfDevice {
+  justify-content: flex-start;
+}
+
+.halfSplit {
+  justify-content: flex-start;
+}
+
+.halfBezelSplit {
+  flex: 0 0 auto;
+  margin-left: 0;
+  justify-content: flex-start;
+  max-width: none;
+  min-width: 0;
+}
+
+.halfBezelSplit :global(.segment-switch.segment-switch--gpu-bezel) {
+  flex: 0 0 auto;
+  width: max-content;
+  max-width: none;
+  min-width: 0;
+}
+
+.halfBezelDevice {
+  flex: 1 1 auto;
+  min-width: 0;
+  justify-content: flex-start;
+}
+
+.halfBezelDevice :global(.segment-switch.segment-switch--gpu-bezel) {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  width: max-content;
+}
+
+.splitHead {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 1px;
+  flex-shrink: 0;
+  align-self: stretch;
+}
+
+.label {
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex-shrink: 0;
+  line-height: 1.35;
+  align-self: center;
+  color: var(--text-muted);
+  opacity: 0.88;
+}
+
+.labelSplit {
+  text-align: right;
+}
+
+.labelBezel {
+  width: auto;
+  min-width: 0;
+  flex-shrink: 0;
+  font-family: var(--font-sans);
+  font-size: var(--type-micro);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  line-height: 1;
+  opacity: 0.7;
+  color: var(--text-muted);
+}
+
+.chips {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  gap: 0.375rem;
+  scrollbar-width: thin;
+}
+
+.chips :global(.value-chip),
+.chips :global(.value-chip-active) {
+  padding: 0.125rem 0.5rem;
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  border-radius: 2px;
+  line-height: 1.35;
+  min-height: 18px;
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--border-subtle));
+  color: var(--text-muted);
+  box-shadow: none;
+  transform: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.chips :global(.value-chip:hover) {
+  background: color-mix(in srgb, var(--solid-bg) 14%, transparent);
+  border-color: color-mix(in srgb, var(--solid-bg) 48%, transparent);
+  color: var(--solid-ink);
+}
+
+.chips :global(.value-chip-active) {
+  background: color-mix(in srgb, var(--solid-bg) 14%, transparent);
+  border-color: color-mix(in srgb, var(--solid-bg) 52%, transparent);
+  color: var(--solid-ink);
+  box-shadow: 0 0 0 1px color-mix(in srgb, color-mix(in srgb, var(--solid-bg) 52%, transparent) 40%, transparent);
+}
+
+.chips :global(.value-chip:focus),
+.chips :global(.value-chip-active:focus) {
+  outline: none;
+}
+
+.chromeDisabled .chips {
+  position: relative;
+}
+
+.chromeDisabled .chips::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 2px;
+  pointer-events: none;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, var(--text-muted) 18%, transparent) 0px,
+    color-mix(in srgb, var(--text-muted) 18%, transparent) 1px,
+    transparent 1px,
+    transparent 5px
+  );
+  opacity: 0.85;
+}
+
+.chipLocked,
+.chromeDisabled :global(.value-chip),
+.chromeDisabled :global(.value-chip-active) {
+  opacity: 0.55;
+  cursor: not-allowed;
+  pointer-events: none;
+}

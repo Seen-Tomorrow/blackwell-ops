@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import type { ForecastNeedTone, GpuAllocation } from "../lib/types";
 import { splitGpuTopoBarUsage } from "../services/vram/shared";
+import styles from "./GpuTopology.module.css";
 /** Visible row bank in forecast glass — extra rows scroll (wheel). */
 const GPU_TOPO_MAX_ROWS = 2;
 
@@ -182,7 +183,7 @@ export default function GpuTopology({
                 isSelected
                   ? " gpu-selected"
                   : onDeviceSelect
-                    ? " cursor-pointer gpu-card--hoverable"
+                    ? ` cursor-pointer ${styles.cardHoverable}`
                     : ""
               }`}
               data-auto-split-excluded={isExcluded ? "true" : undefined}
@@ -195,7 +196,7 @@ export default function GpuTopology({
                 {total > 1 && onToggleExcludeAutoSplit && (
                   <button
                     type="button"
-                    className="gpu-card__split-toggle"
+                    className={styles.splitToggle}
                     data-excluded={isExcluded ? "true" : "false"}
                     aria-pressed={isExcluded}
                     onClick={(e) => {
