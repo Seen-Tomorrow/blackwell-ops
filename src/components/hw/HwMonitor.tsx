@@ -22,6 +22,9 @@ import HwNvme from "./HwNvme";
 import HwTotals from "./HwTotals";
 import { useNvmePeaks } from "./useNvmePeaks";
 import { usePciePeaks } from "./usePciePeaks";
+import styles from "./HwMonitor.module.css";
+
+export { styles as hwMonitorStyles };
 
 export type HwMonitorPlacement = "rail" | "below";
 
@@ -154,10 +157,10 @@ function HwMonitor({
   const anyVisible = showTotals || showCpu || showDrive || showGpus;
 
   const widgetToggleChips = (
-    <div className="hw-mon__mod-toggles" role="group" aria-label="HW monitor widgets">
+    <div className={styles.modToggles} role="group" aria-label="HW monitor widgets">
       <button
         type="button"
-        className="hw-mon__mod-btn"
+        className={styles.modBtn}
         data-active={widgets.totals ? "1" : undefined}
         onClick={() => toggleWidget("totals")}
         aria-pressed={widgets.totals}
@@ -167,7 +170,7 @@ function HwMonitor({
       </button>
       <button
         type="button"
-        className="hw-mon__mod-btn"
+        className={styles.modBtn}
         data-active={widgets.cpu ? "1" : undefined}
         onClick={() => toggleWidget("cpu")}
         aria-pressed={widgets.cpu}
@@ -178,7 +181,7 @@ function HwMonitor({
       {(hasDrives || !widgets.drive) && (
         <button
           type="button"
-          className="hw-mon__mod-btn"
+          className={styles.modBtn}
           data-active={widgets.drive ? "1" : undefined}
           onClick={() => toggleWidget("drive")}
           aria-pressed={widgets.drive}
@@ -190,7 +193,7 @@ function HwMonitor({
       {hasGpus && (
         <button
           type="button"
-          className="hw-mon__mod-btn"
+          className={styles.modBtn}
           data-active={widgets.gpus ? "1" : undefined}
           onClick={() => toggleWidget("gpus")}
           aria-pressed={widgets.gpus}
@@ -205,8 +208,8 @@ function HwMonitor({
   const ocChip = hasGpus ? (
     <button
       type="button"
-      className={`hw-mon__chip hw-mon__chip--oc${ocOpen ? " hw-mon__chip--on" : ""}${
-        ocActive && !ocOpen ? " hw-mon__chip--alert" : ""
+      className={`${styles.chip}${ocOpen ? ` ${styles.chipOn}` : ""}${
+        ocActive && !ocOpen ? ` ${styles.chipAlert}` : ""
       }`}
       onClick={() => setOcOpen((v) => !v)}
       aria-expanded={ocOpen}
@@ -224,10 +227,10 @@ function HwMonitor({
 
   const densityAndDim = (
     <>
-      <div className="hw-mon__seg" role="group" aria-label="HW monitor density">
+      <div className={styles.seg} role="group" aria-label="HW monitor density">
         <button
           type="button"
-          className="hw-mon__seg-btn"
+          className={styles.segBtn}
           data-active={compact ? "1" : undefined}
           onClick={() => setDensityMode("compact")}
           title="Compact widgets (hide GPU clocks and PCIe rows)"
@@ -236,7 +239,7 @@ function HwMonitor({
         </button>
         <button
           type="button"
-          className="hw-mon__seg-btn"
+          className={styles.segBtn}
           data-active={!compact ? "1" : undefined}
           onClick={() => setDensityMode("full")}
           title="Full readings (show GPU clocks and PCIe rows)"
@@ -244,15 +247,15 @@ function HwMonitor({
           FULL
         </button>
       </div>
-      <span className="hw-mon__sep" aria-hidden="true" />
+      <span className={styles.sep} aria-hidden="true" />
       <label
-        className="hw-mon__dim"
+        className={styles.dim}
         title={`HW monitor dim — ${Math.round(dim * 100)}% (widgets only; header stays full)`}
       >
-        <span className="hw-mon__dim-label">DIM</span>
+        <span className={styles.dimLabel}>DIM</span>
         <input
           type="range"
-          className="hw-mon__dim-slider"
+          className={styles.dimSlider}
           min={20}
           max={100}
           step={1}
@@ -266,35 +269,35 @@ function HwMonitor({
 
   return (
     <div
-      className="hw-mon"
+      className={`hw-mon ${styles.root}`}
       data-placement={placement}
       data-density={density}
       data-oc-open={ocOpen ? "true" : "false"}
       style={{ "--hw-monitor-dim": dim } as CSSProperties}
     >
-      <div className="hw-mon__header">
-        <div className="hw-mon__identity">
-          <span className="hw-mon__pulse" aria-hidden="true" />
-          <span className="hw-mon__title">{placement === "rail" ? "HW" : "HW MONITOR"}</span>
+      <div className={styles.header}>
+        <div className={styles.identity}>
+          <span className={styles.pulse} aria-hidden="true" />
+          <span className={styles.title}>{placement === "rail" ? "HW" : "HW MONITOR"}</span>
         </div>
 
         {placement === "below" ? (
           <>
-            <div className="hw-mon__group hw-mon__group--modules">
+            <div className={`${styles.group} ${styles.groupModules}`}>
               {widgetToggleChips}
               {ocChip && (
                 <>
-                  <span className="hw-mon__group-div" aria-hidden="true" />
+                  <span className={styles.groupDiv} aria-hidden="true" />
                   {ocChip}
                 </>
               )}
             </div>
-            <div className="hw-mon__group hw-mon__group--view">
+            <div className={`${styles.group} ${styles.groupView}`}>
               {densityAndDim}
             </div>
           </>
         ) : (
-          <div className="hw-mon__controls">
+          <div className={styles.controls}>
             {ocChip}
             {densityAndDim}
           </div>
@@ -302,13 +305,13 @@ function HwMonitor({
       </div>
 
       {placement === "rail" && (
-        <div className="hw-mon__rail-modules">
+        <div className={styles.railModules}>
           {widgetToggleChips}
         </div>
       )}
 
       {ocOpen && hasGpus && (
-        <div className="hw-mon__oc" role="region" aria-label="GPU overclock">
+        <div className={styles.oc} role="region" aria-label="GPU overclock">
           <GpuOverclockPanel
             layout="rail"
             defaultExpanded
@@ -318,10 +321,10 @@ function HwMonitor({
         </div>
       )}
 
-      <div className="hw-mon__body">
-        {showTotals && <HwTotals gpus={gpus} systemInfo={systemInfo} />}
+      <div className={styles.body}>
+        {showTotals && <HwTotals gpus={gpus} systemInfo={systemInfo} placement={placement} compact={compact} />}
         {showCpu && (
-          <HwCpu cpu={cpu} coresOpen={cpuCoresOpen} onToggleCores={toggleCores} />
+          <HwCpu cpu={cpu} coresOpen={cpuCoresOpen} onToggleCores={toggleCores} placement={placement} compact={compact} />
         )}
         {showDrive && (
           <HwNvme
@@ -341,15 +344,17 @@ function HwMonitor({
               oc={getOverlay(gpu.index)}
               selected={isOcTarget(gpu.index)}
               busy={busy}
+              placement={placement}
+              ocOpen={ocOpen}
               compact={compact}
               peak={peaks[gpu.index]}
               peakPaused={pciePeakPaused}
               onSelect={() => handleSelectGpu(gpu.index)}
             />
           ))}
-        {!cpu && !hasGpus && <p className="hw-mon__empty">Scanning hardware…</p>}
+        {!cpu && !hasGpus && <p className={styles.empty}>Scanning hardware…</p>}
         {(cpu || hasGpus) && !anyVisible && (
-          <p className="hw-mon__empty">All widgets hidden — toggle one above.</p>
+          <p className={styles.empty}>All widgets hidden — toggle one above.</p>
         )}
       </div>
     </div>

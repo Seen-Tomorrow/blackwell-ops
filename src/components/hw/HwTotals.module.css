@@ -1,0 +1,145 @@
+/* Co-located styles for HwTotals — root data-placement / data-compact replace .hw-mon ancestors. */
+
+.totals {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  min-height: 0;
+  contain: layout style;
+}
+
+.totals[data-placement="below"] {
+  height: 100%;
+}
+
+.totals[data-placement="below"] > * {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.totals[data-compact="true"] {
+  gap: 4px;
+}
+
+.pair {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 6px;
+  min-width: 0;
+}
+
+.cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 5px 6px;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--border) 42%, transparent);
+}
+
+.totals[data-compact="true"] .cell {
+  gap: 2px;
+  padding: 3px 5px;
+}
+
+.row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  min-width: 0;
+}
+
+.totals[data-compact="false"] .cellPower .row {
+  align-items: center;
+}
+
+.totals[data-compact="true"] .row {
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.label {
+  font-family: var(--font-sans);
+  font-size: var(--type-hairline);
+  letter-spacing: 0.06em;
+  line-height: 1.2;
+  color: var(--text-muted);
+  opacity: 0.75;
+  white-space: nowrap;
+}
+
+.labelShort {
+  display: none;
+}
+
+.totals[data-compact="true"] .labelFull {
+  display: none;
+}
+
+.totals[data-compact="true"] .labelShort {
+  display: inline;
+}
+
+.value {
+  font-family: var(--font-mono);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.totals[data-compact="true"] .value {
+  font-size: 13px;
+}
+
+.valuePower { color: var(--tel-amber); }
+.valueVram { color: var(--tel-vram); }
+.valueRam { color: var(--tel-ram); }
+
+.denom {
+  font-size: var(--type-tiny);
+  font-weight: 400;
+  opacity: 0.55;
+}
+
+.track {
+  height: 3px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--text-muted) 18%, transparent);
+  overflow: hidden;
+}
+
+.totals[data-compact="true"] .track {
+  height: 2px;
+}
+
+/* Deliberately no prefers-reduced-motion guard: Windows MinAnimate=0 reports reduce. */
+.fill {
+  width: 100%;
+  height: 100%;
+  border-radius: 2px;
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 70ms linear;
+  will-change: transform;
+}
+
+.fill[data-fill="power"] {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--tel-amber) 70%, #000000), var(--tel-amber));
+}
+
+.fill[data-fill="vram"] {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--tel-vram) 70%, #000000), var(--tel-vram));
+}
+
+.fill[data-fill="ram"] {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--tel-ram) 70%, #000000), var(--tel-ram));
+}

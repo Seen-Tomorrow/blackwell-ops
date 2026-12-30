@@ -41,11 +41,6 @@
   color: var(--text-muted);
 }
 
-.hw-mon .theme-surface .text-white,
-.hw-mon .theme-surface .text-white\/80 {
-  color: var(--text);
-}
-
 /* Gunmetal industrial face — same stack as the app header and bezel frame. */
 .industrial-panel-face {
   background-color: var(--bezel);

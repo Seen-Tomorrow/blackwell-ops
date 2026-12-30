@@ -129,7 +129,7 @@ import {
 } from "../lib/engineSurfaces";
 import { useLaunchDockRailResize } from "../hooks/useCatalogSplitResize";
 import { useFusionDisplayMode } from "../hooks/useFusionDisplayMode";
-import HwMonitor from "./hw/HwMonitor";
+import HwMonitor, { hwMonitorStyles } from "./hw/HwMonitor";
 import {
   dispatchAppEvent,
   EVENTS,
@@ -3796,7 +3796,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
       />
 
       {hwBelowDisplay && (
-        <div className="config-hw-below-display min-h-0 flex-shrink-0">
+        <div className={`config-hw-below-display ${hwMonitorStyles.belowDisplay}`}>
           <HwMonitor placement="below" modelLoading={hasLoadingEngine} />
         </div>
       )}
@@ -4183,7 +4183,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
             ) : null}
             <div className="launch-rail-body flex flex-col flex-1 min-h-0 min-w-0">
             {hwInRail && (
-              <div className="hw-mon-slot flex-1 min-h-0">
+              <div className={hwMonitorStyles.slot}>
                 <HwMonitor placement="rail" modelLoading={hasLoadingEngine} />
               </div>
             )}

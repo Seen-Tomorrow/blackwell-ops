@@ -87,11 +87,11 @@ export default function CpuCoreGrid({ cpu, className = "" }: CpuCoreGridProps) {
                   return (
                     <div
                       key={lp}
-                      className="hw-cpu__core"
+                      className={styles.core}
                       title={`CCD${slice.ccdIdx}${slice.isVcache ? " (3D)" : ""} · CPU ${lp}: ${usage.toFixed(0)}%`}
                     >
                       <HwFill
-                        className="hw-cpu__core-fill"
+                        className={styles.coreFill}
                         fill={cpuCoreFill(usage)}
                         percent={usage}
                         stepPct={5}
@@ -111,13 +111,13 @@ export default function CpuCoreGrid({ cpu, className = "" }: CpuCoreGridProps) {
   return (
     <div
       ref={wrapRef}
-      className={`hw-cpu__grid${className ? ` ${className}` : ""}`}
+      className={`${styles.grid}${className ? ` ${className}` : ""}`}
       style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
     >
       {cpu.core_usages.map((usage, index) => (
-        <div key={index} className="hw-cpu__core" title={`CPU ${index}: ${usage.toFixed(0)}%`}>
+        <div key={index} className={styles.core} title={`CPU ${index}: ${usage.toFixed(0)}%`}>
           <HwFill
-            className="hw-cpu__core-fill"
+            className={styles.coreFill}
             fill={cpuCoreFill(usage)}
             percent={usage}
             stepPct={5}

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import type { GpuControlDeviceInfo, GpuControlOcMode, GpuControlSharedPreset } from "../lib/types";
+import styles from "./GpuOverclockPanel.module.css";
 
 interface GpuOverclockPanelProps {
   ocMode: GpuControlOcMode;
@@ -32,21 +33,10 @@ interface GpuOverclockPanelProps {
   onClose?: () => void;
 }
 
-const modeBtn =
-  "app-nav-tab gpu-oc-mode-btn w-full font-mono tracking-wider rounded-sm";
-
-const actionBtn =
-  "app-nav-tab w-full px-2 type-label font-mono tracking-wider rounded-sm flex items-center justify-center";
-
-/** SYNC / PER GPU / TCC / WDDM — size from CSS (rail mode ~25% smaller). */
-const railModeBtn = "app-nav-tab gpu-oc-rail-btn gpu-oc-rail-btn--mode w-full font-mono rounded-sm";
-
-const railActionBtn =
-  "app-nav-tab gpu-oc-rail-btn gpu-oc-rail-btn--action w-full font-mono rounded-sm";
-
-const VALUE_W = "w-[6.5rem]";
-
-const ROW_H = "min-h-[8.25rem]";
+const modeBtn = `app-nav-tab ${styles.btnBase} ${styles.modeBtn}`;
+const actionBtn = `app-nav-tab ${styles.btnBase} ${styles.actionBtn}`;
+const railModeBtn = `app-nav-tab ${styles.btnBase} ${styles.railBtn} ${styles.railBtnMode}`;
+const railActionBtn = `app-nav-tab ${styles.btnBase} ${styles.railBtn} ${styles.railBtnAction}`;
 
 /** UI slider caps for clock offsets (Inspector accepts higher; these are our guardrails). */
 const OC_CORE_OFFSET_MAX_MHZ = 300;
@@ -113,10 +103,10 @@ export default function GpuOverclockPanel({
 
   const feedback = error ?? (status && !error ? status : null);
   const feedbackTone = error
-    ? "gpu-oc-header__feedback--error"
+    ? styles.feedbackError
     : feedback
-      ? "gpu-oc-header__feedback--ok"
-      : "";
+      ? styles.feedbackOk
+      : styles.feedbackEmpty;
 
   const requestTcc = () => {
     if (!onSetDriverModel || busy || devicesCount === 0 || isTcc) return;
@@ -133,21 +123,15 @@ export default function GpuOverclockPanel({
     void onSetDriverModel("wddm");
   };
 
-  const tccBtnClass = isTcc
-    ? "gpu-oc-driver-model__btn gpu-oc-driver-model__btn--tcc-active"
-    : "gpu-oc-driver-model__btn gpu-oc-driver-model__btn--tcc";
-  const wddmBtnClass = isWddm
-    ? "gpu-oc-driver-model__btn gpu-oc-driver-model__btn--wddm-active"
-    : "gpu-oc-driver-model__btn gpu-oc-driver-model__btn--wddm";
+  const tccBtnClass = isTcc ? styles.btnTccActive : styles.btnTcc;
+  const wddmBtnClass = isWddm ? styles.btnWddmActive : styles.btnWddm;
 
   const driverModelRow = onSetDriverModel ? (
-    <div className="gpu-oc-driver-model space-y-1">
-      <div className="flex items-center justify-between gap-2">
-        <span className="type-micro font-mono tracking-wider uppercase gpu-oc-muted">
-          Driver model
-        </span>
+    <div className={styles.driverModel}>
+      <div className={styles.driverHead}>
+        <span className={styles.driverLabel}>Driver model</span>
         <span
-          className="type-tiny font-mono truncate"
+          className={styles.driverVal}
           title={
             driverPending && driverPending !== driverModel
               ? `current ${driverModel || "?"} · pending ${driverPending}`
@@ -156,24 +140,24 @@ export default function GpuOverclockPanel({
         >
           {driverKnown ? (
             <>
-              <span className={isTcc ? "gpu-oc-driver-model__label--tcc" : "gpu-oc-driver-model__label--wddm"}>
+              <span className={isTcc ? styles.driverTcc : styles.driverWddm}>
                 {driverModel}
               </span>
               {driverPending && driverPending !== driverModel ? (
-                <span className="gpu-oc-pending"> → {driverPending}</span>
+                <span className={styles.driverPending}> → {driverPending}</span>
               ) : null}
             </>
           ) : (
-            <span className="gpu-oc-muted">{driverActive || "N/A"}</span>
+            <span className={styles.driverMuted}>{driverActive || "N/A"}</span>
           )}
         </span>
       </div>
-      <div className="grid grid-cols-2 gap-1">
+      <div className={styles.driverGrid}>
         <button
           type="button"
           disabled={busy || devicesCount === 0 || isTcc}
           onClick={requestTcc}
-          className={`${rail ? railModeBtn : modeBtn} ${tccBtnClass} disabled:opacity-40`}
+          className={`${rail ? railModeBtn : modeBtn} ${tccBtnClass}`}
           title="switch to TCC mode (compute). Confirms before switch."
         >
           TCC
@@ -182,13 +166,13 @@ export default function GpuOverclockPanel({
           type="button"
           disabled={busy || devicesCount === 0 || isWddm}
           onClick={requestWddm}
-          className={`${rail ? railModeBtn : modeBtn} ${wddmBtnClass} disabled:opacity-40`}
+          className={`${rail ? railModeBtn : modeBtn} ${wddmBtnClass}`}
           title="switch to WDDM mode (display)."
         >
           WDDM
         </button>
       </div>
-      <p className="type-hairline font-mono gpu-oc-muted-80 leading-snug">
+      <p className={styles.driverHint}>
         Hot switch · UAC ·  stop engines first
       </p>
       <p> </p>
@@ -199,23 +183,23 @@ export default function GpuOverclockPanel({
     tccConfirmOpen && typeof document !== "undefined"
       ? createPortal(
           <div
-            className="gpu-oc-tcc-modal-backdrop"
+            className={styles.tccBackdrop}
             role="presentation"
             onMouseDown={(e) => {
               if (e.target === e.currentTarget && !busy) setTccConfirmOpen(false);
             }}
           >
             <div
-              className="gpu-oc-tcc-modal font-mono"
+              className={styles.tccModal}
               role="dialog"
               aria-modal="true"
               aria-labelledby="gpu-oc-tcc-title"
             >
-              <h3 id="gpu-oc-tcc-title" className="gpu-oc-tcc-modal__title">
+              <h3 id="gpu-oc-tcc-title" className={styles.tccTitle}>
                 Switch to TCC?
               </h3>
-              <p className="gpu-oc-tcc-modal__target">{targetLabel}</p>
-              <ul className="gpu-oc-tcc-modal__list">
+              <p className={styles.tccTarget}>{targetLabel}</p>
+              <ul className={styles.tccList}>
                 <li>
                   May not work on consumer GeForce cards — <strong>RTX PRO / datacenter verified</strong>.
                 </li>
@@ -229,10 +213,10 @@ export default function GpuOverclockPanel({
                 </li>
                 <li>Hot switch needs admin (UAC). Topology will blink and rediscover.</li>
               </ul>
-              <div className="gpu-oc-tcc-modal__actions">
+              <div className={styles.tccActions}>
                 <button
                   type="button"
-                  className="gpu-oc-tcc-modal__btn gpu-oc-tcc-modal__btn--no"
+                  className={`${styles.tccBtn} ${styles.tccBtnNo}`}
                   disabled={busy}
                   onClick={() => setTccConfirmOpen(false)}
                 >
@@ -240,7 +224,7 @@ export default function GpuOverclockPanel({
                 </button>
                 <button
                   type="button"
-                  className="gpu-oc-tcc-modal__btn gpu-oc-tcc-modal__btn--yes"
+                  className={`${styles.tccBtn} ${styles.tccBtnYes}`}
                   disabled={busy}
                   onClick={confirmTcc}
                 >
@@ -254,46 +238,36 @@ export default function GpuOverclockPanel({
       : null;
 
   return (
-    <div
-      className={`theme-surface rounded-sm overflow-hidden${rail ? " gpu-oc-rail" : ""}`}
-      data-gpu-overclock
-    >
+    <div className={`${styles.root}${rail ? ` ${styles.rail}` : ""}`}>
       <button
         type="button"
         onClick={() => (onClose ? onClose() : setExpandedAndNotify((v) => !v))}
         title={onClose ? "Close GPU overclock panel" : undefined}
-        className={`theme-surface-header gpu-oc-header w-full px-3 py-2 border-b flex flex-col items-stretch gap-1 text-left transition-colors ${
-          ocActive ? "gpu-oc-header--active" : "hover:bg-white/[0.02]"
-        }`}
+        className={`${styles.header}${ocActive ? ` ${styles.headerActive}` : ""}`}
       >
-        <span className="flex items-center gap-2 min-w-0">
-          <span className="gpu-oc-header__title type-body font-mono gpu-oc-title tracking-wider min-w-0 truncate text-left">
+        <span className={styles.headerTop}>
+          <span className={styles.title}>
             OVERCLOCKING [at your own risk]
           </span>
-          <span className="gpu-oc-header__toggle type-md font-mono leading-none ml-auto shrink-0">
+          <span className={styles.toggle}>
             {onClose ? "×" : expanded ? "▴" : "▾"}
           </span>
         </span>
-        <span
-          className={`gpu-oc-header__feedback block w-full type-tiny font-mono truncate text-left leading-none min-h-[0.65rem] ${feedback ? feedbackTone : "text-transparent select-none"}`}
-          aria-live="polite"
-        >
+        <span className={`${styles.feedback} ${feedbackTone}`} aria-live="polite">
           {feedback ?? ""}
         </span>
       </button>
 
       {expanded && (
-        <div className={rail ? "gpu-oc-rail-body" : "px-3 py-3 space-y-3"}>
-          
-
+        <div className={rail ? styles.railBody : styles.pageBody}>
           {rail ? (
-            <div className="gpu-oc-rail-stack">
-              <div className="gpu-oc-rail-btn-row gpu-oc-rail-btn-row--mode grid grid-cols-2">
+            <div className={styles.railStack}>
+              <div className={`${styles.railBtnRow} ${styles.railBtnRowMode}`}>
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() => onModeChange("sync")}
-                  className={`${railModeBtn} ${ocMode === "sync" ? "app-nav-tab-active" : ""}`}
+                  className={`${railModeBtn}${ocMode === "sync" ? " app-nav-tab-active" : ""}`}
                 >
                   SYNC
                 </button>
@@ -301,17 +275,17 @@ export default function GpuOverclockPanel({
                   type="button"
                   disabled={busy}
                   onClick={() => onModeChange("individual")}
-                  className={`${railModeBtn} ${ocMode === "individual" ? "app-nav-tab-active" : ""}`}
+                  className={`${railModeBtn}${ocMode === "individual" ? " app-nav-tab-active" : ""}`}
                 >
                   PER GPU
                 </button>
               </div>
-              <p className="gpu-oc-rail-target font-mono gpu-oc-muted truncate" title={targetLabel}>
+              <p className={styles.railTarget} title={targetLabel}>
                 {targetLabel}
               </p>
 
               {sliderDevice ? (
-                <div className="gpu-oc-rail-sliders">
+                <div className={styles.railSliders}>
                   <OcSlider
                     label="POWER"
                     value={activePreset.powerLimitW}
@@ -353,32 +327,30 @@ export default function GpuOverclockPanel({
                   />
                 </div>
               ) : (
-                <p className="gpu-oc-rail-empty font-mono gpu-oc-muted text-center">
+                <p className={styles.railEmpty}>
                   {initialLoading ? "Loading…" : "Select a GPU block above"}
                 </p>
               )}
 
               {driverModelRow}
 
-              <div className="gpu-oc-rail-btn-row grid grid-cols-3">
+              <div className={styles.railBtnRow}>
                 <button
                   type="button"
                   disabled={busy || devicesCount === 0}
                   onClick={() => void onApply()}
-                  className={`${railActionBtn} relative app-nav-tab-active disabled:opacity-40`}
+                  className={`${railActionBtn} ${styles.railBtnApply} app-nav-tab-active`}
                 >
                   {busy ? "…" : "APPLY"}
                   {elevated !== true && (
-                    <span className="gpu-oc-rail-btn__uac absolute bottom-0 left-0 right-0 text-center font-mono gpu-oc-uac tracking-wide pointer-events-none">
-                      UAC
-                    </span>
+                    <span className={styles.uacRail}>UAC</span>
                   )}
                 </button>
                 <button
                   type="button"
                   disabled={busy || devicesCount === 0}
                   onClick={() => void onResetAll()}
-                  className={`${railActionBtn} disabled:opacity-40`}
+                  className={railActionBtn}
                 >
                   RESET ALL
                 </button>
@@ -386,26 +358,20 @@ export default function GpuOverclockPanel({
                   type="button"
                   disabled={busy || devicesCount === 0}
                   onClick={() => void onResetGpu()}
-                  className={`${railActionBtn} disabled:opacity-40`}
+                  className={railActionBtn}
                 >
                   RESET
                 </button>
               </div>
             </div>
           ) : (
-            <div
-              className={`grid w-full gap-3 items-stretch ${ROW_H}`}
-              style={{
-                gridTemplateColumns:
-                  "minmax(5.5rem, 0.55fr) minmax(12rem, 1fr) minmax(5rem, 0.42fr) minmax(5rem, 0.42fr)",
-              }}
-            >
-              <div className="flex flex-col gap-1.5 h-full">
+            <div className={styles.pageGrid}>
+              <div className={styles.modeCol}>
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() => onModeChange("sync")}
-                  className={`${modeBtn} flex-1 ${ocMode === "sync" ? "app-nav-tab-active" : ""}`}
+                  className={`${modeBtn}${ocMode === "sync" ? " app-nav-tab-active" : ""}`}
                 >
                   SYNC
                 </button>
@@ -413,19 +379,16 @@ export default function GpuOverclockPanel({
                   type="button"
                   disabled={busy}
                   onClick={() => onModeChange("individual")}
-                  className={`${modeBtn} flex-1 ${ocMode === "individual" ? "app-nav-tab-active" : ""}`}
+                  className={`${modeBtn}${ocMode === "individual" ? " app-nav-tab-active" : ""}`}
                 >
                   PER GPU
                 </button>
-                <p
-                  className="type-micro font-mono gpu-oc-muted leading-tight truncate px-0.5"
-                  title={targetLabel}
-                >
+                <p className={styles.pageTarget} title={targetLabel}>
                   {targetLabel}
                 </p>
               </div>
 
-              <div className="flex flex-col h-full min-h-0">
+              <div className={styles.sliderCol}>
                 {sliderDevice ? (
                   <>
                     <OcSlider
@@ -466,8 +429,8 @@ export default function GpuOverclockPanel({
                     />
                   </>
                 ) : (
-                  <div className="flex flex-1 items-center justify-center">
-                    <p className="type-tiny font-mono gpu-oc-muted">
+                  <div className={styles.pageEmptyWrap}>
+                    <p className={styles.pageEmptyText}>
                       {initialLoading ? "Loading…" : "Select a GPU block below"}
                     </p>
                   </div>
@@ -478,22 +441,20 @@ export default function GpuOverclockPanel({
                 type="button"
                 disabled={busy || devicesCount === 0}
                 onClick={() => void onApply()}
-                className={`${actionBtn} relative h-full ${ROW_H} app-nav-tab-active disabled:opacity-40`}
+                className={`${actionBtn} ${styles.actionBtnFill} app-nav-tab-active`}
               >
                 {busy ? "…" : "APPLY"}
                 {elevated !== true && (
-                  <span className="absolute bottom-2 left-0 right-0 text-center type-hairline font-mono gpu-oc-uac tracking-wide pointer-events-none">
-                    UAC
-                  </span>
+                  <span className={styles.uacPage}>UAC</span>
                 )}
               </button>
 
-              <div className={`flex flex-col gap-1.5 h-full ${ROW_H}`}>
+              <div className={styles.resetCol}>
                 <button
                   type="button"
                   disabled={busy || devicesCount === 0}
                   onClick={() => void onResetAll()}
-                  className={`${actionBtn} flex-1 disabled:opacity-40`}
+                  className={`${actionBtn} ${styles.actionBtnFlex}`}
                 >
                   RESET ALL
                 </button>
@@ -501,7 +462,7 @@ export default function GpuOverclockPanel({
                   type="button"
                   disabled={busy || devicesCount === 0}
                   onClick={() => void onResetGpu()}
-                  className={`${actionBtn} flex-1 disabled:opacity-40`}
+                  className={`${actionBtn} ${styles.actionBtnFlex}`}
                 >
                   RESET GPU
                 </button>
@@ -510,7 +471,7 @@ export default function GpuOverclockPanel({
           )}
 
           {!rail && driverModelRow ? (
-            <div className="pt-1 border-t gpu-oc-divider">{driverModelRow}</div>
+            <div className={styles.driverDivider}>{driverModelRow}</div>
           ) : null}
         </div>
       )}
@@ -550,18 +511,14 @@ function OcSlider({
   const defaultPct = showDefault ? sliderDefaultPct(min, max, defaultMark) : 0;
 
   return (
-    <label className={`flex flex-1 items-center min-h-0 py-1 ${compact ? "gap-2" : "gap-3"}`}>
-      <span
-        className={`shrink-0 font-mono gpu-oc-muted tracking-wider leading-none ${
-          compact ? "w-[2.75rem] type-micro" : "w-[3.25rem] type-tiny"
-        }`}
-      >
+    <label className={`${styles.sliderRow}${compact ? ` ${styles.sliderRowCompact}` : ""}`}>
+      <span className={`${styles.sliderLabel}${compact ? ` ${styles.sliderLabelCompact}` : ""}`}>
         {label}
       </span>
-      <div className="relative flex-1 min-w-0 flex items-center">
+      <div className={styles.sliderTrackWrap}>
         {showDefault && (
           <span
-            className="oc-slider-default-mark"
+            className={styles.sliderDefaultMark}
             style={{ left: `${defaultPct}%` }}
             title={defaultTitle}
           />
@@ -573,15 +530,11 @@ function OcSlider({
           step={step}
           value={clampedValue}
           disabled={disabled}
-          className="oc-slider w-full min-w-0"
+          className={styles.slider}
           onChange={(e) => onChange(Number(e.target.value))}
         />
       </div>
-      <span
-        className={`shrink-0 text-right font-mono gpu-oc-value tabular-nums leading-none ${
-          compact ? "w-[4.5rem] type-body" : `${VALUE_W} text-sm`
-        }`}
-      >
+      <span className={`${styles.sliderValue}${compact ? ` ${styles.sliderValueCompact}` : ""}`}>
         {display}
       </span>
     </label>

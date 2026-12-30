@@ -1,0 +1,472 @@
+/* Co-located styles for HwMonitor shell, header, overlay, and mount slots.
+   Omits cyclic --tel-ram / --tel-cpu self-aliases so components inherit :root tokens. */
+
+.root {
+  --tel-vram: var(--accent-bright);
+  --tel-amber: var(--warn);
+  --tel-cyan: var(--info);
+  --tel-hot: var(--danger);
+  --hw-header-h: 24px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background-color: color-mix(in srgb, var(--surface-sunken) 55%, var(--bezel) 45%);
+  background-image: var(--bezel-tex-active);
+  container-type: inline-size;
+  container-name: hwmon;
+}
+
+.root[data-placement="rail"] {
+  flex: 1 1 auto;
+  height: 100%;
+  background: transparent;
+}
+
+.root[data-placement="below"] {
+  height: auto;
+  background: transparent;
+}
+
+/* Rail slot mounted above the launch dock */
+.slot {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0%;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Strip mounted under the display */
+.belowDisplay {
+  margin-top: 8px;
+  min-height: 0;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+}
+
+/* Overlay hangs above the strip — lift clip only while open */
+.belowDisplay:has(:global(.hw-mon)[data-oc-open="true"]) {
+  overflow: visible;
+  position: relative;
+  z-index: 4;
+}
+
+:global(.app-shell[data-monitor-focus="1"]) .belowDisplay {
+  flex: 0 0 auto;
+  width: 100%;
+  align-self: stretch;
+  align-items: stretch;
+}
+
+/* ── Header ─────────────────────────────────────────────────────────── */
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  min-height: var(--hw-header-h);
+  padding: 2px 6px 2px 9px;
+  border-bottom: 1px solid color-mix(in srgb, var(--edge-lo) 45%, transparent);
+}
+
+.root[data-placement="below"] .header {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px 4px 10px;
+}
+
+.group {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 6px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.groupModules {
+  justify-self: center;
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border) 55%);
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface-sunken));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--edge-hi) 16%, transparent);
+}
+
+.groupView {
+  justify-self: end;
+  border: 1px solid color-mix(in srgb, var(--border) 52%, transparent);
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+}
+
+.groupDiv {
+  width: 1px;
+  height: 12px;
+  background: color-mix(in srgb, var(--accent) 32%, var(--border) 50%);
+  flex-shrink: 0;
+}
+
+.modToggles {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.modBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-sans);
+  font-size: var(--type-hairline);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  line-height: 1;
+  padding: 3px 6px 2px;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--border) 38%, transparent);
+  background: transparent;
+  color: color-mix(in srgb, var(--text-muted) 55%, transparent);
+  cursor: pointer;
+  transition: color 0.12s ease, border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.modBtn::before {
+  content: "";
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--text-muted) 35%, transparent);
+  flex-shrink: 0;
+  transition: background-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.modBtn:hover {
+  color: var(--solid-ink);
+  border-color: color-mix(in srgb, var(--accent) 48%, transparent);
+  background-color: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.modBtn[data-active="1"] {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border) 45%);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.modBtn[data-active="1"]::before {
+  background: var(--tel-vram);
+  box-shadow: 0 0 4px color-mix(in srgb, var(--tel-vram) 65%, transparent);
+}
+
+.railModules {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 3px 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--edge-lo) 35%, transparent);
+  background: color-mix(in srgb, var(--surface-sunken) 40%, transparent);
+  flex-shrink: 0;
+}
+
+.railModules .modToggles {
+  width: 100%;
+  justify-content: space-between;
+}
+
+.railModules .modBtn {
+  flex: 1 1 0;
+  justify-content: center;
+  padding: 2px 3px;
+}
+
+.identity {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Static on purpose: a 60 fps pulse keeps WebView2 compositing the whole window */
+.pulse {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tel-vram);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--tel-vram) 65%, transparent);
+}
+
+.title {
+  min-width: 0;
+  font-family: var(--font-sans);
+  font-size: var(--type-tiny);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--text) 78%, var(--text-muted));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+}
+
+.chip {
+  font-family: var(--font-sans);
+  font-size: var(--type-hairline);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  line-height: 1;
+  padding: 3px 5px 2px;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--border) 45%, transparent);
+  background: transparent;
+  color: color-mix(in srgb, var(--text-muted) 65%, transparent);
+  cursor: pointer;
+  transition: color 0.12s ease, border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.chip:hover {
+  color: var(--solid-ink);
+  border-color: color-mix(in srgb, var(--accent) 52%, transparent);
+  background-color: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.chipOn {
+  color: color-mix(in srgb, var(--accent-bright) 85%, var(--text));
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.chipAlert {
+  color: color-mix(in srgb, var(--warn) 82%, var(--text));
+  border-color: color-mix(in srgb, var(--tel-amber) 55%, transparent);
+  background: color-mix(in srgb, var(--tel-amber) 15%, transparent);
+}
+
+.sep {
+  width: 1px;
+  height: 12px;
+  background: color-mix(in srgb, var(--border) 55%, transparent);
+  flex-shrink: 0;
+}
+
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid color-mix(in srgb, var(--edge-hi) 22%, transparent);
+  background: var(--surface-sunken);
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.segBtn {
+  font-family: var(--font-sans);
+  font-size: var(--type-hairline);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  line-height: 1;
+  padding: 2px 6px;
+  border-radius: 2px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: color-mix(in srgb, var(--text-muted) 65%, transparent);
+  cursor: pointer;
+  transition: color 0.12s ease, border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.segBtn:hover:not([data-active="1"]) {
+  color: var(--solid-ink);
+  background-color: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.segBtn[data-active="1"] {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--edge-hi) 38%, transparent);
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+
+.dim {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 0 1 auto;
+  cursor: pointer;
+  user-select: none;
+}
+
+.dimLabel {
+  font-family: var(--font-sans);
+  font-size: var(--type-hairline);
+  letter-spacing: 0.12em;
+  line-height: 1;
+  color: color-mix(in srgb, var(--text-muted) 75%, transparent);
+}
+
+.dimSlider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 44px;
+  flex: 0 1 44px;
+  min-width: 24px;
+  height: 3px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--border) 70%, transparent);
+  outline: none;
+  cursor: pointer;
+}
+
+.dimSlider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent-bright);
+  border: 1px solid color-mix(in srgb, var(--edge-hi) 40%, transparent);
+  box-shadow: 0 0 4px color-mix(in srgb, var(--accent-glow) 45%, transparent);
+  cursor: pointer;
+}
+
+.dimSlider::-moz-range-thumb {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent-bright);
+  border: 1px solid color-mix(in srgb, var(--edge-hi) 40%, transparent);
+  cursor: pointer;
+}
+
+.dimSlider::-moz-range-track {
+  height: 3px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--border) 70%, transparent);
+}
+
+@container hwmon (max-width: 300px) {
+  .dimLabel {
+    display: none;
+  }
+  .dimSlider {
+    flex-basis: 40px;
+    width: 40px;
+  }
+}
+
+@container hwmon (max-width: 250px) {
+  .pulse {
+    display: none;
+  }
+  .title {
+    letter-spacing: 0.1em;
+  }
+  .dimSlider {
+    flex-basis: 32px;
+    width: 32px;
+  }
+}
+
+/* ── Body — scroll owner; dim applies here, never to the OC overlay ─── */
+
+.body {
+  min-width: 0;
+  min-height: 0;
+  opacity: var(--hw-monitor-dim, 1);
+  transition: opacity 0.15s ease;
+}
+
+.root[data-placement="rail"] .body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 6px 8px 8px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.root[data-density="compact"] .body {
+  gap: 6px;
+}
+
+.root[data-placement="rail"] .body > * {
+  flex-shrink: 0;
+}
+
+.root[data-placement="rail"] .body::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+
+.root[data-placement="below"] .body {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(150px, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  align-items: stretch;
+  gap: 6px;
+  padding: 5px 8px 6px;
+  overflow: hidden;
+}
+
+.empty {
+  margin: 0;
+  padding: 10px 8px;
+  text-align: center;
+  font-family: var(--font-sans);
+  font-size: var(--type-tiny);
+  color: color-mix(in srgb, var(--text-muted) 50%, transparent);
+}
+
+/* ── OC overlay — header chip owns it in both placements ────────────── */
+
+.oc {
+  position: absolute;
+  z-index: 30;
+  top: calc(var(--hw-header-h) + 1px);
+  left: 6px;
+  right: 6px;
+  max-height: calc(100% - var(--hw-header-h) - 7px);
+  overflow: auto;
+  border: 1px solid color-mix(in srgb, var(--text) 24%, transparent);
+  border-radius: 5px;
+  background: var(--surface);
+  box-shadow:
+    0 12px 32px rgb(0 0 0 / 48%),
+    0 0 0 1px color-mix(in srgb, var(--text) 8%, transparent);
+  scrollbar-width: none;
+}
+
+.oc::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+
+.oc > :first-child {
+  border: none;
+  border-radius: 0;
+}
+
+.root[data-placement="below"] .oc {
+  top: auto;
+  bottom: calc(100% + 4px);
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  width: min(360px, calc(100% - 16px));
+  max-height: min(66vh, 540px);
+}

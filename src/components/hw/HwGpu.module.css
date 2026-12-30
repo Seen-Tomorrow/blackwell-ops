@@ -1,0 +1,405 @@
+/* Co-located styles for HwGpu — root data-placement / data-oc-open / data-compact replace .hw-mon ancestors. */
+
+.card {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--border) 42%, transparent);
+  background: transparent;
+  cursor: pointer;
+  overflow: hidden;
+  contain: layout style;
+  transition: border-color 0.12s ease;
+}
+
+.card:hover:not([data-selected="true"]) {
+  border-color: color-mix(in srgb, var(--border) 75%, transparent);
+}
+
+.card[data-oc-open="true"][data-selected="true"] {
+  border-color: color-mix(in srgb, var(--solid-bg) 62%, transparent);
+}
+
+.card:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.card:focus-visible {
+  outline: 1px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  outline-offset: -1px;
+}
+
+.card[data-placement="below"] {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 10px 4px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 35%, transparent);
+}
+
+.card[data-compact="true"] .head {
+  padding: 3px 9px;
+}
+
+.headTop {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.name {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--type-label);
+  line-height: 1.15;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.temp {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: var(--type-sm);
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.temp[data-tone="cool"] { color: var(--tel-vram); }
+.temp[data-tone="warm"] { color: var(--tel-amber); }
+.temp[data-tone="hot"] {
+  color: var(--tel-hot);
+  text-shadow: 0 0 8px color-mix(in srgb, var(--tel-hot) 40%, transparent);
+}
+
+.meta {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--type-tiny);
+  color: var(--text-muted);
+}
+
+.thr {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+  max-width: 6.5rem;
+  margin-right: auto;
+}
+
+.thrText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.thrText[data-hot="true"] {
+  color: var(--tel-amber);
+}
+
+.metaText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.target {
+  flex: 0 0 auto;
+  font-size: var(--type-hairline);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  line-height: 1.2;
+  padding: 1px 4px;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 88%, transparent);
+  background: color-mix(in srgb, var(--text-muted) 10%, transparent);
+}
+
+.target[data-active="true"] {
+  color: color-mix(in srgb, var(--warn) 82%, var(--text));
+  background: color-mix(in srgb, var(--tel-amber) 22%, transparent);
+  border-color: color-mix(in srgb, var(--tel-amber) 38%, transparent);
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 5px 12px 6px;
+  pointer-events: none;
+}
+
+.card[data-compact="true"] .body {
+  gap: 5px;
+  padding: 4px 10px 5px;
+}
+
+.card[data-placement="below"] .body {
+  flex: 1 1 auto;
+  justify-content: space-between;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  align-items: start;
+  min-width: 0;
+}
+
+.cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.label {
+  font-family: var(--font-sans);
+  font-size: var(--type-hairline);
+  letter-spacing: 0.12em;
+  color: var(--text-muted);
+  opacity: 0.75;
+}
+
+.value {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--type-sm);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.valueRow {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+}
+
+.vdiv {
+  width: 1px;
+  align-self: stretch;
+  flex-shrink: 0;
+  margin: 1px 0;
+  background: color-mix(in srgb, var(--text-muted) 42%, transparent);
+}
+
+.memGb {
+  min-width: 0;
+  font-size: 0.82em;
+  line-height: 1.1;
+  color: color-mix(in srgb, var(--tel-cyan) 78%, var(--text));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dim {
+  color: color-mix(in srgb, var(--text-muted) 88%, transparent);
+}
+
+.empty {
+  color: var(--text-muted);
+}
+
+.offset {
+  font-size: 0.5em;
+  vertical-align: baseline;
+  letter-spacing: 0.02em;
+  color: color-mix(in srgb, var(--accent) 90%, transparent);
+}
+
+.track {
+  height: 3px;
+  margin-top: 2px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--text-muted) 16%, transparent);
+  overflow: hidden;
+}
+
+.card[data-compact="true"] .track {
+  margin-top: 1px;
+}
+
+/* Deliberately no prefers-reduced-motion guard: Windows MinAnimate=0 reports reduce. */
+.fill,
+.powerFill {
+  width: 100%;
+  height: 100%;
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 70ms linear;
+  will-change: transform;
+}
+
+.fill {
+  border-radius: 2px;
+}
+
+.fill[data-fill="gpu"] {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--tel-vram) 45%, #000000), var(--tel-vram));
+}
+
+.fill[data-fill="mem"] {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--tel-cyan) 45%, #0a1628), var(--tel-cyan));
+}
+
+.fill[data-fill="gpu-high"],
+.fill[data-fill="mem-high"] {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--tel-amber) 50%, #1a1005), var(--tel-amber));
+}
+
+.fill[data-fill="gpu-critical"],
+.fill[data-fill="mem-critical"] {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--tel-hot) 55%, #1a0505), #f97316);
+}
+
+.power {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.powerHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.powerVal {
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  line-height: 1.1;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.powerWatt {
+  color: var(--tel-amber);
+  font-size: var(--type-sm);
+}
+
+.powerTarget {
+  color: color-mix(in srgb, var(--accent) 80%, transparent);
+}
+
+.powerTrack {
+  height: 10px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--text-muted) 14%, transparent);
+  overflow: hidden;
+  box-shadow: inset 0 1px 3px rgb(0 0 0 / 35%);
+}
+
+.card[data-compact="true"] .powerTrack {
+  height: 4px;
+  box-shadow: none;
+}
+
+.powerFill {
+  border-radius: 3px;
+}
+
+.powerFill[data-fill="power"] {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--tel-amber) 50%, #000000), var(--tel-amber));
+}
+
+.powerFill[data-fill="power-high"] {
+  background: linear-gradient(90deg, #b45309, var(--data-engram));
+}
+
+.powerFill[data-fill="power-critical"] {
+  background: linear-gradient(90deg, #991b1b, color-mix(in srgb, var(--data-hot) 82%, #fff));
+}
+
+.io {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-areas:
+    "label link"
+    "reads reads";
+  column-gap: 10px;
+  row-gap: 2px;
+  align-items: baseline;
+  min-width: 0;
+  margin-top: 5px;
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ioLabel {
+  grid-area: label;
+}
+
+.ioLink {
+  grid-area: link;
+  font-size: var(--type-sm);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: 0.02em;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.ioLink[data-tone="good"] { color: var(--tel-vram); }
+.ioLink[data-tone="warn"] { color: var(--tel-amber); }
+.ioLink[data-tone="slow"] { color: var(--tel-hot); }
+
+.ioReads {
+  grid-area: reads;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0 12px;
+  min-width: 0;
+}
+
+.ioRate {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.15;
+  font-size: var(--type-micro);
+}
+
+.peak {
+  opacity: 0.55;
+}
+
+.peak[data-paused="true"] {
+  opacity: 0.3;
+}

@@ -1,11 +1,25 @@
 import type { GpuInfo, SystemInfo } from "../../lib/types";
 import { hwTotals } from "../../lib/hwReadouts";
+import type { HwMonitorPlacement } from "./HwMonitor";
 import HwFill from "./HwFill";
+import styles from "./HwTotals.module.css";
 
-/** Same display face as the rest of the HUD — chrome comes from hw-monitor.css. */
+/** Same display face as the rest of the HUD — chrome lives in HwTotals.module.css. */
 const SURFACE = "phosphor-display-surface";
 
 type TotalTone = "power" | "vram" | "ram";
+
+const CELL_TONE_CLASS: Record<TotalTone, string> = {
+  power: styles.cellPower,
+  vram: "",
+  ram: "",
+};
+
+const VALUE_TONE_CLASS: Record<TotalTone, string> = {
+  power: styles.valuePower,
+  vram: styles.valueVram,
+  ram: styles.valueRam,
+};
 
 function TotalCell({
   tone,
@@ -23,19 +37,19 @@ function TotalCell({
   percent: number;
 }) {
   return (
-    <div className={`hw-cell hw-cell--${tone} ${SURFACE}`}>
-      <div className="hw-cell__row">
-        <span className="hw-cell__label">
-          <span className="hw-cell__label-full">{label}</span>
-          <span className="hw-cell__label-short">{shortLabel}</span>
+    <div className={`${styles.cell}${CELL_TONE_CLASS[tone] ? ` ${CELL_TONE_CLASS[tone]}` : ""} ${SURFACE}`}>
+      <div className={styles.row}>
+        <span className={styles.label}>
+          <span className={styles.labelFull}>{label}</span>
+          <span className={styles.labelShort}>{shortLabel}</span>
         </span>
-        <span className={`hw-cell__value hw-cell__value--${tone}`}>
+        <span className={`${styles.value} ${VALUE_TONE_CLASS[tone]}`}>
           {value}
-          <span className="hw-cell__denom">{denom}</span>
+          <span className={styles.denom}>{denom}</span>
         </span>
       </div>
-      <div className="hw-cell__track">
-        <HwFill className="hw-cell__fill" fill={tone} percent={percent} />
+      <div className={styles.track}>
+        <HwFill className={styles.fill} fill={tone} percent={percent} />
       </div>
     </div>
   );
@@ -44,14 +58,22 @@ function TotalCell({
 export default function HwTotals({
   gpus,
   systemInfo,
+  placement,
+  compact,
 }: {
   gpus: GpuInfo[];
   systemInfo: SystemInfo | null;
+  placement: HwMonitorPlacement;
+  compact: boolean;
 }) {
   const totals = hwTotals(gpus, systemInfo);
 
   return (
-    <div className="hw-totals">
+    <div
+      className={styles.totals}
+      data-placement={placement}
+      data-compact={compact ? "true" : "false"}
+    >
       {gpus.length > 0 && (
         <TotalCell
           tone="power"
@@ -66,7 +88,7 @@ export default function HwTotals({
           percent={totals.powerPct}
         />
       )}
-      <div className="hw-totals__pair">
+      <div className={styles.pair}>
         <TotalCell
           tone="vram"
           label="TOTAL VRAM USED"

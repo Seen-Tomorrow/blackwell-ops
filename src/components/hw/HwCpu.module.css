@@ -1,0 +1,206 @@
+/* Co-located styles for HwCpu — root data-placement / data-compact replace .hw-mon ancestors. */
+
+.card {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  min-width: 0;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--border) 42%, transparent);
+  overflow: hidden;
+  contain: layout style;
+}
+
+.card[data-cores="open"] {
+  border-color: color-mix(in srgb, var(--tel-cyan) 28%, var(--border) 72%);
+}
+
+.card[data-placement="below"] {
+  height: 100%;
+  min-height: 0;
+}
+
+.head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 7px 4px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 35%, transparent);
+}
+
+.card[data-compact="true"] .head {
+  padding: 3px 7px;
+}
+
+.headToggle {
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.12s ease;
+}
+
+.headToggle:hover {
+  background: color-mix(in srgb, var(--tel-cyan) 6%, transparent);
+}
+
+.headToggle:focus-visible {
+  outline: 1px solid color-mix(in srgb, var(--tel-cyan) 55%, transparent);
+  outline-offset: -1px;
+}
+
+.id {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.name {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--type-label);
+  line-height: 1.15;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.meta {
+  margin: 1px 0 0;
+  font-family: var(--font-sans);
+  font-size: var(--type-tiny);
+  color: var(--text-muted);
+  opacity: 0.7;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.headRight {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.headBadges {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.temp {
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.temp[data-tone="cool"] { color: var(--tel-vram); }
+.temp[data-tone="warm"] { color: var(--tel-amber); }
+.temp[data-tone="hot"] {
+  color: var(--tel-hot);
+  text-shadow: 0 0 8px color-mix(in srgb, var(--tel-hot) 40%, transparent);
+}
+.temp[data-tone="none"] {
+  color: color-mix(in srgb, var(--text-muted) 65%, transparent);
+  font-weight: 500;
+}
+
+.coresBadge {
+  font-family: var(--font-sans);
+  font-size: var(--type-hairline);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  line-height: 1.2;
+  padding: 1px 3px;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--border) 45%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 80%, transparent);
+}
+
+.coresBadge[data-on="true"] {
+  color: var(--tel-cyan);
+  border-color: color-mix(in srgb, var(--tel-cyan) 45%, transparent);
+}
+
+.hero {
+  display: flex;
+  align-items: baseline;
+  gap: 1px;
+  flex-shrink: 0;
+}
+
+.heroVal {
+  font-family: var(--font-mono);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.heroUnit {
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  color: var(--text-muted);
+}
+
+.hero[data-mhz="true"] .heroVal {
+  font-size: 13px;
+  letter-spacing: -0.02em;
+  color: var(--tel-cyan);
+}
+
+.hero[data-mhz="true"] .heroUnit {
+  font-size: var(--type-micro);
+  color: var(--tel-cyan);
+  opacity: 0.85;
+}
+
+.track {
+  height: 10px;
+  margin: 4px 7px 6px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--text-muted) 14%, transparent);
+  overflow: hidden;
+  box-shadow: inset 0 1px 3px rgb(0 0 0 / 35%);
+}
+
+.card[data-placement="below"] .track {
+  order: 1;
+  margin-top: auto;
+}
+
+.card[data-compact="true"] .track {
+  height: 6px;
+  margin: 3px 7px 5px;
+}
+
+.card[data-placement="below"][data-compact="true"] .track {
+  margin-top: auto;
+}
+
+/* Deliberately no prefers-reduced-motion guard: Windows MinAnimate=0 reports reduce. */
+.fill {
+  width: 100%;
+  height: 100%;
+  border-radius: 3px;
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 70ms linear;
+  will-change: transform;
+}
+
+.fill[data-fill="cpu"] {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--tel-cpu) 55%, transparent), var(--tel-cpu));
+}
+
+.fill[data-fill="cpu-high"] {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--tel-cpu) 78%, transparent), var(--tel-cpu));
+}
+
+.fill[data-fill="cpu-critical"] {
+  background: var(--tel-cpu);
+}
