@@ -54,6 +54,10 @@ type RuntimeSettingsStatus = {
   cuda_bw_moe: boolean;
   cuda_bw_fattn: boolean;
   cuda_bw_repack: "cache" | "stream" | "async";
+  cuda_bw_hc: boolean;
+  cuda_bw_topk: boolean;
+  cuda_bw_mpad: boolean;
+  cuda_bw_l2_persist_mb: number;
 };
 
 function Chip({
@@ -183,6 +187,10 @@ export default function RuntimeConfig() {
     cuda_bw_moe?: boolean;
     cuda_bw_fattn?: boolean;
     cuda_bw_repack?: "cache" | "stream" | "async";
+    cuda_bw_hc?: boolean;
+    cuda_bw_topk?: boolean;
+    cuda_bw_mpad?: boolean;
+    cuda_bw_l2_persist_mb?: number;
   }) => {
     if (!status) return;
     setBusy(true);
@@ -208,6 +216,10 @@ export default function RuntimeConfig() {
         cudaBwMoe: patch.cuda_bw_moe ?? status.cuda_bw_moe,
         cudaBwFattn: patch.cuda_bw_fattn ?? status.cuda_bw_fattn,
         cudaBwRepack: patch.cuda_bw_repack ?? status.cuda_bw_repack,
+        cudaBwHc: patch.cuda_bw_hc ?? status.cuda_bw_hc,
+        cudaBwTopk: patch.cuda_bw_topk ?? status.cuda_bw_topk,
+        cudaBwMpad: patch.cuda_bw_mpad ?? status.cuda_bw_mpad,
+        cudaBwL2PersistMb: patch.cuda_bw_l2_persist_mb ?? status.cuda_bw_l2_persist_mb,
       });
       setStatus(next);
     } catch (e) {
@@ -279,6 +291,9 @@ export default function RuntimeConfig() {
                 BW FAST ON
                 {status.cuda_bw_repack !== "cache"
                   ? ` · ${status.cuda_bw_repack.toUpperCase()}`
+                  : ""}
+                {status.cuda_bw_l2_persist_mb > 0
+                  ? ` · L2 ${status.cuda_bw_l2_persist_mb}M`
                   : ""}
               </span>
             ) : null}
@@ -622,6 +637,10 @@ export default function RuntimeConfig() {
                       cuda_bw_moe: true,
                       cuda_bw_fattn: true,
                       cuda_bw_repack: "cache",
+                      cuda_bw_hc: true,
+                      cuda_bw_topk: true,
+                      cuda_bw_mpad: true,
+                      cuda_bw_l2_persist_mb: 0,
                     })
                   }
                 />
@@ -719,7 +738,7 @@ export default function RuntimeConfig() {
                   </div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="type-tiny font-mono cfg-mut--a70">
-                      BW SUB-TRACKS (isolate MXFP8 MoE / FlashAttention for A/B)
+                      BW SUB-TRACKS (isolate MXFP8 MoE / FA / HC / Top-K / M-Pad sidecars for A/B)
                     </span>
                     <div className="flex items-center gap-1 flex-shrink-0">
                       <Chip
@@ -733,6 +752,24 @@ export default function RuntimeConfig() {
                         active={status.cuda_bw_fattn}
                         disabled={busy}
                         onClick={() => void save({ cuda_bw_fattn: !status.cuda_bw_fattn })}
+                      />
+                      <Chip
+                        label={`HC ${status.cuda_bw_hc ? "ON" : "OFF"}`}
+                        active={status.cuda_bw_hc}
+                        disabled={busy}
+                        onClick={() => void save({ cuda_bw_hc: !status.cuda_bw_hc })}
+                      />
+                      <Chip
+                        label={`TOPK ${status.cuda_bw_topk ? "ON" : "OFF"}`}
+                        active={status.cuda_bw_topk}
+                        disabled={busy}
+                        onClick={() => void save({ cuda_bw_topk: !status.cuda_bw_topk })}
+                      />
+                      <Chip
+                        label={`M-PAD ${status.cuda_bw_mpad ? "ON" : "OFF"}`}
+                        active={status.cuda_bw_mpad}
+                        disabled={busy}
+                        onClick={() => void save({ cuda_bw_mpad: !status.cuda_bw_mpad })}
                       />
                     </div>
                   </div>
@@ -754,6 +791,25 @@ export default function RuntimeConfig() {
                           active={status.cuda_bw_repack === opt.id}
                           disabled={busy}
                           onClick={() => void save({ cuda_bw_repack: opt.id })}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className="type-tiny font-mono cfg-mut--a70"
+                      title="Opt-in CUDA persisting L2 window (clamped to GPU hardware cap: 80 MiB RTX PRO 6000 / 60 MiB RTX 5090). Measured fastest OFF on dense and Qwen4 MoE (cuBLASLt MXFP8 uses full 128 MiB normal L2); exposed for A/B."
+                    >
+                      L2 PERSIST MiB (GGML_CUDA_L2_PERSIST_MB — OFF=fastest default; HW cap 80M/60M)
+                    </span>
+                    <div className="flex items-center gap-1 flex-shrink-0">
+                      {[0, 16, 32, 48, 64].map((mb) => (
+                        <Chip
+                          key={mb}
+                          label={mb === 0 ? "OFF" : `${mb}M`}
+                          active={status.cuda_bw_l2_persist_mb === mb}
+                          disabled={busy}
+                          onClick={() => void save({ cuda_bw_l2_persist_mb: mb })}
                         />
                       ))}
                     </div>

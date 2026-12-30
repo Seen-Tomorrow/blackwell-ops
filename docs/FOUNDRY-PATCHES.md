@@ -122,11 +122,16 @@ and compatible with both CUDA 13.4 (`edge`, multi-arch `sm_86;sm_89;sm_120a`) an
       needs Blackwell MXFP8 weights (1.03 B/param). `CACHE` persists repacked dense matrices in VRAM
       alongside the original weights (~23.1 GiB on a 27B dense model vs only 1.5–4.7 GiB on MoE
       models, since MoE experts never cache).
-    - *1-Pass Fused Unpack Kernels (`Q8_0`, `Q4_K`, `Q6_K` → `MXFP8`):* `k_dequant_q8_0_to_mxfp8`,
-      `k_dequant_q4_k_to_mxfp8`, and `k_dequant_q6_k_to_mxfp8` dequantize directly from registers
-      into `E4M3` + swizzled `UE8M0` scales in one pass — eliminating the intermediate BF16 VRAM
+    - *1-Pass Fused Unpack Kernels (`Q8_0`, `Q4_K`, `Q5_K`, `Q6_K` → `MXFP8`):* `k_dequant_q8_0_to_mxfp8`,
+      `k_dequant_q4_k_to_mxfp8`, `k_dequant_q5_k_to_mxfp8`, and `k_dequant_q6_k_to_mxfp8` dequantize
+      directly from registers into `E4M3` (`cvt.rn.satfinite.e4m3x2.f32`) + swizzled `UE8M0` scales
+      (branchless bit-math `bw_q_amax_to_ue8m0`) in one pass — eliminating the intermediate BF16 VRAM
       round-trip (~3.5× less HBM traffic, sustaining ~94% of HBM3E roofline on RTX PRO 6000). Other
-      quants (`Q2_K`, `Q3_K`, `Q5_K`, `IQ*`) cleanly fall back to `to_bf16 + k_quantize_bf16`.
+      quants (`Q2_K`, `Q3_K`, `IQ*`) cleanly fall back to `to_bf16 + k_quantize_bf16`.
+    - *`M_pad` Non-32-Aligned Dense GEMM Unlock (`GGML_CUDA_BW_MM_MPAD`, default follows `FAST`):*
+      Pads `M >= 16` matrices where `M % 32 != 0` up to `round_up(M, 16)` in MXFP8 cuBLASLt (zeroing
+      padded rows, trimming via `k_apply_tok_scales_vec`), unlocking all 80 `hc_*_down_inject`
+      (`M=260, K=8192, Q8_0`) layers on Qwen4 onto Tensor Cores for +175 MiB repack cache.
     - *`STREAM` (`REPACK_CACHE=0`):* 0 MiB extra VRAM; unpacks into transient pool scratch on the
       compute stream per GEMM. Automatically reflected in pre-launch `PROBED` VRAM forecasts via
       `z-fit-print`.
@@ -151,7 +156,44 @@ and compatible with both CUDA 13.4 (`edge`, multi-arch `sm_86;sm_89;sm_120a`) an
     `DKQ=192, DV=128`) with per-query sparse compaction (`n_kv_max`, `BR=64`/`BR=32`) for DeepSeek-V4.1
     (+40–108% vs upstream `fattn-mma-f16`).
 
+- **`bw-hc.cuh` / `bw-topk-rows.cuh` / `bw-l2.{cu,cuh}` (Blackwell Fork Sidecars — `llama.cpp-blackwell` `blackwell-exp`):**
+  - **Vectorized Hyper-Connections (`bw-hc.cuh`, `dsv4-hc.cu +13`, `GGML_CUDA_BW_HC`, default follows `FAST`):**
+    128-bit `float4` / 64-bit `bf16x4` vectorized `dsv4_hc_post` + `dsv4_hc_pre` across all `hc=4`
+    streams in a single thread. Eliminates 4× redundant `x`/`residual` DRAM reads (especially on
+    DeepSeek-V4.1 `has_comb=true` 60-layer HC mixes), cuts `expf()` calls 4×, and removes integer
+    div/mod. 100% bit-exact (`0.000000` logprob diff).
+  - **64-Aligned QSA Top-K Row Compaction (`bw-topk-rows.cuh`, `top-k-mask.cu +5`, `fattn-mma-f16.cuh +nkb_live`, `GGML_CUDA_BW_TOPK_COMPACT`, default follows `FAST`):**
+    Upstream `top_k_rows_kernel` (`n_group == 1`) places `extra` tail tokens at `n_top * n_blk`
+    (`1024..1026`), pinning `KV_max` to the full padded `n_res` (`1280`) even for short sequences.
+    `bw-topk-rows.cuh` compacts live picks into `[0, n_live * n_blk)`, places `extra` at
+    `min(round_up(n_live * n_blk, 64), n_top * n_blk)` (aligning to FlashAttention's `nbatch_fa = 64`
+    tile / 16-row FP16 `VKQ_C` warp boundary so high-logit tail tokens never underflow older rows'
+    `half2` weights — 100% bit-exact `0.000000` diff vs upstream), and `fattn-mma-f16.cuh` skips
+    dummy `K/V` loads & MMAs on Stream-K blocks with `nkb_live == 0`.
+  - **Opt-In L2 Cache Persistence (`bw-l2.{cuh,cu}`, `ggml-cuda.cu +6`, `GGML_CUDA_L2_PERSIST_MB`, default `0` = OFF):**
+    CUDA-graph-safe `cudaLimitPersistingL2CacheSize` + `cudaStreamAttributeAccessPolicyWindow`
+    sidecar (clamped to hardware cap: 80 MiB RTX PRO 6000 / 60 MiB RTX 5090; 0% overhead when OFF).
+    A 27-point GB202 sweep proved normal 128 MiB L2 is fastest on dense (`Qwen3.8-27B`: `-4.8%/-5.1%`
+    at 64 MiB) and Qwen4 MoE because `cuBLASLt` MXFP8 already saturates the full unpartitioned L2;
+    kept strictly opt-in (`OFF` default) under `CONFIG → RUNTIME` for future A/B experiments.
+
 - **Verified Blackwell Fast-Path Benchmarks (`EXP`, 2× RTX PRO 6000 Blackwell TCC + PCIe Gen5 x8 P2P):**
+
+  *Sidecar Delta (`llama.cpp-blackwell` `d5fcb95fb` → **`8d784ce92`**, `BW_FAST=1`, `BW_MIN_N=64`, `AR_GRAPH=1`, `AR_P2P=1`, 0 hangs / 0 fallbacks):*
+
+  | Model | Config | PP 2K | PP 8K | TG ×1 | TG ×8 | TG ×24 | Det (`temp=0`) |
+  |---|---|---:|---:|---:|---:|---:|---|
+  | `Qwen4-35B-A3B UD-Q4_K_XL` | 1G Plain | `15,366 → 16,317` (**+6.2%**) | `17,648 → 18,549` (**+5.1%**) | `248 → 248` (+0.1%) | `1,117 → 1,196` (**+7.1%**) | `2,126 → 2,558` (**+20.3%**) | EXACT |
+  | `Qwen4-35B-A3B UD-Q4_K_XL` | 1G DFlash2 | `14,370 → 15,051` (**+4.7%**) | `16,303 → 16,976` (**+4.1%**) | `342 → 344` (+0.8%) | `1,045 → 1,379` (**+31.9%**) | `1,963 → 2,192` (**+11.7%**) | closer to FP32 |
+  | `Qwen4-35B-A3B UD-Q8_K_XL` | 1G Plain | `11,009 → 11,505` (**+4.5%**) | `15,441 → 16,094` (**+4.2%**) | `198 → 204` (**+3.0%**) | `868 → 953` (**+9.8%**) | `1,778 → 2,115` (**+19.0%**) | EXACT |
+  | `Qwen4-35B-A3B UD-Q8_K_XL` | 1G DFlash2 | `9,265 → 9,402` (**+1.5%**) | `14,476 → 15,020` (**+3.8%**) | `267 → 269` (+0.5%) | `884 → 1,027` (**+16.1%**) | `1,610 → 1,710` (**+6.2%**) | 72% vs plain |
+  | `Qwen4-35B-A3B UD-Q8_K_XL` | 2G P2P Plain | `8,306 → 8,132` (-2.1% cold) | `10,814 → 11,126` (**+2.9%**) | `227 → 227` (+0.1%) | `936 → 977` (**+4.3%**) | `1,933 → 2,127` (**+10.0%**) | EXACT |
+  | `Qwen4-35B-A3B UD-Q8_K_XL` | 2G P2P DFlash2 | `6,149 → 6,028` (-2.0% cold) | `9,579 → 9,892` (**+3.3%**) | `242 → 239` (-1.2%) | `782 → 862` (**+10.2%**) | `1,391 → 1,519` (**+9.2%**) | EXACT |
+  | `DSV4.1-Flash-1214 UD-Q2_K_XL` | 2G P2P Plain | `2,992 → 3,464` (**+15.8%**) | `5,259 → 5,684` (**+8.1%**) | — | `403 → 406` (+0.8%) | `844 → 856` (**+1.5%**) | EXACT |
+  | `DSV4.1-Flash-1214 UD-Q2_K_XL` | 2G P2P DSpark | `3,410 → 3,485` (**+2.2%**) | `5,345 → 5,455` (**+2.1%**) | — | `688 → 695` (**+1.0%**) | `1,267 → 1,267` (0.0%) | EXACT |
+  | `Qwen3.8-Flash-Next UD-Q4_K_XL` | 2G P2P MTP | `3,144 → 3,156` (+0.4%) | `5,481 → 5,582` (**+1.8%**) | `307 → 317` (**+3.3%**) | — | `1,687 → 1,702` (**+0.9%**) | EXACT |
+  | `Ornith-1.0-35B UD-Q4_K_XL` | 2G P2P Plain | `8,061 → 7,603` (cold) | `13,342 → 13,609` (**+2.0%**) | `350 → 349` (-0.5%) | — | `3,142 → 3,149` (+0.2%) | EXACT |
+  | `Qwen3.8-27B Q4_K_M` | 2G P2P Plain/Spec | `4,018 → 4,002` / `3,606 → 3,577` | `6,844 → 6,792` / `6,531 → 6,503` | `148 → 147` / `324 → 328` (+1.5%) | — | `1,702 → 1,694` / `1,711 → 1,728` (+1.0%) | EXACT |
 
   *End-to-end Prefill (`FAST=0` → **`FAST=1`**, `-fa 1 -b 2048 -ub 2048`, t/s; all coherent + `needle_8k` HIT):*
 
@@ -459,6 +501,10 @@ and compatible with both CUDA 13.4 (`edge`, multi-arch `sm_86;sm_89;sm_120a`) an
 | `GGML_CUDA_BLACKWELL_FAST_FATTN` | inherits `FAST` | `cuda_bw_fattn` | BW MXFP8 FlashAttn | `blackwell-core` / `blackwell-fattn` |
 | `GGML_CUDA_BLACKWELL_FAST_REPACK_CACHE` | `1` (`0` for `stream`/`async`) | `cuda_bw_repack` | BW Repack (`CACHE`/`STREAM`/`ASYNC`) | `blackwell-core` / `blackwell-mm` |
 | `GGML_CUDA_BLACKWELL_FAST_REPACK_ASYNC` | `0` (`1` for `async`) | `cuda_bw_repack` | BW Repack (`ASYNC`) | `blackwell-core` / `blackwell-mm` |
+| `GGML_CUDA_BW_HC` | inherits `FAST` | `cuda_bw_hc` | BW Sub-Tracks (`HC`) | `blackwell` fork (`bw-hc.cuh`) |
+| `GGML_CUDA_BW_TOPK_COMPACT` | inherits `FAST` | `cuda_bw_topk` | BW Sub-Tracks (`TOPK`) | `blackwell` fork (`bw-topk-rows.cuh`) |
+| `GGML_CUDA_BW_MM_MPAD` | inherits `FAST` | `cuda_bw_mpad` | BW Sub-Tracks (`M-PAD`) | `blackwell` fork (`bw-mm-quant.cu`) |
+| `GGML_CUDA_L2_PERSIST_MB` | `0` (OFF) | `cuda_bw_l2_persist_mb` | L2 Persist MiB (`OFF/16M/32M/48M/64M`) | `blackwell` fork (`bw-l2`) |
 | `GGML_CUDA_BLACKWELL_FAST_REPACK_FLOOR_GB` | auto (`12` on `>=64G`, `2` on `<64G`) | — (env) | — | `blackwell-core` / `z-fit-print` |
 | `GGML_CUDA_BLACKWELL_FAST_STREAM_MIN_N` | `512` | — (env) | — | `blackwell-core` / `blackwell-mm` |
 | `GGML_CUDA_BW_AUTOTUNE_MIN_N` | `512` | — (env) | — | `blackwell-core` |

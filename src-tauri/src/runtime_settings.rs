@@ -76,6 +76,19 @@ pub struct RuntimeSettings {
     /// `async`: 0 GiB on-the-fly overlapped on a side CUDA stream.
     #[serde(default = "default_bw_repack")]
     pub cuda_bw_repack: String,
+    /// Enable vectorized Blackwell hyper-connection sidecar (`GGML_CUDA_BW_HC=0` when false). Default true.
+    #[serde(default = "default_true")]
+    pub cuda_bw_hc: bool,
+    /// Enable 64-aligned QSA top-k row compaction sidecar (`GGML_CUDA_BW_TOPK_COMPACT=0` when false). Default true.
+    #[serde(default = "default_true")]
+    pub cuda_bw_topk: bool,
+    /// Enable M-padded MXFP8 cuBLASLt for non-32-aligned dense matrices (`GGML_CUDA_BW_MM_MPAD=0` when false). Default true.
+    #[serde(default = "default_true")]
+    pub cuda_bw_mpad: bool,
+    /// Opt-in CUDA persisting L2 cache window in MiB (`GGML_CUDA_L2_PERSIST_MB`: 0=OFF | 16 | 32 | 48 | 64).
+    /// Clamped to GPU hardware cap (80 MiB RTX PRO 6000 / 60 MiB RTX 5090). Default 0 (OFF).
+    #[serde(default)]
+    pub cuda_bw_l2_persist_mb: u32,
 }
 
 fn default_true() -> bool {
@@ -128,6 +141,10 @@ impl Default for RuntimeSettings {
             cuda_bw_moe: true,
             cuda_bw_fattn: true,
             cuda_bw_repack: default_bw_repack(),
+            cuda_bw_hc: true,
+            cuda_bw_topk: true,
+            cuda_bw_mpad: true,
+            cuda_bw_l2_persist_mb: 0,
         }
     }
 }
@@ -160,6 +177,10 @@ pub struct RuntimeSettingsStatus {
     pub cuda_bw_moe: bool,
     pub cuda_bw_fattn: bool,
     pub cuda_bw_repack: String,
+    pub cuda_bw_hc: bool,
+    pub cuda_bw_topk: bool,
+    pub cuda_bw_mpad: bool,
+    pub cuda_bw_l2_persist_mb: u32,
 }
 
 fn settings_path() -> std::path::PathBuf {
@@ -222,6 +243,13 @@ pub fn normalize_bw_repack(raw: &str) -> String {
     }
 }
 
+pub fn normalize_bw_l2_persist_mb(raw: u32) -> u32 {
+    match raw {
+        0 | 16 | 32 | 48 | 64 => raw,
+        _ => 0,
+    }
+}
+
 pub fn load() -> RuntimeSettings {
     let path = settings_path();
     let Ok(text) = std::fs::read_to_string(&path) else {
@@ -236,6 +264,7 @@ pub fn load() -> RuntimeSettings {
             s.cuda_ar_p2p_spin_ns = normalize_ar_p2p_spin_ns(s.cuda_ar_p2p_spin_ns);
             s.cuda_bw_min_n = normalize_bw_min_n(s.cuda_bw_min_n);
             s.cuda_bw_repack = normalize_bw_repack(&s.cuda_bw_repack);
+            s.cuda_bw_l2_persist_mb = normalize_bw_l2_persist_mb(s.cuda_bw_l2_persist_mb);
             s
         }
         Err(e) => {
@@ -254,6 +283,7 @@ pub fn save(settings: &RuntimeSettings) -> Result<(), String> {
     stored.cuda_ar_p2p_spin_ns = normalize_ar_p2p_spin_ns(stored.cuda_ar_p2p_spin_ns);
     stored.cuda_bw_min_n = normalize_bw_min_n(stored.cuda_bw_min_n);
     stored.cuda_bw_repack = normalize_bw_repack(&stored.cuda_bw_repack);
+    stored.cuda_bw_l2_persist_mb = normalize_bw_l2_persist_mb(stored.cuda_bw_l2_persist_mb);
     crate::fs_util::write_json_atomic(&settings_path(), &stored)
         .map_err(|e| format!("runtime settings write: {e}"))
 }
@@ -332,6 +362,19 @@ pub fn cuda_launch_env_pairs_for(s: &RuntimeSettings) -> Vec<(&'static str, Stri
                 out.push(("GGML_CUDA_BLACKWELL_FAST_REPACK_ASYNC", "1".to_string()));
             }
             _ => {}
+        }
+        if !s.cuda_bw_hc {
+            out.push(("GGML_CUDA_BW_HC", "0".to_string()));
+        }
+        if !s.cuda_bw_topk {
+            out.push(("GGML_CUDA_BW_TOPK_COMPACT", "0".to_string()));
+        }
+        if !s.cuda_bw_mpad {
+            out.push(("GGML_CUDA_BW_MM_MPAD", "0".to_string()));
+        }
+        let l2_mb = normalize_bw_l2_persist_mb(s.cuda_bw_l2_persist_mb);
+        if l2_mb > 0 {
+            out.push(("GGML_CUDA_L2_PERSIST_MB", l2_mb.to_string()));
         }
     }
     out
@@ -485,6 +528,10 @@ pub fn status() -> RuntimeSettingsStatus {
         cuda_bw_moe: settings.cuda_bw_moe,
         cuda_bw_fattn: settings.cuda_bw_fattn,
         cuda_bw_repack: settings.cuda_bw_repack,
+        cuda_bw_hc: settings.cuda_bw_hc,
+        cuda_bw_topk: settings.cuda_bw_topk,
+        cuda_bw_mpad: settings.cuda_bw_mpad,
+        cuda_bw_l2_persist_mb: settings.cuda_bw_l2_persist_mb,
     }
 }
 
@@ -516,6 +563,10 @@ pub async fn set_runtime_settings(
     cuda_bw_moe: Option<bool>,
     cuda_bw_fattn: Option<bool>,
     cuda_bw_repack: Option<String>,
+    cuda_bw_hc: Option<bool>,
+    cuda_bw_topk: Option<bool>,
+    cuda_bw_mpad: Option<bool>,
+    cuda_bw_l2_persist_mb: Option<u32>,
 ) -> Result<RuntimeSettingsStatus, String> {
     tokio::task::spawn_blocking(move || {
         let prev = load();
@@ -553,13 +604,19 @@ pub async fn set_runtime_settings(
                 .as_deref()
                 .map(normalize_bw_repack)
                 .unwrap_or(prev.cuda_bw_repack),
+            cuda_bw_hc: cuda_bw_hc.unwrap_or(prev.cuda_bw_hc),
+            cuda_bw_topk: cuda_bw_topk.unwrap_or(prev.cuda_bw_topk),
+            cuda_bw_mpad: cuda_bw_mpad.unwrap_or(prev.cuda_bw_mpad),
+            cuda_bw_l2_persist_mb: cuda_bw_l2_persist_mb
+                .map(normalize_bw_l2_persist_mb)
+                .unwrap_or(prev.cuda_bw_l2_persist_mb),
         };
         save(&settings)?;
         if crate::session_log::env_lock().is_none() {
             crate::session_log::set_runtime_enabled(settings.session_log);
         }
         log::info!(
-            "[runtime] session_log={} cpu_affinity={} cpu_http_split_ccd={} cpu_fast_sampling={} large_pages={} moe_prewarm={} moe_prefetch={} cuda_graph_debug={} cuda_pdl={} cuda_p2p={} cuda_blackwell_fast={} ar_p2p=({}s/{}b/{}ns) ar_graph={} bw_fast=(min_n={} moe={} fa={} repack={}) (env_lock={:?})",
+            "[runtime] session_log={} cpu_affinity={} cpu_http_split_ccd={} cpu_fast_sampling={} large_pages={} moe_prewarm={} moe_prefetch={} cuda_graph_debug={} cuda_pdl={} cuda_p2p={} cuda_blackwell_fast={} ar_p2p=({}s/{}b/{}ns) ar_graph={} bw_fast=(min_n={} moe={} fa={} repack={} hc={} topk={} mpad={} l2={}MiB) (env_lock={:?})",
             settings.session_log,
             settings.cpu_affinity,
             settings.cpu_http_split_ccd,
@@ -579,6 +636,10 @@ pub async fn set_runtime_settings(
             settings.cuda_bw_moe,
             settings.cuda_bw_fattn,
             settings.cuda_bw_repack,
+            settings.cuda_bw_hc,
+            settings.cuda_bw_topk,
+            settings.cuda_bw_mpad,
+            settings.cuda_bw_l2_persist_mb,
             crate::session_log::env_lock()
         );
         Ok(status())
@@ -634,6 +695,20 @@ mod tests {
         assert!(s.cuda_bw_moe);
         assert!(s.cuda_bw_fattn);
         assert_eq!(s.cuda_bw_repack, "cache");
+        assert!(s.cuda_bw_hc);
+        assert!(s.cuda_bw_topk);
+        assert!(s.cuda_bw_mpad);
+        assert_eq!(s.cuda_bw_l2_persist_mb, 0);
+    }
+
+    #[test]
+    fn bw_l2_persist_mb_normalizes() {
+        assert_eq!(normalize_bw_l2_persist_mb(0), 0);
+        assert_eq!(normalize_bw_l2_persist_mb(16), 16);
+        assert_eq!(normalize_bw_l2_persist_mb(32), 32);
+        assert_eq!(normalize_bw_l2_persist_mb(48), 48);
+        assert_eq!(normalize_bw_l2_persist_mb(64), 64);
+        assert_eq!(normalize_bw_l2_persist_mb(99), 0);
     }
 
     #[test]
@@ -676,13 +751,22 @@ mod tests {
         assert!(!pairs.iter().any(|(k, _)| *k == "GGML_CUDA_BLACKWELL_FAST_FATTN"));
 
         s.cuda_bw_repack = "async".to_string();
+        s.cuda_bw_hc = false;
+        s.cuda_bw_topk = false;
+        s.cuda_bw_mpad = false;
+        s.cuda_bw_l2_persist_mb = 32;
         let pairs_async = cuda_launch_env_pairs_for(&s);
         assert!(pairs_async.contains(&("GGML_CUDA_BLACKWELL_FAST_REPACK_CACHE", "0".to_string())));
         assert!(pairs_async.contains(&("GGML_CUDA_BLACKWELL_FAST_REPACK_ASYNC", "1".to_string())));
+        assert!(pairs_async.contains(&("GGML_CUDA_BW_HC", "0".to_string())));
+        assert!(pairs_async.contains(&("GGML_CUDA_BW_TOPK_COMPACT", "0".to_string())));
+        assert!(pairs_async.contains(&("GGML_CUDA_BW_MM_MPAD", "0".to_string())));
+        assert!(pairs_async.contains(&("GGML_CUDA_L2_PERSIST_MB", "32".to_string())));
 
         s.cuda_blackwell_fast = false;
         let pairs_bw_off = cuda_launch_env_pairs_for(&s);
         assert!(!pairs_bw_off.iter().any(|(k, _)| *k == "GGML_CUDA_BLACKWELL_FAST_REPACK_CACHE"));
         assert!(!pairs_bw_off.iter().any(|(k, _)| *k == "GGML_CUDA_BLACKWELL_FAST_REPACK_ASYNC"));
+        assert!(!pairs_bw_off.iter().any(|(k, _)| *k == "GGML_CUDA_L2_PERSIST_MB"));
     }
 }
