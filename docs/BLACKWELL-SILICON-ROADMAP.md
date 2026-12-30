@@ -159,6 +159,11 @@ All kernel work follows the **isolated sidecar** rule (`ggml/src/ggml-cuda/bw-*.
   - **Verified End-to-End (`llama-server` `Qwen3.5-4B` + `mmproj-F32`, `temp=0`, 100% `exact_text = True`):**
     - `8× 4K JPEGs` (parallel Wuffs + CUDA resize): preprocess **`758.2 ms` upstream → `331.4 ms` (`2.29×` faster, `-427 ms` saved)**, total wall `+11.8%` vs parallel-CPU alone on PRO 6000.
     - Single `4K JPEG` / `4K PNG`: **`+7.2%` / `+9.3%`** wall on PRO 6000, **`+12.6%` / `+14.4%`** wall on RTX 5090.
+- **Harness / Client Wire Contract (`llama-server` Multimodal Ingest):**
+  - **Capability Probe:** `GET /props` exposes `modalities.{vision, video, audio}`; any vision `mmproj` reports `video: true` when `ffmpeg` is in `PATH` (Omni `mmproj` is only needed for video audio tracks).
+  - **Images:** Send raw originals as `{ "type": "image_url", "image_url": { "url": "data:image/<mime>;base64,..." } }` packed in one `content` array per turn. Do **not** pre-resize on CPU in the harness — `server-common.cpp` parallelizes multi-image Wuffs decode (up to 8 threads) and `bw-vision.cu` runs bit-exact CUDA resize at model-native patch geometry.
+  - **Video:** Send the raw compressed clip as `{ "type": "video_url", "video_url": { "url": "data:video/mp4;base64,..." } }` (`"type": "input_video"` with `url`/`data` also accepted). Do **not** extract frames into separate `image_url` parts client-side — that bypasses 4× NVDEC, `select` pushdown, and native temporal frame-pair merging (e.g. Qwen3.5/Qwen3-VL 2 fps).
+  - **Transport Notes:** Use `data:<mime>;base64,...` (`file://` is rejected unless `--media-path` is set); allow large request bodies (~70–80 MB base64 for 30s 4K60) and ~5–10s first-byte time for NVDEC + ViT prefill; attach tool-captured media in `role: "user"` if a model's Jinja template flattens `role: "tool"` content arrays. Engine VITALS automatically surfaces `VIS` / `NVDEC` badges and counters.
 
 ---
 
