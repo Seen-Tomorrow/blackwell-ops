@@ -4,7 +4,7 @@ import { FUSION_SHARE_BRAND_LOGO_PX } from "./benchPanelLayout";
 import { brandLogoMarkup } from "./brandLogos";
 import { nextFusionShareDailySeq } from "./storage";
 import { displayFaceFor, type DisplayTexture } from "./displayTexture";
-import { getThemeById } from "../themes/app-themes";
+import { getThemeById, type ThemeTokenKey } from "../themes/app-themes";
 import type { GpuInfo } from "./types";
 
 const FUSION_SHARE_FRAME_SELECTOR = "[data-fusion-share-frame]";
@@ -239,29 +239,28 @@ interface CaptureColors {
   divider: string;
 }
 
-function themeToken(themeId: string, name: string, fallback: string): string {
-  const theme = getThemeById(themeId);
-  return theme.tokens[name] ?? fallback;
+function themeToken(themeId: string, name: ThemeTokenKey): string {
+  return getThemeById(themeId).tokens[name];
 }
 
 function resolveCaptureColors(variant: FusionShareVariant = "white"): CaptureColors {
   const { themeId } = SHARE_VARIANT_CONFIG[variant];
-  const industrialBg = themeToken(themeId, "--theme-industrial-bg", "#b0bcc8");
-  const panelAccent = themeToken(themeId, "--theme-panel-accent", "#dce2ea");
-  const themeBg = themeToken(themeId, "--theme-bg", "#e8ecef");
+  const industrialBg = themeToken(themeId, "--bezel");
+  const panelAccent = themeToken(themeId, "--surface-sunken");
+  const themeBg = themeToken(themeId, "--bg");
   return {
-    brandBar: themeToken(themeId, "--theme-panel", "#f4f6f8"),
+    brandBar: themeToken(themeId, "--surface"),
     panelAccent,
     paramsBandBg: `linear-gradient(180deg, ${panelAccent} 0%, ${themeBg} 100%)`,
     industrialBg,
     cardFill: panelAccent,
-    title: themeToken(themeId, "--theme-header-title", "#1a2030"),
-    subtitle: themeToken(themeId, "--theme-header-subtitle", "rgba(26, 32, 48, 0.45)"),
-    logo: themeToken(themeId, "--theme-header-logo", "#2a6b4a"),
-    accent: themeToken(themeId, "--theme-accent-bright", "#1a5a3a"),
-    accentSoft: themeToken(themeId, "--theme-chip-active-bg", "rgba(42, 107, 74, 0.16)"),
-    border: themeToken(themeId, "--theme-border-subtle", "rgba(30, 50, 80, 0.12)"),
-    divider: themeToken(themeId, "--theme-border", "#b8c4d0"),
+    title: themeToken(themeId, "--bezel-text"),
+    subtitle: themeToken(themeId, "--text-muted"),
+    logo: themeToken(themeId, "--accent"),
+    accent: themeToken(themeId, "--accent-bright"),
+    accentSoft: `color-mix(in srgb, ${themeToken(themeId, "--solid-bg")} 16%, transparent)`,
+    border: themeToken(themeId, "--border-subtle"),
+    divider: themeToken(themeId, "--border"),
   };
 }
 

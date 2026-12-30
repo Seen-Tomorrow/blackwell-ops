@@ -1,56 +1,56 @@
 /* ── Shared theme surfaces — reusable across tabs ─── */
 .theme-surface {
-  background: var(--theme-panel);
+  background: var(--surface);
   /* Hairline frame from theme tokens (accent-tinted; not white glass) */
-  border: 1px solid var(--theme-frame-border, var(--theme-border-subtle));
+  border: 1px solid var(--border-subtle);
 }
 
 .theme-surface-header {
-  background: var(--theme-panel-accent);
-  border-color: var(--theme-frame-border, var(--theme-border-subtle));
+  background: var(--surface-sunken);
+  border-color: var(--border-subtle);
 }
 
 .theme-surface-row {
-  background: var(--theme-eject-card-bg);
-  border: 1px solid var(--theme-eject-card-border);
+  background: color-mix(in srgb, var(--surface) 45%, transparent);
+  border: 1px solid var(--border-subtle);
   transition: border-color 0.15s ease, background 0.15s ease;
 }
 
 .theme-surface-row:hover {
-  border-color: var(--theme-eject-card-hover-border);
-  background: var(--theme-eject-card-hover-bg);
+  border-color: var(--border-strong);
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
 }
 
 .theme-surface-inset {
-  background: var(--theme-panel-accent);
-  border: 1px solid var(--theme-frame-border, var(--theme-border-subtle));
+  background: var(--surface-sunken);
+  border: 1px solid var(--border-subtle);
 }
 
 /* Model Hub split panels — themed hairline instead of white stealth rings */
 [data-model-hub] .theme-surface.divide-x > * + * {
-  border-left-color: var(--theme-border-subtle);
+  border-left-color: var(--border-subtle);
 }
 
 .theme-input {
-  background: var(--theme-panel-accent);
-  color: var(--theme-text);
-  border: 1px solid var(--theme-chip-border);
+  background: var(--surface-sunken);
+  color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--border-subtle));
 }
 
 .theme-input:focus {
-  border-color: var(--theme-chip-active-border);
+  border-color: color-mix(in srgb, var(--solid-bg) 52%, transparent);
   outline: none;
 }
 
 .theme-input::placeholder {
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
 }
 
 /* ENGINE LOGS — slot switcher (wrap grid, scales to many engines) */
 .engine-logs-switcher__count {
   font-size: var(--type-tiny);
   font-family: var(--font-mono);
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   white-space: nowrap;
 }
 
@@ -58,37 +58,37 @@
   padding: 0.2rem 0.5rem;
   font-size: var(--type-tiny);
   font-family: var(--font-mono);
-  border: 1px solid var(--theme-chip-border);
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--border-subtle));
   border-radius: 2px;
-  color: var(--theme-chip-text);
-  background: var(--theme-chip-bg);
+  color: var(--text-muted);
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
   transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
 }
 
 .engine-logs-switcher__ansi-toggle:hover {
-  border-color: var(--theme-chip-hover-border);
-  color: var(--theme-chip-hover-text);
+  border-color: color-mix(in srgb, var(--solid-bg) 48%, transparent);
+  color: var(--solid-ink);
 }
 
 .engine-logs-switcher__ansi-toggle--on {
-  border-color: var(--theme-chip-active-border);
-  background: var(--theme-chip-active-bg);
-  color: var(--theme-chip-active-text);
+  border-color: color-mix(in srgb, var(--solid-bg) 52%, transparent);
+  background: color-mix(in srgb, var(--solid-bg) 14%, transparent);
+  color: var(--solid-ink);
 }
 
 .engine-logs-switcher__clear-all {
   padding: 0.2rem 0.5rem;
   font-size: var(--type-tiny);
   font-family: var(--font-mono);
-  color: var(--theme-text-muted);
-  border: 1px solid color-mix(in srgb, var(--theme-border) 80%, transparent);
+  color: var(--text-muted);
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
   border-radius: 2px;
   transition: color 0.15s ease, border-color 0.15s ease;
 }
 
 .engine-logs-switcher__clear-all:hover:not(:disabled) {
-  color: var(--fixed-red-400);
-  border-color: var(--fixed-red-400-a45);
+  color: color-mix(in srgb, var(--data-hot) 82%, #fff);
+  border-color: color-mix(in srgb, var(--data-hot) 45%, transparent);
 }
 
 .engine-logs-switcher__clear-all:disabled {
@@ -101,7 +101,7 @@
   font-size: var(--type-tiny);
   font-family: var(--font-mono);
   letter-spacing: 0.06em;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
 }
 
 .engine-logs-switcher__search {
@@ -118,16 +118,16 @@
   padding: 0.2rem 0.5rem;
   font-size: var(--type-tiny);
   font-family: var(--font-mono);
-  border: 1px solid var(--fixed-amber-400-a35);
+  border: 1px solid color-mix(in srgb, var(--data-engram) 35%, transparent);
   border-radius: 2px;
-  color: color-mix(in srgb, var(--fixed-amber-400) 85%, var(--theme-text-muted) 15%);
+  color: color-mix(in srgb, var(--data-engram) 85%, var(--text-muted) 15%);
   transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
 }
 
 .engine-logs-switcher__reset-search:hover:not(:disabled) {
-  color: var(--fixed-amber-400);
-  border-color: var(--fixed-amber-400-a6);
-  background: var(--fixed-amber-400-a1);
+  color: var(--data-engram);
+  border-color: color-mix(in srgb, var(--data-engram) 60%, transparent);
+  background: color-mix(in srgb, var(--data-engram) 10%, transparent);
 }
 
 .engine-logs-switcher__reset-search:disabled {
@@ -143,7 +143,7 @@
 
 [data-engine-logs] .text-white,
 [data-engine-logs] .text-white\/80 {
-  color: var(--theme-text);
+  color: var(--text);
 }
 
 /* (Also covered before: the 100% stealth-muted utility died with the paint
@@ -153,31 +153,31 @@
 
 .hw-mon .theme-surface .text-white,
 .hw-mon .theme-surface .text-white\/80 {
-  color: var(--theme-text);
+  color: var(--text);
 }
 
 /* Gunmetal industrial face — same stack as the app header and bezel frame. */
 .industrial-panel-face {
-  background-color: var(--theme-industrial-bg);
+  background-color: var(--bezel);
   background-image:
-    var(--theme-industrial-texture-active),
-    var(--theme-industrial-face-gradient, none);
-  border: 1px solid color-mix(in srgb, var(--theme-bezel-edge-lo) 55%, var(--theme-border));
+    var(--bezel-tex-active),
+    var(--bezel-sheen-active);
+  border: 1px solid color-mix(in srgb, var(--edge-lo) 55%, var(--border));
   border-radius: 2px;
   box-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--theme-bezel-edge-hi) 45%, transparent),
-    inset 0 -1px 0 color-mix(in srgb, var(--theme-bezel-edge-lo) 40%, transparent);
+    inset 0 1px 0 color-mix(in srgb, var(--edge-hi) 45%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, var(--edge-lo) 40%, transparent);
 }
 
 /* CONFIG subtabs share the gunmetal face: Runtime/Secrets cards and Recovery panels.
    Rows keep their own hover rules. */
 [data-config-page] .theme-surface-row,
 [data-config-page] .config-form-panel {
-  background-color: var(--theme-industrial-bg);
+  background-color: var(--bezel);
   background-image:
-    var(--theme-industrial-texture-active),
-    var(--theme-industrial-face-gradient, none);
-  border: 1px solid color-mix(in srgb, var(--theme-bezel-edge-lo) 55%, var(--theme-border));
+    var(--bezel-tex-active),
+    var(--bezel-sheen-active);
+  border: 1px solid color-mix(in srgb, var(--edge-lo) 55%, var(--border));
   border-radius: 2px;
 }
 

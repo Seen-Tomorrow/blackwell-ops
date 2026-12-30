@@ -150,7 +150,7 @@ export default function SecretsConfig() {
                   className={`type-micro font-mono px-1.5 py-0.5 rounded-sm border flex-shrink-0 ${
                     slot.configured
                       ? "cfg-bord--acc--a40 cfg-acc--a90 cfg-fill--a10"
-                      : "border-[color:var(--theme-frame-border-strong)] cfg-mut"
+                      : "border-[color:var(--border-strong)] cfg-mut"
                   }`}
                 >
                   {slot.configured ? "SET" : "NOT SET"}

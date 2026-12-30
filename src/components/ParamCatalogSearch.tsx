@@ -195,7 +195,7 @@ export default function ParamCatalogSearch({
               <div
                 key={rowKey}
                 className={`config-provider-card rounded-sm transition-colors ${
-                  status !== "free" ? "opacity-50" : "hover:border-[color:var(--theme-chip-hover-border)]"
+                  status !== "free" ? "opacity-50" : "hover:border-[color:var(--border-strong)]"
                 }`}
               >
                 <div className="flex items-center gap-2 px-3 pt-2.5 pb-1">

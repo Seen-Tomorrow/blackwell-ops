@@ -3,8 +3,8 @@
   flex-direction: column;
   min-height: 0;
   border-radius: 6px;
-  border: 1px solid var(--theme-border);
-  background: color-mix(in srgb, var(--theme-panel) 84%, transparent);
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 84%, transparent);
   overflow: hidden;
 }
 
@@ -14,12 +14,12 @@
   justify-content: space-between;
   gap: 8px;
   padding: 7px 10px;
-  border-bottom: 1px solid var(--theme-border);
+  border-bottom: 1px solid var(--border);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   font-weight: 700;
   letter-spacing: 0.06em;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
 }
 
 .body {
@@ -37,14 +37,14 @@
   text-align: center;
   font-family: var(--font-mono);
   font-size: var(--type-micro);
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   padding: 16px;
 }
 
 .turnCard {
   border-radius: 5px;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 85%, transparent);
-  background: color-mix(in srgb, var(--theme-bg) 75%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
+  background: color-mix(in srgb, var(--bg) 75%, transparent);
   padding: 7px 8px;
   display: flex;
   flex-direction: column;
@@ -58,13 +58,13 @@
   gap: 6px;
   font-family: var(--font-mono);
   font-size: var(--type-hairline);
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
 }
 
 .fileCard {
   border-radius: 4px;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 70%, transparent);
-  background: color-mix(in srgb, var(--theme-panel) 60%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  background: color-mix(in srgb, var(--surface) 60%, transparent);
   font-family: var(--font-mono);
   font-size: var(--type-hairline);
 }
@@ -83,26 +83,26 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   flex: 1 1 auto;
-  color: var(--theme-text);
+  color: var(--text);
 }
 
 .fileReverted {
   text-decoration: line-through;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
 }
 
 .statAdd {
-  color: var(--theme-accent-bright);
+  color: var(--accent-bright);
 }
 
 .statDel {
-  color: var(--theme-danger);
+  color: var(--danger);
 }
 
 .diffPre {
   margin: 0;
   padding: 6px 8px;
-  border-top: 1px solid color-mix(in srgb, var(--theme-border) 60%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
   max-height: 220px;
   overflow: auto;
   white-space: pre;
@@ -110,19 +110,19 @@
 }
 
 .diffLineAdd {
-  color: var(--theme-accent-bright);
-  background: color-mix(in srgb, var(--theme-accent) 10%, transparent);
+  color: var(--accent-bright);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
   display: block;
 }
 
 .diffLineDel {
-  color: var(--theme-danger);
-  background: color-mix(in srgb, var(--theme-danger) 10%, transparent);
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
   display: block;
 }
 
 .diffLineMeta {
-  color: var(--theme-info);
+  color: var(--info);
   display: block;
 }
 
@@ -132,15 +132,15 @@
   font-weight: 600;
   padding: 2px 7px;
   border-radius: 4px;
-  border: 1px solid var(--theme-border);
-  background: var(--theme-bg);
-  color: var(--theme-text);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
   cursor: pointer;
 }
 
 .btn:hover:not(:disabled) {
-  border-color: var(--theme-warn);
-  color: var(--theme-warn);
+  border-color: var(--warn);
+  color: var(--warn);
 }
 
 .btn:disabled {

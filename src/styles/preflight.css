@@ -14,7 +14,7 @@
   gap: 8px 16px;
   min-width: 0;
   padding-top: 8px;
-  border-top: 1px solid color-mix(in srgb, var(--theme-border) 70%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
 }
 
 /* One continuous block: TASK + PROMPT CACHE + DISK occupy one full-width top row;
@@ -27,9 +27,9 @@
     "tweaks";
   gap: 0;
   padding: 0;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 55%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
   border-radius: 3px;
-  background: color-mix(in srgb, var(--theme-panel-accent) 30%, transparent);
+  background: color-mix(in srgb, var(--surface-sunken) 30%, transparent);
   overflow: hidden;
 }
 
@@ -41,7 +41,7 @@
 }
 
 .cockpit-instruments--row > * + * {
-  border-top: 1px solid color-mix(in srgb, var(--theme-border) 55%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
 }
 
 /* TASK + PROMPT CACHE + DISK share this compartment, inline on one row and wrapping cleanly. */
@@ -79,9 +79,9 @@
 .cockpit-instrument-group,
 .cockpit-instrument--tweaks {
   padding: 6px 8px;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 55%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
   border-radius: 2px;
-  background: color-mix(in srgb, var(--theme-panel-accent) 35%, transparent);
+  background: color-mix(in srgb, var(--surface-sunken) 35%, transparent);
 }
 
 .cockpit-instrument--batch {
@@ -134,7 +134,7 @@
 
 .cockpit-instrument__warn {
   flex-shrink: 0;
-  color: var(--theme-warn);
+  color: var(--warn);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.08em;
@@ -184,9 +184,9 @@
 .cockpit-instruments--standalone {
   margin-bottom: 8px;
   padding: 8px;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 60%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
   border-radius: 2px;
-  background: color-mix(in srgb, var(--theme-panel-accent) 40%, transparent);
+  background: color-mix(in srgb, var(--surface-sunken) 40%, transparent);
 }
 
 .cockpit-instrument {
@@ -228,15 +228,15 @@
 }
 
 .cockpit-instrument__head--toggle:hover .cockpit-instrument__label {
-  color: var(--theme-accent-bright);
+  color: var(--accent-bright);
 }
 
 .cockpit-instrument__head--toggle:hover .cockpit-instrument__chevron {
-  color: var(--theme-accent-bright);
+  color: var(--accent-bright);
 }
 
 .cockpit-instrument__head--toggle:focus-visible {
-  outline: 1px solid var(--theme-accent);
+  outline: 1px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -255,7 +255,7 @@
 
 .cockpit-instrument__label {
   flex-shrink: 0;
-  color: var(--theme-accent);
+  color: var(--accent);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.14em;
@@ -265,7 +265,7 @@
 .cockpit-instrument__state {
   margin-left: auto;
   flex-shrink: 0;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.08em;
@@ -314,9 +314,9 @@
   right: 0;
   background: linear-gradient(
     90deg,
-    color-mix(in srgb, var(--theme-electric-blue) 30%, transparent),
-    color-mix(in srgb, var(--theme-accent) 30%, transparent),
-    color-mix(in srgb, var(--theme-warn) 30%, transparent)
+    color-mix(in srgb, var(--tel-ram) 30%, transparent),
+    color-mix(in srgb, var(--accent) 30%, transparent),
+    color-mix(in srgb, var(--warn) 30%, transparent)
   );
   opacity: 0.6;
 }
@@ -324,11 +324,11 @@
 .cockpit-batch__band {
   background: linear-gradient(
     90deg,
-    color-mix(in srgb, var(--theme-electric-blue) 70%, transparent),
-    color-mix(in srgb, var(--theme-accent) 70%, transparent),
-    color-mix(in srgb, var(--theme-warn) 70%, transparent)
+    color-mix(in srgb, var(--tel-ram) 70%, transparent),
+    color-mix(in srgb, var(--accent) 70%, transparent),
+    color-mix(in srgb, var(--warn) 70%, transparent)
   );
-  box-shadow: 0 0 8px color-mix(in srgb, var(--theme-accent-glow) 60%, transparent);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent-glow) 60%, transparent);
 }
 
 .cockpit-batch__mark-wrap {
@@ -361,23 +361,23 @@
   height: 14px;
   transform: translateX(-50%);
   border-radius: 1px;
-  background: color-mix(in srgb, var(--theme-text-muted) 55%, transparent);
+  background: color-mix(in srgb, var(--text-muted) 55%, transparent);
 }
 
 .cockpit-batch__mark--latency::before {
-  background: var(--theme-electric-blue);
+  background: var(--tel-ram);
 }
 
 .cockpit-batch__mark--balance::before {
-  background: var(--theme-accent-bright);
+  background: var(--accent-bright);
 }
 
 .cockpit-batch__mark--speed::before {
-  background: var(--theme-warn);
+  background: var(--warn);
 }
 
 .cockpit-batch__mark--active::before {
-  box-shadow: 0 0 6px color-mix(in srgb, var(--theme-accent-glow) 80%, transparent);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--accent-glow) 80%, transparent);
 }
 
 .cockpit-batch__mark-label {
@@ -385,7 +385,7 @@
   left: 50%;
   top: calc(100% + 5px);
   transform: translateX(-50%);
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.06em;
@@ -393,7 +393,7 @@
 }
 
 .cockpit-batch__mark-label--active {
-  color: var(--theme-text);
+  color: var(--text);
 }
 
 /* One stop = value label + thumb, so the value rides its thumb (including the
@@ -412,7 +412,7 @@
   top: 10px;
   left: 50%;
   transform: translateX(-50%);
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-hairline);
   font-weight: 700;
@@ -423,11 +423,11 @@
 }
 
 .cockpit-batch__value--ub {
-  color: var(--theme-electric-blue);
+  color: var(--tel-ram);
 }
 
 .cockpit-batch__value--b {
-  color: var(--theme-warn);
+  color: var(--warn);
 }
 
 /* Same solid 16px block as the discrete thumbs — BATCH keeps the colour, the letters
@@ -445,30 +445,30 @@
   padding: 0;
   border: 0;
   border-radius: 2px;
-  background: var(--theme-accent-bright);
-  color: var(--theme-chip-solid-text);
+  background: var(--accent-bright);
+  color: var(--solid-text);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   font-weight: 700;
   letter-spacing: 0;
   cursor: grab;
-  box-shadow: 0 0 6px color-mix(in srgb, var(--theme-accent-glow) 70%, transparent);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--accent-glow) 70%, transparent);
   touch-action: none;
   transition: transform 0.12s ease, box-shadow 0.12s ease;
 }
 
 .cockpit-batch__thumb--ub {
-  background: var(--theme-electric-blue);
+  background: var(--tel-ram);
 }
 
 .cockpit-batch__thumb--b {
-  background: var(--theme-warn);
+  background: var(--warn);
 }
 
 .cockpit-batch__thumb--dragging,
 .cockpit-batch__thumb:active {
   cursor: grabbing;
-  box-shadow: 0 0 8px color-mix(in srgb, var(--theme-accent-glow) 80%, transparent);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent-glow) 80%, transparent);
 }
 
 /* Collided stops sit side by side on the rail — stacking them vertically collided
@@ -489,7 +489,7 @@
   align-items: center;
   gap: 5px;
   min-width: 0;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
 }
@@ -499,22 +499,22 @@
   align-items: center;
   gap: 3px;
   padding: 2px 6px;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 75%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
   border-radius: 2px;
-  background: color-mix(in srgb, var(--theme-panel-accent) 70%, transparent);
-  color: var(--theme-text);
+  background: color-mix(in srgb, var(--surface-sunken) 70%, transparent);
+  color: var(--text);
   line-height: 1.35;
 }
 
 .cockpit-instrument__finger-key {
-  color: color-mix(in srgb, var(--theme-text-muted) 80%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 80%, transparent);
   letter-spacing: 0.06em;
 }
 
 .cockpit-instrument__finger-item--tuned {
-  color: var(--theme-warn);
-  border-color: color-mix(in srgb, var(--theme-warn) 35%, transparent);
-  background: color-mix(in srgb, var(--theme-warn) 8%, transparent);
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 35%, transparent);
+  background: color-mix(in srgb, var(--warn) 8%, transparent);
 }
 
 /* ── Sampler exact-values drawer ──────────────────────────────────── */
@@ -526,9 +526,9 @@
   width: 100%;
   min-width: 0;
   padding: 6px 8px;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 70%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
   border-radius: 2px;
-  background: color-mix(in srgb, var(--theme-panel-accent) 80%, transparent);
+  background: color-mix(in srgb, var(--surface-sunken) 80%, transparent);
 }
 
 .cockpit-instrument__drawer-row {
@@ -542,7 +542,7 @@
   flex-shrink: 0;
   width: 7.5rem;
   overflow: hidden;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.06em;
@@ -560,24 +560,24 @@
 
 .cockpit-instrument__value {
   padding: 1px 5px;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 80%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
   border-radius: 2px;
   background: transparent;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   cursor: pointer;
 }
 
 .cockpit-instrument__value:hover {
-  color: var(--theme-text);
-  border-color: color-mix(in srgb, var(--theme-accent) 45%, transparent);
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
 }
 
 .cockpit-instrument__value--active {
-  color: var(--theme-chip-active-text);
-  background: var(--theme-chip-active-bg);
-  border-color: var(--theme-chip-active-border);
+  color: var(--solid-ink);
+  background: color-mix(in srgb, var(--solid-bg) 14%, transparent);
+  border-color: color-mix(in srgb, var(--solid-bg) 52%, transparent);
 }
 
 /* ── TWEAKS rows ──────────────────────────────────────────────────── */
@@ -604,7 +604,7 @@
 .cockpit-tweak-label {
   min-width: 0;
   overflow: hidden;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.04em;
@@ -614,7 +614,7 @@
 }
 
 .cockpit-tweak-label--tuned {
-  color: var(--theme-warn);
+  color: var(--warn);
 }
 
 .cockpit-tweaks-col .segment-switch {
@@ -630,14 +630,14 @@
   gap: 4px 6px;
   min-width: 0;
   padding: 4px 8px;
-  border-top: 1px solid color-mix(in srgb, var(--theme-border) 65%, transparent);
-  border-bottom: 1px solid color-mix(in srgb, var(--theme-border) 45%, transparent);
-  background: color-mix(in srgb, var(--theme-panel-accent) 55%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 45%, transparent);
+  background: color-mix(in srgb, var(--surface-sunken) 55%, transparent);
 }
 
 .preflight-strip__brand {
   flex-shrink: 0;
-  color: var(--theme-accent-bright);
+  color: var(--accent-bright);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.16em;
@@ -648,7 +648,7 @@
   width: 1px;
   height: 0.85rem;
   flex-shrink: 0;
-  background: color-mix(in srgb, var(--theme-border) 85%, transparent);
+  background: color-mix(in srgb, var(--border) 85%, transparent);
 }
 
 .preflight-strip__token {
@@ -666,23 +666,23 @@
 }
 
 .preflight-strip__token--muted {
-  color: color-mix(in srgb, var(--theme-text-muted) 72%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 72%, transparent);
 }
 
 .preflight-strip__token--text {
-  color: var(--theme-text);
+  color: var(--text);
 }
 
 .preflight-strip__token--tuned {
-  color: var(--theme-warn);
-  border-color: color-mix(in srgb, var(--theme-warn) 32%, transparent);
-  background: color-mix(in srgb, var(--theme-warn) 8%, transparent);
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 32%, transparent);
+  background: color-mix(in srgb, var(--warn) 8%, transparent);
 }
 
 .preflight-strip__token--compat {
-  color: var(--theme-danger);
-  border-color: color-mix(in srgb, var(--theme-danger) 34%, transparent);
-  background: color-mix(in srgb, var(--theme-danger) 8%, transparent);
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 34%, transparent);
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
 }
 
 .preflight-strip__token--action {
@@ -690,7 +690,7 @@
 }
 
 .preflight-strip__token--action:hover {
-  border-color: color-mix(in srgb, var(--theme-warn) 55%, transparent);
+  border-color: color-mix(in srgb, var(--warn) 55%, transparent);
 }
 
 .preflight-strip__actions {
@@ -703,10 +703,10 @@
 
 .preflight-strip__add {
   padding: 2px 7px;
-  border: 1px solid color-mix(in srgb, var(--theme-accent) 38%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 38%, transparent);
   border-radius: 2px;
-  background: color-mix(in srgb, var(--theme-accent) 6%, transparent);
-  color: var(--theme-accent);
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  color: var(--accent);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.08em;
@@ -714,8 +714,8 @@
 }
 
 .preflight-strip__add:hover {
-  color: var(--theme-accent-bright);
-  border-color: color-mix(in srgb, var(--theme-accent) 60%, transparent);
+  color: var(--accent-bright);
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
 }
 
 .preflight-strip__service {
@@ -723,10 +723,10 @@
   align-items: center;
   gap: 6px;
   padding: 2px 7px;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 85%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
   border-radius: 2px;
   background: transparent;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.08em;
@@ -735,27 +735,27 @@
 
 .preflight-strip__service:hover,
 .preflight-strip__service--open {
-  color: var(--theme-accent-bright);
-  border-color: color-mix(in srgb, var(--theme-accent) 50%, transparent);
-  background: color-mix(in srgb, var(--theme-accent) 8%, transparent);
+  color: var(--accent-bright);
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
 .preflight-strip__service-count {
-  color: var(--theme-text);
+  color: var(--text);
 }
 
 .preflight-strip__service-action {
-  color: var(--theme-accent);
+  color: var(--accent);
 }
 
 /* ══ USER'S EXTRA ═══════════════════════════════════════════════════ */
 
 .service-bay {
-  border: 1px solid color-mix(in srgb, var(--theme-border) 70%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
   border-radius: 2px;
   margin-top: 6px;
   padding: 6px 8px 8px;
-  background: color-mix(in srgb, var(--theme-panel-accent) 45%, transparent);
+  background: color-mix(in srgb, var(--surface-sunken) 45%, transparent);
 }
 
 .service-bay__bar {
@@ -767,7 +767,7 @@
 }
 
 .service-bay__title {
-  color: var(--theme-accent-bright);
+  color: var(--accent-bright);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.14em;
@@ -784,7 +784,7 @@
 
 .service-bay__empty {
   padding: 14px 4px;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.06em;

@@ -24,14 +24,14 @@
 /* LOADING / NO FOLDER placeholder lines (stealth-muted) */
 .dl-paths-state {
   font-size: var(--type-label);
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
 }
 
 /* Path error banner (telemetry-red/30 border, /5 fill, red text) */
 .dl-paths-error {
-  border-color: color-mix(in srgb, var(--theme-danger) 30%, transparent);
-  background: color-mix(in srgb, var(--theme-danger) 5%, transparent);
-  color: var(--theme-danger);
+  border-color: color-mix(in srgb, var(--danger) 30%, transparent);
+  background: color-mix(in srgb, var(--danger) 5%, transparent);
+  color: var(--danger);
   font-size: var(--type-tiny);
 }
 
@@ -40,18 +40,18 @@
 /* Action-error line (red-400/80) */
 .dl-mgr-error {
   font-size: var(--type-tiny);
-  color: color-mix(in srgb, var(--theme-danger) 80%, transparent);
+  color: color-mix(in srgb, var(--danger) 80%, transparent);
 }
 
 /* "Download manager" heading (stealth-muted) */
 .dl-mgr-heading {
   font-size: var(--type-label);
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
 }
 
 /* "N active" count (stealth-muted/50) */
 .dl-mgr-active {
-  color: color-mix(in srgb, var(--theme-text-muted) 50%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 50%, transparent);
 }
 
 /* QUEUE / HISTORY / SIZE tabs (micro type) */
@@ -62,24 +62,24 @@
 /* Caption line (stealth-muted/50) */
 .dl-mgr-caption {
   font-size: var(--type-micro);
-  color: color-mix(in srgb, var(--theme-text-muted) 50%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 50%, transparent);
 }
 
 /* Empty-state text (stealth-muted/60) */
 .dl-mgr-empty {
   font-size: var(--type-label);
-  color: color-mix(in srgb, var(--theme-text-muted) 60%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 60%, transparent);
 }
 
 /* History row (stealth-border/40 border) */
 .dl-mgr-history {
-  border-color: color-mix(in srgb, var(--theme-border) 40%, transparent);
+  border-color: color-mix(in srgb, var(--border) 40%, transparent);
 }
 
 /* History model name (white/80) */
 .dl-mgr-history-name {
   font-size: var(--type-tiny);
-  color: color-mix(in srgb, var(--theme-text) 80%, transparent);
+  color: color-mix(in srgb, var(--text) 80%, transparent);
 }
 
 /* History kind badge — HEADER (cyan) / FULL (muted) */
@@ -91,22 +91,22 @@
 .dl-mgr-history-file {
   margin-top: 2px;
   font-size: var(--type-micro);
-  color: color-mix(in srgb, var(--theme-text-muted) 82%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 82%, transparent);
 }
 
 /* History status/size meta line (stealth-muted/70) */
 .dl-mgr-history-meta {
   font-size: var(--type-micro);
-  color: color-mix(in srgb, var(--theme-text-muted) 70%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 70%, transparent);
 }
 
 .dl-mgr-history-time {
-  color: color-mix(in srgb, var(--theme-text-muted) 55%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 55%, transparent);
 }
 
 .dl-mgr-history--group {
-  border-color: color-mix(in srgb, var(--theme-border) 55%, transparent);
-  background: color-mix(in srgb, var(--theme-text) 2%, transparent);
+  border-color: color-mix(in srgb, var(--border) 55%, transparent);
+  background: color-mix(in srgb, var(--text) 2%, transparent);
 }
 
 .dl-group-children--history {
@@ -119,7 +119,7 @@
   gap: 1px;
   padding: 0.25rem 0.35rem;
   border-radius: 2px;
-  background: color-mix(in srgb, var(--theme-text) 3%, transparent);
+  background: color-mix(in srgb, var(--text) 3%, transparent);
 }
 
 .dl-hist-child .dl-mgr-history-file {
@@ -127,104 +127,104 @@
 }
 
 .dl-hist-status--ok {
-  color: var(--theme-accent);
+  color: var(--accent);
 }
 
 .dl-hist-status--warn {
-  color: var(--theme-warn);
+  color: var(--warn);
 }
 
 .dl-hist-status--danger {
-  color: var(--theme-danger);
+  color: var(--danger);
 }
 
 /* RECOVER LOST SHARDS button (stealth-muted/30 border, /70 text, hover /60 border) */
 .dl-mgr-recover {
-  border-color: color-mix(in srgb, var(--theme-text-muted) 30%, transparent);
-  color: color-mix(in srgb, var(--theme-text-muted) 70%, transparent);
+  border-color: color-mix(in srgb, var(--text-muted) 30%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 70%, transparent);
   font-size: var(--type-tiny);
 }
 
 .dl-mgr-recover:hover {
-  border-color: color-mix(in srgb, var(--theme-text-muted) 60%, transparent);
-  color: var(--theme-text-muted);
+  border-color: color-mix(in srgb, var(--text-muted) 60%, transparent);
+  color: var(--text-muted);
 }
 
 /* ── ModelHubSearch ──────────────────────────────────────── */
 
 /* Toast (nv-green/20 fill, /40 border, accent text) */
 .hub-toast {
-  background: color-mix(in srgb, var(--theme-accent) 20%, transparent);
-  border-color: color-mix(in srgb, var(--theme-accent) 40%, transparent);
-  color: var(--theme-accent);
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  color: var(--accent);
   font-size: var(--type-body);
 }
 
 /* Confirm modal (yellow-400/30 border) */
 .hub-confirm {
-  border-color: color-mix(in srgb, var(--theme-warn) 30%, transparent);
+  border-color: color-mix(in srgb, var(--warn) 30%, transparent);
 }
 
 /* Confirm title (yellow-400) */
 .hub-confirm-title {
   font-size: var(--type-body);
-  color: var(--theme-warn);
+  color: var(--warn);
 }
 
 /* Confirm fallback type line (stealth-muted) */
 .hub-confirm-fallback {
   font-size: var(--type-body);
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
 }
 
 /* Confirm CANCEL button (stealth-border/60 border, muted text, hover /10 fill) */
 .hub-confirm-cancel {
-  border-color: color-mix(in srgb, var(--theme-border) 60%, transparent);
-  color: var(--theme-text-muted);
+  border-color: color-mix(in srgb, var(--border) 60%, transparent);
+  color: var(--text-muted);
   font-size: var(--type-body);
 }
 
 .hub-confirm-cancel:hover {
-  background: color-mix(in srgb, var(--theme-text-muted) 10%, transparent);
+  background: color-mix(in srgb, var(--text-muted) 10%, transparent);
 }
 
 /* Confirm UPDATE/REPLACE button (yellow-400/20 fill, /40 border, warn text, hover /30) */
 .hub-confirm-go {
-  background: color-mix(in srgb, var(--theme-warn) 20%, transparent);
-  color: var(--theme-warn);
-  border-color: color-mix(in srgb, var(--theme-warn) 40%, transparent);
+  background: color-mix(in srgb, var(--warn) 20%, transparent);
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 40%, transparent);
   font-size: var(--type-body);
 }
 
 .hub-confirm-go:hover {
-  background: color-mix(in srgb, var(--theme-warn) 30%, transparent);
+  background: color-mix(in srgb, var(--warn) 30%, transparent);
 }
 
 /* SEARCH button (nv-green/20 fill, /40 border, accent text, hover /30) */
 .hub-searchbar-btn {
-  background: color-mix(in srgb, var(--theme-accent) 20%, transparent);
-  color: var(--theme-accent);
-  border-color: color-mix(in srgb, var(--theme-accent) 40%, transparent);
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
 }
 
 .hub-searchbar-btn:hover {
-  background: color-mix(in srgb, var(--theme-accent) 30%, transparent);
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
 /* Results panel header rule (stealth-border/40) */
 .hub-results-head {
-  border-color: color-mix(in srgb, var(--theme-border) 40%, transparent);
+  border-color: color-mix(in srgb, var(--border) 40%, transparent);
 }
 
 /* RESULTS (N) count (stealth-muted) */
 .hub-results-count {
   font-size: var(--type-label);
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
 }
 
 /* Empty-results placeholder (stealth-muted/50) */
 .hub-empty {
-  color: color-mix(in srgb, var(--theme-text-muted) 50%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 50%, transparent);
 }
 
 .hub-empty-text {
@@ -233,75 +233,75 @@
 
 /* SEARCHING / LOADING busy pulse (nv-green) */
 .hub-busy {
-  color: var(--theme-accent);
+  color: var(--accent);
 }
 
 /* Detail header rule (stealth-border/40) */
 .hub-detail-head {
-  border-color: color-mix(in srgb, var(--theme-border) 40%, transparent);
+  border-color: color-mix(in srgb, var(--border) 40%, transparent);
 }
 
 /* Detail author (stealth-muted) */
 .hub-detail-author {
   font-size: var(--type-label);
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
 }
 
 /* CHECK UPDATES button (yellow-400/30 border, /80 text, hover /10 fill + full warn) */
 .hub-detail-check {
-  border-color: color-mix(in srgb, var(--theme-warn) 30%, transparent);
-  color: color-mix(in srgb, var(--theme-warn) 80%, transparent);
+  border-color: color-mix(in srgb, var(--warn) 30%, transparent);
+  color: color-mix(in srgb, var(--warn) 80%, transparent);
   font-size: var(--type-tiny);
 }
 
 .hub-detail-check:hover {
-  background: color-mix(in srgb, var(--theme-warn) 10%, transparent);
-  color: var(--theme-warn);
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
+  color: var(--warn);
 }
 
 /* VIEW ON HF button (telemetry-cyan/30 border, /80 text, hover /10 fill + full info) */
 .hub-detail-hf {
-  border-color: color-mix(in srgb, var(--theme-info) 30%, transparent);
-  color: color-mix(in srgb, var(--theme-info) 80%, transparent);
+  border-color: color-mix(in srgb, var(--info) 30%, transparent);
+  color: color-mix(in srgb, var(--info) 80%, transparent);
   font-size: var(--type-tiny);
 }
 
 .hub-detail-hf:hover {
-  background: color-mix(in srgb, var(--theme-info) 10%, transparent);
-  color: var(--theme-info);
+  background: color-mix(in srgb, var(--info) 10%, transparent);
+  color: var(--info);
 }
 
 /* Out-of-date banner rule (stealth-border/40) */
 .hub-detail-updates {
-  border-color: color-mix(in srgb, var(--theme-border) 40%, transparent);
+  border-color: color-mix(in srgb, var(--border) 40%, transparent);
 }
 
 /* Out-of-date banner text (yellow-400) */
 .hub-detail-updates-text {
   font-size: var(--type-label);
-  color: var(--theme-warn);
+  color: var(--warn);
 }
 
 /* Description block rule (stealth-border/40) */
 .hub-detail-desc {
-  border-color: color-mix(in srgb, var(--theme-border) 40%, transparent);
+  border-color: color-mix(in srgb, var(--border) 40%, transparent);
 }
 
 /* Description text (stealth-muted) */
 .hub-detail-desc-text {
   font-size: var(--type-body);
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
 }
 
 /* QUANTS heading (nv-green) */
 .hub-quant-head {
   font-size: var(--type-tiny);
-  color: var(--theme-accent);
+  color: var(--accent);
 }
 
 /* "dates…" loading suffix (stealth-muted/50) */
 .hub-quant-dates {
-  color: color-mix(in srgb, var(--theme-text-muted) 50%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 50%, transparent);
 }
 
 /* Quant file row containment + hover accent (nv-green/20 border) */
@@ -311,102 +311,102 @@
 }
 
 .hub-file:hover {
-  border-color: color-mix(in srgb, var(--theme-accent) 20%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 20%, transparent);
 }
 
 /* File size (stealth-muted/60) */
 .hub-file-size {
   font-size: var(--type-body);
-  color: color-mix(in srgb, var(--theme-text-muted) 60%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 60%, transparent);
 }
 
 /* File date (stealth-muted/50) */
 .hub-file-date {
   font-size: var(--type-tiny);
-  color: color-mix(in srgb, var(--theme-text-muted) 50%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 50%, transparent);
 }
 
 /* File date pending "…" (stealth-muted/30) */
 .hub-file-datespend {
   font-size: var(--type-tiny);
-  color: color-mix(in srgb, var(--theme-text-muted) 30%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 30%, transparent);
 }
 
 /* SHARDS badge (stealth-border/50 border, stealth-surface/60 fill, /70 text) */
 .hub-file-shards {
-  border-color: color-mix(in srgb, var(--theme-border) 50%, transparent);
-  background: color-mix(in srgb, var(--theme-panel) 60%, transparent);
-  color: color-mix(in srgb, var(--theme-text-muted) 70%, transparent);
+  border-color: color-mix(in srgb, var(--border) 50%, transparent);
+  background: color-mix(in srgb, var(--surface) 60%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 70%, transparent);
   font-size: var(--type-tiny);
 }
 
 /* "⚠ UPDATED" tag (yellow-400/70) */
 .hub-file-updated {
   font-size: var(--type-tiny);
-  color: color-mix(in srgb, var(--theme-warn) 70%, transparent);
+  color: color-mix(in srgb, var(--warn) 70%, transparent);
 }
 
 /* ✓ IDENTICAL match (nv-green text, /30 border, /10 fill) */
 .hub-file-match {
-  color: var(--theme-accent);
-  border-color: color-mix(in srgb, var(--theme-accent) 30%, transparent);
-  background: color-mix(in srgb, var(--theme-accent) 10%, transparent);
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
   font-size: var(--type-label);
 }
 
 /* ✓ ON DISK match (blue-400 text, /30 border, /10 fill) */
 .hub-file-disk {
-  color: var(--theme-info);
-  border-color: color-mix(in srgb, var(--theme-info) 30%, transparent);
-  background: color-mix(in srgb, var(--theme-info) 10%, transparent);
+  color: var(--info);
+  border-color: color-mix(in srgb, var(--info) 30%, transparent);
+  background: color-mix(in srgb, var(--info) 10%, transparent);
   font-size: var(--type-label);
 }
 
 /* PATCH button (cyan-400/20 fill, cyan text, /40 border, hover /30) */
 .hub-file-patch {
-  background: color-mix(in srgb, var(--theme-info) 20%, transparent);
-  color: var(--theme-info);
-  border-color: color-mix(in srgb, var(--theme-info) 40%, transparent);
+  background: color-mix(in srgb, var(--info) 20%, transparent);
+  color: var(--info);
+  border-color: color-mix(in srgb, var(--info) 40%, transparent);
   font-size: var(--type-label);
 }
 
 .hub-file-patch:hover {
-  background: color-mix(in srgb, var(--theme-info) 30%, transparent);
+  background: color-mix(in srgb, var(--info) 30%, transparent);
 }
 
 /* UPDATE button (yellow-400/20 fill, warn text, /40 border, hover /30) */
 .hub-file-update {
-  background: color-mix(in srgb, var(--theme-warn) 20%, transparent);
-  color: var(--theme-warn);
-  border-color: color-mix(in srgb, var(--theme-warn) 40%, transparent);
+  background: color-mix(in srgb, var(--warn) 20%, transparent);
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 40%, transparent);
   font-size: var(--type-label);
 }
 
 .hub-file-update:hover {
-  background: color-mix(in srgb, var(--theme-warn) 30%, transparent);
+  background: color-mix(in srgb, var(--warn) 30%, transparent);
 }
 
 /* DOWNLOAD button (nv-green/20 fill, accent text, /40 border, hover /30) */
 .hub-file-download {
-  background: color-mix(in srgb, var(--theme-accent) 20%, transparent);
-  color: var(--theme-accent);
-  border-color: color-mix(in srgb, var(--theme-accent) 40%, transparent);
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
   font-size: var(--type-label);
 }
 
 .hub-file-download:hover {
-  background: color-mix(in srgb, var(--theme-accent) 30%, transparent);
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
 /* No-GGUF empty line (stealth-muted/40) */
 .hub-file-empty {
   font-size: var(--type-body);
-  color: color-mix(in srgb, var(--theme-text-muted) 40%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 40%, transparent);
 }
 
 /* Detail placeholder (stealth-muted/30) */
 .hub-detail-empty {
-  color: color-mix(in srgb, var(--theme-text-muted) 30%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 30%, transparent);
 }
 
 .hub-detail-empty-text {
@@ -423,14 +423,14 @@
   width: 12px;
   height: 12px;
   flex-shrink: 0;
-  accent-color: var(--theme-accent);
+  accent-color: var(--accent);
   cursor: pointer;
 }
 
 /* Selected row tint */
 .hub-file--selected {
-  border-color: color-mix(in srgb, var(--theme-accent) 40%, transparent);
-  background: color-mix(in srgb, var(--theme-accent) 8%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
 /* Role badge — MAIN (accent) / DRAFT (warn) / SWAP (info) / sidecar + extra (muted) */
@@ -444,28 +444,28 @@
 }
 
 .hub-role--quant {
-  color: var(--theme-accent);
-  border-color: color-mix(in srgb, var(--theme-accent) 40%, transparent);
-  background: color-mix(in srgb, var(--theme-accent) 10%, transparent);
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 
 .hub-role--draft {
-  color: var(--theme-warn);
-  border-color: color-mix(in srgb, var(--theme-warn) 40%, transparent);
-  background: color-mix(in srgb, var(--theme-warn) 10%, transparent);
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 40%, transparent);
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
 }
 
 .hub-role--swap {
-  color: var(--theme-info);
-  border-color: color-mix(in srgb, var(--theme-info) 40%, transparent);
-  background: color-mix(in srgb, var(--theme-info) 10%, transparent);
+  color: var(--info);
+  border-color: color-mix(in srgb, var(--info) 40%, transparent);
+  background: color-mix(in srgb, var(--info) 10%, transparent);
 }
 
 .hub-role--aux,
 .hub-role--extra {
-  color: color-mix(in srgb, var(--theme-text-muted) 80%, transparent);
-  border-color: color-mix(in srgb, var(--theme-border) 60%, transparent);
-  background: color-mix(in srgb, var(--theme-panel) 50%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 80%, transparent);
+  border-color: color-mix(in srgb, var(--border) 60%, transparent);
+  background: color-mix(in srgb, var(--surface) 50%, transparent);
 }
 
 /* Repo folder chip — the thing the user matches against the HF page */
@@ -473,19 +473,19 @@
   flex-shrink: 0;
   font-family: inherit;
   font-size: var(--type-tiny);
-  color: color-mix(in srgb, var(--theme-text-muted) 55%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 55%, transparent);
 }
 
 /* Extra-row DOWNLOAD — same affordance, quieter chrome than a quant */
 .hub-file-extra {
-  background: color-mix(in srgb, var(--theme-text-muted) 12%, transparent);
-  color: color-mix(in srgb, var(--theme-text-muted) 90%, transparent);
-  border-color: color-mix(in srgb, var(--theme-border) 70%, transparent);
+  background: color-mix(in srgb, var(--text-muted) 12%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 90%, transparent);
+  border-color: color-mix(in srgb, var(--border) 70%, transparent);
   font-size: var(--type-label);
 }
 
 .hub-file-extra:hover {
-  background: color-mix(in srgb, var(--theme-text-muted) 22%, transparent);
+  background: color-mix(in srgb, var(--text-muted) 22%, transparent);
 }
 
 /* EXTRAS toggle in the QUANTS heading.
@@ -496,122 +496,122 @@
   font-size: var(--type-label);
   letter-spacing: 0.08em;
   padding: 2px 8px;
-  color: var(--theme-on-accent);
-  background: var(--theme-accent);
-  border-color: var(--theme-accent);
+  color: var(--solid-text);
+  background: var(--accent);
+  border-color: var(--accent);
 }
 
 .hub-extras-toggle:hover {
-  background: color-mix(in srgb, var(--theme-accent) 78%, var(--theme-text));
+  background: color-mix(in srgb, var(--accent) 78%, var(--text));
 }
 
 .hub-extras-toggle--on {
-  color: var(--theme-accent);
-  background: color-mix(in srgb, var(--theme-accent) 12%, transparent);
-  border-color: color-mix(in srgb, var(--theme-accent) 55%, transparent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
 }
 
 .hub-extras-toggle--on:hover {
-  background: color-mix(in srgb, var(--theme-accent) 20%, transparent);
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
 }
 
 /* EXTRAS section heading */
 .hub-extras-head {
   font-size: var(--type-tiny);
-  color: color-mix(in srgb, var(--theme-text-muted) 60%, transparent);
-  border-top: 1px solid color-mix(in srgb, var(--theme-border) 50%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 60%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
   padding-top: 6px;
 }
 
 /* Selection bar (multiselect → one confirm step) */
 .hub-selection-bar {
-  border-color: color-mix(in srgb, var(--theme-border) 50%, transparent);
-  background: color-mix(in srgb, var(--theme-panel) 70%, transparent);
+  border-color: color-mix(in srgb, var(--border) 50%, transparent);
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
 }
 
 .hub-selection-count {
   font-size: var(--type-tiny);
-  color: var(--theme-accent);
+  color: var(--accent);
 }
 
 .hub-selection-clear {
   font-size: var(--type-label);
-  color: color-mix(in srgb, var(--theme-text-muted) 70%, transparent);
-  border-color: color-mix(in srgb, var(--theme-border) 60%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 70%, transparent);
+  border-color: color-mix(in srgb, var(--border) 60%, transparent);
 }
 
 .hub-selection-clear:hover {
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
 }
 
 .hub-selection-download {
   font-size: var(--type-label);
-  color: var(--theme-accent);
-  border-color: color-mix(in srgb, var(--theme-accent) 40%, transparent);
-  background: color-mix(in srgb, var(--theme-accent) 15%, transparent);
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
 }
 
 .hub-selection-download:hover {
-  background: color-mix(in srgb, var(--theme-accent) 25%, transparent);
+  background: color-mix(in srgb, var(--accent) 25%, transparent);
 }
 
 /* Confirm modal — step 2: pick what to queue */
 .hub-confirm-sect {
   font-size: var(--type-tiny);
-  color: var(--theme-accent);
+  color: var(--accent);
 }
 
 .hub-confirm-sect--extras {
-  color: color-mix(in srgb, var(--theme-text-muted) 75%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 75%, transparent);
 }
 
 .hub-confirm-note {
   font-size: var(--type-tiny);
-  color: color-mix(in srgb, var(--theme-text-muted) 55%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 55%, transparent);
 }
 
 .hub-confirm-row {
-  border-bottom: 1px solid color-mix(in srgb, var(--theme-border) 30%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 30%, transparent);
 }
 
 .hub-confirm-row--extra:hover {
-  background: color-mix(in srgb, var(--theme-text-muted) 6%, transparent);
+  background: color-mix(in srgb, var(--text-muted) 6%, transparent);
 }
 
 .hub-confirm-status {
   font-size: var(--type-tiny);
-  color: color-mix(in srgb, var(--theme-text-muted) 60%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 60%, transparent);
 }
 
 .hub-confirm-total {
   font-size: var(--type-tiny);
-  color: var(--theme-text-muted);
-  border-top: 1px solid color-mix(in srgb, var(--theme-border) 50%, transparent);
+  color: var(--text-muted);
+  border-top: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
 }
 
 .hub-confirm-swap-note {
   font-size: var(--type-tiny);
-  color: var(--theme-info);
+  color: var(--info);
 }
 
 .hub-confirm-swap-toggle {
   font-size: var(--type-tiny);
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
 }
 
 .hub-confirm-swap-toggle--active {
-  color: var(--theme-info);
+  color: var(--info);
 }
 
 .hub-confirm-swap-tag {
   font-size: var(--type-tiny);
-  color: var(--theme-info);
+  color: var(--info);
 }
 
 .hub-confirm-row--swap-active {
-  background: color-mix(in srgb, var(--theme-info) 10%, transparent);
+  background: color-mix(in srgb, var(--info) 10%, transparent);
 }
 
 .hub-confirm-saved {
-  color: var(--theme-accent);
+  color: var(--accent);
 }

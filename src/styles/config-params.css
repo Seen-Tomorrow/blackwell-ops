@@ -28,55 +28,55 @@
    base (hover/focus/placeholder); no-op restatements are omitted. */
 
 /* ══ ink — 100% ═══════════════════════════════════════════════════ */
-.cfg-mut { color: var(--theme-text-muted); }
-.cfg-acc { color: var(--theme-accent); }
-.cfg-warn { color: var(--theme-warn); }
-.cfg-dng { color: var(--theme-danger); }
-.cfg-mut--a50 { color: color-mix(in srgb, var(--theme-text-muted) 50%, transparent); }
-.cfg-mut--a55 { color: color-mix(in srgb, var(--theme-text-muted) 55%, transparent); }
-.cfg-mut--a60 { color: color-mix(in srgb, var(--theme-text-muted) 60%, transparent); }
-.cfg-mut--a70 { color: color-mix(in srgb, var(--theme-text-muted) 70%, transparent); }
-.cfg-acc--a40 { color: color-mix(in srgb, var(--theme-accent) 40%, transparent); }
-.cfg-acc--a60 { color: color-mix(in srgb, var(--theme-accent) 60%, transparent); }
-.cfg-acc--a80 { color: color-mix(in srgb, var(--theme-accent) 80%, transparent); }
-.cfg-acc--a90 { color: color-mix(in srgb, var(--theme-accent) 90%, transparent); }
-.cfg-warn--a80 { color: color-mix(in srgb, var(--theme-warn) 80%, transparent); }
-.cfg-dng--a50 { color: color-mix(in srgb, var(--theme-danger) 50%, transparent); }
-.cfg-dng--a75 { color: color-mix(in srgb, var(--theme-danger) 75%, transparent); }
-.cfg-inf--a50 { color: color-mix(in srgb, var(--theme-info) 50%, transparent); }
+.cfg-mut { color: var(--text-muted); }
+.cfg-acc { color: var(--accent); }
+.cfg-warn { color: var(--warn); }
+.cfg-dng { color: var(--danger); }
+.cfg-mut--a50 { color: color-mix(in srgb, var(--text-muted) 50%, transparent); }
+.cfg-mut--a55 { color: color-mix(in srgb, var(--text-muted) 55%, transparent); }
+.cfg-mut--a60 { color: color-mix(in srgb, var(--text-muted) 60%, transparent); }
+.cfg-mut--a70 { color: color-mix(in srgb, var(--text-muted) 70%, transparent); }
+.cfg-acc--a40 { color: color-mix(in srgb, var(--accent) 40%, transparent); }
+.cfg-acc--a60 { color: color-mix(in srgb, var(--accent) 60%, transparent); }
+.cfg-acc--a80 { color: color-mix(in srgb, var(--accent) 80%, transparent); }
+.cfg-acc--a90 { color: color-mix(in srgb, var(--accent) 90%, transparent); }
+.cfg-warn--a80 { color: color-mix(in srgb, var(--warn) 80%, transparent); }
+.cfg-dng--a50 { color: color-mix(in srgb, var(--danger) 50%, transparent); }
+.cfg-dng--a75 { color: color-mix(in srgb, var(--danger) 75%, transparent); }
+.cfg-inf--a50 { color: color-mix(in srgb, var(--info) 50%, transparent); }
 
 /* ══ border-color — 100% ══════════════════════════════════════════ */
-.cfg-bord { border-color: var(--theme-border); }
-.cfg-bord--a30 { border-color: color-mix(in srgb, var(--theme-border) 30%, transparent); }
-.cfg-bord--a40 { border-color: color-mix(in srgb, var(--theme-border) 40%, transparent); }
-.cfg-bord--a50 { border-color: color-mix(in srgb, var(--theme-border) 50%, transparent); }
-.cfg-bord--acc--a35 { border-color: color-mix(in srgb, var(--theme-accent) 35%, transparent); }
-.cfg-bord--acc--a40 { border-color: color-mix(in srgb, var(--theme-accent) 40%, transparent); }
-.cfg-bord--acc--a70 { border-color: color-mix(in srgb, var(--theme-accent) 70%, transparent); }
-.cfg-bord--warn--a30 { border-color: color-mix(in srgb, var(--theme-warn) 30%, transparent); }
-.cfg-bord--warn--a40 { border-color: color-mix(in srgb, var(--theme-warn) 40%, transparent); }
-.cfg-bord--warn--a50 { border-color: color-mix(in srgb, var(--theme-warn) 50%, transparent); }
-.cfg-bord--warn--a60 { border-color: color-mix(in srgb, var(--theme-warn) 60%, transparent); }
-.cfg-bord--dng--a35 { border-color: color-mix(in srgb, var(--theme-danger) 35%, transparent); }
-.cfg-bord--dng--a55 { border-color: color-mix(in srgb, var(--theme-danger) 55%, transparent); }
-.cfg-fill--a10 { background: color-mix(in srgb, var(--theme-accent) 10%, transparent); }
-.cfg-fill--a25 { background: color-mix(in srgb, var(--theme-accent) 25%, transparent); }
-.cfg-fill--warn--a3 { background: color-mix(in srgb, var(--theme-warn) 3%, transparent); }
-.cfg-fill--warn--a40 { background: color-mix(in srgb, var(--theme-warn) 40%, transparent); }
-.cfg-fill--dng--a10 { background: color-mix(in srgb, var(--theme-danger) 10%, transparent); }
+.cfg-bord { border-color: var(--border); }
+.cfg-bord--a30 { border-color: color-mix(in srgb, var(--border) 30%, transparent); }
+.cfg-bord--a40 { border-color: color-mix(in srgb, var(--border) 40%, transparent); }
+.cfg-bord--a50 { border-color: color-mix(in srgb, var(--border) 50%, transparent); }
+.cfg-bord--acc--a35 { border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
+.cfg-bord--acc--a40 { border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+.cfg-bord--acc--a70 { border-color: color-mix(in srgb, var(--accent) 70%, transparent); }
+.cfg-bord--warn--a30 { border-color: color-mix(in srgb, var(--warn) 30%, transparent); }
+.cfg-bord--warn--a40 { border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
+.cfg-bord--warn--a50 { border-color: color-mix(in srgb, var(--warn) 50%, transparent); }
+.cfg-bord--warn--a60 { border-color: color-mix(in srgb, var(--warn) 60%, transparent); }
+.cfg-bord--dng--a35 { border-color: color-mix(in srgb, var(--danger) 35%, transparent); }
+.cfg-bord--dng--a55 { border-color: color-mix(in srgb, var(--danger) 55%, transparent); }
+.cfg-fill--a10 { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.cfg-fill--a25 { background: color-mix(in srgb, var(--accent) 25%, transparent); }
+.cfg-fill--warn--a3 { background: color-mix(in srgb, var(--warn) 3%, transparent); }
+.cfg-fill--warn--a40 { background: color-mix(in srgb, var(--warn) 40%, transparent); }
+.cfg-fill--dng--a10 { background: color-mix(in srgb, var(--danger) 10%, transparent); }
 
 /* ══ surface ══════════════════════════════════════════════════════ */
-.cfg-panel { background: var(--theme-panel); }
-.cfg-ring--inf--a70 { box-shadow: 0 0 0 1px color-mix(in srgb, var(--theme-info) 70%, transparent); }
+.cfg-panel { background: var(--surface); }
+.cfg-ring--inf--a70 { box-shadow: 0 0 0 1px color-mix(in srgb, var(--info) 70%, transparent); }
 
 /* ══ interactive states (only where the value differs from base) ══ */
 /* hover lifts muted → accent (was hover:text-nv-green) */
-.cfg-mut:hover { color: var(--theme-accent); }
+.cfg-mut:hover { color: var(--accent); }
 /* hover lifts muted → warn (was hover:text-yellow-400) */
-.cfg-mut:hover.cfg-warn { color: var(--theme-warn); }
+.cfg-mut:hover.cfg-warn { color: var(--warn); }
 /* placeholder ink (was placeholder:text-stealth-muted/50) */
-.cfg-mut::placeholder { color: color-mix(in srgb, var(--theme-text-muted) 50%, transparent); }
-.config-param-add-input::placeholder { color: color-mix(in srgb, var(--theme-text-muted) 75%, transparent); }
+.cfg-mut::placeholder { color: color-mix(in srgb, var(--text-muted) 50%, transparent); }
+.config-param-add-input::placeholder { color: color-mix(in srgb, var(--text-muted) 75%, transparent); }
 
 /* Offscreen row layout/paint skipping for large parameter catalogs */
 .config-param-row {

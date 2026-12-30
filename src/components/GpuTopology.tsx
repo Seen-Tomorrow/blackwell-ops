@@ -133,30 +133,30 @@ export default function GpuTopology({
           const totalUsedPct = Math.min(totalMib > 0 ? (totalUsedMib / totalMib) * 100 : 0, 100);
           const barColorHex =
             gpuBarColor.includes("bar-need--hot")
-              ? "var(--theme-telemetry-red)"
+              ? "var(--danger)"
               : gpuBarColor.includes("bar-need--warn")
-                ? "var(--theme-telemetry-amber)"
+                ? "var(--warn)"
               : gpuBarColor.includes("yellow")
-              ? "var(--theme-telemetry-amber)"
+              ? "var(--warn)"
               : gpuBarColor.includes("telemetry-red") || gpuBarColor.includes("red-5")
-                ? "var(--theme-telemetry-red)"
+                ? "var(--danger)"
                 : gpuBarColor.includes("red-6") || gpuBarColor.includes("red-7")
                   ? "#B91C1C"
                   : gpuBarColor.includes("orange")
-                    ? "var(--theme-telemetry-amber)"
+                    ? "var(--warn)"
                     : gpuBarColor.includes("cyan")
-                      ? "var(--theme-telemetry-cyan)"
+                      ? "var(--info)"
                       : gpuBarColor.includes("gray")
                         ? "#4B5563"
-                        : "var(--display-face-gpu-readout, var(--theme-accent))";
+                        : "var(--accent-bright)";
 
           // Projected load G follows free-pool NEED tone; manufactured % is capacity context only.
           const existingOnlyPct = totalMib > 0 ? (usedMib / totalMib) * 100 : 0;
           const existingBarColor =
             existingOnlyPct > 95
-              ? "var(--theme-telemetry-red)"
+              ? "var(--danger)"
               : existingOnlyPct > 85
-                ? "var(--theme-telemetry-amber)"
+                ? "var(--warn)"
                 : barColorHex;
 
           const isSelected = selectedGpuIndices?.includes(alloc.gpuIndex) ?? false;

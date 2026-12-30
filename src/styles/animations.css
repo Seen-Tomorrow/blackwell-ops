@@ -57,7 +57,7 @@
 }
 
 .config-launch-btn:not(:disabled):not(.launch-ack) {
-  box-shadow: 0 1px 4px var(--fixed-black-a35), 0 0 10px 1px var(--theme-accent-glow);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 35%), 0 0 10px 1px var(--accent-glow);
   overflow: hidden;
 }
 
@@ -66,7 +66,7 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--theme-chip-active-text) 22%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--solid-ink) 22%, transparent);
   opacity: 0.85;
   pointer-events: none;
 }
@@ -83,7 +83,7 @@
   background: linear-gradient(
     105deg,
     transparent 38%,
-    color-mix(in srgb, var(--theme-accent-bright) 18%, transparent) 50%,
+    color-mix(in srgb, var(--accent-bright) 18%, transparent) 50%,
     transparent 62%
   );
   transform: translateX(-130%);
@@ -109,7 +109,7 @@
   /* Flat, like the rest of the canvas: the glass is the only thing that gets to float. The
      1.5px bezel edge and the two stacked black shadows made this strip read as a shelf. */
   background: transparent;
-  border-top: 1px solid color-mix(in srgb, var(--theme-border-subtle) 70%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--border-subtle) 70%, transparent);
   box-shadow: none;
   position: relative;
   z-index: 4;
@@ -125,8 +125,8 @@
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background-color: var(--theme-industrial-bg);
-  background-image: var(--theme-industrial-texture-active);
+  background-color: var(--bezel);
+  background-image: var(--bezel-tex-active);
 }
 
 [data-config-panel] .config-launch-dock__content {
@@ -144,34 +144,34 @@
 [data-config-panel] .config-launch-dock .config-chip-row .value-chip-active,
 [data-config-panel] .config-launch-dock .custom-flags-input,
 [data-config-panel] .config-launch-dock__flags-scroll .custom-flags-input {
-  background-color: var(--theme-panel-accent);
+  background-color: var(--surface-sunken);
   background-image: none;
 }
 
 [data-config-panel] .config-launch-dock input.value-chip-active,
 [data-config-panel] .config-launch-dock .config-chip-row .value-chip-active {
-  background-color: var(--theme-chip-solid-bg);
-  color: var(--theme-chip-solid-text);
-  border-color: var(--theme-chip-solid-bg);
+  background-color: var(--solid-bg);
+  color: var(--solid-text);
+  border-color: var(--solid-bg);
 }
 
 [data-config-panel] .config-launch-dock .custom-flags-block:not(.custom-flags-active):not(.custom-flags-replace) .mode-btn-add,
 [data-config-panel] .config-launch-dock__flags-scroll .custom-flags-block:not(.custom-flags-active):not(.custom-flags-replace) .mode-btn-add {
-  background-color: color-mix(in srgb, var(--fixed-green-400) 14%, var(--theme-panel-accent) 86%);
+  background-color: color-mix(in srgb, var(--spec-mtp) 14%, var(--surface-sunken) 86%);
 }
 
 [data-config-panel] .config-launch-dock .custom-flags-block:not(.custom-flags-active):not(.custom-flags-replace) .mode-btn-replace,
 [data-config-panel] .config-launch-dock__flags-scroll .custom-flags-block:not(.custom-flags-active):not(.custom-flags-replace) .mode-btn-replace {
-  background-color: color-mix(in srgb, var(--fixed-red-400) 14%, var(--theme-panel-accent) 86%);
+  background-color: color-mix(in srgb, color-mix(in srgb, var(--data-hot) 82%, #fff) 14%, var(--surface-sunken) 86%);
 }
 
 [data-config-panel] .config-launch-dock .custom-flags-block:not(.custom-flags-active):not(.custom-flags-replace) .mode-btn-off,
 [data-config-panel] .config-launch-dock__flags-scroll .custom-flags-block:not(.custom-flags-active):not(.custom-flags-replace) .mode-btn-off {
-  background-color: color-mix(in srgb, var(--fixed-brand-amber) 10%, var(--theme-panel-accent) 90%);
+  background-color: color-mix(in srgb, #b87a00 10%, var(--surface-sunken) 90%);
 }
 
 [data-config-panel] .config-launch-dock .config-mtp-launch-warn {
-  background-color: color-mix(in srgb, var(--fixed-brand-amber-bright) 14%, var(--theme-panel-accent) 86%);
+  background-color: color-mix(in srgb, #ffb800 14%, var(--surface-sunken) 86%);
 }
 
 
@@ -256,14 +256,14 @@
 
 
 .foundry-clear-cache-btn {
-  color: var(--theme-telemetry-red);
-  border-color: color-mix(in srgb, var(--theme-telemetry-red) 45%, var(--theme-chip-border) 55%);
-  background: color-mix(in srgb, var(--theme-telemetry-red) 8%, var(--theme-chip-bg) 92%);
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 45%, color-mix(in srgb, var(--accent) 26%, var(--border-subtle)) 55%);
+  background: color-mix(in srgb, var(--danger) 8%, color-mix(in srgb, var(--accent) 7%, transparent) 92%);
 }
 
 .foundry-clear-cache-btn:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--theme-telemetry-red) 65%, var(--theme-chip-border) 35%);
-  background: color-mix(in srgb, var(--theme-telemetry-red) 14%, var(--theme-chip-bg) 86%);
+  border-color: color-mix(in srgb, var(--danger) 65%, color-mix(in srgb, var(--accent) 26%, var(--border-subtle)) 35%);
+  background: color-mix(in srgb, var(--danger) 14%, color-mix(in srgb, var(--accent) 7%, transparent) 86%);
 }
 
 

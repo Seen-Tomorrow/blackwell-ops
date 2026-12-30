@@ -5,12 +5,12 @@
   gap: 6px 10px;
   margin-top: 8px;
   padding-top: 8px;
-  border-top: 1px solid color-mix(in srgb, var(--theme-border) 60%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
   min-width: 0;
 }
 
 .expertsLabel {
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.04em;
@@ -19,14 +19,14 @@
 }
 
 .expertsLabelTuned {
-  color: var(--theme-warn);
+  color: var(--warn);
 }
 
 .expertsSlider {
   flex: 1 1 140px;
   max-width: 240px;
   height: 4px;
-  accent-color: var(--theme-accent);
+  accent-color: var(--accent);
   cursor: pointer;
 }
 
@@ -38,20 +38,20 @@
 .expertsValue {
   font-family: var(--font-mono);
   font-size: var(--type-micro);
-  color: var(--theme-text);
+  color: var(--text);
   white-space: nowrap;
 }
 
 .expertsValueMuted {
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
 }
 
 .expertsReset {
   padding: 1px 6px;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 85%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
   border-radius: 2px;
   background: transparent;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.05em;
@@ -61,6 +61,6 @@
 }
 
 .expertsReset:hover {
-  color: var(--theme-text);
-  border-color: color-mix(in srgb, var(--theme-accent) 60%, transparent);
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
 }

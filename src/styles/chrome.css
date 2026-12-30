@@ -1,7 +1,7 @@
 /* ── App chrome — header, nav, footer ─── */
 .app-shell {
-  background-color: var(--theme-bg);
-  color: var(--theme-text);
+  background-color: var(--bg);
+  color: var(--text);
 }
 
 .app-header {
@@ -9,16 +9,16 @@
   position: relative;
   isolation: isolate;
   overflow: visible;
-  background-color: var(--theme-industrial-bg);
+  background-color: var(--bezel);
   background-image:
-    var(--theme-industrial-texture-active),
-    var(--theme-industrial-face-gradient, none);
-  border-bottom: 1px solid var(--theme-bezel-edge-lo, var(--theme-header-border));
+    var(--bezel-tex-active),
+    var(--bezel-sheen-active);
+  border-bottom: 1px solid var(--edge-lo);
   box-shadow:
-    inset 0 1px 0 var(--theme-bezel-edge-hi),
-    inset 0 -1px 0 color-mix(in srgb, var(--theme-bezel-edge-lo) 55%, transparent),
-    0 2px 8px var(--fixed-black-a35),
-    0 10px 24px var(--fixed-black-a18);
+    inset 0 1px 0 var(--edge-hi),
+    inset 0 -1px 0 color-mix(in srgb, var(--edge-lo) 55%, transparent),
+    0 2px 8px rgb(0 0 0 / 35%),
+    0 10px 24px rgb(0 0 0 / 18%);
   /*
    * Nav density: viewport chrome only — NOT app zoom.
    * --header-qs-h is set on .app-shell from measured Quick Settings height.
@@ -81,14 +81,14 @@
   min-height: var(--header-primary-h);
   max-height: var(--header-primary-h);
   padding: var(--seg-inset);
-  border: 1px solid color-mix(in srgb, var(--theme-bezel-edge-lo) 70%, var(--theme-chrome-control-border) 30%);
+  border: 1px solid color-mix(in srgb, var(--edge-lo) 70%, var(--border) 30%);
   border-radius: 5px;
-  background: color-mix(in srgb, var(--theme-bg) 55%, var(--theme-panel-accent) 45%);
+  background: color-mix(in srgb, var(--bg) 55%, var(--surface-sunken) 45%);
   box-shadow:
-    inset 0 2px 5px var(--fixed-black-a42),
-    inset 0 1px 0 var(--fixed-black-a28),
-    inset 0 -1px 0 color-mix(in srgb, var(--theme-bezel-edge-hi) 28%, transparent),
-    0 1px 0 color-mix(in srgb, var(--theme-bezel-edge-hi) 18%, transparent);
+    inset 0 2px 5px rgb(0 0 0 / 42%),
+    inset 0 1px 0 rgb(0 0 0 / 28%),
+    inset 0 -1px 0 color-mix(in srgb, var(--edge-hi) 28%, transparent),
+    0 1px 0 color-mix(in srgb, var(--edge-hi) 18%, transparent);
 }
 
 
@@ -169,7 +169,7 @@
 }
 
 .fnd-nav-badge__name {
-  color: var(--theme-text);
+  color: var(--text);
   font-size: calc(12px * var(--text-scale, 1));
   font-weight: 700;
   letter-spacing: 0.14em;
@@ -177,7 +177,7 @@
 }
 
 .fnd-nav-badge__idle {
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-size: calc(9px * var(--text-scale, 1));
   letter-spacing: 0.1em;
   white-space: nowrap;
@@ -193,16 +193,16 @@
 
 .fnd-nav-badge__mark {
   flex-shrink: 0;
-  color: var(--fnd-nav-tone, var(--theme-warn));
+  color: var(--fnd-nav-tone, var(--warn));
   font-size: calc(9px * var(--text-scale, 1));
 }
 
 .fnd-nav-badge__env {
   flex-shrink: 0;
   padding: 1px 3px;
-  border: 1px solid color-mix(in srgb, var(--fnd-nav-tone, var(--theme-warn)) 55%, transparent);
+  border: 1px solid color-mix(in srgb, var(--fnd-nav-tone, var(--warn)) 55%, transparent);
   border-radius: 1px;
-  color: var(--fnd-nav-tone, var(--theme-warn));
+  color: var(--fnd-nav-tone, var(--warn));
   font-size: calc(8px * var(--text-scale, 1));
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -213,13 +213,13 @@
   flex-shrink: 1;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: var(--theme-text);
+  color: var(--text);
   font-size: calc(9px * var(--text-scale, 1));
   letter-spacing: 0.06em;
 }
 
 .fnd-nav-badge__counter {
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-size: calc(8px * var(--text-scale, 1));
   font-variant-numeric: tabular-nums;
 }
@@ -227,7 +227,7 @@
 .fnd-nav-badge__pct {
   margin-left: auto;
   flex-shrink: 0;
-  color: var(--fnd-nav-tone, var(--theme-warn));
+  color: var(--fnd-nav-tone, var(--warn));
   font-size: calc(10px * var(--text-scale, 1));
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -245,32 +245,32 @@
   height: 3px;
   overflow: hidden;
   border-radius: 1px;
-  background: color-mix(in srgb, var(--theme-text) 16%, transparent);
+  background: color-mix(in srgb, var(--text) 16%, transparent);
 }
 
 .fnd-nav-badge__fill {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--fnd-nav-tone, var(--theme-warn));
+  background: var(--fnd-nav-tone, var(--warn));
   transition: width 0.3s ease;
 }
 
 .fnd-nav-badge__eta,
 .fnd-nav-badge__timer {
   flex-shrink: 0;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-size: calc(8px * var(--text-scale, 1));
   font-variant-numeric: tabular-nums;
 }
 
-.fnd-nav-badge--active { --fnd-nav-tone: var(--theme-warn); }
-.fnd-nav-badge--paused { --fnd-nav-tone: var(--theme-info); }
-.fnd-nav-badge--done { --fnd-nav-tone: var(--theme-accent); }
-.fnd-nav-badge--error { --fnd-nav-tone: var(--theme-danger); }
+.fnd-nav-badge--active { --fnd-nav-tone: var(--warn); }
+.fnd-nav-badge--paused { --fnd-nav-tone: var(--info); }
+.fnd-nav-badge--done { --fnd-nav-tone: var(--accent); }
+.fnd-nav-badge--error { --fnd-nav-tone: var(--danger); }
 
 .fnd-nav-badge--starting .fnd-nav-badge__idle {
-  color: var(--theme-warn);
+  color: var(--warn);
   animation: fnd-nav-pulse 1.2s ease-in-out infinite;
 }
 
@@ -338,9 +338,9 @@
 }
 
 .app-header .app-header__sub-switch .app-header__sub-option--ops.segment-switch__option--active {
-  background: var(--theme-chip-solid-bg);
-  color: var(--theme-chip-solid-text);
-  border-color: var(--theme-accent-bright);
+  background: var(--solid-bg);
+  color: var(--solid-text);
+  border-color: var(--accent-bright);
   border-radius: calc(3.5px * var(--text-scale, 1));
 }
 
@@ -355,14 +355,14 @@
   min-height: var(--header-sub-h);
   max-height: var(--header-sub-h);
   padding: var(--seg-inset);
-  border: 1px solid color-mix(in srgb, var(--theme-bezel-edge-lo) 70%, var(--theme-chrome-control-border) 30%);
+  border: 1px solid color-mix(in srgb, var(--edge-lo) 70%, var(--border) 30%);
   border-radius: 5px;
-  background: color-mix(in srgb, var(--theme-bg) 55%, var(--theme-panel-accent) 45%);
+  background: color-mix(in srgb, var(--bg) 55%, var(--surface-sunken) 45%);
   box-shadow:
-    inset 0 2px 5px var(--fixed-black-a42),
-    inset 0 1px 0 var(--fixed-black-a28),
-    inset 0 -1px 0 color-mix(in srgb, var(--theme-bezel-edge-hi) 28%, transparent),
-    0 1px 0 color-mix(in srgb, var(--theme-bezel-edge-hi) 18%, transparent);
+    inset 0 2px 5px rgb(0 0 0 / 42%),
+    inset 0 1px 0 rgb(0 0 0 / 28%),
+    inset 0 -1px 0 color-mix(in srgb, var(--edge-hi) 28%, transparent),
+    0 1px 0 color-mix(in srgb, var(--edge-hi) 18%, transparent);
 }
 
 
@@ -408,7 +408,7 @@
   line-height: 1.1;
   white-space: nowrap;
   opacity: 0.85;
-  color: color-mix(in srgb, var(--theme-header-title) 42%, var(--theme-chrome-control-text) 58%);
+  color: color-mix(in srgb, var(--bezel-text) 42%, var(--bezel-muted) 58%);
 }
 
 
@@ -616,7 +616,7 @@
 
 
 .app-header-logo {
-  color: var(--theme-header-logo);
+  color: var(--accent);
 }
 
 /* Owner: .app-nav-tab base navigation tab. Contextual overrides: run `npm run css:locate -- .app-nav-tab`. */
@@ -633,7 +633,7 @@
   letter-spacing: 0.04em;
   font-weight: 600;
   white-space: nowrap;
-  color: var(--theme-nav-text);
+  color: var(--bezel-muted);
   border: 1px solid transparent;
   transition:
     color 0.2s ease,
@@ -653,14 +653,14 @@
 
 
 .app-nav-tab:hover {
-  color: var(--theme-nav-hover-text);
-  background: var(--theme-nav-hover-bg);
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
 }
 
 .app-nav-tab-active.app-nav-tab-active {
-  background: var(--theme-nav-active-bg);
-  color: var(--theme-nav-active-text);
-  border-color: var(--theme-nav-active-border);
+  background: color-mix(in srgb, var(--solid-bg) 12%, transparent);
+  color: var(--solid-ink);
+  border-color: color-mix(in srgb, var(--solid-bg) 48%, transparent);
 }
 
 /* First-run setup: ENGINES / LOGS locked until wizard finishes */
@@ -671,25 +671,25 @@
 }
 
 .app-nav-tab:disabled:hover {
-  color: var(--theme-nav-text);
+  color: var(--bezel-muted);
   background: transparent;
 }
 
 .app-quick-settings {
   /* Recessed well inset into header chrome (not a floating flat panel). */
-  border: 1px solid color-mix(in srgb, var(--theme-bezel-edge-lo) 70%, var(--theme-chrome-control-border) 30%);
+  border: 1px solid color-mix(in srgb, var(--edge-lo) 70%, var(--border) 30%);
   border-radius: 5px;
   padding: calc(4px * var(--text-scale, 1)) calc(7px * var(--text-scale, 1)) calc(3px * var(--text-scale, 1));
   flex-shrink: 0;
   width: max-content;
   max-width: 100%;
   align-items: flex-end;
-  background: color-mix(in srgb, var(--theme-bg) 55%, var(--theme-panel-accent) 45%);
+  background: color-mix(in srgb, var(--bg) 55%, var(--surface-sunken) 45%);
   box-shadow:
-    inset 0 2px 5px var(--fixed-black-a42),
-    inset 0 1px 0 var(--fixed-black-a28),
-    inset 0 -1px 0 color-mix(in srgb, var(--theme-bezel-edge-hi) 28%, transparent),
-    0 1px 0 color-mix(in srgb, var(--theme-bezel-edge-hi) 18%, transparent);
+    inset 0 2px 5px rgb(0 0 0 / 42%),
+    inset 0 1px 0 rgb(0 0 0 / 28%),
+    inset 0 -1px 0 color-mix(in srgb, var(--edge-hi) 28%, transparent),
+    0 1px 0 color-mix(in srgb, var(--edge-hi) 18%, transparent);
 }
 
 /*
@@ -724,12 +724,12 @@
 .app-quick-settings .segment-switch.app-quick-settings__seg {
   min-height: calc(15px * var(--text-scale, 1));
   padding: calc(2px * var(--text-scale, 1));
-  border: 1px solid color-mix(in srgb, var(--theme-bezel-edge-lo) 70%, var(--theme-chrome-control-border) 30%);
+  border: 1px solid color-mix(in srgb, var(--edge-lo) 70%, var(--border) 30%);
   border-radius: 4px;
-  background: color-mix(in srgb, var(--theme-bg) 55%, var(--theme-panel-accent) 45%);
+  background: color-mix(in srgb, var(--bg) 55%, var(--surface-sunken) 45%);
   box-shadow:
-    inset 0 1px 3px var(--fixed-black-a4),
-    inset 0 -1px 0 color-mix(in srgb, var(--theme-bezel-edge-hi) 22%, transparent);
+    inset 0 1px 3px rgb(0 0 0 / 40%),
+    inset 0 -1px 0 color-mix(in srgb, var(--edge-hi) 22%, transparent);
 }
 
 .app-quick-settings .segment-switch.app-quick-settings__seg .segment-switch__option {
@@ -752,7 +752,7 @@
 
 .app-quick-settings__tools {
   align-self: stretch;
-  border-top: 1px solid color-mix(in srgb, var(--theme-chrome-control-border) 55%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
   margin-top: 2px;
   padding-top: 3px;
   min-width: 0;
@@ -770,11 +770,11 @@
 
 .app-quick-settings__recovery.app-chrome-control-btn {
   font-weight: 700;
-  color: var(--theme-status-nominal);
+  color: var(--solid-ink);
 }
 
 .app-quick-settings__recovery.app-chrome-control-btn:hover {
-  color: var(--theme-chrome-control-hover);
+  color: var(--accent-bright);
 }
 
 .app-header__actions-sub-row {
@@ -799,29 +799,29 @@
   width: max-content;
   max-width: 100%;
   box-sizing: border-box;
-  border: 1px solid color-mix(in srgb, var(--theme-bezel-edge-lo) 70%, var(--theme-chrome-control-border) 30%);
+  border: 1px solid color-mix(in srgb, var(--edge-lo) 70%, var(--border) 30%);
   border-radius: 5px;
   padding: calc(3px * var(--text-scale, 1)) calc(5px * var(--text-scale, 1));
   gap: 1px;
   min-height: 0;
   overflow: visible;
   flex-shrink: 0;
-  background: color-mix(in srgb, var(--theme-bg) 55%, var(--theme-panel-accent) 45%);
+  background: color-mix(in srgb, var(--bg) 55%, var(--surface-sunken) 45%);
   box-shadow:
-    inset 0 2px 5px var(--fixed-black-a42),
-    inset 0 1px 0 var(--fixed-black-a28),
-    inset 0 -1px 0 color-mix(in srgb, var(--theme-bezel-edge-hi) 28%, transparent),
-    0 1px 0 color-mix(in srgb, var(--theme-bezel-edge-hi) 18%, transparent);
+    inset 0 2px 5px rgb(0 0 0 / 42%),
+    inset 0 1px 0 rgb(0 0 0 / 28%),
+    inset 0 -1px 0 color-mix(in srgb, var(--edge-hi) 28%, transparent),
+    0 1px 0 color-mix(in srgb, var(--edge-hi) 18%, transparent);
 }
 
 
 /* DEV strip — same neutral chrome text as quick-settings (theme-aware). */
 .app-header-dev-tools .app-header-dev-tools__btn.app-chrome-control-btn {
-  color: var(--theme-chrome-control-text);
+  color: var(--bezel-muted);
 }
 
 .app-header-dev-tools .app-header-dev-tools__btn.app-chrome-control-btn:hover {
-  color: var(--theme-chrome-control-hover);
+  color: var(--accent-bright);
 }
 
 .app-header-dev-tools .app-header-dev-tools__btn.app-chrome-control-btn:disabled {
@@ -862,12 +862,12 @@
   max-height: min(70vh, 28rem);
   overflow-y: auto;
   padding: 0.4rem 0.45rem 0.45rem;
-  background: var(--theme-panel);
-  border: 1px solid color-mix(in srgb, var(--fixed-cyan-400) 35%, var(--theme-chrome-control-border) 65%);
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--info) 35%, var(--border) 65%);
   border-radius: 4px;
   box-shadow:
-    0 14px 36px var(--fixed-black-a5),
-    0 6px 14px var(--fixed-black-a35);
+    0 14px 36px rgb(0 0 0 / 50%),
+    0 6px 14px rgb(0 0 0 / 35%);
 }
 
 .dev-viewport-popover__head {
@@ -881,13 +881,13 @@
 .dev-viewport-popover__title {
   font-size: var(--type-tiny);
   letter-spacing: 0.12em;
-  color: color-mix(in srgb, var(--fixed-cyan-400) 80%, var(--theme-chrome-control-text) 20%);
+  color: color-mix(in srgb, var(--info) 80%, var(--bezel-muted) 20%);
 }
 
 .dev-viewport-popover__live {
   font-size: var(--type-tiny);
   opacity: 0.75;
-  color: var(--theme-chrome-control-text);
+  color: var(--bezel-muted);
 }
 
 .dev-viewport-popover__hint {
@@ -895,7 +895,7 @@
   font-size: var(--type-micro);
   line-height: 1.25;
   opacity: 0.55;
-  color: var(--theme-chrome-control-text);
+  color: var(--bezel-muted);
 }
 
 .dev-viewport-popover__hint--metrics {
@@ -928,19 +928,19 @@
   border-radius: 2px;
   border: 1px solid transparent;
   background: transparent;
-  color: var(--theme-chrome-control-text);
+  color: var(--bezel-muted);
   cursor: pointer;
 }
 
 .dev-viewport-popover__row:hover {
-  background: var(--fixed-cyan-400-a12);
-  border-color: var(--fixed-cyan-400-a25);
+  background: color-mix(in srgb, var(--info) 12%, transparent);
+  border-color: color-mix(in srgb, var(--info) 25%, transparent);
 }
 
 .dev-viewport-popover__row--active {
-  background: var(--fixed-cyan-400-a18);
-  border-color: var(--fixed-cyan-400-a45);
-  color: var(--fixed-cyan-200);
+  background: color-mix(in srgb, var(--info) 18%, transparent);
+  border-color: color-mix(in srgb, var(--info) 45%, transparent);
+  color: color-mix(in srgb, var(--info) 60%, #fff);
 }
 
 .dev-viewport-popover__size {
@@ -962,15 +962,15 @@
   font-size: var(--type-tiny);
   letter-spacing: 0.08em;
   border-radius: 2px;
-  border: 1px solid color-mix(in srgb, var(--theme-chrome-control-border) 80%, var(--fixed-yellow-400) 20%);
-  background: var(--fixed-black-a25);
-  color: color-mix(in srgb, var(--fixed-yellow-400) 70%, var(--theme-chrome-control-text) 30%);
+  border: 1px solid color-mix(in srgb, var(--border) 80%, var(--data-caution) 20%);
+  background: rgb(0 0 0 / 25%);
+  color: color-mix(in srgb, var(--data-caution) 70%, var(--bezel-muted) 30%);
   cursor: pointer;
 }
 
 .dev-viewport-popover__native:hover:not(:disabled) {
-  color: var(--fixed-amber-200);
-  border-color: color-mix(in srgb, var(--fixed-yellow-400) 50%, var(--theme-chrome-control-border) 50%);
+  color: color-mix(in srgb, var(--data-caution) 52%, #fff);
+  border-color: color-mix(in srgb, var(--data-caution) 50%, var(--border) 50%);
 }
 
 .dev-viewport-popover__native:disabled {
@@ -981,7 +981,7 @@
 .dev-viewport-popover__error {
   margin: 0.3rem 0 0;
   font-size: var(--type-micro);
-  color: var(--fixed-red-400);
+  color: color-mix(in srgb, var(--data-hot) 82%, #fff);
 }
 
 /* DEV fake GPU topo popover (header GPU+ tool) */
@@ -994,7 +994,7 @@
   align-items: flex-start;
   justify-content: center;
   padding: 3.5rem 1rem 1rem;
-  background: var(--fixed-black-a58);
+  background: rgb(0 0 0 / 58%);
 }
 
 .dev-fake-gpu-modal {
@@ -1002,19 +1002,19 @@
   max-height: min(85vh, 40rem);
   overflow: auto;
   padding: 0.65rem 0.75rem 0.7rem;
-  background: var(--theme-panel);
-  border: 1px solid color-mix(in srgb, var(--fixed-cyan-400) 40%, var(--theme-chrome-control-border) 60%);
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--info) 40%, var(--border) 60%);
   border-radius: 5px;
   box-shadow:
-    0 18px 48px var(--fixed-black-a55),
-    0 6px 16px var(--fixed-black-a35);
+    0 18px 48px rgb(0 0 0 / 55%),
+    0 6px 16px rgb(0 0 0 / 35%);
 }
 
 .dev-fake-gpu-modal__title {
   margin: 0;
   font-size: var(--type-body);
   letter-spacing: 0.14em;
-  color: color-mix(in srgb, var(--fixed-cyan-400) 85%, var(--theme-chrome-control-text) 15%);
+  color: color-mix(in srgb, var(--info) 85%, var(--bezel-muted) 15%);
 }
 
 .dev-fake-gpu-modal__hint {
@@ -1022,7 +1022,7 @@
   font-size: var(--type-micro);
   line-height: 1.3;
   opacity: 0.6;
-  color: var(--theme-chrome-control-text);
+  color: var(--bezel-muted);
 }
 
 .dev-fake-gpu-modal__grid {
@@ -1032,17 +1032,17 @@
 }
 
 .dev-fake-gpu-modal__card {
-  border: 1px solid color-mix(in srgb, var(--theme-chrome-control-border) 80%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
   border-radius: 3px;
   padding: 0.35rem 0.4rem 0.4rem;
-  background: var(--fixed-black-a22);
+  background: rgb(0 0 0 / 22%);
 }
 
 .dev-fake-gpu-modal__card-name {
   font-size: var(--type-label);
   font-weight: 600;
   letter-spacing: 0.03em;
-  color: var(--theme-chrome-control-text);
+  color: var(--bezel-muted);
 }
 
 .dev-fake-gpu-modal__card-meta {
@@ -1065,9 +1065,9 @@
   width: 1.4rem;
   height: 1.25rem;
   border-radius: 2px;
-  border: 1px solid var(--fixed-cyan-400-a35);
-  background: var(--fixed-cyan-400-a1);
-  color: var(--fixed-cyan-200);
+  border: 1px solid color-mix(in srgb, var(--info) 35%, transparent);
+  background: color-mix(in srgb, var(--info) 10%, transparent);
+  color: color-mix(in srgb, var(--info) 60%, #fff);
   font-size: var(--type-md);
   line-height: 1;
   cursor: pointer;
@@ -1083,7 +1083,7 @@
   text-align: center;
   font-size: var(--type-md);
   font-weight: 700;
-  color: var(--fixed-slate-200);
+  color: color-mix(in srgb, var(--text) 85%, #fff);
 }
 
 .dev-fake-gpu-modal__presets {
@@ -1105,15 +1105,15 @@
   font-size: var(--type-tiny);
   padding: 0.15rem 0.4rem;
   border-radius: 2px;
-  border: 1px solid color-mix(in srgb, var(--theme-chrome-control-border) 90%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 90%, transparent);
   background: transparent;
-  color: var(--theme-chrome-control-text);
+  color: var(--bezel-muted);
   cursor: pointer;
 }
 
 .dev-fake-gpu-modal__preset:hover {
-  border-color: var(--fixed-cyan-400-a45);
-  color: var(--fixed-cyan-200);
+  border-color: color-mix(in srgb, var(--info) 45%, transparent);
+  color: color-mix(in srgb, var(--info) 60%, #fff);
 }
 
 .dev-fake-gpu-modal__preset:disabled {
@@ -1123,15 +1123,15 @@
 
 /* Selected ballast target / device. */
 .dev-fake-gpu-modal__preset--active {
-  border-color: var(--fixed-cyan-400-a45);
-  color: var(--fixed-cyan-200);
-  background: color-mix(in srgb, var(--fixed-cyan-400) 12%, transparent);
+  border-color: color-mix(in srgb, var(--info) 45%, transparent);
+  color: color-mix(in srgb, var(--info) 60%, #fff);
+  background: color-mix(in srgb, var(--info) 12%, transparent);
 }
 
 /* Armed but not holding yet: outline only, so the filled state always means "running". */
 .dev-fake-gpu-modal__preset--armed {
-  border-color: var(--fixed-cyan-400-a45);
-  color: var(--fixed-cyan-200);
+  border-color: color-mix(in srgb, var(--info) 45%, transparent);
+  color: color-mix(in srgb, var(--info) 60%, #fff);
 }
 
 /* Ballast rows: one card per row, the chip is the multi-select switch. */
@@ -1151,7 +1151,7 @@
   gap: 0.5rem;
   margin-top: 0.65rem;
   padding-top: 0.45rem;
-  border-top: 1px solid color-mix(in srgb, var(--theme-chrome-control-border) 60%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
 }
 
 .dev-fake-gpu-modal__total {
@@ -1169,20 +1169,20 @@
   letter-spacing: 0.08em;
   padding: 0.28rem 0.5rem;
   border-radius: 2px;
-  border: 1px solid color-mix(in srgb, var(--theme-chrome-control-border) 80%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
   background: transparent;
-  color: var(--theme-chrome-control-text);
+  color: var(--bezel-muted);
   cursor: pointer;
 }
 
 .dev-fake-gpu-modal__btn--ghost:hover {
-  border-color: var(--fixed-yellow-400-a4);
+  border-color: color-mix(in srgb, var(--data-caution) 40%, transparent);
 }
 
 .dev-fake-gpu-modal__btn--primary {
-  border-color: var(--fixed-cyan-400-a5);
-  background: var(--fixed-cyan-400-a16);
-  color: var(--fixed-cyan-200);
+  border-color: color-mix(in srgb, var(--info) 50%, transparent);
+  background: color-mix(in srgb, var(--info) 16%, transparent);
+  color: color-mix(in srgb, var(--info) 60%, #fff);
 }
 
 .dev-viewport-popover__band {
@@ -1193,7 +1193,7 @@
 }
 
 .dev-viewport-popover__band--marginal {
-  color: var(--fixed-amber-400);
+  color: var(--data-engram);
 }
 
 .dev-viewport-popover__band--ok {
@@ -1201,19 +1201,19 @@
 }
 
 .dev-viewport-popover__band--ideal {
-  color: var(--fixed-cyan-300);
+  color: color-mix(in srgb, var(--info) 80%, #fff);
 }
 
 .app-update-menu-popover {
-  background: var(--theme-panel);
-  border-color: color-mix(in srgb, var(--fixed-yellow-400) 30%, var(--theme-chrome-control-border) 70%);
+  background: var(--surface);
+  border-color: color-mix(in srgb, var(--data-caution) 30%, var(--border) 70%);
   box-shadow:
-    0 14px 36px var(--fixed-black-a48),
-    0 6px 14px var(--fixed-black-a32);
+    0 14px 36px rgb(0 0 0 / 48%),
+    0 6px 14px rgb(0 0 0 / 32%);
 }
 
 .app-appearance-panel {
-  border: 1px solid var(--theme-chrome-control-border);
+  border: 1px solid var(--border);
   flex-shrink: 0;
 }
 
@@ -1234,7 +1234,7 @@
 }
 
 .app-appearance-section__label {
-  color: var(--theme-chrome-control-text);
+  color: var(--bezel-muted);
   opacity: 0.45;
   line-height: 1;
   flex-shrink: 0;
@@ -1252,29 +1252,29 @@
 }
 
 .app-chrome-control-btn {
-  color: var(--theme-chrome-control-text);
+  color: var(--bezel-muted);
   transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
 }
 
 .app-chrome-control-btn:hover {
-  color: var(--theme-chrome-control-hover);
-  background-color: color-mix(in srgb, var(--theme-accent) 13%, transparent);
+  color: var(--accent-bright);
+  background-color: color-mix(in srgb, var(--accent) 13%, transparent);
 }
 
 .app-footer {
-  background: var(--theme-footer-bg);
+  background: var(--surface-sunken);
   /* White-led seam, kept warm by a kiss of the amber footer border: the console still needs
      to draw the eye, and a pure theme-border line disappeared into the flat canvas. */
   border-top: 1px solid color-mix(
     in srgb,
-    var(--theme-bezel-edge-hi) 55%,
-    var(--theme-footer-border) 45%
+    var(--edge-hi) 55%,
+    var(--warn) 45%
   );
   /* The footer owns the seam (the console shell is forced borderless), so the lift lives here:
      a short cast shadow in both console states, instead of the open console being the only one
      that reads as attached to a surface. */
-  box-shadow: 0 -3px 8px color-mix(in srgb, var(--fixed-black-a18) 85%, transparent);
-  color: var(--theme-footer-text);
+  box-shadow: 0 -3px 8px color-mix(in srgb, rgb(0 0 0 / 18%) 85%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 85%, transparent);
   height: var(--app-footer-h);
   min-height: var(--app-footer-h);
   padding: 0;
@@ -1299,9 +1299,6 @@
 
 /* DEV build — Rosso badge only; footer/console keep release chrome */
 .app-build--dev {
-  --dev-danger: var(--fixed-c-d40000);
-  --dev-danger-deep: var(--fixed-c-8f0000);
-  --dev-danger-shell: #120000;
 }
 
 .app-build--dev .app-footer-dev-tag.app-footer-dev-tag {
@@ -1310,9 +1307,9 @@
   font-weight: 700;
   letter-spacing: 0.12em;
   border-radius: 2px;
-  border: 1px solid var(--fixed-c-8f0000);
+  border: 1px solid #8f0000;
   background: var(--dev-danger);
-  color: var(--fixed-black);
+  color: #000000;
 }
 
 /* Status bar — upper half amber console header, lower half stats + inset live line */
@@ -1340,8 +1337,8 @@
   padding-right: 1rem;
   font-size: var(--type-label);
   gap: 0.45rem;
-  background: var(--fixed-black);
-  color: var(--fixed-white-a4);
+  background: #000000;
+  color: rgb(255 255 255 / 40%);
   box-sizing: border-box;
 }
 
@@ -1365,7 +1362,7 @@
   line-height: 1;
   letter-spacing: 0.04em;
   white-space: nowrap;
-  color: color-mix(in srgb, var(--theme-footer-text) 88%, var(--fixed-white) 12%);
+  color: color-mix(in srgb, color-mix(in srgb, var(--text-muted) 85%, transparent) 88%, #ffffff 12%);
   opacity: 0.9;
 }
 
@@ -1404,11 +1401,11 @@
   background: var(--boc-body-bg);
   border: 1px solid color-mix(
     in srgb,
-    color-mix(in srgb, var(--theme-footer-border) 72%, var(--theme-accent, var(--theme-footer-border)) 28%)
+    color-mix(in srgb, var(--warn) 72%, var(--accent) 28%)
       50%,
     transparent 50%
   );
-  box-shadow: inset 0 1px 3px var(--fixed-black-a35);
+  box-shadow: inset 0 1px 3px rgb(0 0 0 / 35%);
   color: var(--boc-text);
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
   cursor: pointer;
@@ -1418,14 +1415,14 @@
   /* Amber stays primary; accent only tints the ring */
   border-color: color-mix(
     in srgb,
-    color-mix(in srgb, var(--boc-amber) 70%, var(--theme-accent) 30%) 42%,
+    color-mix(in srgb, var(--boc-amber) 70%, var(--accent) 30%) 42%,
     transparent 58%
   );
   box-shadow:
-    inset 0 1px 3px var(--fixed-black-a35),
+    inset 0 1px 3px rgb(0 0 0 / 35%),
     0 0 0 1px color-mix(
       in srgb,
-      color-mix(in srgb, var(--boc-amber) 65%, var(--theme-accent) 35%) 22%,
+      color-mix(in srgb, var(--boc-amber) 65%, var(--accent) 35%) 22%,
       transparent 78%
     );
 }
@@ -1435,7 +1432,7 @@
   color: color-mix(
     in srgb,
     var(--boc-sync) 78%,
-    var(--theme-accent) 22%
+    var(--accent) 22%
   );
 }
 
@@ -1457,7 +1454,7 @@
 
 .model-search-palette-backdrop {
   /* Light dim so OPERATIONS stays visible underneath */
-  background: var(--fixed-black-a42);
+  background: rgb(0 0 0 / 42%);
 }
 
 
@@ -1465,24 +1462,24 @@
   animation: modelSearchPaletteIn 0.12s ease-out;
   isolation: isolate;
   direction: ltr;
-  background-color: var(--theme-industrial-bg);
-  background-image: var(--theme-industrial-texture-active);
+  background-color: var(--bezel);
+  background-image: var(--bezel-tex-active);
   /* Crisp outline — bezel-edge-hi is white on ARCTIC → invisible palette border */
-  border: 1.5px solid var(--theme-frame-border-strong);
+  border: 1.5px solid var(--border-strong);
   box-shadow:
-    0 12px 40px var(--fixed-black-a45),
-    0 0 0 1px color-mix(in srgb, var(--theme-bezel-edge-hi) 35%, transparent);
+    0 12px 40px rgb(0 0 0 / 45%),
+    0 0 0 1px color-mix(in srgb, var(--edge-hi) 35%, transparent);
 }
 
 
 .model-search-palette__header {
-  border-bottom: 1px solid color-mix(in srgb, var(--theme-border) 55%, transparent);
-  background: color-mix(in srgb, var(--theme-industrial-bg) 40%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+  background: color-mix(in srgb, var(--bezel) 40%, transparent);
 }
 
 .model-search-palette__footer {
-  border-top: 1px solid color-mix(in srgb, var(--theme-border) 55%, transparent);
-  background: color-mix(in srgb, var(--theme-industrial-bg) 40%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+  background: color-mix(in srgb, var(--bezel) 40%, transparent);
 }
 
 .model-search-palette__list {
@@ -1531,10 +1528,10 @@
   background: currentColor;
 }
 
-.app-status-state--ok { color: var(--theme-status-nominal); }
-.app-status-state--live { color: var(--theme-accent); }
-.app-status-state--warn { color: var(--theme-warn); }
-.app-status-state--error { color: var(--theme-danger); }
+.app-status-state--ok { color: var(--solid-ink); }
+.app-status-state--live { color: var(--accent); }
+.app-status-state--warn { color: var(--warn); }
+.app-status-state--error { color: var(--danger); }
 
 button.app-status-state {
   background: none;
@@ -1550,27 +1547,27 @@ button.app-status-state:hover .app-status-state__dot {
 }
 
 .app-footer-stat-link {
-  color: var(--theme-status-nominal);
+  color: var(--solid-ink);
 }
 
 .app-footer-stat-link:hover {
-  color: var(--theme-accent-bright);
+  color: var(--accent-bright);
 }
 
 .status-online {
-  background-color: var(--theme-nv-green);
-  box-shadow: 0 0 6px var(--theme-nv-green);
+  background-color: var(--accent);
+  box-shadow: 0 0 6px var(--accent);
 }
 
 .status-loading {
-  background-color: var(--theme-telemetry-amber);
-  box-shadow: 0 0 6px var(--theme-telemetry-amber);
+  background-color: var(--warn);
+  box-shadow: 0 0 6px var(--warn);
   animation: pulse 1.5s ease-in-out infinite;
 }
 
 .status-error {
-  background-color: var(--fixed-c-ff3333);
-  box-shadow: 0 0 6px var(--fixed-c-ff3333);
+  background-color: #ff3333;
+  box-shadow: 0 0 6px #ff3333;
 }
 
 .status-offline {
@@ -1585,7 +1582,7 @@ button.app-status-state:hover .app-status-state__dot {
 /* Grid pattern background */
 .grid-bg {
   background-image:
-      linear-gradient(to bottom, color-mix(in srgb, var(--theme-accent) 2.5%, transparent) 1px, transparent 1px);
+      linear-gradient(to bottom, color-mix(in srgb, var(--accent) 2.5%, transparent) 1px, transparent 1px);
   background-size: 40px 40px;
 }
 
@@ -1631,16 +1628,16 @@ button.app-status-state:hover .app-status-state__dot {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--fixed-black-a55);
+  background: rgb(0 0 0 / 55%);
 }
 
 .download-confirm {
   width: min(360px, 90vw);
   padding: 1rem 1.1rem;
-  border: 1px solid color-mix(in srgb, var(--theme-tel-hot) 40%, var(--theme-border));
+  border: 1px solid color-mix(in srgb, var(--danger) 40%, var(--border));
   border-radius: 6px;
-  background: var(--theme-panel);
-  box-shadow: 0 8px 30px var(--fixed-black-a5);
+  background: var(--surface);
+  box-shadow: 0 8px 30px rgb(0 0 0 / 50%);
   font-family: var(--font-mono);
 }
 
@@ -1670,13 +1667,13 @@ button.app-status-state:hover .app-status-state__dot {
 .download-confirm--anchored[data-placement="below"]::before {
   top: -6px;
   right: 30px;
-  border-bottom: 6px solid var(--theme-tel-hot);
+  border-bottom: 6px solid var(--danger);
 }
 
 .download-confirm--anchored[data-placement="above"]::before {
   bottom: -6px;
   right: 30px;
-  border-top: 6px solid var(--theme-tel-hot);
+  border-top: 6px solid var(--danger);
 }
 
 .download-confirm__title {
@@ -1684,14 +1681,14 @@ button.app-status-state:hover .app-status-state__dot {
   font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.04em;
-  color: var(--theme-tel-hot);
+  color: var(--danger);
 }
 
 .download-confirm__body {
   margin: 0 0 0.9rem;
   font-size: var(--type-sm);
   line-height: 1.5;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
 }
 
 .download-confirm__actions {
@@ -1714,24 +1711,24 @@ button.app-status-state:hover .app-status-state__dot {
 }
 
 .download-confirm__btn--no {
-  color: var(--theme-text-muted);
-  border-color: var(--theme-border-subtle);
+  color: var(--text-muted);
+  border-color: var(--border-subtle);
   background: transparent;
 }
 
 .download-confirm__btn--no:hover {
-  color: var(--theme-text);
-  border-color: color-mix(in srgb, var(--theme-text-muted) 50%, transparent);
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--text-muted) 50%, transparent);
 }
 
 .download-confirm__btn--yes {
-  color: var(--fixed-white);
-  border-color: var(--theme-tel-hot);
-  background: var(--theme-tel-hot);
+  color: #ffffff;
+  border-color: var(--danger);
+  background: var(--danger);
 }
 
 .download-confirm__btn--yes:hover {
-  background: color-mix(in srgb, var(--theme-tel-hot) 82%, var(--fixed-black));
+  background: color-mix(in srgb, var(--danger) 82%, #000000);
 }
 
 .toast-container--inline {
@@ -1787,17 +1784,17 @@ button.app-status-state:hover .app-status-state__dot {
 }
 
 .toast-item.success {
-  background: var(--theme-chip-solid-bg);
-  border: 1px solid color-mix(in srgb, var(--theme-accent-bright) 70%, transparent);
-  color: var(--theme-chip-solid-text);
-  box-shadow: 0 2px 10px color-mix(in srgb, var(--theme-accent) 28%, transparent);
+  background: var(--solid-bg);
+  border: 1px solid color-mix(in srgb, var(--accent-bright) 70%, transparent);
+  color: var(--solid-text);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--accent) 28%, transparent);
 }
 
 .toast-item.error {
-  background: color-mix(in srgb, var(--theme-panel) 94%, var(--theme-danger) 6%);
-  border: 1px solid color-mix(in srgb, var(--theme-danger) 60%, transparent);
-  color: var(--theme-danger);
-  box-shadow: 0 2px 10px color-mix(in srgb, var(--theme-danger) 22%, transparent);
+  background: color-mix(in srgb, var(--surface) 94%, var(--danger) 6%);
+  border: 1px solid color-mix(in srgb, var(--danger) 60%, transparent);
+  color: var(--danger);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--danger) 22%, transparent);
 }
 
 .toast-item.removing {
@@ -1826,10 +1823,10 @@ button.app-status-state:hover .app-status-state__dot {
 }
 
 .toast-item.success .toast-progress {
-  background: color-mix(in srgb, var(--theme-chip-solid-text) 55%, transparent);
+  background: color-mix(in srgb, var(--solid-text) 55%, transparent);
 }
 .toast-item.error .toast-progress {
-  background: color-mix(in srgb, var(--theme-danger) 65%, transparent);
+  background: color-mix(in srgb, var(--danger) 65%, transparent);
 }
 
 @keyframes toastProgress {
@@ -1867,7 +1864,7 @@ button.app-status-state:hover .app-status-state__dot {
 
 /* Shutdown overlay (App.tsx) */
 .shell-shutdown-title {
-  color: var(--theme-accent);
+  color: var(--accent);
   /* was text-[18px] md:text-[22px] — .type-* has no responsive variants,
      so the md step lives here. Tailwind md = 768px. */
   font-size: var(--type-xl);
@@ -1880,108 +1877,108 @@ button.app-status-state:hover .app-status-state__dot {
 }
 
 .shell-shutdown-sub {
-  color: color-mix(in srgb, var(--theme-text-muted) 70%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 70%, transparent);
 }
 
 .shell-shutdown-track {
-  background: color-mix(in srgb, var(--theme-border) 40%, transparent);
+  background: color-mix(in srgb, var(--border) 40%, transparent);
 }
 
 .shell-shutdown-fill {
-  background: color-mix(in srgb, var(--theme-accent) 80%, transparent);
+  background: color-mix(in srgb, var(--accent) 80%, transparent);
 }
 
 /* Engine logs panel (App.tsx) */
 .shell-log-empty {
-  color: color-mix(in srgb, var(--theme-text-muted) 50%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 50%, transparent);
 }
 
 .shell-log-header {
-  color: color-mix(in srgb, var(--theme-accent) 80%, transparent);
-  border-color: var(--theme-border);
+  color: color-mix(in srgb, var(--accent) 80%, transparent);
+  border-color: var(--border);
 }
 
 .shell-log-count {
-  color: color-mix(in srgb, var(--theme-text-muted) 40%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 40%, transparent);
 }
 
 .shell-log-line {
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   content-visibility: auto;
   contain-intrinsic-size: auto 18px;
   contain: layout style;
 }
 
 .shell-log-alias {
-  color: color-mix(in srgb, var(--theme-accent) 60%, transparent);
+  color: color-mix(in srgb, var(--accent) 60%, transparent);
 }
 
 /* Focus HUD exit bar (Layout.tsx) — bar surface lives in fusion-display.css */
 .shell-focus-hud {
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
 }
 
 .shell-focus-hud--dim {
-  color: color-mix(in srgb, var(--theme-text-muted) 84%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 84%, transparent);
 }
 
 .shell-focus-btn {
-  border-color: color-mix(in srgb, var(--theme-border) 68%, transparent);
-  color: var(--theme-text);
+  border-color: color-mix(in srgb, var(--border) 68%, transparent);
+  color: var(--text);
 }
 
 .shell-focus-btn:hover {
-  color: var(--theme-accent);
-  border-color: var(--theme-accent);
+  color: var(--accent);
+  border-color: var(--accent);
 }
 
 .shell-focus-readout {
-  color: var(--theme-text);
+  color: var(--text);
 }
 
 .shell-focus-exit {
-  border-color: color-mix(in srgb, var(--theme-border) 75%, transparent);
-  color: var(--theme-accent);
+  border-color: color-mix(in srgb, var(--border) 75%, transparent);
+  color: var(--accent);
 }
 
 .shell-focus-exit:hover {
-  color: var(--theme-accent);
-  border-color: var(--theme-accent);
+  color: var(--accent);
+  border-color: var(--accent);
 }
 
 /* Quick-settings zoom scale (Layout.tsx) — colors inherit .app-chrome-control-btn */
 .shell-scale-readout {
-  color: var(--theme-chrome-control-text);
+  color: var(--bezel-muted);
 }
 
 /* Footer HIDDEN counter + tooltip (Layout.tsx) */
 .shell-hidden--warn {
-  color: var(--theme-warn);
+  color: var(--warn);
 }
 
 .shell-hidden-tip {
-  background: var(--theme-panel);
-  border-color: color-mix(in srgb, var(--theme-warn) 40%, transparent);
-  color: var(--theme-warn);
+  background: var(--surface);
+  border-color: color-mix(in srgb, var(--warn) 40%, transparent);
+  color: var(--warn);
 }
 
 /* Release notes body (releaseNotes.tsx) — shared by AppUpdateMenu + SoftwareDownloads */
 .notes-strong {
-  color: var(--theme-text);
+  color: var(--text);
 }
 
 .notes-code {
-  background: var(--fixed-white-a06);
-  color: color-mix(in srgb, var(--theme-text) 70%, transparent);
+  background: rgb(255 255 255 / 6%);
+  color: color-mix(in srgb, var(--text) 70%, transparent);
 }
 
 .notes-heading {
-  color: var(--theme-accent);
+  color: var(--accent);
 }
 
 .notes-quote {
-  border-color: var(--fixed-white-a15);
-  color: color-mix(in srgb, var(--theme-text-muted) 80%, transparent);
+  border-color: rgb(255 255 255 / 15%);
+  color: color-mix(in srgb, var(--text-muted) 80%, transparent);
 }
 
 /* ── Header appearance roll-out menus (THEME / DISPLAY / SURFACE) ── */
@@ -1997,9 +1994,9 @@ button.app-status-state:hover .app-status-state__dot {
   gap: 0.25rem;
   padding: 2px 6px;
   border-radius: 2px;
-  border: 1px solid color-mix(in srgb, var(--theme-chrome-control-border) 85%, transparent);
-  background: color-mix(in srgb, var(--theme-panel-accent) 72%, transparent);
-  color: var(--theme-text-muted);
+  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
+  background: color-mix(in srgb, var(--surface-sunken) 72%, transparent);
+  color: var(--text-muted);
   font-size: var(--type-micro);
   font-weight: 600;
   letter-spacing: 0.08em;
@@ -2011,9 +2008,9 @@ button.app-status-state:hover .app-status-state__dot {
 
 .app-appearance-trigger:hover,
 .app-appearance-trigger[data-open="1"] {
-  color: var(--theme-chip-active-text);
-  border-color: var(--theme-chip-active-border);
-  background: var(--theme-chip-active-bg);
+  color: var(--solid-ink);
+  border-color: color-mix(in srgb, var(--solid-bg) 52%, transparent);
+  background: color-mix(in srgb, var(--solid-bg) 14%, transparent);
 }
 
 .app-appearance-trigger__caret {
@@ -2033,9 +2030,9 @@ button.app-status-state:hover .app-status-state__dot {
   min-width: 6.5rem;
   padding: 4px;
   border-radius: 3px;
-  border: 1px solid var(--theme-frame-border-strong);
-  background: var(--theme-panel);
-  box-shadow: 0 8px 22px var(--fixed-black-a48);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  box-shadow: 0 8px 22px rgb(0 0 0 / 48%);
 }
 
 .app-appearance-option {
@@ -2047,7 +2044,7 @@ button.app-status-state:hover .app-status-state__dot {
   border: 1px solid transparent;
   border-radius: 2px;
   background: transparent;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-size: var(--type-micro);
   font-weight: 600;
   letter-spacing: 0.08em;
@@ -2058,12 +2055,12 @@ button.app-status-state:hover .app-status-state__dot {
 }
 
 .app-appearance-option:hover {
-  color: var(--theme-text);
-  background: color-mix(in srgb, var(--theme-text) 6%, transparent);
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
 }
 
 .app-appearance-option[data-active="1"] {
-  color: var(--theme-chip-active-text);
-  border-color: var(--theme-chip-active-border);
-  background: var(--theme-chip-active-bg);
+  color: var(--solid-ink);
+  border-color: color-mix(in srgb, var(--solid-bg) 52%, transparent);
+  background: color-mix(in srgb, var(--solid-bg) 14%, transparent);
 }

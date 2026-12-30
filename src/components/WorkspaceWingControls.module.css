@@ -14,23 +14,23 @@
   height: 24px;
   padding: 0;
   border-radius: 3px;
-  border: 1px solid color-mix(in srgb, var(--theme-chrome-control-border) 85%, transparent);
-  background: color-mix(in srgb, var(--theme-panel-accent) 72%, transparent);
-  color: var(--theme-text-muted);
+  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
+  background: color-mix(in srgb, var(--surface-sunken) 72%, transparent);
+  color: var(--text-muted);
   cursor: pointer;
   transition: color 0.12s ease, border-color 0.12s ease, background-color 0.12s ease;
 }
 
 .iconBtn:hover {
-  color: var(--theme-text);
-  border-color: var(--theme-chip-hover-border);
-  background: color-mix(in srgb, var(--theme-text) 8%, transparent);
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--solid-bg) 48%, transparent);
+  background: color-mix(in srgb, var(--text) 8%, transparent);
 }
 
 .iconBtn[data-active="1"] {
-  color: var(--theme-chip-active-text);
-  border-color: var(--theme-chip-active-border);
-  background: var(--theme-chip-active-bg);
+  color: var(--solid-ink);
+  border-color: color-mix(in srgb, var(--solid-bg) 52%, transparent);
+  background: color-mix(in srgb, var(--solid-bg) 14%, transparent);
 }
 
 .menuWrap {
@@ -46,9 +46,9 @@
   height: 24px;
   padding: 0 9px;
   border-radius: 3px;
-  border: 1px solid color-mix(in srgb, var(--theme-chrome-control-border) 85%, transparent);
-  background: color-mix(in srgb, var(--theme-panel-accent) 72%, transparent);
-  color: var(--theme-text-muted);
+  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
+  background: color-mix(in srgb, var(--surface-sunken) 72%, transparent);
+  color: var(--text-muted);
   font-size: var(--type-tiny);
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -60,9 +60,9 @@
 
 .layoutTrigger:hover,
 .layoutTrigger[data-open="1"] {
-  color: var(--theme-chip-active-text);
-  border-color: var(--theme-chip-active-border);
-  background: var(--theme-chip-active-bg);
+  color: var(--solid-ink);
+  border-color: color-mix(in srgb, var(--solid-bg) 52%, transparent);
+  background: color-mix(in srgb, var(--solid-bg) 14%, transparent);
 }
 
 .caret {
@@ -82,9 +82,9 @@
   min-width: 15rem;
   padding: 8px;
   border-radius: 3px;
-  border: 1px solid var(--theme-frame-border-strong);
-  background: var(--theme-panel);
-  box-shadow: 0 8px 22px var(--fixed-black-a48);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  box-shadow: 0 8px 22px rgb(0 0 0 / 48%);
 }
 
 .row {
@@ -99,7 +99,7 @@
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   white-space: nowrap;
 }
 
@@ -109,8 +109,8 @@
   gap: 2px;
   padding: 2px;
   border-radius: 3px;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 65%, transparent);
-  background: color-mix(in srgb, var(--theme-panel-accent) 75%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+  background: color-mix(in srgb, var(--surface-sunken) 75%, transparent);
 }
 
 .segBtn {
@@ -118,7 +118,7 @@
   border: 1px solid transparent;
   border-radius: 2px;
   background: transparent;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-size: var(--type-micro);
   font-weight: 600;
   letter-spacing: 0.06em;
@@ -129,12 +129,12 @@
 }
 
 .segBtn:hover {
-  color: var(--theme-text);
-  background: color-mix(in srgb, var(--theme-text) 6%, transparent);
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
 }
 
 .segBtn[data-active="1"] {
-  color: var(--theme-chip-active-text);
-  border-color: var(--theme-chip-active-border);
-  background: var(--theme-chip-active-bg);
+  color: var(--solid-ink);
+  border-color: color-mix(in srgb, var(--solid-bg) 52%, transparent);
+  background: color-mix(in srgb, var(--solid-bg) 14%, transparent);
 }

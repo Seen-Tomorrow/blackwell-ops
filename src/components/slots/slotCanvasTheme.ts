@@ -35,14 +35,14 @@ function readPalette(anchor: HTMLElement): SlotCanvasPalette {
     const style = getComputedStyle(anchor);
     const monoFont = style.getPropertyValue("--font-mono").trim() || "monospace";
     return {
-      text: resolveColorVar(probe, "var(--display-face-text)"),
-      textMuted: resolveColorVar(probe, "var(--display-face-text-muted)"),
-      border: resolveColorVar(probe, "var(--display-face-border)"),
-      barBg: resolveColorVar(probe, "var(--display-face-bar-bg)"),
-      accent: resolveColorVar(probe, "var(--theme-accent)"),
-      accentBright: resolveColorVar(probe, "var(--theme-accent-bright)"),
-      warn: resolveColorVar(probe, "var(--theme-warn)"),
-      info: resolveColorVar(probe, "var(--theme-info)"),
+      text: resolveColorVar(probe, "var(--glass-text)"),
+      textMuted: resolveColorVar(probe, "var(--glass-muted)"),
+      border: resolveColorVar(probe, "var(--glass-border)"),
+      barBg: resolveColorVar(probe, "var(--glass-track)"),
+      accent: resolveColorVar(probe, "var(--accent)"),
+      accentBright: resolveColorVar(probe, "var(--accent-bright)"),
+      warn: resolveColorVar(probe, "var(--warn)"),
+      info: resolveColorVar(probe, "var(--info)"),
       monoFont,
     };
   } finally {

@@ -32,9 +32,9 @@
   gap: 0.45rem;
   padding: 3px 10px;
   border-radius: 3px;
-  border: 1px solid var(--theme-border);
+  border: 1px solid var(--border);
   background: transparent;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-sans);
   font-size: var(--type-tiny);
   font-weight: 600;
@@ -47,15 +47,15 @@
 }
 
 .queueToggle:hover {
-  color: var(--theme-text);
-  border-color: color-mix(in srgb, var(--theme-accent) 45%, var(--theme-border));
-  background: color-mix(in srgb, var(--theme-accent) 8%, transparent);
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
 .queueToggleActive {
-  color: var(--theme-accent);
-  border-color: color-mix(in srgb, var(--theme-accent) 55%, transparent);
-  background: color-mix(in srgb, var(--theme-accent) 12%, transparent);
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
 .queueCount {
@@ -65,8 +65,8 @@
   font-variant-numeric: tabular-nums;
   font-size: var(--type-micro);
   font-weight: 700;
-  color: var(--theme-chip-solid-text);
-  background: var(--theme-chip-solid-bg);
+  color: var(--solid-text);
+  background: var(--solid-bg);
 }
 
 /* ── Main full-height workspace: Search+Details (flex) + Queue rail ── */
@@ -120,7 +120,7 @@
   font-weight: 600;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   flex-shrink: 0;
 }
 
@@ -138,9 +138,9 @@
   gap: 0.35rem;
   padding: 2px 8px;
   border-radius: 3px;
-  border: 1px solid var(--theme-border);
+  border: 1px solid var(--border);
   background: transparent;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-sans);
   font-size: var(--type-tiny);
   font-weight: 500;
@@ -150,14 +150,14 @@
 }
 
 .destPill:hover {
-  color: var(--theme-text);
-  border-color: color-mix(in srgb, var(--theme-accent) 45%, var(--theme-border));
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
 }
 
 .destPillDefault {
-  color: var(--theme-accent);
-  border-color: color-mix(in srgb, var(--theme-accent) 50%, transparent);
-  background: color-mix(in srgb, var(--theme-accent) 12%, transparent);
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
   font-weight: 600;
 }
 
@@ -165,14 +165,14 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--theme-warn);
+  background: var(--warn);
   flex-shrink: 0;
 }
 
 .destPathHint {
   font-family: var(--font-mono);
   font-size: var(--type-micro);
-  color: color-mix(in srgb, var(--theme-text-muted) 72%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 72%, transparent);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -189,16 +189,16 @@
   font-size: var(--type-micro);
   font-weight: 600;
   letter-spacing: 0.04em;
-  color: var(--theme-text-muted);
-  background: color-mix(in srgb, var(--theme-border) 28%, transparent);
-  border: 1px solid var(--theme-border);
+  color: var(--text-muted);
+  background: color-mix(in srgb, var(--border) 28%, transparent);
+  border: 1px solid var(--border);
   white-space: nowrap;
 }
 
 .destFreeLow {
-  color: var(--theme-warn);
-  border-color: color-mix(in srgb, var(--theme-warn) 45%, transparent);
-  background: color-mix(in srgb, var(--theme-warn) 10%, transparent);
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
 }
 
 /* ── Single-row search + sort bar ─────────────────────────────────── */
@@ -208,7 +208,7 @@
   gap: 0.5rem;
   flex-wrap: wrap;
   padding: 0.5rem 0.75rem;
-  border-bottom: 1px solid color-mix(in srgb, var(--theme-border) 55%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
 }
 
 .searchInputWrap {
@@ -222,7 +222,7 @@
 .searchIcon {
   position: absolute;
   left: 9px;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   pointer-events: none;
   display: inline-flex;
 }
@@ -263,15 +263,15 @@
   border-radius: 3px;
   border: 1px solid transparent;
   background: transparent;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   cursor: pointer;
   transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
 }
 
 .refreshBtn:hover:not(:disabled) {
-  color: var(--theme-accent);
-  border-color: color-mix(in srgb, var(--theme-accent) 35%, transparent);
-  background: color-mix(in srgb, var(--theme-accent) 8%, transparent);
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
 .refreshBtn:disabled {
@@ -293,7 +293,7 @@
   text-align: left;
   padding: 0.55rem 0.75rem;
   border: 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--theme-border) 55%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
   border-left: 2px solid transparent;
   background: transparent;
   cursor: pointer;
@@ -305,16 +305,16 @@
 }
 
 .resultRow:hover {
-  background: color-mix(in srgb, var(--theme-accent) 6%, transparent);
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
 }
 
 .resultRowSelected {
-  border-left-color: var(--theme-accent);
-  background: color-mix(in srgb, var(--theme-accent) 12%, var(--theme-panel));
+  border-left-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
 }
 
 .resultRowSelected:hover {
-  background: color-mix(in srgb, var(--theme-accent) 14%, var(--theme-panel));
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
 }
 
 .resultTop {
@@ -329,7 +329,7 @@
   font-family: var(--font-sans);
   font-size: var(--type-body);
   font-weight: 600;
-  color: var(--theme-text);
+  color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -337,7 +337,7 @@
 }
 
 .resultRowSelected .resultName {
-  color: var(--theme-accent);
+  color: var(--accent);
 }
 
 .resultQuantPill {
@@ -349,9 +349,9 @@
   font-size: var(--type-micro);
   font-weight: 600;
   letter-spacing: 0.04em;
-  color: var(--theme-accent);
-  background: color-mix(in srgb, var(--theme-accent) 11%, transparent);
-  border: 1px solid color-mix(in srgb, var(--theme-accent) 28%, transparent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
 }
 
 .resultSub {
@@ -359,7 +359,7 @@
   align-items: center;
   gap: 0.6rem;
   font-size: var(--type-tiny);
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   min-width: 0;
 }
 
@@ -394,7 +394,7 @@
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   font-size: var(--type-micro);
-  color: color-mix(in srgb, var(--theme-text-muted) 75%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 75%, transparent);
   white-space: nowrap;
   flex-shrink: 0;
 }
@@ -426,7 +426,7 @@
   font-family: var(--font-sans);
   font-size: var(--type-md);
   font-weight: 700;
-  color: var(--theme-text);
+  color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -1,7 +1,7 @@
 .emphasis {
-  color: var(--theme-text);
+  color: var(--text);
 }
 
 .backdrop {
-  background: color-mix(in srgb, var(--theme-bg) 72%, transparent);
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
 }

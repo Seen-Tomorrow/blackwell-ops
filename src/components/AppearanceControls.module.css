@@ -11,9 +11,9 @@
   min-width: 14.5rem;
   padding: 6px;
   border-radius: 3px;
-  border: 1px solid var(--theme-frame-border-strong);
-  background: var(--theme-panel);
-  box-shadow: 0 8px 22px var(--fixed-black-a48);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  box-shadow: 0 8px 22px rgb(0 0 0 / 48%);
 }
 
 .columns {
@@ -31,7 +31,7 @@
 
 .column + .column {
   padding-left: 8px;
-  border-left: 1px solid color-mix(in srgb, var(--theme-border) 55%, transparent);
+  border-left: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
 }
 
 .columnHead {
@@ -40,7 +40,7 @@
   font-weight: 700;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   white-space: nowrap;
 }
 
@@ -50,7 +50,7 @@
   justify-content: space-between;
   gap: 8px;
   padding-top: 6px;
-  border-top: 1px solid color-mix(in srgb, var(--theme-border) 55%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
 }
 
 .recessBtn {
@@ -61,9 +61,9 @@
   width: 100%;
   padding: 4px 8px;
   border-radius: 2px;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 55%, transparent);
-  background: color-mix(in srgb, var(--theme-panel-accent) 60%, transparent);
-  color: var(--theme-text-muted);
+  border: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+  background: color-mix(in srgb, var(--surface-sunken) 60%, transparent);
+  color: var(--text-muted);
   font-size: var(--type-micro);
   font-weight: 600;
   letter-spacing: 0.08em;
@@ -73,14 +73,14 @@
 }
 
 .recessBtn:hover {
-  color: var(--theme-text);
-  border-color: var(--theme-chip-hover-border);
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--solid-bg) 48%, transparent);
 }
 
 .recessBtn[data-active="1"] {
-  color: var(--theme-chip-active-text);
-  border-color: var(--theme-chip-active-border);
-  background: var(--theme-chip-active-bg);
+  color: var(--solid-ink);
+  border-color: color-mix(in srgb, var(--solid-bg) 52%, transparent);
+  background: color-mix(in srgb, var(--solid-bg) 14%, transparent);
 }
 
 .recessBadge {
@@ -89,11 +89,11 @@
   font-size: var(--type-hairline);
   font-weight: 800;
   letter-spacing: 0.1em;
-  background: color-mix(in srgb, var(--theme-text) 10%, transparent);
-  color: var(--theme-text-muted);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--text-muted);
 }
 
 .recessBtn[data-active="1"] .recessBadge {
-  background: var(--theme-chip-solid-bg);
-  color: var(--theme-chip-solid-text);
+  background: var(--solid-bg);
+  color: var(--solid-text);
 }

@@ -15,8 +15,8 @@
   flex-shrink: 0;
   width: 238px;
   min-height: 0;
-  border-right: 1px solid color-mix(in srgb, var(--theme-border-subtle) 85%, transparent);
-  background: color-mix(in srgb, var(--theme-panel-accent) 62%, var(--theme-panel) 38%);
+  border-right: 1px solid color-mix(in srgb, var(--border-subtle) 85%, transparent);
+  background: color-mix(in srgb, var(--surface-sunken) 62%, var(--surface) 38%);
 }
 
 .engine-logs-rail__head {
@@ -29,7 +29,7 @@
 
 .engine-logs-rail__title,
 .engine-logs-rail__count {
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.14em;
@@ -70,26 +70,26 @@
 }
 
 .engine-logs-rail__row:hover {
-  background: color-mix(in srgb, var(--theme-text) 5%, transparent);
+  background: color-mix(in srgb, var(--text) 5%, transparent);
 }
 
 .engine-logs-rail__row.is-active {
-  background: color-mix(in srgb, var(--theme-accent) 11%, transparent);
-  border-left-color: var(--theme-accent);
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
+  border-left-color: var(--accent);
 }
 
 .engine-logs-rail__row--all {
   align-self: stretch;
   margin: 0 0.35rem 0.35rem;
   padding: 0.3rem 0.25rem 0.3rem 0.45rem;
-  border: 1px solid color-mix(in srgb, var(--theme-border-subtle) 80%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border-subtle) 80%, transparent);
   border-radius: 2px;
   gap: 0.4rem;
   text-align: left;
 }
 
 .engine-logs-rail__row--all.is-active {
-  border-color: color-mix(in srgb, var(--theme-accent) 45%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
 }
 
 .engine-logs-rail__pick {
@@ -111,12 +111,12 @@
   height: 5px;
   flex-shrink: 0;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--theme-text-muted) 55%, transparent);
+  background: color-mix(in srgb, var(--text-muted) 55%, transparent);
 }
 
 .engine-logs-rail__dot.is-live {
-  background: var(--theme-accent);
-  box-shadow: 0 0 6px color-mix(in srgb, var(--theme-accent) 65%, transparent);
+  background: var(--accent);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--accent) 65%, transparent);
 }
 
 .engine-logs-rail__name {
@@ -125,19 +125,19 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--theme-text);
+  color: var(--text);
   font-family: var(--font-mono);
   font-size: var(--type-tiny);
   letter-spacing: 0.02em;
 }
 
 .engine-logs-rail__row.is-active .engine-logs-rail__name {
-  color: var(--theme-accent-bright, var(--theme-text));
+  color: var(--accent-bright);
 }
 
 .engine-logs-rail__lines {
   flex-shrink: 0;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   font-variant-numeric: tabular-nums;
@@ -145,7 +145,7 @@
 
 .engine-logs-rail__search {
   flex-shrink: 0;
-  color: var(--theme-info);
+  color: var(--info);
   font-size: var(--type-micro);
 }
 
@@ -153,7 +153,7 @@
   flex-shrink: 0;
   margin-right: 0.2rem;
   padding: 0.1rem 0.3rem;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.06em;
@@ -167,13 +167,13 @@
 }
 
 .engine-logs-rail__clear:hover {
-  color: var(--fixed-red-400);
+  color: color-mix(in srgb, var(--data-hot) 82%, #fff);
 }
 
 .engine-logs-rail__empty {
   display: block;
   padding: 0.5rem 0.4rem;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
 }
@@ -182,7 +182,7 @@
   display: flex;
   gap: 0.35rem;
   padding: 0.4rem 0.5rem 0.55rem;
-  border-top: 1px solid color-mix(in srgb, var(--theme-border-subtle) 80%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--border-subtle) 80%, transparent);
 }
 
 .engine-logs-rail__foot .engine-logs-switcher__ansi-toggle,
@@ -206,11 +206,11 @@
   gap: 0.55rem;
   flex-shrink: 0;
   padding: 0.35rem 0.8rem;
-  border-bottom: 1px solid color-mix(in srgb, var(--theme-border-subtle) 85%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--border-subtle) 85%, transparent);
 }
 
 .engine-logs-pane__title {
-  color: var(--theme-text);
+  color: var(--text);
   font-family: var(--font-mono);
   font-size: var(--type-label);
   letter-spacing: 0.08em;
@@ -218,7 +218,7 @@
 }
 
 .engine-logs-pane__meta {
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   white-space: nowrap;

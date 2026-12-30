@@ -35,13 +35,13 @@ function readThemePalette(el: HTMLElement): ThemePalette {
   const cs = getComputedStyle(el);
   const pick = (name: string) => cs.getPropertyValue(name).trim();
   return {
-    accent: pick("--theme-accent") || pick("--theme-accent-bright"),
-    accentBright: pick("--theme-accent-bright") || pick("--theme-accent"),
-    warn: pick("--theme-warn") || pick("--theme-accent"),
-    info: pick("--theme-info") || pick("--theme-accent"),
-    border: pick("--theme-border") || pick("--theme-text-muted"),
-    muted: pick("--theme-text-muted") || pick("--theme-text"),
-    bg: pick("--theme-bg") || pick("--theme-panel"),
+    accent: pick("--accent") || pick("--accent-bright"),
+    accentBright: pick("--accent-bright") || pick("--accent"),
+    warn: pick("--warn") || pick("--accent"),
+    info: pick("--info") || pick("--accent"),
+    border: pick("--border") || pick("--text-muted"),
+    muted: pick("--text-muted") || pick("--text"),
+    bg: pick("--bg") || pick("--surface"),
   };
 }
 

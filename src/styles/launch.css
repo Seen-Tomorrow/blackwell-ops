@@ -1,10 +1,10 @@
 /* ── Launch / ignite — all themes via --theme-launch-* tokens (see app-themes.ts) ─── */
 .ignite-btn,
 [data-config-panel] .config-launch-btn {
-  background: var(--theme-launch-bg);
-  border: 1px solid var(--theme-launch-border);
-  color: var(--theme-launch-text);
-  box-shadow: var(--theme-launch-shadow, none);
+  background: var(--solid-bg);
+  border: 1px solid color-mix(in srgb, var(--solid-bg) 82%, transparent);
+  color: var(--solid-text);
+  box-shadow: 0 2px 10px var(--accent-glow);
   text-transform: uppercase;
   font-weight: 600;
   position: relative;
@@ -13,30 +13,30 @@
 
 .ignite-btn:hover:not(:disabled),
 [data-config-panel] .config-launch-btn:hover:not(:disabled) {
-  background: var(--theme-launch-hover-bg);
-  border-color: var(--theme-launch-hover-border);
-  color: var(--theme-launch-hover-text);
-  box-shadow: var(--theme-launch-hover-shadow, var(--theme-launch-shadow, none));
+  background: color-mix(in srgb, var(--solid-bg) 86%, var(--text) 14%);
+  border-color: var(--solid-bg);
+  color: var(--solid-text);
+  box-shadow: 0 3px 14px var(--accent-glow);
 }
 
 .ignite-btn:active:not(:disabled),
 [data-config-panel] .config-launch-btn:active:not(:disabled) {
-  background: var(--theme-launch-active-bg);
-  border-color: var(--theme-launch-active-border);
-  color: var(--theme-launch-active-text);
-  box-shadow: var(--theme-launch-active-shadow, none);
+  background: color-mix(in srgb, var(--solid-bg) 78%, var(--solid-text) 22%);
+  border-color: var(--solid-bg);
+  color: var(--solid-text);
+  box-shadow: 0 1px 6px var(--accent-glow);
 }
 
 @keyframes launchAckPulse {
   0%, 100% {
-    border-color: var(--theme-launch-border);
-    background-color: var(--theme-launch-bg);
-    color: var(--theme-launch-text);
+    border-color: color-mix(in srgb, var(--solid-bg) 82%, transparent);
+    background-color: var(--solid-bg);
+    color: var(--solid-text);
   }
   40% {
-    border-color: var(--theme-launch-hover-border);
-    background-color: var(--theme-launch-hover-bg);
-    color: var(--theme-launch-hover-text);
+    border-color: var(--solid-bg);
+    background-color: color-mix(in srgb, var(--solid-bg) 86%, var(--text) 14%);
+    color: var(--solid-text);
   }
 }
 
@@ -46,9 +46,9 @@
 
 /* Provider pill button — themed amber/secondary */
 .provider-pill {
-  background: var(--theme-provider-pill-bg) !important;
-  border: 1px solid var(--theme-provider-pill-border);
-  color: var(--theme-provider-pill-text);
+  background: color-mix(in srgb, var(--solid-bg) 8%, var(--surface-sunken)) !important;
+  border: 1px solid color-mix(in srgb, var(--solid-bg) 48%, var(--border));
+  color: var(--solid-ink);
   transition:
     background-color 0.2s ease,
     border-color 0.2s ease,
@@ -57,39 +57,39 @@
 }
 
 .provider-pill:hover {
-  border-color: var(--theme-provider-pill-hover-border);
-  color: var(--theme-provider-pill-hover-text);
+  border-color: color-mix(in srgb, var(--solid-bg) 78%, var(--text));
+  color: var(--solid-ink);
 }
 
 .provider-pill-active.provider-pill-active {
-  background: var(--theme-provider-pill-active-bg);
-  border-color: var(--theme-provider-pill-active-border);
-  color: var(--theme-provider-pill-active-text);
+  background: var(--solid-bg);
+  border-color: var(--solid-bg);
+  color: var(--solid-text);
   font-weight: 600;
-  box-shadow: 0 0 6px color-mix(in srgb, var(--theme-provider-pill-active-bg) 40%, transparent);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--solid-bg) 40%, transparent);
 }
 
 /* Value chip — theme tokens only (no Tailwind opacity borders) */
 /* Owner: .value-chip / .value-chip-active base primitives. Contextual overrides: run `npm run css:locate -- .value-chip`. */
 .value-chip {
-  background: var(--theme-chip-bg);
-  border: 1px solid var(--theme-chip-border);
-  color: var(--theme-chip-text);
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--border-subtle));
+  color: var(--text-muted);
   font-weight: 600;
   border-radius: 0.125rem;
   transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .value-chip:hover {
-  border-color: var(--theme-chip-hover-border);
-  color: var(--theme-chip-hover-text);
-  background: var(--theme-chip-active-bg);
+  border-color: color-mix(in srgb, var(--solid-bg) 48%, transparent);
+  color: var(--solid-ink);
+  background: color-mix(in srgb, var(--solid-bg) 14%, transparent);
 }
 
 .value-chip-active.value-chip-active {
-  background: var(--theme-chip-active-bg);
-  border: 1px solid var(--theme-chip-active-border);
-  color: var(--theme-chip-active-text);
+  background: color-mix(in srgb, var(--solid-bg) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--solid-bg) 52%, transparent);
+  color: var(--solid-ink);
 }
 
 [data-config-panel] input.value-chip,
@@ -116,7 +116,7 @@
 
 /* Section divider with glow */
 .section-divider {
-  border-color: color-mix(in srgb, var(--theme-border) 60%, transparent);
+  border-color: color-mix(in srgb, var(--border) 60%, transparent);
   position: relative;
 }
 
@@ -127,7 +127,7 @@
   left: 0;
   right: 0;
   height: 1px;
-  background: linear-gradient(90deg, transparent, var(--theme-accent-glow), transparent);
+  background: linear-gradient(90deg, transparent, var(--accent-glow), transparent);
 }
 
 /* ── Launch dock layout — bottom bar vs right rail ─── */
@@ -202,8 +202,8 @@
 }
 
 [data-config-panel] .config-panel-toolbar-chip {
-  border: 1px solid color-mix(in srgb, var(--theme-border) 40%, transparent);
-  color: color-mix(in srgb, var(--theme-text-muted) 45%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 40%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 45%, transparent);
   transition:
     color 0.15s ease,
     border-color 0.15s ease,
@@ -211,9 +211,9 @@
 }
 
 [data-config-panel] .config-panel-toolbar-chip:hover:not(.config-panel-toolbar-chip--active) {
-  color: var(--theme-chip-hover-text, var(--theme-accent-bright));
-  border-color: color-mix(in srgb, var(--theme-accent) 48%, transparent);
-  background-color: color-mix(in srgb, var(--theme-accent) 13%, transparent);
+  color: var(--solid-ink);
+  border-color: color-mix(in srgb, var(--accent) 48%, transparent);
+  background-color: color-mix(in srgb, var(--accent) 13%, transparent);
 }
 
 .config-launch-rail {
@@ -226,7 +226,7 @@
   /* Mirrored recessed wing — matches left catalog tray, sunk below the raised center pane. */
   border-left: none;
   box-shadow: none;
-  background-color: var(--theme-industrial-bg);
+  background-color: var(--bezel);
 }
 
 .config-launch-rail::before {
@@ -235,11 +235,11 @@
   inset: 0;
   pointer-events: none;
   z-index: 0;
-  background: var(--theme-side-texture-active);
+  background: var(--side-tex-active);
 }
 
 html[data-side-recess="0"] .config-launch-rail {
-  border-left: 1px solid var(--theme-frame-border);
+  border-left: 1px solid var(--border-subtle);
 }
 
 html[data-side-recess="0"] .config-launch-rail::after {
@@ -255,17 +255,17 @@ html[data-side-recess="0"] .config-launch-rail::after {
   background:
     linear-gradient(
       to right,
-      var(--theme-recess-cliff-0) 0px,
-      var(--theme-recess-cliff-mid) 5px,
-      var(--theme-recess-cliff-far) 12px,
+      var(--recess-tint) 0px,
+      color-mix(in srgb, var(--recess-tint) 45%, transparent) 5px,
+      color-mix(in srgb, var(--recess-tint) 12%, transparent) 12px,
       transparent 22px
     ),
     linear-gradient(
       180deg,
-      var(--theme-recess-tint) 0%,
-      var(--theme-recess-tint) 100%
+      color-mix(in srgb, var(--recess-tint) 75%, transparent) 0%,
+      color-mix(in srgb, var(--recess-tint) 75%, transparent) 100%
     );
-  box-shadow: inset 1px 0 0 var(--theme-recess-cliff-0);
+  box-shadow: inset 1px 0 0 var(--recess-tint);
 }
 
 .launch-rail-upper-pad, .launch-rail-align-pad{
@@ -292,10 +292,10 @@ html[data-side-recess="0"] .config-launch-rail::after {
   min-width: 0;
   /* Visual break above pinned launch when HW monitor / rail stacks above — crisp,
      not bezel-edge-hi (white on ARCTIC → fuzzy seam between rail sections). */
-  border-top: 1.5px solid color-mix(in srgb, var(--theme-frame-border) 70%, transparent);
+  border-top: 1.5px solid color-mix(in srgb, var(--border-subtle) 70%, transparent);
   box-shadow:
-    0 -3px 10px var(--fixed-black-a28),
-    0 -1px 0 color-mix(in srgb, var(--theme-bezel-edge-lo) 40%, transparent);
+    0 -3px 10px rgb(0 0 0 / 28%),
+    0 -1px 0 color-mix(in srgb, var(--edge-lo) 40%, transparent);
   padding-top: 2px;
   position: relative;
   z-index: 2;
@@ -403,19 +403,19 @@ html[data-side-recess="0"] .config-launch-rail::after {
 }
 
 .launch-rail-engine-chip {
-  border-color: color-mix(in srgb, var(--theme-border) 55%, transparent);
-  background: var(--fixed-black-a2);
+  border-color: color-mix(in srgb, var(--border) 55%, transparent);
+  background: rgb(0 0 0 / 20%);
 }
 
 .launch-rail-engine-chip:hover {
-  border-color: color-mix(in srgb, var(--theme-accent) 35%, var(--theme-border));
-  background: color-mix(in srgb, var(--theme-accent) 6%, var(--fixed-black));
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+  background: color-mix(in srgb, var(--accent) 6%, #000000);
 }
 
 .launch-rail-engine-chip--selected {
-  border-color: color-mix(in srgb, var(--theme-accent) 50%, transparent);
-  background: color-mix(in srgb, var(--theme-accent) 10%, var(--fixed-black));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--theme-accent) 18%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, #000000);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
 [data-config-panel][data-launch-dock-collapsed="true"] .config-launch-dock__grid {
@@ -511,42 +511,42 @@ html[data-side-recess="0"] .config-launch-rail::after {
 .config-nobsproof-btn {
   border-color: color-mix(in srgb, var(--dev-danger) 55%, transparent);
   background: color-mix(in srgb, var(--dev-danger) 12%, transparent);
-  color: color-mix(in srgb, var(--dev-danger) 88%, var(--fixed-white) 12%);
+  color: color-mix(in srgb, var(--dev-danger) 88%, #ffffff 12%);
 }
 
 /* BENCH / CMD are REL features — neutral chrome, not DEV danger. */
 .config-launch-aux-btn {
-  border-color: color-mix(in srgb, var(--theme-border) 75%, transparent);
-  background: color-mix(in srgb, var(--theme-panel-accent) 45%, transparent);
-  color: var(--theme-text-muted);
+  border-color: color-mix(in srgb, var(--border) 75%, transparent);
+  background: color-mix(in srgb, var(--surface-sunken) 45%, transparent);
+  color: var(--text-muted);
 }
 
 .config-launch-aux-btn:hover:not(:disabled) {
-  color: var(--theme-text);
-  border-color: color-mix(in srgb, var(--theme-accent) 50%, transparent);
-  background: color-mix(in srgb, var(--theme-accent) 8%, transparent);
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
 .config-nobsproof-btn:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--dev-danger) 75%, transparent);
   background: color-mix(in srgb, var(--dev-danger) 22%, transparent);
-  color: var(--fixed-white);
+  color: #ffffff;
 }
 
 .config-nobsproof-btn--on {
   border-color: color-mix(in srgb, var(--dev-danger) 90%, transparent);
   background: color-mix(in srgb, var(--dev-danger) 38%, transparent);
-  color: var(--fixed-white);
+  color: #ffffff;
 }
 
 .config-mtp-launch-warn {
-  border: 1px solid var(--fixed-brand-amber-bright-a3);
-  background: var(--fixed-brand-amber-bright-a08);
-  color: var(--fixed-brand-amber-bright-a95);
+  border: 1px solid color-mix(in srgb, #ffb800 30%, transparent);
+  background: color-mix(in srgb, #ffb800 8%, transparent);
+  color: color-mix(in srgb, #ffb800 95%, transparent);
 }
 
 .config-mtp-launch-warn__detail {
-  color: var(--fixed-brand-amber-bright-a85);
+  color: color-mix(in srgb, #ffb800 85%, transparent);
 }
 
 .config-launch-dock__meta [data-param-row] {
@@ -621,18 +621,18 @@ html[data-side-recess="0"] .config-launch-rail::after {
   font-family: var(--font-mono);
   letter-spacing: 0.05em;
   line-height: 1;
-  border: 1px solid var(--fixed-black);
+  border: 1px solid #000000;
   border-radius: 3px;
-  background: var(--fixed-black);
-  color: var(--fixed-red-400);
+  background: #000000;
+  color: color-mix(in srgb, var(--data-hot) 82%, #fff);
   cursor: pointer;
   transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
 .config-launch-dock__alias-clr:hover {
   background: #141414;
-  border-color: var(--fixed-black);
-  color: var(--fixed-c-fca5a5);
+  border-color: #000000;
+  color: #fca5a5;
 }
 
 /* Segmented switch — MANUAL/AUTO FIT + ESSENTIALS/FULL */
@@ -645,14 +645,14 @@ html[data-side-recess="0"] .config-launch-rail::after {
   gap: 0;
   padding: 2px;
   border-radius: 4px;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 85%, transparent);
-  background: linear-gradient(165deg, color-mix(in srgb, var(--theme-panel-accent) 88%, var(--fixed-black) 12%) 0%, var(--theme-panel-accent) 100%);
+  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
+  background: linear-gradient(165deg, color-mix(in srgb, var(--surface-sunken) 88%, #000000 12%) 0%, var(--surface-sunken) 100%);
   /* Recessed — crisp 1px inner-top shadow + soft falloff + light inner-bottom edge.
      Unified with [data-config-panel] .config-value-segment--rail (no external drop). */
   box-shadow:
-    inset 0 1px 1px var(--fixed-black-a24),
-    inset 0 2px 3px var(--fixed-black-a12),
-    inset 0 -1px 0 color-mix(in srgb, var(--theme-bezel-edge-hi) 18%, transparent);
+    inset 0 1px 1px rgb(0 0 0 / 24%),
+    inset 0 2px 3px rgb(0 0 0 / 12%),
+    inset 0 -1px 0 color-mix(in srgb, var(--edge-hi) 18%, transparent);
   user-select: none;
 }
 
@@ -665,13 +665,13 @@ html[data-side-recess="0"] .config-launch-rail::after {
   border-radius: 3px;
   background: linear-gradient(
     180deg,
-    color-mix(in srgb, var(--theme-accent-bright) 22%, var(--theme-panel)) 0%,
-    color-mix(in srgb, var(--theme-accent) 14%, var(--theme-panel-accent)) 100%
+    color-mix(in srgb, var(--accent-bright) 22%, var(--surface)) 0%,
+    color-mix(in srgb, var(--accent) 14%, var(--surface-sunken)) 100%
   );
-  border: 1px solid color-mix(in srgb, var(--theme-accent) 42%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, transparent);
   box-shadow:
-    0 0 8px color-mix(in srgb, var(--theme-accent-glow) 55%, transparent),
-    inset 0 1px 0 var(--fixed-white-a12);
+    0 0 8px color-mix(in srgb, var(--accent-glow) 55%, transparent),
+    inset 0 1px 0 rgb(255 255 255 / 12%);
   transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
   pointer-events: none;
   z-index: 0;
@@ -693,20 +693,20 @@ html[data-side-recess="0"] .config-launch-rail::after {
   text-transform: uppercase;
   padding: 4px 10px;
   line-height: 1.2;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   transition: color 0.18s ease;
   white-space: nowrap;
 }
 
 .segment-switch__option:hover:not(.segment-switch__option--active):not(:disabled):not(.segment-switch__option--disabled) {
-  color: var(--theme-chip-hover-text);
-  background: color-mix(in srgb, var(--theme-accent) 13%, transparent);
+  color: var(--solid-ink);
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
   border-radius: 3px;
 }
 
 .segment-switch__option--active {
-  color: var(--theme-accent-bright);
-  text-shadow: 0 0 10px color-mix(in srgb, var(--theme-accent-glow) 65%, transparent);
+  color: var(--accent-bright);
+  text-shadow: 0 0 10px color-mix(in srgb, var(--accent-glow) 65%, transparent);
 }
 
 .segment-switch--fit-launch {
@@ -826,8 +826,8 @@ html[data-side-recess="0"] .config-launch-rail::after {
   overflow: hidden;
   opacity: 1;
   cursor: wait;
-  color: var(--theme-provider-pill-hover-text, var(--theme-provider-pill-text));
-  text-shadow: 0 0 8px color-mix(in srgb, var(--theme-provider-pill-active-bg) 45%, transparent);
+  color: var(--solid-ink);
+  text-shadow: 0 0 8px color-mix(in srgb, var(--solid-bg) 45%, transparent);
   animation: segment-switch-build-glow 1.6s ease-in-out infinite;
 }
 
@@ -841,7 +841,7 @@ html[data-side-recess="0"] .config-launch-rail::after {
     105deg,
     transparent 0%,
     transparent 20%,
-    color-mix(in srgb, var(--theme-provider-pill-active-bg) 38%, transparent) 50%,
+    color-mix(in srgb, var(--solid-bg) 38%, transparent) 50%,
     transparent 80%,
     transparent 100%
   );
@@ -861,56 +861,56 @@ html[data-side-recess="0"] .config-launch-rail::after {
 @keyframes segment-switch-build-glow {
   0%,
   100% {
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--theme-provider-pill-active-bg) 28%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--solid-bg) 28%, transparent);
   }
   50% {
     box-shadow:
-      inset 0 0 0 1px color-mix(in srgb, var(--theme-provider-pill-active-bg) 55%, transparent),
-      0 0 10px color-mix(in srgb, var(--theme-provider-pill-active-bg) 40%, transparent);
+      inset 0 0 0 1px color-mix(in srgb, var(--solid-bg) 55%, transparent),
+      0 0 10px color-mix(in srgb, var(--solid-bg) 40%, transparent);
   }
 }
 
 
 /* Accent tone — default theme accent thumb (already on base .segment-switch) */
 .segment-switch.segment-switch--tone-accent .segment-switch__option--active {
-  color: var(--theme-accent-bright);
-  text-shadow: 0 0 10px color-mix(in srgb, var(--theme-accent-glow) 65%, transparent);
+  color: var(--accent-bright);
+  text-shadow: 0 0 10px color-mix(in srgb, var(--accent-glow) 65%, transparent);
 }
 
 /* Amber tone — provider-pill secondary tokens */
 .segment-switch.segment-switch--tone-amber {
-  border-color: color-mix(in srgb, var(--theme-provider-pill-border) 72%, transparent);
+  border-color: color-mix(in srgb, color-mix(in srgb, var(--solid-bg) 48%, var(--border)) 72%, transparent);
   background: linear-gradient(
     165deg,
-    color-mix(in srgb, var(--theme-provider-pill-bg) 70%, var(--theme-panel-accent) 30%) 0%,
-    color-mix(in srgb, var(--theme-provider-pill-bg) 45%, var(--theme-panel-accent) 55%) 100%
+    color-mix(in srgb, color-mix(in srgb, var(--solid-bg) 8%, var(--surface-sunken)) 70%, var(--surface-sunken) 30%) 0%,
+    color-mix(in srgb, color-mix(in srgb, var(--solid-bg) 8%, var(--surface-sunken)) 45%, var(--surface-sunken) 55%) 100%
   );
 }
 
 .segment-switch.segment-switch--tone-amber .segment-switch__thumb {
   background: linear-gradient(
     180deg,
-    color-mix(in srgb, var(--theme-provider-pill-active-bg) 92%, var(--theme-panel)) 0%,
-    color-mix(in srgb, var(--theme-provider-pill-active-bg) 78%, var(--theme-panel-accent)) 100%
+    color-mix(in srgb, var(--solid-bg) 92%, var(--surface)) 0%,
+    color-mix(in srgb, var(--solid-bg) 78%, var(--surface-sunken)) 100%
   );
-  border-color: var(--theme-provider-pill-active-border);
+  border-color: var(--solid-bg);
   box-shadow:
-    0 0 10px color-mix(in srgb, var(--theme-provider-pill-active-bg) 55%, transparent),
-    inset 0 1px 0 var(--fixed-white-a18);
+    0 0 10px color-mix(in srgb, var(--solid-bg) 55%, transparent),
+    inset 0 1px 0 rgb(255 255 255 / 18%);
 }
 
 .segment-switch.segment-switch--tone-amber .segment-switch__option {
-  color: var(--theme-provider-pill-text);
+  color: var(--solid-ink);
 }
 
 .segment-switch.segment-switch--tone-amber .segment-switch__option:hover:not(.segment-switch__option--active):not(:disabled):not(.segment-switch__option--disabled) {
-  color: var(--theme-provider-pill-hover-text);
-  background: color-mix(in srgb, var(--theme-provider-pill-active-bg) 14%, transparent);
+  color: var(--solid-ink);
+  background: color-mix(in srgb, var(--solid-bg) 14%, transparent);
   border-radius: 3px;
 }
 
 .segment-switch.segment-switch--tone-amber .segment-switch__option--active {
-  color: var(--theme-provider-pill-active-text);
+  color: var(--solid-text);
   text-shadow: none;
   font-weight: 600;
 }

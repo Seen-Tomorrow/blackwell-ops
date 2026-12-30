@@ -11,13 +11,13 @@
   justify-content: space-between;
   gap: 10px;
   padding: 3px 10px;
-  border-top: 1px solid color-mix(in srgb, var(--theme-chip-solid-text) 22%, transparent);
-  border-bottom: 1px solid color-mix(in srgb, var(--theme-chip-solid-text) 22%, transparent);
-  background: var(--theme-chip-solid-bg);
-  color: var(--theme-chip-solid-text);
+  border-top: 1px solid color-mix(in srgb, var(--solid-text) 22%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--solid-text) 22%, transparent);
+  background: var(--solid-bg);
+  color: var(--solid-text);
   box-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--fixed-white) 22%, transparent),
-    inset 0 -1px 0 color-mix(in srgb, var(--fixed-black) 20%, transparent);
+    inset 0 1px 0 color-mix(in srgb, #ffffff 22%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, #000000 20%, transparent);
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   overflow: hidden;
@@ -38,12 +38,12 @@
 .recipeTag {
   padding: 1px 5px;
   border-radius: 2px;
-  border: 1px solid color-mix(in srgb, var(--theme-chip-solid-text) 26%, transparent);
+  border: 1px solid color-mix(in srgb, var(--solid-text) 26%, transparent);
   font-size: var(--type-hairline);
   font-weight: 800;
   letter-spacing: 0.08em;
   line-height: 1.2;
-  color: color-mix(in srgb, var(--theme-chip-solid-text) 82%, transparent);
+  color: color-mix(in srgb, var(--solid-text) 82%, transparent);
   white-space: nowrap;
 }
 
@@ -53,9 +53,9 @@
   gap: 4px;
   padding: 2px 7px;
   border-radius: 2px;
-  border: 1px solid color-mix(in srgb, var(--theme-chip-solid-text) 34%, transparent);
-  background: color-mix(in srgb, var(--theme-chip-solid-text) 14%, transparent);
-  color: var(--theme-chip-solid-text);
+  border: 1px solid color-mix(in srgb, var(--solid-text) 34%, transparent);
+  background: color-mix(in srgb, var(--solid-text) 14%, transparent);
+  color: var(--solid-text);
   font-family: var(--font-mono);
   font-size: var(--type-hairline);
   font-weight: 800;
@@ -67,8 +67,8 @@
 }
 
 .dirBtn:hover {
-  border-color: color-mix(in srgb, var(--theme-chip-solid-text) 62%, transparent);
-  background: color-mix(in srgb, var(--theme-chip-solid-text) 22%, transparent);
+  border-color: color-mix(in srgb, var(--solid-text) 62%, transparent);
+  background: color-mix(in srgb, var(--solid-text) 22%, transparent);
 }
 
 .dirSwap {
@@ -98,14 +98,14 @@
   font-size: var(--type-hairline);
   font-weight: 800;
   letter-spacing: 0.12em;
-  color: color-mix(in srgb, var(--theme-chip-solid-text) 72%, transparent);
+  color: color-mix(in srgb, var(--solid-text) 72%, transparent);
 }
 
 .val {
   font-size: var(--type-micro);
   font-weight: 800;
   letter-spacing: 0.02em;
-  color: var(--theme-chip-solid-text);
+  color: var(--solid-text);
 }
 
 .valHero {
@@ -117,26 +117,26 @@
 .sub {
   font-size: var(--type-hairline);
   font-weight: 700;
-  color: color-mix(in srgb, var(--theme-chip-solid-text) 74%, transparent);
+  color: color-mix(in srgb, var(--solid-text) 74%, transparent);
 }
 
 .pos {
-  color: var(--theme-chip-solid-text);
+  color: var(--solid-text);
 }
 
 .neg {
   padding: 1px 5px;
   border-radius: 2px;
-  background: var(--theme-danger);
-  color: var(--fixed-white);
+  background: var(--danger);
+  color: #ffffff;
 }
 
 .neu {
-  color: color-mix(in srgb, var(--theme-chip-solid-text) 88%, transparent);
+  color: color-mix(in srgb, var(--solid-text) 88%, transparent);
 }
 
 .sep {
-  color: color-mix(in srgb, var(--theme-chip-solid-text) 32%, transparent);
+  color: color-mix(in srgb, var(--solid-text) 32%, transparent);
   font-size: var(--type-micro);
   flex-shrink: 0;
 }
@@ -144,8 +144,8 @@
 .mismatch {
   padding: 1px 5px;
   border-radius: 2px;
-  background: var(--theme-warn);
-  color: var(--fixed-black);
+  background: var(--warn);
+  color: #000000;
   font-size: var(--type-hairline);
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -155,7 +155,7 @@
   font-size: var(--type-hairline);
   font-weight: 700;
   letter-spacing: 0.12em;
-  color: color-mix(in srgb, var(--theme-chip-solid-text) 82%, transparent);
+  color: color-mix(in srgb, var(--solid-text) 82%, transparent);
   white-space: nowrap;
 }
 
@@ -169,9 +169,9 @@
 .modeBtn {
   padding: 2px 5px;
   border-radius: 2px;
-  border: 1px solid color-mix(in srgb, var(--theme-chip-solid-text) 28%, transparent);
+  border: 1px solid color-mix(in srgb, var(--solid-text) 28%, transparent);
   background: transparent;
-  color: color-mix(in srgb, var(--theme-chip-solid-text) 82%, transparent);
+  color: color-mix(in srgb, var(--solid-text) 82%, transparent);
   font-family: var(--font-mono);
   font-size: var(--type-hairline);
   font-weight: 800;
@@ -181,8 +181,8 @@
 }
 
 .modeBtn:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--theme-chip-solid-text) 62%, transparent);
-  color: var(--theme-chip-solid-text);
+  border-color: color-mix(in srgb, var(--solid-text) 62%, transparent);
+  color: var(--solid-text);
 }
 
 .modeBtn:disabled {
@@ -193,9 +193,9 @@
 .runBtn {
   padding: 2px 7px;
   border-radius: 2px;
-  border: 1px solid color-mix(in srgb, var(--theme-chip-solid-text) 52%, transparent);
-  background: color-mix(in srgb, var(--theme-chip-solid-text) 18%, transparent);
-  color: var(--theme-chip-solid-text);
+  border: 1px solid color-mix(in srgb, var(--solid-text) 52%, transparent);
+  background: color-mix(in srgb, var(--solid-text) 18%, transparent);
+  color: var(--solid-text);
   font-family: var(--font-mono);
   font-size: var(--type-hairline);
   font-weight: 800;
@@ -207,17 +207,17 @@
 }
 
 .runBtn:hover {
-  border-color: color-mix(in srgb, var(--theme-chip-solid-text) 82%, transparent);
-  background: color-mix(in srgb, var(--theme-chip-solid-text) 28%, transparent);
+  border-color: color-mix(in srgb, var(--solid-text) 82%, transparent);
+  background: color-mix(in srgb, var(--solid-text) 28%, transparent);
 }
 
 .runBtnStop {
-  border-color: var(--theme-danger);
-  background: var(--theme-danger);
-  color: var(--fixed-white);
+  border-color: var(--danger);
+  background: var(--danger);
+  color: #ffffff;
 }
 
 .runBtnStop:hover {
-  border-color: var(--theme-danger);
-  background: color-mix(in srgb, var(--theme-danger) 85%, var(--fixed-black));
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 85%, #000000);
 }

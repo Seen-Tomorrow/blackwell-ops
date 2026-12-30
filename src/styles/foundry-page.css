@@ -5,10 +5,10 @@
 [data-foundry-page] {
   /* Foundry signature accent — follows each theme's primary pill accent
      (gold on SLATE, phosphor emerald on MATRIX, Nordic pine on ARCTIC). */
-  --fnd-accent: var(--theme-provider-pill-active-bg);
+  --fnd-accent: var(--solid-bg);
   /* Margin furniture — a drafting-sheet frame for the 1080 column. */
-  --fnd-rail: color-mix(in srgb, var(--theme-text) 14%, transparent);
-  --fnd-tick: color-mix(in srgb, var(--theme-text) 10%, transparent);
+  --fnd-rail: color-mix(in srgb, var(--text) 14%, transparent);
+  --fnd-tick: color-mix(in srgb, var(--text) 10%, transparent);
   /* Subtle workbench light under the header band, visible in the side margins. */
   background-color: transparent;
   background-image:
@@ -20,7 +20,7 @@
     /* Verticals complete the shell's 40px horizontal lines into a drafting grid. */
     repeating-linear-gradient(
       90deg,
-      color-mix(in srgb, var(--theme-accent) 2.5%, transparent) 0 1px,
+      color-mix(in srgb, var(--accent) 2.5%, transparent) 0 1px,
       transparent 1px 40px
     );
   box-sizing: border-box;
@@ -92,7 +92,7 @@
 
 .fnd-page-kicker {
   margin: 0;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.18em;
@@ -101,7 +101,7 @@
 
 .fnd-page-title {
   margin: 0.15rem 0 0;
-  color: var(--theme-text);
+  color: var(--text);
   font-family: var(--font-mono);
   font-size: var(--type-lg);
   font-weight: 600;
@@ -117,12 +117,12 @@
   align-items: center;
   gap: 0.35rem;
   padding: 0 0.4rem;
-  border: 1px solid var(--theme-border);
+  border: 1px solid var(--border);
   border-radius: 2px;
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.12em;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
 }
 
 .fnd-page-status::before {
@@ -137,31 +137,31 @@
 .fnd-page-status--active,
 .fnd-page-status--building,
 .fnd-page-status--validating {
-  color: var(--theme-warn);
-  border-color: color-mix(in srgb, var(--theme-warn) 45%, transparent);
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
 }
 
 .fnd-page-status--complete {
-  color: var(--theme-accent);
-  border-color: color-mix(in srgb, var(--theme-accent) 45%, transparent);
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
 }
 
 .fnd-page-status--error {
-  color: var(--theme-danger);
-  border-color: color-mix(in srgb, var(--theme-danger) 45%, transparent);
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
 }
 
 .fnd-page-copy {
   margin: 0;
   max-width: 62ch;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-label);
   line-height: 1.55;
 }
 
 .fnd-page-copy strong {
-  color: var(--theme-text);
+  color: var(--text);
   font-weight: 600;
 }
 
@@ -186,10 +186,10 @@
   gap: 1rem;
   margin: -1rem -1.1rem 0.1rem;
   padding: 0.95rem 1.1rem 0.8rem;
-  border-bottom: 1px solid color-mix(in srgb, var(--theme-border) 45%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 45%, transparent);
   border-radius: 2px 2px 0 0;
   box-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--theme-text) 7%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--text) 7%, transparent),
     inset 0 -1px 0 color-mix(in srgb, var(--fnd-accent) 18%, transparent);
   background:
     /* heat rising off the seam */
@@ -200,15 +200,15 @@
     ),
     repeating-linear-gradient(
       90deg,
-      color-mix(in srgb, var(--theme-text) 4%, transparent) 0 1px,
+      color-mix(in srgb, var(--text) 4%, transparent) 0 1px,
       transparent 1px 20px
     ),
     repeating-linear-gradient(
       0deg,
-      color-mix(in srgb, var(--theme-text) 4%, transparent) 0 1px,
+      color-mix(in srgb, var(--text) 4%, transparent) 0 1px,
       transparent 1px 20px
     ),
-    color-mix(in srgb, var(--theme-text) 2%, var(--theme-panel-accent));
+    color-mix(in srgb, var(--text) 2%, var(--surface-sunken));
 }
 
 .fnd-form__target-left {
@@ -239,26 +239,26 @@
   align-items: center;
   gap: 0.4rem;
   padding: 0.3rem 0.55rem;
-  border: 1px solid var(--theme-border);
+  border: 1px solid var(--border);
   border-radius: 2px;
-  background: var(--theme-panel-accent);
+  background: var(--surface-sunken);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   white-space: nowrap;
   transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
 }
 
 .fnd-rt-chip--active {
   border-color: color-mix(in srgb, var(--fnd-accent) 65%, transparent);
-  background: color-mix(in srgb, var(--fnd-accent) 14%, var(--theme-panel-accent));
-  color: var(--theme-text);
+  background: color-mix(in srgb, var(--fnd-accent) 14%, var(--surface-sunken));
+  color: var(--text);
 }
 
 .fnd-rt-chip--exp.fnd-rt-chip--active {
-  border-color: color-mix(in srgb, var(--theme-warn) 65%, transparent);
-  background: color-mix(in srgb, var(--theme-warn) 14%, var(--theme-panel-accent));
-  color: var(--theme-text);
+  border-color: color-mix(in srgb, var(--warn) 65%, transparent);
+  background: color-mix(in srgb, var(--warn) 14%, var(--surface-sunken));
+  color: var(--text);
 }
 
 .fnd-rt-chip__dot {
@@ -266,15 +266,15 @@
   height: 6px;
   flex-shrink: 0;
   border-radius: 50%;
-  background: var(--theme-text-muted);
+  background: var(--text-muted);
 }
 
 .fnd-rt-chip__dot--ready {
-  background: var(--theme-accent);
+  background: var(--accent);
 }
 
 .fnd-rt-chip__dot--busy {
-  background: var(--theme-warn);
+  background: var(--warn);
 }
 
 .fnd-rt-chip__cuda {
@@ -282,20 +282,20 @@
 }
 
 .fnd-rt-chip__state {
-  color: var(--theme-accent);
+  color: var(--accent);
   letter-spacing: 0.04em;
 }
 
 .fnd-rt-chip__state--busy {
-  color: var(--theme-warn);
+  color: var(--warn);
 }
 
 .fnd-rt-chip__action {
   padding: 0 0.32rem;
-  border: 1px solid color-mix(in srgb, var(--theme-accent) 45%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
   border-radius: 2px;
-  background: color-mix(in srgb, var(--theme-accent) 10%, transparent);
-  color: var(--theme-accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--accent);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   cursor: pointer;
@@ -311,9 +311,9 @@
   flex-direction: column;
   gap: 0.6rem;
   padding: 0.7rem 0.85rem;
-  border: 1px solid color-mix(in srgb, var(--theme-warn) 38%, var(--theme-border));
+  border: 1px solid color-mix(in srgb, var(--warn) 38%, var(--border));
   border-radius: 3px;
-  background: color-mix(in srgb, var(--theme-warn) 4%, var(--theme-panel-accent));
+  background: color-mix(in srgb, var(--warn) 4%, var(--surface-sunken));
 }
 
 .fnd-exp-panel__head {
@@ -356,7 +356,7 @@
 }
 
 .fnd-form__label {
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.16em;
@@ -367,10 +367,10 @@
   min-width: 14rem;
   max-width: 24rem;
   padding: 0.35rem 0.5rem;
-  border: 1px solid var(--theme-border);
+  border: 1px solid var(--border);
   border-radius: 2px;
-  background: var(--theme-panel-accent);
-  color: var(--theme-text);
+  background: var(--surface-sunken);
+  color: var(--text);
   font-family: var(--font-mono);
   font-size: var(--type-label);
 }
@@ -384,7 +384,7 @@
 
 .fnd-form__meta {
   margin-left: auto;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.06em;
@@ -395,9 +395,9 @@
   display: inline-flex;
   gap: 2px;
   padding: 2px;
-  border: 1px solid var(--theme-border);
+  border: 1px solid var(--border);
   border-radius: 2px;
-  background: var(--theme-panel-accent);
+  background: var(--surface-sunken);
 }
 
 .fnd-engine-picker {
@@ -405,15 +405,15 @@
   flex-wrap: wrap;
   gap: 2px;
   padding: 2px;
-  border: 1px solid var(--theme-border);
+  border: 1px solid var(--border);
   border-radius: 2px;
-  background: var(--theme-panel-accent);
+  background: var(--surface-sunken);
 }
 
 .fnd-engine-picker__btn {
   padding: 0.3rem 0.7rem;
   border-radius: 1px;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-label);
   letter-spacing: 0.04em;
@@ -422,7 +422,7 @@
 }
 
 .fnd-engine-picker__btn:hover {
-  color: var(--theme-text);
+  color: var(--text);
 }
 
 .fnd-engine-picker__btn--active {
@@ -433,7 +433,7 @@
 .fnd-mode__btn {
   padding: 0.3rem 0.8rem;
   border-radius: 1px;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-label);
   letter-spacing: 0.08em;
@@ -461,7 +461,7 @@
 
 .fnd-form__hint {
   margin: 0;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   line-height: 1.45;
@@ -472,7 +472,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
 }
@@ -483,9 +483,9 @@
   justify-content: space-between;
   gap: 1rem;
   padding: 0.55rem 0.7rem;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 45%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 45%, transparent);
   border-radius: 2px;
-  background: color-mix(in srgb, var(--theme-text) 3%, var(--theme-panel-accent));
+  background: color-mix(in srgb, var(--text) 3%, var(--surface-sunken));
 }
 
 .fnd-form__flags {
@@ -520,7 +520,7 @@
   display: inline-block;
   margin-left: 0.5rem;
   padding: 0 0.35rem;
-  border: 1px solid var(--theme-border);
+  border: 1px solid var(--border);
   border-radius: 2px;
   font-family: var(--font-mono);
   font-size: var(--type-micro);
@@ -529,20 +529,20 @@
 }
 
 .fnd-form__badge--ok {
-  color: var(--theme-accent);
-  border-color: color-mix(in srgb, var(--theme-accent) 45%, transparent);
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
 }
 
 .fnd-form__badge--warn {
-  color: var(--theme-warn);
-  border-color: color-mix(in srgb, var(--theme-warn) 45%, transparent);
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
 }
 
 .fnd-form__btn {
   padding: 0.35rem 0.75rem;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 75%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
   border-radius: 2px;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-label);
   letter-spacing: 0.06em;
@@ -550,34 +550,34 @@
 }
 
 .fnd-form__btn:hover:not(:disabled) {
-  color: var(--theme-text);
-  border-color: var(--theme-border);
+  color: var(--text);
+  border-color: var(--border);
 }
 
 .fnd-form__btn--danger {
-  color: var(--theme-danger);
-  border-color: color-mix(in srgb, var(--theme-danger) 55%, transparent);
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 55%, transparent);
 }
 
 .fnd-form__btn--danger:hover:not(:disabled) {
-  color: var(--theme-danger);
-  border-color: var(--theme-danger);
-  background: color-mix(in srgb, var(--theme-danger) 12%, transparent);
+  color: var(--danger);
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
 }
 
 .fnd-form__btn--primary {
-  color: var(--theme-warn);
-  border-color: color-mix(in srgb, var(--theme-warn) 55%, transparent);
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 55%, transparent);
 }
 
 .fnd-form__textarea {
   width: 100%;
   min-height: 7rem;
   padding: 0.5rem;
-  border: 1px solid var(--theme-border);
+  border: 1px solid var(--border);
   border-radius: 2px;
-  background: color-mix(in srgb, var(--theme-text) 4%, var(--theme-panel-accent));
-  color: var(--theme-text);
+  background: color-mix(in srgb, var(--text) 4%, var(--surface-sunken));
+  color: var(--text);
   font-family: var(--font-mono);
   font-size: var(--type-label);
   line-height: 1.45;
@@ -587,10 +587,10 @@
 .fnd-form__input {
   width: 100%;
   padding: 0.4rem 0.5rem;
-  border: 1px solid var(--theme-border);
+  border: 1px solid var(--border);
   border-radius: 2px;
-  background: color-mix(in srgb, var(--theme-text) 4%, var(--theme-panel-accent));
-  color: var(--theme-text);
+  background: color-mix(in srgb, var(--text) 4%, var(--surface-sunken));
+  color: var(--text);
   font-family: var(--font-mono);
   font-size: var(--type-label);
 }
@@ -598,14 +598,14 @@
 .fnd-form__advanced {
   align-self: flex-start;
   padding: 0.2rem 0;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.16em;
 }
 
 .fnd-form__advanced:hover {
-  color: var(--theme-text);
+  color: var(--text);
 }
 
 .fnd-form__advanced-body {
@@ -613,16 +613,16 @@
   flex-direction: column;
   gap: 0.9rem;
   padding: 0.8rem;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 45%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 45%, transparent);
   border-radius: 2px;
-  background: color-mix(in srgb, var(--theme-text) 3%, var(--theme-panel-accent));
+  background: color-mix(in srgb, var(--text) 3%, var(--surface-sunken));
 }
 
 .fnd-form__check {
   display: flex;
   align-items: flex-start;
   gap: 0.55rem;
-  color: var(--theme-text);
+  color: var(--text);
   font-family: var(--font-mono);
   font-size: var(--type-label);
   cursor: pointer;
@@ -649,14 +649,14 @@
   gap: 1rem;
   margin: 0.1rem -1.1rem -1rem;
   padding: 0.75rem 1.1rem;
-  border-top: 1px solid color-mix(in srgb, var(--theme-border) 55%, transparent);
-  background: color-mix(in srgb, var(--theme-text) 3%, var(--theme-panel));
+  border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+  background: color-mix(in srgb, var(--text) 3%, var(--surface));
 }
 
 .fnd-form__note {
   max-width: 62ch;
   margin: 0;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   line-height: 1.45;
@@ -689,10 +689,10 @@
 .fnd-form__error {
   margin: 0;
   padding: 0.45rem 0.6rem;
-  border: 1px solid color-mix(in srgb, var(--theme-danger) 45%, transparent);
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
   border-radius: 2px;
-  background: color-mix(in srgb, var(--theme-danger) 8%, var(--theme-panel-accent));
-  color: var(--theme-danger);
+  background: color-mix(in srgb, var(--danger) 8%, var(--surface-sunken));
+  color: var(--danger);
   font-family: var(--font-mono);
   font-size: var(--type-label);
   overflow-wrap: anywhere;
@@ -711,16 +711,16 @@
   align-items: baseline;
   gap: 0.4rem;
   padding: 0.35rem 0.6rem;
-  border: 1px solid var(--theme-border);
+  border: 1px solid var(--border);
   border-radius: 2px;
-  background: var(--theme-panel-accent);
-  color: var(--theme-text-muted);
+  background: var(--surface-sunken);
+  color: var(--text-muted);
   transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
 }
 
 .fnd-arch__chip:hover {
-  border-color: color-mix(in srgb, var(--theme-text) 35%, transparent);
-  color: var(--theme-text);
+  border-color: color-mix(in srgb, var(--text) 35%, transparent);
+  color: var(--text);
 }
 
 .fnd-arch__chip--active {
@@ -757,9 +757,9 @@
 
 .fnd-cores__btn {
   padding: 0.25rem 0.55rem;
-  border: 1px solid var(--theme-border);
+  border: 1px solid var(--border);
   border-radius: 2px;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-label);
 }
@@ -779,7 +779,7 @@
 }
 
 .fnd-pr-history__label {
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.12em;
@@ -791,9 +791,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   padding: 0.15rem 0.4rem;
-  border: 1px solid var(--theme-border);
+  border: 1px solid var(--border);
   border-radius: 2px;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
 }
@@ -806,22 +806,22 @@
 /* Source hero — local vs remote vs installed is the decision surface. */
 
 .fnd-source {
-  --fnd-source-tone: var(--theme-text-muted);
+  --fnd-source-tone: var(--text-muted);
   display: flex;
   flex-direction: column;
   gap: 0.55rem;
   padding: 0.75rem 0.85rem;
-  border: 1px solid var(--theme-border);
+  border: 1px solid var(--border);
   border-left: 3px solid var(--fnd-source-tone);
   border-radius: 2px;
-  background: color-mix(in srgb, var(--fnd-source-tone) 5%, var(--theme-panel-accent));
+  background: color-mix(in srgb, var(--fnd-source-tone) 5%, var(--surface-sunken));
 }
 
-.fnd-source--green { --fnd-source-tone: var(--theme-accent); }
-.fnd-source--amber { --fnd-source-tone: var(--theme-warn); }
-.fnd-source--cyan { --fnd-source-tone: var(--theme-info); }
-.fnd-source--red { --fnd-source-tone: var(--theme-danger); }
-.fnd-source--muted { --fnd-source-tone: var(--theme-text-muted); }
+.fnd-source--green { --fnd-source-tone: var(--accent); }
+.fnd-source--amber { --fnd-source-tone: var(--warn); }
+.fnd-source--cyan { --fnd-source-tone: var(--info); }
+.fnd-source--red { --fnd-source-tone: var(--danger); }
+.fnd-source--muted { --fnd-source-tone: var(--text-muted); }
 
 .fnd-source__top {
   display: flex;
@@ -831,7 +831,7 @@
 }
 
 .fnd-source__label {
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.18em;
@@ -847,7 +847,7 @@
 
 .fnd-source__branch {
   margin-left: auto;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
 }
@@ -870,7 +870,7 @@
 .fnd-source__commit--installed {
   margin-left: auto;
   padding-left: 1.1rem;
-  border-left: 1px solid color-mix(in srgb, var(--theme-border) 55%, transparent);
+  border-left: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
 }
 
 .fnd-source__changelog-btn {
@@ -883,27 +883,27 @@
 }
 
 .fnd-source__freeze-btn--frozen {
-  color: var(--theme-warn);
-  border-color: color-mix(in srgb, var(--theme-warn) 60%, transparent);
-  background: color-mix(in srgb, var(--theme-warn) 12%, transparent);
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 60%, transparent);
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
 }
 
 .fnd-source__freeze-btn--frozen:hover:not(:disabled) {
-  color: var(--theme-warn);
-  border-color: var(--theme-warn);
-  background: color-mix(in srgb, var(--theme-warn) 20%, transparent);
+  color: var(--warn);
+  border-color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 20%, transparent);
 }
 
 .fnd-source__freeze-note {
   margin-left: auto;
-  color: var(--theme-warn);
+  color: var(--warn);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.08em;
 }
 
 .fnd-source__commit-label {
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.14em;
@@ -913,7 +913,7 @@
 .fnd-source__commit-value {
   overflow: hidden;
   text-overflow: ellipsis;
-  color: var(--theme-text);
+  color: var(--text);
   font-family: var(--font-mono);
   font-size: calc(18px * var(--text-scale, 1));
   font-weight: 700;
@@ -922,7 +922,7 @@
 }
 
 .fnd-source__commit-note {
-  color: color-mix(in srgb, var(--theme-text-muted) 80%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 80%, transparent);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.04em;
@@ -941,7 +941,7 @@
 
 .fnd-source__line {
   margin: 0;
-  color: var(--theme-text);
+  color: var(--text);
   font-size: var(--type-label);
   line-height: 1.4;
 }
@@ -952,7 +952,7 @@
   gap: 0.6rem;
   flex-wrap: wrap;
   padding-top: 0.55rem;
-  border-top: 1px dashed color-mix(in srgb, var(--theme-border) 45%, transparent);
+  border-top: 1px dashed color-mix(in srgb, var(--border) 45%, transparent);
 }
 
 .fnd-source__changelog {
@@ -960,12 +960,12 @@
   flex-direction: column;
   gap: 0.5rem;
   padding-top: 0.6rem;
-  border-top: 1px solid color-mix(in srgb, var(--theme-border) 45%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--border) 45%, transparent);
 }
 
 .fnd-source__commit-details-line {
   margin: 0;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   line-height: 1.45;
@@ -975,13 +975,13 @@
 .fnd-source__changelog-status,
 .fnd-source__changelog-error {
   margin: 0;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-label);
 }
 
 .fnd-source__changelog-error {
-  color: var(--theme-danger);
+  color: var(--danger);
 }
 
 /* Upstream release notes reader */
@@ -991,9 +991,9 @@
   flex-direction: column;
   gap: 0.5rem;
   min-width: 0;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 55%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
   border-radius: 2px;
-  background: color-mix(in srgb, var(--theme-text) 3%, var(--theme-panel-accent));
+  background: color-mix(in srgb, var(--text) 3%, var(--surface-sunken));
 }
 
 .fnd-changelog__head {
@@ -1002,7 +1002,7 @@
   justify-content: space-between;
   gap: 0.75rem;
   padding: 0.55rem 0.7rem;
-  border-bottom: 1px solid color-mix(in srgb, var(--theme-border) 45%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 45%, transparent);
 }
 
 .fnd-changelog__title {
@@ -1014,7 +1014,7 @@
 }
 
 .fnd-changelog__tag {
-  color: var(--theme-warn);
+  color: var(--warn);
   font-family: var(--font-mono);
   font-size: var(--type-label);
   font-weight: 700;
@@ -1024,20 +1024,20 @@
 .fnd-changelog__name {
   overflow: hidden;
   text-overflow: ellipsis;
-  color: var(--theme-text);
+  color: var(--text);
   font-size: var(--type-label);
   white-space: nowrap;
 }
 
 .fnd-changelog__date {
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
 }
 
 .fnd-changelog__open {
   flex-shrink: 0;
-  color: var(--theme-warn);
+  color: var(--warn);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.08em;
@@ -1051,7 +1051,7 @@
   max-height: 30rem;
   overflow-y: auto;
   padding: 0.35rem 0.8rem 0.7rem;
-  color: var(--theme-text);
+  color: var(--text);
   font-size: var(--type-label);
   line-height: 1.55;
 }
@@ -1062,7 +1062,7 @@
 
 .fnd-changelog__heading {
   margin: 0.9rem 0 0.3rem;
-  color: var(--theme-text);
+  color: var(--text);
   font-family: var(--font-mono);
   font-size: var(--type-body);
   letter-spacing: 0.04em;
@@ -1081,8 +1081,8 @@
 .fnd-changelog__body code {
   padding: 0 0.2rem;
   border-radius: 1px;
-  background: color-mix(in srgb, var(--theme-text) 10%, transparent);
-  color: var(--theme-info);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--info);
   font-family: var(--font-mono);
   font-size: 0.92em;
 }
@@ -1091,10 +1091,10 @@
   overflow-x: auto;
   margin: 0.5rem 0;
   padding: 0.5rem;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 45%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 45%, transparent);
   border-radius: 2px;
-  background: color-mix(in srgb, var(--theme-text) 6%, var(--theme-panel));
-  color: var(--theme-text);
+  background: color-mix(in srgb, var(--text) 6%, var(--surface));
+  color: var(--text);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
 }
@@ -1102,7 +1102,7 @@
 .fnd-changelog__link {
   display: inline;
   padding: 0;
-  color: var(--theme-info);
+  color: var(--info);
   font: inherit;
   text-align: left;
   text-decoration: underline;
@@ -1110,24 +1110,24 @@
 }
 
 .fnd-changelog__link:hover {
-  color: var(--theme-warn);
+  color: var(--warn);
 }
 
 .fnd-changelog__quote {
   margin: 0.5rem 0;
   padding: 0.2rem 0 0.2rem 0.7rem;
-  border-left: 2px solid var(--theme-border);
-  color: var(--theme-text-muted);
+  border-left: 2px solid var(--border);
+  color: var(--text-muted);
 }
 
 .fnd-changelog__rule {
   margin: 0.8rem 0;
   border: 0;
-  border-top: 1px solid color-mix(in srgb, var(--theme-border) 50%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
 }
 
 .fnd-changelog__empty {
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-style: italic;
 }
 
@@ -1142,7 +1142,7 @@
   flex-direction: column;
   gap: 0.35rem;
   padding-bottom: 0.7rem;
-  border-bottom: 1px dashed color-mix(in srgb, var(--theme-border) 45%, transparent);
+  border-bottom: 1px dashed color-mix(in srgb, var(--border) 45%, transparent);
 }
 
 .fnd-commit-item:last-child {
@@ -1161,7 +1161,7 @@
 .fnd-commit-item__sha {
   flex-shrink: 0;
   padding: 0;
-  color: var(--theme-warn);
+  color: var(--warn);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   font-weight: 700;
@@ -1173,7 +1173,7 @@
 }
 
 .fnd-commit-item__subject {
-  color: var(--theme-text);
+  color: var(--text);
   font-size: var(--type-label);
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -1181,7 +1181,7 @@
 
 .fnd-commit-item__meta {
   margin-left: auto;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   white-space: nowrap;
@@ -1189,7 +1189,7 @@
 
 .fnd-commit-item__body {
   padding-left: 0.6rem;
-  border-left: 2px solid color-mix(in srgb, var(--theme-border) 45%, transparent);
+  border-left: 2px solid color-mix(in srgb, var(--border) 45%, transparent);
 }
 
 
@@ -1198,32 +1198,32 @@
   align-items: center;
   gap: 0.55rem;
   padding: 0.5rem 0.7rem;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 45%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 45%, transparent);
   border-radius: 2px;
-  background: color-mix(in srgb, var(--theme-text) 3%, var(--theme-panel-accent));
+  background: color-mix(in srgb, var(--text) 3%, var(--surface-sunken));
   font-family: var(--font-mono);
 }
 
 .fnd-cache-summary__label {
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-size: var(--type-micro);
   letter-spacing: 0.16em;
 }
 
 .fnd-cache-summary__state {
-  color: var(--theme-text);
+  color: var(--text);
   font-size: var(--type-label);
   font-variant-numeric: tabular-nums;
 }
 
 .fnd-cache-summary__state--warm {
-  color: var(--theme-accent);
+  color: var(--accent);
 }
 
 .fnd-cache-summary__sccache {
   padding-left: 0.55rem;
-  border-left: 1px solid color-mix(in srgb, var(--theme-border) 55%, transparent);
-  color: color-mix(in srgb, var(--theme-text-muted) 70%, transparent);
+  border-left: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 70%, transparent);
   /* Same type scale as __state: both halves of CACHING are one status line, and
      micro-vs-label made the second check read as a lesser claim. */
   font-size: var(--type-label);
@@ -1232,14 +1232,14 @@
 
 .fnd-cache-summary__sccache--on {
   /* Matches __state--warm: "on" is the accent, not a muted note. */
-  color: var(--theme-accent);
+  color: var(--accent);
 }
 
 .fnd-cache-summary__install {
   padding: 0.12rem 0.45rem;
-  border: 1px solid color-mix(in srgb, var(--theme-warn) 55%, transparent);
+  border: 1px solid color-mix(in srgb, var(--warn) 55%, transparent);
   border-radius: 2px;
-  color: var(--theme-warn);
+  color: var(--warn);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.08em;
@@ -1247,8 +1247,8 @@
 }
 
 .fnd-cache-summary__install:hover:not(:disabled) {
-  border-color: var(--theme-warn);
-  background: color-mix(in srgb, var(--theme-warn) 12%, transparent);
+  border-color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
 }
 
 .fnd-cache-summary__install:disabled {
@@ -1257,14 +1257,14 @@
 
 .fnd-cache-summary__manage {
   margin-left: auto;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.08em;
 }
 
 .fnd-cache-summary__manage:hover {
-  color: var(--theme-warn);
+  color: var(--warn);
 }
 
 /* ── Build view (progress + result) ─────────────────────────── */
@@ -1289,17 +1289,17 @@
   padding: 0 0.35rem;
   border: 1px solid color-mix(in srgb, var(--fnd-accent) 55%, transparent);
   border-radius: 2px;
-  color: var(--theme-warn);
+  color: var(--warn);
   letter-spacing: 0.1em;
 }
 
 .fnd-build-view__provider {
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
 }
 
 .fnd-build-view__next {
   margin-left: auto;
-  color: var(--theme-warn);
+  color: var(--warn);
   font-size: var(--type-micro);
   letter-spacing: 0.1em;
 }
@@ -1308,16 +1308,16 @@
   flex-shrink: 0;
   margin-left: auto;
   padding: 0.15rem 0.45rem;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 65%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
   border-radius: 2px;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.08em;
 }
 
 .fnd-build-view__log-link:hover {
-  color: var(--theme-warn);
+  color: var(--warn);
   border-color: color-mix(in srgb, var(--fnd-accent) 55%, transparent);
 }
 
@@ -1331,12 +1331,12 @@
   justify-content: flex-end;
   gap: 0.5rem;
   padding-top: 0.6rem;
-  border-top: 1px solid color-mix(in srgb, var(--theme-border) 45%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--border) 45%, transparent);
 }
 
 .fnd-build-view__hint {
   margin-right: auto;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   line-height: 1.4;
@@ -1356,6 +1356,6 @@
 [data-foundry-page] select:focus-visible,
 [data-foundry-page] textarea:focus-visible,
 [data-foundry-page] summary:focus-visible {
-  outline: 1px solid var(--theme-warn);
+  outline: 1px solid var(--warn);
   outline-offset: 2px;
 }

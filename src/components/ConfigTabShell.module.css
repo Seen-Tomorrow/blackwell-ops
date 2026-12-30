@@ -50,7 +50,7 @@
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   flex-shrink: 0;
   white-space: nowrap;
 }
@@ -78,13 +78,13 @@
   gap: 0.45rem;
   flex-wrap: wrap;
   padding-top: 0.35rem;
-  border-top: 1px solid color-mix(in srgb, var(--theme-border) 50%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
 }
 
 .hint {
   font-family: var(--font-sans);
   font-size: var(--type-tiny);
-  color: color-mix(in srgb, var(--theme-text-muted) 88%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 88%, transparent);
   min-width: 0;
 }
 
@@ -95,9 +95,9 @@
   gap: 0.35rem;
   padding: 2px 8px;
   border-radius: 3px;
-  border: 1px solid var(--theme-border);
-  background: color-mix(in srgb, var(--theme-border) 22%, transparent);
-  color: var(--theme-text-muted);
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--border) 22%, transparent);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   font-size: var(--type-micro);
@@ -107,21 +107,21 @@
 }
 
 .pillOk {
-  color: var(--theme-accent);
-  border-color: color-mix(in srgb, var(--theme-accent) 42%, transparent);
-  background: color-mix(in srgb, var(--theme-accent) 10%, transparent);
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 42%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 
 .pillWarn {
-  color: var(--theme-warn);
-  border-color: color-mix(in srgb, var(--theme-warn) 45%, transparent);
-  background: color-mix(in srgb, var(--theme-warn) 10%, transparent);
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
 }
 
 .pillDanger {
-  color: var(--theme-danger);
-  border-color: color-mix(in srgb, var(--theme-danger) 42%, transparent);
-  background: color-mix(in srgb, var(--theme-danger) 10%, transparent);
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 42%, transparent);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
 }
 
 .btn {
@@ -130,9 +130,9 @@
   gap: 0.35rem;
   padding: 3px 9px;
   border-radius: 3px;
-  border: 1px solid var(--theme-border);
+  border: 1px solid var(--border);
   background: transparent;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-sans);
   font-size: var(--type-tiny);
   font-weight: 600;
@@ -145,9 +145,9 @@
 }
 
 .btn:hover:not(:disabled) {
-  color: var(--theme-text);
-  border-color: color-mix(in srgb, var(--theme-accent) 45%, var(--theme-border));
-  background: color-mix(in srgb, var(--theme-accent) 8%, transparent);
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
 .btn:disabled {
@@ -156,49 +156,49 @@
 }
 
 .btnActive {
-  color: var(--theme-accent);
-  border-color: color-mix(in srgb, var(--theme-accent) 48%, transparent);
-  background: color-mix(in srgb, var(--theme-accent) 14%, transparent);
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 48%, transparent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
 }
 
 .btnActive:hover:not(:disabled) {
-  color: var(--theme-accent);
-  background: color-mix(in srgb, var(--theme-accent) 22%, transparent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
 }
 
 .btnWarn {
-  color: var(--theme-warn);
-  border-color: color-mix(in srgb, var(--theme-warn) 48%, transparent);
-  background: color-mix(in srgb, var(--theme-warn) 12%, transparent);
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 48%, transparent);
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
 }
 
 .btnWarn:hover:not(:disabled) {
-  color: var(--theme-warn);
-  background: color-mix(in srgb, var(--theme-warn) 22%, transparent);
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 22%, transparent);
 }
 
 /* ── Optional status/error banner under the top strip ─────────────── */
 .banner {
   padding: 0.4rem 0.75rem;
   border-radius: 4px;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 65%, transparent);
-  background: color-mix(in srgb, var(--theme-panel) 55%, transparent);
-  color: var(--theme-text-muted);
+  border: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+  background: color-mix(in srgb, var(--surface) 55%, transparent);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-tiny);
   flex-shrink: 0;
 }
 
 .bannerOk {
-  border-color: color-mix(in srgb, var(--theme-accent) 38%, transparent);
-  background: color-mix(in srgb, var(--theme-accent) 9%, transparent);
-  color: var(--theme-accent);
+  border-color: color-mix(in srgb, var(--accent) 38%, transparent);
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  color: var(--accent);
 }
 
 .bannerError {
-  border-color: color-mix(in srgb, var(--theme-danger) 38%, transparent);
-  background: color-mix(in srgb, var(--theme-danger) 8%, transparent);
-  color: var(--theme-danger);
+  border-color: color-mix(in srgb, var(--danger) 38%, transparent);
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+  color: var(--danger);
 }
 
 /* ── Body layouts ─────────────────────────────────────────────────── */

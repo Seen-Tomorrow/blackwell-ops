@@ -7,27 +7,27 @@
 
 /* Rule under the strip (was border-stealth-border/40) */
 .stats-row {
-  border-bottom-color: color-mix(in srgb, var(--theme-border) 40%, transparent);
+  border-bottom-color: color-mix(in srgb, var(--border) 40%, transparent);
 }
 
 /* Vertical hairline dividers (was bg-stealth-border/40) */
 .stats-row__rule {
-  background: color-mix(in srgb, var(--theme-border) 40%, transparent);
+  background: color-mix(in srgb, var(--border) 40%, transparent);
 }
 
 /* Count values (was text-white) */
 .stats-row__num {
-  color: var(--theme-text);
+  color: var(--text);
 }
 
 /* Downloads / Likes / Quants labels (was text-stealth-muted) */
 .stats-row__lab {
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
 }
 
 /* Extras count — non-quant artifacts the repo also ships */
 .stats-row__num--extra {
-  color: color-mix(in srgb, var(--theme-text-muted) 85%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 85%, transparent);
 }
 
 /* ── VramBadge RAM bar fill (tone from ramNeedToneForHost) ──────
@@ -35,79 +35,79 @@
    bg-orange-400/70) · hot = red (was bg-red-500).
    fusion-display.css keeps its .bg-* bevel hooks for the GPU bar;
    the RAM bar paints here. */
-.ram-fill--ok { color: var(--theme-info); }
-.ram-fill--warn { color: color-mix(in srgb, var(--theme-warn) 70%, transparent); }
-.ram-fill--hot { color: var(--theme-danger); }
+.ram-fill--ok { color: var(--info); }
+.ram-fill--warn { color: color-mix(in srgb, var(--warn) 70%, transparent); }
+.ram-fill--hot { color: var(--danger); }
 
 .badge-quant__size {
-  color: color-mix(in srgb, var(--theme-text-muted) 40%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 40%, transparent);
 }
 
 /* ── ModelSearchPalette ───────────────────────────────────────── */
 
 /* Keyboard focus ring (was ring-amber-400/80) */
 .pal-focus {
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--theme-warn) 80%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--warn) 80%, transparent);
 }
 
 /* CURRENT ENGINE caption (was text-amber-400/80) */
 .pal-current {
-  color: color-mix(in srgb, var(--theme-warn) 80%, transparent);
+  color: color-mix(in srgb, var(--warn) 80%, transparent);
 }
 
 /* CURRENT · focus caption (was text-amber-300/90) */
 .pal-current--focus {
-  color: color-mix(in srgb, var(--theme-warn) 90%, transparent);
+  color: color-mix(in srgb, var(--warn) 90%, transparent);
 }
 
 /* ── VRAM forecast NEED tone (barStyleFromNeedTone) ─────────────
    State decision stays in services/vram/shared.ts; paint here.
    ok = accent (was nv-green) · caution = amber · warn = orange ·
    hot = red. Alpha tails keep exact percentages. */
-.bar-need-title { color: var(--theme-accent); }
-.bar-need-fill { background: var(--theme-accent); }
-.bar-need-border { border-color: color-mix(in srgb, var(--theme-accent) 30%, transparent); }
-.bar-need-tint { background: color-mix(in srgb, var(--theme-accent) 5%, transparent); }
-.bar-need-badge { background: color-mix(in srgb, var(--theme-accent) 20%, transparent); }
+.bar-need-title { color: var(--accent); }
+.bar-need-fill { background: var(--accent); }
+.bar-need-border { border-color: color-mix(in srgb, var(--accent) 30%, transparent); }
+.bar-need-tint { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.bar-need-badge { background: color-mix(in srgb, var(--accent) 20%, transparent); }
 
-.bar-need--caution.bar-need-title { color: var(--theme-warn); }
-.bar-need--caution.bar-need-fill { background: color-mix(in srgb, var(--theme-warn) 65%, transparent); }
-.bar-need--caution.bar-need-border { border-color: color-mix(in srgb, var(--theme-warn) 35%, transparent); }
-.bar-need--caution.bar-need-tint { background: color-mix(in srgb, var(--theme-warn) 5%, transparent); }
-.bar-need--caution.bar-need-badge { background: color-mix(in srgb, var(--theme-warn) 20%, transparent); }
+.bar-need--caution.bar-need-title { color: var(--warn); }
+.bar-need--caution.bar-need-fill { background: color-mix(in srgb, var(--warn) 65%, transparent); }
+.bar-need--caution.bar-need-border { border-color: color-mix(in srgb, var(--warn) 35%, transparent); }
+.bar-need--caution.bar-need-tint { background: color-mix(in srgb, var(--warn) 5%, transparent); }
+.bar-need--caution.bar-need-badge { background: color-mix(in srgb, var(--warn) 20%, transparent); }
 
-.bar-need--warn.bar-need-title { color: var(--theme-warn); }
-.bar-need--warn.bar-need-fill { background: color-mix(in srgb, var(--theme-warn) 70%, transparent); }
-.bar-need--warn.bar-need-border { border-color: color-mix(in srgb, var(--theme-warn) 30%, transparent); }
-.bar-need--warn.bar-need-tint { background: color-mix(in srgb, var(--theme-warn) 5%, transparent); }
-.bar-need--warn.bar-need-badge { background: color-mix(in srgb, var(--theme-warn) 20%, transparent); }
+.bar-need--warn.bar-need-title { color: var(--warn); }
+.bar-need--warn.bar-need-fill { background: color-mix(in srgb, var(--warn) 70%, transparent); }
+.bar-need--warn.bar-need-border { border-color: color-mix(in srgb, var(--warn) 30%, transparent); }
+.bar-need--warn.bar-need-tint { background: color-mix(in srgb, var(--warn) 5%, transparent); }
+.bar-need--warn.bar-need-badge { background: color-mix(in srgb, var(--warn) 20%, transparent); }
 
-.bar-need--hot.bar-need-title { color: var(--theme-danger); }
-.bar-need--hot.bar-need-fill { background: var(--theme-danger); }
-.bar-need--hot.bar-need-border { border-color: color-mix(in srgb, var(--theme-danger) 30%, transparent); }
-.bar-need--hot.bar-need-tint { background: color-mix(in srgb, var(--theme-danger) 5%, transparent); }
-.bar-need--hot.bar-need-badge { background: color-mix(in srgb, var(--theme-danger) 20%, transparent); }
+.bar-need--hot.bar-need-title { color: var(--danger); }
+.bar-need--hot.bar-need-fill { background: var(--danger); }
+.bar-need--hot.bar-need-border { border-color: color-mix(in srgb, var(--danger) 30%, transparent); }
+.bar-need--hot.bar-need-tint { background: color-mix(in srgb, var(--danger) 5%, transparent); }
+.bar-need--hot.bar-need-badge { background: color-mix(in srgb, var(--danger) 20%, transparent); }
 
 /* Forecast bar data ramp — exact values the old .vram-fc-bar__fill/.gpu-card__bar-fill
    bevel hooks produced (fusion-display.css L3636-3653). Data, not chrome: do not
    tokenize. ok = accent · caution = amber-300 · warn = orange-400 · hot = red-500. */
-.bar-need-fill.bar-need--ok { color: var(--theme-accent); }
-.bar-need-fill.bar-need--caution { color: var(--fixed-amber-300); }
-.bar-need-fill.bar-need--warn { color: var(--fixed-orange-400); }
-.bar-need-fill.bar-need--hot { color: var(--fixed-red-500); }
+.bar-need-fill.bar-need--ok { color: var(--accent); }
+.bar-need-fill.bar-need--caution { color: var(--data-caution); }
+.bar-need-fill.bar-need--warn { color: var(--data-warn); }
+.bar-need-fill.bar-need--hot { color: var(--data-hot); }
 
 /* ── Memory forecast SOURCE accent (MEMORY_SOURCE_ACCENT) ───────
    probe = cyan instrument (was cyan-400) · learned = amber premium
    (was yellow-400). Border alpha tails keep exact percentages. */
-.src-accent--probe { color: var(--theme-info); }
-.src-accent--learned { color: var(--theme-warn); }
+.src-accent--probe { color: var(--info); }
+.src-accent--learned { color: var(--warn); }
 
 .src-accent-border.src-accent--probe {
-  border-color: color-mix(in srgb, var(--theme-info) 50%, transparent);
+  border-color: color-mix(in srgb, var(--info) 50%, transparent);
 }
 .src-accent-border.src-accent--learned {
-  border-color: color-mix(in srgb, var(--theme-warn) 50%, transparent);
+  border-color: color-mix(in srgb, var(--warn) 50%, transparent);
 }
 .src-accent-border.src-accent--curve {
-  border-color: color-mix(in srgb, var(--theme-warn) 40%, transparent);
+  border-color: color-mix(in srgb, var(--warn) 40%, transparent);
 }

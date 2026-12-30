@@ -10,7 +10,7 @@
   overflow-y: auto;
   padding: 1.5rem 1.75rem;
   gap: 1.25rem;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
 }
 
 .stack {
@@ -23,8 +23,8 @@
 
 /* ── Live Hardware Readout ─────────────────────────────────────────── */
 .hwCard {
-  background: var(--theme-panel);
-  border: 1px solid var(--theme-border);
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 6px;
   padding: 0.9rem 1.1rem;
   display: flex;
@@ -47,7 +47,7 @@
   font-size: var(--type-tiny);
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--theme-accent);
+  color: var(--accent);
   font-weight: 700;
 }
 
@@ -55,8 +55,8 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--theme-accent);
-  box-shadow: 0 0 8px color-mix(in srgb, var(--theme-accent) 60%, transparent);
+  background: var(--accent);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 60%, transparent);
 }
 
 .hwTotals {
@@ -71,15 +71,15 @@
   border-radius: 3px;
   font-size: var(--type-tiny);
   letter-spacing: 0.06em;
-  color: var(--theme-text);
-  background: color-mix(in srgb, var(--theme-accent) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--theme-accent) 32%, transparent);
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
 }
 
 .hwPillMuted {
-  color: var(--theme-text-muted);
-  background: color-mix(in srgb, var(--theme-border) 25%, transparent);
-  border-color: var(--theme-border);
+  color: var(--text-muted);
+  background: color-mix(in srgb, var(--border) 25%, transparent);
+  border-color: var(--border);
 }
 
 .gpuGrid {
@@ -91,8 +91,8 @@
 .gpuTile {
   padding: 0.55rem 0.7rem;
   border-radius: 4px;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 80%, transparent);
-  background: color-mix(in srgb, var(--theme-bg) 55%, var(--theme-panel));
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  background: color-mix(in srgb, var(--bg) 55%, var(--surface));
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
@@ -108,7 +108,7 @@
 
 .gpuName {
   font-size: var(--type-tiny);
-  color: var(--theme-text);
+  color: var(--text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -116,7 +116,7 @@
 
 .gpuMem {
   font-size: var(--type-micro);
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   white-space: nowrap;
   flex-shrink: 0;
 }
@@ -124,21 +124,21 @@
 .gpuTrack {
   height: 5px;
   border-radius: 2px;
-  background: color-mix(in srgb, var(--theme-border) 55%, transparent);
+  background: color-mix(in srgb, var(--border) 55%, transparent);
   overflow: hidden;
 }
 
 .gpuFill {
   height: 100%;
   border-radius: 2px;
-  background: var(--theme-accent);
+  background: var(--accent);
   transition: width 0.25s ease;
 }
 
 /* ── Welcome / First-Model Launchpad ──────────────────────────────── */
 .heroCard {
-  background: var(--theme-panel);
-  border: 1px solid color-mix(in srgb, var(--theme-accent) 32%, var(--theme-border));
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border));
   border-radius: 6px;
   padding: 1.25rem 1.35rem;
   display: flex;
@@ -156,14 +156,14 @@
   font-size: var(--type-micro);
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--theme-accent);
+  color: var(--accent);
 }
 
 .heroHeading {
   margin: 0;
   font-size: var(--type-lg);
   letter-spacing: 0.04em;
-  color: var(--theme-text);
+  color: var(--text);
   font-weight: 700;
 }
 
@@ -171,7 +171,7 @@
   margin: 0;
   font-size: var(--type-label);
   line-height: 1.5;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
 }
 
 .pathStrip {
@@ -181,20 +181,20 @@
   gap: 0.75rem;
   padding: 0.5rem 0.75rem;
   border-radius: 4px;
-  border: 1px solid var(--theme-border);
-  background: color-mix(in srgb, var(--theme-bg) 50%, var(--theme-panel));
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg) 50%, var(--surface));
   font-size: var(--type-tiny);
 }
 
 .pathLabel {
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   text-transform: uppercase;
   letter-spacing: 0.08em;
   flex-shrink: 0;
 }
 
 .pathVal {
-  color: var(--theme-text);
+  color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -203,7 +203,7 @@
 }
 
 .pathWarn {
-  color: var(--theme-warn);
+  color: var(--warn);
 }
 
 /* ── Starter Model One-Click Box ──────────────────────────────────── */
@@ -215,8 +215,8 @@
   flex-wrap: wrap;
   padding: 0.85rem 1rem;
   border-radius: 5px;
-  border: 1px solid color-mix(in srgb, var(--theme-accent) 40%, var(--theme-border));
-  background: color-mix(in srgb, var(--theme-accent) 7%, var(--theme-panel));
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
 }
 
 .starterInfo {
@@ -240,20 +240,20 @@
   font-size: var(--type-micro);
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: var(--theme-accent);
-  background: color-mix(in srgb, var(--theme-accent) 16%, transparent);
-  border: 1px solid color-mix(in srgb, var(--theme-accent) 38%, transparent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 38%, transparent);
 }
 
 .starterName {
   font-size: var(--type-body);
-  color: var(--theme-text);
+  color: var(--text);
   font-weight: 700;
 }
 
 .starterMeta {
   font-size: var(--type-tiny);
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
 }
 
 .actionsRow {
@@ -272,5 +272,5 @@
   margin: 0;
   font-size: var(--type-micro);
   line-height: 1.5;
-  color: var(--theme-danger);
+  color: var(--danger);
 }

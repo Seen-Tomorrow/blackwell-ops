@@ -70,7 +70,7 @@ export default function FullAutoGoalRail({
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <span
             className="type-body uppercase tracking-widest"
-            style={{ color: "var(--theme-text-muted)" }}
+            style={{ color: "var(--text-muted)" }}
           >
             GOAL
           </span>
@@ -100,7 +100,7 @@ export default function FullAutoGoalRail({
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <span
             className="type-body uppercase tracking-widest"
-            style={{ color: "var(--theme-text-muted)" }}
+            style={{ color: "var(--text-muted)" }}
           >
             TASK
           </span>

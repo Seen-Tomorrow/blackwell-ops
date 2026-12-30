@@ -14,28 +14,28 @@
   margin-top: 4px;
   padding: 0 7px;
   border-radius: 4px;
-  border: 1px solid color-mix(in srgb, var(--display-face-border) 78%, transparent);
-  background: color-mix(in srgb, var(--display-face-bar-bg) 72%, transparent);
-  box-shadow: inset 0 1px 0 var(--fixed-white-a05);
+  border: 1px solid color-mix(in srgb, var(--glass-border) 78%, transparent);
+  background: color-mix(in srgb, var(--glass-track) 72%, transparent);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 5%);
   flex-shrink: 0;
   overflow: hidden;
   transition: border-color 160ms ease;
 }
 
 .dockOpen {
-  border-color: color-mix(in srgb, var(--theme-accent) 55%, var(--display-face-border));
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--glass-border));
 }
 
 .dockRunning {
-  border-color: color-mix(in srgb, var(--theme-accent) 58%, var(--display-face-border));
+  border-color: color-mix(in srgb, var(--accent) 58%, var(--glass-border));
 }
 
 .dockResults {
-  border-color: color-mix(in srgb, var(--theme-info) 45%, var(--display-face-border));
+  border-color: color-mix(in srgb, var(--info) 45%, var(--glass-border));
 }
 
 .dockError {
-  border-color: color-mix(in srgb, var(--theme-danger) 55%, var(--display-face-border));
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--glass-border));
 }
 
 .dockLeft {
@@ -61,9 +61,9 @@
   height: 20px;
   padding: 0 7px;
   border-radius: 3px;
-  border: 1px solid color-mix(in srgb, var(--display-face-border) 85%, transparent);
-  background: color-mix(in srgb, var(--display-face-text) 6%, transparent);
-  color: var(--display-face-text);
+  border: 1px solid color-mix(in srgb, var(--glass-border) 85%, transparent);
+  background: color-mix(in srgb, var(--glass-text) 6%, transparent);
+  color: var(--glass-text);
   font-family: var(--font-mono);
   font-size: var(--type-hairline);
   font-weight: 700;
@@ -75,14 +75,14 @@
 }
 
 .benchTrigger:hover {
-  border-color: color-mix(in srgb, var(--theme-accent) 52%, transparent);
-  background: color-mix(in srgb, var(--theme-accent) 12%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 52%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
 .benchTriggerOpen {
-  border-color: color-mix(in srgb, var(--theme-accent) 72%, transparent);
-  background: color-mix(in srgb, var(--theme-accent) 18%, transparent);
-  color: var(--display-face-text);
+  border-color: color-mix(in srgb, var(--accent) 72%, transparent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--glass-text);
 }
 
 .pips {
@@ -95,11 +95,11 @@
   width: 3px;
   height: 7px;
   border-radius: 1px;
-  background: color-mix(in srgb, var(--display-face-text-muted) 38%, transparent);
+  background: color-mix(in srgb, var(--glass-muted) 38%, transparent);
 }
 
 .pipLit {
-  background: var(--theme-accent);
+  background: var(--accent);
 }
 
 .recipeBtn {
@@ -114,7 +114,7 @@
   font-size: var(--type-micro);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.04em;
-  color: color-mix(in srgb, var(--display-face-text) 82%, transparent);
+  color: color-mix(in srgb, var(--glass-text) 82%, transparent);
   cursor: pointer;
   white-space: nowrap;
   overflow: hidden;
@@ -122,11 +122,11 @@
 }
 
 .recipeBtn:hover {
-  color: var(--display-face-text);
+  color: var(--glass-text);
 }
 
 .sep {
-  color: color-mix(in srgb, var(--display-face-text-muted) 42%, transparent);
+  color: color-mix(in srgb, var(--glass-muted) 42%, transparent);
   user-select: none;
   flex-shrink: 0;
 }
@@ -136,7 +136,7 @@
   font-size: var(--type-hairline);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.04em;
-  color: color-mix(in srgb, var(--display-face-text-muted) 78%, transparent);
+  color: color-mix(in srgb, var(--glass-muted) 78%, transparent);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -148,7 +148,7 @@
   height: 6px;
   border-radius: 999px;
   flex-shrink: 0;
-  background: var(--theme-accent);
+  background: var(--accent);
 }
 
 .runStatus {
@@ -156,7 +156,7 @@
   font-size: var(--type-micro);
   font-weight: 600;
   letter-spacing: 0.04em;
-  color: var(--display-face-text);
+  color: var(--glass-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -166,7 +166,7 @@
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   font-weight: 700;
-  color: var(--theme-accent);
+  color: var(--accent);
   flex-shrink: 0;
 }
 
@@ -174,7 +174,7 @@
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   font-weight: 700;
-  color: var(--theme-danger);
+  color: var(--danger);
   flex-shrink: 0;
 }
 
@@ -189,11 +189,11 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: color-mix(in srgb, var(--display-face-text-muted) 90%, transparent);
+  color: color-mix(in srgb, var(--glass-muted) 90%, transparent);
 }
 
 .resultStrong {
-  color: var(--display-face-text);
+  color: var(--glass-text);
   font-weight: 700;
 }
 
@@ -202,15 +202,15 @@
   align-items: center;
   padding: 1px 4px;
   border-radius: 2px;
-  border: 1px solid color-mix(in srgb, var(--theme-accent) 45%, transparent);
-  color: var(--display-face-text);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--glass-text);
   font-size: var(--type-hairline);
   font-weight: 700;
   line-height: 1;
 }
 
 .resultError {
-  color: var(--theme-danger);
+  color: var(--danger);
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -219,9 +219,9 @@
   height: 20px;
   padding: 0 6px;
   border-radius: 3px;
-  border: 1px solid color-mix(in srgb, var(--display-face-border) 82%, transparent);
-  background: color-mix(in srgb, var(--display-face-text) 5%, transparent);
-  color: color-mix(in srgb, var(--display-face-text-muted) 92%, transparent);
+  border: 1px solid color-mix(in srgb, var(--glass-border) 82%, transparent);
+  background: color-mix(in srgb, var(--glass-text) 5%, transparent);
+  color: color-mix(in srgb, var(--glass-muted) 92%, transparent);
   font-family: var(--font-mono);
   font-size: var(--type-hairline);
   font-weight: 700;
@@ -233,9 +233,9 @@
 }
 
 .dismissBtn:hover {
-  color: var(--display-face-text);
-  border-color: color-mix(in srgb, var(--display-face-text) 35%, transparent);
-  background: color-mix(in srgb, var(--display-face-text) 10%, transparent);
+  color: var(--glass-text);
+  border-color: color-mix(in srgb, var(--glass-text) 35%, transparent);
+  background: color-mix(in srgb, var(--glass-text) 10%, transparent);
 }
 
 /* Click-outside catcher covering instruments above the floating config drawer */
@@ -258,12 +258,12 @@
   gap: 5px;
   padding: 7px 10px 8px;
   border-radius: 4px;
-  border: 1px solid color-mix(in srgb, var(--theme-accent) 48%, var(--display-face-border));
-  border-top: 2px solid color-mix(in srgb, var(--theme-accent) 78%, transparent);
-  background: color-mix(in srgb, var(--display-face-bg) 96%, var(--display-face-bar-bg));
+  border: 1px solid color-mix(in srgb, var(--accent) 48%, var(--glass-border));
+  border-top: 2px solid color-mix(in srgb, var(--accent) 78%, transparent);
+  background: color-mix(in srgb, var(--glass-bg) 96%, var(--glass-track));
   box-shadow:
-    0 -8px 22px var(--fixed-black-a45),
-    inset 0 1px 0 var(--fixed-white-a06);
+    0 -8px 22px rgb(0 0 0 / 45%),
+    inset 0 1px 0 rgb(255 255 255 / 6%);
 }
 
 .drawerHead {
@@ -272,7 +272,7 @@
   justify-content: space-between;
   gap: 8px;
   padding-bottom: 4px;
-  border-bottom: 1px solid color-mix(in srgb, var(--display-face-border) 55%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--glass-border) 55%, transparent);
 }
 
 .drawerTitle {
@@ -280,7 +280,7 @@
   font-size: var(--type-hairline);
   font-weight: 700;
   letter-spacing: 0.14em;
-  color: var(--display-face-text);
+  color: var(--glass-text);
 }
 
 .drawerMeta {

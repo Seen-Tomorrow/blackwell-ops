@@ -12,7 +12,7 @@
    the expanded row holds the detail that used to live in every card. */
 
 .stack-table {
-  border: 1px solid color-mix(in srgb, var(--theme-border) 55%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
   border-radius: 3px;
 }
 
@@ -32,17 +32,17 @@
   z-index: 3;
   padding-top: 6px;
   padding-bottom: 6px;
-  border-bottom: 1px solid color-mix(in srgb, var(--theme-border) 60%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
   border-radius: 3px 3px 0 0;
-  background: var(--theme-panel);
-  color: var(--theme-text-muted);
+  background: var(--surface);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.12em;
 }
 
 .stack-item {
-  border-top: 1px solid color-mix(in srgb, var(--theme-border-subtle) 85%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--border-subtle) 85%, transparent);
 }
 
 .stack-item:first-of-type {
@@ -51,7 +51,7 @@
 
 .stack-row {
   min-height: 34px;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-label);
   cursor: pointer;
@@ -60,13 +60,13 @@
 
 .stack-row:hover,
 .stack-row:focus-visible {
-  background: color-mix(in srgb, var(--theme-text) 4%, transparent);
+  background: color-mix(in srgb, var(--text) 4%, transparent);
   outline: none;
 }
 
 .stack-item.is-open > .stack-row {
-  background: color-mix(in srgb, var(--theme-accent) 8%, transparent);
-  box-shadow: inset 2px 0 0 var(--theme-accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 .stack-row__cell {
@@ -81,23 +81,23 @@
 }
 
 .stack-row__slot {
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
 
 .stack-row__engine {
-  color: var(--theme-text);
+  color: var(--text);
   letter-spacing: 0.04em;
 }
 
 .stack-row__model {
-  color: var(--theme-text);
+  color: var(--text);
 }
 
 .stack-row__gpu,
 .stack-row__port,
 .stack-row__ctx {
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -109,10 +109,10 @@
   white-space: nowrap;
 }
 
-.stack-row__state--pp { color: var(--theme-info); }
-.stack-row__state--tg { color: var(--theme-accent); }
-.stack-row__state--loading { color: var(--theme-warn); }
-.stack-row__state--error { color: var(--theme-danger); }
+.stack-row__state--pp { color: var(--info); }
+.stack-row__state--tg { color: var(--accent); }
+.stack-row__state--loading { color: var(--warn); }
+.stack-row__state--error { color: var(--danger); }
 
 .stack-row__tps {
   text-align: right;
@@ -120,12 +120,12 @@
 }
 
 .stack-row__tps.is-live {
-  color: var(--theme-accent);
+  color: var(--accent);
   font-weight: 700;
 }
 
 .stack-row__caret {
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   text-align: center;
 }
 
@@ -136,9 +136,9 @@
 
 .stack-row__stop {
   padding: 0.1rem 0.4rem;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 70%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
   border-radius: 2px;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.06em;
@@ -153,8 +153,8 @@
 }
 
 .stack-row__stop:hover:not(:disabled) {
-  color: var(--theme-danger);
-  border-color: color-mix(in srgb, var(--theme-danger) 55%, transparent);
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 55%, transparent);
 }
 
 .stack-row__stop:disabled {
@@ -163,8 +163,8 @@
 }
 
 .stack-detail {
-  background: color-mix(in srgb, var(--theme-panel-accent) 55%, transparent);
-  border-top: 1px solid color-mix(in srgb, var(--theme-border-subtle) 80%, transparent);
+  background: color-mix(in srgb, var(--surface-sunken) 55%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--border-subtle) 80%, transparent);
   padding-bottom: 0.4rem;
 }
 
@@ -173,13 +173,13 @@
   flex-wrap: wrap;
   gap: 0.25rem 1.1rem;
   padding: 0.3rem 0.75rem;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
 }
 
 .stack-detail__stats b {
-  color: color-mix(in srgb, var(--theme-text-muted) 70%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 70%, transparent);
   font-weight: 500;
   letter-spacing: 0.1em;
   margin-right: 0.3rem;
@@ -190,14 +190,14 @@
   margin: 0 0.75rem;
   padding: 0.35rem 0.5rem;
   overflow: auto;
-  border: 1px solid color-mix(in srgb, var(--theme-border-subtle) 80%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border-subtle) 80%, transparent);
   border-radius: 2px;
-  background: color-mix(in srgb, var(--fixed-black) 45%, var(--theme-panel));
+  background: color-mix(in srgb, #000000 45%, var(--surface));
 }
 
 .stack-detail__line {
   margin: 0;
-  color: color-mix(in srgb, var(--theme-text) 82%, transparent);
+  color: color-mix(in srgb, var(--text) 82%, transparent);
   font-family: var(--font-mono);
   font-size: var(--type-label);
   line-height: 1.4;
@@ -205,12 +205,12 @@
 }
 
 .stack-detail__line--sys {
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
 }
 
 .stack-detail__empty {
   margin: 0;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-label);
   font-style: italic;
@@ -231,25 +231,25 @@
 }
 
 .eng-stack-meta {
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
 }
 
 .eng-stack-empty {
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
 }
 
 .eng-stack-empty__note {
-  color: color-mix(in srgb, var(--theme-text-muted) 60%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 60%, transparent);
 }
 
 .eng-banner-divider {
-  border-color: color-mix(in srgb, var(--theme-border) 30%, transparent);
+  border-color: color-mix(in srgb, var(--border) 30%, transparent);
 }
 
 .eng-banner-slot {
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
 }
 
 .eng-banner-build {
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
 }

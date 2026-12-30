@@ -1,7 +1,7 @@
 .picker {
-  border: 1px solid color-mix(in srgb, var(--theme-accent) 45%, var(--theme-border));
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
   border-radius: 0.25rem;
-  background: color-mix(in srgb, var(--theme-panel) 96%, transparent);
+  background: color-mix(in srgb, var(--surface) 96%, transparent);
   padding: 0.55rem 0.7rem;
   margin-top: 0.35rem;
 }
@@ -13,7 +13,7 @@
   gap: 0.6rem;
   flex-wrap: wrap;
   padding-bottom: 0.45rem;
-  border-bottom: 1px solid color-mix(in srgb, var(--theme-border) 65%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
 }
 
 .pickerTitleGroup {
@@ -28,12 +28,12 @@
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--theme-accent);
+  color: var(--accent);
 }
 
 .pickerSub {
   font-size: var(--type-hairline);
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -48,10 +48,10 @@
 
 .actionBtn {
   padding: 0.14rem 0.48rem;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 85%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
   border-radius: 0.15rem;
   background: transparent;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-hairline);
   letter-spacing: 0.06em;
@@ -61,8 +61,8 @@
 }
 
 .actionBtn:hover:not(:disabled) {
-  color: var(--theme-text);
-  border-color: color-mix(in srgb, var(--theme-accent) 65%, transparent);
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--accent) 65%, transparent);
 }
 
 .actionBtn:disabled {
@@ -71,20 +71,20 @@
 }
 
 .actionBtnAccent {
-  color: var(--theme-accent);
-  border-color: color-mix(in srgb, var(--theme-accent) 60%, transparent);
-  background: color-mix(in srgb, var(--theme-accent) 10%, transparent);
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 
 .actionBtnRec {
-  color: var(--theme-danger);
-  border-color: color-mix(in srgb, var(--theme-danger) 75%, transparent);
-  background: color-mix(in srgb, var(--theme-danger) 14%, transparent);
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 75%, transparent);
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
 }
 
 .actionBtnDanger:hover:not(:disabled) {
-  color: var(--theme-danger);
-  border-color: color-mix(in srgb, var(--theme-danger) 70%, transparent);
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 70%, transparent);
 }
 
 .scanBanner {
@@ -94,17 +94,17 @@
   gap: 0.5rem;
   margin-top: 0.45rem;
   padding: 0.28rem 0.5rem;
-  border: 1px solid color-mix(in srgb, var(--theme-info) 45%, var(--theme-border));
+  border: 1px solid color-mix(in srgb, var(--info) 45%, var(--border));
   border-radius: 0.18rem;
-  background: color-mix(in srgb, var(--theme-info) 10%, transparent);
-  color: var(--theme-text);
+  background: color-mix(in srgb, var(--info) 10%, transparent);
+  color: var(--text);
   font-size: var(--type-micro);
 }
 
 .scanError {
-  border-color: color-mix(in srgb, var(--theme-danger) 55%, var(--theme-border));
-  background: color-mix(in srgb, var(--theme-danger) 12%, transparent);
-  color: var(--theme-danger);
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--border));
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger);
 }
 
 .rows {
@@ -124,7 +124,7 @@
   padding: 0.26rem 0.45rem;
   border: 1px solid transparent;
   border-radius: 0.18rem;
-  background: color-mix(in srgb, var(--theme-bg) 45%, transparent);
+  background: color-mix(in srgb, var(--bg) 45%, transparent);
   font-size: var(--type-micro);
 }
 
@@ -133,13 +133,13 @@
 }
 
 .rowClickable:hover {
-  border-color: color-mix(in srgb, var(--theme-accent) 45%, transparent);
-  background: color-mix(in srgb, var(--theme-accent) 8%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
 .rowActive {
-  border-color: color-mix(in srgb, var(--theme-accent) 70%, transparent);
-  background: color-mix(in srgb, var(--theme-accent) 13%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 70%, transparent);
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
 }
 
 .rowDisabled {
@@ -149,43 +149,43 @@
 
 .tag {
   padding: 0.04rem 0.34rem;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 80%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
   border-radius: 0.125rem;
   font-size: var(--type-hairline);
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   white-space: nowrap;
 }
 
 .tagMatch {
-  border-color: color-mix(in srgb, var(--theme-accent) 60%, transparent);
-  color: var(--theme-accent);
-  background: color-mix(in srgb, var(--theme-accent) 12%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
 .tagCross {
-  border-color: color-mix(in srgb, var(--theme-info) 60%, transparent);
-  color: var(--theme-info);
-  background: color-mix(in srgb, var(--theme-info) 12%, transparent);
+  border-color: color-mix(in srgb, var(--info) 60%, transparent);
+  color: var(--info);
+  background: color-mix(in srgb, var(--info) 12%, transparent);
 }
 
 .rowName {
-  color: var(--theme-text);
+  color: var(--text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .rowMeta {
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-size: var(--type-hairline);
   white-space: nowrap;
 }
 
 .emptyNote {
   padding: 0.45rem 0.2rem;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-size: var(--type-micro);
 }
 
@@ -196,9 +196,9 @@
   gap: 0.65rem;
   width: 100%;
   padding: 0.34rem 0.65rem;
-  border: 1px solid color-mix(in srgb, var(--theme-accent) 42%, var(--theme-border));
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--border));
   border-radius: 0.25rem;
-  background: color-mix(in srgb, var(--theme-accent) 7%, var(--theme-panel));
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   overflow-x: auto;
@@ -206,12 +206,12 @@
 }
 
 .stripRec {
-  border-color: color-mix(in srgb, var(--theme-danger) 55%, var(--theme-border));
-  background: color-mix(in srgb, var(--theme-danger) 8%, var(--theme-panel));
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--border));
+  background: color-mix(in srgb, var(--danger) 8%, var(--surface));
 }
 
 .stripLabel {
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-size: var(--type-hairline);
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -223,9 +223,9 @@
   align-items: center;
   gap: 0.16rem;
   padding: 0.1rem;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 75%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
   border-radius: 0.2rem;
-  background: color-mix(in srgb, var(--theme-bg) 65%, transparent);
+  background: color-mix(in srgb, var(--bg) 65%, transparent);
 }
 
 .stepBtn {
@@ -233,7 +233,7 @@
   border: 1px solid transparent;
   border-radius: 0.14rem;
   background: transparent;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   cursor: pointer;
@@ -241,7 +241,7 @@
 }
 
 .stepBtn:hover:not(:disabled) {
-  color: var(--theme-text);
+  color: var(--text);
 }
 
 .stepBtn:disabled {
@@ -250,23 +250,23 @@
 }
 
 .stepBtnActive {
-  color: var(--theme-text);
-  border-color: color-mix(in srgb, var(--theme-accent) 70%, transparent);
-  background: color-mix(in srgb, var(--theme-accent) 18%, transparent);
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--accent) 70%, transparent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
   font-weight: 600;
 }
 
 .divider {
-  color: color-mix(in srgb, var(--theme-border) 90%, transparent);
+  color: color-mix(in srgb, var(--border) 90%, transparent);
   user-select: none;
 }
 
 .profileChip {
   padding: 0.1rem 0.42rem;
-  border: 1px solid color-mix(in srgb, var(--theme-accent) 45%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
   border-radius: 0.15rem;
   background: transparent;
-  color: var(--theme-accent);
+  color: var(--accent);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   cursor: pointer;
@@ -274,11 +274,11 @@
 }
 
 .profileChip:hover {
-  background: color-mix(in srgb, var(--theme-accent) 12%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
 .scanInline {
-  color: var(--theme-info);
+  color: var(--info);
   font-size: var(--type-hairline);
   white-space: nowrap;
 }

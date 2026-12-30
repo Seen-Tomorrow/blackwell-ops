@@ -26,7 +26,7 @@
 
 .ccdGroup + .ccdGroup {
   padding-top: 2px;
-  border-top: 1px dashed color-mix(in srgb, var(--theme-border) 48%, transparent);
+  border-top: 1px dashed color-mix(in srgb, var(--border) 48%, transparent);
 }
 
 .ccdHead {
@@ -38,7 +38,7 @@
   font-size: var(--type-hairline);
   letter-spacing: 0.08em;
   line-height: 1.1;
-  color: color-mix(in srgb, var(--theme-text-muted) 78%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 78%, transparent);
   text-transform: uppercase;
 }
 

@@ -6,14 +6,14 @@
   display: flex;
   flex-direction: column;
   max-height: min(44vh, 390px);
-  background: var(--display-face-recap-bg);
-  color: var(--display-face-text);
+  background: var(--surface);
+  color: var(--glass-text);
   font-family: var(--font-mono);
   font-size: var(--type-tiny);
-  border: 1px solid var(--theme-frame-border-strong);
-  border-top: 2px solid color-mix(in srgb, var(--theme-accent) 55%, transparent);
+  border: 1px solid var(--border-strong);
+  border-top: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
   border-radius: 3px;
-  box-shadow: inset 0 1px 3px color-mix(in srgb, var(--theme-bezel-edge-lo) 35%, transparent);
+  box-shadow: inset 0 1px 3px color-mix(in srgb, var(--edge-lo) 35%, transparent);
   overflow: hidden;
 }
 
@@ -27,7 +27,7 @@
   justify-content: space-between;
   gap: 8px;
   padding: 5px 10px;
-  border-bottom: 1px solid color-mix(in srgb, var(--display-face-text) 14%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--glass-text) 14%, transparent);
   flex: 0 0 auto;
 }
 
@@ -42,7 +42,7 @@
   font-size: var(--type-tiny);
   font-weight: 800;
   letter-spacing: 0.16em;
-  color: color-mix(in srgb, var(--display-face-text-muted) 92%, transparent);
+  color: color-mix(in srgb, var(--glass-muted) 92%, transparent);
   text-transform: uppercase;
 }
 
@@ -50,7 +50,7 @@
   font-size: var(--type-micro);
   font-weight: 700;
   letter-spacing: 0.1em;
-  color: var(--theme-accent);
+  color: var(--accent);
 }
 
 .liveTag {
@@ -60,21 +60,21 @@
   font-size: var(--type-micro);
   font-weight: 700;
   letter-spacing: 0.12em;
-  color: color-mix(in srgb, var(--theme-accent) 90%, var(--display-face-text));
+  color: color-mix(in srgb, var(--accent) 90%, var(--glass-text));
 }
 
 .liveDot {
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: var(--theme-accent);
+  background: var(--accent);
 }
 
 .deltaTag {
   font-size: var(--type-micro);
   font-weight: 700;
   letter-spacing: 0.1em;
-  color: var(--theme-tel-amber);
+  color: var(--warn);
 }
 
 .actions {
@@ -86,10 +86,10 @@
 
 .actionBtn {
   padding: 1px 6px;
-  border: 1px solid color-mix(in srgb, var(--display-face-text) 24%, transparent);
+  border: 1px solid color-mix(in srgb, var(--glass-text) 24%, transparent);
   border-radius: 2px;
   background: transparent;
-  color: var(--display-face-text);
+  color: var(--glass-text);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   font-weight: 700;
@@ -99,14 +99,14 @@
 }
 
 .actionBtn:hover:not(:disabled) {
-  border-color: var(--theme-accent);
-  color: var(--theme-accent);
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .actionBtnActive {
-  border-color: color-mix(in srgb, var(--theme-accent) 60%, transparent);
-  color: var(--theme-accent);
-  background: color-mix(in srgb, var(--theme-accent) 12%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
 .actionBtn:disabled {
@@ -124,12 +124,12 @@
 .empty {
   padding: 8px 2px;
   line-height: 1.5;
-  color: color-mix(in srgb, var(--display-face-text) 74%, transparent);
+  color: color-mix(in srgb, var(--glass-text) 74%, transparent);
 }
 
 .error {
   padding: 4px 2px 6px;
-  color: var(--theme-danger);
+  color: var(--danger);
   font-size: var(--type-micro);
 }
 
@@ -139,12 +139,12 @@
 
 .slotCardSelected {
   padding-left: 8px;
-  border-left: 2px solid var(--theme-accent);
+  border-left: 2px solid var(--accent);
 }
 
 .slotCard + .slotCard {
   margin-top: 6px;
-  border-top: 1px dashed color-mix(in srgb, var(--display-face-text) 14%, transparent);
+  border-top: 1px dashed color-mix(in srgb, var(--glass-text) 14%, transparent);
 }
 
 .slotHead {
@@ -175,52 +175,52 @@
 }
 
 .abBadgeA {
-  border: 1px solid color-mix(in srgb, var(--display-face-border) 95%, transparent);
-  background: color-mix(in srgb, var(--display-face-text) 8%, transparent);
-  color: color-mix(in srgb, var(--display-face-text) 84%, transparent);
+  border: 1px solid color-mix(in srgb, var(--glass-border) 95%, transparent);
+  background: color-mix(in srgb, var(--glass-text) 8%, transparent);
+  color: color-mix(in srgb, var(--glass-text) 84%, transparent);
 }
 
 .abBadgeB {
-  border: 1px solid color-mix(in srgb, var(--theme-accent) 62%, transparent);
-  background: color-mix(in srgb, var(--theme-accent) 16%, transparent);
-  color: var(--theme-accent-bright, var(--display-face-text));
+  border: 1px solid color-mix(in srgb, var(--accent) 62%, transparent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent-bright);
 }
 
 .abProfile {
   font-size: var(--type-micro);
   font-weight: 700;
   letter-spacing: 0.1em;
-  color: color-mix(in srgb, var(--display-face-text-muted) 90%, transparent);
+  color: color-mix(in srgb, var(--glass-muted) 90%, transparent);
 }
 
 .abProfileB {
-  color: color-mix(in srgb, var(--theme-accent-bright, var(--display-face-text)) 88%, var(--display-face-text));
+  color: color-mix(in srgb, var(--accent-bright) 88%, var(--glass-text));
 }
 
 .slotName {
   font-weight: 800;
   letter-spacing: 0.08em;
-  color: var(--display-face-text);
+  color: var(--glass-text);
 }
 
 .slotPort {
   font-weight: 500;
-  color: color-mix(in srgb, var(--display-face-text-muted) 80%, transparent);
+  color: color-mix(in srgb, var(--glass-muted) 80%, transparent);
 }
 
 .badge {
   padding: 1px 5px;
   border-radius: 2px;
-  border: 1px solid color-mix(in srgb, var(--display-face-text) 20%, transparent);
+  border: 1px solid color-mix(in srgb, var(--glass-text) 20%, transparent);
   font-size: var(--type-micro);
   font-weight: 700;
   letter-spacing: 0.08em;
-  color: color-mix(in srgb, var(--display-face-text) 86%, transparent);
+  color: color-mix(in srgb, var(--glass-text) 86%, transparent);
 }
 
 .badgeWarn {
-  border-color: color-mix(in srgb, var(--theme-tel-amber) 60%, transparent);
-  color: var(--theme-tel-amber);
+  border-color: color-mix(in srgb, var(--warn) 60%, transparent);
+  color: var(--warn);
 }
 
 /* Kernel optimizations strip — inherits high-contrast solid ribbon visuals from FusionAbCompareBar (.barStack). */
@@ -233,13 +233,13 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  border: 1px solid color-mix(in srgb, var(--theme-chip-solid-text) 22%, transparent);
+  border: 1px solid color-mix(in srgb, var(--solid-text) 22%, transparent);
   border-radius: 2px;
-  background: var(--theme-chip-solid-bg);
-  color: var(--theme-chip-solid-text);
+  background: var(--solid-bg);
+  color: var(--solid-text);
   box-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--fixed-white) 22%, transparent),
-    inset 0 -1px 0 color-mix(in srgb, var(--fixed-black) 20%, transparent);
+    inset 0 1px 0 color-mix(in srgb, #ffffff 22%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, #000000 20%, transparent);
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   overflow: hidden;
@@ -257,32 +257,32 @@
 .kernelBadge {
   padding: 0 5px;
   border-radius: 2px;
-  border: 1px solid color-mix(in srgb, var(--theme-chip-solid-text) 28%, transparent);
+  border: 1px solid color-mix(in srgb, var(--solid-text) 28%, transparent);
   background: transparent;
   font-size: var(--type-hairline);
   font-weight: 800;
   letter-spacing: 0.08em;
   line-height: 1.35;
-  color: color-mix(in srgb, var(--theme-chip-solid-text) 82%, transparent);
+  color: color-mix(in srgb, var(--solid-text) 82%, transparent);
   white-space: nowrap;
 }
 
 .kernelBadgeOk {
-  border-color: color-mix(in srgb, var(--theme-chip-solid-text) 42%, transparent);
-  background: color-mix(in srgb, var(--theme-chip-solid-text) 16%, transparent);
-  color: var(--theme-chip-solid-text);
+  border-color: color-mix(in srgb, var(--solid-text) 42%, transparent);
+  background: color-mix(in srgb, var(--solid-text) 16%, transparent);
+  color: var(--solid-text);
 }
 
 .kernelBadgeWarn {
-  border-color: var(--theme-warn);
-  background: var(--theme-warn);
-  color: var(--fixed-black);
+  border-color: var(--warn);
+  background: var(--warn);
+  color: var(--on-warn);
 }
 
 .kernelBadgeBad {
-  border-color: var(--theme-danger);
-  background: var(--theme-danger);
-  color: var(--fixed-white);
+  border-color: var(--danger);
+  background: var(--danger);
+  color: var(--on-danger);
 }
 
 .kernelRight {
@@ -294,7 +294,7 @@
 }
 
 .kernelSep {
-  color: color-mix(in srgb, var(--theme-chip-solid-text) 34%, transparent);
+  color: color-mix(in srgb, var(--solid-text) 34%, transparent);
   font-size: var(--type-micro);
   flex-shrink: 0;
 }
@@ -303,7 +303,7 @@
   font-size: var(--type-micro);
   font-weight: 800;
   letter-spacing: 0.02em;
-  color: var(--theme-chip-solid-text);
+  color: var(--solid-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -311,14 +311,14 @@
 
 .kernelStatsMuted {
   font-weight: 700;
-  color: color-mix(in srgb, var(--theme-chip-solid-text) 72%, transparent);
+  color: color-mix(in srgb, var(--solid-text) 72%, transparent);
 }
 
 .kernelStatsWarn {
   padding: 0 5px;
   border-radius: 2px;
-  background: var(--theme-warn);
-  color: var(--fixed-black);
+  background: var(--warn);
+  color: var(--on-warn);
 }
 
 .grid {
@@ -336,12 +336,12 @@
 }
 
 .key {
-  color: color-mix(in srgb, var(--display-face-text-muted) 85%, transparent);
+  color: color-mix(in srgb, var(--glass-muted) 85%, transparent);
   white-space: nowrap;
 }
 
 .val {
-  color: var(--display-face-text);
+  color: var(--glass-text);
   font-variant-numeric: tabular-nums;
   text-align: right;
   white-space: nowrap;
@@ -350,11 +350,11 @@
 }
 
 .valWarn {
-  color: var(--theme-tel-amber);
+  color: var(--warn);
 }
 
 .valBad {
-  color: var(--theme-danger);
+  color: var(--danger);
 }
 
 .valWithBar {
@@ -369,7 +369,7 @@
   width: 42px;
   height: 5px;
   border-radius: 2px;
-  background: color-mix(in srgb, var(--display-face-text) 14%, transparent);
+  background: color-mix(in srgb, var(--glass-text) 14%, transparent);
   overflow: hidden;
   flex-shrink: 0;
 }
@@ -377,19 +377,19 @@
 .cacheFill {
   height: 100%;
   border-radius: 2px;
-  background: var(--theme-accent);
+  background: var(--accent);
 }
 
 .cacheFillWarn {
-  background: var(--theme-tel-amber);
+  background: var(--warn);
 }
 
 .cacheFillBad {
-  background: var(--theme-danger);
+  background: var(--danger);
 }
 
 .note {
   padding: 4px 0;
-  color: color-mix(in srgb, var(--display-face-text-muted) 82%, transparent);
+  color: color-mix(in srgb, var(--glass-muted) 82%, transparent);
   font-size: var(--type-micro);
 }

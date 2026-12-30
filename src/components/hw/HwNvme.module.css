@@ -5,8 +5,8 @@
   flex-direction: column;
   min-width: 0;
   border-radius: 3px;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 62%, transparent);
-  background: var(--theme-tel-cell-bg);
+  border: 1px solid color-mix(in srgb, var(--border) 62%, transparent);
+  background: var(--glass-track);
   overflow: hidden;
   contain: layout style;
 }
@@ -22,7 +22,7 @@
   justify-content: space-between;
   gap: 6px;
   padding: 5px 7px 4px;
-  border-bottom: 1px solid color-mix(in srgb, var(--theme-border) 35%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 35%, transparent);
   flex-shrink: 0;
 }
 
@@ -33,11 +33,11 @@
 }
 
 .headToggle:hover {
-  background: color-mix(in srgb, var(--theme-tel-cyan) 6%, transparent);
+  background: color-mix(in srgb, var(--info) 6%, transparent);
 }
 
 .headToggle:focus-visible {
-  outline: 1px solid color-mix(in srgb, var(--theme-tel-cyan) 55%, transparent);
+  outline: 1px solid color-mix(in srgb, var(--info) 55%, transparent);
   outline-offset: -1px;
 }
 
@@ -55,7 +55,7 @@
   font-family: var(--font-sans);
   font-size: var(--type-label);
   line-height: 1.15;
-  color: var(--theme-text);
+  color: var(--text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -65,7 +65,7 @@
   margin: 1px 0 0;
   font-family: var(--font-sans);
   font-size: var(--type-tiny);
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   opacity: 0.72;
   white-space: nowrap;
   overflow: hidden;
@@ -95,20 +95,20 @@
 }
 
 .temp[data-tone="cool"] {
-  color: var(--theme-tel-vram);
+  color: var(--accent-bright);
 }
 
 .temp[data-tone="warm"] {
-  color: var(--theme-tel-amber);
+  color: var(--warn);
 }
 
 .temp[data-tone="hot"] {
-  color: var(--theme-tel-hot);
-  text-shadow: 0 0 8px color-mix(in srgb, var(--theme-tel-hot) 40%, transparent);
+  color: var(--danger);
+  text-shadow: 0 0 8px color-mix(in srgb, var(--danger) 40%, transparent);
 }
 
 .temp[data-tone="none"] {
-  color: color-mix(in srgb, var(--theme-text-muted) 65%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 65%, transparent);
   font-weight: 500;
 }
 
@@ -120,13 +120,13 @@
   line-height: 1.2;
   padding: 1px 3px;
   border-radius: 2px;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 45%, transparent);
-  color: color-mix(in srgb, var(--theme-text-muted) 80%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 45%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 80%, transparent);
 }
 
 .toggleBadge[data-on="true"] {
-  color: var(--theme-tel-cyan);
-  border-color: color-mix(in srgb, var(--theme-tel-cyan) 45%, transparent);
+  color: var(--info);
+  border-color: color-mix(in srgb, var(--info) 45%, transparent);
 }
 
 .hero {
@@ -137,7 +137,7 @@
   font-size: var(--type-body);
   font-weight: 700;
   line-height: 1;
-  color: var(--theme-text);
+  color: var(--text);
   font-variant-numeric: tabular-nums;
 }
 
@@ -164,7 +164,7 @@
   font-family: var(--font-mono);
   font-size: var(--type-tiny);
   line-height: 1.15;
-  color: var(--theme-text);
+  color: var(--text);
   font-variant-numeric: tabular-nums;
 }
 
@@ -181,19 +181,19 @@
 }
 
 .ioLabel {
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   opacity: 0.7;
   margin-right: 2px;
 }
 
 .peak {
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   opacity: 0.62;
 }
 
 .activePct {
   flex-shrink: 0;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   opacity: 0.78;
   white-space: nowrap;
 }
@@ -235,17 +235,17 @@
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   opacity: 0.72;
 }
 
 .cellLabelRead {
-  color: var(--theme-tel-cyan);
+  color: var(--info);
   opacity: 0.9;
 }
 
 .cellLabelWrite {
-  color: var(--theme-tel-amber);
+  color: var(--warn);
   opacity: 0.9;
 }
 
@@ -255,7 +255,7 @@
   font-size: var(--type-label);
   font-weight: 700;
   line-height: 1.15;
-  color: var(--theme-text);
+  color: var(--text);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   overflow: hidden;
@@ -265,7 +265,7 @@
 .cellPeak {
   font-family: var(--font-mono);
   font-size: var(--type-hairline);
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   opacity: 0.65;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -277,8 +277,8 @@
   flex: 1 1 auto;
   min-height: 24px;
   border-radius: 2px;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 32%, transparent);
-  background: color-mix(in srgb, var(--theme-panel) 35%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 32%, transparent);
+  background: color-mix(in srgb, var(--surface) 35%, transparent);
   overflow: hidden;
 }
 
@@ -289,25 +289,25 @@
 }
 
 .sparkGridLine {
-  stroke: color-mix(in srgb, var(--theme-border) 28%, transparent);
+  stroke: color-mix(in srgb, var(--border) 28%, transparent);
   stroke-width: 0.6;
   stroke-dasharray: 2 2;
 }
 
 .sparkReadArea {
-  fill: color-mix(in srgb, var(--theme-tel-cyan) 18%, transparent);
+  fill: color-mix(in srgb, var(--info) 18%, transparent);
 }
 
 .sparkReadLine {
   fill: none;
-  stroke: var(--theme-tel-cyan);
+  stroke: var(--info);
   stroke-width: 1.3;
   vector-effect: non-scaling-stroke;
 }
 
 .sparkWriteLine {
   fill: none;
-  stroke: var(--theme-tel-amber);
+  stroke: var(--warn);
   stroke-width: 1.15;
   vector-effect: non-scaling-stroke;
 }
@@ -319,7 +319,7 @@
   font-family: var(--font-mono);
   font-size: var(--type-hairline);
   line-height: 1;
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   opacity: 0.62;
   pointer-events: none;
   font-variant-numeric: tabular-nums;
@@ -345,13 +345,13 @@
   font-family: var(--font-mono);
   font-size: var(--type-tiny);
   font-weight: 600;
-  color: var(--theme-text);
+  color: var(--text);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .footerDim {
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   opacity: 0.68;
   font-weight: 400;
 }
@@ -361,7 +361,7 @@
   height: 5px;
   width: 100%;
   border-radius: 2px;
-  background: color-mix(in srgb, var(--theme-text-muted) 14%, transparent);
+  background: color-mix(in srgb, var(--text-muted) 14%, transparent);
   overflow: hidden;
 }
 
@@ -379,15 +379,15 @@
 }
 
 .fill[data-fill="nvme"] {
-  background: var(--theme-tel-cyan);
+  background: var(--info);
 }
 
 .fill[data-fill="nvme-high"] {
-  background: var(--theme-tel-amber);
+  background: var(--warn);
 }
 
 .fill[data-fill="nvme-critical"] {
-  background: var(--theme-tel-hot);
+  background: var(--danger);
 }
 
 /* ── Expanded per-drive list (mirrors CpuCoreGrid in rail + below) ─── */
@@ -397,7 +397,7 @@
   flex-direction: column;
   gap: 4px;
   padding: 5px 7px 6px;
-  border-top: 1px solid color-mix(in srgb, var(--theme-border) 35%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--border) 35%, transparent);
 }
 
 .card[data-placement="below"] .driveList {
@@ -418,8 +418,8 @@
   gap: 2px;
   padding: 3px 5px;
   border-radius: 2px;
-  background: color-mix(in srgb, var(--theme-panel) 45%, transparent);
-  border: 1px solid color-mix(in srgb, var(--theme-border) 28%, transparent);
+  background: color-mix(in srgb, var(--surface) 45%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 28%, transparent);
   min-width: 0;
 }
 
@@ -443,14 +443,14 @@
   font-family: var(--font-mono);
   font-size: var(--type-tiny);
   font-weight: 700;
-  color: var(--theme-tel-cyan);
+  color: var(--info);
   flex-shrink: 0;
 }
 
 .driveModel {
   font-family: var(--font-sans);
   font-size: var(--type-tiny);
-  color: var(--theme-text);
+  color: var(--text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -459,7 +459,7 @@
 .driveSize {
   font-family: var(--font-mono);
   font-size: var(--type-hairline);
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   opacity: 0.65;
   flex-shrink: 0;
 }
@@ -471,7 +471,7 @@
   gap: 6px;
   font-family: var(--font-mono);
   font-size: var(--type-hairline);
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -480,6 +480,6 @@
   height: 3px;
   width: 100%;
   border-radius: 1px;
-  background: color-mix(in srgb, var(--theme-text-muted) 14%, transparent);
+  background: color-mix(in srgb, var(--text-muted) 14%, transparent);
   overflow: hidden;
 }

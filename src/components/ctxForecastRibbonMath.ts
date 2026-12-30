@@ -63,7 +63,7 @@ export function ribbonCssGradient(stops: RibbonStop[]): string {
       case "caution":
         return "#c8a55c";
       default:
-        return "var(--theme-accent)";
+        return "var(--accent)";
     }
   };
   const parts = stops.map((s, i) => {

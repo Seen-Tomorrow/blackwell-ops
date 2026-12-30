@@ -3,64 +3,64 @@
 
 
 [data-config-page] .config-param-ess--forced {
-  text-shadow: 0 0 8px color-mix(in srgb, var(--theme-accent-glow) 50%, transparent);
+  text-shadow: 0 0 8px color-mix(in srgb, var(--accent-glow) 50%, transparent);
 }
 
-.cfg-inf { color: var(--theme-info); }
+.cfg-inf { color: var(--info); }
 
-.cfg-mut--a30 { color: color-mix(in srgb, var(--theme-text-muted) 30%, transparent); }
+.cfg-mut--a30 { color: color-mix(in srgb, var(--text-muted) 30%, transparent); }
 
-.cfg-mut--a80 { color: color-mix(in srgb, var(--theme-text-muted) 80%, transparent); }
+.cfg-mut--a80 { color: color-mix(in srgb, var(--text-muted) 80%, transparent); }
 
-.cfg-acc--a25 { color: color-mix(in srgb, var(--theme-accent) 25%, transparent); }
+.cfg-acc--a25 { color: color-mix(in srgb, var(--accent) 25%, transparent); }
 
-.cfg-acc--a50 { color: color-mix(in srgb, var(--theme-accent) 50%, transparent); }
+.cfg-acc--a50 { color: color-mix(in srgb, var(--accent) 50%, transparent); }
 
-.cfg-acc--a70 { color: color-mix(in srgb, var(--theme-accent) 70%, transparent); }
-
-
-.cfg-warn--a35 { color: color-mix(in srgb, var(--theme-warn) 35%, transparent); }
-
-.cfg-warn--a70 { color: color-mix(in srgb, var(--theme-warn) 70%, transparent); }
-
-.cfg-warn--a90 { color: color-mix(in srgb, var(--theme-warn) 90%, transparent); }
-
-.cfg-dng--a40 { color: color-mix(in srgb, var(--theme-danger) 40%, transparent); }
-
-.cfg-dng--a60 { color: color-mix(in srgb, var(--theme-danger) 60%, transparent); }
-
-.cfg-dng--a70 { color: color-mix(in srgb, var(--theme-danger) 70%, transparent); }
-
-.cfg-dng--a80 { color: color-mix(in srgb, var(--theme-danger) 80%, transparent); }
-
-.cfg-bord--acc { border-color: var(--theme-accent); }
+.cfg-acc--a70 { color: color-mix(in srgb, var(--accent) 70%, transparent); }
 
 
-.cfg-bord--a25 { border-color: color-mix(in srgb, var(--theme-border) 25%, transparent); }
+.cfg-warn--a35 { color: color-mix(in srgb, var(--warn) 35%, transparent); }
 
-.cfg-bord--acc--a50 { border-color: color-mix(in srgb, var(--theme-accent) 50%, transparent); }
+.cfg-warn--a70 { color: color-mix(in srgb, var(--warn) 70%, transparent); }
 
-.cfg-bord--acc--a60 { border-color: color-mix(in srgb, var(--theme-accent) 60%, transparent); }
+.cfg-warn--a90 { color: color-mix(in srgb, var(--warn) 90%, transparent); }
 
-.cfg-bord--warn--a20 { border-color: color-mix(in srgb, var(--theme-warn) 20%, transparent); }
+.cfg-dng--a40 { color: color-mix(in srgb, var(--danger) 40%, transparent); }
 
-.cfg-bord--dng--a40 { border-color: color-mix(in srgb, var(--theme-danger) 40%, transparent); }
+.cfg-dng--a60 { color: color-mix(in srgb, var(--danger) 60%, transparent); }
 
-.cfg-fill--warn { background: var(--theme-warn); color: var(--theme-on-warn); }
+.cfg-dng--a70 { color: color-mix(in srgb, var(--danger) 70%, transparent); }
 
-.cfg-fill--a15 { background: color-mix(in srgb, var(--theme-accent) 15%, transparent); }
+.cfg-dng--a80 { color: color-mix(in srgb, var(--danger) 80%, transparent); }
 
-.cfg-fill--a20 { background: color-mix(in srgb, var(--theme-accent) 20%, transparent); }
+.cfg-bord--acc { border-color: var(--accent); }
 
-.cfg-fill--a30 { background: color-mix(in srgb, var(--theme-accent) 30%, transparent); }
 
-.cfg-fill--warn--a5 { background: color-mix(in srgb, var(--theme-warn) 5%, transparent); }
+.cfg-bord--a25 { border-color: color-mix(in srgb, var(--border) 25%, transparent); }
 
-.cfg-fill--warn--a10 { background: color-mix(in srgb, var(--theme-warn) 10%, transparent); }
+.cfg-bord--acc--a50 { border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
 
-.cfg-fill--warn--a25 { background: color-mix(in srgb, var(--theme-warn) 25%, transparent); }
+.cfg-bord--acc--a60 { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
 
-.cfg-dec--a40 { text-decoration-color: color-mix(in srgb, var(--theme-text-muted) 40%, transparent); }
+.cfg-bord--warn--a20 { border-color: color-mix(in srgb, var(--warn) 20%, transparent); }
+
+.cfg-bord--dng--a40 { border-color: color-mix(in srgb, var(--danger) 40%, transparent); }
+
+.cfg-fill--warn { background: var(--warn); color: var(--on-warn); }
+
+.cfg-fill--a15 { background: color-mix(in srgb, var(--accent) 15%, transparent); }
+
+.cfg-fill--a20 { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+
+.cfg-fill--a30 { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+
+.cfg-fill--warn--a5 { background: color-mix(in srgb, var(--warn) 5%, transparent); }
+
+.cfg-fill--warn--a10 { background: color-mix(in srgb, var(--warn) 10%, transparent); }
+
+.cfg-fill--warn--a25 { background: color-mix(in srgb, var(--warn) 25%, transparent); }
+
+.cfg-dec--a40 { text-decoration-color: color-mix(in srgb, var(--text-muted) 40%, transparent); }
 
 .fnd-dev-btn:hover {
   background-color: color-mix(in srgb, var(--fnd-tone) var(--fnd-bg-mix-hover, 15%), transparent);
@@ -77,32 +77,32 @@
 }
 
 .dist-chip--ok {
-  border-color: color-mix(in srgb, var(--theme-accent) 35%, transparent);
-  color: color-mix(in srgb, var(--theme-accent) 90%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  color: color-mix(in srgb, var(--accent) 90%, transparent);
 }
 
 .dist-chip--bad {
-  border-color: color-mix(in srgb, var(--theme-danger) 40%, transparent);
-  color: var(--theme-danger);
+  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+  color: var(--danger);
 }
 
 .dist-tabs {
-  border-bottom: 1px solid color-mix(in srgb, var(--theme-text) 7%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--text) 7%, transparent);
 }
 
 .dist-tab {
-  border-color: color-mix(in srgb, var(--theme-text) 12%, transparent);
-  color: color-mix(in srgb, var(--theme-text-muted) 70%, transparent);
+  border-color: color-mix(in srgb, var(--text) 12%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 70%, transparent);
 }
 
 .dist-tab:hover {
-  background: color-mix(in srgb, var(--theme-text) 5%, transparent);
+  background: color-mix(in srgb, var(--text) 5%, transparent);
 }
 
 .dist-tab--active {
-  border-color: color-mix(in srgb, var(--theme-accent) 40%, transparent);
-  background: color-mix(in srgb, var(--theme-accent) 8%, transparent);
-  color: var(--theme-accent);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  color: var(--accent);
 }
 
 .dist-presets {
@@ -115,21 +115,21 @@
   gap: 2px;
   text-align: left;
   padding: 7px 9px;
-  border: 1px solid color-mix(in srgb, var(--theme-accent) 30%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
   border-radius: 2px;
-  background: color-mix(in srgb, var(--theme-accent) 5%, transparent);
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
 }
 
 .dist-preset:hover {
-  background: color-mix(in srgb, var(--theme-accent) 11%, transparent);
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
 }
 
 .dist-preset__title {
-  color: var(--theme-accent);
+  color: var(--accent);
 }
 
 .dist-preset__sub {
-  color: color-mix(in srgb, var(--theme-text-muted) 70%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 70%, transparent);
 }
 
 .dist-artifact {
@@ -137,29 +137,29 @@
   align-items: flex-start;
   gap: 8px;
   padding: 6px 8px;
-  border: 1px solid color-mix(in srgb, var(--theme-text) 9%, transparent);
+  border: 1px solid color-mix(in srgb, var(--text) 9%, transparent);
   border-radius: 2px;
-  background: color-mix(in srgb, var(--theme-text) 3%, var(--theme-panel-accent));
+  background: color-mix(in srgb, var(--text) 3%, var(--surface-sunken));
 }
 
 .dist-artifact--published {
-  border-color: color-mix(in srgb, var(--theme-accent) 22%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 22%, transparent);
 }
 
 .dist-artifact__check input {
-  accent-color: var(--theme-accent);
+  accent-color: var(--accent);
 }
 
 .dist-artifact__label {
-  color: color-mix(in srgb, var(--theme-text) 90%, transparent);
+  color: color-mix(in srgb, var(--text) 90%, transparent);
 }
 
 .dist-artifact__meta {
-  color: color-mix(in srgb, var(--theme-text-muted) 60%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 60%, transparent);
 }
 
 .dist-artifact__sub {
-  color: color-mix(in srgb, var(--theme-text-muted) 60%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 60%, transparent);
 }
 
 .dist-state {
@@ -172,28 +172,28 @@
 }
 
 .dist-state--published {
-  border-color: color-mix(in srgb, var(--theme-accent) 30%, transparent);
-  color: color-mix(in srgb, var(--theme-accent) 90%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+  color: color-mix(in srgb, var(--accent) 90%, transparent);
 }
 
 .dist-state--packed {
-  border-color: color-mix(in srgb, var(--theme-warn) 40%, transparent);
-  color: color-mix(in srgb, var(--theme-warn) 90%, transparent);
+  border-color: color-mix(in srgb, var(--warn) 40%, transparent);
+  color: color-mix(in srgb, var(--warn) 90%, transparent);
 }
 
 .dist-state--absent {
-  border-color: color-mix(in srgb, var(--theme-text) 16%, transparent);
-  color: color-mix(in srgb, var(--theme-text-muted) 70%, transparent);
+  border-color: color-mix(in srgb, var(--text) 16%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 70%, transparent);
 }
 
 .dist-rowbtn {
-  border-color: color-mix(in srgb, var(--theme-text) 16%, transparent);
-  color: color-mix(in srgb, var(--theme-text) 80%, transparent);
+  border-color: color-mix(in srgb, var(--text) 16%, transparent);
+  color: color-mix(in srgb, var(--text) 80%, transparent);
 }
 
 .dist-rowbtn--accent {
-  border-color: color-mix(in srgb, var(--theme-accent) 35%, transparent);
-  color: color-mix(in srgb, var(--theme-accent) 90%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  color: color-mix(in srgb, var(--accent) 90%, transparent);
 }
 
 /* The fixed app footer sits OUTSIDE the zoomed .app-main-frame, so with the
@@ -210,66 +210,66 @@
 }
 
 .dist-actionbar {
-  border-top: 1px solid color-mix(in srgb, var(--theme-text) 8%, transparent);
-  background: color-mix(in srgb, var(--theme-text) 3%, var(--theme-panel-accent));
+  border-top: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
+  background: color-mix(in srgb, var(--text) 3%, var(--surface-sunken));
 }
 
 .dist-plan {
-  color: color-mix(in srgb, var(--theme-text-muted) 70%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 70%, transparent);
 }
 
 .dist-opt {
-  color: color-mix(in srgb, var(--theme-text-muted) 80%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 80%, transparent);
 }
 
 .dist-opt input {
-  accent-color: var(--theme-accent);
+  accent-color: var(--accent);
 }
 
 .dist-jobbar {
-  border-bottom: 1px solid color-mix(in srgb, var(--theme-text) 8%, transparent);
-  background: color-mix(in srgb, var(--theme-text) 4%, var(--theme-panel-accent));
+  border-bottom: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
+  background: color-mix(in srgb, var(--text) 4%, var(--surface-sunken));
 }
 
 .dist-muted {
-  color: color-mix(in srgb, var(--theme-text-muted) 55%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 55%, transparent);
 }
 
 .dist-steps {
-  border-bottom: 1px solid color-mix(in srgb, var(--theme-text) 6%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--text) 6%, transparent);
 }
 
 .dist-step {
   font-size: var(--type-tiny);
   padding: 0 5px;
-  border: 1px solid color-mix(in srgb, var(--theme-text) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
   border-radius: 2px;
-  color: color-mix(in srgb, var(--theme-text-muted) 75%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 75%, transparent);
 }
 
 .dist-step--ok {
-  border-color: color-mix(in srgb, var(--theme-accent) 30%, transparent);
-  color: color-mix(in srgb, var(--theme-accent) 90%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+  color: color-mix(in srgb, var(--accent) 90%, transparent);
 }
 
 .dist-step--running {
-  border-color: color-mix(in srgb, var(--theme-warn) 45%, transparent);
-  color: color-mix(in srgb, var(--theme-warn) 95%, transparent);
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+  color: color-mix(in srgb, var(--warn) 95%, transparent);
 }
 
 .dist-step--failed {
-  border-color: color-mix(in srgb, var(--theme-danger) 45%, transparent);
-  color: var(--theme-danger);
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  color: var(--danger);
 }
 
 .dist-log {
-  border-top: 1px solid color-mix(in srgb, var(--theme-text) 6%, transparent);
-  background: color-mix(in srgb, var(--theme-text) 5%, var(--theme-panel-accent));
-  color: color-mix(in srgb, var(--theme-text) 85%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--text) 6%, transparent);
+  background: color-mix(in srgb, var(--text) 5%, var(--surface-sunken));
+  color: color-mix(in srgb, var(--text) 85%, transparent);
 }
 
 .dist-history {
-  border-top: 1px solid color-mix(in srgb, var(--theme-text) 8%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
 }
 
 .dist-hist {
@@ -277,58 +277,58 @@
 }
 
 .dist-hist--ok {
-  color: color-mix(in srgb, var(--theme-accent) 90%, transparent);
+  color: color-mix(in srgb, var(--accent) 90%, transparent);
 }
 
 .dist-hist--failed {
-  color: var(--theme-danger);
+  color: var(--danger);
 }
 .dist-state--needs-pack {
-  border-color: color-mix(in srgb, var(--theme-warn) 45%, transparent);
-  color: color-mix(in srgb, var(--theme-warn) 95%, transparent);
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+  color: color-mix(in srgb, var(--warn) 95%, transparent);
 }
 
 .dist-state--needs-ship {
-  border-color: color-mix(in srgb, var(--theme-accent) 35%, transparent);
-  color: color-mix(in srgb, var(--theme-accent) 90%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  color: color-mix(in srgb, var(--accent) 90%, transparent);
 }
 .dist-plan--error {
-  color: var(--theme-danger);
+  color: var(--danger);
 }
 .dist-preset--local {
-  border-color: color-mix(in srgb, var(--theme-info) 32%, transparent);
-  background: color-mix(in srgb, var(--theme-info) 5%, transparent);
+  border-color: color-mix(in srgb, var(--info) 32%, transparent);
+  background: color-mix(in srgb, var(--info) 5%, transparent);
 }
 
 .dist-preset--local:hover {
-  background: color-mix(in srgb, var(--theme-info) 11%, transparent);
+  background: color-mix(in srgb, var(--info) 11%, transparent);
 }
 
 .dist-preset--local .dist-preset__title {
-  color: var(--theme-info);
+  color: var(--info);
 }
 
 .dist-notes {
   padding: 7px 8px;
-  border: 1px solid color-mix(in srgb, var(--theme-text) 9%, transparent);
+  border: 1px solid color-mix(in srgb, var(--text) 9%, transparent);
   border-radius: 2px;
-  background: color-mix(in srgb, var(--theme-text) 2%, var(--theme-panel-accent));
+  background: color-mix(in srgb, var(--text) 2%, var(--surface-sunken));
 }
 
 .dist-notes__label {
-  color: var(--theme-text-muted);
+  color: var(--text-muted);
 }
 
 .dist-notes__textarea {
   resize: vertical;
   min-height: 76px;
-  border-color: color-mix(in srgb, var(--theme-border) 80%, transparent);
-  background: color-mix(in srgb, var(--theme-panel) 80%, transparent);
-  color: var(--theme-text);
+  border-color: color-mix(in srgb, var(--border) 80%, transparent);
+  background: color-mix(in srgb, var(--surface) 80%, transparent);
+  color: var(--text);
   line-height: 1.4;
 }
 
 .dist-notes__textarea:focus {
   outline: none;
-  border-color: color-mix(in srgb, var(--theme-accent) 55%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
 }
