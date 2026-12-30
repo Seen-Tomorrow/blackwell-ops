@@ -685,7 +685,7 @@ export default function Layout({
       ) : null}
 
       {/* Top bar — primary fills free space; sub-rail docks under active parent center */}
-      <header className={`app-header layout-header-enter ${styles.header}`}>
+      <header className={`app-header ${styles.header}`}>
         <div className={styles.headerMain}>
           <div className={styles.headerStart}>
             <HeaderNav

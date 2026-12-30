@@ -12,7 +12,7 @@ const SoftwareDownloads = lazy(() => import("./components/SoftwareDownloads"));
 const LogsPanel = lazy(() => import("./components/LogsPanel"));
 
 function TabFallback() {
-  return <div className="flex-1 min-h-0" aria-hidden />;
+  return <div className={styles.tabFallback} aria-hidden />;
 }
 import { StatusProvider } from "./context/StatusBarContext";
 

@@ -407,7 +407,7 @@ export default function EngineGpuForecast(props: EngineGpuForecastProps) {
   return (
     <div
       ref={displayMeasureRef}
-      className="config-display-stack flex flex-col flex-shrink-0 min-w-0"
+      className="config-display-stack"
     >
       <div
         className={onboardingArea}

@@ -9,6 +9,7 @@ import type { FusionUpdate, GpuInfo } from "../lib/types";
 import type { FusionShareLaunchConfig } from "../lib/fusionShareCapture";
 import { useFusionSlot } from "../lib/fusionSlotStore";
 import FusionOverlay from "./FusionOverlay";
+import styles from "./FusionPane.module.css";
 
 export interface FusionPaneProps {
   active: boolean;
@@ -85,9 +86,9 @@ export default function FusionPane({
 
   return (
     <div
-      className={`relative z-10 flex-1 min-h-0 w-full overflow-hidden flex flex-col fusion-overlay-fill fusion-pane${
-        secondary ? " fusion-pane--secondary" : ""
-      } ${className}`.trim()}
+      className={`fusion-overlay-fill ${styles.pane}${
+        secondary ? ` ${styles.secondary}` : ""
+      }${className ? ` ${className}` : ""}`}
       data-fusion-pane={secondary ? "secondary" : "primary"}
       data-fusion-slot={slotIdx ?? -1}
       style={{ animation: secondary ? undefined : "fadeIn 0.2s ease" }}

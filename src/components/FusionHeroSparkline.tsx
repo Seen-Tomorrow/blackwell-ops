@@ -1,4 +1,5 @@
 import { memo, useId, useMemo, useRef } from "react";
+import styles from "./FusionHeroSparkline.module.css";
 
 const MAX_SAMPLES = 48;
 const VB_W = 120;
@@ -66,7 +67,7 @@ const FusionHeroSparkline = memo(function FusionHeroSparkline({
 
   return (
     <svg
-      className={`fusion-hero-spark${active ? " fusion-hero-spark--active" : ""}${hasInk ? " fusion-hero-spark--ink" : ""}`}
+      className={`${styles.spark}${active ? ` ${styles.active}` : ""}`}
       viewBox={`0 0 ${VB_W} ${VB_H}`}
       preserveAspectRatio="none"
       aria-hidden
@@ -77,10 +78,10 @@ const FusionHeroSparkline = memo(function FusionHeroSparkline({
           <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
         </linearGradient>
       </defs>
-      {areaD && <path className="fusion-hero-spark__area" d={areaD} fill={`url(#${gradId})`} />}
+      {areaD && <path className={styles.area} d={areaD} fill={`url(#${gradId})`} />}
       {lineD && (
         <path
-          className="fusion-hero-spark__line"
+          className={styles.line}
           d={lineD}
           fill="none"
           stroke="currentColor"

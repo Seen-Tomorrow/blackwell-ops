@@ -5,6 +5,7 @@
   position: relative;
   display: flex;
   flex-direction: column;
+  width: 100%;
   gap: 0.2rem;
   padding: 0.45rem 0.5rem 0.35rem;
   overflow: visible;

@@ -1,0 +1,59 @@
+/* Co-located styles for FusionDualStage (side-by-side / stacked dual fusion panes). */
+
+.stage {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0%;
+  width: 100%;
+  min-height: 0;
+  min-width: 0;
+  gap: 0;
+  overflow: hidden;
+}
+
+.panes {
+  display: flex;
+  flex-direction: row;
+  flex: 1 1 0%;
+  width: 100%;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.panes > .pane {
+  flex: 1 1 50%;
+  min-width: 0;
+}
+
+.stack > .pane {
+  flex: 1 1 50%;
+  min-height: 0;
+}
+
+.divider {
+  flex: 0 0 1px;
+  background: color-mix(in srgb, var(--border) 70%, transparent);
+}
+
+.panes > .divider {
+  width: 1px;
+  align-self: stretch;
+}
+
+.stack > .divider {
+  height: 1px;
+  width: 100%;
+}
+
+:global(.app-shell[data-monitor-focus="1"]) .stack > .pane {
+  overflow: auto;
+}

@@ -1,15 +1,4 @@
 /* ── Shared theme surfaces — reusable across tabs ─── */
-.theme-surface {
-  background: var(--surface);
-  /* Hairline frame from theme tokens (accent-tinted; not white glass) */
-  border: 1px solid var(--border-subtle);
-}
-
-.theme-surface-header {
-  background: var(--surface-sunken);
-  border-color: var(--border-subtle);
-}
-
 .theme-surface-row {
   background: color-mix(in srgb, var(--surface) 45%, transparent);
   border: 1px solid var(--border-subtle);
@@ -19,11 +8,6 @@
 .theme-surface-row:hover {
   border-color: var(--border-strong);
   background: color-mix(in srgb, var(--surface) 78%, transparent);
-}
-
-.theme-surface-inset {
-  background: var(--surface-sunken);
-  border: 1px solid var(--border-subtle);
 }
 
 .theme-input {
@@ -566,5 +550,540 @@
 .segment-switch--gpu-bezel-disabled {
   opacity: 0.55;
   pointer-events: none;
+}
+
+/* ══ Industrial Display Bezel & Optical Glass (promoted from fusion-display.css) ══ */
+
+.config-display-stack {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  min-width: 0;
+  background: var(--surface-sunken);
+}
+
+.config-display-stack > .industrial-display-area > .industrial-display-frame {
+  margin-left: 6px;
+  margin-right: 6px;
+}
+
+.industrial-display-area {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex-shrink: 0;
+  background: var(--surface-sunken);
+}
+
+.industrial-display-area--welcome {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.industrial-display-frame {
+  position: relative;
+  flex-shrink: 0;
+  z-index: 4;
+  border-radius: 16px 16px 8px 8px;
+  padding: 10px 18px 18px;
+  background-color: var(--bezel);
+  background-image: none;
+  isolation: isolate;
+  border-top: 1.5px solid var(--border-subtle);
+  border-left: 1.5px solid color-mix(in srgb, var(--border-subtle) 65%, transparent);
+  border-bottom: 1px solid var(--border-subtle);
+  border-right: 1px solid color-mix(in srgb, var(--border-subtle) 65%, transparent);
+  box-shadow:
+    var(--shadow-bezel),
+    inset 1px 1px 0 var(--edge-hi),
+    inset -1px -1px 0 var(--edge-lo);
+}
+
+.industrial-display-frame::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background-color: var(--bezel);
+  background-image:
+    var(--bezel-tex-active),
+    var(--bezel-sheen-active);
+}
+
+.industrial-display-frame > * {
+  position: relative;
+  z-index: 1;
+}
+
+.industrial-display-frame--setup {
+  min-height: 0;
+  max-height: min(72vh, 100%);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.industrial-display-frame--setup .phosphor-screen-inner {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.industrial-display-frame--welcome {
+  --welcome-max-w: 1680px;
+  --welcome-max-h: 960px;
+  --welcome-vh-cap: calc(100vh - 10rem);
+  aspect-ratio: 1680 / 960;
+  width: min(100%, var(--welcome-max-w), calc(var(--welcome-vh-cap) * 1680 / 960));
+  max-height: min(var(--welcome-max-h), var(--welcome-vh-cap));
+  flex-shrink: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+.industrial-display-frame--welcome .phosphor-screen-inner {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.industrial-display-frame--top-chrome,
+.industrial-display-frame:has(> .industrial-display-frame__top-chrome) {
+  padding-top: 36px;
+  overflow: visible;
+}
+
+.industrial-display-frame--bottom-chrome,
+.industrial-display-frame:has(> .industrial-display-frame__bottom-chrome) {
+  padding-bottom: 32px;
+  overflow: visible;
+}
+
+.industrial-display-frame > .industrial-display-frame__bottom-chrome {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 32px;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0;
+  padding: 0 24px;
+  box-sizing: border-box;
+}
+
+.industrial-display-frame > .industrial-display-frame__top-chrome {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 36px;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  padding: 0 24px;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+.industrial-display-frame > .industrial-display-frame__top-chrome > * {
+  pointer-events: auto;
+}
+
+.industrial-display-frame__top-chrome .segment-switch.segment-switch--gpu-bezel .segment-switch__option--active {
+  color: var(--solid-ink);
+  text-shadow: none;
+}
+
+.industrial-display-frame__top-chrome .segment-switch.segment-switch--gpu-bezel {
+  box-shadow:
+    inset 0 1px 1px rgb(0 0 0 / 24%),
+    inset 0 2px 3px rgb(0 0 0 / 12%),
+    inset 0 -1px 0 color-mix(in srgb, var(--edge-hi) 18%, transparent);
+}
+
+.vram-badge-fit-launch-dock {
+  pointer-events: auto;
+}
+
+.industrial-display-frame__top-chrome .vram-badge-fit-launch-dock {
+  position: relative;
+  top: auto;
+  left: auto;
+  transform: none;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  line-height: 0;
+  z-index: 1;
+}
+
+.industrial-display-frame__top-chrome .vram-badge-fit-launch-dock:not(:only-child)::after {
+  content: "";
+  display: block;
+  width: 1px;
+  height: 22px;
+  flex-shrink: 0;
+  background: color-mix(in srgb, var(--edge-lo) 75%, transparent);
+  box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--edge-hi) 25%, transparent);
+}
+
+.industrial-display-frame__top-chrome .vram-badge-fit-launch-dock .segment-switch--fit-launch {
+  min-width: 11.5rem;
+  min-height: 26px;
+  padding: 2px;
+  border-radius: 4px;
+  box-shadow:
+    inset 0 1px 1px rgb(0 0 0 / 24%),
+    inset 0 2px 3px rgb(0 0 0 / 12%),
+    inset 0 -1px 0 color-mix(in srgb, var(--edge-hi) 18%, transparent);
+}
+
+.industrial-display-frame__top-chrome .vram-badge-fit-launch-dock .segment-switch--fit-launch .segment-switch__option {
+  padding: 5px 12px;
+  font-size: var(--type-tiny);
+  letter-spacing: 0.16em;
+  line-height: 1.2;
+}
+
+.industrial-display-frame__top-chrome .vram-badge-fit-launch-dock .segment-switch--fit-launch .segment-switch__thumb {
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  width: calc(50% - 2px);
+  border-radius: 3px;
+}
+
+.vram-forecast-display {
+  position: relative;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.vram-forecast-display[data-content-height-managed] {
+  flex: 0 0 auto;
+  overflow: hidden;
+}
+
+.industrial-display-frame[data-content-height-managed] {
+  height: fit-content;
+  min-height: 0;
+}
+
+.vram-forecast-display[data-fusion-height-managed] {
+  transition: none;
+}
+
+.vram-forecast-display[data-fusion-height-managed] .vram-badge-forecast {
+  flex: 1 1 auto;
+  height: 100%;
+}
+
+.industrial-display-frame .vram-badge-forecast {
+  box-shadow: none;
+  border: none;
+}
+
+/* Bezel surface texture switches */
+html[data-industrial-bezel="clean"] {
+  --bezel-tex-active: none;
+  --bezel-sheen-active: none;
+}
+
+html[data-industrial-bezel="diamond"] {
+  --bezel-tex-active: var(--bezel-tex-diamond);
+}
+
+html[data-industrial-bezel="brush"] {
+  --bezel-tex-active: var(--bezel-tex-brush);
+}
+
+html[data-side-bezel="clean"] {
+  --side-tex-active: none;
+}
+
+html[data-side-bezel="diamond"] {
+  --side-tex-active: var(--bezel-tex-diamond);
+}
+
+html[data-side-bezel="brush"] {
+  --side-tex-active: var(--bezel-tex-brush);
+}
+
+/* Single optical glass face */
+.phosphor-screen-inner {
+  position: relative;
+  border-radius: 4px;
+  border: none;
+  background-color: var(--glass-bg);
+  background-image:
+    radial-gradient(
+      ellipse 88% 46% at 22% -12%,
+      rgba(255, 252, 245, 0.042) 0%,
+      rgba(255, 252, 245, 0.012) 48%,
+      transparent 74%
+    ),
+    radial-gradient(
+      ellipse 62% 38% at 86% 112%,
+      rgba(255, 252, 245, 0.018) 0%,
+      transparent 65%
+    ),
+    radial-gradient(ellipse at center, var(--glass-glow) 0%, transparent 70%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.07),
+    inset 1px 0 0 rgba(255, 255, 255, 0.12),
+    inset -1px 0 0 rgba(255, 255, 255, 0.05),
+    inset 0 10px 22px -8px var(--edge-lo),
+    inset 0 -8px 18px -6px color-mix(in srgb, var(--edge-lo) 42%, transparent);
+}
+
+.industrial-display-frame .phosphor-screen-inner.phosphor-display-surface {
+  border-radius: 4px;
+  border: none;
+  padding: 0;
+}
+
+.phosphor-display-surface {
+  contain: paint;
+}
+
+.phosphor-display-surface::before,
+.phosphor-display-surface::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+
+.phosphor-display-surface::before {
+  z-index: 5;
+  display: none;
+}
+
+.phosphor-display-surface::after {
+  z-index: 4;
+}
+
+:root:not([data-display-face="dotted"]) .phosphor-screen-inner.phosphor-display-surface::before {
+  display: block;
+  opacity: 1;
+  z-index: 6;
+  height: 10px;
+  bottom: auto;
+  background:
+    linear-gradient(
+      90deg,
+      transparent 4%,
+      rgba(255, 255, 255, 0.42) 32%,
+      rgba(255, 255, 255, 0.55) 50%,
+      rgba(255, 255, 255, 0.35) 68%,
+      transparent 96%
+    )
+      0 0 / 100% 1px no-repeat,
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.09) 0%,
+      rgba(255, 255, 255, 0.025) 45%,
+      transparent 100%
+    );
+}
+
+:root:not([data-display-face="dotted"]) .phosphor-screen-inner.phosphor-display-surface::after {
+  display: block;
+  opacity: 1;
+  z-index: 6;
+  width: 10px;
+  right: auto;
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.46) 0%,
+      rgba(255, 255, 255, 0.14) 36%,
+      transparent 68%,
+      rgba(255, 255, 255, 0.16) 100%
+    )
+      0 0 / 1px 100% no-repeat,
+    linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.07) 0%,
+      rgba(255, 255, 255, 0.018) 45%,
+      transparent 100%
+    );
+}
+
+.phosphor-screen-inner.phosphor-display-surface:has(.bench-widget-panel) {
+  overflow: visible;
+}
+
+/* Dotted display texture — consolidated face-neutral grain (winning 0.24 / 0.30 pitch) */
+[data-display-face="dotted"] .phosphor-screen-inner.phosphor-display-surface,
+[data-display-face="dotted"] .hw-mon .phosphor-display-surface {
+  position: relative;
+  background-color: var(--glass-dotted-bg);
+  background-image:
+    radial-gradient(
+      circle,
+      var(--glass-dot)
+        calc(var(--glass-dot-size) * 0.24),
+      transparent calc(var(--glass-dot-size) * 0.30)
+    );
+  background-size:
+    var(--glass-dot-size) var(--glass-dot-size);
+  background-blend-mode: var(--glass-dot-blend);
+}
+
+[data-display-face="dotted"] .phosphor-display-surface::before,
+[data-display-face="dotted"] .phosphor-display-surface::after,
+[data-display-face="dotted"] .hw-mon .phosphor-display-surface::before,
+[data-display-face="dotted"] .hw-mon .phosphor-display-surface::after {
+  display: none;
+  opacity: 0;
+}
+
+/* Monitor focus — hide top bezel chrome and hug content height at full width */
+.app-shell[data-monitor-focus="1"] .industrial-display-frame__top-chrome {
+  display: none;
+}
+
+.app-shell[data-monitor-focus="1"] .config-display-stack,
+.app-shell[data-monitor-focus="1"] .industrial-display-area {
+  flex: 0 0 auto;
+  min-height: 0;
+  width: 100%;
+  align-self: stretch;
+  align-items: stretch;
+}
+
+/* Offscreen share card capture stage (created imperatively by fusionShareCapture.tsx) */
+.fusion-share-capture-brand-shell {
+  position: fixed;
+  z-index: 2147483646;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.fusion-share-capture-stage[data-fusion-share-capture] {
+  background: var(--surface-sunken);
+  overflow: visible;
+}
+
+.fusion-share-capture-stage[data-fusion-share-capture] .industrial-display-frame {
+  overflow: visible;
+  box-shadow: var(--shadow-bezel),
+    inset 1px 1px 0 var(--edge-hi),
+    inset -1px -1px 0 var(--edge-lo);
+}
+
+.fusion-share-capture-stage[data-fusion-share-capture] .fusion-share-bezel-brand {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: flex-end;
+  max-width: calc(100% - 12px);
+  pointer-events: none;
+}
+
+.fusion-share-capture-stage[data-fusion-share-capture] .fusion-share-bezel-brand__badge {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  padding: 4px 6px 3px;
+  background: #0a0c10;
+  border-radius: 5px;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 45%);
+  line-height: 0;
+}
+
+.fusion-share-capture-stage[data-fusion-share-capture] .fusion-share-bezel-brand__logo {
+  display: inline-flex;
+  flex-shrink: 0;
+  line-height: 0;
+  color: var(--data-nv);
+}
+
+.fusion-share-capture-stage[data-fusion-share-capture] .fusion-share-bezel-brand__version {
+  font-family: var(--font-mono);
+  font-size: 5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  white-space: nowrap;
+  color: rgba(118, 185, 0, 0.78);
+  margin-top: 1px;
+}
+
+.fusion-share-capture-stage[data-fusion-share-capture] .bench-widget-panel {
+  margin-top: 5px;
+}
+
+.fusion-share-hw-band__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  line-height: 1.15;
+  color: color-mix(in srgb, var(--text) 78%, transparent);
+}
+
+.fusion-share-hw-band__swatch {
+  width: 7px;
+  height: 7px;
+  border-radius: 1px;
+  flex-shrink: 0;
+}
+
+.fusion-share-hw-band__driver {
+  opacity: 0.72;
+}
+
+.fusion-share-capture-stage[data-fusion-share-capture] .vram-badge-forecast > .fusion-overlay-fill {
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.fusion-share-capture-stage[data-fusion-share-capture] .phosphor-display-surface > *:not(.fusion-share-bezel-brand) {
+  position: relative;
+  z-index: 1;
+}
+
+.fusion-share-capture-stage[data-fusion-share-capture] .phosphor-display-surface > .fusion-share-bezel-brand {
+  position: absolute;
+  z-index: 80;
 }
 

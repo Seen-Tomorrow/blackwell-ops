@@ -16,6 +16,7 @@ import { EVENTS } from "../lib/events";
 import { loadCatalogEndpointsAbCompare } from "../lib/storage";
 import FusionHeroSparkline from "./FusionHeroSparkline";
 import FusionMicroReadout from "./FusionMicroReadout";
+import styles from "./FusionOverlay.module.css";
 import SmoothHeroValue from "./SmoothHeroValue";
 import type { GpuInfo } from "../lib/types";
 import { useFusionBenchTray } from "../hooks/useFusionBenchTray";
@@ -588,7 +589,7 @@ export default function FusionOverlay({
 
     if (isLaunching && slotIdx >= 0) {
       return (
-        <div className="relative w-full h-full overflow-hidden">
+        <div className={styles.stageWrap}>
           <FusionBooter
             slotIdx={slotIdx}
             alias={visibleAlias}
@@ -615,33 +616,31 @@ export default function FusionOverlay({
           : "ENGINE ACTIVE";
 
     return (
-      <div className="relative flex flex-col w-full h-full px-2 py-1 gap-2 overflow-hidden">
-        <div className="flex items-center flex-shrink-0 gap-2">
-          <span className="type-label font-mono fusion-overlay-status tracking-widest flex-1 truncate">
+      <div className={styles.noFusionWrap}>
+        <div className={styles.noFusionHeader}>
+          <span className={styles.noFusionStatus}>
             {statusLabel}
           </span>
           {visibleAlias && (
-            <span className="type-md font-mono fusion-overlay-status tracking-wider truncate" title={visibleAlias}>
+            <span className={styles.noFusionAlias} title={visibleAlias}>
               {visibleAlias.toUpperCase()}
             </span>
           )}
-          <span className="type-body font-mono fusion-overlay-port">:{displayPort}</span>
+          <span className={styles.noFusionPort}>:{displayPort}</span>
           <button
             type="button"
             onClick={handleStopEngine}
             disabled={isStopping}
-            className={`type-micro font-bold tracking-wider px-1.5 py-0.5 rounded fusion-overlay-stop select-none ${
-              isStopping
-                ? "fusion-overlay-stop--stopping cursor-wait animate-pulse"
-                : "fusion-overlay-stop--idle cursor-pointer"
+            className={`${styles.noFusionStop} ${
+              isStopping ? styles.noFusionStopStopping : styles.noFusionStopIdle
             }`}
           >
             {isStopping ? "STOPPING…" : "STOP"}
           </button>
         </div>
-        <div className="flex flex-1 flex-col items-center justify-center gap-2 px-4 text-center min-h-0">
-          <span className="type-label font-mono fusion-overlay-note tracking-wider">FUSION MONITORING OFF</span>
-          <span className="type-tiny font-mono fusion-overlay-detail leading-relaxed max-w-[280px]">
+        <div className={styles.noFusionBody}>
+          <span className={styles.noFusionNote}>FUSION MONITORING OFF</span>
+          <span className={styles.noFusionDetail}>
             Live /slots telemetry is not enabled for this provider. Engine stop is still available here.
           </span>
         </div>
@@ -651,17 +650,17 @@ export default function FusionOverlay({
 
   if (!fusion) {
     return (
-      <div className="flex flex-col items-center justify-center gap-2 w-full h-full px-4 text-center">
+      <div className={styles.syncWrap}>
         {visibleAlias && (
-          <span className="type-xl font-mono fusion-overlay-detail tracking-widest">{visibleAlias}</span>
+          <span className={styles.syncAlias}>{visibleAlias}</span>
         )}
-        <span className="type-label font-mono fusion-overlay-sync tracking-wider animate-pulse">
+        <span className={styles.syncLabel}>
           SYNCING FUSION…
         </span>
-        <span className="type-tiny font-mono fusion-overlay-detail leading-relaxed">
+        <span className={styles.syncDetail}>
           Telemetry link lost (remount or idle dedup). Restores within a few seconds.
         </span>
-        <span className="type-tiny font-mono fusion-overlay-port">PORT {displayPort}</span>
+        <span className={styles.syncPort}>PORT {displayPort}</span>
       </div>
     );
   }
@@ -821,11 +820,11 @@ export default function FusionOverlay({
   const slotCol = fusionSlotColumnLayout(fusion.parallel);
 
   return (
-    <div className="relative w-full h-full overflow-hidden">
+    <div className={styles.stageWrap}>
       {isLaunching && slotIdx >= 0 ? (
         <div
           key="launching"
-          className="absolute inset-0 w-full h-full"
+          className={styles.launchWrap}
           style={{ animation: "fadeIn 0.2s ease" }}
         >
           <FusionBooter
@@ -845,30 +844,30 @@ export default function FusionOverlay({
       ) : isLaunching ? (
         <div
           key="launching-fallback"
-          className="flex flex-col items-center justify-center gap-2 w-full h-full absolute inset-0"
+          className={styles.launchFallback}
         >
-          <span className="type-body font-mono fusion-overlay-boot tracking-widest animate-pulse">FUSION BOOT</span>
-          <span className="type-tiny font-mono fusion-overlay-detail">
+          <span className={styles.bootLabel}>FUSION BOOT</span>
+          <span className={styles.syncDetail}>
             {visibleAlias ? `${visibleAlias} : ${displayPort}` : `:${displayPort}`}
           </span>
         </div>
       ) : (
         <div
           key="dashboard"
-          className="fusion-dashboard flex flex-col w-full h-full px-2 py-1 gap-0 overflow-hidden absolute inset-0"
+          className={styles.dashboard}
           style={{ animation: "fadeIn 0.2s ease" }}
         >
           {/* ═══ IDENTITY RAIL ═══════════════════════════════════════════ */}
-          <div className="fusion-identity-rail flex items-center flex-shrink-0 mb-1 gap-2">
-            <div className="flex items-center flex-1 min-w-0 justify-start gap-1.5">
-              <span className="fusion-identity-rail__label">CONTEXT</span>
+          <div className={styles.identityRail}>
+            <div className={styles.railLeft}>
+              <span className={styles.railLabel}>CONTEXT</span>
               {ctxTotal > 0 && (
                 <>
-                  <span className="fusion-identity-rail__rule" aria-hidden>
+                  <span className={styles.railRule} aria-hidden>
                     │
                   </span>
                   <span
-                    className="fusion-identity-rail__meta whitespace-nowrap flex-shrink-0"
+                    className={styles.railMeta}
                     title={
                       fusion.parallel > 1 && ctxPerSlot > 0
                         ? fusion.unified_kv
@@ -884,11 +883,11 @@ export default function FusionOverlay({
               )}
               {(reasoningDisabled || (reasoning && reasoning.levels.length > 0)) && (
                 <>
-                  <span className="fusion-identity-rail__rule" aria-hidden>
+                  <span className={styles.railRule} aria-hidden>
                     │
                   </span>
                   <span
-                    className="fusion-identity-rail__reasoning truncate"
+                    className={styles.railReasoning}
                     title={
                       reasoningDisabled
                         ? "Launch --reasoning off — clients cannot set a reasoning effort level"
@@ -902,18 +901,18 @@ export default function FusionOverlay({
                 </>
               )}
             </div>
-            <div className="flex items-center gap-1.5 flex-1 min-w-0 justify-end">
+            <div className={styles.railRight}>
               {visibleAlias && (
-                <span className="fusion-identity-rail__alias truncate" title={visibleAlias}>
+                <span className={styles.railAlias} title={visibleAlias}>
                   {visibleAlias.toUpperCase()}
                 </span>
               )}
-              <span className="fusion-identity-rail__port">:{displayPort}</span>
+              <span className={styles.railPort}>:{displayPort}</span>
               <button
                 type="button"
                 onClick={handleStopEngine}
                 disabled={isStopping}
-                className={`fusion-ops-chip fusion-ops-chip--stop ${isStopping ? "is-stopping" : ""}`}
+                className={`${styles.opsChip} ${styles.opsChipStop}${isStopping ? ` ${styles.opsChipStopping}` : ""}`}
               >
                 {isStopping ? "STOPPING…" : "STOP"}
               </button>
@@ -921,9 +920,9 @@ export default function FusionOverlay({
           </div>
 
           {/* ═══ FULL-HEIGHT INSTRUMENT ROW — slots · TG · PP ═══════════ */}
-          <div className="fusion-instrument-row flex gap-2 flex-1 min-h-0 items-stretch">
+          <div className={styles.instrumentRow}>
             <div
-              className="fusion-instrument-slots flex-shrink-0 self-stretch min-h-0 min-w-0"
+              className={styles.instrumentSlots}
               style={
                 {
                   "--slot-col-w": `${slotCol.widthPct}%`,
@@ -945,29 +944,29 @@ export default function FusionOverlay({
               />
             </div>
 
-            <div className="fusion-instrument-meters flex gap-2 flex-1 min-w-0">
+            <div className={styles.instrumentMeters}>
               {/* ── TG INSTRUMENT ── */}
               <div
-                className={`fusion-instrument fusion-instrument--tg relative h-full min-h-0 min-w-0 ${
+                className={`${styles.instrument} ${styles.instrumentTg}${
                   !suppressTgHero && tgPhaseLive
-                    ? "fusion-instrument--live"
+                    ? ` ${styles.instrumentLive}`
                     : ""
-                } ${tgHeroActive ? "fusion-instrument--hot" : ""}`}
+                }${tgHeroActive ? ` ${styles.instrumentHot}` : ""}`}
                 data-phase={
                   tgPhaseLive ? "tg" : isPrefillPhase ? "pp" : "idle"
                 }
               >
-                <div className="fusion-instrument__chrome flex items-start justify-between gap-1.5 w-full min-w-0">
-                  <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
+                <div className={styles.chrome}>
+                  <div className={styles.chromeLeft}>
                     <span
-                      className={`fusion-instrument__phase ${
+                      className={`${styles.phase} ${
                         tgPhaseLive
-                          ? "fusion-instrument__phase--tg"
+                          ? styles.phaseTg
                           : isPrefillPhase
-                            ? "fusion-instrument__phase--pp"
+                            ? styles.phasePp
                             : fusion.phase === "IDLE" && fusion.engine_state !== "ACTIVE"
-                              ? "fusion-instrument__phase--idle"
-                              : "fusion-instrument__phase--tg-dim"
+                              ? styles.phaseIdle
+                              : styles.phaseTgDim
                       }`}
                     >
                       {overlapTgActive
@@ -980,12 +979,12 @@ export default function FusionOverlay({
                               ? "AWAITING REQUEST"
                               : "GENERATION"}
                     </span>
-                    <div className="fusion-mode-seg" role="group" aria-label="Hero TPS mode">
+                    <div className={styles.modeSeg} role="group" aria-label="Hero TPS mode">
                       <button
                         type="button"
                         onClick={() => setHeroTpsMode("live")}
                         title="Hero TPS: live (per chunk)"
-                        className={`fusion-mode-seg__btn ${heroTpsMode === "live" ? "is-active" : ""}`}
+                        className={`${styles.modeSegBtn}${heroTpsMode === "live" ? ` ${styles.modeSegBtnActive}` : ""}`}
                       >
                         LIVE
                       </button>
@@ -993,14 +992,14 @@ export default function FusionOverlay({
                         type="button"
                         onClick={() => setHeroTpsMode("avg")}
                         title="Hero TPS: session average (bench)"
-                        className={`fusion-mode-seg__btn ${heroTpsMode === "avg" ? "is-active" : ""}`}
+                        className={`${styles.modeSegBtn}${heroTpsMode === "avg" ? ` ${styles.modeSegBtnActive}` : ""}`}
                       >
                         AVG
                       </button>
                     </div>
                     {tgHeroTps != null && (
                       <span
-                        className="fusion-instrument__bench-lock"
+                        className={styles.benchLock}
                         title="Pinned benchmark TG score (clears automatically on next run)"
                       >
                         BENCH
@@ -1009,7 +1008,7 @@ export default function FusionOverlay({
                   </div>
                   {showPerSlotMeter && (
                     <div
-                      className="fusion-per-slot-meter flex flex-col items-end leading-none select-none pointer-events-none flex-shrink-0"
+                      className={`fusion-per-slot-meter ${styles.perSlotMeter}`}
                       title={`Per-agent TG ≈ ${perSlotLabel ?? "—"} tok/s (system ÷ concurrent slots). Big number = total system throughput.`}
                     >
                       <SmoothHeroValue
@@ -1018,42 +1017,42 @@ export default function FusionOverlay({
                         snapEps={0.04}
                         tauMs={heroTauMs}
                         resetKey={displayPort}
-                        className={`fusion-per-slot-meter__value font-mono font-bold tracking-tight ${
-                          perSlotNum != null ? "is-hot" : "is-ghost"
+                        className={`fusion-per-slot-meter__value ${styles.perSlotValue} ${
+                          perSlotNum != null ? styles.perSlotHot : styles.perSlotGhost
                         }`}
                       />
-                      <span className="fusion-per-slot-meter__unit">/slot</span>
+                      <span className={styles.perSlotUnit}>/slot</span>
                     </div>
                   )}
                 </div>
 
-                <div className="fusion-instrument__center">
-                  <div className="fusion-instrument__figure">
+                <div className={styles.center}>
+                  <div className={styles.figure}>
                     {abLabel && (
                       <span
-                        className={`fusion-instrument__ab-stack fusion-instrument__ab-stack--${abLabel.toLowerCase()}`}
+                        className={`${styles.abStack}${abLabel === "B" ? ` ${styles.abStackB}` : ""}`}
                         aria-label={`Comparison engine ${abLabel}${profileLabel ? ` (${profileLabel})` : ""}`}
                       >
                         <span
-                          className={`fusion-instrument__ab-badge fusion-instrument__ab-badge--${abLabel.toLowerCase()}`}
+                          className={`${styles.abBadge} ${abLabel === "B" ? styles.abBadgeB : styles.abBadgeA}`}
                         >
                           {abLabel}
                         </span>
                         {profileLabel && (
-                          <span className="fusion-instrument__ab-profile">
+                          <span className={styles.abProfile}>
                             {profileLabel}
                           </span>
                         )}
                       </span>
                     )}
-                    <span className="fusion-instrument__value-wrap">
+                    <span className={styles.valueWrap}>
                       {tgPeakLabel != null && (
                         <span
-                          className="fusion-instrument__peak"
+                          className={styles.peak}
                           title="Peak live TG throughput reached during this run (frozen through drain and idle until next request)"
                         >
-                          <span className="fusion-instrument__peak-lab">PEAK</span>
-                          <span className="fusion-instrument__peak-val">{tgPeakLabel}</span>
+                          <span className={styles.peakLab}>PEAK</span>
+                          <span className={styles.peakVal}>{tgPeakLabel}</span>
                         </span>
                       )}
                       <SmoothHeroValue
@@ -1062,15 +1061,15 @@ export default function FusionOverlay({
                         snapEps={0.04}
                         tauMs={heroTauMs}
                         resetKey={displayPort}
-                        className={`fusion-tg-hero-value fusion-instrument__value ${
-                          tgHeroActive ? "is-hot" : "is-ghost"
+                        className={`fusion-tg-hero-value ${styles.value} ${
+                          tgHeroActive ? styles.valueHot : styles.valueGhost
                         }`}
                       />
                     </span>
-                    <span className="fusion-instrument__unit">tok/s</span>
+                    <span className={styles.unit}>tok/s</span>
                   </div>
 
-                  <div className="fusion-instrument__spark">
+                  <div className={styles.spark}>
                     <FusionHeroSparkline
                       value={!suppressTgHero && tgTpsLive > 0 ? tgTpsLive : 0}
                       active={tgHeroActive && tgPhaseLive}
@@ -1092,19 +1091,19 @@ export default function FusionOverlay({
 
               {/* ── PP INSTRUMENT ── */}
               <div
-                className={`fusion-instrument fusion-instrument--pp h-full min-h-0 min-w-0 ${
-                  !suppressPrefillHero && isPrefillPhase ? "fusion-instrument--live" : ""
-                } ${ppHeroActive ? "fusion-instrument--hot" : ""}`}
+                className={`${styles.instrument} ${styles.instrumentPp}${
+                  !suppressPrefillHero && isPrefillPhase ? ` ${styles.instrumentLive}` : ""
+                }${ppHeroActive ? ` ${styles.instrumentHot}` : ""}`}
                 data-phase={isPrefillPhase ? "pp" : "idle"}
               >
-                <div className="fusion-instrument__chrome flex items-center justify-between w-full gap-1">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="fusion-instrument__phase fusion-instrument__phase--pp-label">
+                <div className={styles.chromePp}>
+                  <div className={styles.chromePpLeft}>
+                    <span className={`${styles.phase} ${styles.phasePpLabel}`}>
                       PREFILL
                     </span>
                     {ppHeroTps != null && (
                       <span
-                        className="fusion-instrument__bench-lock"
+                        className={styles.benchLock}
                         title="Pinned benchmark PP score (clears automatically on next run)"
                       >
                         BENCH
@@ -1114,45 +1113,43 @@ export default function FusionOverlay({
                   {showPrefillProgress && (
                     <span
                       ref={ppPctRef}
-                      className="fusion-instrument__pct fusion-readout-emphasis"
+                      className={styles.pct}
                     />
                   )}
                 </div>
 
-                <div className="fusion-instrument__center">
-                  <div className="fusion-instrument__figure">
+                <div className={styles.center}>
+                  <div className={styles.figure}>
                     <SmoothHeroValue
                       value={ppHeroNum}
                       format={formatPpHero}
                       snapEps={0.4}
                       tauMs={115}
                       resetKey={displayPort}
-                      className={`fusion-prefill-hero-value fusion-instrument__value ${
-                        ppHeroActive
-                          ? "fusion-prefill-hero-value--active is-hot"
-                          : "fusion-prefill-hero-value--idle is-ghost"
+                      className={`fusion-prefill-hero-value ${styles.value} ${
+                        ppHeroActive ? styles.ppValueHot : styles.ppValueGhost
                       }`}
                     />
-                    <span className="fusion-instrument__unit">tok/s</span>
+                    <span className={styles.unit}>tok/s</span>
                   </div>
                 </div>
 
-                <div className="fusion-instrument__pp-foot flex flex-col justify-end flex-shrink-0 w-full">
+                <div className={styles.ppFoot}>
                   <div
-                    className="fusion-pp-progress"
+                    className={styles.ppProgress}
                     style={{ visibility: showPrefillProgress ? "visible" : "hidden" }}
                     aria-hidden={!showPrefillProgress}
                   >
-                    <div className="fusion-pp-progress__track">
+                    <div className={styles.ppProgressTrack}>
                       <div
                         ref={ppBarFillRef}
-                        className={`fusion-pp-progress__fill${isPrefillPhase ? " is-active" : ""}`}
+                        className={`${styles.ppProgressFill}${isPrefillPhase ? ` ${styles.ppProgressFillActive}` : ""}`}
                       />
                     </div>
                   </div>
                   <span
                     ref={ppTokRef}
-                    className="fusion-instrument__prompt-meta"
+                    className={styles.promptMeta}
                     title="Prompt tokens processed / estimated task size"
                   />
                 </div>

@@ -1,0 +1,140 @@
+/* Co-located styles for FusionMicroReadout (last-request instrument strip). */
+
+.root {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+  margin-top: 3px;
+  overflow: hidden;
+  flex-wrap: nowrap;
+  contain: layout style;
+  transform: translateZ(0);
+}
+
+.idle {}
+
+.cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.cellIdle .label {
+  opacity: 0.55;
+}
+
+.label {
+  font-family: var(--font-mono);
+  font-size: 5.5px;
+  letter-spacing: 0.14em;
+  line-height: 1;
+  color: color-mix(in srgb, var(--glass-muted) 72%, transparent);
+}
+
+.value {
+  display: inline-block;
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.valueLive {
+  color: color-mix(in srgb, var(--glass-text) 72%, #e8edf4);
+}
+
+.valueIdle {
+  color: var(--glass-muted);
+  opacity: 1;
+}
+
+.rule {
+  font-size: var(--type-micro);
+  line-height: 1;
+  padding-bottom: 1px;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.ruleLive {
+  color: color-mix(in srgb, var(--glass-muted) 48%, #a8b4c4);
+  opacity: 0.72;
+}
+
+.ruleIdle {
+  color: color-mix(in srgb, var(--glass-muted) 70%, #727c8c);
+  opacity: 0.72;
+}
+
+.tokens {
+  min-width: 0;
+  text-align: center;
+}
+
+.pp {
+  min-width: 4.5ch;
+}
+
+.decode {
+  min-width: 4ch;
+}
+
+.elapsed {
+  min-width: 4.5ch;
+}
+
+.mtp {
+  min-width: 5ch;
+}
+
+.mtp .value {
+  color: color-mix(in srgb, var(--data-engram) 88%, var(--glass-text));
+}
+
+.idle .mtp .value {
+  color: inherit;
+}
+
+/* Share card is static: drop anti-jitter ch floors so cells fit inside the TG panel. */
+:global(.fusion-share-capture-stage[data-fusion-share-capture]) .root {
+  gap: 2px;
+}
+
+:global(.fusion-share-capture-stage[data-fusion-share-capture]) .cell {
+  min-width: 0;
+}
+
+@container fusion-inst (max-width: 310px) {
+  .root {
+    justify-content: space-between;
+    gap: 2px;
+  }
+
+  .cell {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .pp,
+  .decode,
+  .elapsed,
+  .mtp {
+    min-width: 0;
+  }
+
+  .value {
+    font-size: var(--type-micro);
+  }
+
+  .rule {
+    display: none;
+  }
+}

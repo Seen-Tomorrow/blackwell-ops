@@ -888,7 +888,7 @@ export default function ModelHubSearch() {
   return (
     <div className={styles.root}>
       {toast && (
-        <div className={`${styles.toast} toast-enter`}>
+        <div className={styles.toast}>
           {toast}
         </div>
       )}

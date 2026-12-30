@@ -229,12 +229,12 @@ function onboardingDisplayClasses(setupGuide: SetupGuideState): {
   area: string;
   frame: string;
 } {
-  const areaBase = "industrial-display-area flex flex-col min-h-0";
-  const frameBase = "industrial-display-frame relative";
+  const areaBase = "industrial-display-area";
+  const frameBase = "industrial-display-frame";
   if (!setupGuide.active) {
     return {
-      area: `${areaBase} flex-shrink-0`,
-      frame: `${frameBase} flex-shrink-0`,
+      area: areaBase,
+      frame: frameBase,
     };
   }
   if (setupGuide.showWelcome) {
@@ -244,8 +244,8 @@ function onboardingDisplayClasses(setupGuide: SetupGuideState): {
     };
   }
   return {
-    area: `${areaBase} flex-shrink-0`,
-    frame: `${frameBase} flex-shrink-0 industrial-display-frame--setup`,
+    area: areaBase,
+    frame: `${frameBase} industrial-display-frame--setup`,
   };
 }
 
@@ -3612,7 +3612,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
           className={`${styles.paramsAboveShell} ${styles.paramsAboveShellWithCtx}${paramsBypassedClass}`}
         >
           <div className={styles.paramsAboveCtx}>
-            <CockpitCtxStrip {...ctxStripProps} className="w-full" />
+            <CockpitCtxStrip {...ctxStripProps} />
           </div>
         </div>
       )}

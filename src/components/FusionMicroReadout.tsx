@@ -1,3 +1,5 @@
+import styles from "./FusionMicroReadout.module.css";
+
 interface FusionMicroReadoutProps {
   live: boolean;
   tokensText: string;
@@ -24,14 +26,12 @@ function Cell({
 }) {
   return (
     <div
-      className={`fusion-micro-cell ${className}${live ? " fusion-micro-cell--live" : " fusion-micro-cell--idle"}`}
+      className={`${styles.cell} ${className}${live ? "" : ` ${styles.cellIdle}`}`}
       title={title}
     >
-      <span className="fusion-micro-cell__label">{label}</span>
+      <span className={styles.label}>{label}</span>
       <span
-        className={`fusion-micro-stat-cell fusion-micro-cell__value ${
-          live ? "fusion-readout-emphasis" : "fusion-readout-idle"
-        }`}
+        className={`${styles.value} ${live ? styles.valueLive : styles.valueIdle}`}
       >
         {value}
       </span>
@@ -50,50 +50,50 @@ export default function FusionMicroReadout({
   specAcceptTitle,
   specAcceptLabel,
 }: FusionMicroReadoutProps) {
-  const ruleClass = live ? "fusion-readout-divider" : "fusion-readout-divider-idle";
+  const ruleClass = live ? styles.ruleLive : styles.ruleIdle;
   return (
-    <div className={`fusion-micro-readout fusion-micro-readout--instrument${live ? " is-live" : " is-idle"}`}>
-      <Cell label="TOK" value={tokensText} live={live} className="fusion-micro-tokens" />
-      <span className={`fusion-micro-rule ${ruleClass}`} aria-hidden>
+    <div className={`${styles.root}${live ? "" : ` ${styles.idle}`}`}>
+      <Cell label="TOK" value={tokensText} live={live} className={styles.tokens} />
+      <span className={`${styles.rule} ${ruleClass}`} aria-hidden>
         |
       </span>
       <Cell
         label="PP"
         value={prefillMs ?? "--"}
         live={live}
-        className="fusion-micro-pp"
+        className={styles.pp}
         title="Prompt prefill duration"
       />
-      <span className={`fusion-micro-rule ${ruleClass}`} aria-hidden>
+      <span className={`${styles.rule} ${ruleClass}`} aria-hidden>
         |
       </span>
       <Cell
         label="+1ST"
         value={decodeTtftMs ?? "--"}
         live={live}
-        className="fusion-micro-decode"
+        className={styles.decode}
         title="First output token after prefill"
       />
-      <span className={`fusion-micro-rule ${ruleClass}`} aria-hidden>
+      <span className={`${styles.rule} ${ruleClass}`} aria-hidden>
         |
       </span>
       <Cell
         label="TIME"
         value={elapsedMs}
         live={live}
-        className="fusion-micro-elapsed"
+        className={styles.elapsed}
         title="Generation elapsed time (starts once all active slots finish prefill)"
       />
       {specAcceptText != null && (
         <>
-          <span className={`fusion-micro-rule ${ruleClass}`} aria-hidden>
+          <span className={`${styles.rule} ${ruleClass}`} aria-hidden>
             |
           </span>
           <Cell
             value={specAcceptText}
             live={live}
             label={specAcceptLabel ?? "SPEC ACC"}
-            className="fusion-micro-mtp"
+            className={styles.mtp}
             title={specAcceptTitle}
           />
         </>

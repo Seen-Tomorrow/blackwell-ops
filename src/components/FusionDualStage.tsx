@@ -12,6 +12,7 @@ import { dualPrimaryPaintsFirst } from "../hooks/useFusionDisplayMode";
 import type { AbVramSource } from "../lib/abCompare";
 import FusionPane, { type FusionPaneProps } from "./FusionPane";
 import FusionAbCompareBar from "./FusionAbCompareBar";
+import styles from "./FusionDualStage.module.css";
 
 export interface FusionPaneIdentity
   extends Omit<FusionPaneProps, "active" | "secondary" | "className" | "abLabel"> {
@@ -83,7 +84,7 @@ export default function FusionDualStage({
     ) : null;
 
   const firstNode = (
-    <div className="fusion-dual-stage__pane fusion-dual-stage__pane--first min-h-0 min-w-0 flex flex-col overflow-hidden">
+    <div className={styles.pane}>
       <FusionPane
         {...firstPaneProps}
         active
@@ -96,7 +97,7 @@ export default function FusionDualStage({
   );
 
   const secondNode = (
-    <div className="fusion-dual-stage__pane fusion-dual-stage__pane--second min-h-0 min-w-0 flex flex-col overflow-hidden">
+    <div className={styles.pane}>
       <FusionPane
         {...secondPaneProps}
         active
@@ -110,16 +111,16 @@ export default function FusionDualStage({
 
   return (
     <div
-      className={`fusion-dual-stage fusion-dual-stage--${orient} flex min-h-0 min-w-0 flex-1 w-full overflow-hidden`}
+      className={`${styles.stage}${orient === "stack" ? ` ${styles.stack}` : ""}`}
       data-fusion-dual={orient}
       data-fusion-dual-order={primaryFirst ? "primary-first" : "secondary-first"}
       data-fusion-ab={abCompare ? "1" : undefined}
     >
       {orient === "side" ? (
         <>
-          <div className="fusion-dual-stage__panes flex min-h-0 min-w-0 flex-1 w-full overflow-hidden">
+          <div className={styles.panes}>
             {firstNode}
-            <div className="fusion-dual-stage__divider" aria-hidden />
+            <div className={styles.divider} aria-hidden />
             {secondNode}
           </div>
           {compareBar}
@@ -127,7 +128,7 @@ export default function FusionDualStage({
       ) : (
         <>
           {firstNode}
-          {compareBar ?? <div className="fusion-dual-stage__divider" aria-hidden />}
+          {compareBar ?? <div className={styles.divider} aria-hidden />}
           {secondNode}
         </>
       )}

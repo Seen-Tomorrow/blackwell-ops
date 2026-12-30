@@ -1,0 +1,6 @@
+/* Shared global keyframes referenced by inline animation styles. */
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}

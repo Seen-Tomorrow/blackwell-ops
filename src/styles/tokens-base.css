@@ -141,3 +141,8 @@ select option {
   background: var(--surface) !important;
   color: var(--text) !important;
 }
+
+/* Shared monospace font helper used across components */
+.font-mono {
+  font-family: var(--font-mono);
+}

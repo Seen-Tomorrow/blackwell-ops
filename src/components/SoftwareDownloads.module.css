@@ -2,6 +2,14 @@
    --font-sans for titles/labels/buttons, --font-mono (tabular-nums) for versions/builds/sizes/dates.
    Theme tokens only (--theme-* / --type-*); zero color literals. */
 
+.pageRoot {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
 .pageBody {
   flex: 1;
   min-height: 0;

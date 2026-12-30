@@ -1,14 +1,8 @@
-/* Domain partials must @import before @tailwind (postcss rule).
-   Theme paint: app-themes.ts only — no [data-theme=…] forks in partials.
-   Import order is canonical and enforced by `npm run css:audit`. */
+/* Global CSS base — co-located Component.module.css owns everything else.
+   Theme paint lives exclusively in src/themes/app-themes.ts (50 semantic tokens). */
 @import "./styles/tokens-base.css";
-@import "./styles/utilities.css";
 @import "./styles/surfaces.css";
-@import "./styles/fusion-display.css";
-@import "./styles/animations.css";
-/* Type scale LAST: it replaces Tailwind `text-[Npx]`, which won every
-   same-specificity contest because utilities emit after all partials. */
-@import "./styles/type-scale.css";
+@import "./styles/keyframes.css";
 
 @tailwind base;
 @tailwind components;
