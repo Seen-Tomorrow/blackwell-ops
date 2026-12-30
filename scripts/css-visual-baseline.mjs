@@ -120,8 +120,18 @@ async function connectCdp(port) {
     });
 
   const evalJs = async (expression) => {
+    const wrapped = `(() => {
+      const __v = (${expression});
+      if (__v && typeof __v.then === "function") {
+        const __s = (globalThis.__cdpKeep ??= new Set());
+        const __p = Promise.resolve(__v).finally(() => __s.delete(__p));
+        __s.add(__p);
+        return __p;
+      }
+      return __v;
+    })()`;
     const r = await call("Runtime.evaluate", {
-      expression,
+      expression: wrapped,
       returnByValue: true,
       awaitPromise: true,
     });
