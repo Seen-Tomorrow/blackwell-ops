@@ -109,12 +109,26 @@ All kernel work follows the **isolated sidecar** rule (`ggml/src/ggml-cuda/bw-*.
 
 ---
 
-### Track #4 — 752 TMUs for Read-Only `BC6H` (2.67 bpw FP16-Range) Weights
-- **Status:** Queued (20-minute standalone microbenchmark gate first)
-- **Idle Silicon:** 752 TMUs on RTX PRO 6000 (~5.86 Tweights/s in `BC6H` 3-channel FP16 decode) / 680 TMUs on RTX 5090.
-- **Why Weights Instead of KV:** Weights are immutable after load, so host/load-time `cudaMemcpy2DToArray` into block-linear `BC6H` `cudaArray_t` is 100% legal in CUDA and CUDA-graph safe (avoiding the `surf2Dwrite` blocker that ruled out active `BC5` KV).
-- **Why `BC6H` Over `BC4`/`BC5`:** At 4.0 bpw (`BC4`/`BC5`), decode is GDDR7-bandwidth bound so ALU offload barely helps; **`BC6H`** packs 3 **floating-point** (FP16 dynamic range) weights per 8-bit texel (**2.67 bpw**), potentially beating `Q3_K` / `IQ3_XS` bandwidth with zero SM dequant ALU.
-- **Gate:** Standalone microbenchmark on real Qwen4 weight tensors comparing `BC6H` GEMV throughput (GB/s) and Rel-RMSE/perplexity vs `Q3_K` / `IQ3_XS` / `Q4_K`. Only promote to a `llama.cpp` sidecar if both bandwidth (>15%) and accuracy hold up.
+### Track #4 — 752 TMUs for Read-Only `BC6H` / `BC4` / `BC5` Weights
+- **Status:** **EVALUATED & RULED OUT (Gate Failed on Both Accuracy and Speed — Zero Engine Code Added)**
+- **Idle Silicon Tested:** 752 TMUs on RTX PRO 6000 Blackwell (`2,008 GB/s` measured raw GDDR7, 128 MiB L2, TCC) and 680 TMUs on RTX 5090 (`1,671 GB/s` measured raw GDDR7, 96 MiB L2, WDDM) via `cudaChannelFormatKindSignedBlockCompressed4`, `...5`, and `...6H` (`cudaArray_t` + `tex2Dgather<float4>` / `tex2D<float4>`). `BC6H_SF16` Mode 11 hardware decode verified working out of the box on CUDA 13.4 / `sm_120a`.
+- **Gate Experiment 1 — Pure-DRAM (`315–540 MB`, `M=61440 × K=16384` = `1.007B` weights, 0 L2 carryover) `N=1` Decode GEMV (`__dp4a` SM INT8 vs Hardware TMU):**
+  - `Q4_K __dp4a` (`4.50 bpw`): **`2,018 GB/s` (`3,588 Gw/s`)** PRO 6000 | **`1,674 GB/s` (`2,976 Gw/s`)** RTX 5090 (**100% of raw GDDR7!**)
+  - `Q3_K __dp4a` (`3.44 bpw`): **`1,940 GB/s` (`4,514 Gw/s`)** PRO 6000 | **`1,594 GB/s` (`3,710 Gw/s`)** RTX 5090 (**95–97% of raw GDDR7!**)
+  - `Q2_K __dp4a` (`2.63 bpw`): **`2,006 GB/s` (`6,113 Gw/s`)** PRO 6000 | **`1,638 GB/s` (`4,991 Gw/s`)** RTX 5090 (**98–100% of raw GDDR7!**)
+  - `TMU BC5_SNORM gather` (`4.00 bpw`): `1,904 GB/s` (`3,808 Gw/s`, **`+6.1%`** vs `Q4_K`, **`-15.6%`** vs `Q3_K`) PRO 6000 | `1,576 GB/s` (`3,151 Gw/s`, **`+5.9%`** vs `Q4_K`) RTX 5090.
+  - `TMU BC6H_SF16 tex2D` (`2.67 bpw`): `1,958 GB/s` (`5,874 Gw/s`, **`-3.9%` SLOWER than `Q2_K`**) PRO 6000 | `1,597 GB/s` (`4,790 Gw/s`, **`-4.0%` SLOWER than `Q2_K`**) RTX 5090.
+  - At `N=4..8` (multi-slot/spec verify), `Q4_K __dp4a` holds `1,994 GB/s` (`N=4`) and hands off to `mmq` INT8 Tensor Cores (`1,207 TOPS`), while TMU FP32 outputs cannot feed INT8 `__dp4a` / `mmq`.
+- **Gate Experiment 2 — Real LLM Weight Accuracy (`Qwen3.5-9B-Q8_0.gguf` across `blk.0.ffn_down`, `blk.15.ffn_up`, `blk.15.attn_q`, `blk.30.ffn_down`):**
+  - `Q4_K` (`4.50 bpw`): **`7.93–8.00%` Rel-RMSE (`22.0 dB` SQNR, `cos=0.9969`)**
+  - `Q4_0` (`4.50 bpw`): **`9.66–9.80%` Rel-RMSE (`20.2 dB` SQNR, `cos=0.9953`)**
+  - `TMU BC4/BC5_SNORM` (`4.00 bpw`, `1x16` row-scale or `4x4 + Hadamard64`): **`14.04–14.15%` Rel-RMSE (`17.0 dB` SQNR, `cos=0.9903`)** — beats `Q3_K` (`18.8–19.0%`, `14.5 dB`) by `+2.5 dB`, but loses `-5.0 dB` vs `Q4_K`.
+  - `Q2_K` (`2.63 bpw`): **`33.06–33.26%` Rel-RMSE (`9.6 dB` SQNR, `cos=0.9505`)**
+  - **`TMU BC6H_SF16` (`2.67 bpw`, optimistic FP32-endpoint upper bound):** **`64.0–67.0%` Rel-RMSE (`3.5–3.9 dB`)** 1-subset Mode 11; **`47.4–50.3%` Rel-RMSE (`6.0–6.5 dB`)** even with all 32 hardware 2-subset partitions + greedy global correlation pairing!
+- **Why Both Formats Failed the Gate:**
+  1. **`BC6H` (`2.67 bpw`) fails catastrophically on accuracy AND loses on speed:** All 3 `(R, G, B)` channels share one 1D interpolation line in 3D space. Real LLM weight rows are nearly orthogonal (`median |cos_sim| = 0.006–0.019`), so rank-1 3D line projection discards ~50% of signal energy (`50%` Rel-RMSE vs `33%` for `Q2_K` at the same bit rate) while also running `4%` slower than `Q2_K __dp4a`.
+  2. **`BC4/BC5` (`4.00 bpw`) fails the `>15%` speed gate:** On GB202 (188/170 SMs), SM `__dp4a` dequant ALU is **0% bottleneck** (`Q4_K`/`Q3_K`/`Q2_K` already saturate `95–100%` of raw GDDR7). `BC5` delivers only `+6%` over `Q4_K` (half of the `12.5%` bit-size ratio eaten by `5%` TEX-path overhead) while losing `-5.0 dB` SQNR, breaking flat-pointer `ggml` views/`mmap`, and running `-15.6%` slower than `Q3_K`.
+- **Verdict:** Permanently ruled out for GB202 LLM weights. (Only revisit TMU `BC5` if ever targeting ultra-low-VRAM 4-bit *KV cache* via staged `cudaMemcpy2DToArrayAsync` — unnecessary on 96–192 GiB PRO 6000 rigs where `F16`/`Q8_0` KV + Track #3 TMA FlashAttention runs at `552–580 TFLOPS`.)
 
 ---
 
