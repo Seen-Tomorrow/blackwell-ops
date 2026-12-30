@@ -20,22 +20,6 @@
 
 
 
-/* ── GpuTopology animations ─── */
-@keyframes gpuCardEnter {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-
-
-.gpu-card-enter {
-  animation: gpuCardEnter 0.3s ease-out both;
-}
-
-.gpu-bar-fill {
-  transition: width 0.4s ease-out;
-}
-
 /* ── Layout animations ─── */
 @keyframes layoutHeaderEnter {
   from { opacity: 0; transform: translateY(-40px); }

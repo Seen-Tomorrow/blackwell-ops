@@ -1336,7 +1336,7 @@ export default function VramBadge({
 
         {manifest.gpuAllocations.length > 0 && (
           <div
-            className="vram-fc__topo vram-fc__topo--compact"
+            className="vram-fc__topo"
             data-placement-flash={placementFlash ? "1" : undefined}
           >
             <GpuTopology

@@ -141,25 +141,3 @@ select option {
   background: var(--surface) !important;
   color: var(--text) !important;
 }
-
-/* GPU topo — above phosphor/CRT texture overlays (z-index 4–5) to kill scan-line moiré */
-.gpu-topology-root {
-  position: relative;
-  z-index: 6;
-  isolation: isolate;
-}
-
-/* Selected card — solid border tint + drop shadow lift (no inset ring) */
-.gpu-card {
-  position: relative;
-  z-index: 1;
-  border: 2px solid transparent;
-  box-sizing: border-box;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
-}
-
-.gpu-selected.gpu-selected {
-  z-index: 2;
-  border-color: color-mix(in srgb, var(--solid-bg) 58%, transparent);
-  box-shadow: 0 0 12px var(--accent-glow);
-}

@@ -70,9 +70,18 @@ export default function GpuTopology({
   const density = gpuTopoDensity(Math.max(1, densityCount));
   const scroll = fill && rows > GPU_TOPO_MAX_ROWS;
 
+  const barNeedToneClass =
+    needTone === "hot"
+      ? ` ${styles.barNeedHot}`
+      : needTone === "warn"
+        ? ` ${styles.barNeedWarn}`
+        : needTone === "caution"
+          ? ` ${styles.barNeedCaution}`
+          : "";
+
   return (
     <div
-      className={`gpu-topology-root${fill ? " gpu-topology-root--fill" : ""}`}
+      className={`${styles.root}${fill ? ` ${styles.rootFill}` : ""}`}
       data-gpu-per-row={cols}
       data-gpu-count={n}
       data-gpu-total={total}
@@ -92,15 +101,9 @@ export default function GpuTopology({
       }
     >
       <div
-        className="gpu-topology-grid"
+        className={styles.grid}
         style={{
           gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
-          gridTemplateRows:
-            fill && !scroll
-              ? visibleRows <= 1
-                ? "minmax(0, 1fr)"
-                : `repeat(${visibleRows}, minmax(0, 1fr))`
-              : undefined,
         }}
       >
         {bank.map((alloc) => {
@@ -133,23 +136,11 @@ export default function GpuTopology({
           const totalUsedMib = alloc.projectedLoadGb * 1024 + usedMib;
           const totalUsedPct = Math.min(totalMib > 0 ? (totalUsedMib / totalMib) * 100 : 0, 100);
           const barColorHex =
-            gpuBarColor.includes("bar-need--hot")
+            needTone === "hot"
               ? "var(--danger)"
-              : gpuBarColor.includes("bar-need--warn")
+              : needTone === "warn"
                 ? "var(--warn)"
-              : gpuBarColor.includes("yellow")
-              ? "var(--warn)"
-              : gpuBarColor.includes("telemetry-red") || gpuBarColor.includes("red-5")
-                ? "var(--danger)"
-                : gpuBarColor.includes("red-6") || gpuBarColor.includes("red-7")
-                  ? "#B91C1C"
-                  : gpuBarColor.includes("orange")
-                    ? "var(--warn)"
-                    : gpuBarColor.includes("cyan")
-                      ? "var(--info)"
-                      : gpuBarColor.includes("gray")
-                        ? "#4B5563"
-                        : "var(--accent-bright)";
+                : "var(--accent-bright)";
 
           // Projected load G follows free-pool NEED tone; manufactured % is capacity context only.
           const existingOnlyPct = totalMib > 0 ? (usedMib / totalMib) * 100 : 0;
@@ -179,18 +170,18 @@ export default function GpuTopology({
             <div
               key={alloc.gpuIndex}
               onClick={() => onDeviceSelect?.(alloc.gpuIndex)}
-              className={`gpu-card gpu-card--rail gpu-card-enter${
+              className={`${styles.card}${
                 isSelected
-                  ? " gpu-selected"
+                  ? ` ${styles.cardSelected}`
                   : onDeviceSelect
-                    ? ` cursor-pointer ${styles.cardHoverable}`
+                    ? ` ${styles.cardHoverable}`
                     : ""
               }`}
               data-auto-split-excluded={isExcluded ? "true" : undefined}
               title={tooltipText}
             >
-              <div className="gpu-card__meta">
-                <span className="gpu-card-name" title={alloc.name}>
+              <div className={styles.meta}>
+                <span className={styles.name} title={alloc.name}>
                   {alloc.name}
                 </span>
                 {total > 1 && onToggleExcludeAutoSplit && (
@@ -212,29 +203,29 @@ export default function GpuTopology({
                     {isExcluded ? "NO SPLIT" : "AUTO"}
                   </button>
                 )}
-                <span className="gpu-card__readout">
+                <span className={styles.readout}>
                   <span
-                    className={`gpu-card__stat gpu-card__bar-need gpu-card__bar-need--${needTone}`}
+                    className={`${styles.barNeed}${barNeedToneClass}`}
                     title="Projected new load on this GPU"
                   >
-                    <span className="gpu-card__stat-lab">new</span>
+                    <span className={styles.statLab}>new</span>
                     {alloc.projectedLoadGb.toFixed(1)}G
                   </span>
                   <span
-                    className="gpu-card__stat gpu-card__pct"
+                    className={styles.pct}
                     title={`After load: ${(usedMib / 1024 + alloc.projectedLoadGb).toFixed(1)} GB · live free ${liveFreeGb.toFixed(1)} GB`}
                   >
-                    <span className="gpu-card__stat-lab">after</span>
+                    <span className={styles.statLab}>after</span>
                     {(usedMib / 1024 + alloc.projectedLoadGb).toFixed(1)}G
-                    <span className="gpu-card__stat-pct">({totalUsedPct.toFixed(0)}%)</span>
+                    <span className={styles.statPct}>({totalUsedPct.toFixed(0)}%)</span>
                   </span>
                 </span>
               </div>
 
-              <div className="gpu-card__bar gpu-card__bar--3d">
+              <div className={styles.bar}>
                 <div
                   style={{ width: `${Math.min(projectedPct, 100)}%` }}
-                  className={`gpu-card__bar-fill gpu-card__bar-fill--bevel gpu-bar-fill ${gpuBarColor}`}
+                  className={`${styles.barFill} ${styles.barFillBevel} ${gpuBarColor}`}
                 />
 
                 {osOtherMib > 0 && (
@@ -244,14 +235,14 @@ export default function GpuTopology({
                       backgroundColor: "#585858",
                       backgroundImage: HATCH_PATTERN,
                     }}
-                    className="gpu-card__bar-fill gpu-card__bar-fill--os gpu-card__bar-fill--bevel gpu-bar-fill"
+                    className={`${styles.barFill} ${styles.barFillOs} ${styles.barFillBevel}`}
                   />
                 )}
 
                 {reservedPct > 0.5 && (
                   <div
                     style={{ width: `${Math.min(reservedPct, 100)}%` }}
-                    className="gpu-card__bar-fill gpu-card__bar-fill--hw-reserved"
+                    className={`${styles.barFill} ${styles.barFillHwReserved}`}
                     title={`${reservedLabel} ${(reservedMib / 1024).toFixed(1)} GB — not usable for weights`}
                   />
                 )}
@@ -264,7 +255,7 @@ export default function GpuTopology({
                       backgroundColor: existingBarColor,
                       backgroundImage: HATCH_PATTERN,
                     }}
-                    className="gpu-card__bar-fill gpu-card__bar-fill--engine gpu-card__bar-fill--bevel gpu-bar-fill"
+                    className={`${styles.barFill} ${styles.barFillEngine} ${styles.barFillBevel}`}
                   />
                 )}
               </div>
