@@ -39,10 +39,6 @@
   width: 100%;
 }
 
-.sliderCol :global(.ctx-slider-row) {
-  width: 100%;
-}
-
 .sliderHost {
   position: relative;
   min-width: 0;

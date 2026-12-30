@@ -24,14 +24,8 @@ import {
 import SliderParam from "./SliderParam";
 import styles from "./EngineParamGroups.module.css";
 
-const PARAM_LABEL_CLASS =
-  `font-mono w-24 flex-shrink-0 uppercase tracking-wider truncate type-label ${styles.labelColor}`;
-
-function paramChipClass(active: boolean): string {
-  // Segment-rail options (config-value-segment) — same language as cockpit flags / VRAM bezel.
-  return `config-value-segment__opt value-chip font-mono focus:outline-none ${
-    active ? "value-chip-active" : ""
-  }`;
+export function configChipOptionClass(active: boolean): string {
+  return `${styles.segOpt}${active ? ` ${styles.segOptActive}` : ""}`;
 }
 
 /**
@@ -43,10 +37,12 @@ function paramChipClass(active: boolean): string {
 export function ConfigChipSegment({
   activeIndex,
   ariaLabel,
+  surface = "eink",
   children,
 }: {
   activeIndex: number;
   ariaLabel: string;
+  surface?: "eink" | "dock";
   children: ReactNode[];
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -86,7 +82,7 @@ export function ConfigChipSegment({
   return (
     <div
       ref={rootRef}
-      className="config-value-segment config-value-segment--rail"
+      className={`${styles.valueSegment}${surface === "eink" ? ` ${styles.valueSegmentEink}` : ""}`}
       role="group"
       aria-label={ariaLabel}
       style={
@@ -98,7 +94,7 @@ export function ConfigChipSegment({
         } as CSSProperties
       }
     >
-      <span className="config-value-segment__thumb" aria-hidden />
+      <span className={styles.valueSegmentThumb} aria-hidden />
       {children}
     </div>
   );
@@ -202,7 +198,11 @@ export function renderParamRow(
   def: UserEditedTemplateParam,
   isLocked?: boolean,
   rowIdx?: number,
+  opts?: { surface?: "eink" | "dock"; rail?: boolean },
 ): ReactNode {
+  const surface = opts?.surface ?? "eink";
+  const isDock = surface === "dock";
+  const isDockRail = isDock && Boolean(opts?.rail);
   const { config, fullAutoFixed, configView, specCapabilities, specSimpleMode, providerDefaultKeys, updateParam, allParamsResolved } = ctx;
   // Merge values + userAddedValues (user-added params from ConfigPage admin edit)
   const seenVals = new Set((def.values || []).map(v => String(v)));
@@ -236,20 +236,18 @@ export function renderParamRow(
     return (
       <div
         key={paramRowKey(def, rowIdx)}
-        data-param-row
-        className={`ctx-slider-param-row flex items-start min-h-[22px] ${isLocked ? "opacity-50" : ""}`}
+        className={`${styles.paramRow} ${styles.sliderParamRow}${isLocked ? ` ${styles.paramRowLocked}` : ""}`}
       >
-        {isUserAdded && <div className={`w-0.5 h-4 flex-shrink-0 ${styles.userBar} mr-1.5 mt-0.5`} />}
-        {!isUserAdded && <div className="w-0.5 h-4 flex-shrink-0 mr-1.5 mt-0.5" />}
+        <div className={`${styles.userRail}${isUserAdded ? ` ${styles.userBar}` : ""}`} />
         <span
-          className={`ctx-slider-param-label ${PARAM_LABEL_CLASS} mt-0.5 ${def.key === "ctx" && ctxPerSlot > 0 ? "!w-auto max-w-[40%]" : ""} ${isUserAdded ? styles.userLabel : ""}`}
+          className={`${styles.paramLabel} ${styles.sliderParamLabel}${!isDock ? ` ${styles.paramLabelEink}` : ""}${def.key === "ctx" && ctxPerSlot > 0 ? ` ${styles.sliderParamLabelAuto}` : ""}${isUserAdded ? ` ${styles.userLabel}` : ""}`}
           title={def.key === "ctx" && ctxPerSlot > 0
             ? `${formatCtxChipLabel(ctxNumeric)} (${ctxNumeric}) ÷ ${ctxSlotCount} slots = ${formatCtxChipLabel(ctxPerSlot)} per slot`
             : def.label}
         >
           {def.label}
         </span>
-        <div className="ctx-slider-field flex-1 min-w-0 min-h-[18px] flex items-center">
+        <div className={styles.sliderField}>
           <SliderParam
             paramKey={def.key}
             currentValue={currentValue}
@@ -273,20 +271,23 @@ export function renderParamRow(
   const renderedValues = baseValues;
 
   return (
-    <div key={paramRowKey(def, rowIdx)} data-param-row className={`flex items-start min-h-[22px] ${isLocked ? 'opacity-50' : ''}`}>
-      {isUserAdded && <div className={`w-0.5 h-4 flex-shrink-0 ${styles.userBar} mr-1.5 mt-0.5`} />}
-      {!isUserAdded && <div className="w-0.5 h-4 flex-shrink-0 mr-1.5 mt-0.5" />}
+    <div
+      key={paramRowKey(def, rowIdx)}
+      className={`${styles.paramRow}${isDock ? ` ${styles.paramRowDock}` : ""}${isDockRail ? ` ${styles.paramRowDockRail}` : ""}${isLocked ? ` ${styles.paramRowLocked}` : ""}`}
+    >
+      {!isDock && <div className={`${styles.userRail}${isUserAdded ? ` ${styles.userBar}` : ""}`} />}
       <span
-        className={`${PARAM_LABEL_CLASS} mt-0.5 ${isUserAdded ? styles.userLabel : ""}`}
+        className={`${styles.paramLabel}${isDock ? ` ${styles.paramLabelDock}` : ` ${styles.paramLabelEink}`}${isUserAdded ? ` ${styles.userLabel}` : ""}`}
         title={def.label}
       >
         {specSimpleMode && def.key === "spec_type" ? "MODE" : def.label}
       </span>
 
-      <div className="config-chip-row flex gap-1.5 flex-wrap flex-1 min-w-0 items-center min-h-[18px]">
+      <div className={`${styles.chipRow}${isDock ? ` ${styles.chipRowDock}` : ""}`}>
         <ConfigChipSegment
           activeIndex={Math.max(0, renderedValues.findIndex((v) => paramValuesMatch(currentValue, v)))}
           ariaLabel={`${def.label} values`}
+          surface={surface}
         >
           {renderedValues.map((val, valIdx) => {
             const active = paramValuesMatch(currentValue, val);
@@ -311,7 +312,7 @@ export function renderParamRow(
                     }
                   }
                 }}
-                className={paramChipClass(active)}
+                className={configChipOptionClass(active)}
               >
                 {specSimpleMode && def.key === "spec_type"
                   ? essentialsSpecChipLabel(String(val))
@@ -350,31 +351,29 @@ export function renderParamGroup(
   if (!groupParams || groupParams.length === 0) return null;
 
   const isCollapsed = collapsedGroups.has(group.id);
-  const headerClass =
-    `config-group-header flex items-center gap-1.5 type-tiny font-mono tracking-widest uppercase mb-2 pb-1 border-b ${styles.headerBorder} w-full`;
 
   return (
     <div key={group.id}>
       {group.alwaysOpen ? (
-        <div className={headerClass}>
-          <span className="flex-1 min-w-0 truncate">{group.label}</span>
+        <div className={styles.groupHeader}>
+          <span className={styles.groupHeaderLabel}>{group.label}</span>
         </div>
       ) : (
-        <div className={headerClass}>
+        <div className={styles.groupHeader}>
           <button
             type="button"
             onClick={() => toggleGroup(group.id)}
-            className="flex items-center gap-1.5 flex-1 min-w-0 hover:text-white hover:opacity-100 transition-colors text-left"
+            className={styles.groupToggleBtn}
           >
-            <span className="type-micro">{isCollapsed ? "▶" : "▼"}</span>
-            <span className="truncate">{group.label}</span>
-            <span className="opacity-40 flex-shrink-0">({groupParams.length})</span>
+            <span className={styles.groupArrow}>{isCollapsed ? "▶" : "▼"}</span>
+            <span className={styles.groupHeaderLabel}>{group.label}</span>
+            <span className={styles.groupCount}>({groupParams.length})</span>
           </button>
         </div>
       )}
 
       {!isCollapsed && (
-        <div className="space-y-2.5">
+        <div className={styles.groupList}>
           {groupParams.map((def, i) => renderParamRow(ctx, def, false, i))}
         </div>
       )}

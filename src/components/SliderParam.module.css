@@ -1,0 +1,86 @@
+/* Co-located styles for SliderParam (track host + numeric chip + optional /slot stack). */
+
+.row {
+  --ctx-slider-control-h: 18px;
+  --ctx-chip-w: calc(4.25ch + 0.45rem);
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+  width: 100%;
+  flex: 1;
+  min-height: var(--ctx-slider-control-h);
+  overflow: visible;
+}
+
+.chipReserve {
+  width: var(--ctx-chip-w);
+  min-width: var(--ctx-chip-w);
+  max-width: var(--ctx-chip-w);
+  flex-shrink: 0;
+}
+
+.valueInput {
+  height: var(--ctx-slider-control-h);
+  min-height: var(--ctx-slider-control-h);
+  padding: 0.125rem 0.2rem;
+  line-height: calc(var(--ctx-slider-control-h) - 2px);
+  box-sizing: border-box;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, color-mix(in srgb, var(--solid-bg) 52%, transparent) 40%, transparent);
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.valueInput:focus {
+  outline: none;
+}
+
+input.valueInput.userInput.userInput:global(.value-chip-active) {
+  color: #ffffff;
+}
+
+.perSlotStack {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1px;
+  user-select: none;
+}
+
+.perSlotChip {
+  font-variant-numeric: tabular-nums;
+  display: block;
+  height: var(--ctx-slider-control-h);
+  min-height: var(--ctx-slider-control-h);
+  padding: 0.125rem 0.2rem;
+  line-height: calc(var(--ctx-slider-control-h) - 2px);
+  box-sizing: border-box;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  border-radius: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.perSlotCaption {
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  line-height: 1;
+  text-align: center;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  opacity: 0.72;
+  letter-spacing: 0.06em;
+}
+
+:global(.app-shell[data-ui-density="compact"]) .valueInput,
+:global(.app-shell[data-ui-density="compact"]) .perSlotChip {
+  padding-top: 0;
+  padding-bottom: 0;
+  font-size: var(--type-tiny);
+}

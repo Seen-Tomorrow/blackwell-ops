@@ -29,6 +29,7 @@ import {
 } from "../lib/sliderParamUtils";
 import { ribbonCssGradient, sampleRibbonStops } from "./ctxForecastRibbonMath";
 import { dispatchAppEvent, EVENTS } from "../lib/events";
+import styles from "./CustomSliderParam.module.css";
 
 function useTrackWidth() {
   const [trackWidthPx, setTrackWidthPx] = useState(0);
@@ -328,7 +329,7 @@ export default function CustomSliderParam({
   return (
     <div
       ref={trackRef}
-      className={`ctx-slider-track-host relative flex-1 min-w-0 select-none touch-none${hero ? " ctx-slider-track-host--hero" : ""}`}
+      className={`${styles.trackHost}${hero ? ` ${styles.trackHostHero}` : ""}`}
       style={{ height: `${areaH}px` }}
       onPointerDown={handleTrackPointerDown}
       onPointerMove={handleTrackPointerMove}
@@ -341,7 +342,7 @@ export default function CustomSliderParam({
       }
     >
       <div
-        className="ctx-slider-track absolute left-0 right-0 rounded-sm z-[1]"
+        className={styles.track}
         style={{
           top: `${trackTop}px`,
           height: `${trackH}px`,
@@ -350,16 +351,16 @@ export default function CustomSliderParam({
       />
       {fitsBoundaryPct != null && fitsBoundaryCtx != null ? (
         <div
-          className="ctx-slider-ghost-mark absolute z-[4] pointer-events-none"
+          className={styles.ghostMark}
           style={{ left: `${fitsBoundaryPct}%` }}
           title={`Forecast VRAM limit — fits up to ${formatTokenLabel(fitsBoundaryCtx)} (free pool). Thumb left of this = OK, right = over.`}
         >
           <span
-            className="ctx-slider-ghost-stem"
+            className={styles.ghostStem}
             style={{ top: -4, height: areaH + 4 }}
             aria-hidden
           />
-          <span className="ctx-slider-ghost-label font-mono">
+          <span className={styles.ghostLabel}>
             ≤{formatTokenLabel(fitsBoundaryCtx)}
           </span>
         </div>
@@ -377,7 +378,7 @@ export default function CustomSliderParam({
           <div
             key={`${paramKey}-tick-${pNum}`}
             data-preset-tick
-            className="absolute z-[2]"
+            className={styles.tickSlot}
             style={{
               left: `${pct}%`,
               transform: "translateX(-50%)",
@@ -389,8 +390,8 @@ export default function CustomSliderParam({
           >
             <span
               aria-hidden
-              className={`ctx-slider-tick absolute left-1/2 -translate-x-1/2 block w-[3px] rounded-sm transition-colors pointer-events-none${
-                isDefault ? " ctx-slider-tick--default" : isSelected ? " ctx-slider-tick--selected" : ""
+              className={`${styles.tick}${
+                isDefault ? ` ${styles.tickDefault}` : isSelected ? ` ${styles.tickSelected}` : ""
               }`}
               style={{ top: `${tickTop}px`, height: `${tickH}px` }}
             />
@@ -401,7 +402,7 @@ export default function CustomSliderParam({
               onClick={() => commitValue(pNum)}
               onMouseEnter={() => setHoveredPresetIdx(idx)}
               onMouseLeave={() => setHoveredPresetIdx(null)}
-              className="absolute left-1/2 -translate-x-1/2 cursor-pointer bg-transparent border-0 p-0"
+              className={styles.tickHit}
               style={{
                 top: hero ? 0 : `${tickTop}px`,
                 width: `${hitW}px`,
@@ -412,7 +413,7 @@ export default function CustomSliderParam({
             />
             {showLabel ? (
               <span
-                className={`ctx-slider-tick-tooltip absolute left-1/2 type-micro font-mono whitespace-nowrap pointer-events-none${hoveredPresetIdx === idx || safeValue === pNum ? " ctx-slider-tick-tooltip--active" : ""}${hero ? " ctx-slider-tick-tooltip--hero" : ""}`}
+                className={`${styles.tickTooltip}${hoveredPresetIdx === idx || safeValue === pNum ? ` ${styles.tickTooltipActive}` : ""}${hero ? ` ${styles.tickTooltipHero}` : ""}`}
                 style={
                   hero
                     ? { top: "0px", transform: "translateX(-50%)" }
@@ -420,7 +421,7 @@ export default function CustomSliderParam({
                 }
               >
                 {labelOf(pNum)}
-                {isTrained ? <span className="ctx-slider-trained"> T</span> : null}
+                {isTrained ? <span className={styles.trained}> T</span> : null}
               </span>
             ) : null}
           </div>
@@ -437,7 +438,7 @@ export default function CustomSliderParam({
           <div
             key={`${paramKey}-learned-${mark}`}
             data-preset-tick
-            className="absolute z-[2]"
+            className={styles.tickSlot}
             style={{
               left: `${pct}%`,
               transform: "translateX(-50%)",
@@ -449,9 +450,9 @@ export default function CustomSliderParam({
           >
             <span
               aria-hidden
-              className={`ctx-slider-tick ctx-slider-tick--learned absolute left-1/2 -translate-x-1/2 block rounded-sm pointer-events-none${
-                isCustom ? " ctx-slider-tick--learned-custom" : ""
-              }${isActive ? " ctx-slider-tick--learned-active" : ""}`}
+              className={`${styles.tick} ${styles.tickLearned}${
+                isCustom ? ` ${styles.tickLearnedCustom}` : ""
+              }${isActive ? ` ${styles.tickLearnedActive}` : ""}`}
               style={{
                 top: `${tickTop}px`,
                 height: `${tickH}px`,
@@ -465,7 +466,7 @@ export default function CustomSliderParam({
               onClick={() => commitValue(mark)}
               onMouseEnter={() => setHoveredLearned(mark)}
               onMouseLeave={() => setHoveredLearned(null)}
-              className="absolute left-1/2 -translate-x-1/2 cursor-pointer bg-transparent border-0 p-0"
+              className={styles.tickHit}
               style={{
                 top: hero ? 0 : `${tickTop}px`,
                 width: `${hitW}px`,
@@ -476,11 +477,11 @@ export default function CustomSliderParam({
             />
             {showLearnedLabel ? (
               <span
-                className={`ctx-slider-tick-tooltip ctx-slider-tick-tooltip--learned absolute left-1/2 type-micro font-mono whitespace-nowrap pointer-events-none${isActive ? " ctx-slider-tick-tooltip--active" : ""}${isCustom ? " ctx-slider-tick-tooltip--custom" : ""}${hero ? " ctx-slider-tick-tooltip--hero" : ""}`}
+                className={`${styles.tickTooltip} ${styles.tickTooltipLearned}${isActive ? ` ${styles.tickTooltipActive}` : ""}${isCustom ? ` ${styles.tickTooltipCustom}` : ""}${hero ? ` ${styles.tickTooltipHero}` : ""}`}
                 style={{ top: "0px", transform: hero ? "translateX(-50%)" : "translate(-50%, -100%)" }}
               >
                 {labelOf(mark)}
-                {isTrained ? <span className="ctx-slider-trained"> T</span> : null}
+                {isTrained ? <span className={styles.trained}> T</span> : null}
               </span>
             ) : null}
           </div>
@@ -488,7 +489,7 @@ export default function CustomSliderParam({
       })}
       {trainedPct != null ? (
         <div
-          className="absolute z-[2] pointer-events-none"
+          className={`${styles.tickSlot} ${styles.tickSlotNoPtr}`}
           style={{
             left: `${trainedPct}%`,
             top: 0,
@@ -497,11 +498,11 @@ export default function CustomSliderParam({
           }}
         >
           <span
-            className={`ctx-slider-tick-tooltip ctx-slider-trained-label absolute left-1/2 type-micro font-mono whitespace-nowrap${hero ? " ctx-slider-tick-tooltip--hero" : ""}`}
+            className={`${styles.tickTooltip} ${styles.trainedLabel}${hero ? ` ${styles.tickTooltipHero}` : ""}`}
             style={{ top: "0px", transform: hero ? "translateX(-50%)" : "translate(-50%, -100%)" }}
           >
             {trainedLabelStr}
-            <span className="ctx-slider-trained"> T</span>
+            <span className={styles.trained}> T</span>
           </span>
         </div>
       ) : null}
@@ -512,9 +513,7 @@ export default function CustomSliderParam({
         aria-valuemax={max}
         aria-valuenow={safeValue}
         aria-label="Context length"
-        className={`ctx-slider-thumb absolute z-[3] rounded-[2px] outline-none ${
-          dragging ? "cursor-grabbing" : "cursor-grab"
-        }`}
+        className={`${styles.thumb}${dragging ? ` ${styles.thumbDragging}` : ""}`}
         style={{
           top: `${trackTop + trackH / 2}px`,
           left: `${thumbPct}%`,

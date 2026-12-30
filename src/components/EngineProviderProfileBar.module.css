@@ -1,0 +1,124 @@
+/* Co-located styles for EngineProviderProfileBar.
+   Loads BEFORE surfaces.css, so segment-switch overrides use higher specificity. */
+
+.bar {
+  display: grid;
+  grid-template-columns: fit-content(45%) minmax(0, 1fr);
+  gap: 0;
+  align-items: stretch;
+  flex-shrink: 0;
+  padding: 14px 1rem 0.5rem 1rem;
+  background: transparent;
+  border-bottom: none;
+  box-shadow: none;
+  position: relative;
+  z-index: 2;
+}
+
+.bar :global(.segment-switch) {
+  box-shadow:
+    inset 0 1px 1px rgb(0 0 0 / 24%),
+    inset 0 2px 3px rgb(0 0 0 / 12%),
+    inset 0 -1px 0 color-mix(in srgb, var(--edge-hi) 18%, transparent),
+    0 1px 2px color-mix(in srgb, var(--surface) 40%, transparent);
+}
+
+.bar :global(.segment-switch.segment-switch--tone-amber) :global(.segment-switch__thumb) {
+  box-shadow:
+    0 0 10px color-mix(in srgb, var(--solid-bg) 50%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--solid-bg) 28%, transparent),
+    inset 0 1px 0 rgb(255 255 255 / 16%);
+}
+
+.bar :global(.segment-switch.segment-switch--tone-accent) :global(.segment-switch__thumb) {
+  box-shadow:
+    0 0 8px color-mix(in srgb, var(--accent-glow) 55%, transparent),
+    inset 0 1px 0 rgb(255 255 255 / 12%);
+}
+
+.half {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+
+.halfProviders {
+  padding-right: 14px;
+}
+
+.halfProfile {
+  position: relative;
+  isolation: isolate;
+  padding-left: 14px;
+  justify-content: flex-end;
+  border-left: 1px solid color-mix(in srgb, var(--border-subtle) 65%, transparent);
+}
+
+.control {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.controlEnd {
+  flex: 0 1 auto;
+  justify-content: flex-end;
+  margin-left: 0;
+}
+
+.label {
+  font-size: var(--type-tiny);
+  font-family: var(--font-mono);
+  letter-spacing: 0.1em;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--text) 68%, var(--text-muted));
+  flex-shrink: 0;
+  margin-right: 8px;
+}
+
+.halfProfile > .label,
+.halfProfile > .control {
+  position: relative;
+  z-index: 1;
+}
+
+.runtimeMode {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  text-align: left;
+}
+
+.runtimeModeName {
+  font-size: var(--type-tiny);
+  letter-spacing: 0.14em;
+}
+
+.runtimeModeCuda {
+  font-size: var(--type-micro);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.traces {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  color: var(--accent);
+  opacity: 0.3;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 30%, #000 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 30%, #000 100%);
+}
+
+.traces path,
+.traces circle {
+  vector-effect: non-scaling-stroke;
+}

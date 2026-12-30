@@ -207,7 +207,7 @@ export default function GpuAssignPanel({
           <>
             <div className={`${styles.half} ${styles.halfSplit}`}>
               <span className={`${styles.label} ${styles.labelSplit}`}>Select split</span>
-              <div className={`${styles.chips} config-chip-row`}>
+              <div className={styles.chips}>
                 {visibleSplitValues.map((val) => (
                   <button
                     key={String(val)}
@@ -229,7 +229,7 @@ export default function GpuAssignPanel({
         )}
         <div className={`${styles.half} ${styles.halfDevice}`}>
           <span className={styles.label}>Select devices</span>
-          <div className={`${styles.chips} config-chip-row`}>
+          <div className={styles.chips}>
             {deviceOptions.map((opt) => {
               const isSelected = activeSet.has(opt.index);
               return (

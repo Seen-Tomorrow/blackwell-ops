@@ -9,6 +9,7 @@ import {
   type SliderParamSharedProps,
 } from "../lib/sliderParamUtils";
 import CustomSliderParam from "./CustomSliderParam";
+import styles from "./SliderParam.module.css";
 
 interface SliderParamProps extends SliderParamSharedProps {
   /** Per-slot token count (shown as rounded K/M chip when parallel > 1). */
@@ -36,10 +37,9 @@ export default function SliderParam({
   const showPerSlotField = perSlotReserve || (perSlotTokens != null && perSlotTokens > 0);
   const perSlotLabel =
     perSlotTokens != null && perSlotTokens > 0 ? formatCtxChipLabel(perSlotTokens) : undefined;
-  const chipBase = "py-0.5 type-label font-mono rounded-sm focus:outline-none";
 
   return (
-    <div className="ctx-slider-row flex items-center gap-1 min-w-0 flex-1">
+    <div className={styles.row}>
       <CustomSliderParam {...props} />
 
       <input
@@ -49,17 +49,17 @@ export default function SliderParam({
         onChange={handleInputChange}
         onBlur={finishEdit}
         onKeyDown={handleInputKeyDown}
-        className={`ctx-slider-value-input ctx-slider-chip--reserve flex-shrink-0 text-center ${chipBase} value-chip-active${
-          userEdited ? " mono-user-input" : ""
+        className={`${styles.valueInput} ${styles.chipReserve} value-chip-active${
+          userEdited ? ` ${styles.userInput}` : ""
         }`}
       />
 
       {showPerSlotField && (
-        <div className="ctx-slider-per-slot-stack ctx-slider-chip--reserve flex-shrink-0" title={perSlotTitle}>
-          <span className={`ctx-slider-per-slot-chip text-center ${chipBase} value-chip`}>
+        <div className={`${styles.perSlotStack} ${styles.chipReserve}`} title={perSlotTitle}>
+          <span className={`${styles.perSlotChip} value-chip`}>
             {perSlotLabel ?? "—"}
           </span>
-          <span className="ctx-slider-per-slot-caption font-mono uppercase tracking-wide">/slot</span>
+          <span className={styles.perSlotCaption}>/slot</span>
         </div>
       )}
     </div>

@@ -1,17 +1,296 @@
-/* Co-located role accents for EngineParamGroups (replaces the 6 cfg-* utilities). */
+/* Co-located styles for EngineParamGroups (group headers, param rows, segment rail & chips). */
 
-.labelColor {
-  color: var(--text-muted);
+.paramRow {
+  display: flex;
+  align-items: flex-start;
+  min-height: 22px;
+  min-width: 0;
+  width: 100%;
+}
+
+.paramRowLocked {
+  opacity: 0.5;
+}
+
+.paramRowDock {
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  width: auto;
+  max-width: 100%;
+  min-height: 22px;
+}
+
+.paramRowDockRail {
+  flex-wrap: wrap;
+}
+
+:global(.app-shell[data-ui-density="compact"]) .paramRowDock {
+  min-height: 18px;
+}
+
+.sliderParamRow {
+  padding-right: 1ch;
+  overflow: visible;
+}
+
+.userRail {
+  width: 2px;
+  height: 1rem;
+  flex-shrink: 0;
+  margin-right: 0.375rem;
+  margin-top: 0.125rem;
 }
 
 .userBar {
   background: color-mix(in srgb, var(--warn) 40%, transparent);
 }
 
+.paramLabel {
+  font-family: var(--font-mono);
+  width: 6rem;
+  flex-shrink: 0;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--type-label);
+  margin-top: 0.125rem;
+  color: var(--text-muted);
+}
+
+.paramLabelEink {
+  color: var(--accent-bright);
+}
+
+.paramLabelDock {
+  width: auto;
+  max-width: none;
+  overflow: visible;
+  text-overflow: unset;
+  white-space: nowrap;
+  margin-top: 0;
+  color: var(--text-muted);
+}
+
 .userLabel {
   color: color-mix(in srgb, var(--warn) 80%, transparent);
 }
 
-.headerBorder {
-  border-bottom-color: color-mix(in srgb, var(--border) 30%, transparent);
+.sliderParamLabel {
+  margin-right: 1ch;
+}
+
+.sliderParamLabelAuto {
+  width: auto;
+  max-width: 40%;
+}
+
+.sliderField {
+  flex: 1;
+  min-width: 0;
+  min-height: 18px;
+  display: flex;
+  align-items: center;
+}
+
+.chipRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: flex-start;
+  column-gap: 0.375rem;
+  row-gap: 0.25rem;
+  min-height: 18px;
+  min-width: 0;
+  flex: 1;
+}
+
+.chipRowDock {
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+}
+
+.valueSegment {
+  position: relative;
+  display: inline-flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: stretch;
+  overflow: hidden;
+  gap: 0;
+  max-width: 100%;
+  min-height: 20px;
+  padding: 2px;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
+  background: linear-gradient(
+    165deg,
+    color-mix(in srgb, var(--surface-sunken) 88%, #000000 12%) 0%,
+    var(--surface-sunken) 100%
+  );
+  box-shadow:
+    inset 0 1px 1px rgb(0 0 0 / 24%),
+    inset 0 2px 3px rgb(0 0 0 / 12%),
+    inset 0 -1px 0 color-mix(in srgb, var(--edge-hi) 18%, transparent);
+}
+
+.valueSegmentEink {
+  background: color-mix(in srgb, var(--surface-sunken) 80%, #000000 20%);
+}
+
+.valueSegmentThumb {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--seg-thumb-width, 0px);
+  height: var(--seg-thumb-height, 0px);
+  transform: translate3d(var(--seg-thumb-left, 2px), var(--seg-thumb-top, 2px), 0);
+  border-radius: 3px;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent-bright) 22%, var(--surface)) 0%,
+    color-mix(in srgb, var(--accent) 14%, var(--surface-sunken)) 100%
+  );
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, transparent);
+  box-shadow:
+    0 0 8px color-mix(in srgb, var(--accent-glow) 55%, transparent),
+    inset 0 1px 0 rgb(255 255 255 / 12%);
+  transition:
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.segOpt {
+  position: relative;
+  z-index: 1;
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 3px 7px;
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  line-height: 1.2;
+  border-radius: 3px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: color-mix(in srgb, var(--bezel-muted) 92%, transparent);
+  box-shadow: none;
+  text-transform: none;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.segOpt:focus {
+  outline: none;
+}
+
+.segOpt:focus-visible {
+  outline: 1px solid rgb(0 229 255 / 80%);
+  outline-offset: 1px;
+  box-shadow: 0 0 8px rgba(0, 229, 255, 0.3);
+}
+
+.segOpt:hover {
+  color: var(--solid-ink);
+  background: transparent;
+}
+
+.segOptActive {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--accent-bright);
+  text-shadow: 0 0 10px color-mix(in srgb, var(--accent-glow) 65%, transparent);
+}
+
+.segOptActive:hover {
+  color: var(--accent-bright);
+  background: transparent;
+}
+
+.segOptActive:focus-visible {
+  outline: 1px solid rgb(0 229 255 / 80%);
+  outline-offset: 1px;
+  box-shadow: 0 0 12px rgba(0, 229, 255, 0.4);
+}
+
+:global(.app-shell[data-ui-density="compact"]) .segOpt {
+  padding-top: 0;
+  padding-bottom: 0;
+  font-size: var(--type-tiny);
+}
+
+.groupHeader {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  margin-bottom: 0.5rem;
+  padding-bottom: 0.25rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 8%, transparent);
+  width: 100%;
+  color: var(--accent-bright);
+  opacity: 0.45;
+}
+
+.groupHeaderLabel {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.groupToggleBtn {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  background: transparent;
+  border: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+  transition: color 0.15s ease, opacity 0.15s ease;
+}
+
+.groupToggleBtn:hover {
+  color: var(--text);
+  opacity: 1;
+}
+
+.groupArrow {
+  font-size: var(--type-micro);
+}
+
+.groupCount {
+  opacity: 0.4;
+  flex-shrink: 0;
+}
+
+.groupList {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+
+:global(.app-shell[data-ui-density="compact"]) .groupList {
+  gap: 0.375rem;
 }

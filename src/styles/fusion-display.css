@@ -3929,6 +3929,11 @@ html[data-side-bezel="brush"] {
   filter: none;
 }
 
+.vram-forecast-display .gpu-card.gpu-selected,
+.industrial-display-area .vram-forecast-display .gpu-card.gpu-selected {
+  box-shadow: none;
+}
+
 /*
  * Legacy `.phosphor-screen` was a second nested glass (fusion only).
  * Glass/texture/shadow is solely `.phosphor-screen-inner` now — do not restyle fill stacks.

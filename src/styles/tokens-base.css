@@ -136,6 +136,12 @@ html, body, #root {
   color: var(--solid-text);
 }
 
+/* Select option styling (WebView2 ignores inline styles on <option>) */
+select option {
+  background: var(--surface) !important;
+  color: var(--text) !important;
+}
+
 /* GPU topo — above phosphor/CRT texture overlays (z-index 4–5) to kill scan-line moiré */
 .gpu-topology-root {
   position: relative;

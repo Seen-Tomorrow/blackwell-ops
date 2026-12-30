@@ -4100,7 +4100,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
           onAliasFocus={handleAliasFocus}
           onAliasBlur={handleAliasBlur}
           onAliasClear={handleAliasClear}
-          portRow={basePortParamDef ? renderParamRow(paramGroupsCtx, basePortParamDef, false, 0) : null}
+          portRow={basePortParamDef ? renderParamRow(paramGroupsCtx, basePortParamDef, false, 0, { surface: "dock", rail: false }) : null}
           isDev={isDevBuild()}
           onOpenNobsproofCmd={handleOpenNobsproofCmd}
           onOpenLlamaBenchCmd={handleOpenLlamaBenchCmd}
@@ -4211,7 +4211,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
                 onAliasFocus={handleAliasFocus}
                 onAliasBlur={handleAliasBlur}
                 onAliasClear={handleAliasClear}
-                portRow={basePortParamDef ? renderParamRow(paramGroupsCtx, basePortParamDef, false, 0) : null}
+                portRow={basePortParamDef ? renderParamRow(paramGroupsCtx, basePortParamDef, false, 0, { surface: "dock", rail: true }) : null}
                 isDev={isDevBuild()}
                 onOpenNobsproofCmd={handleOpenNobsproofCmd}
                 onOpenLlamaBenchCmd={handleOpenLlamaBenchCmd}

@@ -1,0 +1,198 @@
+/* Co-located styles for CustomSliderParam (CTX / slider track, ticks, tooltips, thumb). */
+
+.trackHost {
+  position: relative;
+  flex: 1 1 0%;
+  min-width: 0;
+  user-select: none;
+  touch-action: none;
+  overflow: visible;
+  align-self: center;
+}
+
+.trackHostHero {
+  align-self: stretch;
+}
+
+.track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  border-radius: 2px;
+  background: var(--surface-sunken);
+  border: 1px solid color-mix(in srgb, var(--accent-bright) 30%, transparent);
+  box-sizing: border-box;
+}
+
+.ghostMark {
+  position: absolute;
+  top: 0;
+  z-index: 4;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 0;
+  pointer-events: none;
+}
+
+.ghostStem {
+  position: absolute;
+  left: 50%;
+  width: 0;
+  border-left: 2px solid color-mix(in srgb, var(--data-engram) 92%, transparent);
+  transform: translateX(-50%);
+  box-shadow: 0 0 7px color-mix(in srgb, var(--data-engram) 60%, transparent);
+}
+
+.ghostLabel {
+  position: absolute;
+  top: -2px;
+  left: 50%;
+  transform: translate(-50%, -85%);
+  z-index: 5;
+  padding: 0 3px;
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  line-height: 1.1;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  color: var(--warn);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  border: 1px solid color-mix(in srgb, var(--warn) 55%, transparent);
+  border-radius: 2px;
+}
+
+.tickSlot {
+  position: absolute;
+  z-index: 2;
+}
+
+.tickSlotNoPtr {
+  pointer-events: none;
+}
+
+.tick {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  display: block;
+  width: 3px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent-bright) 35%, transparent);
+  pointer-events: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.tickDefault {
+  background: var(--accent-bright);
+  box-shadow: 0 0 4px var(--accent-glow);
+  width: 4px;
+}
+
+.tickSelected {
+  background: color-mix(in srgb, var(--accent-bright) 65%, transparent);
+}
+
+.tickLearned {
+  background: var(--ctx-learned);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--surface) 72%, transparent);
+  width: 2px;
+}
+
+.tickLearnedCustom {
+  width: 2px;
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--ctx-learned) 0 2px,
+    transparent 2px 4px
+  );
+  box-shadow: none;
+  filter: drop-shadow(0 0 1px color-mix(in srgb, var(--surface) 85%, transparent));
+  opacity: 0.92;
+}
+
+.tickLearnedActive {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--surface) 78%, transparent),
+    0 0 4px color-mix(in srgb, var(--ctx-learned) 55%, transparent);
+  opacity: 1;
+}
+
+.tickHit {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+
+.tickTooltip {
+  position: absolute;
+  left: 50%;
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  white-space: nowrap;
+  pointer-events: none;
+  color: color-mix(in srgb, var(--text) 86%, transparent);
+  z-index: 6;
+}
+
+.tickTooltipActive {
+  color: var(--text);
+}
+
+.tickTooltipHero {
+  line-height: 1;
+  padding-bottom: 1px;
+}
+
+.tickTooltipLearned {
+  color: var(--ctx-learned);
+}
+
+.tickTooltipLearned.tickTooltipActive {
+  color: var(--ctx-learned);
+  text-shadow: none;
+}
+
+.tickTooltipCustom {
+  font-style: italic;
+  letter-spacing: 0.02em;
+}
+
+.trained {
+  color: color-mix(in srgb, var(--text-muted) 92%, transparent);
+  font-size: var(--type-micro);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.trainedLabel {
+  color: color-mix(in srgb, var(--text-muted) 92%, transparent);
+  padding: 0 3px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+}
+
+.thumb {
+  position: absolute;
+  z-index: 3;
+  border-radius: 2px;
+  outline: none;
+  cursor: grab;
+  background: var(--accent-bright);
+  box-shadow: 0 0 6px var(--accent-glow);
+  pointer-events: none;
+}
+
+.thumbDragging {
+  cursor: grabbing;
+}
+
+.thumb:focus-visible {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--info) 70%, transparent);
+}

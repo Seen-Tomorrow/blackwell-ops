@@ -5,6 +5,7 @@ import {
   type Env,
 } from "../lib/foundry_constants";
 import ProviderProfileSegment from "./ProviderProfileSegment";
+import styles from "./EngineProviderProfileBar.module.css";
 
 /**
  * Provider + binary-profile selector bar above the config toolbar. Pure
@@ -47,19 +48,19 @@ export default function EngineProviderProfileBar(props: EngineProviderProfileBar
         building ? "\n(build in progress)" : hasBuild ? "" : "\n(not yet built or mirrored)"
       }`,
       label: (
-        <span className="runtime-mode">
-          <span className="runtime-mode__name">{meta.label}</span>
-          <span className="runtime-mode__cuda">CUDA {meta.cuda}</span>
+        <span className={styles.runtimeMode}>
+          <span className={styles.runtimeModeName}>{meta.label}</span>
+          <span className={styles.runtimeModeCuda}>CUDA {meta.cuda}</span>
         </span>
       ),
     };
   });
 
   return (
-    <div className="px-4 py-2 border-b section-divider relative flex-shrink-0 config-provider-profile-bar">
-      <div className="config-provider-profile-bar__half config-provider-profile-bar__half--providers">
-        <span className="config-provider-profile-bar__label">ENGINE</span>
-        <div className="config-provider-profile-bar__control">
+    <div className={styles.bar}>
+      <div className={`${styles.half} ${styles.halfProviders}`}>
+        <span className={styles.label}>ENGINE</span>
+        <div className={styles.control}>
           {providerOptions.length > 0 && (
             <ProviderProfileSegment
               ariaLabel="Engine"
@@ -72,9 +73,9 @@ export default function EngineProviderProfileBar(props: EngineProviderProfileBar
           )}
         </div>
       </div>
-      <div className="config-provider-profile-bar__half config-provider-profile-bar__half--profile">
+      <div className={`${styles.half} ${styles.halfProfile}`}>
         <svg
-          className="runtime-mode-traces"
+          className={styles.traces}
           aria-hidden="true"
           focusable="false"
           viewBox="0 0 1600 44"
@@ -134,8 +135,8 @@ export default function EngineProviderProfileBar(props: EngineProviderProfileBar
             <circle cx="250" cy="13" r="1.8" />
           </g>
         </svg>
-        <span className="config-provider-profile-bar__label">RUNTIME MODE</span>
-        <div className="config-provider-profile-bar__control config-provider-profile-bar__control--end">
+        <span className={styles.label}>RUNTIME MODE</span>
+        <div className={`${styles.control} ${styles.controlEnd}`}>
             <ProviderProfileSegment
               ariaLabel="Runtime mode"
               options={profileOptions}
@@ -143,7 +144,6 @@ export default function EngineProviderProfileBar(props: EngineProviderProfileBar
               onSelect={(id) => onSelectProfile(id as Env)}
               size="fit"
               tone="amber"
-              className="runtime-mode-switch"
             />
         </div>
       </div>

@@ -4,7 +4,7 @@ import { dispatchAppEvent, EVENTS } from "../lib/events";
 import { dflashVariantBadge, type DraftPickListItem, type SpecCapability } from "../lib/specDraft";
 import type { DflashVariant } from "../lib/spec/adapters";
 import type { CompanionCandidate, CompanionReport, CompanionRole, RepoCompanion } from "../lib/types";
-import { ConfigChipSegment } from "./EngineParamGroups";
+import { ConfigChipSegment, configChipOptionClass } from "./EngineParamGroups";
 import {
   BRAINS_OPTIONS,
   THINK_OPTIONS,
@@ -723,9 +723,7 @@ export default function MultiAgentBooster({
                         data-seg-i={rendered.indexOf(val)}
                         data-selected={selected ? "1" : undefined}
                         onClick={() => p.onChange(val)}
-                        className={`config-value-segment__opt value-chip font-mono focus:outline-none ${
-                          selected ? "value-chip-active" : ""
-                        }`}
+                        className={configChipOptionClass(selected)}
                       >
                         {String(val)}
                       </button>
