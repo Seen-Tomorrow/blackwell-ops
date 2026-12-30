@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { FoundryWorkCacheStatus } from "../lib/types";
 import type { Env } from "../lib/foundry_constants";
 import FoundryClearCacheDialog from "./FoundryClearCacheDialog";
+import styles from "./FoundryCachePanel.module.css";
 
 interface FoundryCachePanelProps {
   providerId: string;
@@ -144,20 +145,16 @@ export default function FoundryCachePanel({
     const treeOn = Boolean(workCache?.cmakeCachePresent);
     const sccacheOn = Boolean(workCache?.sccacheAvailable);
     return (
-      <div className="fnd-cache-summary">
-        <span className="fnd-cache-summary__label">CACHING</span>
+      <div className={styles.summary}>
+        <span className={styles.summaryLabel}>CACHING</span>
         <span
-          className={`fnd-cache-summary__state${
-            treeOn ? " fnd-cache-summary__state--warm" : ""
-          }`}
+          className={`${styles.summaryState}${treeOn ? ` ${styles.summaryStateWarm}` : ""}`}
         >
           {workCache ? `${treeOn ? "✓" : "✕"} TREE` : "CHECKING…"}
         </span>
         {workCache && (
           <span
-            className={`fnd-cache-summary__sccache${
-              sccacheOn ? " fnd-cache-summary__sccache--on" : ""
-            }`}
+            className={`${styles.summarySccache}${sccacheOn ? ` ${styles.summarySccacheOn}` : ""}`}
           >
             {`${sccacheOn ? "✓" : "✕"} SCCACHE`}
           </span>
@@ -165,7 +162,7 @@ export default function FoundryCachePanel({
         {workCache && !sccacheOn && (
           <button
             type="button"
-            className="fnd-cache-summary__install"
+            className={styles.summaryInstall}
             disabled={disabled || installingSccache}
             onClick={() => void handleInstallSccache()}
             title={installError ?? "Download official Mozilla sccache (~10 MB) into sdk/sccache"}
@@ -175,7 +172,7 @@ export default function FoundryCachePanel({
         )}
         <button
           type="button"
-          className="fnd-cache-summary__manage"
+          className={styles.summaryManage}
           onClick={onManage}
           disabled={!onManage}
           title="Build tree and sccache sizes, clear tree"
@@ -188,22 +185,22 @@ export default function FoundryCachePanel({
 
   return (
     <>
-      <div className="foundry-cmake-cache-row fnd-cache-row fnd-cache-stack rounded-sm px-2 py-1.5">
-        <div className="fnd-cache-block">
-          <div className="fnd-cache-block__head">
-            <div className="min-w-0">
-              <p className="fnd-cache-title type-tiny font-mono uppercase tracking-wider m-0">
-                Build tree <span className="fnd-cache-path">work/build-{profile}</span>
+      <div className={styles.row}>
+        <div className={styles.block}>
+          <div className={styles.blockHead}>
+            <div className={styles.blockMeta}>
+              <p className={styles.title}>
+                Build tree <span className={styles.path}>work/build-{profile}</span>
               </p>
-              <p className="fnd-cache-body type-tiny font-mono leading-relaxed mt-0.5 mb-0">
+              <p className={styles.body}>
                 {!workCache ? (
-                  <span className="fnd-cache-state--cold">CHECKING…</span>
+                  <span className={styles.stateCold}>CHECKING…</span>
                 ) : workCache.cmakeCachePresent ? (
-                  <span className="fnd-cache-state--warm">
+                  <span className={styles.stateWarm}>
                     WARM — {workCache.sizeLabel} retained
                   </span>
                 ) : (
-                  <span className="fnd-cache-state--cold">
+                  <span className={styles.stateCold}>
                     COLD — full compile next time
                   </span>
                 )}
@@ -220,7 +217,7 @@ export default function FoundryCachePanel({
                     ? `This profile: ${workCache.sizeLabel} · All profiles for ${providerId}: ${workCache.workTotalLabel}`
                     : undefined
               }
-              className="foundry-clear-cache-btn fnd-cache-btn shrink-0 px-2 py-1 font-mono border rounded-sm transition-colors disabled:opacity-50"
+              className={styles.clearBtn}
             >
               {clearBusy && clearKind === "tree"
                 ? "CLEARING…"
@@ -231,45 +228,45 @@ export default function FoundryCachePanel({
                   }`}
             </button>
           </div>
-          <p className="fnd-cache-note type-micro font-mono config-muted leading-snug m-0 mt-1">
+          <p className={styles.note}>
             Retained CMake/ninja tree. Files whose inputs did not change are reused
             by the build system — a file/dependency cache, not an object hash cache.
           </p>
         </div>
 
-        <div className="fnd-cache-divider" aria-hidden />
+        <div className={styles.divider} aria-hidden />
 
-        <div className="fnd-cache-block">
-          <div className="fnd-cache-block__head">
-            <div className="min-w-0">
-              <p className="fnd-cache-title type-tiny font-mono uppercase tracking-wider m-0">
-                Object cache <span className="fnd-cache-path">sccache</span>
+        <div className={styles.block}>
+          <div className={styles.blockHead}>
+            <div className={styles.blockMeta}>
+              <p className={styles.title}>
+                Object cache <span className={styles.path}>sccache</span>
               </p>
-              <p className="fnd-cache-body type-tiny font-mono leading-relaxed mt-0.5 mb-0">
+              <p className={styles.body}>
                 {!workCache ? (
-                  <span className="fnd-cache-state--cold">CHECKING…</span>
+                  <span className={styles.stateCold}>CHECKING…</span>
                 ) : workCache.sccacheAvailable ? (
-                  <span className="fnd-cache-state--warm">
+                  <span className={styles.stateWarm}>
                     READY{workCache.sccacheVersion ? ` · v${workCache.sccacheVersion}` : ""}
                     {" · "}
                     {workCache.sccacheSizeLabel ?? "…"}
                   </span>
                 ) : (
-                  <span className="fnd-cache-state--cold">
+                  <span className={styles.stateCold}>
                     OFF — not installed
                     {workCache.sccacheSizeBytes > 0 ? ` · ${workCache.sccacheSizeLabel}` : ""}
                   </span>
                 )}
               </p>
             </div>
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className={styles.actions}>
               {workCache && !workCache.sccacheAvailable && (
                 <button
                   type="button"
                   onClick={() => void handleInstallSccache()}
                   disabled={disabled || clearBusy || installingSccache}
                   title="Download official Mozilla sccache (~10 MB) into sdk/sccache"
-                  className="fnd-form__btn fnd-form__btn--primary fnd-cache-btn shrink-0 px-2 py-1 font-mono border rounded-sm transition-colors disabled:opacity-50"
+                  className={styles.installBtn}
                 >
                   {installingSccache ? "INSTALLING…" : "INSTALL SCCACHE"}
                 </button>
@@ -284,7 +281,7 @@ export default function FoundryCachePanel({
                       ? "A Foundry build is using the compiler cache — cancel it before clearing."
                       : `Shared sccache object cache: ${workCache.sccacheSizeLabel}`
                   }
-                  className="foundry-clear-cache-btn fnd-cache-btn shrink-0 px-2 py-1 font-mono border rounded-sm transition-colors disabled:opacity-50"
+                  className={styles.clearBtn}
                 >
                   {clearBusy && clearKind === "sccache"
                     ? "CLEARING…"
@@ -293,17 +290,17 @@ export default function FoundryCachePanel({
               )}
             </div>
           </div>
-          <p className="fnd-cache-note type-micro font-mono config-muted leading-snug m-0 mt-1">
+          <p className={styles.note}>
             {workCache?.sccacheAvailable
               ? "Objects reused by content hash across clean builds and both profiles. Separate from the build tree; only CLEAR CACHE removes them."
               : "Click INSTALL SCCACHE (or start any Foundry build) to download official Mozilla sccache (~10 MB) into sdk/sccache."}
           </p>
           {installError && (
-            <p className="fnd-cache-error type-micro font-mono m-0 mt-1">{installError}</p>
+            <p className={styles.error}>{installError}</p>
           )}
           {workCache?.sccacheAvailable && workCache.sccachePath && (
             <p
-              className="fnd-cache-path-line type-micro font-mono m-0 mt-0.5"
+              className={styles.pathLine}
               title={workCache.sccachePath}
             >
               {workCache.sccachePath}

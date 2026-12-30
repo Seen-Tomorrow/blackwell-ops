@@ -8,6 +8,7 @@ import {
   overallPercent,
 } from "../lib/foundryProgress";
 import { ENV_META, normalizeBinaryProfile } from "../lib/foundry_constants";
+import styles from "./FoundryBuildView.module.css";
 
 const STAGE_RAIL = ["REPO", "CONFIGURE", "BUILD", "VALIDATE", "PUBLISH"] as const;
 
@@ -27,7 +28,7 @@ interface FoundryBuildViewProps {
 function FoundryLogCountLink({ onOpenLog }: { onOpenLog: () => void }) {
   const { entries } = useFoundryBuildLog();
   return (
-    <button type="button" className="fnd-build-view__log-link" onClick={onOpenLog}>
+    <button type="button" className={styles.logLink} onClick={onOpenLog}>
       LOG · {entries.length}
     </button>
   );
@@ -36,7 +37,7 @@ function FoundryLogCountLink({ onOpenLog }: { onOpenLog: () => void }) {
 function FoundryBuildLastError() {
   const { entries } = useFoundryBuildLog();
   if (entries.length === 0) return null;
-  return <p className="fnd-build-last-error">Last error: {entries[entries.length - 1].text}</p>;
+  return <p className={styles.lastError}>Last error: {entries[entries.length - 1].text}</p>;
 }
 
 /**
@@ -91,81 +92,87 @@ export default function FoundryBuildView({ onOpenLog }: FoundryBuildViewProps) {
           : phaseLabel(step);
 
   return (
-    <section className="fnd-build-view">
-      <div className="fnd-build-view__head">
-        <span className="fnd-build-view__env">{envLabel}</span>
-        <span className="fnd-build-view__provider">{buildProgress?.providerId}</span>
-        {queueLabel && <span className="fnd-build-view__next">NEXT {queueLabel}</span>}
+    <section className={styles.view}>
+      <div className={styles.head}>
+        <span className={styles.env}>{envLabel}</span>
+        <span className={styles.provider}>{buildProgress?.providerId}</span>
+        {queueLabel && <span className={styles.next}>NEXT {queueLabel}</span>}
         {onOpenLog && <FoundryLogCountLink onOpenLog={onOpenLog} />}
       </div>
 
       {complete ? (
-        <div className="fnd-complete-plate" role="status" aria-live="polite">
-          <span className="fnd-complete-plate__icon" aria-hidden>✓</span>
-          <span className="fnd-complete-plate__body">
-            <span className="fnd-complete-plate__kicker">ENGINE BUILD COMPLETE</span>
-            <span className="fnd-complete-plate__title">SET AS THE ACTUAL SOURCE</span>
-            <span className="fnd-complete-plate__meta">
+        <div className={styles.completePlate} role="status" aria-live="polite">
+          <span className={styles.completeIcon} aria-hidden>✓</span>
+          <span className={styles.completeBody}>
+            <span className={styles.completeKicker}>ENGINE BUILD COMPLETE</span>
+            <span className={styles.completeTitle}>SET AS THE ACTUAL SOURCE</span>
+            <span className={styles.completeMeta}>
               {envLabel} · BUILD {buildProgress?.buildId ?? "—"} · {buildProgress?.providerId}
             </span>
           </span>
-          <span className="fnd-complete-plate__stamp" aria-hidden>FOUNDRY</span>
+          <span className={styles.completeStamp} aria-hidden>FOUNDRY</span>
         </div>
       ) : failed ? (
-        <div className="fnd-fail-plate" role="alert">
-          <span className="fnd-fail-plate__title">✖ BUILD FAILED</span>
-          <span className="fnd-fail-plate__meta">
+        <div className={styles.failPlate} role="alert">
+          <span className={styles.failTitle}>✖ BUILD FAILED</span>
+          <span className={styles.failMeta}>
             {envLabel} · {buildProgress?.providerId}
           </span>
         </div>
       ) : (
-        <div className="fnd-hero fnd-build-view__hero">
-          <div className="fnd-hero__top">
-            <span className="fnd-hero__stage">
-              <span className="fnd-hero__kicker">STAGE</span>
-              <span className="fnd-hero__stage-label">{stage}</span>
+        <div className={styles.hero}>
+          <div className={styles.heroTop}>
+            <span className={styles.heroStage}>
+              <span className={styles.heroKicker}>STAGE</span>
+              <span className={styles.heroStageLabel}>{stage}</span>
             </span>
-            <span className="fnd-hero__pct">
+            <span className={styles.heroPct}>
               {Math.round(percent)}
-              <span className="fnd-hero__pct-unit">%</span>
+              <span className={styles.heroPctUnit}>%</span>
             </span>
           </div>
 
           <div
-            className="fnd-hero__bar"
+            className={styles.heroBar}
             role="progressbar"
             aria-label="Build progress"
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={Math.round(percent)}
           >
-            <span className="fnd-hero__fill" style={{ width: `${percent}%` }} />
+            <span className={styles.heroFill} style={{ width: `${percent}%` }} />
           </div>
 
-          <div className="fnd-hero__meta">
-            <span className="fnd-hero__counter">{counter ?? "—"}</span>
-            {edge?.kind && <span className="fnd-hero__kind">{edge.kind}</span>}
-            <span className="fnd-hero__eta">
+          <div className={styles.heroMeta}>
+            <span className={styles.heroCounter}>{counter ?? "—"}</span>
+            {edge?.kind && <span className={styles.heroKind}>{edge.kind}</span>}
+            <span className={styles.heroEta}>
               {etaLabel ? `~${etaLabel} LEFT` : failedNow ? "FAILED" : compileActive ? "ESTIMATING…" : "WAITING"}
             </span>
-            <span className="fnd-hero__timer">{elapsed}</span>
+            <span className={styles.heroTimer}>{elapsed}</span>
           </div>
 
           {edge?.label && (
-            <p className="fnd-hero__file" title={edge.label}>{edge.label}</p>
+            <p className={styles.heroFile} title={edge.label}>{edge.label}</p>
           )}
 
-          <ol className="fnd-stage-rail" aria-label="Build stages">
+          <ol className={styles.stageRail} aria-label="Build stages">
             {STAGE_RAIL.map((label, index) => {
               const state = index < railIndex(percent) ? "done" : index === railIndex(percent) ? "active" : "pending";
+              const stateCls =
+                state === "done"
+                  ? styles.stageStepDone
+                  : state === "active"
+                    ? styles.stageStepActive
+                    : "";
               return (
                 <li
                   key={label}
-                  className={`fnd-stage-rail__step fnd-stage-rail__step--${state}`}
+                  className={`${styles.stageStep}${stateCls ? ` ${stateCls}` : ""}`}
                   aria-current={index === railIndex(percent) ? "step" : undefined}
                 >
-                  <span className="fnd-stage-rail__dot" aria-hidden />
-                  <span className="fnd-stage-rail__label">{label}</span>
+                  <span className={styles.stageDot} aria-hidden />
+                  <span className={styles.stageLabel}>{label}</span>
                 </li>
               );
             })}
@@ -174,11 +181,11 @@ export default function FoundryBuildView({ onOpenLog }: FoundryBuildViewProps) {
       )}
 
       {waiting && (
-        <div className="fnd-build-pause">
-          <span className="fnd-build-pause__text">
+        <div className={styles.pause}>
+          <span className={styles.pauseText}>
             Configure finished. Review the LOG tab, then start the compile.
           </span>
-          <button type="button" className="fnd-form__build" onClick={() => void confirmConfigure()}>
+          <button type="button" className={styles.buildBtn} onClick={() => void confirmConfigure()}>
             BUILD NOW
           </button>
         </div>
@@ -186,25 +193,25 @@ export default function FoundryBuildView({ onOpenLog }: FoundryBuildViewProps) {
 
       {failed && <FoundryBuildLastError />}
 
-      <div className="fnd-build-view__actions">
-        <span className="fnd-build-view__hint">
+      <div className={styles.actions}>
+        <span className={styles.hint}>
           Leave this page anytime — the build keeps running in the FOUNDRY tab.
         </span>
         {waiting ? (
-          <button type="button" className="fnd-form__btn" onClick={() => void cancelBuild()}>
+          <button type="button" className={styles.btn} onClick={() => void cancelBuild()}>
             CANCEL BUILD
           </button>
         ) : complete || failed ? (
           <>
-            <button type="button" className="fnd-form__btn" onClick={() => void dismissBuild()}>
+            <button type="button" className={styles.btn} onClick={() => void dismissBuild()}>
               DISMISS
             </button>
-            <button type="button" className="fnd-form__build" onClick={() => void dismissBuild()}>
+            <button type="button" className={styles.buildBtn} onClick={() => void dismissBuild()}>
               BUILD AGAIN
             </button>
           </>
         ) : (
-          <button type="button" className="fnd-form__btn fnd-form__btn--danger" onClick={() => void cancelBuild()}>
+          <button type="button" className={`${styles.btn} ${styles.btnDanger}`} onClick={() => void cancelBuild()}>
             CANCEL BUILD
           </button>
         )}

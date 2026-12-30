@@ -226,22 +226,3 @@
   font-size: clamp(1.55rem, 5vh, 2.25rem);
   min-width: 7ch;
 }
-
-
-.foundry-clear-cache-btn {
-  color: var(--danger);
-  border-color: color-mix(in srgb, var(--danger) 45%, color-mix(in srgb, var(--accent) 26%, var(--border-subtle)) 55%);
-  background: color-mix(in srgb, var(--danger) 8%, color-mix(in srgb, var(--accent) 7%, transparent) 92%);
-}
-
-.foundry-clear-cache-btn:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--danger) 65%, color-mix(in srgb, var(--accent) 26%, var(--border-subtle)) 35%);
-  background: color-mix(in srgb, var(--danger) 14%, color-mix(in srgb, var(--accent) 7%, transparent) 86%);
-}
-
-
-
-/* (Also covered before: the nv-green and stealth-muted text utilities died with
-   the paint migration — the active chip's label/hint now paint through
-   .fnd-arch-label / .fnd-arch-hint, which inherit the chip's own
-   --theme-chip-active-text, so the name hooks had no live target.) */

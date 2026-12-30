@@ -1,0 +1,134 @@
+/* Co-located styles for FoundryClearCacheDialog (replaces .fnd-cache-dialog* from foundry.css). */
+
+.scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 140;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: color-mix(in srgb, #000000 62%, transparent);
+}
+
+.dialog {
+  width: min(480px, 94vw);
+  overflow: hidden;
+  border: 2px solid color-mix(in srgb, var(--warn) 75%, transparent);
+  border-radius: 4px;
+  background: var(--surface);
+  box-shadow:
+    0 12px 36px color-mix(in srgb, var(--surface-sunken) 70%, transparent),
+    0 4px 12px color-mix(in srgb, var(--surface-sunken) 50%, transparent);
+  color: var(--text);
+  font-family: var(--font-mono);
+}
+
+.header {
+  padding: calc(0.45rem * var(--text-scale, 1)) calc(0.8rem * var(--text-scale, 1));
+  background: color-mix(in srgb, var(--warn) 18%, var(--surface-sunken));
+  border-bottom: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
+  color: var(--warn);
+  font-family: var(--font-sans);
+  font-size: calc(12px * var(--text-scale, 1));
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: calc(0.45rem * var(--text-scale, 1));
+  padding: calc(0.8rem * var(--text-scale, 1));
+}
+
+.target {
+  margin: 0;
+  color: var(--warn);
+  font-size: calc(12px * var(--text-scale, 1));
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.line {
+  margin: 0;
+  font-size: var(--type-body);
+}
+
+.meta {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--type-label);
+}
+
+.note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--type-label);
+  line-height: 1.5;
+}
+
+.note strong {
+  color: var(--warn);
+}
+
+.path {
+  color: var(--info);
+}
+
+.size {
+  color: var(--warn);
+  font-variant-numeric: tabular-nums;
+}
+
+.error {
+  margin: 0;
+  padding: calc(0.4rem * var(--text-scale, 1)) calc(0.55rem * var(--text-scale, 1));
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--danger) 8%, var(--surface-sunken));
+  color: var(--danger);
+  font-size: var(--type-label);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding: calc(0.6rem * var(--text-scale, 1)) calc(0.8rem * var(--text-scale, 1));
+  border-top: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--text) 4%, var(--surface-sunken));
+}
+
+.btn {
+  padding: calc(0.3rem * var(--text-scale, 1)) calc(0.8rem * var(--text-scale, 1));
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  border-radius: 2px;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: calc(11px * var(--text-scale, 1));
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.btn:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.btnDanger {
+  border-color: color-mix(in srgb, var(--danger) 60%, transparent);
+  color: var(--danger);
+}
+
+.btnDanger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 15%, transparent);
+  border-color: color-mix(in srgb, var(--danger) 80%, transparent);
+  color: var(--danger);
+}

@@ -22,6 +22,15 @@ import {
   resolveSelectedCudaArchitectures,
   stripCudaArchitecturesFromCmake,
 } from "../lib/cudaArchUtils";
+import styles from "./FoundryBuildForm.module.css";
+
+const SOURCE_TONE_CLASS: Record<Verdict["tone"], string> = {
+  green: styles.sourceGreen,
+  amber: styles.sourceAmber,
+  cyan: styles.sourceCyan,
+  red: styles.sourceRed,
+  muted: styles.sourceMuted,
+};
 
 export type FoundryMode = "blackwell" | "vanilla" | "exp" | "both";
 
@@ -625,11 +634,11 @@ export default function FoundryBuildForm({
   }, [doStart, matchingEngines]);
 
   return (
-    <div className="fnd-form">
-      <section className="fnd-form__target">
-        <div className="fnd-form__target-left">
-          <div className="fnd-form__field">
-            <span className="fnd-form__label">ENGINE</span>
+    <div className={styles.form}>
+      <section className={styles.target}>
+        <div className={styles.targetLeft}>
+          <div className={styles.field}>
+            <span className={styles.label}>ENGINE</span>
             <FoundryEnginePicker
               providers={providers}
               value={provider.id}
@@ -638,14 +647,14 @@ export default function FoundryBuildForm({
             />
           </div>
 
-          <div className="fnd-form__field">
-            <span className="fnd-form__label">PROFILE</span>
-            <div className="fnd-mode" role="group" aria-label="Build profile">
+          <div className={styles.field}>
+            <span className={styles.label}>PROFILE</span>
+            <div className={styles.mode} role="group" aria-label="Build profile">
               {(["blackwell", "vanilla", "exp", "both"] as const).map((option) => (
                 <button
                   key={option}
                   type="button"
-                  className={`fnd-mode__btn${mode === option ? " fnd-mode__btn--active" : ""}`}
+                  className={`${styles.modeBtn}${mode === option ? ` ${styles.modeBtnActive}` : ""}`}
                   aria-pressed={mode === option}
                   onClick={() => onModeChange(option)}
                 >
@@ -656,9 +665,9 @@ export default function FoundryBuildForm({
           </div>
         </div>
 
-        <div className="fnd-form__runtimes">
-          <span className="fnd-form__label">CUDA RUNTIMES</span>
-          <div className="fnd-form__runtime-list">
+        <div className={styles.runtimes}>
+          <span className={styles.label}>CUDA RUNTIMES</span>
+          <div className={styles.runtimeList}>
             {(["blackwell", "exp"] as const).map((rtId) => {
               const rt = toolchainInfo?.runtime_versions.find((v) => v.id === rtId);
               const expReady = Boolean(
@@ -706,30 +715,30 @@ export default function FoundryBuildForm({
               return (
                 <div
                   key={rtId}
-                  className={`fnd-rt-chip${isHighlighted ? " fnd-rt-chip--active" : ""}${
-                    rtId === "exp" ? " fnd-rt-chip--exp" : ""
+                  className={`${styles.rtChip}${isHighlighted ? ` ${styles.rtChipActive}` : ""}${
+                    rtId === "exp" ? ` ${styles.rtChipExp}` : ""
                   }`}
                 >
                   <span
-                    className={`fnd-rt-chip__dot${
+                    className={`${styles.rtDot}${
                       isReady
-                        ? " fnd-rt-chip__dot--ready"
+                        ? ` ${styles.rtDotReady}`
                         : ownTask || buildTask
-                          ? " fnd-rt-chip__dot--busy"
+                          ? ` ${styles.rtDotBusy}`
                           : ""
                     }`}
                     aria-hidden
                   />
                   <span>{rtId === "blackwell" ? "CURATED" : ENV_META[rtId].label}</span>
-                  <span className="fnd-rt-chip__cuda">{cudaDisplay}</span>
+                  <span className={styles.rtCuda}>{cudaDisplay}</span>
                   {ownTask ? (
                     <>
-                      <span className="fnd-rt-chip__state fnd-rt-chip__state--busy">
+                      <span className={`${styles.rtState} ${styles.rtStateBusy}`}>
                         {pct !== null ? `${pct}%` : "DL"}
                       </span>
                       <button
                         type="button"
-                        className="fnd-rt-chip__action"
+                        className={styles.rtAction}
                         title="Cancel runtime download"
                         onClick={() => void invoke("cancel_download", { taskId: ownTask.id })}
                       >
@@ -737,13 +746,13 @@ export default function FoundryBuildForm({
                       </button>
                     </>
                   ) : buildTask ? (
-                    <span className="fnd-rt-chip__state fnd-rt-chip__state--busy">IN BUILD</span>
+                    <span className={`${styles.rtState} ${styles.rtStateBusy}`}>IN BUILD</span>
                   ) : isReady ? (
-                    <span className="fnd-rt-chip__state" aria-label="Installed">✓</span>
+                    <span className={styles.rtState} aria-label="Installed">✓</span>
                   ) : (
                     <button
                       type="button"
-                      className="fnd-rt-chip__action"
+                      className={styles.rtAction}
                       disabled={startingRt.has(startKey)}
                       title={`Install CUDA ${cudaDisplay} runtime`}
                       onClick={() =>
@@ -764,15 +773,15 @@ export default function FoundryBuildForm({
       </section>
 
       {mode === "exp" && (
-        <section className="fnd-exp-panel">
-          <div className="fnd-exp-panel__head">
-            <span className="fnd-form__label">EXP TARGET</span>
-            <span className="fnd-form__hint">
+        <section className={styles.expPanel}>
+          <div className={styles.expHead}>
+            <span className={styles.label}>EXP TARGET</span>
+            <span className={styles.hint}>
               Power-user CUDA (&ge; {expCatalog?.curated_floor ?? "13.4.3"}) + VS 2026 MSVC
             </span>
             <button
               type="button"
-              className="fnd-form__btn"
+              className={styles.btn}
               disabled={expLoading}
               onClick={() => void loadExpVersions(true)}
             >
@@ -780,13 +789,13 @@ export default function FoundryBuildForm({
             </button>
           </div>
           {expError ? (
-            <p className="fnd-form__error">{expError}</p>
+            <p className={styles.error}>{expError}</p>
           ) : (
-            <div className="fnd-exp-panel__fields">
-              <div className="fnd-form__field">
-                <span className="fnd-form__label">CUDA VERSION</span>
+            <div className={styles.expFields}>
+              <div className={styles.field}>
+                <span className={styles.label}>CUDA VERSION</span>
                 <select
-                  className="fnd-form__select"
+                  className={styles.select}
                   aria-label="EXP CUDA version"
                   value={selectedExpCuda}
                   onChange={(e) => setSelectedExpCuda(e.target.value)}
@@ -799,10 +808,10 @@ export default function FoundryBuildForm({
                   ))}
                 </select>
               </div>
-              <div className="fnd-form__field">
-                <span className="fnd-form__label">MSVC TOOLSET</span>
+              <div className={styles.field}>
+                <span className={styles.label}>MSVC TOOLSET</span>
                 <select
-                  className="fnd-form__select"
+                  className={styles.select}
                   aria-label="EXP MSVC series"
                   value={selectedExpMsvc}
                   onChange={(e) => setSelectedExpMsvc(e.target.value)}
@@ -820,12 +829,12 @@ export default function FoundryBuildForm({
         </section>
       )}
 
-      <section className={`fnd-source fnd-source--${verdict.tone}`}>
-        <div className="fnd-source__top">
-          <span className="fnd-source__label">SOURCE</span>
-          <span className="fnd-source__badge">{verdict.badge}</span>
+      <section className={`${styles.source} ${SOURCE_TONE_CLASS[verdict.tone]}`}>
+        <div className={styles.sourceTop}>
+          <span className={styles.sourceLabel}>SOURCE</span>
+          <span className={styles.sourceBadge}>{verdict.badge}</span>
           {(sourcePreview?.branch || (releaseTag && sourcePreview?.status !== "update_available")) && (
-            <span className="fnd-source__branch">
+            <span className={styles.sourceBranch}>
               {[
                 sourcePreview?.status !== "update_available" ? releaseTag : null,
                 sourcePreview?.branch ?? null,
@@ -836,41 +845,41 @@ export default function FoundryBuildForm({
           )}
         </div>
 
-        <div className="fnd-source__commits">
-          <div className="fnd-source__commit">
-            <span className="fnd-source__commit-label">
+        <div className={styles.sourceCommits}>
+          <div className={styles.sourceCommit}>
+            <span className={styles.sourceCommitLabel}>
               {isFrozen ? "PINNED COMMIT" : "LOCAL COMMIT"}
             </span>
-            <strong className="fnd-source__commit-value">
+            <strong className={styles.sourceCommitValue}>
               {isFrozen ? pinnedShort : localShort}
             </strong>
             {isFrozen && sourcePreview?.local_commit && localShort !== pinnedShort && (
-              <span className="fnd-source__commit-note">worktree {localShort}</span>
+              <span className={styles.sourceCommitNote}>worktree {localShort}</span>
             )}
           </div>
-          <span className="fnd-source__relation" aria-hidden>{relation}</span>
-          <div className="fnd-source__commit">
-            <span className="fnd-source__commit-label">REMOTE COMMIT</span>
-            <strong className="fnd-source__commit-value">{remoteShort}</strong>
+          <span className={styles.sourceRelation} aria-hidden>{relation}</span>
+          <div className={styles.sourceCommit}>
+            <span className={styles.sourceCommitLabel}>REMOTE COMMIT</span>
+            <strong className={styles.sourceCommitValue}>{remoteShort}</strong>
           </div>
-          <div className="fnd-source__commit fnd-source__commit--installed">
-            <span className="fnd-source__commit-label">INSTALLED · {envLabel}</span>
+          <div className={`${styles.sourceCommit} ${styles.sourceCommitInstalled}`}>
+            <span className={styles.sourceCommitLabel}>INSTALLED · {envLabel}</span>
             <strong
-              className="fnd-source__commit-value"
+              className={styles.sourceCommitValue}
               title={sourcePreview?.installed_version ?? undefined}
             >
               {installedValue}
             </strong>
-            <span className="fnd-source__commit-note">{installedNote}</span>
+            <span className={styles.sourceCommitNote}>{installedNote}</span>
           </div>
         </div>
 
-        <p className="fnd-source__line">{verdict.line}</p>
+        <p className={styles.sourceLine}>{verdict.line}</p>
 
-        <div className="fnd-source__actions">
+        <div className={styles.sourceActions}>
           <button
             type="button"
-            className="fnd-form__btn fnd-source__changelog-btn"
+            className={`${styles.btn} ${styles.sourceChangelogBtn}`}
             aria-expanded={changelogOpen}
             onClick={() => void toggleChangelog()}
           >
@@ -879,7 +888,7 @@ export default function FoundryBuildForm({
           {(sourcePreview?.message || headCommitForLog) && (
             <button
               type="button"
-              className="fnd-form__btn fnd-source__changelog-btn"
+              className={`${styles.btn} ${styles.sourceChangelogBtn}`}
               aria-expanded={commitLogOpen}
               onClick={() => void toggleCommitLog()}
             >
@@ -889,8 +898,8 @@ export default function FoundryBuildForm({
           {mode !== "both" ? (
             <button
               type="button"
-              className={`fnd-form__btn fnd-source__changelog-btn fnd-source__freeze-btn${
-                isFrozen ? " fnd-source__freeze-btn--frozen" : ""
+              className={`${styles.btn} ${styles.sourceChangelogBtn} ${styles.sourceFreezeBtn}${
+                isFrozen ? ` ${styles.sourceFreezeBtnFrozen}` : ""
               }`}
               aria-pressed={isFrozen}
               disabled={freezeBusy || (!isFrozen && (sourceLoading || !freezeTargetShort))}
@@ -914,18 +923,18 @@ export default function FoundryBuildForm({
                     : `FREEZE ${envLabel}`}
             </button>
           ) : bothFrozenEnvs.length > 0 ? (
-            <span className="fnd-source__freeze-note">
+            <span className={styles.sourceFreezeNote}>
               FROZEN: {bothFrozenEnvs.join(" · ")}
             </span>
           ) : null}
         </div>
 
         {changelogOpen && (
-          <div className="fnd-source__changelog">
+          <div className={styles.sourceChangelog}>
             {changelogLoading ? (
-              <p className="fnd-source__changelog-status">LOADING UPSTREAM RELEASE…</p>
+              <p className={styles.sourceChangelogStatus}>LOADING UPSTREAM RELEASE…</p>
             ) : changelogError ? (
-              <p className="fnd-source__changelog-error">{changelogError}</p>
+              <p className={styles.sourceChangelogError}>{changelogError}</p>
             ) : changelog ? (
               <FoundryChangelogPane changelog={changelog} />
             ) : null}
@@ -933,17 +942,17 @@ export default function FoundryBuildForm({
         )}
 
         {commitLogOpen && (
-          <div className="fnd-source__changelog">
+          <div className={styles.sourceChangelog}>
             {sourcePreview?.message && (
-              <p className="fnd-source__commit-details-line">
+              <p className={styles.sourceCommitDetailsLine}>
                 {sourcePreview.message}
                 {summaryLine ? ` · ${summaryLine}` : ""}
               </p>
             )}
             {commitLogLoading ? (
-              <p className="fnd-source__changelog-status">LOADING COMMIT CHANGELOG…</p>
+              <p className={styles.sourceChangelogStatus}>LOADING COMMIT CHANGELOG…</p>
             ) : commitLogError ? (
-              <p className="fnd-source__changelog-error">{commitLogError}</p>
+              <p className={styles.sourceChangelogError}>{commitLogError}</p>
             ) : commitLog ? (
               <FoundryCommitChangelogPane changelog={commitLog} />
             ) : null}
@@ -951,12 +960,12 @@ export default function FoundryBuildForm({
         )}
       </section>
 
-      <section className="fnd-form__section">
-        <div className="fnd-form__section-head">
-          <span className="fnd-form__label">GPU ARCHITECTURE</span>
-          <span className="fnd-form__hint">Pick only the GPUs you own — each one adds compile time.</span>
+      <section className={styles.section}>
+        <div className={styles.sectionHead}>
+          <span className={styles.label}>GPU ARCHITECTURE</span>
+          <span className={styles.hint}>Pick only the GPUs you own — each one adds compile time.</span>
         </div>
-        <div className="fnd-arch">
+        <div className={styles.arch}>
           {CUDA_ARCH_BUILD_OPTIONS.map((opt) => {
             const active = selectedArchs.includes(opt.code);
             return (
@@ -964,25 +973,25 @@ export default function FoundryBuildForm({
                 key={opt.code}
                 type="button"
                 onClick={() => toggleArch(opt.code)}
-                className={`fnd-arch__chip${active ? " fnd-arch__chip--active" : ""}`}
+                className={`${styles.archChip}${active ? ` ${styles.archChipActive}` : ""}`}
                 title={opt.hint}
               >
-                <span className="fnd-arch__name">{opt.label}</span>
-                <span className="fnd-arch__sm">sm_{opt.code}</span>
+                <span className={styles.archName}>{opt.label}</span>
+                <span className={styles.archSm}>sm_{opt.code}</span>
               </button>
             );
           })}
           <button
             type="button"
             onClick={() => setSelectedArchs([...DEFAULT_CUDA_ARCH_CODES])}
-            className={`fnd-arch__chip fnd-arch__chip--all${
-              orderedArchs.length === DEFAULT_CUDA_ARCH_CODES.length ? " fnd-arch__chip--active" : ""
+            className={`${styles.archChip} ${styles.archChipAll}${
+              orderedArchs.length === DEFAULT_CUDA_ARCH_CODES.length ? ` ${styles.archChipActive}` : ""
             }`}
           >
             ALL
           </button>
         </div>
-        {archCmakePreview && <p className="fnd-form__code">{archCmakePreview}</p>}
+        {archCmakePreview && <p className={styles.code}>{archCmakePreview}</p>}
       </section>
 
       <FoundryCachePanel
@@ -993,22 +1002,22 @@ export default function FoundryBuildForm({
         onManage={onManageCache}
       />
 
-      <section className="fnd-form__section fnd-form__section--row">
-        <div className="fnd-form__flags">
-          <div className="fnd-form__flags-head">
-            <span className="fnd-form__label">BUILD FLAGS</span>
-            <span className={`fnd-form__badge fnd-form__badge--${flagsSummary === "MODIFIED" ? "warn" : "ok"}`}>
+      <section className={`${styles.section} ${styles.sectionRow}`}>
+        <div className={styles.flags}>
+          <div className={styles.flagsHead}>
+            <span className={styles.label}>BUILD FLAGS</span>
+            <span className={`${styles.badge} ${flagsSummary === "MODIFIED" ? styles.badgeWarn : styles.badgeOk}`}>
               {flagsSummary}
             </span>
             {/* The shape is a mode, not a flag edit: DEV ships (PORTABLE), REL builds for
                 this PC (NATIVE). Only DEV offers more than one, so REL shows no toggle. */}
             {flagModes.length > 1 && (
-              <div className="fnd-mode fnd-mode--inline" role="group" aria-label="Build flag mode">
+              <div className={`${styles.mode} ${styles.modeInline}`} role="group" aria-label="Build flag mode">
                 {flagModes.map((flagMode) => (
                   <button
                     key={flagMode.id}
                     type="button"
-                    className={`fnd-mode__btn${activeModeId === flagMode.id ? " fnd-mode__btn--active" : ""}`}
+                    className={`${styles.modeBtn}${activeModeId === flagMode.id ? ` ${styles.modeBtnActive}` : ""}`}
                     onClick={() => setBuildProfile(flagMode.profile)}
                     aria-pressed={activeModeId === flagMode.id}
                     title={flagMode.hint}
@@ -1019,14 +1028,14 @@ export default function FoundryBuildForm({
               </div>
             )}
           </div>
-          <p className="fnd-form__hint">
+          <p className={styles.hint}>
             {flagsSummary === "DEFAULT" ? "Canonical default flags." : "Flags differ from the canonical default."}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className={styles.flagsActions}>
           <button
             type="button"
-            className="fnd-form__btn"
+            className={styles.btn}
             onClick={resetBuildFlags}
             disabled={!defaultBase || mergedProfile === factoryMerged}
             title="Restore the canonical default build flags"
@@ -1035,7 +1044,7 @@ export default function FoundryBuildForm({
           </button>
           <button
             type="button"
-            className="fnd-form__btn"
+            className={styles.btn}
             onClick={() => setShowFlags(open => !open)}
           >
             {showFlags ? "CLOSE" : "EDIT"}
@@ -1043,17 +1052,17 @@ export default function FoundryBuildForm({
         </div>
       </section>
       {showFlags && (
-        <div className="flex flex-col gap-2">
+        <div className={styles.flagsEditor}>
           <textarea
             rows={7}
-            className="fnd-form__textarea"
+            className={styles.textarea}
             value={buildProfile}
             onChange={(event) => setBuildProfile(event.target.value)}
             spellCheck={false}
             placeholder={defaultBase}
           />
           {flagDefaults && (
-            <p className="fnd-form__hint">
+            <p className={styles.hint}>
               ALWAYS APPLIED — {flagDefaults.mandatory}
             </p>
           )}
@@ -1062,7 +1071,7 @@ export default function FoundryBuildForm({
 
       <button
         type="button"
-        className="fnd-form__advanced"
+        className={styles.advanced}
         onClick={() => setShowAdvanced(open => !open)}
         aria-expanded={showAdvanced}
       >
@@ -1070,27 +1079,27 @@ export default function FoundryBuildForm({
       </button>
 
       {showAdvanced && (
-        <div className="fnd-form__advanced-body">
-          <section className="fnd-form__section">
-            <span className="fnd-form__label">PULL REQUEST</span>
+        <div className={styles.advancedBody}>
+          <section className={styles.section}>
+            <span className={styles.label}>PULL REQUEST</span>
             <input
               type="text"
-              className="fnd-form__input"
+              className={styles.input}
               placeholder="1234, 1299 or https://github.com/owner/repo/pull/N"
               value={prUrl}
               onChange={(event) => setPrUrl(event.target.value)}
             />
-            <p className="fnd-form__hint">
+            <p className={styles.hint}>
               Comma/space separated. Applied in order; any failure aborts the build.
             </p>
             {prHistory.length > 0 && (
-              <div className="fnd-pr-history">
-                <span className="fnd-pr-history__label">HISTORY</span>
+              <div className={styles.prHistory}>
+                <span className={styles.prLabel}>HISTORY</span>
                 {prHistory.map((ref) => (
                   <button
                     key={ref}
                     type="button"
-                    className={`fnd-pr-history__chip${prUrl.trim() === ref ? " fnd-pr-history__chip--active" : ""}`}
+                    className={`${styles.prChip}${prUrl.trim() === ref ? ` ${styles.prChipActive}` : ""}`}
                     onClick={() => setPrUrl(ref)}
                     title={ref}
                   >
@@ -1101,14 +1110,14 @@ export default function FoundryBuildForm({
             )}
           </section>
 
-          <section className="fnd-form__section">
-            <span className="fnd-form__label">CPU THREADS</span>
-            <div className="fnd-cores">
+          <section className={styles.section}>
+            <span className={styles.label}>CPU THREADS</span>
+            <div className={styles.cores}>
               {[4, 6, 8, 10, 12, 14, 16].map((n) => (
                 <button
                   key={n}
                   type="button"
-                  className={`fnd-cores__btn${maxCores === n ? " fnd-cores__btn--active" : ""}`}
+                  className={`${styles.coresBtn}${maxCores === n ? ` ${styles.coresBtnActive}` : ""}`}
                   onClick={() => setMaxCores(n)}
                 >
                   {n}
@@ -1116,23 +1125,23 @@ export default function FoundryBuildForm({
               ))}
               <button
                 type="button"
-                className={`fnd-cores__btn${maxCores === null ? " fnd-cores__btn--active" : ""}`}
+                className={`${styles.coresBtn}${maxCores === null ? ` ${styles.coresBtnActive}` : ""}`}
                 onClick={() => setMaxCores(null)}
               >
                 ALL{cpuThreads > 0 ? ` (${cpuThreads})` : ""}
               </button>
             </div>
             {cpuThreads > 0 && (
-              <p className="fnd-form__hint">
+              <p className={styles.hint}>
                 {cpuThreads} threads / {cpuPhysical} physical. Leave 2+ free to keep Windows responsive.
               </p>
             )}
           </section>
 
-          <section className="fnd-form__section">
-            <span className="fnd-form__label">CMAKE GENERATOR</span>
+          <section className={styles.section}>
+            <span className={styles.label}>CMAKE GENERATOR</span>
             <select
-              className="fnd-form__select"
+              className={styles.select}
               value={generator}
               onChange={(event) => setGenerator(event.target.value)}
             >
@@ -1142,7 +1151,7 @@ export default function FoundryBuildForm({
             </select>
           </section>
 
-          <label className="fnd-form__check">
+          <label className={styles.check}>
             <input
               type="checkbox"
               checked={includeExtraTools}
@@ -1150,7 +1159,7 @@ export default function FoundryBuildForm({
             />
             <span>
               <strong>Build every upstream tool</strong>
-              <span className="fnd-form__hint">
+              <span className={styles.hint}>
                 Always builds llama-server, fit-params and bench. This adds cli, quantize, tts and every other target.
               </span>
             </span>
@@ -1159,42 +1168,42 @@ export default function FoundryBuildForm({
       )}
 
       {engineWarning && (
-        <section className="fnd-engine-warn" aria-label="Engines that will stop">
-          <header className="fnd-engine-warn__head">
-            <span className="fnd-engine-warn__icon" aria-hidden="true">!</span>
-            <div className="fnd-engine-warn__heading">
-              <p className="fnd-engine-warn__title">
+        <section className={styles.engineWarn} aria-label="Engines that will stop">
+          <header className={styles.engineWarnHead}>
+            <span className={styles.engineWarnIcon} aria-hidden="true">!</span>
+            <div className={styles.engineWarnHeading}>
+              <p className={styles.engineWarnTitle}>
                 {mode === "both" ? "ENGINES ON BOTH PROFILES" : "RUNNING ENGINES"}
               </p>
-              <p className="fnd-engine-warn__note">
+              <p className={styles.engineWarnNote}>
                 Only these engines will stop. Others keep running.
               </p>
             </div>
-            <span className="fnd-engine-warn__count">
+            <span className={styles.engineWarnCount}>
               {engineWarning.length} {engineWarning.length === 1 ? "ENGINE" : "ENGINES"}
             </span>
           </header>
-          <ul className="fnd-engine-warn__list">
+          <ul className={styles.engineWarnList}>
             {engineWarning.map((engine) => (
-              <li key={`${engine.alias}|${engine.provider_type}`} className="fnd-engine-warn__row">
-                <span className="fnd-engine-warn__alias">{engine.alias}</span>
-                <span className="fnd-engine-warn__provider">
+              <li key={`${engine.alias}|${engine.provider_type}`} className={styles.engineWarnRow}>
+                <span className={styles.engineWarnAlias}>{engine.alias}</span>
+                <span className={styles.engineWarnProvider}>
                   {engine.provider_name || engine.provider_type}
                 </span>
-                <span className="fnd-engine-warn__tag">
+                <span className={styles.engineWarnTag}>
                   {(engine.binaryProfile || "blackwell").toUpperCase()}
                 </span>
-                <span className="fnd-engine-warn__gpu">GPU {engine.gpu ?? "?"}</span>
+                <span className={styles.engineWarnGpu}>GPU {engine.gpu ?? "?"}</span>
               </li>
             ))}
           </ul>
-          <div className="fnd-engine-warn__actions">
-            <button type="button" className="fnd-form__btn" onClick={() => setEngineWarning(null)}>
+          <div className={styles.engineWarnActions}>
+            <button type="button" className={styles.btn} onClick={() => setEngineWarning(null)}>
               CANCEL
             </button>
             <button
               type="button"
-              className="fnd-form__btn fnd-form__btn--danger"
+              className={`${styles.btn} ${styles.btnDanger}`}
               onClick={() => void doStart()}
             >
               STOP ENGINES &amp; BUILD
@@ -1214,8 +1223,8 @@ export default function FoundryBuildForm({
         onReadyChange={setToolchainReady}
       />
 
-      <div className="fnd-form__footer">
-        <p className="fnd-form__note">
+      <div className={styles.footer}>
+        <p className={styles.note}>
           Only {providerLabel} on{" "}
           {mode === "both" ? "EDGE and STABLE modes" : `${envMeta.label} mode`} will be affected —
           other engines can keep running.
@@ -1223,7 +1232,7 @@ export default function FoundryBuildForm({
         </p>
         <button
           type="button"
-          className="fnd-form__build"
+          className={styles.build}
           disabled={!toolchainReady || starting}
           onClick={() => void handleBuild()}
         >
@@ -1235,7 +1244,7 @@ export default function FoundryBuildForm({
         </button>
       </div>
 
-      {startError && <p className="fnd-form__error" role="alert">{startError}</p>}
+      {startError && <p className={styles.error} role="alert">{startError}</p>}
     </div>
   );
 }

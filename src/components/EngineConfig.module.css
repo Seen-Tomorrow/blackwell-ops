@@ -242,11 +242,6 @@
   color: var(--text);
 }
 
-.activeVersion :global(.eng-badge) {
-  font-size: var(--type-tiny);
-  font-weight: 500;
-}
-
 .activeMeta {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
@@ -392,10 +387,6 @@
   font-variant-numeric: tabular-nums;
   font-size: var(--type-tiny);
   color: var(--text-muted);
-}
-
-.sourceIdentity :global(.eng-badge) {
-  font-size: var(--type-micro);
 }
 
 .sourceMeta {

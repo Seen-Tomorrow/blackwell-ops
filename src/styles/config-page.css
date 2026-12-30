@@ -62,6 +62,18 @@
 
 .cfg-dec--a40 { text-decoration-color: color-mix(in srgb, var(--text-muted) 40%, transparent); }
 
+/* Temporary hand-off from deleted foundry.css (removed in Room 8 when DistributionDevPanel migrates). */
+.fnd-dev-btn {
+  --fnd-tone: var(--accent);
+  border-color: color-mix(in srgb, var(--fnd-tone) var(--fnd-border-mix, 50%), transparent);
+  color: color-mix(in srgb, var(--fnd-tone) var(--fnd-color-mix, 100%), transparent);
+}
+.fnd-dev-btn:not(.fnd-dev-btn--accent-ghost) {
+  background-color: color-mix(in srgb, var(--fnd-tone) var(--fnd-bg-mix, 10%), transparent);
+}
+.fnd-dev-btn--warn { --fnd-tone: var(--warn); }
+.fnd-dev-btn--accent { --fnd-tone: var(--accent); }
+.fnd-dev-btn--accent-ghost { --fnd-tone: var(--accent); --fnd-border-mix: 30%; --fnd-color-mix: 80%; --fnd-bg-mix: 0%; --fnd-bg-mix-hover: 10%; }
 .fnd-dev-btn:hover {
   background-color: color-mix(in srgb, var(--fnd-tone) var(--fnd-bg-mix-hover, 15%), transparent);
 }

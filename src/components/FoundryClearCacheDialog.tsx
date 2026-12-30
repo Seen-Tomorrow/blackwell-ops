@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
+import styles from "./FoundryClearCacheDialog.module.css";
 
 interface FoundryClearCacheDialogProps {
   open: boolean;
@@ -56,61 +57,61 @@ export default function FoundryClearCacheDialog({
   // positioned/scaled against that transformed ancestor instead of the viewport.
   return createPortal(
     <div
-      className="fnd-cache-dialog-scrim"
+      className={styles.scrim}
       role="presentation"
       onClick={() => { if (!busy) onCancel(); }}
     >
       <div
-        className="fnd-cache-dialog"
+        className={styles.dialog}
         role="dialog"
         aria-modal="true"
         aria-labelledby="fnd-clear-tree-title"
         onClick={(event) => event.stopPropagation()}
       >
-        <header className="fnd-cache-dialog__header" id="fnd-clear-tree-title">
+        <header className={styles.header} id="fnd-clear-tree-title">
           <span aria-hidden>⚠</span> {title}
         </header>
 
-        <div className="fnd-cache-dialog__body">
-          <p className="fnd-cache-dialog__target">
+        <div className={styles.body}>
+          <p className={styles.target}>
             {providerLabel || providerId} <span aria-hidden>·</span> {profile.toUpperCase()}
           </p>
           {isSccache ? (
             <>
-              <p className="fnd-cache-dialog__line">
+              <p className={styles.line}>
                 Delete the shared sccache objects
-                {" "}— <span className="fnd-cache-dialog__size">{sizeLabel}</span>
+                {" "}— <span className={styles.size}>{sizeLabel}</span>
               </p>
-              <p className="fnd-cache-dialog__meta">
+              <p className={styles.meta}>
                 Used by every Foundry build, not just this engine.
               </p>
-              <p className="fnd-cache-dialog__note">
+              <p className={styles.note}>
                 The <strong>build tree stays</strong>. sccache stops while the folder is
                 removed, then starts again on the next build and refills as needed.
               </p>
             </>
           ) : (
             <>
-              <p className="fnd-cache-dialog__line">
-                Delete <span className="fnd-cache-dialog__path">work/build-{profile}</span>
-                {" "}— <span className="fnd-cache-dialog__size">{sizeLabel}</span>
+              <p className={styles.line}>
+                Delete <span className={styles.path}>work/build-{profile}</span>
+                {" "}— <span className={styles.size}>{sizeLabel}</span>
               </p>
-              <p className="fnd-cache-dialog__meta">
-                All profiles currently use {workTotalLabel} under <span className="fnd-cache-dialog__path">work/</span>.
+              <p className={styles.meta}>
+                All profiles currently use {workTotalLabel} under <span className={styles.path}>work/</span>.
               </p>
-              <p className="fnd-cache-dialog__note">
+              <p className={styles.note}>
                 The next build configures and compiles from scratch. The <strong>sccache object cache is not touched</strong>.
                 {" "}This can take a few seconds on a large tree.
               </p>
             </>
           )}
-          {error && <p className="fnd-cache-dialog__error" role="alert">{error}</p>}
+          {error && <p className={styles.error} role="alert">{error}</p>}
         </div>
 
-        <footer className="fnd-cache-dialog__footer">
+        <footer className={styles.footer}>
           <button
             type="button"
-            className="fnd-cache-dialog__btn"
+            className={styles.btn}
             onClick={onCancel}
             disabled={busy}
             autoFocus
@@ -119,7 +120,7 @@ export default function FoundryClearCacheDialog({
           </button>
           <button
             type="button"
-            className="fnd-cache-dialog__btn fnd-cache-dialog__btn--danger"
+            className={`${styles.btn} ${styles.btnDanger}`}
             onClick={onConfirm}
             disabled={busy}
           >

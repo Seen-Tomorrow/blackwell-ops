@@ -1,0 +1,31 @@
+/* Co-located styles for FoundryEnginePicker (replaces .fnd-engine-picker* from foundry-page.css). */
+
+.picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  background: var(--surface-sunken);
+}
+
+.btn {
+  padding: 0.3rem 0.7rem;
+  border-radius: 1px;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.btn:hover {
+  color: var(--text);
+}
+
+.btnActive {
+  background: color-mix(in srgb, var(--fnd-accent, var(--solid-bg)) 18%, transparent);
+  color: var(--fnd-accent, var(--solid-bg));
+}

@@ -1,4 +1,5 @@
 import type { ProviderConfig } from "../lib/types";
+import styles from "./FoundryEnginePicker.module.css";
 
 interface FoundryEnginePickerProps {
   providers: ProviderConfig[];
@@ -21,14 +22,12 @@ export default function FoundryEnginePicker({
   ariaLabel = "Engine",
 }: FoundryEnginePickerProps) {
   return (
-    <div className="fnd-engine-picker" role="group" aria-label={ariaLabel}>
+    <div className={styles.picker} role="group" aria-label={ariaLabel}>
       {providers.map((provider) => (
         <button
           key={provider.id}
           type="button"
-          className={`fnd-engine-picker__btn${
-            provider.id === value ? " fnd-engine-picker__btn--active" : ""
-          }`}
+          className={`${styles.btn}${provider.id === value ? ` ${styles.btnActive}` : ""}`}
           aria-pressed={provider.id === value}
           onClick={() => onChange(provider.id)}
         >

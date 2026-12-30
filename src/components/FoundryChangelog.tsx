@@ -1,6 +1,7 @@
 import { Fragment, type ReactNode } from "react";
 import { open } from "@tauri-apps/plugin-shell";
 import type { FoundryChangelog, FoundryCommitChangelog } from "../lib/types";
+import styles from "./FoundryChangelog.module.css";
 
 function openExternal(url: string): void {
   if (!/^https?:\/\//i.test(url)) return;
@@ -25,7 +26,7 @@ function renderInline(text: string): ReactNode[] {
         <button
           key={`link-${key++}`}
           type="button"
-          className="fnd-changelog__link"
+          className={styles.link}
           onClick={() => openExternal(url)}
           title={url}
         >
@@ -82,7 +83,7 @@ function renderMarkdown(markdown: string): ReactNode[] {
   };
   const flushCode = () => {
     if (code.length === 0) return;
-    blocks.push(<pre key={`pre-${key++}`} className="fnd-changelog__code">{code.join("\n")}</pre>);
+    blocks.push(<pre key={`pre-${key++}`} className={styles.code}>{code.join("\n")}</pre>);
     code = [];
   };
   const flushAll = () => {
@@ -118,7 +119,7 @@ function renderMarkdown(markdown: string): ReactNode[] {
     if (/^=+$/.test(next) || /^-{2,}$/.test(next)) {
       flushAll();
       blocks.push(
-        <h3 key={`h-${key++}`} className="fnd-changelog__heading">
+        <h3 key={`h-${key++}`} className={styles.heading}>
           {renderInline(line.trim())}
         </h3>,
       );
@@ -130,7 +131,7 @@ function renderMarkdown(markdown: string): ReactNode[] {
       flushAll();
       const Tag = heading[1].length <= 2 ? "h3" : "h4";
       blocks.push(
-        <Tag key={`h-${key++}`} className="fnd-changelog__heading">
+        <Tag key={`h-${key++}`} className={styles.heading}>
           {renderInline(heading[2])}
         </Tag>,
       );
@@ -154,7 +155,7 @@ function renderMarkdown(markdown: string): ReactNode[] {
     if (/^\s*>\s?/.test(line)) {
       flushAll();
       blocks.push(
-        <blockquote key={`q-${key++}`} className="fnd-changelog__quote">
+        <blockquote key={`q-${key++}`} className={styles.quote}>
           {renderInline(line.replace(/^\s*>\s?/, ""))}
         </blockquote>,
       );
@@ -162,7 +163,7 @@ function renderMarkdown(markdown: string): ReactNode[] {
     }
     if (/^\s*---+\s*$/.test(line)) {
       flushAll();
-      blocks.push(<hr key={`hr-${key++}`} className="fnd-changelog__rule" />);
+      blocks.push(<hr key={`hr-${key++}`} className={styles.rule} />);
       continue;
     }
     flushList();
@@ -187,27 +188,27 @@ export default function FoundryChangelogPane({ changelog }: { changelog: Foundry
       })
     : "";
   return (
-    <div className="fnd-changelog">
-      <div className="fnd-changelog__head">
-        <div className="fnd-changelog__title">
-          <span className="fnd-changelog__tag">{changelog.tag}</span>
+    <div className={styles.changelog}>
+      <div className={styles.head}>
+        <div className={styles.title}>
+          <span className={styles.tag}>{changelog.tag}</span>
           {changelog.name && changelog.name !== changelog.tag && (
-            <span className="fnd-changelog__name">{changelog.name}</span>
+            <span className={styles.name}>{changelog.name}</span>
           )}
-          {published && <span className="fnd-changelog__date">{published}</span>}
+          {published && <span className={styles.date}>{published}</span>}
         </div>
         <button
           type="button"
-          className="fnd-changelog__open"
+          className={styles.open}
           onClick={() => openExternal(changelog.htmlUrl)}
         >
           OPEN ON GITHUB ↗
         </button>
       </div>
-      <div className="fnd-changelog__body">
+      <div className={styles.body}>
         {changelog.body.trim()
           ? renderMarkdown(changelog.body)
-          : <p className="fnd-changelog__empty">This release has no notes.</p>}
+          : <p className={styles.empty}>This release has no notes.</p>}
       </div>
     </div>
   );
@@ -244,48 +245,48 @@ export function FoundryCommitChangelogPane({
         : `${changelog.totalCommits} COMMITS`;
 
   return (
-    <div className="fnd-changelog">
-      <div className="fnd-changelog__head">
-        <div className="fnd-changelog__title">
-          <span className="fnd-changelog__tag">{rangeLabel}</span>
-          <span className="fnd-changelog__date">{countLabel}</span>
+    <div className={styles.changelog}>
+      <div className={styles.head}>
+        <div className={styles.title}>
+          <span className={styles.tag}>{rangeLabel}</span>
+          <span className={styles.date}>{countLabel}</span>
         </div>
         <button
           type="button"
-          className="fnd-changelog__open"
+          className={styles.open}
           onClick={() => openExternal(changelog.compareUrl)}
         >
           OPEN ON GITHUB ↗
         </button>
       </div>
-      <div className="fnd-changelog__body fnd-commit-list">
+      <div className={`${styles.body} ${styles.commitList}`}>
         {changelog.commits.length === 0 ? (
-          <p className="fnd-changelog__empty">No commit details available.</p>
+          <p className={styles.empty}>No commit details available.</p>
         ) : (
           changelog.commits.map((commit) => {
             const commitDate = formatShortDate(commit.date);
             return (
-              <article key={commit.sha} className="fnd-commit-item">
-                <div className="fnd-commit-item__head">
+              <article key={commit.sha} className={styles.commitItem}>
+                <div className={styles.commitHead}>
                   <button
                     type="button"
-                    className="fnd-commit-item__sha"
+                    className={styles.commitSha}
                     onClick={() => openExternal(commit.htmlUrl)}
                     title={commit.htmlUrl}
                   >
                     {commit.shortSha}
                   </button>
-                  <strong className="fnd-commit-item__subject">
+                  <strong className={styles.commitSubject}>
                     {commit.subject || "(no subject)"}
                   </strong>
                   {(commit.author || commitDate) && (
-                    <span className="fnd-commit-item__meta">
+                    <span className={styles.commitMeta}>
                       {[commit.author, commitDate].filter(Boolean).join(" · ")}
                     </span>
                   )}
                 </div>
                 {commit.body.trim() && (
-                  <div className="fnd-commit-item__body">
+                  <div className={styles.commitBody}>
                     {renderMarkdown(commit.body)}
                   </div>
                 )}

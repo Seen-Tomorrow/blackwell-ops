@@ -210,7 +210,7 @@ export default function EngineConfig() {
                   {mode.installed ? (
                     <>
                       <div className={styles.activeVersion}>
-                        <EngineVersionLabel version={mode.version} />
+                        <EngineVersionLabel version={mode.version} badgeSize="tiny" />
                       </div>
                       <div className={styles.activeMeta}>
                         {mode.sourceBuildDate
@@ -296,7 +296,7 @@ export default function EngineConfig() {
                             </div>
                             <div className={styles.sourceIdentity}>
                               {source.available ? (
-                                <EngineVersionLabel version={source.version} />
+                                <EngineVersionLabel version={source.version} badgeSize="micro" />
                               ) : (
                                 <span>Not present on disk</span>
                               )}

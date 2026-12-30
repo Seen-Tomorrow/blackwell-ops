@@ -1,0 +1,209 @@
+/* Co-located styles for FoundryCachePanel (replaces .fnd-cache* and .foundry-clear-cache-btn). */
+
+.summary {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid color-mix(in srgb, var(--border) 45%, transparent);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--text) 3%, var(--surface-sunken));
+  font-family: var(--font-mono);
+}
+
+.summaryLabel {
+  color: var(--text-muted);
+  font-size: var(--type-micro);
+  letter-spacing: 0.16em;
+}
+
+.summaryState {
+  color: var(--text);
+  font-size: var(--type-label);
+  font-variant-numeric: tabular-nums;
+}
+
+.summaryStateWarm {
+  color: var(--accent);
+}
+
+.summarySccache {
+  padding-left: 0.55rem;
+  border-left: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 70%, transparent);
+  font-size: var(--type-label);
+  letter-spacing: 0.08em;
+}
+
+.summarySccacheOn {
+  color: var(--accent);
+}
+
+.summaryInstall {
+  padding: 0.12rem 0.45rem;
+  border: 1px solid color-mix(in srgb, var(--warn) 55%, transparent);
+  border-radius: 2px;
+  color: var(--warn);
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  letter-spacing: 0.08em;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.summaryInstall:hover:not(:disabled) {
+  border-color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+}
+
+.summaryInstall:disabled {
+  opacity: 0.5;
+}
+
+.summaryManage {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  letter-spacing: 0.08em;
+}
+
+.summaryManage:hover {
+  color: var(--warn);
+}
+
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: calc(0.5rem * var(--text-scale, 1));
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--border) 40%, transparent);
+  background: color-mix(in srgb, var(--text) 6%, var(--surface-sunken));
+  padding: 0.375rem 0.5rem;
+}
+
+.block {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.blockHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: calc(0.75rem * var(--text-scale, 1));
+}
+
+.blockMeta {
+  min-width: 0;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  flex-shrink: 0;
+}
+
+.divider {
+  height: 1px;
+  background: color-mix(in srgb, var(--border) 40%, transparent);
+}
+
+.title {
+  margin: 0;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.path {
+  color: var(--info);
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.body {
+  margin: 0.125rem 0 0;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  line-height: 1.625;
+}
+
+.stateWarm {
+  color: var(--accent);
+}
+
+.stateCold {
+  color: var(--text-muted);
+}
+
+.clearBtn {
+  flex-shrink: 0;
+  padding: 0.25rem 0.5rem;
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, color-mix(in srgb, var(--accent) 26%, var(--border-subtle)) 55%);
+  background: color-mix(in srgb, var(--danger) 8%, color-mix(in srgb, var(--accent) 7%, transparent) 92%);
+  color: var(--danger);
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.clearBtn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--danger) 65%, color-mix(in srgb, var(--accent) 26%, var(--border-subtle)) 35%);
+  background: color-mix(in srgb, var(--danger) 14%, color-mix(in srgb, var(--accent) 7%, transparent) 86%);
+}
+
+.clearBtn:disabled {
+  opacity: 0.5;
+}
+
+.installBtn {
+  flex-shrink: 0;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid color-mix(in srgb, var(--warn) 55%, transparent);
+  border-radius: 2px;
+  color: var(--warn);
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  letter-spacing: 0.06em;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.installBtn:hover:not(:disabled) {
+  border-color: var(--warn);
+}
+
+.installBtn:disabled {
+  opacity: 0.5;
+}
+
+.note {
+  margin: 0.25rem 0 0;
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  line-height: 1.375;
+  color: var(--text-muted);
+}
+
+.error {
+  margin: 0.25rem 0 0;
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  color: var(--danger);
+}
+
+.pathLine {
+  margin: 0.125rem 0 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  color: color-mix(in srgb, var(--text-muted) 55%, transparent);
+}

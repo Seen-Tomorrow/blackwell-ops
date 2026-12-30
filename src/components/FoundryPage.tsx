@@ -11,7 +11,7 @@ import { useFoundry } from "../hooks/useFoundry";
 import { ENV_META, ENV_ORDER, normalizeBinaryProfile, type Env } from "../lib/foundry_constants";
 import { loadFoundryMode, saveFoundryMode } from "../lib/storage";
 import { phaseKey, phaseLabel } from "../lib/foundryPhases";
-import "../styles/foundry-page.css";
+import styles from "./FoundryPage.module.css";
 
 interface FoundryPageProps {
   providers: ProviderConfig[];
@@ -94,15 +94,20 @@ export default function FoundryPage({
 
   const meta = useMemo(() => {
     if (!buildProgress) {
-      return <span className="fnd-page-status fnd-page-status--idle">IDLE</span>;
+      return <span className={`${styles.status} ${styles.statusIdle}`}>IDLE</span>;
     }
     const key = phaseKey(buildProgress.step);
     if (!buildProgress.buildId) {
-      return <span className="fnd-page-status fnd-page-status--active">STARTING</span>;
+      return <span className={`${styles.status} ${styles.statusActive}`}>STARTING</span>;
     }
-    const tone = key === "complete" ? "complete" : key === "error" ? "error" : "active";
+    const toneClass =
+      key === "complete"
+        ? styles.statusComplete
+        : key === "error"
+          ? styles.statusError
+          : styles.statusActive;
     return (
-      <span className={`fnd-page-status fnd-page-status--${tone}`}>
+      <span className={`${styles.status} ${toneClass}`}>
         {key === "complete"
           ? "DONE"
           : key === "error"
@@ -115,33 +120,29 @@ export default function FoundryPage({
   }, [buildProgress]);
 
   return (
-    <div className="h-full flex flex-col overflow-hidden" data-foundry-page>
+    <div className={styles.page}>
       <TabPageHeader title="FOUNDRY" meta={meta} />
 
-      <div
-        className={`flex-1 min-h-0 ${
-          subTab === "log" ? "overflow-hidden" : "overflow-y-auto custom-scrollbar"
-        }`}
-      >
-        <div className={subTab === "log" ? "h-full min-h-0 flex flex-col px-4 pt-2 pb-3" : "fnd-page-scroll"}>
+      <div className={subTab === "log" ? styles.logHost : `${styles.scrollHost} custom-scrollbar`}>
+        <div className={subTab === "log" ? styles.logWrap : styles.scroll}>
           {subTab === "log" ? (
             <FoundryLogView />
           ) : !provider ? (
-            <section className="industrial-panel-face fnd-page-card">
-              <p className="fnd-page-kicker">NO ENGINES CONFIGURED</p>
-              <h3 className="fnd-page-title">Add an engine first.</h3>
-              <p className="fnd-page-copy">
+            <section className={`industrial-panel-face ${styles.card}`}>
+              <p className={styles.kicker}>NO ENGINES CONFIGURED</p>
+              <h3 className={styles.title}>Add an engine first.</h3>
+              <p className={styles.copy}>
                 Foundry builds a provider from CONFIG → ENGINE. Add one there, then come back.
               </p>
-              <button type="button" className="fnd-form__btn fnd-form__btn--primary" onClick={onOpenEngine}>
+              <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={onOpenEngine}>
                 GO TO ENGINE
               </button>
             </section>
           ) : subTab === "cache" ? (
-            <section className="industrial-panel-face fnd-page-card">
-              <div className="fnd-form__target">
-                <div className="fnd-form__field">
-                  <span className="fnd-form__label">ENGINE</span>
+            <section className={`industrial-panel-face ${styles.card}`}>
+              <div className={styles.target}>
+                <div className={styles.field}>
+                  <span className={styles.label}>ENGINE</span>
                   <FoundryEnginePicker
                     providers={providers}
                     value={provider.id}
@@ -149,14 +150,14 @@ export default function FoundryPage({
                     ariaLabel="Cache engine"
                   />
                 </div>
-                <div className="fnd-form__field">
-                  <span className="fnd-form__label">PROFILE</span>
-                  <div className="fnd-mode" role="group" aria-label="Cache profile">
+                <div className={styles.field}>
+                  <span className={styles.label}>PROFILE</span>
+                  <div className={styles.mode} role="group" aria-label="Cache profile">
                     {ENV_ORDER.map((option) => (
                       <button
                         key={option}
                         type="button"
-                        className={`fnd-mode__btn${cacheProfile === option ? " fnd-mode__btn--active" : ""}`}
+                        className={`${styles.modeBtn}${cacheProfile === option ? ` ${styles.modeBtnActive}` : ""}`}
                         aria-pressed={cacheProfile === option}
                         onClick={() => handleCacheProfileChange(option)}
                       >
@@ -165,11 +166,11 @@ export default function FoundryPage({
                     ))}
                   </div>
                 </div>
-                <span className="fnd-form__meta">
+                <span className={styles.meta}>
                   CACHE · CUDA {ENV_META[cacheProfile].cuda}
                 </span>
               </div>
-              <p className="fnd-page-copy">
+              <p className={styles.copy}>
                 The build tree is a retained CMake/ninja directory. sccache stores compiled
                 objects by content hash. They are independent: clearing the tree keeps sccache.
               </p>
@@ -185,11 +186,11 @@ export default function FoundryPage({
               />
             </section>
           ) : buildProgress ? (
-            <section className="industrial-panel-face fnd-page-card">
+            <section className={`industrial-panel-face ${styles.card}`}>
               <FoundryBuildView onOpenLog={() => onSubTabChange("log")} />
             </section>
           ) : (
-            <section className="industrial-panel-face fnd-page-card">
+            <section className={`industrial-panel-face ${styles.card}`}>
               <FoundryBuildForm
                 providers={providers}
                 provider={provider}
