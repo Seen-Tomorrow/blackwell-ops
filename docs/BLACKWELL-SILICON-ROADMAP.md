@@ -1,0 +1,95 @@
+# Blackwell (`sm_120a`) Unused Silicon & Kernel Optimization Roadmap
+
+This document tracks hardware blocks on **GB202** (**RTX PRO 6000 Blackwell Workstation** — 188 SMs, 752 TMUs, 128 MiB L2, 96 GB GDDR7 @ 1,792 GB/s, TCC; and **RTX 5090** — 170 SMs, 680 TMUs, 96 MiB L2, 32 GB GDDR7, WDDM) that sit idle or under-utilized during standard `llama.cpp` inference, our measured results so far, and the step-by-step experimental roadmap.
+
+All kernel work follows the **isolated sidecar** rule (`ggml/src/ggml-cuda/bw-*.{cu,cuh}` with minimal dispatch hooks) so upstream `llama.cpp` rebases remain trivial.
+
+---
+
+## Completed / Already Shipped (`blackwell-exp` @ `fd12d1242`)
+
+| Track | Sidecar | Hardware / Mechanism | Verified Result (GB202) |
+|---|---|---|---|
+| **Vectorized Hyper-Connections** | `bw-hc.cuh` | 128-bit `float4` loads, warp-reduced fused residual/mix | Part of Qwen4 `+4.5%` to `+31.9%` gains; bit-exact |
+| **1-Pass `Q5_K` / Fast `UE8M0` + `M_pad`** | `bw-mm-quant.cu` | Cached `cuBLASLt` MXFP8 for non-32-aligned dense GEMMs (`M=260, K=8192`) | Unlocks 80 Qwen4 `hc_*_down_inject` matrices; bit-exact |
+| **64-Aligned QSA Top-K Compaction** | `bw-topk-rows.cuh` | Compact sparse top-k KV rows aligned to 64 + skip empty blocks in `fattn-mma-f16` | Qwen4 `TG ×24 +20.3%`, DFlash2 `TG ×8 +31.9%`, DSV4.1 `PP 2K +15.8%`; exact parity |
+| **Opt-in L2 Persistence** | `bw-l2.{cuh,cu}` | `cudaAccessPropertyPersisting` (up to 80 MiB on PRO 6000 / 60 MiB on 5090) | CUDA-graph safe, default **OFF** (27-pt sweep showed dense `-4.8%`, Qwen4 flat to `-4.1%` because cuBLASLt MXFP8 already saturates full 128 MiB normal L2). Kept opt-in for further user testing. |
+| **Active `BC5` TMU KV Cache** *(tested & parked)* | Microbench only | 752 TMUs hardware BC5 decompression (`3.1×–4.3×` vs F16, `1.5×–1.8×` vs `Q4_0`) | **Architecturally blocked as a `llama.cpp` sidecar:** CUDA forbids `surf2Dwrite` on block-linear `BC1–BC7` `cudaArray_t` surfaces, conflicting with in-graph GPU `k_set_rows` KV scatter. |
+
+---
+
+## Step-by-Step Roadmap
+
+### Track #1 — 5th-Gen Tensor Core `FP4` (`2,407 TFLOPS`) & MoE Roofline Tuning
+- **Status:** **SHIPPED**
+- **Direct Silicon Roofline Measurement (RTX PRO 6000 Blackwell, `sm_120a`, 188 SMs, 1,792 GB/s GDDR7):**
+  - `mxf8f6f4 e4m3 × e4m3 (k32)`: **`1,197.6 TFLOPS`** (ridge `668 FLOPs/byte`)
+  - `mxf8f6f4 e2m1 × e4m3 (k32)` (`W4A8`): **`1,201.4 TFLOPS`** *(1× rate, NOT 2×)*
+  - `mxf8f6f4 e3m2 × e4m3 (k32)` (`W6A8`): **`1,202.7 TFLOPS`** *(1× rate, NOT 2×)*
+  - `INT8 s8 × s8 (k32)`: **`1,207.1 TOPS`**
+  - `mxf4 e2m1 × e2m1 (k64, UE8M0/32)`: **`2,406.8 TFLOPS`** (**2.00×!** ridge `1,343 FLOPs/byte`)
+  - `mxf4nvf4 e2m1 × e2m1 (k64, UE4M3/16)`: **`2,406.9 TFLOPS`** (**2.00×!**)
+- **What Shipped (2 Verified Wins):**
+  1. **Always-On Lossless MoE Roofline Fix (`bw-moe.cuh`):**
+     - Added `avg_cols >= 8` gate (`GGML_CUDA_BW_MOE_MIN_AVG_COLS`, default `8`) so `BN=16` (>80% empty tiles) no longer fires at `avg_cols = 2..3` during concurrent MoE decode (**`+7.1%` to `+16.9%` concurrent `TG ×24/×64/×96`, 100% bit-exact** on `Qwen4-35B-UD-Q8_K_XL` and `Qwen3.6-35B-UD-Q8_K_XL`).
+     - Pruned `Q6_K` and `Q8_0` from `bw_moe_type_supported()` where modern upstream INT8 MMQ now wins cleanly (**`+3.1%` to `+5.3%` PP, 100% bit-exact**), while keeping `bw-moe.cuh` active on `Q2_K`/`IQ2_*`/`IQ3_*`/`IQ4_NL` where it delivers up to **`+88.0%`** lossless prefill (`Qwen3.8-Flash-Next-IQ3_S`: `4,868 → 9,150 t/s`, `dPPL -0.0568`).
+  2. **Opt-In 2,407-TFLOPS Dense `NVFP4` / `NVFP4 MAX` Quant Repack (`bw-mm-quant.cu`, `bw-mm-fp4.cu`, `CONFIG → RUNTIME → BW QUANT`, FIT-aware):**
+     - Dense prefill (`N = 1024–2048`, `AI = 2,048–4,096`) is 100% Tensor-Core compute-bound, unlocking GB202's full 2× FP4 tier while slashing persistent repack VRAM cache by **`-33%` to `-45.4%`** (decode stays bit-exact on MMVQ).
+     - **`NVFP4` (`GGML_CUDA_BLACKWELL_FAST_QUANT_MODE=nvfp4`) — Precision-Aware Hybrid (`lm_head` + `ffn_down` on MXFP8, rest 2.4 PFLOPS NVFP4):**
+       - `Qwen3.8-27B-Q4_K_M` (PRO 6000): `PP 2K` `5,296 → 9,421 (MXFP8) →` **`12,071 t/s`** (**`+28.1%` vs MXFP8**, **`2.28×` upstream**), `dPPL +0.28` vs MMQ (only `+0.18` vs MXFP8 — cutting raw FP4 PPL delta >50%!).
+       - `Qwen3.8-27B-Q6_K` (PRO 6000): `PP 2K` `4,450 → 9,250 →` **`11,988 t/s`** (**`+29.6%` vs MXFP8**, **`2.69×` upstream**), `dPPL +0.38`.
+       - `gemma-4-31B-it-UD-Q4_K_XL` (PRO 6000): `PP 2K` `4,358 → 8,135 →` **`10,758 t/s`** (**`+32.2%` vs MXFP8**, **`2.47×` upstream**).
+       - `Qwen3.8-27B-Q4_K_M` (**RTX 5090 32 GiB WDDM**): `4,784 → 7,166 →` **`8,013 t/s`** (**`+11.8%` vs MXFP8**, **`+67.5%` vs upstream**).
+     - **`NVFP4 MAX` (`GGML_CUDA_BLACKWELL_FAST_QUANT_MODE=nvfp4_full`) — All Transformer Layers NVFP4 (`lm_head` MXFP8):**
+       - `Qwen3.8-27B-Q4_K_M` (PRO 6000): **`13,272 t/s`** (**`+40.9%` vs MXFP8**, **`2.51×` upstream**), repack cache **`23.08 → 12.59 GiB` (`-45.4%` / `-10.49 GiB`)**, `dPPL +0.51`.
+       - `Qwen3.8-27B-Q6_K` (PRO 6000): **`13,147 t/s`** (**`+42.1%` vs MXFP8**, **`2.95×` upstream**).
+       - `gemma-4-31B-it-UD-Q4_K_XL` (PRO 6000): **`11,895 t/s`** (**`+46.2%` vs MXFP8**, **`2.73×` upstream**; `12,206 t/s` w/ `FASTQ=1`).
+       - `Qwen3.8-27B-Q4_K_M` (**RTX 5090 32 GiB WDDM**): **`8,967 t/s`** (**`+25.1%` vs MXFP8**, **`+87.5%` vs upstream** — 89% of repack cache fits inside 32 GiB!).
+- **Disproven Track #1 Prototypes (Evaluated & Dropped Cleanly):**
+  - *`bw-moe-fp4.cuh` (`mxf4`/`nvf4` MoE grouped-GEMM on non-FP4 quants):* 256-expert MoEs at `ub=2048` sit at `AI = 114–228` (GDDR7 bandwidth-bound), yielding only `+1%–6%` PP at `dPPL +0.12–0.84`. Dropped (revisit only when native `GGML_TYPE_MXFP4` MoE models are in scope).
+  - *`RHT16` 16-point Bent-Hadamard rotation on NVFP4:* Orthogonal `Q = (1/4) H_16 D_bent` was slower and degraded `PPL` across all 3 dense models (`11.35` vs `11.18` on `Qwen3.8-27B-Q4_K_M`, `+24%` vs `+2.7%` on `gemma-4-31B`) because NVFP4 already uses fine-grained 16-element UE4M3 scales. Dropped.
+  - *2-buffer double-buffered MoE SMEM:* `-15%` slower than 1-buffer due to 4 → 2 CTAs/SM occupancy drop.
+
+---
+
+### Track #2 — Dedicated Hardware Copy Engines (Async DMA Compute/Transfer Overlap)
+- **Status:** **NEXT (Queued)**
+- **Idle Silicon:** GB202 hardware DMA Copy Engines + full-duplex PCIe Gen5 (idle while SMs execute compute).
+- **Target Bottlenecks:**
+  - **DSV4.1 Engram host-RAM lookups** (prefetching layer `L+1` host-RAM Engram rows on a dedicated DMA stream while SMs compute layer `L`).
+  - **CPU-offloaded MoE (`-ncmoe`)** async expert prefetching from 256 GB DDR5.
+  - **Async KV RAM saves / SWA checkpoints** (`cache_ram_mib`) so host saves never stall decode.
+- **Gate:** Measured wall-clock tok/s speedup on `DSV4.1 + Engram` and `-ncmoe` split workloads with zero CUDA-graph regressions.
+
+---
+
+### Track #3 — Single-CTA TMA (`cp.async.bulk` + `mbarrier`) in `bw-moe` / `bw-fattn`
+- **Status:** Queued (after Track #2)
+- **Idle Silicon:** Per-SM Blackwell **Tensor Memory Accelerator (TMA)** hardware unit (`cp.async.bulk` / `cp.async.bulk.tensor` + asynchronous transaction barriers). Currently **0 uses** in `llama.cpp-blackwell`; `bw-moe.cuh` and `bw-fattn.cu` still use Ampere per-thread `cp.async`.
+- **Expected Impact:** Realistic **+3% to +10%** SM efficiency win in SMEM/compute-bound `bw-moe` and `bw-fattn` tiles via single-thread async tile issue, reduced register pressure, and hardware zero-padding/swizzle.
+- **Hardware Constraint:** `sm_120a` (GB202) supports single-CTA TMA, **not** datacenter B200 (`sm_100a`) multi-CTA TMA multicast or `tcgen05` TMEM.
+
+---
+
+### Track #4 — 752 TMUs for Read-Only `BC6H` (2.67 bpw FP16-Range) Weights
+- **Status:** Queued (20-minute standalone microbenchmark gate first)
+- **Idle Silicon:** 752 TMUs on RTX PRO 6000 (~5.86 Tweights/s in `BC6H` 3-channel FP16 decode) / 680 TMUs on RTX 5090.
+- **Why Weights Instead of KV:** Weights are immutable after load, so host/load-time `cudaMemcpy2DToArray` into block-linear `BC6H` `cudaArray_t` is 100% legal in CUDA and CUDA-graph safe (avoiding the `surf2Dwrite` blocker that ruled out active `BC5` KV).
+- **Why `BC6H` Over `BC4`/`BC5`:** At 4.0 bpw (`BC4`/`BC5`), decode is GDDR7-bandwidth bound so ALU offload barely helps; **`BC6H`** packs 3 **floating-point** (FP16 dynamic range) weights per 8-bit texel (**2.67 bpw**), potentially beating `Q3_K` / `IQ3_XS` bandwidth with zero SM dequant ALU.
+- **Gate:** Standalone microbenchmark on real Qwen4 weight tensors comparing `BC6H` GEMV throughput (GB/s) and Rel-RMSE/perplexity vs `Q3_K` / `IQ3_XS` / `Q4_K`. Only promote to a `llama.cpp` sidecar if both bandwidth (>15%) and accuracy hold up.
+
+---
+
+### Track #5 — NVDEC / NVJPEG Hardware Media Engines for Multimodal (`VISION ON`)
+- **Status:** App-level feature backlog
+- **Idle Silicon:** 4× NVDEC / 4× NVENC (RTX PRO 6000), 2× NVDEC / 3× NVENC (RTX 5090).
+- **Scope:** No use for text LLM matmuls; valuable for zero-CPU hardware JPEG/video frame decoding directly into VRAM for `mmproj` vision pipelines (and optional zero-overhead NVENC benchmark/UI recording).
+
+---
+
+## Explicitly Ruled Out on GB202 (`sm_120a`)
+
+- **RT Cores (188 / 170):** Fixed-function 3D BVH intersection loses recall vs a 10 µs Tensor Core dot-product (`Q @ K^T`) on 128D–256D KV keys.
+- **ROPs / Rasterizers / Optical Flow Accelerator (OFA):** Fixed-function graphics/motion hardware; no LLM inference payoff.
+- **TMEM (`tcgen05`) & Multi-CTA Clusters / Distributed SMEM:** Present on datacenter Blackwell (`sm_100a`, B200/GB200), **absent on workstation/consumer GB202 (`sm_120a`)**.
+- **Previously Disproven Prototypes (do not repeat):** `bw-gdn.cuh` v1/v2 (`-1.2%` to `-2.3%`, FP32 register-bound), `bw-moe.cuh` MXFP8 on `Q4_K`/`Q5_K` (`-0.6%` to `-9.2%`), `k_bw_fattn_mxfp8_d256_qsa` (`-3.4%` to `-5.0%`, memory-bound `P@V`).

@@ -94,7 +94,7 @@ and compatible with both CUDA 13.4 (`edge`, multi-arch `sm_86;sm_89;sm_120a`) an
     `_STREAM_MIN_N` (`512` — gates uncached streaming dequant+repack + cuBLASLt to large prefill
     batches so uncached weights on 16–32 GiB consumer GPUs fall back to upstream fused `MMQ` during
     decode/SPEC verify `N = 64..384` instead of paying 4.7× VRAM traffic; cached weights still run
-    MXFP8 Tensor Cores from `MIN_N = 64`), `_QUANT_MODE` (`mxfp8`|`bf16`|`off`), `_FATTN_MODE`
+    MXFP8 Tensor Cores from `MIN_N = 64`), `_QUANT_MODE` (`mxfp8`|`nvfp4`|`nvfp4_full`|`bf16`|`off`), `_FATTN_MODE`
     (`mxfp8`|`fp16`|`off`), `_FATTN_MIN_Q` (`64`), `_FATTN_MIN_KV` (`512`), `_NVFP4_W4A8`,
     `_FP4_FASTQ` (`0`), `_REPACK_CACHE` (`1`), `_REPACK_ASYNC` (`0`), `_REPACK_FLOOR_GB`
     (`auto`: `12` GiB on `>= 64` GiB GPUs, `2` GiB on `< 64` GiB consumer GPUs such as RTX 5090
@@ -115,7 +115,9 @@ and compatible with both CUDA 13.4 (`edge`, multi-arch `sm_86;sm_89;sm_120a`) an
   - **Dense GEMM (`bw-mm.cu`, `bw-mm-fp4.cu`, `bw-mm-quant.cu`):** Handles dense `MUL_MAT` and
     `ids==nullptr` `ggml_cuda_mul_mat_q` (catching fused `up+gate+SwiGLU` with zero edits to
     `fusion.cu`) via `cuBLASLt` NVFP4 W4A4 (`CUDA_R_4F_E2M1` + `VEC16_UE4M3`), NVFP4 W4A8 (`MXFP8`),
-    `F8_E4M3`, and K/I/Q-quants (`MXFP8` default, `BF16` optional).
+    `F8_E4M3`, and K/I/Q-quants (`MXFP8` default, `NVFP4` hybrid 2.4 PFLOPS FP4 with `lm_head` +
+    `ffn_down` on MXFP8, `NVFP4 MAX` (`nvfp4_full`) all transformer layers FP4 with `-45%` repack
+    cache, `BF16` optional).
   - **Dense Repack Modes (`BW REPACK` in `CONFIG → RUNTIME`: `CACHE` | `STREAM` | `ASYNC`):**
     - *Why `CACHE` uses extra VRAM:* Low-batch decode (`N < MIN_N`) still runs bandwidth-bound on the
       original quantized weights (`Q4_K` = 0.56 B/param), while high-batch prefill (`N >= MIN_N`)
@@ -140,13 +142,14 @@ and compatible with both CUDA 13.4 (`edge`, multi-arch `sm_86;sm_89;sm_120a`) an
       launches `up` GEMM first on `main_stream` while unpacking `gate` on `repack_stream` to backfill
       idle SMs / tail waves.
   - **MoE Grouped-GEMM (`bw-moe.cuh`):** Single-launch CUDA-graph-safe fused-dequant MXFP8 MoE
-    kernel (`GGML_OP_MUL_MAT_ID`, 0 bytes repack cache). Direct silicon MMA probe measured
-    `s8.s8.s32` (`m16n8k32`) at **1,163.1 TOPS** vs `mxf8.e4m3.f32` (**1,129.2 TFLOPS**), so
-    `Q4_K`/`Q5_K`/`Q3_K`/`IQ4_XS` stay on upstream INT8 MMQ (zero regressions), while `bw-moe.cuh`
-    accelerates 9 wider/heavier-dequant formats: `IQ3_XXS` (+46.6%), `IQ3_S` (+35.1%), `IQ2_S`
-    (+28.4%), `IQ2_XS` (+25.8%), `Q8_0` (+23.3%), `Q2_K` (+17.9%), `IQ2_XXS` (+16.1%), `IQ4_NL`
-    (+15.0%), `Q6_K` (+11.7%) (18/18 accuracy checks `rel_l2 = 0.0020–0.0097`). Covers 113/120 routed
-    expert tensors on `DSV4.1-1214 UD-Q2_K_XL`.
+    kernel (`GGML_OP_MUL_MAT_ID`, 0 bytes repack cache), gated on `avg_cols >= 8`
+    (`GGML_CUDA_BW_MOE_MIN_AVG_COLS`) so empty `BN=16` tiles never fire during concurrent decode
+    (`+7.1%` to `+16.9%` bit-exact `TG ×24/×64/×96`). Direct silicon MMA probe measured `s8.s8.s32`
+    (`m16n8k32`) at **1,207 TOPS** vs `mxf8.e4m3.f32` (**1,198 TFLOPS**), so
+    `Q4_K`/`Q5_K`/`Q6_K`/`Q8_0`/`Q3_K`/`IQ4_XS` stay on upstream INT8 MMQ (zero PP or TG
+    regressions), while `bw-moe.cuh` accelerates 7 heavier-dequant formats: `Q2_K`, `IQ2_XXS`,
+    `IQ2_XS`, `IQ2_S`, `IQ3_XXS`, `IQ3_S` (up to `+88.0%` lossless PP on `Qwen3.8-Flash-Next-IQ3_S`),
+    and `IQ4_NL`.
 
 - **`ggml-master-blackwell-fattn.patch`** (`EXP`, 3 files: `bw-fattn.{cu,cuh}`, `fattn.cu +4`)
   - **Purpose:** Self-contained `sm_120a` MXFP8 FlashAttention prefill kernel (`Q >= 64`, `KV >= 512`)
@@ -501,6 +504,9 @@ and compatible with both CUDA 13.4 (`edge`, multi-arch `sm_86;sm_89;sm_120a`) an
 | `GGML_CUDA_BLACKWELL_FAST_FATTN` | inherits `FAST` | `cuda_bw_fattn` | BW MXFP8 FlashAttn | `blackwell-core` / `blackwell-fattn` |
 | `GGML_CUDA_BLACKWELL_FAST_REPACK_CACHE` | `1` (`0` for `stream`/`async`) | `cuda_bw_repack` | BW Repack (`CACHE`/`STREAM`/`ASYNC`) | `blackwell-core` / `blackwell-mm` |
 | `GGML_CUDA_BLACKWELL_FAST_REPACK_ASYNC` | `0` (`1` for `async`) | `cuda_bw_repack` | BW Repack (`ASYNC`) | `blackwell-core` / `blackwell-mm` |
+| `GGML_CUDA_BLACKWELL_FAST_QUANT_MODE` | `mxfp8` | `cuda_bw_quant_mode` | BW Quant (`MXFP8`/`NVFP4`/`NVFP4 MAX`) | `blackwell` fork (`bw-mm-quant.cu`) |
+| `GGML_CUDA_BW_MOE_MIN_AVG_COLS` | `8` | — (env) | — | `blackwell` fork (`bw-moe.cuh`) |
+| `GGML_CUDA_BW_NVFP4_PROTECT` | `5` (`nvfp4`) / `1` (`nvfp4_full`) | — (env) | — | `blackwell` fork (`bw-mm-quant.cu`) |
 | `GGML_CUDA_BW_HC` | inherits `FAST` | `cuda_bw_hc` | BW Sub-Tracks (`HC`) | `blackwell` fork (`bw-hc.cuh`) |
 | `GGML_CUDA_BW_TOPK_COMPACT` | inherits `FAST` | `cuda_bw_topk` | BW Sub-Tracks (`TOPK`) | `blackwell` fork (`bw-topk-rows.cuh`) |
 | `GGML_CUDA_BW_MM_MPAD` | inherits `FAST` | `cuda_bw_mpad` | BW Sub-Tracks (`M-PAD`) | `blackwell` fork (`bw-mm-quant.cu`) |

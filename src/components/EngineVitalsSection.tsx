@@ -892,6 +892,20 @@ export default function EngineVitalsSection({
                           BW FAST UNSUP
                         </span>
                       ) : null}
+                      {cuda?.bw_fast_enabled &&
+                      (cuda.bw_fast_quant_mode === "nvfp4" ||
+                        cuda.bw_fast_quant_mode === "nvfp4_full") ? (
+                        <span
+                          className={`${styles.kernelBadge} ${styles.kernelBadgeOk}`}
+                          title={
+                            cuda.bw_fast_quant_mode === "nvfp4_full"
+                              ? "Dense prefill 2.4 PFLOPS NVFP4 MAX (all transformer dense matmuls in NVFP4, lm_head MXFP8, -45% repack cache)"
+                              : "Dense prefill 2.4 PFLOPS hybrid NVFP4 (lm_head + ffn_down protected on MXFP8, -33% repack cache)"
+                          }
+                        >
+                          {cuda.bw_fast_quant_mode === "nvfp4_full" ? "NVFP4 MAX" : "NVFP4"}
+                        </span>
+                      ) : null}
                       {bwHcOn ? (
                         <span
                           className={`${styles.kernelBadge} ${styles.kernelBadgeOk}`}

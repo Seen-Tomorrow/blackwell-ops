@@ -55,6 +55,7 @@ type RuntimeSettingsStatus = {
   cuda_bw_moe: boolean;
   cuda_bw_fattn: boolean;
   cuda_bw_repack: "cache" | "stream" | "async";
+  cuda_bw_quant_mode: "mxfp8" | "nvfp4" | "nvfp4_full";
   cuda_bw_hc: boolean;
   cuda_bw_topk: boolean;
   cuda_bw_mpad: boolean;
@@ -186,6 +187,7 @@ export default function RuntimeConfig() {
     cuda_bw_moe?: boolean;
     cuda_bw_fattn?: boolean;
     cuda_bw_repack?: "cache" | "stream" | "async";
+    cuda_bw_quant_mode?: "mxfp8" | "nvfp4" | "nvfp4_full";
     cuda_bw_hc?: boolean;
     cuda_bw_topk?: boolean;
     cuda_bw_mpad?: boolean;
@@ -215,6 +217,7 @@ export default function RuntimeConfig() {
         cudaBwMoe: patch.cuda_bw_moe ?? status.cuda_bw_moe,
         cudaBwFattn: patch.cuda_bw_fattn ?? status.cuda_bw_fattn,
         cudaBwRepack: patch.cuda_bw_repack ?? status.cuda_bw_repack,
+        cudaBwQuantMode: patch.cuda_bw_quant_mode ?? status.cuda_bw_quant_mode,
         cudaBwHc: patch.cuda_bw_hc ?? status.cuda_bw_hc,
         cudaBwTopk: patch.cuda_bw_topk ?? status.cuda_bw_topk,
         cudaBwMpad: patch.cuda_bw_mpad ?? status.cuda_bw_mpad,
@@ -288,6 +291,11 @@ export default function RuntimeConfig() {
             {status.cuda_blackwell_fast ? (
               <span className={`${configShellStyles.pill} ${configShellStyles.pillOk}`}>
                 BW FAST ON
+                {status.cuda_bw_quant_mode === "nvfp4"
+                  ? " · NVFP4"
+                  : status.cuda_bw_quant_mode === "nvfp4_full"
+                    ? " · NVFP4 MAX"
+                    : ""}
                 {status.cuda_bw_repack !== "cache"
                   ? ` · ${status.cuda_bw_repack.toUpperCase()}`
                   : ""}
@@ -636,6 +644,7 @@ export default function RuntimeConfig() {
                       cuda_bw_moe: true,
                       cuda_bw_fattn: true,
                       cuda_bw_repack: "cache",
+                      cuda_bw_quant_mode: "mxfp8",
                       cuda_bw_hc: true,
                       cuda_bw_topk: true,
                       cuda_bw_mpad: true,
@@ -774,7 +783,7 @@ export default function RuntimeConfig() {
                   </div>
                   <div className={styles.tuningRow}>
                     <span className={styles.tuningLabel}>
-                      BW REPACK (CACHE=persistent MXFP8 · STREAM/ASYNC=0 GiB on-the-fly)
+                      BW REPACK (CACHE=persistent VRAM · STREAM/ASYNC=0 GiB on-the-fly)
                     </span>
                     <div className={styles.chipGroup}>
                       {(
@@ -790,6 +799,31 @@ export default function RuntimeConfig() {
                           active={status.cuda_bw_repack === opt.id}
                           disabled={busy}
                           onClick={() => void save({ cuda_bw_repack: opt.id })}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                  <div className={styles.tuningRow}>
+                    <span
+                      className={styles.tuningLabel}
+                      title="Dense quantized prefill Tensor Core format (decode stays bit-exact on MMVQ). MXFP8: lossless-grade 1.2 PFLOPS default. NVFP4: hybrid 2.4 PFLOPS FP4 with lm_head + ffn_down on MXFP8 (+28–32% vs MXFP8, -33% repack cache). NVFP4 MAX: all transformer layers on 2.4 PFLOPS FP4 (+41–46% vs MXFP8, -45% repack cache)."
+                    >
+                      BW QUANT (MXFP8=lossless · NVFP4=2× FP4 + ffn_down MXFP8 · NVFP4 MAX=-45% cache)
+                    </span>
+                    <div className={styles.chipGroup}>
+                      {(
+                        [
+                          { id: "mxfp8", label: "MXFP8" },
+                          { id: "nvfp4", label: "NVFP4" },
+                          { id: "nvfp4_full", label: "NVFP4 MAX" },
+                        ] as const
+                      ).map((opt) => (
+                        <Chip
+                          key={opt.id}
+                          label={opt.label}
+                          active={status.cuda_bw_quant_mode === opt.id}
+                          disabled={busy}
+                          onClick={() => void save({ cuda_bw_quant_mode: opt.id })}
                         />
                       ))}
                     </div>
