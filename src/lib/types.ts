@@ -1103,6 +1103,7 @@ export interface EngineVitalsCuda {
   bw_fast_hc?: boolean | null;
   bw_fast_topk?: boolean | null;
   bw_fast_mpad?: boolean | null;
+  bw_fast_tma?: boolean | null;
   bw_l2_persist_mb?: number | null;
   bw_fast_quant_mode: string;
   bw_fast_repack_cache_mib: number;
@@ -1111,6 +1112,14 @@ export interface EngineVitalsCuda {
   bw_fast_fattn_hits: number;
   bw_fast_fattn_fallbacks: number;
   bw_fast_fattn_last_skip: string;
+  bw_dma_enabled?: boolean | null;
+  bw_dma_pinned_calls: number;
+  bw_dma_pinned_mib: number;
+  bw_dma_multi_gpu_calls: number;
+  bw_dma_pool_hits: number;
+  bw_dma_pool_misses: number;
+  bw_dma_pool_live_mib: number;
+  bw_dma_pool_free_mib: number;
 }
 
 export interface EngineVitalsPerf {

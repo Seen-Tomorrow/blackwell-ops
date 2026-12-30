@@ -35,6 +35,9 @@ function isStaleBaseline(cur: EngineVitalsEntry, base: EngineVitalsEntry): boole
     if (cur.cuda.bw_fast_moe_hits < base.cuda.bw_fast_moe_hits) return true;
     if (cur.cuda.bw_fast_fattn_hits < base.cuda.bw_fast_fattn_hits) return true;
     if (cur.cuda.bw_fast_fattn_fallbacks < base.cuda.bw_fast_fattn_fallbacks) return true;
+    if (cur.cuda.bw_dma_pinned_calls < base.cuda.bw_dma_pinned_calls) return true;
+    if (cur.cuda.bw_dma_pool_hits < base.cuda.bw_dma_pool_hits) return true;
+    if (cur.cuda.bw_dma_pool_misses < base.cuda.bw_dma_pool_misses) return true;
   }
   if (cur.perf && base.perf) {
     if (cur.perf.graphs_reused < base.perf.graphs_reused) return true;
@@ -79,6 +82,26 @@ function applyBaseline(cur: EngineVitalsEntry, base?: EngineVitalsEntry): Engine
             cur.cuda.bw_fast_fattn_fallbacks > base.cuda.bw_fast_fattn_fallbacks
               ? cur.cuda.bw_fast_fattn_last_skip
               : "",
+          bw_dma_pinned_calls: Math.max(
+            0,
+            cur.cuda.bw_dma_pinned_calls - base.cuda.bw_dma_pinned_calls,
+          ),
+          bw_dma_pinned_mib: Math.max(
+            0,
+            cur.cuda.bw_dma_pinned_mib - base.cuda.bw_dma_pinned_mib,
+          ),
+          bw_dma_multi_gpu_calls: Math.max(
+            0,
+            cur.cuda.bw_dma_multi_gpu_calls - base.cuda.bw_dma_multi_gpu_calls,
+          ),
+          bw_dma_pool_hits: Math.max(
+            0,
+            cur.cuda.bw_dma_pool_hits - base.cuda.bw_dma_pool_hits,
+          ),
+          bw_dma_pool_misses: Math.max(
+            0,
+            cur.cuda.bw_dma_pool_misses - base.cuda.bw_dma_pool_misses,
+          ),
         }
       : cur.cuda;
   const perf =
@@ -136,6 +159,19 @@ function fmtMs(ms: number): string {
   if (ms < 10) return `${ms.toFixed(2)} ms`;
   if (ms < 1000) return `${ms.toFixed(1)} ms`;
   return `${(ms / 1000).toFixed(2)} s`;
+}
+
+function fmtMibOrGib(mib: number): string {
+  if (!Number.isFinite(mib) || mib <= 0) return "0.0 MiB";
+  if (mib >= 1024) return `${(mib / 1024).toFixed(2)} GiB`;
+  return `${mib.toFixed(1)} MiB`;
+}
+
+function fmtTransferRate(mib: number, ms: number): string {
+  if (!Number.isFinite(mib) || !Number.isFinite(ms) || mib <= 0 || ms <= 0) return "";
+  const gibPerSec = mib / 1024 / (ms / 1000);
+  if (!Number.isFinite(gibPerSec) || gibPerSec <= 0) return "";
+  return ` @ ${gibPerSec >= 10 ? gibPerSec.toFixed(1) : gibPerSec.toFixed(2)} GiB/s`;
 }
 
 function fmtSm(cc: number): string {
@@ -635,6 +671,18 @@ export default function EngineVitalsSection({
                 (cuda?.bw_fast_mpad != null
                   ? cuda.bw_fast_mpad
                   : env?.GGML_CUDA_BW_MM_MPAD !== "0");
+              const bwTmaOn = Boolean(
+                bwFastActive && cuda?.bw_fast_fattn && cuda.bw_fast_tma === true,
+              );
+              const bwDmaOn = Boolean(cuda?.bw_dma_enabled === true);
+              const dmaPoolTotal =
+                (cuda?.bw_dma_pool_hits ?? 0) + (cuda?.bw_dma_pool_misses ?? 0);
+              const dmaPoolHitPct =
+                dmaPoolTotal > 0
+                  ? Math.round(((cuda?.bw_dma_pool_hits ?? 0) / dmaPoolTotal) * 100)
+                  : null;
+              const dmaPoolHeldMib =
+                (cuda?.bw_dma_pool_live_mib ?? 0) + (cuda?.bw_dma_pool_free_mib ?? 0);
               const bwL2PersistMb =
                 cuda?.bw_l2_persist_mb != null
                   ? cuda.bw_l2_persist_mb
@@ -720,7 +768,7 @@ export default function EngineVitalsSection({
                         className={`${styles.val} ${(srv?.n_checkpoints ?? 0) > 0 ? styles.valWarn : ""}`}
                       >
                         {srv && srv.n_checkpoints > 0
-                          ? `${srv.n_checkpoints} · ${fmtMs(srv.total_checkpoint_ms)} total (last ${srv.last_checkpoint_mib.toFixed(1)} MiB)`
+                          ? `${srv.n_checkpoints} · ${fmtMs(srv.total_checkpoint_ms)} total (last ${fmtMibOrGib(srv.last_checkpoint_mib)}${fmtTransferRate(srv.last_checkpoint_mib, srv.last_checkpoint_ms)})`
                           : `0 (limit ${cfg?.n_ctx_checkpoints ?? 0})`}
                       </span>
                     </div>
@@ -731,7 +779,7 @@ export default function EngineVitalsSection({
                         className={`${styles.val} ${(srv?.n_prompt_saves ?? 0) > 0 ? styles.valWarn : ""}`}
                       >
                         {srv && srv.n_prompt_saves > 0
-                          ? `${srv.n_prompt_saves} · ${fmtMs(srv.total_prompt_save_ms)} total (last ${srv.last_prompt_save_mib.toFixed(1)} MiB)`
+                          ? `${srv.n_prompt_saves} · ${fmtMs(srv.total_prompt_save_ms)} total (last ${fmtMibOrGib(srv.last_prompt_save_mib)}${fmtTransferRate(srv.last_prompt_save_mib, srv.last_prompt_save_ms)})`
                           : `0 (ram ${cfg?.cache_ram_mib ?? 0} MiB)`}
                       </span>
                     </div>
@@ -930,6 +978,22 @@ export default function EngineVitalsSection({
                           M-PAD
                         </span>
                       ) : null}
+                      {bwTmaOn ? (
+                        <span
+                          className={`${styles.kernelBadge} ${styles.kernelBadgeOk}`}
+                          title="Single-CTA TMA (cp.async.bulk + hardware sleep-wait mbarrier + zero-padding XOR-swizzled SMEM) in bw-fattn (D=64/128/256/512)"
+                        >
+                          TMA
+                        </span>
+                      ) : null}
+                      {bwDmaOn ? (
+                        <span
+                          className={`${styles.kernelBadge} ${styles.kernelBadgeOk}`}
+                          title={`Dedicated hardware Copy Engines + reusable pinned state pool (bw-dma): ${(cuda?.bw_dma_pinned_calls ?? 0).toLocaleString("en-US")} transfers (${fmtMibOrGib(cuda?.bw_dma_pinned_mib ?? 0)} moved${(cuda?.bw_dma_multi_gpu_calls ?? 0) > 0 ? `, ${(cuda?.bw_dma_multi_gpu_calls ?? 0).toLocaleString("en-US")} multi-GPU` : ""})${dmaPoolHitPct != null ? ` · pool ${dmaPoolHitPct}% hit (${(cuda?.bw_dma_pool_hits ?? 0).toLocaleString("en-US")}/${dmaPoolTotal.toLocaleString("en-US")})` : ""} · ${fmtMibOrGib(cuda?.bw_dma_pool_live_mib ?? 0)} live / ${fmtMibOrGib(cuda?.bw_dma_pool_free_mib ?? 0)} warm`}
+                        >
+                          DMA
+                        </span>
+                      ) : null}
                       {bwL2PersistMb > 0 ? (
                         <span
                           className={`${styles.kernelBadge} ${styles.kernelBadgeOk}`}
@@ -979,7 +1043,7 @@ export default function EngineVitalsSection({
                         }`}
                         title={
                           cuda?.bw_fast_enabled
-                            ? `quant: ${cuda.bw_fast_quant_mode || "mxfp8"} · MM hits: ${cuda.bw_fast_mm_hits.toLocaleString("en-US")} · MOE hits: ${cuda.bw_fast_moe_hits.toLocaleString("en-US")} · FA hits: ${cuda.bw_fast_fattn_hits.toLocaleString("en-US")} · FA fallbacks: ${cuda.bw_fast_fattn_fallbacks.toLocaleString("en-US")}${cuda.bw_fast_fattn_last_skip ? ` (last skip: ${cuda.bw_fast_fattn_last_skip})` : ""} · repack cache: ${cuda.bw_fast_repack_cache_mib.toFixed(1)} MiB`
+                            ? `quant: ${cuda.bw_fast_quant_mode || "mxfp8"} · MM hits: ${cuda.bw_fast_mm_hits.toLocaleString("en-US")} · MOE hits: ${cuda.bw_fast_moe_hits.toLocaleString("en-US")} · FA hits: ${cuda.bw_fast_fattn_hits.toLocaleString("en-US")}${bwTmaOn ? " (TMA)" : ""} · FA fallbacks: ${cuda.bw_fast_fattn_fallbacks.toLocaleString("en-US")}${cuda.bw_fast_fattn_last_skip ? ` (last skip: ${cuda.bw_fast_fattn_last_skip})` : ""} · repack cache: ${fmtMibOrGib(cuda.bw_fast_repack_cache_mib)}${bwDmaOn ? ` · DMA: ${cuda.bw_dma_pinned_calls.toLocaleString("en-US")} calls (${fmtMibOrGib(cuda.bw_dma_pinned_mib)}${cuda.bw_dma_multi_gpu_calls > 0 ? `, ${cuda.bw_dma_multi_gpu_calls.toLocaleString("en-US")} mGPU` : ""}${dmaPoolHitPct != null ? `, ${dmaPoolHitPct}% pool hit` : ""}, ${fmtMibOrGib(cuda.bw_dma_pool_live_mib)} live / ${fmtMibOrGib(cuda.bw_dma_pool_free_mib)} warm)` : ""}`
                             : undefined
                         }
                       >
@@ -1006,11 +1070,15 @@ export default function EngineVitalsSection({
                                       : cuda.bw_fast_fattn_hits > 0
                                         ? `FA ${cuda.bw_fast_fattn_hits.toLocaleString("en-US")}`
                                         : "FA ON";
-                                  const cacheStr =
-                                    cuda.bw_fast_repack_cache_mib >= 1024
-                                      ? `${(cuda.bw_fast_repack_cache_mib / 1024).toFixed(2)} GiB`
-                                      : `${cuda.bw_fast_repack_cache_mib.toFixed(1)} MiB`;
-                                  return `${mmStr}${moeStr} · ${faStr} · ${cacheStr}`;
+                                  const cacheStr = fmtMibOrGib(cuda.bw_fast_repack_cache_mib);
+                                  const dmaStr = !bwDmaOn
+                                    ? ""
+                                    : cuda.bw_dma_pinned_calls > 0
+                                      ? ` · DMA ${cuda.bw_dma_pinned_calls.toLocaleString("en-US")} (${fmtMibOrGib(cuda.bw_dma_pinned_mib)}${dmaPoolHitPct != null ? ` · ${dmaPoolHitPct}%` : ""})`
+                                      : dmaPoolHeldMib > 0
+                                        ? ` · DMA ${fmtMibOrGib(dmaPoolHeldMib)} pin`
+                                        : "";
+                                  return `${mmStr}${moeStr} · ${faStr} · ${cacheStr}${dmaStr}`;
                                 })()}
                       </span>
                     </div>

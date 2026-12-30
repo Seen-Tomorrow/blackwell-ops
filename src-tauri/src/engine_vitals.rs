@@ -89,6 +89,8 @@ pub struct EngineVitalsCuda {
     #[serde(default)]
     pub bw_fast_mpad: Option<bool>,
     #[serde(default)]
+    pub bw_fast_tma: Option<bool>,
+    #[serde(default)]
     pub bw_l2_persist_mb: Option<i32>,
     #[serde(default)]
     pub bw_fast_quant_mode: String,
@@ -104,6 +106,22 @@ pub struct EngineVitalsCuda {
     pub bw_fast_fattn_fallbacks: u64,
     #[serde(default)]
     pub bw_fast_fattn_last_skip: String,
+    #[serde(default)]
+    pub bw_dma_enabled: Option<bool>,
+    #[serde(default)]
+    pub bw_dma_pinned_calls: u64,
+    #[serde(default)]
+    pub bw_dma_pinned_mib: f64,
+    #[serde(default)]
+    pub bw_dma_multi_gpu_calls: u64,
+    #[serde(default)]
+    pub bw_dma_pool_hits: u64,
+    #[serde(default)]
+    pub bw_dma_pool_misses: u64,
+    #[serde(default)]
+    pub bw_dma_pool_live_mib: f64,
+    #[serde(default)]
+    pub bw_dma_pool_free_mib: f64,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -334,19 +352,33 @@ pub fn format_session_summary(tag: &str, port: u16, snap: &EngineVitalsSnapshot)
             } else {
                 String::new()
             };
+            let tma_tag = if c.bw_fast_tma == Some(true) { " tma" } else { "" };
+            let dma_tag = if c.bw_dma_enabled == Some(true) {
+                format!(
+                    " dma={}({:.0}MiB pool={}/{})",
+                    c.bw_dma_pinned_calls,
+                    c.bw_dma_pinned_mib,
+                    c.bw_dma_pool_hits,
+                    c.bw_dma_pool_hits + c.bw_dma_pool_misses
+                )
+            } else {
+                String::new()
+            };
             format!(
-                "on({} mm={} moe={} fa={} fb={}{} cache={:.1}MiB)",
+                "on({}{} mm={} moe={} fa={} fb={}{} cache={:.1}MiB{})",
                 if c.bw_fast_quant_mode.is_empty() {
                     "mxfp8"
                 } else {
                     &c.bw_fast_quant_mode
                 },
+                tma_tag,
                 c.bw_fast_mm_hits,
                 c.bw_fast_moe_hits,
                 c.bw_fast_fattn_hits,
                 c.bw_fast_fattn_fallbacks,
                 skip,
-                c.bw_fast_repack_cache_mib
+                c.bw_fast_repack_cache_mib,
+                dma_tag
             )
         };
         format!(
@@ -659,13 +691,22 @@ mod tests {
                 "bw_fast_enabled": true,
                 "bw_fast_mm": true,
                 "bw_fast_fattn": true,
+                "bw_fast_tma": true,
                 "bw_fast_quant_mode": "mxfp8",
                 "bw_fast_repack_cache_mib": 15211.8,
                 "bw_fast_mm_hits": 2496,
                 "bw_fast_moe_hits": 640,
                 "bw_fast_fattn_hits": 256,
                 "bw_fast_fattn_fallbacks": 0,
-                "bw_fast_fattn_last_skip": ""
+                "bw_fast_fattn_last_skip": "",
+                "bw_dma_enabled": true,
+                "bw_dma_pinned_calls": 12,
+                "bw_dma_pinned_mib": 4096.5,
+                "bw_dma_multi_gpu_calls": 6,
+                "bw_dma_pool_hits": 10,
+                "bw_dma_pool_misses": 2,
+                "bw_dma_pool_live_mib": 1802.0,
+                "bw_dma_pool_free_mib": 512.0
             },
             "perf": {
                 "graphs_reused": 1417,
@@ -731,6 +772,15 @@ mod tests {
         assert_eq!(cuda.bw_fast_fattn_hits, 256);
         assert_eq!(cuda.bw_fast_fattn_fallbacks, 0);
         assert_eq!(cuda.bw_fast_fattn_last_skip, "");
+        assert_eq!(cuda.bw_fast_tma, Some(true));
+        assert_eq!(cuda.bw_dma_enabled, Some(true));
+        assert_eq!(cuda.bw_dma_pinned_calls, 12);
+        assert!((cuda.bw_dma_pinned_mib - 4096.5).abs() < 0.01);
+        assert_eq!(cuda.bw_dma_multi_gpu_calls, 6);
+        assert_eq!(cuda.bw_dma_pool_hits, 10);
+        assert_eq!(cuda.bw_dma_pool_misses, 2);
+        assert!((cuda.bw_dma_pool_live_mib - 1802.0).abs() < 0.01);
+        assert!((cuda.bw_dma_pool_free_mib - 512.0).abs() < 0.01);
         assert_eq!(parsed.perf.graphs_reused, 1417);
         assert_eq!(parsed.config.n_ubatch, 1024);
         assert_eq!(parsed.env.ggml_cuda_graph_debug.as_deref(), Some("1"));
