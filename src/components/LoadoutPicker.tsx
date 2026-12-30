@@ -10,6 +10,7 @@ import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { cachedInvoke, hfCooldownMs, noteHfError } from "../lib/hfCache";
 import type { CompanionCandidate, CompanionRole, CompanionSlot, RepoCompanion } from "../lib/types";
+import styles from "./LoadoutPicker.module.css";
 
 export interface LocalFileRow {
   key: string;
@@ -386,23 +387,36 @@ export default function LoadoutPicker({
   const incompatCount = localList.length - compatibleLocal.length;
   const visibleLocal = showAllLocal ? localList : compatibleLocal;
 
+  const quantTierClass = (tier: ReturnType<typeof quantBadgeTier>) =>
+    tier === "fp"
+      ? styles.quantFp
+      : tier === "q8"
+        ? styles.quantQ8
+        : tier === "q56"
+          ? styles.quantQ56
+          : tier === "q4"
+            ? styles.quantQ4
+            : tier === "qlow"
+              ? styles.quantQlow
+              : "";
+
   return (
-    <div className="gp-scrim" onClick={onClose}>
+    <div className={styles.scrim} onClick={onClose}>
       <div
-        className="gp-panel"
+        className={styles.panel}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-label={`${title} picker`}
       >
-        <div className="gp-panel__head">
-          <span className="gp-panel__title font-mono">{title}</span>
+        <div className={styles.head}>
+          <span className={styles.title}>{title}</span>
 
-          <div className="gp-tabs" role="tablist" aria-label={`${title} source`}>
+          <div className={styles.tabs} role="tablist" aria-label={`${title} source`}>
             <button
               type="button"
               role="tab"
               aria-selected={tab === "local"}
-              className={`gp-tab font-mono${tab === "local" ? " gp-tab--active" : ""}`}
+              className={`${styles.tab}${tab === "local" ? ` ${styles.tabActive}` : ""}`}
               onClick={() => setTab("local")}
             >
               LOCAL {showAllLocal ? localList.length : compatibleLocal.length}
@@ -411,7 +425,7 @@ export default function LoadoutPicker({
               type="button"
               role="tab"
               aria-selected={tab === "remote"}
-              className={`gp-tab font-mono${tab === "remote" ? " gp-tab--active" : ""}`}
+              className={`${styles.tab}${tab === "remote" ? ` ${styles.tabActive}` : ""}`}
               onClick={() => setTab("remote")}
             >
               REMOTE{remoteList.length > 0 ? ` ${remoteList.length}` : ""}
@@ -419,7 +433,7 @@ export default function LoadoutPicker({
             {tab === "local" && incompatCount > 0 ? (
               <button
                 type="button"
-                className={`gp-tab font-mono${showAllLocal ? " gp-tab--active" : ""}`}
+                className={`${styles.tab}${showAllLocal ? ` ${styles.tabActive}` : ""}`}
                 onClick={() => setShowAllLocal((prev) => !prev)}
                 title={
                   showAllLocal
@@ -432,11 +446,11 @@ export default function LoadoutPicker({
             ) : null}
           </div>
 
-          <div className="gp-panel__actions">
+          <div className={styles.actions}>
             {role && isOverridden ? (
               <button
                 type="button"
-                className="gp-panel__btn gp-panel__btn--accent font-mono"
+                className={`${styles.btn} ${styles.btnAccent}`}
                 onClick={() => onClear(role)}
                 title="Reset to default same-folder companion (AUTO)"
               >
@@ -445,7 +459,7 @@ export default function LoadoutPicker({
             ) : null}
             <button
               type="button"
-              className="gp-panel__x font-mono"
+              className={styles.closeBtn}
               onClick={onClose}
               title="Close (Esc)"
             >
@@ -455,36 +469,37 @@ export default function LoadoutPicker({
         </div>
 
         {tab === "local" ? (
-          <div className="gp-body">
-            <div className="gp-rows">
+          <div className={styles.body}>
+            <div className={styles.rows}>
               {visibleLocal.map((row) => {
                 const tier = quantBadgeTier(row.quant);
+                const tierClass = quantTierClass(tier);
                 const isIncompat = row.compatible === false;
                 return (
                   <button
                     key={row.key}
                     type="button"
-                    className={`gp-row${row.active ? " gp-row--on" : ""}${isIncompat ? " gp-row--incompat" : ""}`}
+                    className={`${styles.row}${row.active ? ` ${styles.rowOn}` : ""}${isIncompat ? ` ${styles.rowIncompat}` : ""}`}
                     onClick={row.onPick}
                     disabled={row.disabled}
                     title={row.title ?? row.name}
                   >
-                    <span className="gp-row__dot" aria-hidden />
-                    <span className={`gp-row__quant${tier ? ` gp-row__quant--${tier}` : ""} font-mono`}>
+                    <span className={styles.rowDot} aria-hidden />
+                    <span className={`${styles.quant}${tierClass ? ` ${tierClass}` : ""}`}>
                       {row.quant}
                     </span>
-                    <span className="gp-row__size font-mono">{row.size}</span>
-                    <span className="gp-row__name font-mono">{row.name}</span>
-                    {row.tag ? <span className="gp-row__tag font-mono">{row.tag}</span> : null}
+                    <span className={styles.size}>{row.size}</span>
+                    <span className={styles.name}>{row.name}</span>
+                    {row.tag ? <span className={styles.tag}>{row.tag}</span> : null}
                   </button>
                 );
               })}
               {visibleLocal.length === 0 && localList.length > 0 ? (
-                <div className="gp-empty font-mono">
+                <div className={styles.empty}>
                   No compatible local drafts for this model —{" "}
                   <button
                     type="button"
-                    className="gp-panel__btn gp-panel__btn--accent font-mono"
+                    className={`${styles.btn} ${styles.btnAccent}`}
                     onClick={() => setShowAllLocal(true)}
                   >
                     SHOW ALL {localList.length}
@@ -492,17 +507,17 @@ export default function LoadoutPicker({
                 </div>
               ) : null}
               {localList.length === 0 ? (
-                <span className="gp-empty font-mono">
+                <span className={styles.empty}>
                   Nothing on disk — switch to REMOTE to browse Hugging Face.
                 </span>
               ) : null}
             </div>
           </div>
         ) : (
-          <div className="gp-body">
-            <div className="gp-rows">
+          <div className={styles.body}>
+            <div className={styles.rows}>
               {anyRemoteBusy ? (
-                <span className="gp-empty font-mono">
+                <span className={styles.empty}>
                   {hunting
                     ? `Searching Hugging Face for ${laneLabel} head repos…`
                     : "Reading Hugging Face repo tree…"}
@@ -511,29 +526,30 @@ export default function LoadoutPicker({
                 remoteList.map((row) => {
                   const downloading = busyKey === row.key;
                   const tier = quantBadgeTier(row.quant);
+                  const tierClass = quantTierClass(tier);
                   return (
                     <button
                       key={row.key}
                       type="button"
-                      className="gp-row gp-row--repo"
+                      className={`${styles.row} ${styles.rowRepo}`}
                       onClick={row.onPick}
                       disabled={row.disabled || downloading}
                       title={row.title ?? row.name}
                     >
-                      <span className="gp-row__dot" aria-hidden />
-                      <span className={`gp-row__quant${tier ? ` gp-row__quant--${tier}` : ""} font-mono`}>
+                      <span className={styles.rowDot} aria-hidden />
+                      <span className={`${styles.quant}${tierClass ? ` ${tierClass}` : ""}`}>
                         {row.quant}
                       </span>
-                      <span className="gp-row__size font-mono">{row.size}</span>
-                      <span className="gp-row__name font-mono">{row.name}</span>
-                      <span className="gp-row__tag font-mono">
+                      <span className={styles.size}>{row.size}</span>
+                      <span className={styles.name}>{row.name}</span>
+                      <span className={styles.tag}>
                         {downloading ? "SAVING…" : "GET"}
                       </span>
                     </button>
                   );
                 })
               ) : (
-                <span className="gp-empty font-mono">
+                <span className={styles.empty}>
                   {cooldownMs > 0
                     ? `Hub quota reached — retry in ${Math.ceil(cooldownMs / 60000)} min`
                     : remoteRequested
@@ -541,19 +557,19 @@ export default function LoadoutPicker({
                       : "Not searched yet — nothing is requested until you click."}
                 </span>
               )}
-              {huntNote ? <span className="gp-empty font-mono">{huntNote}</span> : null}
+              {huntNote ? <span className={styles.empty}>{huntNote}</span> : null}
               {hiddenHeads.length > 0 ? (
-                <span className="gp-empty font-mono">
+                <span className={styles.empty}>
                   Hidden incompatible head(s): {hiddenHeads.join(", ")}
                 </span>
               ) : null}
             </div>
 
-            <div className="gp-remote-actions">
-              <div className="gp-remote-action">
+            <div className={styles.remoteActions}>
+              <div className={styles.remoteAction}>
                 <button
                   type="button"
-                  className="gp-search font-mono"
+                  className={styles.search}
                   onClick={checkModelRepo}
                   disabled={anyRemoteBusy || cooldownMs > 0 || (!role && !modelHubId)}
                   title="List files inside this model's own Hugging Face repository"
@@ -564,7 +580,7 @@ export default function LoadoutPicker({
                       ? "RECHECK MODEL REPO"
                       : "CHECK MODEL REPO"}
                 </button>
-                <span className="gp-remote-action__desc font-mono">
+                <span className={styles.remoteActionDesc}>
                   {modelHubId
                     ? `List files in ${modelHubId}`
                     : role
@@ -574,27 +590,27 @@ export default function LoadoutPicker({
               </div>
 
               {role === null ? (
-                <div className="gp-remote-action">
+                <div className={styles.remoteAction}>
                   <button
                     type="button"
-                    className="gp-search font-mono"
+                    className={styles.search}
                     onClick={() => void huntHead()}
                     disabled={anyRemoteBusy || cooldownMs > 0}
                     title="Search across Hugging Face for external repos carrying a compatible draft head (up to 3 repos inspected)"
                   >
                     {hunting ? "SEARCHING HF…" : "SEARCH HF FOR HEADS"}
                   </button>
-                  <span className="gp-remote-action__desc font-mono">
+                  <span className={styles.remoteActionDesc}>
                     Find external {laneLabel} head repos across Hugging Face
                   </span>
                 </div>
               ) : null}
             </div>
 
-            <div className="gp-panel__hf">
-              <span className="gp-col__label font-mono">HF ID</span>
+            <div className={styles.hfRow}>
+              <span className={styles.colLabel}>HF ID</span>
               <input
-                className="gp-hf__input font-mono"
+                className={styles.hfInput}
                 value={hfValue}
                 placeholder="author/model"
                 onChange={(e) => setHfValue(e.target.value)}
@@ -606,7 +622,7 @@ export default function LoadoutPicker({
               />
               <button
                 type="button"
-                className="gp-hf__go font-mono"
+                className={styles.hfGo}
                 disabled={anyRemoteBusy || cooldownMs > 0 || !hfValue.trim()}
                 onClick={() => void submitHfRepo(hfValue.trim())}
                 title="List files from a specific Hugging Face repo"
@@ -614,14 +630,14 @@ export default function LoadoutPicker({
                 {hfRepoBusy ? "…" : "LIST REPO"}
               </button>
               {hfRepoError ? (
-                <span className="gp-hf__error font-mono">{hfRepoError}</span>
+                <span className={styles.hfError}>{hfRepoError}</span>
               ) : null}
             </div>
           </div>
         )}
 
         {/* Keeps the content in the opaque part; the rail shows through the fade below. */}
-        <div className="gp-fade" aria-hidden />
+        <div className={styles.fade} aria-hidden />
       </div>
     </div>
   );

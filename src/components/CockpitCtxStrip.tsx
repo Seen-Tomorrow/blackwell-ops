@@ -53,7 +53,7 @@ function CtxLearnedMarkToggle({
   return (
     <button
       type="button"
-      className="full-auto-cockpit__ctx-marks-toggle font-mono"
+      className={styles.marksToggle}
       onClick={onCycle}
       title={
         mode === "all"
@@ -231,12 +231,12 @@ export default function CockpitCtxStrip({
 
   return (
     <div
-      className={`full-auto-cockpit__ctx-hero full-auto-cockpit__ctx-hero--has-footer${standalone ? " full-auto-cockpit__ctx-hero--standalone" : ""} ${className}`}
+      className={`${styles.hero}${standalone ? ` ${styles.heroStandalone}` : ""}${className ? ` ${className}` : ""}`}
     >
-      <div className="full-auto-cockpit__ctx-hero-main">
-        <div className="full-auto-cockpit__ctx-slider min-w-0">
+      <div className={styles.heroMain}>
+        <div className={styles.sliderCol}>
           <div
-            className="full-auto-cockpit__ctx-slider-host"
+            className={styles.sliderHost}
             onPointerEnter={(e) => {
               if (!showRibbon || !forecastCurve || forecastFreeGb == null) return;
               const rect = e.currentTarget.getBoundingClientRect();
@@ -278,15 +278,15 @@ export default function CockpitCtxStrip({
         </div>
       </div>
 
-      <div className="full-auto-cockpit__ctx-footer font-mono">
+      <div className={styles.footer}>
         {/* One grid cell for the left side: the footer is a 3-column grid, so the prune pair and
             the hover readout must share column 1 or every column shifts. */}
-        <div className="full-auto-cockpit__ctx-footer-left">
-        <span className="full-auto-cockpit__ctx-prune font-mono">
+        <div className={styles.footerLeft}>
+        <span className={styles.prune}>
           {isDevBuild() && onPruneConfig && hasLearned ? (
             <button
               type="button"
-              className="full-auto-cockpit__ctx-marks-toggle full-auto-cockpit__ctx-marks-toggle--prune font-mono"
+              className={`${styles.marksToggle} ${styles.marksTogglePrune}`}
               onClick={() => {
                 void onPruneConfig();
               }}
@@ -298,7 +298,7 @@ export default function CockpitCtxStrip({
           {onPruneCustom && customCtxs.length > 0 ? (
             <button
               type="button"
-              className="full-auto-cockpit__ctx-marks-toggle full-auto-cockpit__ctx-marks-toggle--prune font-mono"
+              className={`${styles.marksToggle} ${styles.marksTogglePrune}`}
               onClick={() => {
                 void onPruneCustom(customCtxs);
               }}
@@ -309,31 +309,31 @@ export default function CockpitCtxStrip({
           ) : null}
         </span>
 
-        <span className="full-auto-cockpit__ctx-footer-hover font-mono">
+        <span className={styles.footerHover}>
           {ribbonHover || "\u00a0"}
         </span>
         </div>
 
-        <div className="full-auto-cockpit__ctx-footer-readout" aria-label="Context length">
-          <span className="full-auto-cockpit__ctx-value font-mono" title={`${ctxNumeric} tokens`}>
+        <div className={styles.footerReadout} aria-label="Context length">
+          <span className={styles.value} title={`${ctxNumeric} tokens`}>
             {ctxLabel}
           </span>
           <span
-            className={`full-auto-cockpit__ctx-slot-block${showPerSlot ? "" : " full-auto-cockpit__ctx-slot-block--empty"}`}
+            className={`${styles.slotBlock}${showPerSlot ? "" : ` ${styles.slotBlockEmpty}`}`}
             title={perSlotTitle}
             aria-hidden={!showPerSlot || undefined}
           >
-            <span className="full-auto-cockpit__ctx-sep font-mono" aria-hidden>
+            <span className={styles.sep} aria-hidden>
               |
             </span>
-            <span className="full-auto-cockpit__ctx-per-slot font-mono">
+            <span className={styles.perSlot}>
               {showPerSlot ? `${perSlotLabel} / slot` : "\u00a0"}
             </span>
           </span>
-          <span className="full-auto-cockpit__ctx-nudge" role="group" aria-label="Nudge context by 1K">
+          <span className={styles.nudge} role="group" aria-label="Nudge context by 1K">
             <button
               type="button"
-              className="full-auto-cockpit__ctx-chevron font-mono"
+              className={styles.chevron}
               onClick={() => nudgeCtx(-1)}
               disabled={ctxNumeric <= sliderRange.min}
               title={`−${formatCtxChipLabel(ctxStep)} (fine)`}
@@ -343,7 +343,7 @@ export default function CockpitCtxStrip({
             </button>
             <button
               type="button"
-              className="full-auto-cockpit__ctx-chevron font-mono"
+              className={styles.chevron}
               onClick={() => nudgeCtx(1)}
               disabled={ctxNumeric >= sliderRange.max}
               title={`+${formatCtxChipLabel(ctxStep)} (fine)`}
@@ -354,10 +354,10 @@ export default function CockpitCtxStrip({
           </span>
         </div>
 
-        <span className="full-auto-cockpit__ctx-footer-right">
+        <span className={styles.footerRight}>
           {onToggleKvUnified && !hideKvControls ? (
-            <span className="full-auto-cockpit__ctx-kv-unit">
-              <span className="full-auto-cockpit__ctx-kv-label">KV</span>
+            <span className={styles.kvUnit}>
+              <span className={styles.kvLabel}>KV</span>
               <SegmentSwitch
                 ariaLabel="KV cache mode"
                 title={
@@ -376,17 +376,17 @@ export default function CockpitCtxStrip({
                 }}
                 size="compact"
                 tone="accent"
-                className="segment-switch--gpu-bezel segment-switch--cockpit-flag"
+                className={`segment-switch--gpu-bezel ${styles.kvSeg}`}
               />
             </span>
           ) : null}
           <span
-            className={`full-auto-cockpit__ctx-footer-actions${legendIdle && !showRibbon ? " full-auto-cockpit__ctx-footer-actions--idle" : ""}`}
+            className={`${styles.footerActions}${legendIdle && !showRibbon ? ` ${styles.footerActionsIdle}` : ""}`}
           >
             {showRibbon ? (
               <button
                 type="button"
-                className="full-auto-cockpit__ctx-marks-toggle font-mono"
+                className={styles.marksToggle}
                 onClick={() => {
                   setRibbonPlace((p) => (p === "track" ? "marks" : "track"));
                 }}
@@ -400,7 +400,7 @@ export default function CockpitCtxStrip({
                 <CtxLearnedMarkToggle mode={mode} onCycle={cycle} visible />
               </>
             ) : (
-              <span className="full-auto-cockpit__ctx-marks-toggle full-auto-cockpit__ctx-marks-toggle--slot" aria-hidden>
+              <span className={`${styles.marksToggle} ${styles.marksToggleSlot}`} aria-hidden>
                 ALL
               </span>
             )}
@@ -410,7 +410,7 @@ export default function CockpitCtxStrip({
               <button
                 ref={legendBtnRef}
                 type="button"
-                className="full-auto-cockpit__ctx-marks-toggle font-mono"
+                className={styles.marksToggle}
                 aria-label="CTX scale legend"
                 aria-expanded={legendOpen}
                 aria-haspopup="dialog"

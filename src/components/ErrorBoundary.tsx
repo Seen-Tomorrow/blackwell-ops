@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import styles from "./ErrorBoundary.module.css";
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -30,23 +31,23 @@ export default class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBo
     }
 
     return (
-      <div className="err-fallback flex h-screen w-screen items-center justify-center p-8">
-        <div className="eink-panel max-w-md w-full rounded-sm p-6 text-center space-y-4">
-          <h1 className="err-title text-sm font-mono tracking-widest uppercase">
+      <div className={styles.fallback}>
+        <div className={styles.panel}>
+          <h1 className={styles.title}>
             Application Error
           </h1>
-          <p className="err-body type-body font-mono leading-relaxed">
+          <p className={styles.body}>
             Blackwell Ops encountered an unexpected error. Reload to recover.
           </p>
           {__BUILD_MODE__ === "dev" && this.state.message ? (
-            <pre className="err-detail text-left type-label font-mono p-3 rounded-sm overflow-x-auto whitespace-pre-wrap break-all">
+            <pre className={styles.detail}>
               {this.state.message}
             </pre>
           ) : null}
           <button
             type="button"
             onClick={this.handleReload}
-            className="err-reload px-4 py-2 text-xs font-mono tracking-wider border transition-colors rounded-sm"
+            className={styles.reload}
           >
             RELOAD APP
           </button>

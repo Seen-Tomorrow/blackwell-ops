@@ -1,4 +1,5 @@
 import SegmentSwitch from "./SegmentSwitch";
+import styles from "./CockpitFlagToolbar.module.css";
 
 export type CockpitFlagToggle = {
   key: string;
@@ -41,7 +42,7 @@ function FlagSegment({
       onSelect={onSelect}
       size="compact"
       tone="accent"
-      className="segment-switch--gpu-bezel segment-switch--cockpit-flag"
+      className={`segment-switch--gpu-bezel ${styles.seg}`}
     />
   );
 }
@@ -77,7 +78,7 @@ export default function CockpitFlagToolbar({
   if (!flags.length) return null;
 
   return (
-    <div className="full-auto-cockpit__flag-toolbar" role="toolbar" aria-label="Cockpit flags">
+    <div className={styles.toolbar} role="toolbar" aria-label="Cockpit flags">
       {flags.map((f) => {
         const vals = f.values.map(String);
         const cur = String(f.current ?? vals[0] ?? "");
@@ -90,8 +91,8 @@ export default function CockpitFlagToolbar({
           label: shortValueLabel(f.key, v),
         }));
         return (
-          <div key={f.key} className="full-auto-cockpit__flag-unit">
-            <span className="full-auto-cockpit__flag-label font-mono">{f.label}</span>
+          <div key={f.key} className={styles.unit}>
+            <span className={styles.label}>{f.label}</span>
             <FlagSegment
               options={options}
               activeIndex={idx}

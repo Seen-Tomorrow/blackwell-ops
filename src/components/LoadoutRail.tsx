@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import type { CompanionCandidate, CompanionReport, CompanionRole, CompanionSlot } from "../lib/types";
+import styles from "./LoadoutRail.module.css";
 
 /**
  * LOADOUT — the mode rail and the file row it feeds.
@@ -125,22 +126,22 @@ export default function LoadoutRail({
   busy = false,
 }: LoadoutRailProps) {
   return (
-    <div className="loadout-rail" data-busy={busy ? "1" : undefined}>
-      <div className="loadout-rail__group loadout-rail__group--spec">
-        <div className="loadout-rail__zone-row">
-          <span className="loadout-rail__zone font-mono">SPEC</span>
+    <div className={styles.rail} data-busy={busy ? "1" : undefined}>
+      <div className={styles.group}>
+        <div className={styles.zoneRow}>
+          <span className={styles.zone}>SPEC</span>
         </div>
-        <div className="loadout-rail__band">
-          <div className="loadout-rail__spec">{specSlot}</div>
+        <div className={styles.band}>
+          <div className={styles.spec}>{specSlot}</div>
         </div>
       </div>
 
-      <span className="loadout-rail__bridge" aria-hidden="true" />
+      <span className={styles.bridge} aria-hidden="true" />
 
-      <div className="loadout-rail__group loadout-rail__group--swaps">
-        <span className="loadout-rail__zone font-mono">SWAPS</span>
-        <div className="loadout-rail__band loadout-files">
-          <div className="cockpit-slider-track loadout-files__line" aria-hidden="true" />
+      <div className={styles.group}>
+        <span className={styles.zone}>SWAPS</span>
+        <div className={`${styles.band} ${styles.files}`}>
+          <div className={styles.filesLine} aria-hidden="true" />
           {slots.map((slot, i) => (
             <FileStop
               key={slot.id}
@@ -178,13 +179,22 @@ function FileStop({
     return () => el.removeEventListener("wheel", onWheel);
   }, [slot, disabled]);
 
+  const toneClass =
+    slot.tone === "engram"
+      ? styles.toneEngram
+      : slot.tone === "mmproj"
+        ? styles.toneMmproj
+        : slot.tone === "draft"
+          ? styles.toneDraft
+          : slot.tone === "ablate"
+            ? styles.toneAblate
+            : "";
+
   return (
     <button
       ref={ref}
       type="button"
-      className={`loadout-stop loadout-stop--tone-${slot.tone}${
-        slot.active ? " loadout-stop--active" : ""
-      }`}
+      className={`${styles.stop}${toneClass ? ` ${toneClass}` : ""}`}
       style={{ left: `${leftPct}%` }}
       onClick={() => slot.onOpen()}
       disabled={disabled}
@@ -194,14 +204,14 @@ function FileStop({
       aria-label={`${slot.role}: ${slot.state}, ${slot.value}`}
     >
 
-      <span className="loadout-stop__role font-mono">{slot.role}</span>
-      <span className="cockpit-slider-thumb loadout-stop__thumb" aria-hidden="true" />
+      <span className={styles.stopRole}>{slot.role}</span>
+      <span className={styles.stopThumb} aria-hidden="true" />
       <span
-        className={`loadout-stop__value font-mono${slot.active ? " loadout-stop__value--on" : ""}`}
+        className={`${styles.stopValue}${slot.active ? ` ${styles.stopValueOn}` : ""}`}
       >
         {slot.value}
       </span>
-      <span className="loadout-stop__state font-mono">
+      <span className={styles.stopState}>
         {slot.state}
         {slot.count > 1 ? ` · ${slot.count}` : ""}
       </span>

@@ -200,7 +200,7 @@ export default function BatchRangeSlider({
 
   return (
     <div className={variant === "grid" ? styles.grid : styles.panel}>
-      <span className="cockpit-slider-corner-label font-mono">BATCH // UBATCH</span>
+      <span className={styles.cornerLabel}>BATCH // UBATCH</span>
       <div className={styles.stage}>
         <div
           className={`${styles.track}${variant === "grid" ? ` ${styles.trackGrid}` : ""}`}

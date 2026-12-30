@@ -1,0 +1,83 @@
+/* Co-located styles for FullAutoGoalRail (AUTOPILOT goal + task picker). */
+
+.rail {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin: 0 0.45rem 0.55rem;
+  padding: 0.3rem 0.4rem;
+  border: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--surface-sunken) 45%, transparent);
+  font-family: var(--font-mono);
+}
+
+.hero {
+  margin: 0.45rem 0.45rem 0.75rem;
+  padding: 0.9rem 0.8rem;
+}
+
+.row {
+  display: flex;
+  flex: 1 1 620px;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.col {
+  display: flex;
+  flex: 1 1 0%;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.colLabel {
+  font-size: var(--type-body);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--text-muted);
+}
+
+.seg {
+  min-width: 0;
+}
+
+.specSlot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 4px 6px 0;
+}
+
+.specExtraSlot {
+  flex: 1 1 100%;
+  padding: 5px 6px 0;
+}
+
+.actionRow {
+  display: flex;
+  flex: 1 1 100%;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 6px 6px 0;
+}
+
+.take {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--type-micro);
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+
+.take:hover {
+  color: var(--accent-bright);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+}

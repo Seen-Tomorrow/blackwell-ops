@@ -9,6 +9,7 @@ import {
   ribbonTooltip,
   sampleRibbonStops,
 } from "./ctxForecastRibbonMath";
+import styles from "./CtxForecastRibbon.module.css";
 
 type CtxForecastRibbonPlace = "track" | "marks";
 
@@ -77,7 +78,7 @@ export default function CtxForecastRibbon({
 
   return (
     <div
-      className={`ctx-forecast-ribbon ctx-forecast-ribbon--${place}`}
+      className={`${styles.ribbon}${place === "marks" ? ` ${styles.ribbonMarks}` : ""}`}
       onPointerEnter={onEnter}
       onPointerMove={onMove}
       onPointerLeave={() => {
@@ -89,9 +90,9 @@ export default function CtxForecastRibbon({
         }
       }}
     >
-      <div className="ctx-forecast-ribbon__rail" style={{ background: gradient }} />
+      <div className={styles.rail} style={{ background: gradient }} />
       {hover && place !== "track" ? (
-        <span className="ctx-forecast-ribbon__tip font-mono" style={{ left: `${hover.pct}%` }}>
+        <span className={styles.tip} style={{ left: `${hover.pct}%` }}>
           {hover.text}
         </span>
       ) : null}

@@ -4,6 +4,7 @@
  */
 
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import styles from "./CockpitSlider.module.css";
 
 const THUMB_WIDTH = 16;
 /** Rail weight — same 8px channel the dual-thumb BATCH rail uses. */
@@ -54,6 +55,8 @@ interface CockpitSliderProps {
    * cells keep one height.
    */
   cornerLabel?: boolean;
+  /** Center the track inside a cockpit grid cell with equal horizontal inset. */
+  insetTrack?: boolean;
   /**
    * Tiny control pinned under one option mark (e.g. DFlash2 draft sampling).
    * It is positioned with the same mark geometry, so it stays centered under
@@ -124,6 +127,7 @@ export default function CockpitSlider({
   badgeWidth = "3rem",
   heroBadge = false,
   cornerLabel = false,
+  insetTrack = false,
   subControl,
   className = "",
 }: CockpitSliderProps) {
@@ -211,19 +215,19 @@ export default function CockpitSlider({
   const thumbPct = thumbPercent(selectedIdx, options.length, trackWidthPx);
 
   return (
-    <div className={`cockpit-slider-row flex items-center gap-x-1 gap-y-1 min-w-0 ${className}`}>
+    <div className={`${styles.row}${className ? ` ${className}` : ""}`}>
       {cornerLabel || !label ? null : (
-        <span className="full-auto-cockpit__row-label font-mono tracking-wider uppercase flex-shrink-0">
+        <span className={styles.rowLabel}>
           {label}
         </span>
       )}
-      <div className="flex items-center gap-1 min-w-0 flex-1 relative">
+      <div className={styles.body}>
         {cornerLabel ? (
-          <span className="cockpit-slider-corner-label font-mono">{label}</span>
+          <span className={styles.cornerLabel}>{label}</span>
         ) : null}
         <div
           ref={trackRef}
-          className="cockpit-slider-track-host relative flex-1 min-w-0 select-none touch-none"
+          className={`${styles.trackHost}${insetTrack ? ` ${styles.trackHostInset}` : ""}`}
           style={{ height: `${trackAreaH}px` }}
           onPointerDown={handleTrackPointerDown}
           onPointerMove={handleTrackPointerMove}
@@ -233,11 +237,11 @@ export default function CockpitSlider({
           {/* Track line + the filled run up to the thumb — the BATCH rail/band pair,
               monochrome. The batch keeps its colour because it carries two thumbs. */}
           <div
-            className="cockpit-slider-track absolute left-0 right-0 rounded-sm z-[1]"
+            className={styles.track}
             style={{ top: `${trackTop}px`, height: `${TRACK_HEIGHT}px` }}
           />
           <div
-            className="cockpit-slider-fill absolute left-0 rounded-sm z-[1]"
+            className={styles.fill}
             style={{
               top: `${trackTop}px`,
               height: `${TRACK_HEIGHT}px`,
@@ -251,19 +255,33 @@ export default function CockpitSlider({
             const pct = trackWidthPx > 0 ? thumbPercent(idx, options.length, trackWidthPx) : 0;
             const isSelected = idx === selectedIdx;
             const emphasize = Boolean(opt.emphasize && opt.badgeColor && !opt.disabled);
+            const markColorClass =
+              opt.badgeColor === "cyan"
+                ? styles.markCyan
+                : opt.badgeColor === "green"
+                  ? styles.markGreen
+                  : opt.badgeColor === "violet"
+                    ? styles.markViolet
+                    : "";
+            const labelColorClass =
+              opt.badgeColor === "cyan"
+                ? styles.markLabelCyan
+                : opt.badgeColor === "green"
+                  ? styles.markLabelGreen
+                  : opt.badgeColor === "violet"
+                    ? styles.markLabelViolet
+                    : "";
             return (
               <div
                 key={opt.id}
                 data-cockpit-mark
-                className={`absolute z-[2] cursor-pointer${
-                  opt.disabled ? " cockpit-slider-mark-wrap--disabled" : ""
-                }${opt.strike ? " cockpit-slider-mark-wrap--strike" : ""}${
-                  opt.custom ? " cockpit-slider-mark-wrap--custom" : ""
+                className={`${styles.markWrap}${
+                  opt.disabled ? ` ${styles.markWrapDisabled}` : ""
+                }${opt.strike ? ` ${styles.markWrapStrike}` : ""}${
+                  opt.custom ? ` ${styles.markWrapCustom}` : ""
                 }`}
                 style={{
                   left: `${pct}%`,
-                  transform: "translateX(-50%)",
-                  width: "10px",
                   visibility: trackWidthPx > 0 ? "visible" : "hidden",
                 }}
                 onPointerDown={(e) => e.stopPropagation()}
@@ -276,22 +294,21 @@ export default function CockpitSlider({
               >
                 {opt.aboveLabel ? (
                   <span
-                    className={`cockpit-slider-above-label absolute left-1/2 -translate-x-1/2 text-center font-mono whitespace-nowrap${
-                      isSelected ? " cockpit-slider-above-label--selected" : ""
-                    }${opt.aboveRaw ? " cockpit-slider-above-label--raw" : ""}`}
+                    className={`${styles.aboveLabel}${
+                      isSelected ? ` ${styles.aboveLabelSelected}` : ""
+                    }${opt.aboveRaw ? ` ${styles.aboveLabelRaw}` : ""}`}
                     style={{ top: `${Math.max(0, trackTop - ABOVE_LABEL_OFFSET)}px` }}
-                    // Family word (draft/ngram) stays neutral — color only mark + under-label
                   >
                     {opt.aboveLabel}
                   </span>
                 ) : null}
                 <span
                   aria-hidden
-                  className={`cockpit-slider-mark absolute left-1/2 -translate-x-1/2 block w-[2px] rounded-sm transition-colors ${
-                    isSelected ? "cockpit-slider-mark--selected" : ""
+                  className={`${styles.mark}${
+                    isSelected ? ` ${styles.markSelected}` : ""
                   }${
-                    emphasize && opt.badgeColor
-                      ? ` cockpit-slider-mark--${opt.badgeColor}${isSelected ? "" : " cockpit-slider-mark--tint"}`
+                    emphasize && markColorClass
+                      ? ` ${markColorClass}${isSelected ? "" : ` ${styles.markTint}`}`
                       : ""
                   }`}
                   style={{
@@ -299,17 +316,14 @@ export default function CockpitSlider({
                     height: `${MARK_HEIGHT}px`,
                   }}
                 />
-                {/* Label below mark — MTP green / DFlash violet when capable.
-                    An option with no label (AGENTS' bare x1) renders no plate: the
-                    selected fill would otherwise print an empty pill under the thumb. */}
                 {opt.label ? (
                 <span
-                  className={`cockpit-slider-mark-label absolute left-1/2 -translate-x-1/2 text-center font-mono whitespace-nowrap ${
-                    isSelected ? "cockpit-slider-mark-label--selected" : ""
-                  }${emphasize && opt.badgeColor ? ` cockpit-slider-mark-label--${opt.badgeColor}` : ""}${
-                    opt.disabled ? " cockpit-slider-mark-label--muted" : ""
-                  }${opt.strike ? " cockpit-slider-mark-label--strike" : ""}${
-                    opt.custom ? " cockpit-slider-mark-label--custom" : ""
+                  className={`${styles.markLabel}${
+                    isSelected ? ` ${styles.markLabelSelected}` : ""
+                  }${emphasize && labelColorClass ? ` ${labelColorClass}` : ""}${
+                    opt.disabled ? ` ${styles.markLabelMuted}` : ""
+                  }${opt.strike ? ` ${styles.markLabelStrike}` : ""}${
+                    opt.custom ? ` ${styles.markLabelCustom}` : ""
                   }`}
                   style={{ top: `${trackTop + TRACK_HEIGHT + 4}px` }}
                 >
@@ -322,9 +336,7 @@ export default function CockpitSlider({
 
           {/* Thumb */}
           <div
-            className={`cockpit-slider-thumb absolute z-[3] rounded-[2px] ${
-              dragging ? "cursor-grabbing" : "cursor-grab"
-            }`}
+            className={`${styles.thumb}${dragging ? ` ${styles.thumbDragging}` : ""}`}
             style={{
               top: `${trackTop + TRACK_HEIGHT / 2}px`,
               left: `${thumbPct}%`,
@@ -338,7 +350,7 @@ export default function CockpitSlider({
 
           {hasSubControl && subControl ? (
             <div
-              className="cockpit-slider-subcontrol"
+              className={styles.subcontrol}
               style={{
                 left: `${trackWidthPx > 0 ? thumbPercent(subControlIdx, options.length, trackWidthPx) : 0}%`,
                 top: `${baseTrackAreaH + 4}px`,
@@ -350,14 +362,13 @@ export default function CockpitSlider({
           ) : null}
         </div>
 
-        {/* Value badge — only rendered when there is one. A permanently reserved
-            column made the track asymmetric, which the centred cells no longer want. */}
+        {/* Value badge — only rendered when there is one. */}
         {valueBadge ? (
           <div
-            className="flex-shrink-0 font-mono type-body"
+            className={styles.badgeWrap}
             style={{ paddingLeft: heroBadge ? "2ch" : "0.4rem", minWidth: badgeWidth }}
           >
-            <span className={`cockpit-slider-badge inline-block rounded-sm px-1.5 py-0.5${heroBadge ? " cockpit-slider-badge--hero" : ""}`}>
+            <span className={`${styles.badge}${heroBadge ? ` ${styles.badgeHero}` : ""}`}>
               {valueBadge}
             </span>
           </div>

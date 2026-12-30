@@ -1,0 +1,46 @@
+/* Co-located styles for CockpitFlagToolbar (VISION / FLASH / LOAD header flags).
+   Loads BEFORE launch.css / fusion-display.css, so segment-switch overrides use higher specificity. */
+
+.toolbar {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.55rem;
+  margin-left: auto;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.unit {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.label {
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--bezel-muted) 92%, transparent);
+  white-space: nowrap;
+  line-height: 1;
+}
+
+.seg:global(.segment-switch.segment-switch--gpu-bezel) {
+  min-height: 20px;
+  box-shadow:
+    inset 0 1px 1px rgb(0 0 0 / 24%),
+    inset 0 2px 3px rgb(0 0 0 / 12%),
+    inset 0 -1px 0 color-mix(in srgb, var(--edge-hi) 18%, transparent);
+}
+
+.seg:global(.segment-switch.segment-switch--gpu-bezel) :global(.segment-switch__option) {
+  font-size: var(--type-micro);
+  letter-spacing: 0.05em;
+  padding: 3px 6px;
+}

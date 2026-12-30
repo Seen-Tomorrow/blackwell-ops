@@ -1,0 +1,388 @@
+/* Co-located styles for LoadoutPicker (full-grid overlay in SWAPS half). */
+
+.scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  background: linear-gradient(
+    180deg,
+    var(--surface-sunken) 0 66%,
+    transparent 96%
+  );
+}
+
+.panel {
+  position: absolute;
+  top: 3px;
+  bottom: 0;
+  left: 50%;
+  right: 3px;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+  border-bottom: 0;
+  border-radius: 3px 3px 0 0;
+  background: linear-gradient(
+    180deg,
+    var(--surface-sunken) 0 66%,
+    transparent 96%
+  );
+  overflow: hidden;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0.6rem 0.2rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+}
+
+.title {
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px;
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--surface) 45%, transparent);
+}
+
+.tab {
+  padding: 1px 0.45rem;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.tab:hover {
+  color: var(--text);
+}
+
+.tabActive {
+  background: color-mix(in srgb, var(--accent-bright) 18%, transparent);
+  color: var(--accent-bright);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-left: auto;
+}
+
+.closeBtn {
+  padding: 0 0.2rem;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  cursor: pointer;
+}
+
+.closeBtn:hover {
+  color: var(--accent-bright);
+}
+
+.fade {
+  flex: 0 0 38%;
+  pointer-events: none;
+}
+
+.body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+  min-height: 0;
+  padding: 0.3rem 0.6rem;
+}
+
+.colLabel {
+  color: color-mix(in srgb, var(--text-muted) 90%, transparent);
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  letter-spacing: 0.16em;
+}
+
+.rows {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 0.7rem 4rem 4rem minmax(0, 1fr) auto;
+  gap: 0.45rem;
+  align-items: center;
+  width: 100%;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.row:hover {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.row:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.rowOn {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.rowDot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--text-muted) 45%, transparent);
+}
+
+.rowOn .rowDot {
+  background: var(--accent-bright);
+  box-shadow: 0 0 5px var(--accent-glow);
+}
+
+.rowIncompat {
+  opacity: 0.55;
+}
+
+.rowIncompat:hover {
+  opacity: 0.9;
+}
+
+/* Same voice as cockpit mark labels — app font, caps, tight tracking. */
+.quant,
+.size,
+.name,
+.tag {
+  font-family: inherit;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: var(--type-hairline);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.quant {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 5px;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--accent-bright) 30%, transparent);
+  background: color-mix(in srgb, var(--accent-bright) 10%, transparent);
+  color: var(--accent-bright);
+  font-weight: 600;
+}
+
+.quantFp {
+  border-color: color-mix(in srgb, var(--spec-dflash) 45%, transparent);
+  background: color-mix(in srgb, var(--spec-dflash) 14%, transparent);
+  color: var(--spec-dflash);
+}
+
+.quantQ8 {
+  border-color: color-mix(in srgb, var(--info) 45%, transparent);
+  background: color-mix(in srgb, var(--info) 14%, transparent);
+  color: var(--info);
+}
+
+.quantQ56 {
+  border-color: color-mix(in srgb, var(--spec-mtp) 45%, transparent);
+  background: color-mix(in srgb, var(--spec-mtp) 14%, transparent);
+  color: var(--spec-mtp);
+}
+
+.quantQ4 {
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  color: var(--warn);
+}
+
+.quantQlow {
+  border-color: color-mix(in srgb, var(--text-muted) 35%, transparent);
+  background: color-mix(in srgb, var(--text-muted) 10%, transparent);
+  color: var(--text-muted);
+}
+
+.size,
+.tag {
+  color: var(--text-muted);
+}
+
+.name {
+  min-width: 0;
+  color: var(--text);
+}
+
+.rowRepo .tag {
+  color: var(--warn);
+}
+
+.empty {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  opacity: 0.75;
+}
+
+.remoteActions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding-top: 0.25rem;
+  border-top: 1px solid color-mix(in srgb, var(--border) 45%, transparent);
+}
+
+.remoteAction {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-width: 0;
+}
+
+.remoteActionDesc {
+  min-width: 0;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.8;
+}
+
+/* Controls that reach the Hub — amber on purpose (rate-limited request). */
+.search {
+  flex: 0 0 auto;
+  padding: 2px 0.5rem;
+  border: 1px solid color-mix(in srgb, var(--warn) 55%, transparent);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+  color: var(--warn);
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.search:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--warn) 22%, transparent);
+}
+
+.search:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.hfRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  padding-top: 0.3rem;
+  border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+  min-width: 0;
+}
+
+.hfInput {
+  flex: 1 1 10rem;
+  max-width: 18rem;
+  min-width: 0;
+  padding: 1px 5px;
+  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+}
+
+.hfGo {
+  flex: 0 0 auto;
+  padding: 1px 0.55rem;
+  border: 1px solid var(--accent-bright);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent-bright) 16%, transparent);
+  color: var(--accent-bright);
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  letter-spacing: 0.1em;
+  cursor: pointer;
+}
+
+.hfGo:hover:not(:disabled) {
+  background: var(--accent-bright);
+  color: var(--solid-text);
+}
+
+.hfGo:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.hfError {
+  flex: 1 1 100%;
+  color: var(--warn);
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  line-height: 1.35;
+}
+
+.btn {
+  padding: 0 0.35rem;
+  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+
+.btn:hover {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--accent-bright) 45%, var(--border));
+}
+
+.btnAccent {
+  border-color: color-mix(in srgb, var(--accent-bright) 60%, transparent);
+  color: var(--accent-bright);
+}
+
+.btnAccent:hover {
+  background: color-mix(in srgb, var(--accent-bright) 14%, transparent);
+  color: var(--accent-bright);
+}

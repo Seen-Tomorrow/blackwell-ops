@@ -132,7 +132,7 @@ export default function TweaksPanel({
                         }}
                         size="compact"
                         tone="accent"
-                        className="segment-switch--gpu-bezel segment-switch--cockpit-flag"
+                        className={`segment-switch--gpu-bezel ${styles.flagSeg}`}
                       />
                     </Fragment>
                   );

@@ -1,4 +1,287 @@
-/* Co-located click-popover for the CTX scale legend ("?"). */
+/* Co-located styles for CockpitCtxStrip (CTX hero rail + footer + "?" legend popover).
+   Loads BEFORE launch.css / fusion-display.css, so segment-switch overrides use higher specificity. */
+
+.hero {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.45rem 0.5rem 0.35rem;
+  overflow: visible;
+  border-radius: 3px;
+  border: 1px solid color-mix(in srgb, var(--edge-lo) 60%, var(--border) 40%);
+  background-color: var(--surface-sunken);
+  background-image:
+    linear-gradient(var(--edge-lo), var(--edge-lo)),
+    linear-gradient(var(--edge-lo), var(--edge-lo));
+  box-shadow: var(--shadow-well);
+}
+
+.heroStandalone {
+  margin: 0;
+}
+
+.heroMain {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0;
+  min-width: 0;
+  width: 100%;
+}
+
+.sliderCol {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  width: 100%;
+}
+
+.sliderCol :global(.ctx-slider-row) {
+  width: 100%;
+}
+
+.sliderHost {
+  position: relative;
+  min-width: 0;
+}
+
+/* Footer: 3-zone — hover | centered readout (fixed) | legend/actions. */
+.footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 0.45rem;
+  height: 22px;
+  min-height: 22px;
+  max-height: 22px;
+  padding: 0 0.1rem;
+  box-sizing: border-box;
+  overflow: hidden;
+  font-family: var(--font-mono);
+}
+
+.footerLeft {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.prune {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex: 0 0 auto;
+  min-width: 10.5rem;
+}
+
+.footerHover {
+  min-width: 0;
+  text-align: left;
+  font-size: var(--type-tiny);
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: color-mix(in srgb, var(--text) 78%, transparent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.footerReadout {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35ch;
+  flex: 0 0 auto;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.value {
+  display: inline-block;
+  font-size: var(--type-lg);
+  font-weight: 700;
+  line-height: 1;
+  color: var(--accent-bright);
+  text-shadow: 0 0 12px color-mix(in srgb, var(--accent-glow) 55%, transparent);
+  text-align: right;
+  white-space: nowrap;
+  width: 4.5ch;
+  flex-shrink: 0;
+}
+
+.slotBlock {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.35ch;
+  flex-shrink: 0;
+  width: calc(1ch + 0.35ch + 11ch);
+}
+
+.slotBlockEmpty {
+  display: none;
+}
+
+.sep {
+  display: inline-block;
+  width: 1ch;
+  flex-shrink: 0;
+  font-size: var(--type-sm);
+  line-height: 1;
+  text-align: center;
+  color: color-mix(in srgb, var(--accent-bright) 40%, transparent);
+  white-space: nowrap;
+}
+
+.perSlot {
+  display: inline-block;
+  font-size: var(--type-sm);
+  line-height: 1;
+  color: color-mix(in srgb, var(--accent-bright) 65%, transparent);
+  text-align: left;
+  white-space: nowrap;
+  width: 11ch;
+  flex-shrink: 0;
+}
+
+.nudge {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 1px;
+  margin-left: 0.25ch;
+  flex-shrink: 0;
+}
+
+.chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.35rem;
+  height: 1.15rem;
+  padding: 0;
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  color: color-mix(in srgb, var(--accent-bright) 75%, transparent);
+  background: color-mix(in srgb, var(--surface) 55%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent-bright) 28%, transparent);
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.chevron:hover:not(:disabled) {
+  color: var(--accent-bright);
+  border-color: color-mix(in srgb, var(--accent-bright) 55%, transparent);
+}
+
+.chevron:disabled {
+  opacity: 0.28;
+  cursor: default;
+}
+
+.footerRight {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.45rem;
+  min-width: 0;
+  justify-self: end;
+}
+
+.kvUnit {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex-shrink: 0;
+}
+
+.kvLabel {
+  font-size: var(--type-micro);
+  letter-spacing: 0.1em;
+  color: var(--text-muted);
+}
+
+.kvSeg:global(.segment-switch.segment-switch--gpu-bezel) {
+  min-height: 20px;
+}
+
+.kvSeg:global(.segment-switch.segment-switch--gpu-bezel) :global(.segment-switch__option) {
+  font-size: var(--type-micro);
+  letter-spacing: 0.05em;
+  padding: 3px 6px;
+}
+
+.footerActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.footerActionsIdle {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.marksToggle {
+  position: static;
+  flex-shrink: 0;
+  margin: 0;
+  padding: 0.08rem 0.32rem;
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  letter-spacing: 0.08em;
+  line-height: 1.2;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--ctx-learned) 90%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ctx-learned) 40%, transparent);
+  background: color-mix(in srgb, var(--surface) 55%, transparent);
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.marksToggle:hover {
+  color: var(--ctx-learned);
+  border-color: color-mix(in srgb, var(--ctx-learned) 65%, transparent);
+}
+
+.marksTogglePrune {
+  text-transform: none;
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 55%, transparent);
+  background: color-mix(in srgb, var(--warn) 14%, var(--surface));
+}
+
+.marksTogglePrune:hover {
+  color: var(--on-warn);
+  border-color: var(--warn);
+  background: var(--warn);
+}
+
+.marksToggleSlot {
+  visibility: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+
+@media (max-width: 900px) {
+  .hero {
+    padding: 0.3rem 0.4rem;
+  }
+
+  .value {
+    font-size: 14px;
+  }
+}
 
 .legendWrap {
   position: relative;

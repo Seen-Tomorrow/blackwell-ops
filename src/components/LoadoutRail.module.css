@@ -1,0 +1,184 @@
+/* Co-located styles for LoadoutRail (SPEC half + SWAPS file sockets). */
+
+.rail {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 3.5rem minmax(0, 1fr);
+  align-items: stretch;
+  gap: 0.6rem;
+  margin-top: 0;
+  padding: 0.3rem 0.65rem 0.25rem;
+  border-radius: 3px;
+  border: 1px solid color-mix(in srgb, var(--edge-lo) 60%, var(--border) 40%);
+  background-color: var(--surface-sunken);
+  background-image:
+    linear-gradient(var(--edge-lo), var(--edge-lo)),
+    linear-gradient(var(--edge-lo), var(--edge-lo));
+  box-shadow: var(--shadow-well);
+  min-width: 0;
+}
+
+.group {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.spec {
+  min-height: 0;
+  min-width: 0;
+}
+
+.zoneRow {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.zone {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  line-height: 1;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.band {
+  position: relative;
+  min-width: 0;
+}
+
+.bridge {
+  align-self: start;
+  margin-top: 2.05rem;
+  height: 8px;
+  background-image: repeating-linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--accent-bright) 45%, transparent) 0 2px,
+    transparent 2px 7px
+  );
+  opacity: 0.4;
+}
+
+.files {
+  position: relative;
+  height: 3.8rem;
+  min-width: 0;
+}
+
+.filesLine {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 1.55rem;
+  height: 6px;
+  z-index: 0;
+  background: color-mix(in srgb, var(--accent-bright) 12%, var(--surface-sunken));
+}
+
+.stop {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  width: 8.2rem;
+  height: 3.8rem;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  cursor: pointer;
+}
+
+.stop:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.stopRole {
+  position: absolute;
+  top: 0.55rem;
+  left: 50%;
+  transform: translateX(-50%);
+  color: color-mix(in srgb, var(--bezel-muted) 60%, transparent);
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  line-height: 1;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.stopThumb {
+  position: absolute;
+  top: 1.2rem;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 16px;
+  height: 16px;
+  border-radius: 2px;
+  background: var(--accent-bright);
+  box-shadow: 0 0 6px var(--accent-glow);
+  pointer-events: none;
+  transition: box-shadow 0.15s ease;
+}
+
+.stopValue {
+  position: absolute;
+  top: 2.2rem;
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.stopValueOn {
+  padding: 0 0.25rem;
+  border: 1px solid var(--accent-bright);
+  border-radius: 2px;
+  background: var(--accent-bright);
+  color: var(--solid-text);
+  font-weight: 700;
+  box-shadow: 0 0 6px var(--accent-glow);
+}
+
+.toneEngram .stopValueOn {
+  border-color: var(--data-engram);
+  background: var(--data-engram);
+}
+
+.toneMmproj .stopValueOn {
+  border-color: var(--info);
+  background: var(--info);
+}
+
+.toneDraft .stopValueOn {
+  border-color: var(--spec-mtp);
+  background: var(--spec-mtp);
+}
+
+.toneAblate .stopValueOn {
+  border-color: var(--warn);
+  background: var(--warn);
+}
+
+.stopState {
+  position: absolute;
+  top: 3.15rem;
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.6;
+  white-space: nowrap;
+}

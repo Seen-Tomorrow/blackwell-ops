@@ -138,6 +138,20 @@
   max-width: 100%;
 }
 
+.flagSeg:global(.segment-switch.segment-switch--gpu-bezel) {
+  min-height: 20px;
+  box-shadow:
+    inset 0 1px 1px rgb(0 0 0 / 24%),
+    inset 0 2px 3px rgb(0 0 0 / 12%),
+    inset 0 -1px 0 color-mix(in srgb, var(--edge-hi) 18%, transparent);
+}
+
+.flagSeg:global(.segment-switch.segment-switch--gpu-bezel) :global(.segment-switch__option) {
+  font-size: var(--type-micro);
+  letter-spacing: 0.05em;
+  padding: 3px 6px;
+}
+
 .expertsRow {
   display: flex;
   flex-wrap: wrap;

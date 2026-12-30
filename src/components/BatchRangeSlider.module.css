@@ -38,6 +38,21 @@
   min-width: 0;
 }
 
+.cornerLabel {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 4;
+  color: color-mix(in srgb, var(--bezel-muted) 55%, transparent);
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  letter-spacing: 0.14em;
+  line-height: 1;
+  text-transform: uppercase;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 /* Compact band: dual-thumb rail lives on the same 46px rhythm as discrete cockpit sliders. */
 .track {
   --cockpit-batch-center: 27px;

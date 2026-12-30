@@ -7,6 +7,7 @@ import {
   type FullAutoGoal,
   type FullAutoWorkload,
 } from "../lib/fullAutoGoals";
+import styles from "./FullAutoGoalRail.module.css";
 
 interface FullAutoGoalRailProps {
   goal: FullAutoGoal | null;
@@ -62,16 +63,10 @@ export default function FullAutoGoalRail({
   ];
   const selectedTaskId = modelDefaultsActive && modelDefaultsAvailable ? "model" : (workload ?? "");
   return (
-    <div className={`full-auto-goal-rail${hero ? " full-auto-goal-rail--hero" : ""}`}>
-      <div
-        className="flex min-w-0 flex-1 items-start gap-3"
-        style={{ flex: "1 1 620px" }}
-      >
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <span
-            className="type-body uppercase tracking-widest"
-            style={{ color: "var(--text-muted)" }}
-          >
+    <div className={`${styles.rail}${hero ? ` ${styles.hero}` : ""}`}>
+      <div className={styles.row}>
+        <div className={styles.col}>
+          <span className={styles.colLabel}>
             GOAL
           </span>
           <CockpitNavSegment
@@ -86,22 +81,16 @@ export default function FullAutoGoalRail({
               if (id) onGoal(id as FullAutoGoal);
             }}
             size="primary"
-            className="segment-switch--auto-goal min-w-0"
+            className={styles.seg}
           />
           {specSlot ? (
-            <div
-              className="flex items-center justify-end"
-              style={{ padding: "4px 6px 0" }}
-            >
+            <div className={styles.specSlot}>
               {specSlot}
             </div>
           ) : null}
         </div>
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <span
-            className="type-body uppercase tracking-widest"
-            style={{ color: "var(--text-muted)" }}
-          >
+        <div className={styles.col}>
+          <span className={styles.colLabel}>
             TASK
           </span>
           <CockpitNavSegment
@@ -116,23 +105,20 @@ export default function FullAutoGoalRail({
               }
             }}
             size="primary"
-            className="segment-switch--auto-goal min-w-0"
+            className={styles.seg}
           />
         </div>
       </div>
       {specExtraSlot ? (
-        <div style={{ flex: "1 1 100%", padding: "5px 6px 0" }}>
+        <div className={styles.specExtraSlot}>
           {specExtraSlot}
         </div>
       ) : null}
       {fitState === "tight" && onFix ? (
-        <div
-          className="flex items-center justify-end"
-          style={{ flex: "1 1 100%", padding: "6px 6px 0" }}
-        >
+        <div className={styles.actionRow}>
           <button
             type="button"
-            className="full-auto-goal-rail__take"
+            className={styles.take}
             onClick={onFix}
             disabled={fixing}
             title="Run the low-VRAM FIT probe, then correct CTX/batch — or let FASTEST try a split after the single GPU fails"
@@ -142,13 +128,10 @@ export default function FullAutoGoalRail({
         </div>
       ) : null}
       {onTakeControl ? (
-        <div
-          className="flex items-center justify-end"
-          style={{ flex: "1 1 100%", padding: "6px 6px 0" }}
-        >
+        <div className={styles.actionRow}>
           <button
             type="button"
-            className="full-auto-goal-rail__take"
+            className={styles.take}
             onClick={onTakeControl}
             title="Switch to ASSISTED and unlock the cockpit"
           >

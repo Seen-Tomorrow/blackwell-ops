@@ -26,6 +26,7 @@ import {
 import CockpitCtxStrip from "./CockpitCtxStrip";
 import LoadoutRail, { companionSlots, type LoadoutFileSlot } from "./LoadoutRail";
 import LoadoutPicker from "./LoadoutPicker";
+import styles from "./MultiAgentBooster.module.css";
 import {
   pickAndImportReapProfile,
   ReapExtraStrip,
@@ -642,7 +643,7 @@ export default function MultiAgentBooster({
   };
 
   const boostCell = showBoost ? (
-    <div className="loadout-spec-cell">
+    <div className={styles.loadoutSpecCell}>
             <CockpitSlider
               label=""
               value={boostSliderValue}
@@ -687,11 +688,11 @@ export default function MultiAgentBooster({
 
   const specExtraInline =
     showSpecExtra && specDetailParams.length > 0 ? (
-      <div className="full-auto-cockpit__spec-extra font-mono min-w-0 flex-1">
+      <div className={styles.specExtra}>
         {showSpecExtraTitle ? (
-          <span className="full-auto-cockpit__spec-extra-title shrink-0">SPEC-EXTRA</span>
+          <span className={styles.specExtraTitle}>SPEC-EXTRA</span>
         ) : null}
-        <div className="full-auto-cockpit__spec-extra-row min-w-0" style={{ flexWrap: "nowrap" }}>
+        <div className={styles.specExtraRow}>
           {specDetailParams.map((p, i) => {
             const rendered = p.values;
             const activeIdx = Math.max(
@@ -701,13 +702,12 @@ export default function MultiAgentBooster({
             return (
               <div
                 key={p.key}
-                className="full-auto-cockpit__spec-extra-param inline-flex items-center gap-1 min-w-0"
-                style={{ flex: "0 0 auto" }}
+                className={styles.specExtraParam}
               >
-                {i > 0 ? <span className="full-auto-cockpit__spec-extra-sep" aria-hidden>|</span> : null}
+                {i > 0 ? <span className={styles.specExtraSep} aria-hidden>|</span> : null}
                 <span
-                  className={`full-auto-cockpit__spec-extra-key shrink-0${
-                    p.userAdded ? " full-auto-cockpit__spec-extra-key--custom" : ""
+                  className={`${styles.specExtraKey}${
+                    p.userAdded ? ` ${styles.specExtraKeyCustom}` : ""
                   }`}
                   title={p.key}
                 >
@@ -739,18 +739,24 @@ export default function MultiAgentBooster({
       </div>
     ) : null;
 
+  const stripToneClass =
+    stripTone === "ngram"
+      ? styles.toneNgram
+      : stripTone === "mtp"
+        ? styles.toneMtp
+        : stripTone === "dflash"
+          ? styles.toneDflash
+          : styles.toneNeutral;
+
   const violetStrip = showVioletStrip ? (
     <div
-      className={`full-auto-cockpit__dflash-get full-auto-cockpit__dflash-get--footer full-auto-cockpit__dflash-get--tone-${stripTone} font-mono min-w-0 flex-1 full-auto-cockpit__dflash-get--spec-extra`}
-      style={{ maxWidth: "none", width: "100%", flexWrap: "nowrap", overflowX: "auto" }}
+      className={`${styles.dflashGet} ${styles.dflashGetFooter} ${styles.dflashGetSpecExtra} ${stripToneClass}`}
     >
       {specExtraInline}
     </div>
   ) : null;
 
-  const densityClass = hero
-    ? "full-auto-cockpit--hero"
-    : "full-auto-cockpit--normal";
+  const densityClass = hero ? styles.hero : styles.normal;
 
   const ctxStrip =
     showCtxRail && onCtxChange != null ? (
@@ -1294,27 +1300,27 @@ export default function MultiAgentBooster({
 
   return (
     <div
-      className={`full-auto-cockpit ${densityClass} ${className}`}
+      className={`${styles.cockpit} ${densityClass}${className ? ` ${className}` : ""}`}
       data-ctx-dock={showCtxRail ? "in" : "above"}
     >
       {/* Title left · ESSENTIALS/FULL · soft note · flags */}
-      <div className="full-auto-cockpit__header full-auto-cockpit__header--minimal">
-        <span className="full-auto-cockpit__title font-mono tracking-[0.16em] uppercase shrink-0">
+      <div className={styles.header}>
+        <span className={styles.title}>
           {hero ? "Autopilot" : "Assisted cockpit"}
         </span>
         {!hero && configViewSlot ? (
-          <span className="shrink-0">{configViewSlot}</span>
+          <span className={styles.configViewSlot}>{configViewSlot}</span>
         ) : null}
         {hero ? (
-          <span className="full-auto-cockpit__status-note font-mono min-w-0 truncate" title={autoOutcome}>
+          <span className={styles.statusNote} title={autoOutcome}>
             {autoOutcome}
           </span>
         ) : plan.softNote ? (
-          <span className="full-auto-cockpit__status-note font-mono min-w-0 truncate" title={plan.softNote}>
+          <span className={styles.statusNote} title={plan.softNote}>
             {plan.softNote}
           </span>
         ) : null}
-        <div className="full-auto-cockpit__header-right flex items-center gap-1.5 min-w-0 ml-auto shrink-0">
+        <div className={styles.headerRight}>
           <CockpitFlagToolbar
             flags={
               hero
@@ -1340,10 +1346,10 @@ export default function MultiAgentBooster({
       </div>
 
       {hero && onAutoGoal ? (
-        <div className="full-auto-cockpit__body space-y-2">
+        <div className={styles.body}>
           {ctxStrip}
-          <div className="full-auto-cockpit__loadout-block">
-            <div className="full-auto-cockpit__grid-stack">
+          <div className={styles.loadoutBlock}>
+            <div className={styles.gridStack}>
               <FullAutoGoalRail
                 goal={autoGoal ?? null}
                 workload={autoWorkload ?? null}
@@ -1362,17 +1368,17 @@ export default function MultiAgentBooster({
               {loadoutPicker}
             </div>
             {violetStrip ? (
-              <div className="full-auto-cockpit__footer full-auto-cockpit__footer--actions">
+              <div className={`${styles.footer} ${styles.footerActions}`}>
                 {violetStrip}
               </div>
             ) : null}
             {reapStrip ? (
-              <div className="full-auto-cockpit__footer full-auto-cockpit__footer--actions">
+              <div className={`${styles.footer} ${styles.footerActions}`}>
                 {reapStrip}
               </div>
             ) : null}
             {ablateStrip ? (
-              <div className="full-auto-cockpit__footer full-auto-cockpit__footer--actions">
+              <div className={`${styles.footer} ${styles.footerActions}`}>
                 {ablateStrip}
               </div>
             ) : null}
@@ -1382,17 +1388,18 @@ export default function MultiAgentBooster({
 
       {!(hero && onAutoGoal) ? (
         <>
-          <div className="full-auto-cockpit__body space-y-2">
+          <div className={styles.body}>
         {ctxStrip}
 
-        <div className="full-auto-cockpit__loadout-block">
-        <div className="full-auto-cockpit__grid-stack">
-        <div className="full-auto-cockpit__grid">
+        <div className={styles.loadoutBlock}>
+        <div className={styles.gridStack}>
+        <div className={styles.grid}>
           {showMemory && memoryOptions.length > 0 && (
-          <div className="full-auto-cockpit__grid-cell">
+          <div className={styles.gridCell}>
             <CockpitSlider
               label="Memory"
               cornerLabel
+              insetTrack
               value={
                 memoryOptions.some((o) => o.id === brains)
                   ? brains
@@ -1413,10 +1420,11 @@ export default function MultiAgentBooster({
           </div>
           )}
           {showAgents && agentOptions.length > 0 && (
-          <div className="full-auto-cockpit__grid-cell">
+          <div className={styles.gridCell}>
             <CockpitSlider
               label="Agents"
               cornerLabel
+              insetTrack
               value={codingMode}
               onChange={onCodingMode}
               options={agentOptions.map((o) => ({
@@ -1434,15 +1442,16 @@ export default function MultiAgentBooster({
           )}
 
           {batchSlot ? (
-          <div className="full-auto-cockpit__grid-cell full-auto-cockpit__grid-cell--batch">
+          <div className={styles.gridCell}>
             {batchSlot}
           </div>
           ) : null}
           {showThink && (
-          <div className="full-auto-cockpit__grid-cell">
+          <div className={styles.gridCell}>
             <CockpitSlider
               label="Think budget"
               cornerLabel
+              insetTrack
               value={think}
               onChange={onThink}
               options={thinkOptions.map((o) => ({
@@ -1461,24 +1470,24 @@ export default function MultiAgentBooster({
 
         {/* SPEC-EXTRA / draft & REAP strips hug the SPEC/SWAPS rail directly (no divider). */}
         {violetStrip ? (
-          <div className="full-auto-cockpit__footer full-auto-cockpit__footer--actions">
+          <div className={`${styles.footer} ${styles.footerActions}`}>
             {violetStrip}
           </div>
         ) : null}
         {reapStrip ? (
-          <div className="full-auto-cockpit__footer full-auto-cockpit__footer--actions">
+          <div className={`${styles.footer} ${styles.footerActions}`}>
             {reapStrip}
           </div>
         ) : null}
         {ablateStrip ? (
-          <div className="full-auto-cockpit__footer full-auto-cockpit__footer--actions">
+          <div className={`${styles.footer} ${styles.footerActions}`}>
             {ablateStrip}
           </div>
         ) : null}
         </div>
 
         {instrumentSlot ? (
-          <div className="full-auto-cockpit__instruments">{instrumentSlot}</div>
+          <div className={styles.instruments}>{instrumentSlot}</div>
         ) : null}
 
 

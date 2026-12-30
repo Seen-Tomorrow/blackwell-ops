@@ -152,3 +152,16 @@
   background: color-mix(in srgb, color-mix(in srgb, var(--accent) 32%, transparent) 70%, var(--accent-bright) 30%);
 }
 
+/* Config chip keyboard focus indicator — promoted from cockpit.css */
+.value-chip:focus-visible {
+  outline: 1px solid rgb(0 229 255 / 80%);
+  outline-offset: 1px;
+  box-shadow: 0 0 8px rgba(0, 229, 255, 0.3);
+}
+
+.value-chip-active:focus-visible {
+  outline: 1px solid rgb(0 229 255 / 80%);
+  outline-offset: 1px;
+  box-shadow: 0 0 12px rgba(0, 229, 255, 0.4);
+}
+
