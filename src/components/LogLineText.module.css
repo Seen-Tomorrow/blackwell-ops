@@ -1,0 +1,19 @@
+/* Co-located styles for LogLineText (replaces .log-search-hit* from launch.css). */
+
+.inlineText {
+  display: inline;
+  overflow-wrap: break-word;
+}
+
+.hit {
+  background: rgba(255, 184, 0, 0.35);
+  color: #ffd966;
+  border-radius: 1px;
+  padding: 0 1px;
+  box-shadow: 0 0 6px rgba(255, 184, 0, 0.25);
+}
+
+.hitCurrent {
+  outline: 1px solid rgba(255, 220, 120, 0.9);
+  outline-offset: 1px;
+}

@@ -185,12 +185,6 @@
   color: var(--text-muted);
 }
 
-/* ── EngineLogsSwitcher ────────────────────────────────────────── */
-
-.eng-logs-hint {
-  color: color-mix(in srgb, var(--text-muted) 50%, transparent);
-}
-
 /* GPU overclock panel - restored from the retired playground.css;
    the Intel/Playground removal took these rules with it by accident. */
 /* GPU overclock — theme tel amber (ARCTIC copper; dark themes classic amber) */

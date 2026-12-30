@@ -1,15 +1,7 @@
-/* Split from global partials: rules used only by the LogsPanel lazy graph. Do not re-import from index.css. */
+/* Co-located styles for EngineLogsSwitcher (replaces rail rules from logs-page.css
+   and ansi/clear-all rules from surfaces.css). */
 
-.app-shell--console-docked [data-engine-logs] .engine-logs-scroll {
-  padding-bottom: calc(var(--boc-docked-reserve) + 0.5rem);
-  scroll-padding-bottom: calc(var(--boc-docked-reserve) + 0.5rem);
-}
-
-/* ── LOGS: slot rail + log pane ──────────────────────────────────────────
-   A wrapping chip grid buries the log once a fleet has dozens of engines.
-   The rail is vertical, filterable, and fixed-width; the pane owns the rest. */
-
-.engine-logs-rail {
+.rail {
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
@@ -19,7 +11,7 @@
   background: color-mix(in srgb, var(--surface-sunken) 62%, var(--surface) 38%);
 }
 
-.engine-logs-rail__head {
+.head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -27,32 +19,44 @@
   padding: 0.45rem 0.6rem 0.2rem;
 }
 
-.engine-logs-rail__title,
-.engine-logs-rail__count {
+.title,
+.count {
   color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   letter-spacing: 0.14em;
 }
 
-.engine-logs-rail__count {
+.count {
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.04em;
 }
 
-.engine-logs-rail__filter-wrap {
+.filterWrap {
   padding: 0 0.5rem 0.4rem;
 }
 
-.engine-logs-rail__filter {
+.filter {
   width: 100%;
   padding: 0.2rem 0.45rem;
   border-radius: 2px;
   font-family: var(--font-mono);
   font-size: var(--type-tiny);
+  background: var(--surface-sunken);
+  color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--border-subtle));
 }
 
-.engine-logs-rail__list {
+.filter:focus {
+  border-color: color-mix(in srgb, var(--solid-bg) 52%, transparent);
+  outline: none;
+}
+
+.filter::placeholder {
+  color: var(--text-muted);
+}
+
+.list {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
@@ -60,7 +64,7 @@
   padding: 0 0.35rem 0.45rem;
 }
 
-.engine-logs-rail__row {
+.row {
   display: flex;
   align-items: center;
   min-width: 0;
@@ -69,16 +73,16 @@
   transition: background 0.12s ease, border-color 0.12s ease;
 }
 
-.engine-logs-rail__row:hover {
+.row:hover {
   background: color-mix(in srgb, var(--text) 5%, transparent);
 }
 
-.engine-logs-rail__row.is-active {
+.rowActive {
   background: color-mix(in srgb, var(--accent) 11%, transparent);
   border-left-color: var(--accent);
 }
 
-.engine-logs-rail__row--all {
+.rowAll {
   align-self: stretch;
   margin: 0 0.35rem 0.35rem;
   padding: 0.3rem 0.25rem 0.3rem 0.45rem;
@@ -88,11 +92,11 @@
   text-align: left;
 }
 
-.engine-logs-rail__row--all.is-active {
+.rowAll.rowActive {
   border-color: color-mix(in srgb, var(--accent) 45%, transparent);
 }
 
-.engine-logs-rail__pick {
+.pick {
   display: flex;
   align-items: center;
   gap: 0.4rem;
@@ -102,11 +106,11 @@
   text-align: left;
 }
 
-.engine-logs-rail__row--all .engine-logs-rail__pick {
+.rowAll .pick {
   padding: 0;
 }
 
-.engine-logs-rail__dot {
+.dot {
   width: 5px;
   height: 5px;
   flex-shrink: 0;
@@ -114,12 +118,12 @@
   background: color-mix(in srgb, var(--text-muted) 55%, transparent);
 }
 
-.engine-logs-rail__dot.is-live {
+.dotLive {
   background: var(--accent);
   box-shadow: 0 0 6px color-mix(in srgb, var(--accent) 65%, transparent);
 }
 
-.engine-logs-rail__name {
+.name {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
@@ -131,11 +135,11 @@
   letter-spacing: 0.02em;
 }
 
-.engine-logs-rail__row.is-active .engine-logs-rail__name {
+.rowActive .name {
   color: var(--accent-bright);
 }
 
-.engine-logs-rail__lines {
+.lines {
   flex-shrink: 0;
   color: var(--text-muted);
   font-family: var(--font-mono);
@@ -143,13 +147,13 @@
   font-variant-numeric: tabular-nums;
 }
 
-.engine-logs-rail__search {
+.searchMark {
   flex-shrink: 0;
   color: var(--info);
   font-size: var(--type-micro);
 }
 
-.engine-logs-rail__clear {
+.clearBtn {
   flex-shrink: 0;
   margin-right: 0.2rem;
   padding: 0.1rem 0.3rem;
@@ -161,16 +165,16 @@
   transition: opacity 0.12s ease, color 0.12s ease;
 }
 
-.engine-logs-rail__row:hover .engine-logs-rail__clear,
-.engine-logs-rail__row.is-active .engine-logs-rail__clear {
+.row:hover .clearBtn,
+.rowActive .clearBtn {
   opacity: 0.75;
 }
 
-.engine-logs-rail__clear:hover {
+.clearBtn:hover {
   color: color-mix(in srgb, var(--data-hot) 82%, #fff);
 }
 
-.engine-logs-rail__empty {
+.empty {
   display: block;
   padding: 0.5rem 0.4rem;
   color: var(--text-muted);
@@ -178,73 +182,61 @@
   font-size: var(--type-micro);
 }
 
-.engine-logs-rail__foot {
+.foot {
   display: flex;
   gap: 0.35rem;
   padding: 0.4rem 0.5rem 0.55rem;
   border-top: 1px solid color-mix(in srgb, var(--border-subtle) 80%, transparent);
 }
 
-.engine-logs-rail__foot .engine-logs-switcher__ansi-toggle,
-.engine-logs-rail__foot .engine-logs-switcher__clear-all {
+.ansiToggle {
   flex: 1 1 0;
   text-align: center;
-}
-
-.engine-logs-pane {
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 0;
-}
-
-.engine-logs-pane__head {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.55rem;
-  flex-shrink: 0;
-  padding: 0.35rem 0.8rem;
-  border-bottom: 1px solid color-mix(in srgb, var(--border-subtle) 85%, transparent);
-}
-
-.engine-logs-pane__title {
-  color: var(--text);
+  padding: 0.2rem 0.5rem;
+  font-size: var(--type-tiny);
   font-family: var(--font-mono);
-  font-size: var(--type-label);
-  letter-spacing: 0.08em;
-  white-space: nowrap;
-}
-
-.engine-logs-pane__meta {
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--border-subtle));
+  border-radius: 2px;
   color: var(--text-muted);
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+
+.ansiToggle:hover {
+  border-color: color-mix(in srgb, var(--solid-bg) 48%, transparent);
+  color: var(--solid-ink);
+}
+
+.ansiToggleOn {
+  border-color: color-mix(in srgb, var(--solid-bg) 52%, transparent);
+  background: color-mix(in srgb, var(--solid-bg) 14%, transparent);
+  color: var(--solid-ink);
+}
+
+.clearAll {
+  flex: 1 1 0;
+  text-align: center;
+  padding: 0.2rem 0.5rem;
+  font-size: var(--type-tiny);
   font-family: var(--font-mono);
-  font-size: var(--type-micro);
-  white-space: nowrap;
+  color: var(--text-muted);
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  border-radius: 2px;
+  transition: color 0.15s ease, border-color 0.15s ease;
 }
 
-.engine-logs-pane__search {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-  flex: 1 1 auto;
-  min-width: 0;
-  margin-left: auto;
+.clearAll:hover:not(:disabled) {
+  color: color-mix(in srgb, var(--data-hot) 82%, #fff);
+  border-color: color-mix(in srgb, var(--data-hot) 45%, transparent);
 }
 
-.engine-logs-pane__search .engine-logs-switcher__search {
-  width: min(22rem, 40vw);
+.clearAll:disabled {
+  opacity: 0.25;
+  cursor: not-allowed;
 }
 
 @media (max-width: 1100px) {
-  .engine-logs-rail {
+  .rail {
     width: 190px;
-  }
-
-  .engine-logs-pane__search .engine-logs-switcher__search {
-    width: 12rem;
   }
 }

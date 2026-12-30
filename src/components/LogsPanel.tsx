@@ -1,4 +1,5 @@
-import "../styles/logs-page.css";
+import styles from "./LogsPanel.module.css";
+import logLineStyles from "./LogLineText.module.css";
 /**
  * The LOGS tab.
  *
@@ -38,7 +39,7 @@ import LogLineText from "./LogLineText";
 const EngineLogsSwitcher = lazy(() => import("./EngineLogsSwitcher"));
 
 function TabFallback() {
-  return <div className="flex-1 min-h-0" aria-hidden />;
+  return <div className={styles.fallback} aria-hidden />;
 }
 
 /** Render window per slot — the store keeps a longer buffer for scroll-back. */
@@ -114,11 +115,11 @@ export default function LogsPanel({ stack }: { stack: StackEntry[] }) {
   const scrollToLogSearchHit = useCallback((hitIndex: number, behavior: ScrollBehavior = "smooth") => {
     const root = logsScrollRef.current;
     if (!root) return 0;
-    const hits = root.querySelectorAll<HTMLElement>(".log-search-hit");
+    const hits = root.querySelectorAll<HTMLElement>("[data-log-search-hit]");
     if (hits.length === 0) return 0;
     const idx = ((hitIndex % hits.length) + hits.length) % hits.length;
     hits.forEach((el, i) => {
-      el.classList.toggle("log-search-hit--current", i === idx);
+      el.classList.toggle(logLineStyles.hitCurrent, i === idx);
     });
     hits[idx]?.scrollIntoView({ block: "center", behavior });
     return hits.length;
@@ -275,8 +276,8 @@ export default function LogsPanel({ stack }: { stack: StackEntry[] }) {
     logSearchHitIndexRef.current = 0;
     if (!activeLogSearchQuery) {
       logsScrollRef.current
-        ?.querySelectorAll(".log-search-hit--current")
-        .forEach((el) => el.classList.remove("log-search-hit--current"));
+        ?.querySelectorAll("[data-log-search-hit]")
+        .forEach((el) => el.classList.remove(logLineStyles.hitCurrent));
       return;
     }
     autoScrollRef.current = false;
@@ -285,18 +286,18 @@ export default function LogsPanel({ stack }: { stack: StackEntry[] }) {
   }, [activeLogSearchQuery, activeLogSlot, scrollToLogSearchHit]);
 
   return (
-    <div className="h-full flex flex-col min-h-0 overflow-hidden" data-engine-logs>
+    <div className={styles.page}>
       <TabPageHeader
         title="ENGINE LOGS"
         meta={
-          <span className="engine-logs-switcher__count">
+          <span className={styles.headerCount}>
             {logSlots.length} log slot{logSlots.length === 1 ? "" : "s"}
             {activeEngineCount > 0 ? ` · ${activeEngineCount} active` : ""}
           </span>
         }
       />
 
-      <div className="engine-logs-body flex flex-1 min-h-0 overflow-hidden">
+      <div className={styles.body}>
         <Suspense fallback={<TabFallback />}>
           <EngineLogsSwitcher
             slots={logSlots}
@@ -312,10 +313,10 @@ export default function LogsPanel({ stack }: { stack: StackEntry[] }) {
           />
         </Suspense>
 
-        <div className="engine-logs-pane">
-          <div className="engine-logs-pane__head">
-            <span className="engine-logs-pane__title">{activeSlotLabel}</span>
-            <span className="engine-logs-pane__meta">
+        <div className={styles.pane}>
+          <div className={styles.paneHead}>
+            <span className={styles.paneTitle}>{activeSlotLabel}</span>
+            <span className={styles.paneMeta}>
               {activeLogSlot === "all"
                 ? `${logSlots.length} slots · ${totalLogLines} lines`
                 : `${activeSlotMeta?.lineCount ?? 0} lines${
@@ -323,8 +324,8 @@ export default function LogsPanel({ stack }: { stack: StackEntry[] }) {
                   }`}
             </span>
             {searchAvailable ? (
-              <div className="engine-logs-pane__search">
-                <span className="engine-logs-switcher__search-label">
+              <div className={styles.searchBar}>
+                <span className={styles.searchLabel}>
                   {searchAll ? "SEARCH ALL LOGS" : "SEARCH IN LOG"}
                 </span>
                 <input
@@ -338,10 +339,10 @@ export default function LogsPanel({ stack }: { stack: StackEntry[] }) {
                     }
                   }}
                   placeholder="error, timeout | cuda"
-                  className="engine-logs-switcher__search theme-input"
+                  className={styles.searchInput}
                   title="Enter — jump to next match"
                 />
-                <span className="engine-logs-switcher__search-hint type-micro font-mono eng-logs-hint uppercase tracking-wider">
+                <span className={styles.searchHint}>
                   Enter = next
                 </span>
                 <button
@@ -349,7 +350,7 @@ export default function LogsPanel({ stack }: { stack: StackEntry[] }) {
                   title="Reset search highlight"
                   onClick={() => clearSlotLogSearch(logSearchKey)}
                   disabled={!searchValue.trim()}
-                  className="engine-logs-switcher__reset-search"
+                  className={styles.resetSearch}
                 >
                   RESET SEARCH
                 </button>
@@ -359,17 +360,17 @@ export default function LogsPanel({ stack }: { stack: StackEntry[] }) {
 
           <div
             ref={logsScrollRef}
-            className="engine-logs-scroll theme-surface-inset flex-1 overflow-x-hidden overflow-y-auto rounded-sm p-3 min-h-0 m-3"
+            className={styles.scroll}
             onScroll={handleLogsScroll}
           >
             {!hasAnySlot && getActiveStackSlots(stack).length === 0 ? (
-              <p className="shell-log-empty type-body font-mono italic">NO LOGS YET — LAUNCH AN ENGINE TO SEE OUTPUT</p>
+              <p className={styles.emptyLine}>NO LOGS YET — LAUNCH AN ENGINE TO SEE OUTPUT</p>
             ) : totalLogLines === 0 ? (
-              <p className="shell-log-empty type-body font-mono italic">LOG BUFFER CLEARED — WAITING FOR OUTPUT</p>
+              <p className={styles.emptyLine}>LOG BUFFER CLEARED — WAITING FOR OUTPUT</p>
             ) : slotKeys.length === 0 ? (
-              <p className="shell-log-empty type-body font-mono italic">NO LOGS FOR SELECTED SLOT</p>
+              <p className={styles.emptyLine}>NO LOGS FOR SELECTED SLOT</p>
             ) : (
-              slotKeys.map((slot) => {
+              slotKeys.map((slot, slotIdx) => {
                 const entries = flatLogs.get(slot) ?? [];
                 const stackEntry = stack.find((s) => s.idx === slot);
                 const alias = stackEntry?.alias || entries[0]?.alias || `SLOT ${slot}`;
@@ -378,11 +379,11 @@ export default function LogsPanel({ stack }: { stack: StackEntry[] }) {
                     ? logSearchBySlot[-1] ?? ""
                     : logSearchBySlot[activeLogSlot as number] ?? "";
                 return (
-                  <div key={`slot-${slot}`} className="space-y-0.5">
+                  <div key={`slot-${slot}`} className={styles.slotGroup}>
                     {activeLogSlot === "all" && (
-                      <div className="mb-2 mt-2 first:mt-0">
-                        <div className="shell-log-header type-body font-mono border-b pb-1">
-                          {alias} <span className="shell-log-count">({entries.length} lines)</span>
+                      <div className={`${styles.slotHeaderWrap}${slotIdx === 0 ? ` ${styles.slotHeaderWrapFirst}` : ""}`}>
+                        <div className={styles.slotHeader}>
+                          {alias} <span className={styles.slotCount}>({entries.length} lines)</span>
                         </div>
                       </div>
                     )}
@@ -393,9 +394,9 @@ export default function LogsPanel({ stack }: { stack: StackEntry[] }) {
                         // index keys stop identifying lines and every line in the window
                         // re-ran ANSI conversion on every batch.
                         key={`${slot}:${entry.seq}`}
-                        className="shell-log-line type-body font-mono leading-relaxed break-all"
+                        className={styles.logLine}
                       >
-                        {activeLogSlot === "all" && <span className="shell-log-alias">[{entry.alias}] </span>}
+                        {activeLogSlot === "all" && <span className={styles.logAlias}>[{entry.alias}] </span>}
                         <LogLineText
                           text={entry.text}
                           highlightQuery={lineQuery}

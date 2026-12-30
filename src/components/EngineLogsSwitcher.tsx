@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import styles from "./EngineLogsSwitcher.module.css";
 
 export type ActiveLogSlot = number | "all";
 
@@ -50,19 +51,19 @@ export default function EngineLogsSwitcher({
   }, [slots, filterNorm]);
 
   return (
-    <aside className="engine-logs-rail" aria-label="Engine log slots">
-      <div className="engine-logs-rail__head">
-        <span className="engine-logs-rail__title">LOG SLOTS</span>
-        <span className="engine-logs-rail__count">{slots.length}</span>
+    <aside className={styles.rail} aria-label="Engine log slots">
+      <div className={styles.head}>
+        <span className={styles.title}>LOG SLOTS</span>
+        <span className={styles.count}>{slots.length}</span>
       </div>
 
-      <div className="engine-logs-rail__filter-wrap">
+      <div className={styles.filterWrap}>
         <input
           type="text"
           value={slotFilter}
           onChange={(e) => setSlotFilter(e.target.value)}
           placeholder="Filter slots…"
-          className="engine-logs-rail__filter theme-input"
+          className={styles.filter}
           aria-label="Filter log slots"
         />
       </div>
@@ -71,45 +72,45 @@ export default function EngineLogsSwitcher({
       <button
         type="button"
         onClick={() => onActiveLogSlotChange("all")}
-        className={`engine-logs-rail__row engine-logs-rail__row--all${
-          activeLogSlot === "all" ? " is-active" : ""
+        className={`${styles.row} ${styles.rowAll}${
+          activeLogSlot === "all" ? ` ${styles.rowActive}` : ""
         }`}
         title="All slots interleaved"
       >
-        <span className="engine-logs-rail__dot" aria-hidden />
-        <span className="engine-logs-rail__pick">
-          <span className="engine-logs-rail__name">ALL LOGS</span>
-          <span className="engine-logs-rail__lines">{slots.length}</span>
+        <span className={styles.dot} aria-hidden />
+        <span className={styles.pick}>
+          <span className={styles.name}>ALL LOGS</span>
+          <span className={styles.lines}>{slots.length}</span>
         </span>
       </button>
 
-      <div className="engine-logs-rail__list eink-scrollbar">
+      <div className={`${styles.list} eink-scrollbar`}>
         {filteredSlots.map((meta) => (
           <div
             key={meta.slot}
-            className={`engine-logs-rail__row${activeLogSlot === meta.slot ? " is-active" : ""}`}
+            className={`${styles.row}${activeLogSlot === meta.slot ? ` ${styles.rowActive}` : ""}`}
           >
             <button
               type="button"
-              className="engine-logs-rail__pick"
+              className={styles.pick}
               onClick={() => onActiveLogSlotChange(meta.slot)}
               title={`${meta.label} — ${meta.lineCount} lines${meta.status ? ` · ${meta.status}` : ""}`}
             >
               <span
-                className={`engine-logs-rail__dot${meta.isRunning ? " is-live" : ""}`}
+                className={`${styles.dot}${meta.isRunning ? ` ${styles.dotLive}` : ""}`}
                 aria-hidden
               />
-              <span className="engine-logs-rail__name">{meta.label}</span>
+              <span className={styles.name}>{meta.label}</span>
               {meta.hasSearch ? (
-                <span className="engine-logs-rail__search" title="Search filter active" aria-hidden>
+                <span className={styles.searchMark} title="Search filter active" aria-hidden>
                   ⌕
                 </span>
               ) : null}
-              <span className="engine-logs-rail__lines">{meta.lineCount}</span>
+              <span className={styles.lines}>{meta.lineCount}</span>
             </button>
             <button
               type="button"
-              className="engine-logs-rail__clear"
+              className={styles.clearBtn}
               title={`Clear log buffer for ${meta.label}`}
               onClick={() => onClearSlotLogs(meta.slot)}
             >
@@ -119,15 +120,15 @@ export default function EngineLogsSwitcher({
         ))}
 
         {filterNorm && filteredSlots.length === 0 ? (
-          <span className="engine-logs-rail__empty">No slots match filter</span>
+          <span className={styles.empty}>No slots match filter</span>
         ) : null}
       </div>
 
-      <div className="engine-logs-rail__foot">
+      <div className={styles.foot}>
         <button
           type="button"
           onClick={() => onAnsiEnabledChange(!ansiEnabled)}
-          className={`engine-logs-switcher__ansi-toggle${ansiEnabled ? " engine-logs-switcher__ansi-toggle--on" : ""}`}
+          className={`${styles.ansiToggle}${ansiEnabled ? ` ${styles.ansiToggleOn}` : ""}`}
           title={ansiEnabled ? "ANSI colors on — click for plain text" : "Plain text — click for ANSI colors"}
         >
           ANSI {ansiEnabled ? "ON" : "OFF"}
@@ -136,7 +137,7 @@ export default function EngineLogsSwitcher({
           type="button"
           onClick={onClearAllLogs}
           disabled={slots.length === 0}
-          className="engine-logs-switcher__clear-all"
+          className={styles.clearAll}
         >
           CLEAR ALL
         </button>

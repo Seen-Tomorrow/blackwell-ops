@@ -99,21 +99,6 @@
   line-height: 1.35;
 }
 
-/* ENGINE LOGS — per-slot search highlight */
-.log-search-hit {
-  background: rgba(255, 184, 0, 0.35);
-  color: #ffd966;
-  border-radius: 1px;
-  padding: 0 1px;
-  box-shadow: 0 0 6px rgba(255, 184, 0, 0.25);
-}
-
-
-.log-search-hit--current {
-  outline: 1px solid rgba(255, 220, 120, 0.9);
-  outline-offset: 1px;
-}
-
 /* Section divider with glow */
 .section-divider {
   border-color: color-mix(in srgb, var(--border) 60%, transparent);

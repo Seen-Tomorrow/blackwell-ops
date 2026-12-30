@@ -1,6 +1,7 @@
 import { memo, useMemo, type ReactNode } from "react";
 import AnsiText from "./AnsiText";
 import { parseLogSearchTerms } from "../lib/logSearch";
+import styles from "./LogLineText.module.css";
 
 const NON_SGR_RE = [
   /\x1b\].*?\x07/g,
@@ -61,7 +62,7 @@ function highlightPlainText(text: string, terms: string[]): ReactNode[] {
   for (const [start, end] of ranges) {
     if (start > cursor) nodes.push(text.slice(cursor, start));
     nodes.push(
-      <mark key={key++} className="log-search-hit">
+      <mark key={key++} data-log-search-hit className={styles.hit}>
         {text.slice(start, end)}
       </mark>,
     );
@@ -97,7 +98,7 @@ export default memo(function LogLineText({
 
   if (terms.length > 0) {
     return (
-      <span className="inline" style={{ overflowWrap: "break-word" }}>
+      <span className={styles.inlineText}>
         {highlighted}
       </span>
     );
@@ -108,7 +109,7 @@ export default memo(function LogLineText({
   }
 
   return (
-    <span className="inline" style={{ overflowWrap: "break-word" }}>
+    <span className={styles.inlineText}>
       {plainText}
     </span>
   );

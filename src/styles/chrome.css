@@ -1880,31 +1880,6 @@ button.app-status-state:hover .app-status-state__dot {
   background: color-mix(in srgb, var(--accent) 80%, transparent);
 }
 
-/* Engine logs panel (App.tsx) */
-.shell-log-empty {
-  color: color-mix(in srgb, var(--text-muted) 50%, transparent);
-}
-
-.shell-log-header {
-  color: color-mix(in srgb, var(--accent) 80%, transparent);
-  border-color: var(--border);
-}
-
-.shell-log-count {
-  color: color-mix(in srgb, var(--text-muted) 40%, transparent);
-}
-
-.shell-log-line {
-  color: var(--text-muted);
-  content-visibility: auto;
-  contain-intrinsic-size: auto 18px;
-  contain: layout style;
-}
-
-.shell-log-alias {
-  color: color-mix(in srgb, var(--accent) 60%, transparent);
-}
-
 /* Focus HUD exit bar (Layout.tsx) — bar surface lives in fusion-display.css */
 .shell-focus-hud {
   color: var(--text-muted);
