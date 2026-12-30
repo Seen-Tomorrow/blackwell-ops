@@ -871,7 +871,9 @@ export default function FusionOverlay({
                     className="fusion-identity-rail__meta whitespace-nowrap flex-shrink-0"
                     title={
                       fusion.parallel > 1 && ctxPerSlot > 0
-                        ? `${formatTokenCount(ctxTotal)} total · ${formatTokenCount(ctxPerSlot)} per slot`
+                        ? fusion.unified_kv
+                          ? `${formatTokenCount(ctxTotal)} unified pool · up to ${formatTokenCount(ctxPerSlot)}/slot (${formatTokenCount(Math.floor(ctxTotal / fusion.parallel))} avg)`
+                          : `${formatTokenCount(ctxTotal)} total · ${formatTokenCount(ctxPerSlot)} per slot`
                         : `${formatTokenCount(ctxTotal)} total context`
                     }
                   >
@@ -934,6 +936,7 @@ export default function FusionOverlay({
                 ctxTotal={ctxTotal}
                 ctxPerSlot={ctxPerSlot}
                 parallel={fusion.parallel}
+                unifiedKv={fusion.unified_kv}
                 rootSlotIndex={
                   harnessRunning && !abCompareOn && aliasRole(alias) === "brain" && (fusion.parallel || 1) >= 2
                     ? 0
@@ -1167,6 +1170,7 @@ export default function FusionOverlay({
               onCloseDrawer={closeBenchDrawer}
               maxPpTokens={ctxPerSlot > 0 ? ctxPerSlot : ctxTotal > 0 ? ctxTotal : undefined}
               ctxTotal={ctxTotal > 0 ? ctxTotal : undefined}
+              unifiedKv={fusion.unified_kv}
               engineParallel={fusion.parallel > 0 ? fusion.parallel : undefined}
               parallelOptions={benchParallelOptions}
               onHeroPatch={handleBenchHeroPatch}

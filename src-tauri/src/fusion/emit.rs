@@ -113,7 +113,8 @@ pub struct FusionUpdate {
     pub ctx_fill_pct: f64,
     #[serde(rename = "ctxTotal")]
     pub ctx_total: usize,
-    /// Per-slot KV budget (engine `n_ctx_seq`); fallback `ctx_total / parallel`.
+    /// Single-slot KV ceiling (`n_ctx_slot`): under unified KV this is the shared pool
+    /// capped by model/per-slot limits; under split KV it is `ctx_total / parallel`.
     #[serde(rename = "ctxPerSlot")]
     pub ctx_per_slot: usize,
 
@@ -192,6 +193,7 @@ pub struct FusionEmitFingerprint {
     pub gen_tokens_session: u32,
     pub ctx_used: u32,
     pub ctx_fill_centi: u32,
+    pub ctx_per_slot: u32,
     pub request_elapsed_ms: u64,
     pub ttft_ms: u64,
     pub prefill_ms: u64,
@@ -225,6 +227,7 @@ impl FusionEmitFingerprint {
             gen_tokens_session: u.gen_tokens_per_session.min(u32::MAX as usize) as u32,
             ctx_used: u.ctx_used_session.min(u32::MAX as usize) as u32,
             ctx_fill_centi: (u.ctx_fill_pct * 100.0).round() as u32,
+            ctx_per_slot: u.ctx_per_slot.min(u32::MAX as usize) as u32,
             // Bucketed only above 1 s, which is exactly where `formatMs` switches to
             // 0.1 s resolution — so this is invisible, and it stops a long or stalled
             // request (no tokens, only the clock moving) from emitting every tick.

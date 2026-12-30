@@ -1028,7 +1028,16 @@ pub async fn launch_engine(
         let fusion_alias = config.alias.clone();
         let fusion_port = slot_port;
         let fusion_parallel = config.get_parallel();
-        let fusion_unified_kv = config.get_unified_kv();
+        let (fusion_unified_kv, per_slot_cap) = resolve_launch_kv_settings(&cmd_args, &config);
+        let train_ctx = crate::model_cache::get_cached_with_shape(&config.model_path)
+            .0
+            .map(|m| m.n_ctx_train as usize)
+            .unwrap_or(0);
+        let fusion_slot_ctx_cap = match (train_ctx, per_slot_cap) {
+            (0, p) => p,
+            (t, 0) => t,
+            (t, p) => t.min(p),
+        };
 
         tokio::spawn(async move {
             fusion::start_brain(
@@ -1040,6 +1049,7 @@ pub async fn launch_engine(
                     ctx_total: ctx_size_int,
                     parallel: fusion_parallel,
                     unified_kv: fusion_unified_kv,
+                    slot_ctx_cap: fusion_slot_ctx_cap,
                 },
             ).await;
         });
@@ -1817,6 +1827,34 @@ pub async fn open_nobsproof_cmd(
 
 
 
+/// Resolve effective `(unified_kv, kv_unified_per_slot)` from the final launch CLI
+/// args (last flag wins, matching llama.cpp), falling back to `config.get_unified_kv()`.
+fn resolve_launch_kv_settings(cmd_args: &[String], config: &EngineConfig) -> (bool, usize) {
+    let mut flag_unified: Option<bool> = None;
+    let mut per_slot_cap: usize = 0;
+    let mut idx = 0;
+    while idx < cmd_args.len() {
+        let arg = cmd_args[idx].as_str();
+        if arg == "--kv-unified" || arg == "-kvu" {
+            flag_unified = Some(true);
+        } else if arg == "--no-kv-unified" || arg == "-no-kvu" {
+            flag_unified = Some(false);
+        } else if arg == "--kv-unified-per-slot" {
+            if let Some(val) = cmd_args.get(idx + 1).and_then(|s| s.parse::<usize>().ok()) {
+                per_slot_cap = val;
+                idx += 1;
+            }
+        } else if let Some(val) = arg
+            .strip_prefix("--kv-unified-per-slot=")
+            .and_then(|s| s.parse::<usize>().ok())
+        {
+            per_slot_cap = val;
+        }
+        idx += 1;
+    }
+    (flag_unified.unwrap_or_else(|| config.get_unified_kv()), per_slot_cap)
+}
+
 #[cfg(test)]
 mod spec_guard_tests {
     use super::*;
@@ -1890,6 +1928,48 @@ mod spec_guard_tests {
         // off/empty are not a path.
         let config = config_with(&[("spec_type", "draft-mtp"), ("mtp_draft_model", "off")]);
         assert!(draft_model_value_for_spec(&config, "draft-mtp").is_empty());
+    }
+
+    #[test]
+    fn resolve_launch_kv_settings_respects_flags_and_last_override() {
+        let args = |xs: &[&str]| xs.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
+
+        // No flags -> falls back to config.
+        let on_cfg = config_with(&[("unified_kv", "on")]);
+        let off_cfg = config_with(&[("unified_kv", "off")]);
+        assert_eq!(resolve_launch_kv_settings(&[], &on_cfg), (true, 0));
+        assert_eq!(resolve_launch_kv_settings(&[], &off_cfg), (false, 0));
+
+        // Explicit flags override config; last flag wins.
+        assert_eq!(
+            resolve_launch_kv_settings(&args(&["--kv-unified"]), &off_cfg),
+            (true, 0)
+        );
+        assert_eq!(
+            resolve_launch_kv_settings(&args(&["-kvu", "--no-kv-unified"]), &on_cfg),
+            (false, 0)
+        );
+        assert_eq!(
+            resolve_launch_kv_settings(&args(&["--no-kv-unified", "--kv-unified"]), &off_cfg),
+            (true, 0)
+        );
+        assert_eq!(
+            resolve_launch_kv_settings(&args(&["-kvu", "-no-kvu"]), &on_cfg),
+            (false, 0)
+        );
+
+        // --kv-unified-per-slot supports both split token and '=' forms; last wins.
+        assert_eq!(
+            resolve_launch_kv_settings(&args(&["--kv-unified", "--kv-unified-per-slot", "65536"]), &off_cfg),
+            (true, 65_536)
+        );
+        assert_eq!(
+            resolve_launch_kv_settings(
+                &args(&["--kv-unified-per-slot", "65536", "--kv-unified-per-slot=131072"]),
+                &on_cfg
+            ),
+            (true, 131_072)
+        );
     }
 }
 

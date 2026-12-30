@@ -36,6 +36,9 @@ pub struct FusionConfig {
     pub ctx_total: usize,
     pub parallel: i64,
     pub unified_kv: bool,
+    /// Upper bound on a single slot's context before `/events/sse` delivers a live `state`
+    /// frame (`min(n_ctx_train, --kv-unified-per-slot)`, `0` = uncapped).
+    pub slot_ctx_cap: usize,
 }
 
 struct BrainHandle {

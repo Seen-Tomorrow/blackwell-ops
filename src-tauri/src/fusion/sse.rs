@@ -80,6 +80,7 @@ pub struct SseBrain {
     ctx_total: usize,
     parallel: i64,
     unified_kv: bool,
+    slot_ctx_cap: usize,
     req: RequestLifecycle,
     engine_state: EngineState,
     meter_seq: u64,
@@ -135,6 +136,7 @@ impl SseBrain {
             ctx_total: config.ctx_total,
             parallel: config.parallel,
             unified_kv: config.unified_kv,
+            slot_ctx_cap: config.slot_ctx_cap,
             req: RequestLifecycle::default(),
             // The brain starts with the engine process, before the model is loaded. `/events/sse`
             // carries no readiness event, so readiness comes from the launch path's own probe
@@ -576,13 +578,7 @@ impl SseBrain {
         let ctx_per_slot = lanes
             .iter()
             .find_map(|l| (l.n_ctx > 0).then_some(l.n_ctx as usize))
-            .unwrap_or_else(|| {
-                if self.parallel > 1 {
-                    (self.ctx_total / self.parallel as usize).max(1)
-                } else {
-                    self.ctx_total
-                }
-            });
+            .unwrap_or_else(|| self.fallback_ctx_per_slot());
         let slot_ctx: Vec<SlotCtxInfo> = lanes
             .iter()
             .map(|l| {
@@ -728,6 +724,19 @@ impl SseBrain {
         }
     }
 
+    fn fallback_ctx_per_slot(&self) -> usize {
+        let base = if self.unified_kv || self.parallel <= 1 {
+            self.ctx_total
+        } else {
+            (self.ctx_total / self.parallel as usize).max(1)
+        };
+        if self.slot_ctx_cap > 0 && base > 0 {
+            base.min(self.slot_ctx_cap)
+        } else {
+            base
+        }
+    }
+
     fn emit(&mut self, log_hub: &LogHub, update: FusionUpdate) {
         let fp = FusionEmitFingerprint::from_update(&update);
         if self.last_emit_fp.as_ref() == Some(&fp) {
@@ -862,6 +871,7 @@ mod tests {
             ctx_total: 65536,
             parallel,
             unified_kv: true,
+            slot_ctx_cap: 0,
         }
     }
 
@@ -1551,5 +1561,70 @@ mod tests {
             u.gen_tps_per_slot_instant,
             u.gen_tps_instant,
         );
+    }
+
+    #[test]
+    fn fallback_ctx_per_slot_respects_unified_kv_and_cap() {
+        let now = Instant::now();
+        // Unified KV idle, ctx_total > slot_ctx_cap -> capped to slot_ctx_cap (not ctx_total / parallel).
+        let brain = SseBrain::new(&FusionConfig {
+            port: 9983,
+            ctx_total: 786_432,
+            parallel: 96,
+            unified_kv: true,
+            slot_ctx_cap: 262_144,
+            ..config(96)
+        });
+        assert_eq!(brain.build_update(None, &[], now).ctx_per_slot, 262_144);
+
+        // Unified KV idle, ctx_total < slot_ctx_cap -> stays at ctx_total.
+        let brain = SseBrain::new(&FusionConfig {
+            port: 9982,
+            ctx_total: 65_536,
+            parallel: 16,
+            unified_kv: true,
+            slot_ctx_cap: 262_144,
+            ..config(16)
+        });
+        assert_eq!(brain.build_update(None, &[], now).ctx_per_slot, 65_536);
+
+        // Unified KV idle, uncapped (slot_ctx_cap == 0) -> full pool.
+        let brain = SseBrain::new(&FusionConfig {
+            port: 9981,
+            ctx_total: 524_288,
+            parallel: 96,
+            unified_kv: true,
+            slot_ctx_cap: 0,
+            ..config(96)
+        });
+        assert_eq!(brain.build_update(None, &[], now).ctx_per_slot, 524_288);
+
+        // Split KV idle -> divides by parallel (524_288 / 96 == 5_461).
+        let brain = SseBrain::new(&FusionConfig {
+            port: 9980,
+            ctx_total: 524_288,
+            parallel: 96,
+            unified_kv: false,
+            slot_ctx_cap: 262_144,
+            ..config(96)
+        });
+        assert_eq!(brain.build_update(None, &[], now).ctx_per_slot, 5_461);
+
+        // Live SSE lane n_ctx > 0 overrides the fallback regardless of slot_ctx_cap.
+        let lane = crate::engine_events::SlotTelemetry {
+            slot: 0,
+            phase: "IDLE".to_string(),
+            n_ctx: 131_072,
+            ..Default::default()
+        };
+        let brain = SseBrain::new(&FusionConfig {
+            port: 9979,
+            ctx_total: 786_432,
+            parallel: 96,
+            unified_kv: true,
+            slot_ctx_cap: 262_144,
+            ..config(96)
+        });
+        assert_eq!(brain.build_update(None, &[lane], now).ctx_per_slot, 131_072);
     }
 }

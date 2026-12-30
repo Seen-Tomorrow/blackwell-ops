@@ -26,6 +26,7 @@ interface SlotCtxBarsProps {
   ctxTotal: number;
   ctxPerSlot: number;
   parallel: number;
+  unifiedKv?: boolean;
   /** Slot index physically pinned to the BRAIN root orchestrator (0 = S1). */
   rootSlotIndex?: number;
 }
@@ -45,6 +46,7 @@ function SlotCtxBars({
   ctxTotal,
   ctxPerSlot,
   parallel,
+  unifiedKv,
   rootSlotIndex,
 }: SlotCtxBarsProps) {
   const [template, setTemplate] = useState<FusionSlotTemplate>(() => loadFusionSlotTemplate());
@@ -63,8 +65,8 @@ function SlotCtxBars({
   }, []);
 
   const model = useMemo(
-    () => buildSlotRenderModel(slotCtx, parallel, ctxPerSlot, ctxTotal, rootSlotIndex),
-    [slotCtx, parallel, ctxPerSlot, ctxTotal, rootSlotIndex],
+    () => buildSlotRenderModel(slotCtx, parallel, ctxPerSlot, ctxTotal, rootSlotIndex, unifiedKv),
+    [slotCtx, parallel, ctxPerSlot, ctxTotal, rootSlotIndex, unifiedKv],
   );
 
   const { items, summary } = model;

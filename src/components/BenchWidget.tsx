@@ -4,6 +4,7 @@ import type { bench_TGBenchResult, bench_PPBurstResult } from "../lib/types";
 import { benchFailureLine } from "../lib/benchErrorUtils";
 import { dispatchBenchRunStarted } from "../lib/events";
 import { mergeBenchLastRun, type BenchLastRunGhost } from "../lib/benchLastRun";
+import { isPpChipAllowed, isTgPrefillAllowed } from "../lib/benchBudget";
 import {
   BENCH_PP_TOKEN_OPTIONS,
   BENCH_TG_PARALLEL_ENGINE_MAX,
@@ -48,12 +49,14 @@ interface BenchWidgetProps {
   /** Fusion overlay close — overrides default store reset when provided. */
   onCloseResults?: () => void;
   /**
-   * Per-slot KV budget (n_ctx_seq). PP target chips above this are disabled —
-   * full-slot targets trip "out of context" after specials / calibration.
+   * Single-slot KV ceiling (n_ctx_slot). Under unified KV this is the shared pool
+   * capped by model/per-slot limits; under split KV it is ctx_total / parallel.
    */
   maxPpTokens?: number;
   /** Total unified KV pool across all slots — guards deep multi-slot TG context depth. */
   ctxTotal?: number;
+  /** Whether the live engine shares one unified KV pool across parallel slots. */
+  unifiedKv?: boolean;
   /** Live engine `--parallel` (slot bank size). Bench ×N above this is capped at run. */
   engineParallel?: number;
   /** Concurrency chip values from the active provider template's `parallel` param. */
@@ -90,6 +93,7 @@ const BenchWidget = memo(function BenchWidget({
   onCloseResults,
   maxPpTokens,
   ctxTotal,
+  unifiedKv,
   engineParallel,
   parallelOptions,
   drawerOpen = false,
@@ -99,25 +103,23 @@ const BenchWidget = memo(function BenchWidget({
   const ps = getBenchPortState(port);
   const isEngineMax = ps.tgParallel === BENCH_TG_PARALLEL_ENGINE_MAX;
   const effectiveTgParallel = isEngineMax ? Math.max(1, engineParallel ?? 1) : ps.tgParallel;
+  const cappedTgParallel =
+    engineParallel != null && engineParallel > 0
+      ? Math.min(effectiveTgParallel, engineParallel)
+      : effectiveTgParallel;
   const parallelChipOptions = useMemo(() => parallelOptions ?? [], [parallelOptions]);
   const parallelChipKey = parallelChipOptions.join(",");
-  /** Chips at or above per-slot n_ctx are not runnable (need headroom). */
-  const ppChipAllowed = (tok: number) =>
-    maxPpTokens == null || maxPpTokens <= 0 || tok < maxPpTokens;
-  /** TG context depth must fit both per-slot n_ctx and total KV pool across active agents. */
-  const tgPrefillAllowed = (tok: number) => {
-    if (tok <= 512) return true;
-    const perSlotNeed = tok + ps.nPredict + 64;
-    if (maxPpTokens != null && maxPpTokens > 0 && perSlotNeed > maxPpTokens) return false;
-    if (
-      ctxTotal != null
-      && ctxTotal > 0
-      && (tok + ps.nPredict) * effectiveTgParallel > Math.floor(ctxTotal * 0.95)
-    ) {
-      return false;
-    }
-    return true;
-  };
+  /** Exact-match PP chips are allowed — backend clamps by 2% (256–512 tok) for headroom. */
+  const ppChipAllowed = (tok: number) => isPpChipAllowed(tok, maxPpTokens);
+  /** TG context depth must fit both single-slot n_ctx and total KV pool across active agents. */
+  const tgPrefillAllowed = (tok: number) =>
+    isTgPrefillAllowed({
+      tok,
+      nPredict: ps.nPredict,
+      maxSlotCtx: maxPpTokens,
+      ctxTotal,
+      effectiveParallel: cappedTgParallel,
+    });
 
   const [, setTick] = useState(0);
   // Notifying the port wakes this widget too — it subscribes to `port` below — so
@@ -168,8 +170,8 @@ const BenchWidget = memo(function BenchWidget({
   // If saved PP target exceeds live slot budget, drop to the largest allowed chip.
   useEffect(() => {
     if (maxPpTokens == null || maxPpTokens <= 0) return;
-    if (ps.ppTargetTokens < maxPpTokens) return;
-    const allowed = [...BENCH_PP_TOKEN_OPTIONS].filter((t) => t < maxPpTokens);
+    if (ppChipAllowed(ps.ppTargetTokens)) return;
+    const allowed = [...BENCH_PP_TOKEN_OPTIONS].filter((t) => ppChipAllowed(t));
     const next = allowed.length > 0 ? allowed[allowed.length - 1]! : BENCH_PP_TOKEN_OPTIONS[0]!;
     if (next !== ps.ppTargetTokens) {
       ps.ppTargetTokens = next;
@@ -190,7 +192,7 @@ const BenchWidget = memo(function BenchWidget({
       bump();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when KV budget / concurrency changes
-  }, [maxPpTokens, ctxTotal, effectiveTgParallel, ps.nPredict, port]);
+  }, [maxPpTokens, ctxTotal, cappedTgParallel, ps.nPredict, port]);
 
   /** Sync UI when this instance mounts or port changes (hero restore lives in FusionOverlay). */
   useEffect(() => {
@@ -655,8 +657,12 @@ const BenchWidget = memo(function BenchWidget({
                 disabled={disabled}
                 title={
                   overCtx
-                    ? `Disabled — exceeds per-slot context (${maxPpTokens?.toLocaleString() ?? "?"} tok). Full-slot targets trip out-of-context.`
-                    : undefined
+                    ? unifiedKv
+                      ? `Disabled — exceeds single-slot context (${maxPpTokens?.toLocaleString() ?? "?"} tok max in unified pool).`
+                      : `Disabled — exceeds per-slot context (${maxPpTokens?.toLocaleString() ?? "?"} tok).`
+                    : maxPpTokens != null && maxPpTokens > 0 && tok === maxPpTokens
+                      ? `Full-slot prefill — auto-clamps slightly below ${maxPpTokens.toLocaleString()} tok for headroom.`
+                      : undefined
                 }
                 className={`font-mono rounded-sm ${chipPadClass} ${
                   overCtx
@@ -853,7 +859,7 @@ const BenchWidget = memo(function BenchWidget({
                     aria-pressed={ps.tgPrefillTokens === tok}
                     title={
                       !allowed
-                        ? `Disabled — ${formatBenchK(tok)} + ${formatBenchK(ps.nPredict)} across ×${effectiveTgParallel} exceeds available KV context`
+                        ? `Disabled — ${formatBenchK(tok)} + ${formatBenchK(ps.nPredict)} across ×${cappedTgParallel} exceeds available KV context`
                         : `TG prefill depth: ${formatBenchK(tok)} tok/slot before decode`
                     }
                     className={`font-mono rounded-sm ${chipPadClass} ${

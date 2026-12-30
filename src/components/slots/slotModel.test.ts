@@ -97,4 +97,63 @@ describe("slotModel", () => {
     expect(model.items[0]!.pct).toBeCloseTo(50, 4);
     expect(model.summary.peakPct).toBeCloseTo(50, 4);
   });
+
+  it("normalizes unified-KV n_ctx_train cap below ctxTotal to fair share without inflating above raw", () => {
+    const totalCtx = 786_432; // 768K pool
+    const trainedCap = 262_144; // 256K model n_ctx_train (< totalCtx)
+
+    // x96: fairShare = 8192 < trainedCap -> normalize to 8192.
+    const wide = buildSlotRenderModel(
+      [
+        {
+          id: 0,
+          n_decoded: 4096,
+          sessionNDecoded: 4096,
+          totalTokensLifetime: 4096,
+          is_processing: true,
+          phase: "TG",
+          genTps: 40,
+          promptTokens: 0,
+          promptTokensProcessed: 0,
+          promptTokensCache: 0,
+          nCtxSlot: trainedCap,
+        },
+      ],
+      96,
+      trainedCap,
+      totalCtx,
+      undefined,
+      true,
+    );
+    expect(wide.summary.perSlotBudget).toBe(8192);
+    expect(wide.items[0]!.capacity).toBe(8192);
+    expect(wide.items[0]!.pct).toBeCloseTo(50, 4);
+
+    // x2: fairShare = 393216 > trainedCap -> keep 262144 (never inflate past model cap).
+    const narrow = buildSlotRenderModel(
+      [
+        {
+          id: 0,
+          n_decoded: 131_072,
+          sessionNDecoded: 131_072,
+          totalTokensLifetime: 131_072,
+          is_processing: true,
+          phase: "TG",
+          genTps: 40,
+          promptTokens: 0,
+          promptTokensProcessed: 0,
+          promptTokensCache: 0,
+          nCtxSlot: trainedCap,
+        },
+      ],
+      2,
+      trainedCap,
+      totalCtx,
+      undefined,
+      true,
+    );
+    expect(narrow.summary.perSlotBudget).toBe(trainedCap);
+    expect(narrow.items[0]!.capacity).toBe(trainedCap);
+    expect(narrow.items[0]!.pct).toBeCloseTo(50, 4);
+  });
 });

@@ -94,6 +94,7 @@ function slotCapacity(
   ctxPerSlot: number,
   ctxTotal: number,
   numSlots: number,
+  unifiedKv?: boolean,
 ): number {
   const fairShare =
     numSlots > 1 && ctxTotal > 0 ? Math.max(1, Math.floor(ctxTotal / numSlots)) : ctxTotal;
@@ -103,10 +104,15 @@ function slotCapacity(
       : ctxPerSlot > 0
         ? ctxPerSlot
         : fairShare;
-  // Under --kv-unified, llama-server reports the entire shared pool (ctxTotal) as every
+  // Under --kv-unified, llama-server reports min(ctxTotal, n_ctx_train) as every
   // slot's n_ctx. Normalize to the fair per-slot share (ctxTotal / parallel) so a full
-  // concurrent wave fills bars to 100% instead of capping at 100/N % (~1.5% on x64).
-  if (numSlots > 1 && fairShare > 0 && raw >= ctxTotal && ctxTotal > 0) {
+  // concurrent wave fills bars to 100% instead of capping at 100/N %.
+  if (
+    numSlots > 1
+    && fairShare > 0
+    && ctxTotal > 0
+    && ((unifiedKv && raw > fairShare) || raw >= ctxTotal)
+  ) {
     return fairShare;
   }
   return raw;
@@ -126,6 +132,7 @@ export function buildSlotRenderModel(
   ctxPerSlot: number,
   ctxTotal: number,
   rootSlotIndex?: number,
+  unifiedKv?: boolean,
 ): SlotRenderModel {
   const numSlots = Math.max(1, Math.floor(parallel || 1));
   const byId = new Map<number, SlotCtxInfo>();
@@ -143,7 +150,7 @@ export function buildSlotRenderModel(
 
   for (let i = 0; i < numSlots; i++) {
     const slot = byId.get(i);
-    const capacity = slotCapacity(slot, ctxPerSlot, ctxTotal, numSlots);
+    const capacity = slotCapacity(slot, ctxPerSlot, ctxTotal, numSlots, unifiedKv);
     const { pct, tokenBase } = slotUsage(slot, capacity);
     const isProcessing = slot?.is_processing ?? false;
     const phase: "IDLE" | "PP" | "TG" = slot?.phase ?? (isProcessing ? "TG" : "IDLE");
@@ -179,7 +186,7 @@ export function buildSlotRenderModel(
     };
   }
 
-  const fairPerSlotBudget = slotCapacity(undefined, ctxPerSlot, ctxTotal, numSlots);
+  const fairPerSlotBudget = slotCapacity(undefined, ctxPerSlot, ctxTotal, numSlots, unifiedKv);
 
   return {
     items,
