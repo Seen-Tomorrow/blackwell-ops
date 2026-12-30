@@ -159,7 +159,33 @@ and compatible with both CUDA 13.4 (`edge`, multi-arch `sm_86;sm_89;sm_120a`) an
     `DKQ=192, DV=128`) with per-query sparse compaction (`n_kv_max`, `BR=64`/`BR=32`) for DeepSeek-V4.1
     (+40–108% vs upstream `fattn-mma-f16`).
 
-- **`bw-hc.cuh` / `bw-topk-rows.cuh` / `bw-l2.{cu,cuh}` (Blackwell Fork Sidecars — `llama.cpp-blackwell` `blackwell-exp`):**
+- **`bw-hc.cuh` / `bw-topk-rows.cuh` / `bw-l2.{cu,cuh}` / `bw-dma.{cu,cuh}` (Blackwell Fork Sidecars — `llama.cpp-blackwell` `blackwell-exp`):**
+  - **Dedicated Hardware Copy Engines & Reusable Pinned State Pool (`bw-dma.{cu,cuh}`, `batch-copy.{cu,cuh}`, `ggml-cuda.cu`, `ggml-backend.cpp`, `ggml-backend-meta.cpp`, `common.{h,cpp}`, `llama-context.cpp`, `server-context.cpp`, `GGML_CUDA_BW_DMA`, default follows `FAST`):**
+    - *Reusable pinned slab pool for `common_state_data`:* Dynamically resolved from the CUDA backend
+      registry (`ggml_cuda_bw_dma_alloc` / `ggml_cuda_bw_dma_free`, zero CUDA link dependency in
+      `common`), capped at `min(32 GiB, RAM/4)` (`GGML_CUDA_BW_DMA_POOL_MIB`, `GGML_CUDA_BW_DMA_MIN_BYTES`
+      default `1 MiB`). Uses `VirtualAlloc` + `cudaHostRegister` once per slab and recycles freed
+      slabs in O(1), eliminating Windows 4 KiB page-fault storms, `VirtualFree` teardown pauses, and
+      repeated `cudaHostRegister`/`cudaHostUnregister` thrash on RAM prompt cache (`prompt_save` /
+      `prompt_load`) and SWA/GDN checkpoints.
+    - *Dedicated Copy Engine streams & persistent batch descriptors:* `batch-copy.cu` performs an
+      O(log N) exact slab check (`bw_dma_lookup_pinned`) to bypass registration, dispatches D2H and
+      H2D onto separate per-device `cudaStreamNonBlocking` Copy Engine streams, and reuses persistent
+      per-device descriptor buffers instead of calling `cudaMalloc`/`cudaFree` per transfer.
+    - *Multi-GPU parallel Copy Engine fan-out:* Fires GPU 0 + GPU 1 Copy Engines concurrently across
+      `-sm layer` (`ggml_cuda_bw_dma_copy_multi`) and `-sm tensor` (parallel
+      `ggml_backend_meta_buffer_get_tensor` + already-pinned bypass in `memcpy_host_to_device_staged_2d`),
+      plus `synchronize()` hardening before state reads/writes.
+    - *`/vitals` fields:* `bw_dma_enabled`, `bw_dma_pinned_calls`, `bw_dma_pinned_mib`,
+      `bw_dma_multi_gpu_calls`, `bw_dma_pool_hits`, `bw_dma_pool_misses`, `bw_dma_pool_live_mib`,
+      `bw_dma_pool_free_mib`.
+    - *Verified wins (100% bit-exact `temp=0`, `0` fallbacks, `Qwen3.8-27B` 32–36K ctx `~1.8 GiB`):*
+      1G PRO 6000 warm save **`2.30×`** (`179 → 78 ms`, `25.4 GiB/s`), restore **`2.18×`** (`175 → 80 ms`),
+      GDN checkpoint **`1.73×` avg / `3.3×` warm** (`18.2 → 5.5 ms`); 2G PRO 6000 `-sm layer` warm save
+      **`5.76×`** (`294 → 51 ms`, `38.6 GiB/s`), restore **`5.21×`** (`294 → 56 ms`), full switch
+      **`4.08×`** (`578 → 142 ms`, warm `102 ms` = `5.69×`); 2G `-sm tensor` warm save **`3.89×`**,
+      restore **`2.56×`**; 1G RTX 5090 WDDM warm save **`1.38×`** (wire-limited); 4-slot concurrent
+      decode p99/max ITL spike **`2.12×` / `2.04×` lower** (`335 → 164 ms`), stream wall-clock **`1.22×` faster**.
   - **Vectorized Hyper-Connections (`bw-hc.cuh`, `dsv4-hc.cu +13`, `GGML_CUDA_BW_HC`, default follows `FAST`):**
     128-bit `float4` / 64-bit `bf16x4` vectorized `dsv4_hc_post` + `dsv4_hc_pre` across all `hc=4`
     streams in a single thread. Eliminates 4× redundant `x`/`residual` DRAM reads (especially on

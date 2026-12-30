@@ -56,19 +56,32 @@ All kernel work follows the **isolated sidecar** rule (`ggml/src/ggml-cuda/bw-*.
 
 ---
 
-### Track #2 — Dedicated Hardware Copy Engines (Async DMA Compute/Transfer Overlap)
-- **Status:** **NEXT (Queued)**
-- **Idle Silicon:** GB202 hardware DMA Copy Engines + full-duplex PCIe Gen5 (idle while SMs execute compute).
-- **Target Bottlenecks:**
-  - **DSV4.1 Engram host-RAM lookups** (prefetching layer `L+1` host-RAM Engram rows on a dedicated DMA stream while SMs compute layer `L`).
-  - **CPU-offloaded MoE (`-ncmoe`)** async expert prefetching from 256 GB DDR5.
-  - **Async KV RAM saves / SWA checkpoints** (`cache_ram_mib`) so host saves never stall decode.
-- **Gate:** Measured wall-clock tok/s speedup on `DSV4.1 + Engram` and `-ncmoe` split workloads with zero CUDA-graph regressions.
+### Track #2 — Dedicated Hardware Copy Engines (Async DMA, Reusable Pinned Pool & Multi-GPU Fan-Out)
+- **Status:** **SHIPPED**
+- **Direct Silicon Copy Engine Measurement (GB202):**
+  - **RTX PRO 6000 Blackwell (GPU 0 & GPU 1, TCC, PCIe Gen5 x8):** `asyncEngineCount = 2` (simultaneous full-duplex H2D + D2H), `28.86 GB/s` pinned H2D, `28.65 GB/s` pinned D2H, **`43.14 GB/s`** full-duplex aggregate, **`99.4%`** compute + 2.4 GiB D2H overlap (`81.1 → 81.6 ms` compute during simultaneous `87.3 ms` D2H), vs only `9.18 GB/s` pageable D2H (`3.12×` slower).
+  - **RTX 5090 (GPU 2, WDDM, chipset PCIe slot):** `asyncEngineCount = 1`, `2.60–2.70 GiB/s` wire cap.
+- **Root Causes Uncovered & Fixed (`bw-dma.{cu,cuh}` sidecar, `GGML_CUDA_BW_DMA`, follows `FAST`):**
+  1. **Reusable Pinned Host Pool (`bw-dma.{cu,cuh}`, `common.{h,cpp}`):** `common_state_data` (RAM prompt cache + SWA/GDN checkpoints) previously allocated fresh pageable RAM and freed it on every save/restore/eviction — paying hundreds of ms in Windows 4 KiB page faults, `VirtualFree`, and per-transfer `cudaHostRegister`/`cudaHostUnregister` thrash (`4.0–8.6 GiB/s`). A dynamically capped (`min(32 GiB, RAM/4)`, `GGML_CUDA_BW_DMA_POOL_MIB`) reusable pinned slab pool (`VirtualAlloc` + `cudaHostRegister` once, recycled in O(1)) keeps prompt switches and checkpoints at full wire speed (`~25–26.8 GiB/s` 1G, `~36–39 GiB/s` 2G).
+  2. **Already-Pinned Fast Path + Persistent Descriptors + Dedicated Copy Engine Streams (`batch-copy.{cu,cuh}`):** O(log N) exact slab lookup skips `cudaHostRegister`/`cudaHostUnregister` on already-pinned spans, routes D2H and H2D onto separate `cudaStreamNonBlocking` Copy Engine streams, and replaces per-call `cudaMalloc`/`cudaFree` + `cudaMallocHost`/`cudaFreeHost` descriptor buffers (which triggered implicit device-wide syncs) with persistent per-device descriptor buffers.
+  3. **Multi-GPU Parallel Copy Engine Fan-Out (`ggml-cuda.cu`, `ggml-backend.cpp`, `ggml-backend-meta.cpp`):** Launches GPU 0 + GPU 1 Copy Engines concurrently across both `-sm layer` (`ggml_cuda_bw_dma_copy_multi`) and `-sm tensor` (parallel `ggml_backend_meta_buffer_get_tensor` + already-pinned bypass in `memcpy_host_to_device_staged_2d`).
+  4. **Async Prefill Sync Hardening (`llama-context.cpp`, `server-context.cpp`):** Ensures `synchronize()` runs before state DMA reads/writes (`state_seq_get_data` / `state_seq_set_data` / `create_checkpoint`), closing a latent upstream race where async prefill ubatches (`has_output == false`) could race with non-blocking checkpoint DMA reads.
+- **Verified End-to-End A-B-A Results (`Qwen3.8-27B Q4_K_M`, 32–36K ctx `~1,802 MiB` state on PRO 6000 / 12K `~751 MiB` on 5090, 100% bit-exact `temp=0`, `0` CUDA graph fallbacks):**
+  - **1G RTX PRO 6000 (TCC):** Warm `prompt_save` `179.0 →` **`78.0 ms` (`2.30×`, down to `70.9 ms` = `25.4 GiB/s`)**, `prompt_load` `175.0 →` **`80.4 ms` (`2.18×`)**, full switch `346.1 →` **`180.7 ms` (`1.92×`, warm `155 ms` / `2.23×`)**, GDN checkpoint (`149.6 MiB`) `18.2 →` **`10.5 ms` avg (`1.73×`, warm `5.5 ms` = `3.3×`)**.
+  - **2G RTX PRO 6000 (`-sm layer`):** Cold save `314.1 →` **`172.2 ms` (`1.82×`)**, warm `prompt_save` `293.8 →` **`51.0 ms` (`5.76×`, down to `46.6 ms` = `38.6 GiB/s`)**, `prompt_load` `293.5 →` **`56.3 ms` (`5.21×`, down to `49.5 ms`)**, full switch `577.5 →` **`141.6 ms` (`4.08×`, warm `101.5 ms` = `5.69×`)**, GDN checkpoint `23.5 →` **`10.6 ms` (`2.21×`)**.
+  - **2G RTX PRO 6000 (`-sm tensor`):** Cold save `334.4 →` **`206.6 ms` (`1.62×`)**, warm `prompt_save` `326.3 →` **`83.8 ms` (`3.89×`)**, `prompt_load` `186.7 →` **`73.0 ms` (`2.56×`, down to `65.1 ms`)**, full switch `496.2 →` **`191.1 ms` (`2.60×`, warm `152 ms` = `3.26×`)**, GDN checkpoint `33.6 →` **`19.8 ms` (`1.70×`)**.
+  - **1G RTX 5090 (WDDM):** Warm `prompt_save` `404.3 →` **`292.7 ms` (`1.38×`, at 2.6 GiB/s physical slot cap)**, `prompt_load` `373.8 →` **`317.4 ms` (`1.18×`)**, full switch `763.9 →` **`627.7 ms` (`1.22×`)**, GDN checkpoint `76.3 →` **`68.2 ms` (`1.12×`)**.
+  - **4-Slot Concurrent Decode (`-np 4`, `--kv-unified`, 3 streaming workers + 24K prompt switches on PRO 6000):** Stream wall-clock `3,269 →` **`2,672 ms` (`1.22×` faster)**, p99 ITL stutter `334.1 →` **`157.8 ms` (`2.12×` lower)**, MAX ITL spike `335.4 →` **`164.1 ms` (`2.04×` lower)**.
+  - **12-Cycle Tight-Cap Eviction Stress (`4,096 MiB` cap):** `100%` bit-exact across evictions, live + free pinned memory strictly bounded `<= 4,096 MiB`, `0` fallbacks.
+- **Evaluated & Dropped Track #2 Sub-Targets (Measure-First Discipline):**
+  - *`--moe-cache` `CUDA_CACHE_FILL_BLOCKS` tuning (`internal-ops.cu`):* Upstream 3-stream `blocks=2` already hits **`25.99 GB/s`** vs `26.41 GB/s` hardware DMA (98.4% of PCIe ceiling) — left untouched.
+  - *`-ncmoe` dedicated Copy Engine #2 `ggml_backend_sched_prefetch_inputs`:* Fired `0` times on `Qwen3.6-35B-A3B -ncmoe 20` and `Qwen3.8-Flash-Next -ncmoe 16` (`ffn_shexp` lives in the same split as `ffn_norm`, and `-ncmoe` decode is DDR5 weight-read bound, not PCIe activation-transfer bound). Dropped cleanly (zero dead code).
+  - *Single-threaded 2×4 MiB pinned bounce ring for pageable D2H:* Measured `10.23 GB/s` (CPU single-core `memcpy` bound, slower than `cudaHostRegister`); replaced by true reusable pre-pinned slabs (`26.7 GiB/s`).
 
 ---
 
 ### Track #3 — Single-CTA TMA (`cp.async.bulk` + `mbarrier`) in `bw-moe` / `bw-fattn`
-- **Status:** Queued (after Track #2)
+- **Status:** **NEXT (Queued)**
 - **Idle Silicon:** Per-SM Blackwell **Tensor Memory Accelerator (TMA)** hardware unit (`cp.async.bulk` / `cp.async.bulk.tensor` + asynchronous transaction barriers). Currently **0 uses** in `llama.cpp-blackwell`; `bw-moe.cuh` and `bw-fattn.cu` still use Ampere per-thread `cp.async`.
 - **Expected Impact:** Realistic **+3% to +10%** SM efficiency win in SMEM/compute-bound `bw-moe` and `bw-fattn` tiles via single-thread async tile issue, reduced register pressure, and hardware zero-padding/swizzle.
 - **Hardware Constraint:** `sm_120a` (GB202) supports single-CTA TMA, **not** datacenter B200 (`sm_100a`) multi-CTA TMA multicast or `tcgen05` TMEM.
