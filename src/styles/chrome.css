@@ -1282,8 +1282,8 @@
   flex: 1 1 100%;
 }
 
-/* Inline status-bar console — single top edge (footer owns border, not .blackwell-output-console shell) */
-.app-footer > .app-footer-console.blackwell-output-console {
+/* Inline status-bar console — single top edge */
+.app-footer > .app-footer-console {
   border: none;
   box-shadow: none;
   background: transparent;
@@ -1335,6 +1335,11 @@
 }
 
 /* DEV · PLATFORM · version */
+.app-footer-console__live-text ::selection {
+  background: color-mix(in srgb, var(--accent) 38%, transparent);
+  color: var(--text);
+}
+
 .app-footer-status-left {
   gap: 0.4rem;
 }

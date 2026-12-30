@@ -25,7 +25,7 @@ export default function OutputConsoleInlineDock({
 
   return (
     <div
-      className={`app-footer-console blackwell-output-console blackwell-output-console--compact${
+      className={`app-footer-console${
         isExpanded ? " app-footer-console--expanded-open" : ""
       }`}
     >
@@ -34,6 +34,7 @@ export default function OutputConsoleInlineDock({
           activeCategory={activeCategory}
           onCategoryChange={onCategoryChange}
           showControls={false}
+          compact
           dockChevron={{ onToggle: handleToggle }}
           className="app-footer-console__header"
         />

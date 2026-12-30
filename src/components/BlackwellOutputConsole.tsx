@@ -14,6 +14,7 @@ import {
   openOutputConsoleLogsFolder,
   saveOutputConsoleCategory,
 } from "./outputConsoleActions";
+import styles from "./BlackwellOutputConsole.module.css";
 
 interface OutputLine {
   timestamp: string;
@@ -34,14 +35,14 @@ interface BlackwellOutputConsoleProps {
 type Category = OutputConsoleCategory;
 
 function lineStyleClass(style: string, activeCategory: Category): string {
-  if (activeCategory === "error") return "boc-line--error";
+  if (activeCategory === "error") return styles.lineError;
   switch (style) {
-    case "Error": return "boc-line--error";
-    case "Warning": return "boc-line--warning";
-    case "Success": return "boc-line--success";
-    case "Command": return "boc-line--command";
-    case "Highlight": return "boc-line--highlight";
-    default: return "boc-line--normal";
+    case "Error": return styles.lineError;
+    case "Warning": return styles.lineWarning;
+    case "Success": return styles.lineSuccess;
+    case "Command": return styles.lineCommand;
+    case "Highlight": return styles.lineHighlight;
+    default: return styles.lineNormal;
   }
 }
 
@@ -325,11 +326,11 @@ export default function BlackwellOutputConsole({
 
   const panel = (
     <div
-      className={`blackwell-output-console flex flex-col font-mono ${
+      className={`${styles.console} ${
         isDetached
-          ? "blackwell-output-console--detached fixed z-[110] rounded overflow-hidden type-body"
-          : `blackwell-output-console--docked flex-shrink-0 relative w-full z-20${compact ? " blackwell-output-console--compact" : " type-body"}`
-      } ${isDetached && (isDragging || isResizing) ? "blackwell-output-console--interacting" : ""}`}
+          ? styles.detached
+          : `${styles.docked}${compact ? ` ${styles.compact}` : ""}`
+      }${isDetached && (isDragging || isResizing) ? ` ${styles.interacting}` : ""}`}
       style={{
         ...(isDetached
           ? {
@@ -361,46 +362,46 @@ export default function BlackwellOutputConsole({
           onOpenLogsFolder={() => void openLogsFolder()}
           onClearAll={() => void clearAll()}
           isDetached={isDetached}
+          compact={compact}
           showTitle={!isDetached}
           onDetach={() => onDetachedChange(true)}
           onDock={() => onDetachedChange(false)}
           onClose={handleClose}
           onMouseDown={isDetached ? startDrag : undefined}
-          className={compact ? "" : "px-4 tracking-[1.5px] type-label py-1"}
         />
       )}
 
       {actionNote && (
-        <div className="boc-action-note" role="status" aria-live="polite">
+        <div className={styles.actionNote} role="status" aria-live="polite">
           {actionNote}
         </div>
       )}
 
-      <div className={`blackwell-output-console__body app-console-mono flex-1 overflow-auto custom-scrollbar min-h-0 ${isDetached ? "p-2 pb-4 type-label leading-[1.35]" : compact ? "p-1.5 pb-1" : "p-2 pb-1 type-label leading-[1.35]"}`}>
-        {isLoading && <div className="boc-sync pl-1">SYNCING TELEMETRY...</div>}
+      <div className={`${styles.body} app-console-mono ${isDetached ? styles.bodyDetached : compact ? styles.bodyCompact : styles.bodyDocked}`}>
+        {isLoading && <div className={styles.sync}>SYNCING TELEMETRY...</div>}
 
         {!isLoading && lines.length === 0 && (
-          <div className="boc-empty pl-1 italic">NO DATA IN CHANNEL</div>
+          <div className={styles.empty}>NO DATA IN CHANNEL</div>
         )}
 
         {lines.map((line, i) => (
-          <div key={i} className={`boc-line py-[1px] whitespace-pre-wrap break-all ${lineStyleClass(line.style, activeCategory)}`}>
-            <span className="boc-line__ts mr-1.5 select-none">[{formatConsoleTimestamp(line.timestamp)}]</span>
+          <div key={i} className={`${styles.line} ${lineStyleClass(line.style, activeCategory)}`}>
+            <span className={styles.lineTs}>[{formatConsoleTimestamp(line.timestamp)}]</span>
             {line.content}
           </div>
         ))}
       </div>
 
       {isDetached && (
-        <div className={`blackwell-output-console__footer px-3 flex items-center justify-between type-micro ${compact ? "h-4" : "h-5"}`}>
+        <div className={`${styles.footer}${compact ? ` ${styles.footerCompact}` : ""}`}>
           <span>{lines.length} LINES • {activeCategory.toUpperCase()}</span>
-          <span className="boc-refresh cursor-pointer" onClick={() => fetchBuffer(activeCategory)}>REFRESH</span>
+          <span className={styles.refresh} onClick={() => fetchBuffer(activeCategory)}>REFRESH</span>
         </div>
       )}
 
       {isDetached && (
         <div
-          className="boc-resize-handle"
+          className={styles.resizeHandle}
           onMouseDown={startResize}
           title="Drag to resize"
           aria-label="Resize console"

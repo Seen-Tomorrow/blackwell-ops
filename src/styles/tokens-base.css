@@ -23,6 +23,15 @@
   --dev-danger-shell: #120000;
   --custom-flags-amber: #b45309;
   --custom-flags-amber-deep: #92400e;
+  --boc-amber: #b87a00;
+  --boc-body-bg: rgb(0 0 0 / 70%);
+  --boc-shell-bg: #0a0f1a;
+  --boc-footer-bg: #0c1322;
+  --boc-text: rgb(255 255 255 / 75%);
+  --boc-text-muted: rgb(255 255 255 / 25%);
+  --boc-sync: rgb(34 211 238 / 50%);
+  --boc-border: #000000;
+  --boc-accent-edge: color-mix(in srgb, var(--accent) 28%, transparent);
 
   /* Fixed non-theme data hues (swatches, forecast ramp, attachment roles) */
   --data-nv: #76b900;

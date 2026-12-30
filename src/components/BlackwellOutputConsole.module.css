@@ -1,0 +1,192 @@
+/* Co-located styles for BlackwellOutputConsole (replaces src/styles/console.css).
+   Uses off-theme --boc-* tokens from tokens-base.css. */
+
+.console {
+  display: flex;
+  flex-direction: column;
+  font-family: var(--font-mono);
+  background: var(--boc-shell-bg);
+  border: 1px solid var(--boc-border);
+  color: var(--boc-text);
+  isolation: isolate;
+}
+
+.docked {
+  position: relative;
+  flex-shrink: 0;
+  width: 100%;
+  z-index: 20;
+  height: var(--boc-docked-h);
+  min-height: var(--boc-docked-h);
+  box-sizing: border-box;
+  overflow: hidden;
+  border-bottom: none;
+  font-size: var(--type-body);
+  box-shadow:
+    0 -1px 0 var(--boc-accent-edge),
+    0 -4px 12px rgb(0 0 0 / 35%),
+    0 -12px 32px rgb(0 0 0 / 45%);
+}
+
+.compact {
+  font-size: var(--type-tiny);
+}
+
+.detached {
+  position: fixed;
+  z-index: 110;
+  border-radius: 4px;
+  overflow: hidden;
+  font-size: var(--type-body);
+  box-shadow: 0 16px 40px rgb(0 0 0 / 65%);
+}
+
+.interacting {
+  user-select: none;
+}
+
+.actionNote {
+  flex-shrink: 0;
+  padding: 2px 10px;
+  border-bottom: 1px solid var(--boc-border);
+  background: var(--boc-footer-bg);
+  color: var(--boc-amber);
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  letter-spacing: 0.08em;
+}
+
+.body {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow: auto;
+  background: var(--boc-body-bg);
+}
+
+.bodyDocked {
+  padding: 0.5rem 0.5rem 0.25rem;
+  font-size: var(--type-label);
+  line-height: 1.35;
+}
+
+.bodyCompact {
+  padding: 0.375rem 0.375rem 0.25rem;
+  font-size: var(--type-tiny);
+  line-height: 1.3;
+}
+
+.bodyDetached {
+  padding: 0.5rem 0.5rem 1rem;
+  font-size: var(--type-label);
+  line-height: 1.35;
+}
+
+.body ::selection {
+  background: color-mix(in srgb, var(--accent) 38%, transparent);
+  color: var(--text);
+}
+
+.sync {
+  padding-left: 0.25rem;
+  color: color-mix(in srgb, var(--boc-sync) 80%, var(--accent) 20%);
+}
+
+.empty {
+  padding-left: 0.25rem;
+  font-style: italic;
+  color: var(--boc-text-muted);
+}
+
+.line {
+  padding-top: 1px;
+  padding-bottom: 1px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 18px;
+  contain: layout style;
+}
+
+.lineTs {
+  margin-right: 0.375rem;
+  user-select: none;
+  color: var(--boc-text-muted);
+}
+
+.lineNormal {
+  color: var(--boc-text);
+}
+
+.lineError {
+  color: color-mix(in srgb, var(--data-hot) 82%, #fff);
+}
+
+.lineWarning {
+  color: var(--data-engram);
+}
+
+.lineSuccess {
+  color: var(--data-adapter);
+}
+
+.lineCommand {
+  color: color-mix(in srgb, color-mix(in srgb, var(--info) 80%, #fff) 78%, var(--accent) 22%);
+}
+
+.lineHighlight {
+  color: #fde047;
+  font-weight: 600;
+}
+
+.footer {
+  padding-left: 0.75rem;
+  padding-right: 0.75rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--type-micro);
+  height: 1.25rem;
+  border-top: 1px solid color-mix(in srgb, rgb(255 255 255 / 10%) 70%, var(--accent) 30%);
+  background: var(--boc-footer-bg);
+  color: rgb(255 255 255 / 40%);
+  flex-shrink: 0;
+}
+
+.footerCompact {
+  height: 1rem;
+}
+
+.refresh {
+  cursor: pointer;
+}
+
+.refresh:hover {
+  color: color-mix(in srgb, color-mix(in srgb, var(--info) 80%, #fff) 70%, var(--accent) 30%);
+}
+
+.refresh:active {
+  color: #ffffff;
+}
+
+.resizeHandle {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 16px;
+  height: 16px;
+  cursor: nwse-resize;
+  z-index: 2;
+  touch-action: none;
+}
+
+.resizeHandle::before {
+  content: "";
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid rgb(0 0 0 / 35%);
+  border-bottom: 2px solid rgb(0 0 0 / 35%);
+  pointer-events: none;
+}

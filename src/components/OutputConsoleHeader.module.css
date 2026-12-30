@@ -1,0 +1,182 @@
+/* Co-located styles for OutputConsoleHeader (replaces header/toolbar rules from console.css).
+   Uses off-theme --boc-* tokens from tokens-base.css. */
+
+.header {
+  display: flex;
+  align-items: center;
+  padding-left: 0.75rem;
+  padding-right: 0.75rem;
+  letter-spacing: 1.2px;
+  background: var(--boc-amber);
+  border-bottom: 1px solid var(--boc-border);
+  color: #000000;
+  flex-shrink: 0;
+}
+
+.headerCompact {
+  min-height: var(--app-footer-console-header-h);
+  padding-top: 0.1rem;
+  padding-bottom: 0.1rem;
+  font-size: var(--type-tiny);
+  letter-spacing: 0.08em;
+}
+
+.headerDocked {
+  padding: 0.25rem 1rem;
+  letter-spacing: 1.5px;
+  font-size: var(--type-label);
+}
+
+.headerDetached {
+  padding-top: 0.2rem;
+  padding-bottom: 0.25rem;
+}
+
+.headerDrag {
+  cursor: grab;
+}
+
+.headerDrag:active {
+  cursor: grabbing;
+}
+
+.titleGroup {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+.title {
+  font-weight: 700;
+}
+
+.tabsWrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding-left: 0.5rem;
+  padding-right: 0.5rem;
+  flex: 1 1 0%;
+}
+
+.tabsScroll {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  overflow-x: auto;
+}
+
+.tab {
+  padding: 0.125rem 0.5rem;
+  font-size: var(--type-tiny);
+  line-height: 1.2;
+  border-radius: 2px;
+  border: 1px solid transparent;
+  transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease;
+  flex-shrink: 0;
+}
+
+.tabIdle {
+  border-color: rgb(0 0 0 / 20%);
+  color: #000000;
+}
+
+.tabIdle:hover {
+  border-color: rgb(0 0 0 / 50%);
+  color: #ffffff;
+}
+
+.tabActive {
+  background: #000000;
+  border-color: #000000;
+  color: var(--boc-amber);
+}
+
+.rightSlot {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  flex-shrink: 0;
+}
+
+.divider {
+  width: 1px;
+  height: 0.75rem;
+  margin-left: 0.25rem;
+  margin-right: 0.25rem;
+  background: rgb(0 0 0 / 20%);
+}
+
+.dividerCompact {
+  height: 0.65rem;
+}
+
+.actionBtn {
+  padding: 0 0.25rem;
+  background: #000000;
+  color: var(--boc-amber);
+  border-radius: 2px;
+  font-size: var(--type-tiny);
+  font-family: var(--font-mono);
+}
+
+.actionBtnCompact {
+  font-size: var(--type-micro);
+}
+
+.actionBtnClear:hover {
+  color: var(--data-hot);
+}
+
+.actionBtnSave:hover {
+  color: var(--data-adapter);
+}
+
+.actionDanger {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin-left: 0.35rem;
+  padding-left: 0.55rem;
+  border-left: 1px solid rgb(0 0 0 / 20%);
+}
+
+.utilityBtn {
+  border: 1px solid rgb(0 0 0 / 30%);
+  border-radius: 2px;
+}
+
+.utilityBtn:hover {
+  border-color: #000000;
+}
+
+.utilityBtnCompact {
+  padding: 0 0.35rem;
+  font-size: var(--type-micro);
+  line-height: 1.2;
+}
+
+.closeBtn {
+  margin-left: 0.25rem;
+}
+
+.closeBtn:hover {
+  color: color-mix(in srgb, var(--data-hot) 82%, #fff);
+}
+
+.closeBtnCompact {
+  padding: 0 0.35rem;
+  font-size: var(--type-label);
+  line-height: 1.2;
+}
+
+.chevronBtn {
+  margin-left: 0.25rem;
+  opacity: 0.6;
+}
+
+.chevronBtn:hover {
+  color: color-mix(in srgb, var(--data-hot) 82%, #fff);
+}

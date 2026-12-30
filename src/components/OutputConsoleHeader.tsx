@@ -3,6 +3,7 @@ import {
   OUTPUT_CONSOLE_CATEGORY_LABELS,
   type OutputConsoleCategory,
 } from "../lib/outputConsole";
+import styles from "./OutputConsoleHeader.module.css";
 
 interface OutputConsoleHeaderProps {
   activeCategory: OutputConsoleCategory;
@@ -16,6 +17,7 @@ interface OutputConsoleHeaderProps {
   onDock?: () => void;
   onClose?: () => void;
   isDetached?: boolean;
+  compact?: boolean;
   showTitle?: boolean;
   showControls?: boolean;
   /** Footer collapsed: expand chevron on the right */
@@ -36,36 +38,39 @@ export default function OutputConsoleHeader({
   onDock,
   onClose,
   isDetached = false,
+  compact = false,
   showTitle = true,
   showControls = true,
   dockChevron,
   onMouseDown,
   className = "",
 }: OutputConsoleHeaderProps) {
-  const dragClass = isDetached ? "cursor-grab active:cursor-grabbing" : "";
   const showRightSlot = showControls || dockChevron;
+  const headerClass = [
+    styles.header,
+    compact ? styles.headerCompact : isDetached ? styles.headerDetached : styles.headerDocked,
+    isDetached ? styles.headerDrag : "",
+    className,
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
-    <div
-      className={`blackwell-output-console__header flex items-center px-3 tracking-[1.2px] ${dragClass} ${className}`.trim()}
-      onMouseDown={onMouseDown}
-    >
+    <div className={headerClass} onMouseDown={onMouseDown}>
       {showTitle ? (
-        <div className="flex items-center gap-2 shrink-0">
-          <span className="font-bold">BLACKWELL OUTPUT CONSOLE</span>
+        <div className={styles.titleGroup}>
+          <span className={styles.title}>BLACKWELL OUTPUT CONSOLE</span>
         </div>
       ) : null}
 
-      <div className={`flex items-center justify-center min-w-0 px-2 ${showTitle || showRightSlot ? "flex-1" : "flex-1 w-full"}`}>
-        <div className="flex items-center gap-1.5 overflow-x-auto eink-scrollbar">
+      <div className={styles.tabsWrap}>
+        <div className={`${styles.tabsScroll} eink-scrollbar`}>
           {OUTPUT_CONSOLE_CATEGORIES.map((cat) => (
             <button
               key={cat}
               type="button"
               onClick={() => onCategoryChange(cat)}
-              className={`boc-tab boc-tab--toolbar rounded-sm border transition-colors shrink-0 ${
-                activeCategory === cat ? "boc-tab--active" : "boc-tab--idle"
-              }`}
+              className={`${styles.tab} ${activeCategory === cat ? styles.tabActive : styles.tabIdle}`}
               title={`${OUTPUT_CONSOLE_CATEGORY_LABELS[cat]} log`}
             >
               {OUTPUT_CONSOLE_CATEGORY_LABELS[cat]}
@@ -75,15 +80,15 @@ export default function OutputConsoleHeader({
       </div>
 
       {showRightSlot ? (
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className={styles.rightSlot}>
           {showControls ? (
             <>
-              <div className="boc-divider w-px h-3 mx-1" />
+              <div className={`${styles.divider}${compact ? ` ${styles.dividerCompact}` : ""}`} />
 
               <button
                 type="button"
                 onClick={onCopyCategory}
-                className="boc-action-btn"
+                className={`${styles.actionBtn}${compact ? ` ${styles.actionBtnCompact}` : ""}`}
                 title="Copy tab to clipboard"
                 aria-label="Copy tab to clipboard"
               >
@@ -92,7 +97,7 @@ export default function OutputConsoleHeader({
               <button
                 type="button"
                 onClick={onSaveCategory}
-                className="boc-action-btn boc-action-btn--save"
+                className={`${styles.actionBtn} ${styles.actionBtnSave}${compact ? ` ${styles.actionBtnCompact}` : ""}`}
                 title="Save tab as…"
                 aria-label="Save tab as"
               >
@@ -101,18 +106,18 @@ export default function OutputConsoleHeader({
               <button
                 type="button"
                 onClick={onOpenLogsFolder}
-                className="boc-action-btn"
+                className={`${styles.actionBtn}${compact ? ` ${styles.actionBtnCompact}` : ""}`}
                 title="Open log folder"
                 aria-label="Open log folder"
               >
                 DIR
               </button>
 
-              <div className="boc-action-danger">
+              <div className={styles.actionDanger}>
                 <button
                   type="button"
                   onClick={onClearCategory}
-                  className="boc-action-btn boc-action-btn--clear"
+                  className={`${styles.actionBtn} ${styles.actionBtnClear}${compact ? ` ${styles.actionBtnCompact}` : ""}`}
                   title="Clear tab"
                   aria-label="Clear tab"
                 >
@@ -121,7 +126,7 @@ export default function OutputConsoleHeader({
                 <button
                   type="button"
                   onClick={onClearAll}
-                  className="boc-action-btn boc-action-btn--clear"
+                  className={`${styles.actionBtn} ${styles.actionBtnClear}${compact ? ` ${styles.actionBtnCompact}` : ""}`}
                   title="Clear all categories"
                   aria-label="Clear all categories"
                 >
@@ -131,19 +136,35 @@ export default function OutputConsoleHeader({
 
               {isDetached ? (
                 <>
-                  <button type="button" onClick={onDock} className="boc-utility-btn">
+                  <button
+                    type="button"
+                    onClick={onDock}
+                    className={`${styles.utilityBtn}${compact ? ` ${styles.utilityBtnCompact}` : ""}`}
+                  >
                     DOCK
                   </button>
-                  <button type="button" onClick={onClose} className="boc-close-btn ml-1">
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className={`${styles.closeBtn}${compact ? ` ${styles.closeBtnCompact}` : ""}`}
+                  >
                     ✕
                   </button>
                 </>
               ) : (
                 <>
-                  <button type="button" onClick={onDetach} className="boc-utility-btn">
+                  <button
+                    type="button"
+                    onClick={onDetach}
+                    className={`${styles.utilityBtn}${compact ? ` ${styles.utilityBtnCompact}` : ""}`}
+                  >
                     DETACH
                   </button>
-                  <button type="button" onClick={onClose} className="boc-close-btn ml-1">
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className={`${styles.closeBtn}${compact ? ` ${styles.closeBtnCompact}` : ""}`}
+                  >
                     ✕
                   </button>
                 </>
@@ -153,7 +174,7 @@ export default function OutputConsoleHeader({
             <button
               type="button"
               onClick={dockChevron.onToggle}
-              className="boc-close-btn ml-1 opacity-60"
+              className={`${styles.chevronBtn}${compact ? ` ${styles.closeBtnCompact}` : ""}`}
               title="Expand console"
             >
               ▲
