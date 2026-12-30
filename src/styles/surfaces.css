@@ -26,11 +26,6 @@
   border: 1px solid var(--border-subtle);
 }
 
-/* Model Hub split panels — themed hairline instead of white stealth rings */
-[data-model-hub] .theme-surface.divide-x > * + * {
-  border-left-color: var(--border-subtle);
-}
-
 .theme-input {
   background: var(--surface-sunken);
   color: var(--text);

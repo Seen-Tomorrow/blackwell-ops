@@ -203,37 +203,10 @@
   animation: enginePanelEnter 0.2s ease-out both;
 }
 
-/* ── ModelHubSearch animations ─── */
-@keyframes hubResultEnter {
-  from { opacity: 0; transform: translateX(-12px); }
-  to { opacity: 1; transform: translateX(0); }
-}
-
-@keyframes hubFileEnter {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-@keyframes hubSearchPulse {
-  0%, 100% { opacity: 0.3; }
-  50% { opacity: 1; }
-}
-
+/* ── Toast animation ─── */
 @keyframes toastEnter {
   from { opacity: 0; transform: translateY(-20px); }
   to { opacity: 1; transform: translateY(0); }
-}
-
-.hub-result-enter {
-  animation: hubResultEnter 0.2s ease-out both;
-}
-
-.hub-file-enter {
-  animation: hubFileEnter 0.2s ease-out both;
-}
-
-.hub-search-pulse {
-  animation: hubSearchPulse 1.5s ease-in-out infinite;
 }
 
 .toast-enter {

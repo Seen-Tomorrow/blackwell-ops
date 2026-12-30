@@ -6,7 +6,6 @@ import { useDownloadTasks } from '../hooks/useDownloadTasks';
 import { isQueueDownload } from '@/lib/downloadQueue';
 import TabPageHeader from './TabPageHeader';
 import styles from './ModelHub.module.css';
-import "../styles/modelhub-page.css";
 
 export default function ModelHub() {
   // All task kinds (HF models, app update, provider packs, toolchain).
@@ -28,7 +27,7 @@ export default function ModelHub() {
   }, [activeCount]);
 
   return (
-    <div className="flex flex-col h-full min-h-0 overflow-hidden" data-model-hub>
+    <div className={styles.page}>
       <TabPageHeader title="MODEL HUB" />
 
       <div className={styles.pageBody}>
@@ -38,7 +37,7 @@ export default function ModelHub() {
           <button
             type="button"
             onClick={() => setQueueOpen((prev) => !prev)}
-            className={`${styles.queueToggle} font-mono ${
+            className={`${styles.queueToggle} ${
               queueOpen || activeCount > 0 ? styles.queueToggleActive : ''
             }`}
             title={queueOpen ? 'Hide download queue rail' : 'Show download queue & history rail'}

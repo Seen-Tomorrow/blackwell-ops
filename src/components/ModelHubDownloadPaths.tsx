@@ -4,6 +4,7 @@ import type { DownloadTask, ModelPathEntry } from '@/lib/types';
 import { isQueueDownload } from '@/lib/downloadQueue';
 import { dispatchAppEvent, EVENTS } from '@/lib/events';
 import styles from './ModelHub.module.css';
+import pathStyles from './ModelHubDownloadPaths.module.css';
 
 function normalizeModelPathKey(path: string): string {
   return displayModelPath(path).replace(/[/\\]+$/, '').toLowerCase();
@@ -133,7 +134,7 @@ export default function ModelHubDownloadPaths({ downloads }: ModelHubDownloadPat
 
   if (loading) {
     return (
-      <div className={`${styles.destRow} dl-paths-state animate-pulse`}>
+      <div className={`${styles.destRow} ${pathStyles.state} ${pathStyles.loading}`}>
         LOADING DOWNLOAD FOLDER…
       </div>
     );
@@ -143,16 +144,16 @@ export default function ModelHubDownloadPaths({ downloads }: ModelHubDownloadPat
     return (
       <div className={styles.destRow}>
         <span className={styles.destLabel}>SAVE TO</span>
-        <span className="dl-paths-state">No library folder set</span>
+        <span className={pathStyles.state}>No library folder set</span>
         <button
           type="button"
           onClick={() => void handleChooseFolder()}
-          className="value-chip value-chip-active px-2 py-0.5"
+          className={`value-chip value-chip-active ${pathStyles.chooseBtn}`}
         >
           + CHOOSE FOLDER
         </button>
         {pathError && (
-          <span className="dl-paths-error rounded-sm border px-2 py-0.5">
+          <span className={pathStyles.error}>
             {pathError}
           </span>
         )}
@@ -199,7 +200,7 @@ export default function ModelHubDownloadPaths({ downloads }: ModelHubDownloadPat
         </span>
       )}
       {pathError && (
-        <span className="dl-paths-error rounded-sm border px-2 py-0.5 shrink-0">
+        <span className={pathStyles.error}>
           {pathError}
         </span>
       )}

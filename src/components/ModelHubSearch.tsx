@@ -19,6 +19,15 @@ import QuantBadge from './QuantBadge';
 import ModelStatsRow from './ModelStatsRow';
 import { IconClock, IconDownload, IconRefresh, IconSearch, IconStar, IconTrending } from './UiIcons';
 import hubStyles from './ModelHub.module.css';
+import styles from './ModelHubSearch.module.css';
+
+const ROLE_CLASS: Record<GgufRole, string> = {
+  quant: styles.roleQuant,
+  draft: styles.roleDraft,
+  swap: styles.roleSwap,
+  aux: styles.roleAux,
+  extra: styles.roleExtra,
+};
 
 function hfModelUrl(modelId: string): string {
   return `https://huggingface.co/${modelId}`;
@@ -287,55 +296,53 @@ function HubFileRow({
 
   return (
     <div
-      className={`hub-file theme-surface-row flex items-center justify-between py-2 px-2.5 mb-1 rounded-sm transition-colors hub-file-enter${
-        selected ? ' hub-file--selected' : ''
-      }`}
+      className={`${styles.fileRow} theme-surface-row${selected ? ` ${styles.fileRowSelected}` : ''}`}
     >
-      <div className="flex items-center gap-2.5 min-w-0">
+      <div className={styles.fileRowLeft}>
         <input
           type="checkbox"
-          className="hub-file-check"
+          className={styles.fileCheck}
           checked={selected}
           onChange={onToggle}
           aria-label={`Select ${file.type}`}
         />
-        <span className={`hub-role hub-role--${role}`} title={roleHint(file)}>
+        <span className={`${styles.role} ${ROLE_CLASS[role]}`} title={roleHint(file)}>
           {roleBadgeText(file)}
         </span>
         <QuantBadge type={file.type} />
         {folderAddsInfo(file) && (
-          <span className="hub-file-folder" title={`Repo folder ${file.folder}/`}>
+          <span className={styles.fileFolder} title={`Repo folder ${file.folder}/`}>
             {file.folder}/
           </span>
         )}
-        <span className="hub-file-size font-mono flex-shrink-0">{formatSize(file.size_bytes)}</span>
+        <span className={styles.fileSize}>{formatSize(file.size_bytes)}</span>
         {file.lastModified ? (
-          <span className="hub-file-date shrink-0 font-mono" title={file.lastModified}>
+          <span className={styles.fileDate} title={file.lastModified}>
             {formatQuantDate(file.lastModified)}
           </span>
         ) : loadingDates ? (
-          <span className="hub-file-datespend shrink-0 font-mono">…</span>
+          <span className={styles.fileDatesPend}>…</span>
         ) : null}
         {shards > 1 && (
-          <span className="hub-file-shards shrink-0 rounded-sm border px-1 py-0.5 font-mono">
+          <span className={styles.fileShards}>
             {shards} SHARDS
           </span>
         )}
         {updated && (
-          <span className="hub-file-updated shrink-0 font-mono flex items-center gap-1">⚠ UPDATED</span>
+          <span className={styles.fileUpdated}>⚠ UPDATED</span>
         )}
       </div>
 
       {quant && matchType === 'lfs' ? (
-        <span className="hub-file-match shrink-0 px-2 py-1 font-mono tracking-wider border rounded-sm">
+        <span className={styles.fileMatch}>
           ✓ IDENTICAL
         </span>
       ) : quant && matchType === 'size' ? (
-        <div className="flex items-center gap-1.5 shrink-0">
-          <span className="hub-file-disk px-2 py-1 font-mono tracking-wider border rounded-sm">✓ ON DISK</span>
+        <div className={styles.fileActionGroup}>
+          <span className={styles.fileDisk}>✓ ON DISK</span>
           <button
             onClick={onPatch}
-            className="hub-file-patch px-2 py-1 font-mono tracking-wider border rounded-sm transition-colors"
+            className={styles.filePatch}
             title="Verify against HF Xet and delta-update any changed chunks"
           >
             UPDATE
@@ -344,7 +351,7 @@ function HubFileRow({
       ) : quant && matchType === 'mismatch' ? (
         <button
           onClick={onPatch}
-          className="hub-file-update shrink-0 px-3 py-1 font-mono tracking-wider border rounded-sm transition-colors"
+          className={styles.fileUpdate}
           title="Delta-update via HF Xet (falls back to full download if needed)"
         >
           UPDATE
@@ -352,7 +359,7 @@ function HubFileRow({
       ) : (
         <button
           onClick={onDownload}
-          className={`${quant ? 'hub-file-download' : 'hub-file-extra'} shrink-0 px-3 py-1 font-mono tracking-wider border rounded-sm transition-colors`}
+          className={quant ? styles.fileDownload : styles.fileExtra}
         >
           DOWNLOAD
         </button>
@@ -879,23 +886,23 @@ export default function ModelHubSearch() {
   const selectedSearchModel = useMemo(() => results.find(m => m.id === selectedId), [results, selectedId]);
 
   return (
-    <div className="flex flex-col h-full">
+    <div className={styles.root}>
       {toast && (
-        <div className="hub-toast absolute top-4 right-4 z-50 px-3 py-1.5 font-mono tracking-wider rounded-sm toast-enter">
+        <div className={`${styles.toast} toast-enter`}>
           {toast}
         </div>
       )}
 
       {confirmPlan && confirmState && (
-        <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/60 fade-in">
-          <div className="hub-confirm gunmetal-card p-5 max-w-xl w-full mx-4 border rounded-sm flex flex-col max-h-[80%]">
-            <div className="hub-confirm-title font-mono tracking-wider uppercase mb-2">
+        <div className={`${styles.confirmScrim} fade-in`}>
+          <div className={`${styles.confirmCard} gunmetal-card`}>
+            <div className={styles.confirmTitle}>
               ⬇ DOWNLOAD FROM THIS REPO
             </div>
 
-            <div className="overflow-y-auto eink-scrollbar min-h-0 flex-1 pr-1">
+            <div className={`${styles.confirmScroll} eink-scrollbar`}>
               {confirmPlan.primary.length > 0 && (
-                <div className="hub-confirm-sect font-mono tracking-wider uppercase">MODEL WEIGHTS</div>
+                <div className={styles.confirmSect}>MODEL WEIGHTS</div>
               )}
               {confirmState.primaryItems.map((item) => {
                 const file = item.original;
@@ -913,19 +920,19 @@ export default function ModelHubSearch() {
                 const totalShards = shardCount(file);
                 const keptShards = shardCount(effective);
                 return (
-                  <div key={key} className="hub-confirm-row flex items-center justify-between gap-2 py-1">
-                    <div className="flex items-center gap-2 min-w-0">
+                  <div key={key} className={styles.confirmRow}>
+                    <div className={styles.confirmRowLeft}>
                       <QuantBadge type={file.type} />
-                      <span className="hub-confirm-fallback font-mono truncate">{formatSize(effective.size_bytes)}</span>
+                      <span className={styles.confirmFallback}>{formatSize(effective.size_bytes)}</span>
                       {totalShards > 1 && (
-                        <span className="hub-file-shards shrink-0 rounded-sm border px-1 py-0.5 font-mono">
+                        <span className={styles.fileShards}>
                           {skipped ? `${keptShards} OF ${totalShards} SHARDS` : `${totalShards} SHARDS`}
                         </span>
                       )}
                     </div>
                     {status && (
                       <span
-                        className={`${skipped && !disk?.allComplete ? 'hub-confirm-swap-note' : 'hub-confirm-status'} font-mono shrink-0`}
+                        className={skipped && !disk?.allComplete ? styles.confirmSwapNote : styles.confirmStatus}
                       >
                         {status}
                       </span>
@@ -936,13 +943,13 @@ export default function ModelHubSearch() {
 
               {confirmPlan.bundledEngram.size > 0 && (
                 <label
-                  className={`hub-confirm-swap-toggle flex items-center gap-2 py-1.5 mt-1 cursor-pointer font-mono${
-                    confirmState.skipActive ? ' hub-confirm-swap-toggle--active' : ''
+                  className={`${styles.confirmSwapToggle}${
+                    confirmState.skipActive ? ` ${styles.confirmSwapToggleActive}` : ''
                   }`}
                 >
                   <input
                     type="checkbox"
-                    className="hub-file-check"
+                    className={styles.fileCheck}
                     checked={confirmPlan.skipBundledEngram}
                     onChange={handleToggleSkipBundledEngram}
                   />
@@ -964,10 +971,10 @@ export default function ModelHubSearch() {
 
               {confirmPlan.extras.length > 0 && (
                 <>
-                  <div className="hub-confirm-sect hub-confirm-sect--extras font-mono tracking-wider uppercase mt-3">
+                  <div className={`${styles.confirmSect} ${styles.confirmSectExtras}`}>
                     ALSO IN THIS REPO ({confirmPlan.extras.length})
                   </div>
-                  <p className="hub-confirm-note font-mono py-1">
+                  <p className={styles.confirmNote}>
                     {confirmPlan.bundledEngram.size > 0
                       ? confirmState.skipInFull
                         ? 'OPTIONAL — NO SWAP SELECTED (PAIR AN EXISTING ENGRAM VIA --PLE OR LOADOUT)'
@@ -1003,31 +1010,29 @@ export default function ModelHubSearch() {
                     return (
                       <label
                         key={key}
-                        className={`hub-confirm-row hub-confirm-row--extra flex items-center gap-2 py-1 cursor-pointer${
-                          isActiveReplacement ? ' hub-confirm-row--swap-active' : ''
+                        className={`${styles.confirmRow} ${styles.confirmRowExtra}${
+                          isActiveReplacement ? ` ${styles.confirmRowSwapActive}` : ''
                         }`}
                       >
                         <input
                           type="checkbox"
-                          className="hub-file-check"
+                          className={styles.fileCheck}
                           checked={checked}
                           onChange={() => toggleExtra(key)}
                         />
-                        <span className={`hub-role hub-role--${role}`} title={roleHint(file)}>
+                        <span className={`${styles.role} ${ROLE_CLASS[role]}`} title={roleHint(file)}>
                           {roleBadgeText(file)}
                         </span>
                         <QuantBadge type={file.type} />
-                        {folderAddsInfo(file) && <span className="hub-file-folder">{file.folder}/</span>}
+                        {folderAddsInfo(file) && <span className={styles.fileFolder}>{file.folder}/</span>}
                         {rowTag && (
                           <span
-                            className={`${
-                              isActiveReplacement ? 'hub-confirm-swap-tag' : 'hub-confirm-status'
-                            } font-mono shrink-0`}
+                            className={isActiveReplacement ? styles.confirmSwapTag : styles.confirmStatus}
                           >
                             {rowTag}
                           </span>
                         )}
-                        <span className="hub-confirm-fallback font-mono ml-auto">{formatSize(file.size_bytes)}</span>
+                        <span className={`${styles.confirmFallback} ${styles.confirmFallbackRight}`}>{formatSize(file.size_bytes)}</span>
                       </label>
                     );
                   })}
@@ -1035,18 +1040,18 @@ export default function ModelHubSearch() {
               )}
             </div>
 
-            <div className="hub-confirm-total font-mono tracking-wider mt-2 pt-2 flex items-center justify-between gap-2">
+            <div className={styles.confirmTotal}>
               <span>TOTAL {formatSize(confirmState.confirmTotal)}</span>
               {confirmState.confirmSaved > 0 && (
-                <span className="hub-confirm-saved">SAVED {formatSize(confirmState.confirmSaved)}</span>
+                <span className={styles.confirmSaved}>SAVED {formatSize(confirmState.confirmSaved)}</span>
               )}
             </div>
 
-            <div className="flex items-center gap-2 justify-end mt-2">
+            <div className={styles.confirmActions}>
               <button
                 type="button"
                 onClick={() => setConfirmPlan(null)}
-                className="hub-confirm-cancel px-3 py-1.5 font-mono tracking-wider border rounded-sm transition-colors"
+                className={styles.confirmCancel}
               >
                 CANCEL
               </button>
@@ -1054,7 +1059,7 @@ export default function ModelHubSearch() {
                 type="button"
                 onClick={runDownload}
                 disabled={confirmBusy}
-                className="hub-confirm-go px-3 py-1.5 font-mono tracking-wider border rounded-sm transition-colors disabled:opacity-40"
+                className={styles.confirmGo}
               >
                 {confirmBusy ? 'QUEUEING...' : 'DOWNLOAD'}
               </button>
@@ -1078,7 +1083,7 @@ export default function ModelHubSearch() {
           type="button"
           onClick={() => void doSearch()}
           disabled={loading || !query.trim()}
-          className="hub-searchbar-btn px-3.5 py-1.5 tracking-wider border rounded-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap type-tiny font-semibold"
+          className={styles.searchBtn}
         >
           {loading && resultsMode === 'search' ? 'SEARCHING…' : 'SEARCH'}
         </button>
@@ -1092,7 +1097,7 @@ export default function ModelHubSearch() {
                 setSortBy(opt.key);
                 if (query.trim()) void doSearch(opt.key);
               }}
-              className={`${hubStyles.sortBtn} transition-colors ${
+              className={`${hubStyles.sortBtn} ${
                 sortBy === opt.key ? 'value-chip-active' : 'value-chip'
               }`}
               title={`Sort by ${opt.label}`}
@@ -1104,13 +1109,13 @@ export default function ModelHubSearch() {
         </div>
       </div>
 
-      <div ref={splitContainerRef} className="flex flex-1 overflow-hidden min-h-0">
+      <div ref={splitContainerRef} className={styles.splitRow}>
         <div
-          className="flex flex-col eink-panel-wrapper flex-shrink-0 min-h-0"
+          className={`${styles.leftCol} eink-panel-wrapper`}
           style={{ width: panelWidth }}
         >
-          <div className="hub-results-head px-3 py-1.5 border-b flex items-center justify-between flex-shrink-0">
-            <span className="hub-results-count tracking-wider uppercase">
+          <div className={styles.resultsHead}>
+            <span className={styles.resultsCount}>
               {resultsMode === 'trending' ? `TRENDING ON HF (${results.length})` : `RESULTS (${results.length})`}
             </span>
             {resultsMode === 'trending' && (
@@ -1129,16 +1134,16 @@ export default function ModelHubSearch() {
 
           <div className={`${hubStyles.resultList} eink-scrollbar`}>
             {!loading && results.length === 0 && (
-              <div className="hub-empty flex items-center justify-center h-full">
-                <p className="hub-empty-text italic text-center py-8 px-4">
+              <div className={styles.emptyCenter}>
+                <p className={styles.emptyText}>
                   {query ? 'NO RESULTS FOUND' : 'NO TRENDING GGUF MODELS AVAILABLE'}
                 </p>
               </div>
             )}
 
             {loading && (
-              <div className="flex items-center justify-center h-full">
-                <span className="hub-busy hub-search-pulse">
+              <div className={styles.busyCenter}>
+                <span className={styles.busy}>
                   {resultsMode === 'trending' ? 'LOADING TRENDING…' : 'SEARCHING…'}
                 </span>
               </div>
@@ -1155,7 +1160,7 @@ export default function ModelHubSearch() {
                   key={model.id}
                   type="button"
                   onClick={() => setSelectedId(model.id)}
-                  className={`${hubStyles.resultRow} ${isSelected ? hubStyles.resultRowSelected : ''} hub-result-enter`}
+                  className={`${hubStyles.resultRow} ${isSelected ? hubStyles.resultRowSelected : ''} ${styles.resultEnter}`}
                   title={model.id}
                 >
                   <div className={hubStyles.resultTop}>
@@ -1212,49 +1217,49 @@ export default function ModelHubSearch() {
           title="Drag to resize · double-click to reset"
         />
 
-        <div className="flex-1 min-w-0 min-h-0 flex flex-col">
-          <div className="flex-1 min-h-0 eink-panel-wrapper overflow-hidden flex flex-col">
+        <div className={styles.rightCol}>
+          <div className={`${styles.detailFrame} eink-panel-wrapper`}>
             {loadingDetail ? (
-              <div key="loading-detail" className="flex items-center justify-center h-full fade-in">
-                <span className="hub-busy font-mono hub-search-pulse">
+              <div key="loading-detail" className={`${styles.busyCenter} fade-in`}>
+                <span className={`${styles.busy} ${styles.busyMono}`}>
                   LOADING MODEL INFO...
                 </span>
               </div>
             ) : detailInfo ? (
               <div key={detailInfo.id} className={`${hubStyles.detailWrap} fade-in`}>
                 <div className={`${hubStyles.detailHeaderCard} industrial-panel-face`}>
-                  <div className="hub-detail-head flex items-start justify-between gap-3 mb-2 pb-2 border-b shrink-0">
-                    <div className="min-w-0">
+                  <div className={styles.detailHead}>
+                    <div className={styles.detailTitleBox}>
                       <h2 className={hubStyles.detailTitle}>{detailInfo.id}</h2>
-                      <span className="hub-detail-author">{detailInfo.author}</span>
+                      <span className={styles.detailAuthor}>{detailInfo.author}</span>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className={styles.detailActions}>
                       <button
                         type="button"
                         onClick={checkUpdates}
                         disabled={checkingUpdates}
-                        className="hub-detail-check rounded-sm border px-2 py-1 font-mono transition-colors whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
+                        className={styles.detailCheckBtn}
                       >
                         {checkingUpdates ? 'CHECKING...' : 'CHECK UPDATES'}
                       </button>
                       <button
                         type="button"
                         onClick={() => handleOpenHfPage(detailInfo.id)}
-                        className="hub-detail-hf rounded-sm border px-2 py-1 font-mono transition-colors whitespace-nowrap"
+                        className={styles.detailHfBtn}
                       >
                         VIEW ON HF ↗
                       </button>
                     </div>
                   </div>
                   {hfUpdates && hfUpdates.localCopyCount > 0 && hfUpdates.updateCount > 0 && (
-                    <div className="hub-detail-updates mb-2 pb-2 border-b shrink-0">
-                      <div className="hub-detail-updates-text font-mono tracking-wider">
+                    <div className={styles.detailUpdates}>
+                      <div className={styles.detailUpdatesText}>
                         ⚠ {hfUpdates.updateCount} OF {hfUpdates.localCopyCount} LOCAL QUANT{hfUpdates.localCopyCount > 1 ? 'S' : ''} OUT OF DATE ON HF
                       </div>
                     </div>
                   )}
 
-                  <div className="shrink-0">
+                  <div className={styles.shrink0}>
                     <ModelStatsRow
                       downloads={detailInfo.downloads}
                       likes={detailInfo.likes_count}
@@ -1266,24 +1271,24 @@ export default function ModelHubSearch() {
                 </div>
 
                 {detailInfo.description && (
-                  <div className="hub-detail-desc mb-2 pb-2 border-b shrink-0">
-                    <p className="hub-detail-desc-text font-mono leading-relaxed line-clamp-3">
+                  <div className={styles.detailDesc}>
+                    <p className={styles.detailDescText}>
                       {detailInfo.description.slice(0, 500)}{detailInfo.description.length > 500 ? '...' : ''}
                     </p>
                   </div>
                 )}
 
-                <h3 className="hub-quant-head font-mono tracking-wider uppercase mb-2 flex items-center gap-2 shrink-0">
+                <h3 className={styles.quantHead}>
                   <span>QUANTS ({quantFiles.length})</span>
                   {loadingQuantDates && (
-                    <span className="hub-quant-dates normal-case tracking-normal">dates…</span>
+                    <span className={styles.quantDates}>dates…</span>
                   )}
                   {extraFiles.length > 0 && (
                     <button
                       type="button"
                       onClick={() => setShowExtras((prev) => !prev)}
-                      className={`hub-extras-toggle font-mono ml-auto rounded-sm border transition-colors ${
-                        showExtras ? 'hub-extras-toggle--on' : ''
+                      className={`${styles.extrasToggle}${
+                        showExtras ? ` ${styles.extrasToggleOn}` : ''
                       }`}
                       title="Draft heads, swap pieces and sidecars this repo also ships"
                       aria-expanded={showExtras}
@@ -1316,14 +1321,14 @@ export default function ModelHubSearch() {
                   })}
 
                   {quantFiles.length === 0 && (
-                    <p className="hub-file-empty font-mono italic py-4 text-center">
+                    <p className={styles.fileEmpty}>
                       NO LAUNCHABLE QUANT IN THIS REPO
                     </p>
                   )}
 
                   {showExtras && extraFiles.length > 0 && (
-                    <div className="hub-extras mt-3">
-                      <h4 className="hub-extras-head font-mono tracking-wider uppercase mb-1">
+                    <div className={styles.extrasSection}>
+                      <h4 className={styles.extrasHead}>
                         EXTRAS ({extraFiles.length}) · NOT MODEL WEIGHTS
                       </h4>
                       {extraFiles.map((file) => (
@@ -1344,33 +1349,33 @@ export default function ModelHubSearch() {
                 </div>
               </div>
             ) : selectedSearchModel ? (
-              <div key="placeholder-detail" className="hub-detail-empty flex items-center justify-center h-full fade-in">
-                <p className="hub-detail-empty-text font-mono italic">CLICK A MODEL TO LOAD DETAILS</p>
+              <div key="placeholder-detail" className={`${styles.detailEmpty} fade-in`}>
+                <p className={styles.detailEmptyText}>CLICK A MODEL TO LOAD DETAILS</p>
               </div>
             ) : (
-              <div key="empty-detail" className="hub-detail-empty flex items-center justify-center h-full fade-in">
-                <p className="hub-detail-empty-text font-mono italic">SELECT A MODEL TO VIEW DETAILS</p>
+              <div key="empty-detail" className={`${styles.detailEmpty} fade-in`}>
+                <p className={styles.detailEmptyText}>SELECT A MODEL TO VIEW DETAILS</p>
               </div>
             )}
           </div>
 
           {detailInfo && selectedList.length > 0 && (
-            <div className="hub-selection-bar flex items-center gap-2 px-4 py-2 border-t flex-shrink-0">
-              <span className="hub-selection-count font-mono tracking-wider">
+            <div className={styles.selectionBar}>
+              <span className={styles.selectionCount}>
                 {selectedList.length} SELECTED · {formatSize(selectedBytes)}
               </span>
-              <div className="flex-1" />
+              <div className={styles.selectionSpacer} />
               <button
                 type="button"
                 onClick={() => setSelectedFiles(new Set())}
-                className="hub-selection-clear px-2 py-1 font-mono tracking-wider border rounded-sm transition-colors"
+                className={styles.selectionClear}
               >
                 CLEAR
               </button>
               <button
                 type="button"
                 onClick={() => { if (detailInfo) void openConfirm(selectedList, detailInfo.id); }}
-                className="hub-selection-download px-3 py-1 font-mono tracking-wider border rounded-sm transition-colors"
+                className={styles.selectionDownload}
               >
                 ⬇ DOWNLOAD SELECTED
               </button>

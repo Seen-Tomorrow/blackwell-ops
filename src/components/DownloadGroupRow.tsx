@@ -5,6 +5,7 @@ import type { DownloadStatus } from '@/lib/types';
 import { isHaltedDownload } from '@/lib/downloadQueue';
 import { formatTransferSize, type QueueGroup } from '@/lib/downloadMeta';
 import DownloadProgressRow from './DownloadProgressRow';
+import styles from './DownloadRow.module.css';
 
 type ConfirmPlacement = 'above' | 'below';
 interface ConfirmAnchor {
@@ -18,30 +19,30 @@ const CONFIRM_CARD_HEIGHT = 190;
 function statusColor(status: DownloadStatus): string {
   switch (status) {
     case 'downloading':
-      return 'dl-row-status--active';
+      return styles.statusActive;
     case 'paused':
-      return 'dl-row-status--warn';
+      return styles.statusWarn;
     case 'failed':
-      return 'dl-row-status--danger';
+      return styles.statusDanger;
     case 'scanning':
-      return 'dl-row-status--info';
+      return styles.statusInfo;
     default:
-      return 'dl-row-status--idle';
+      return styles.statusIdle;
   }
 }
 
 function progressColor(status: DownloadStatus): string {
   switch (status) {
     case 'downloading':
-      return 'dl-progress-fill--active';
+      return styles.fillActive;
     case 'paused':
-      return 'dl-progress-fill--warn';
+      return styles.fillWarn;
     case 'failed':
-      return 'dl-progress-fill--danger';
+      return styles.fillDanger;
     case 'scanning':
-      return 'dl-progress-fill--info animate-pulse';
+      return styles.fillInfo;
     default:
-      return 'dl-progress-fill--idle';
+      return styles.fillIdle;
   }
 }
 
@@ -271,34 +272,34 @@ export default function DownloadGroupRow({
 
   return (
     <>
-      <div className="dl-row-card rounded-sm border">
+      <div className={styles.card}>
         <button
           type="button"
           onClick={onToggleExpand}
           aria-expanded={expanded}
-          className="dl-group-trigger text-left"
+          className={styles.groupTrigger}
           title={expanded ? 'Collapse shards' : 'Expand individual shards'}
         >
-          <div className="dl-row-identity">
-            <div className="dl-row-head dl-row-head--full flex items-center justify-between gap-1.5">
-              <span className="flex min-w-0 items-center gap-1">
-                <span className="dl-group-chevron font-mono" aria-hidden="true">
+          <div className={styles.identity}>
+            <div className={styles.head}>
+              <span className={styles.headLeft}>
+                <span className={styles.groupChevron} aria-hidden="true">
                   {expanded ? '▾' : '▸'}
                 </span>
-                <span className="dl-row-title truncate" title={title}>{title}</span>
+                <span className={styles.title} title={title}>{title}</span>
               </span>
-              <div className="flex shrink-0 items-center gap-1">
-                <span className="dl-tag dl-tag--shard font-mono tabular-nums">
+              <div className={styles.headRight}>
+                <span className={`${styles.tag} ${styles.tagShard}`}>
                   {shardPill}
                 </span>
-                <span className={`dl-row-status shrink-0 uppercase font-mono tabular-nums ${statusColor(group.aggregateStatus)}`}>
+                <span className={`${styles.status} ${statusColor(group.aggregateStatus)}`}>
                   {aggregateStatusLabel(group)}
                   {group.aggregateStatus !== 'scanning' && group.totalBytes > 0 ? ` ${pct}%` : ''}
                 </span>
               </div>
             </div>
             {stateParts.length > 0 && (
-              <p className="dl-row-file truncate font-mono" title={group.stem}>
+              <p className={`${styles.file} ${styles.fileTruncate}`} title={group.stem}>
                 {stateParts.join(' · ')}
               </p>
             )}
@@ -306,9 +307,9 @@ export default function DownloadGroupRow({
         </button>
 
         {showProgress && (
-          <div className="dl-row-bar overflow-hidden rounded-full h-1.5">
+          <div className={styles.bar}>
             <div
-              className={`h-full w-full origin-left transition-transform duration-300 ${progressColor(group.aggregateStatus)}`}
+              className={`${styles.fill} ${progressColor(group.aggregateStatus)}`}
               style={{
                 transform: `scaleX(${(group.aggregateStatus === 'scanning' ? 100 : pct) / 100})`,
               }}
@@ -316,27 +317,27 @@ export default function DownloadGroupRow({
           </div>
         )}
 
-        <div className="dl-row-footer">
-          <div className="dl-row-stats font-mono tabular-nums">
+        <div className={styles.footer}>
+          <div className={styles.stats}>
             {group.totalBytes > 0 && (
-              <span className="dl-row-size">
+              <span className={styles.size}>
                 {formatTransferSize(group.downloadedBytes) || '0 MB'} / {formatTransferSize(group.totalBytes)}
               </span>
             )}
             {group.speedBps > 0 && (
               <>
-                <span className="dl-row-speed">{formatSpeed(group.speedBps)}/s</span>
-                <span className="dl-row-eta">{formatETA(group.etaSeconds)}</span>
+                <span className={styles.speed}>{formatSpeed(group.speedBps)}/s</span>
+                <span className={styles.eta}>{formatETA(group.etaSeconds)}</span>
               </>
             )}
           </div>
-          <div className="dl-row-actions">
+          <div className={styles.actions}>
             {downloadingTasks.length > 0 && (
               <button
                 type="button"
                 disabled={busy}
                 onClick={(e) => { void handlePauseGroup(e); }}
-                className="dl-row-btn dl-row-btn--warn rounded-sm border transition-colors whitespace-nowrap disabled:opacity-50"
+                className={`${styles.btn} ${styles.btnWarn}`}
               >
                 PAUSE
               </button>
@@ -346,7 +347,7 @@ export default function DownloadGroupRow({
                 type="button"
                 disabled={busy}
                 onClick={(e) => { void handleResumeGroup(e); }}
-                className="dl-row-btn dl-row-btn--active rounded-sm border transition-colors whitespace-nowrap disabled:opacity-50"
+                className={`${styles.btn} ${styles.btnActive}`}
               >
                 {allResumableHalted ? 'RETRY' : 'RESUME'}
               </button>
@@ -360,7 +361,7 @@ export default function DownloadGroupRow({
                 placeConfirm();
                 setConfirmCancel(true);
               }}
-              className="dl-row-btn dl-row-btn--danger rounded-sm border transition-colors whitespace-nowrap disabled:opacity-50"
+              className={`${styles.btn} ${styles.btnDanger}`}
             >
               CANCEL
             </button>
@@ -368,13 +369,13 @@ export default function DownloadGroupRow({
         </div>
 
         {!expanded && group.haltedCount > 0 && group.firstError && (
-          <span className="dl-row-error font-mono break-words" title={group.firstError}>
+          <span className={styles.error} title={group.firstError}>
             {group.firstError}
           </span>
         )}
 
         {expanded && (
-          <div className="dl-group-children">
+          <div className={styles.groupChildren}>
             {group.tasks.map((task) => {
               const bounds = moveBounds.get(task.id);
               return (

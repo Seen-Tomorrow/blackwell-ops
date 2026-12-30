@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { DownloadStatus, DownloadTask } from "@/lib/types";
 import { isCancelledDownload, isHaltedDownload } from "@/lib/downloadQueue";
 import { parseArtifactRoleTag, parseShardBadge, splitFileNameTail } from "@/lib/downloadMeta";
+import styles from "./DownloadRow.module.css";
 
 type ConfirmPlacement = "above" | "below";
 interface ConfirmAnchor {
@@ -18,30 +19,40 @@ const CONFIRM_CARD_HEIGHT = 190;
 function statusColor(status: DownloadStatus): string {
   switch (status) {
     case "downloading":
-      return "dl-row-status--active";
+      return styles.statusActive;
     case "paused":
-      return "dl-row-status--warn";
+      return styles.statusWarn;
     case "failed":
-      return "dl-row-status--danger";
+      return styles.statusDanger;
     case "scanning":
-      return "dl-row-status--info";
+      return styles.statusInfo;
     default:
-      return "dl-row-status--idle";
+      return styles.statusIdle;
   }
 }
 
 function progressColor(status: DownloadStatus): string {
   switch (status) {
     case "downloading":
-      return "dl-progress-fill--active";
+      return styles.fillActive;
     case "paused":
-      return "dl-progress-fill--warn";
+      return styles.fillWarn;
     case "failed":
-      return "dl-progress-fill--danger";
+      return styles.fillDanger;
     case "scanning":
-      return "dl-progress-fill--info animate-pulse";
+      return styles.fillInfo;
     default:
-      return "dl-progress-fill--idle";
+      return styles.fillIdle;
+  }
+}
+
+function roleTagClass(role: string): string {
+  switch (role.toLowerCase()) {
+    case "engram": return styles.tagEngram;
+    case "draft": return styles.tagDraft;
+    case "vision": return styles.tagVision;
+    case "imatrix": return styles.tagImatrix;
+    default: return "";
   }
 }
 
@@ -256,7 +267,7 @@ export default function DownloadProgressRow({
           type="button"
           onClick={(e) => { void handlePriorityUp(e); }}
           disabled={!canMoveUp}
-          className="dl-row-btn dl-row-btn--idle rounded-sm border px-1 py-0.5 font-mono transition-colors whitespace-nowrap disabled:opacity-25 disabled:cursor-not-allowed"
+          className={`${styles.btn} ${styles.btnIdle} ${styles.btnMove}`}
           title={`Move up in queue (higher priority) — current priority ${priority}`}
         >
           ▲
@@ -267,7 +278,7 @@ export default function DownloadProgressRow({
           type="button"
           onClick={(e) => { void handlePriorityDown(e); }}
           disabled={!canMoveDown}
-          className="dl-row-btn dl-row-btn--idle rounded-sm border px-1 py-0.5 font-mono transition-colors whitespace-nowrap disabled:opacity-25 disabled:cursor-not-allowed"
+          className={`${styles.btn} ${styles.btnIdle} ${styles.btnMove}`}
           title={`Move down in queue (lower priority) — current priority ${priority}`}
         >
           ▼
@@ -277,7 +288,7 @@ export default function DownloadProgressRow({
         <button
           type="button"
           onClick={(e) => { void handlePause(e); }}
-          className="dl-row-btn dl-row-btn--warn rounded-sm border transition-colors whitespace-nowrap"
+          className={`${styles.btn} ${styles.btnWarn}`}
         >
           PAUSE
         </button>
@@ -286,7 +297,7 @@ export default function DownloadProgressRow({
         <button
           type="button"
           onClick={(e) => { void handleResume(e); }}
-          className="dl-row-btn dl-row-btn--active rounded-sm border transition-colors whitespace-nowrap"
+          className={`${styles.btn} ${styles.btnActive}`}
         >
           {task.status === "failed" ? "RETRY" : "RESUME"}
         </button>
@@ -299,7 +310,7 @@ export default function DownloadProgressRow({
           ref={cancelBtnRef}
           type="button"
           onClick={(e) => { handleCancelClick(e); }}
-          className="dl-row-btn dl-row-btn--danger rounded-sm border transition-colors whitespace-nowrap"
+          className={`${styles.btn} ${styles.btnDanger}`}
         >
           CANCEL
         </button>
@@ -354,32 +365,32 @@ export default function DownloadProgressRow({
 
   return (
     <>
-    <div className={`dl-row-card rounded-sm border${nested ? " dl-row-card--nested" : ""}`}>
-      <div className="dl-row-identity">
-        <div className="dl-row-head dl-row-head--full flex items-center justify-between gap-1.5">
+    <div className={`${styles.card}${nested ? ` ${styles.cardNested}` : ""}`}>
+      <div className={styles.identity}>
+        <div className={styles.head}>
           {nested && splitFile ? (
-            <span className="dl-row-file dl-file-split font-mono" title={task.fileName}>
-              <span className="dl-file-split__head">{splitFile.head}</span>
-              {splitFile.tail && <span className="dl-file-split__tail">{splitFile.tail}</span>}
+            <span className={`${styles.file} ${styles.fileSplit}`} title={task.fileName}>
+              <span className={styles.fileSplitHead}>{splitFile.head}</span>
+              {splitFile.tail && <span className={styles.fileSplitTail}>{splitFile.tail}</span>}
             </span>
           ) : (
-            <span className="dl-row-title truncate" title={title}>{title}</span>
+            <span className={styles.title} title={title}>{title}</span>
           )}
-          <div className="flex shrink-0 items-center gap-1">
+          <div className={styles.headRight}>
             {shardBadge && (
               <span
-                className="dl-tag dl-tag--shard font-mono tabular-nums"
+                className={`${styles.tag} ${styles.tagShard}`}
                 title={`Shard ${shardBadge.index} of ${shardBadge.total}`}
               >
                 {shardBadge.label}
               </span>
             )}
             {roleTag && (
-              <span className={`dl-tag dl-tag--${roleTag.toLowerCase()} font-mono`}>
+              <span className={`${styles.tag} ${roleTagClass(roleTag)}`}>
                 {roleTag}
               </span>
             )}
-            <span className={`dl-row-status shrink-0 uppercase font-mono tabular-nums ${statusColor(task.status)}`}>
+            <span className={`${styles.status} ${statusColor(task.status)}`}>
               {statusLabel(task)}
               {task.status !== "scanning" && task.totalBytes > 0 ? ` ${pct}%` : ""}
             </span>
@@ -387,17 +398,17 @@ export default function DownloadProgressRow({
         </div>
         {/* Shard name under the repo id: middle-preserving so the shard/engram tail stays visible. */}
         {!nested && splitFile ? (
-          <p className="dl-row-file dl-file-split font-mono" title={task.fileName}>
-            <span className="dl-file-split__head">{splitFile.head}</span>
-            {splitFile.tail && <span className="dl-file-split__tail">{splitFile.tail}</span>}
+          <p className={`${styles.file} ${styles.fileSplit}`} title={task.fileName}>
+            <span className={styles.fileSplitHead}>{splitFile.head}</span>
+            {splitFile.tail && <span className={styles.fileSplitTail}>{splitFile.tail}</span>}
           </p>
         ) : null}
       </div>
 
       {showProgress && (
-        <div className="dl-row-bar overflow-hidden rounded-full h-1.5">
+        <div className={styles.bar}>
           <div
-            className={`h-full w-full origin-left transition-transform duration-300 ${progressColor(task.status)}`}
+            className={`${styles.fill} ${progressColor(task.status)}`}
             style={{
               transform: `scaleX(${(task.status === "scanning" ? 100 : pct) / 100})`,
             }}
@@ -406,17 +417,17 @@ export default function DownloadProgressRow({
       )}
 
       {task.status === "scanning" && task.taskKind === "toolchain" && (
-        <p className="dl-row-scan dl-row-scan--full font-mono">
+        <p className={styles.scanMsg}>
           {task.statusMessage ?? task.error ?? "Provisioning SDK…"}
         </p>
       )}
       {task.status === "scanning" && task.taskKind === "app" && (
-        <p className="dl-row-scan dl-row-scan--full font-mono">
+        <p className={styles.scanMsg}>
           {task.statusMessage ?? task.error ?? "Applying app update…"} (app will restart)
         </p>
       )}
       {task.status === "scanning" && task.taskKind === "provider" && (
-        <p className="dl-row-scan dl-row-scan--full font-mono">
+        <p className={styles.scanMsg}>
           {task.statusMessage ?? task.error ?? "Extracting engine pack…"}
         </p>
       )}
@@ -425,36 +436,36 @@ export default function DownloadProgressRow({
         task.taskKind !== "app" &&
         task.taskKind !== "provider" &&
         (task.statusMessage || task.error) && (
-        <p className="dl-row-statusmsg dl-row-statusmsg--full font-mono">
+        <p className={styles.statusMsg}>
           {task.statusMessage ?? task.error}
         </p>
       )}
       {/* Non-scanning status messages (e.g. "Verifying integrity…", "Retrying…"). */}
       {task.status !== "scanning" && task.statusMessage && (
-        <p className="dl-row-statusmsg dl-row-statusmsg--full font-mono">
+        <p className={styles.statusMsg}>
           {task.statusMessage}
         </p>
       )}
 
-      <div className="dl-row-footer">
-        <div className="dl-row-stats font-mono tabular-nums">
+      <div className={styles.footer}>
+        <div className={styles.stats}>
           {task.totalBytes > 0 && (
-            <span className="dl-row-size">
+            <span className={styles.size}>
               {formatSize(task.downloadedBytes)} / {formatSize(task.totalBytes)}
             </span>
           )}
           {task.status === "downloading" && (
             <>
-              <span className="dl-row-speed">{speedStr}/s</span>
-              <span className="dl-row-eta">{etaStr}</span>
+              <span className={styles.speed}>{speedStr}/s</span>
+              <span className={styles.eta}>{etaStr}</span>
             </>
           )}
         </div>
-        <div className="dl-row-actions">{actionBtns}</div>
+        <div className={styles.actions}>{actionBtns}</div>
       </div>
 
       {task.status === "failed" && task.error && (
-        <span className="dl-row-error font-mono break-words" title={task.error}>
+        <span className={styles.error} title={task.error}>
           {task.error}
         </span>
       )}

@@ -1,0 +1,29 @@
+/* Co-located styles for ModelHubDownloadPaths (replaces .dl-paths-* from modelhub-page.css). */
+
+@keyframes pulseText {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+
+.state {
+  font-size: var(--type-label);
+  color: var(--text-muted);
+}
+
+.loading {
+  animation: pulseText 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+.chooseBtn {
+  padding: 0.125rem 0.5rem;
+}
+
+.error {
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent);
+  background: color-mix(in srgb, var(--danger) 5%, transparent);
+  color: var(--danger);
+  font-size: var(--type-tiny);
+  padding: 0.125rem 0.5rem;
+  flex-shrink: 0;
+}

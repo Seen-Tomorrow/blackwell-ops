@@ -1,0 +1,68 @@
+/* Co-located styles for HeaderMaintenanceStrip (replaces .hdr-maint-strip* from modelhub.css). */
+
+.strip {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+  padding: 0 8px;
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  white-space: nowrap;
+  max-width: 46rem;
+  border-left: 1px solid color-mix(in srgb, var(--border) 45%, transparent);
+}
+
+.label {
+  letter-spacing: 0.08em;
+  color: var(--info);
+}
+
+.mode {
+  letter-spacing: 0.06em;
+  color: color-mix(in srgb, var(--text-muted) 55%, transparent);
+}
+
+.count {
+  color: color-mix(in srgb, var(--text) 75%, transparent);
+}
+
+.track {
+  display: inline-block;
+  width: 54px;
+  height: 4px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+}
+
+.fill {
+  display: block;
+  height: 100%;
+  background: var(--info);
+  transition: width 0.2s ease;
+}
+
+.current {
+  width: 13rem;
+  flex: 0 0 13rem;
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: color-mix(in srgb, var(--text-muted) 75%, transparent);
+}
+
+.stopBtn {
+  padding: 0 2px;
+  font-family: inherit;
+  font-size: var(--type-micro);
+  letter-spacing: 0.06em;
+  color: color-mix(in srgb, var(--text-muted) 55%, transparent);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.stopBtn:hover {
+  color: var(--danger);
+}

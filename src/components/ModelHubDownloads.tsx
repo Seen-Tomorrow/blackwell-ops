@@ -15,14 +15,25 @@ import {
 } from '@/lib/downloadMeta';
 import DownloadGroupRow from './DownloadGroupRow';
 import DownloadProgressRow from './DownloadProgressRow';
+import styles from './ModelHubDownloads.module.css';
 
 type HistoryFilter = 'all' | 'done' | 'issues';
 
 function historyStatusTone(status: string): string {
-  if (status === 'completed' || status === 'patched') return 'dl-hist-status--ok';
-  if (status === 'failed') return 'dl-hist-status--danger';
-  if (status === 'cancelled') return 'dl-hist-status--warn';
+  if (status === 'completed' || status === 'patched') return styles.histOk;
+  if (status === 'failed') return styles.histDanger;
+  if (status === 'cancelled') return styles.histWarn;
   return '';
+}
+
+function roleTagTone(roleTag: string): string {
+  switch (roleTag.toLowerCase()) {
+    case 'engram': return styles.tagEngram;
+    case 'draft': return styles.tagDraft;
+    case 'vision': return styles.tagVision;
+    case 'imatrix': return styles.tagImatrix;
+    default: return '';
+  }
 }
 
 interface ModelHubDownloadsProps {
@@ -180,20 +191,20 @@ export default function ModelHubDownloads({ downloads }: ModelHubDownloadsProps)
     sizeSort === 'size-desc' ? 'SIZE ↓' : sizeSort === 'size-asc' ? 'SIZE ↑' : 'SIZE';
 
   return (
-    <div className="flex h-full min-h-0 flex-col px-3 py-2.5">
+    <div className={styles.panel}>
       {actionError && (
-        <div className="dl-mgr-error mb-2 truncate font-mono">
+        <div className={styles.actionError}>
           {actionError}
         </div>
       )}
-      <div className="dl-mgr-heading mb-2 flex items-center gap-2 font-mono tracking-wider uppercase">
+      <div className={styles.heading}>
         <span>Download manager</span>
         {activeDownloads.length > 0 && pane === 'queue' && (
           <span
             className={
               haltedDownloads.length === activeDownloads.length
-                ? 'dl-row-status--danger'
-                : 'dl-mgr-active'
+                ? styles.haltedCount
+                : styles.activeCount
             }
           >
             {haltedDownloads.length === activeDownloads.length
@@ -206,14 +217,14 @@ export default function ModelHubDownloads({ downloads }: ModelHubDownloadsProps)
         <button
           type="button"
           onClick={() => setPane('queue')}
-          className={`dl-mgr-tab value-chip px-1.5 py-0 font-mono rounded-sm ${pane === 'queue' ? 'value-chip-active' : ''}`}
+          className={`${styles.tabBtn} value-chip ${pane === 'queue' ? 'value-chip-active' : ''}`}
         >
           QUEUE
         </button>
         <button
           type="button"
           onClick={() => setPane('history')}
-          className={`dl-mgr-tab value-chip px-1.5 py-0 font-mono rounded-sm ${pane === 'history' ? 'value-chip-active' : ''}`}
+          className={`${styles.tabBtn} value-chip ${pane === 'history' ? 'value-chip-active' : ''}`}
         >
           HISTORY
         </button>
@@ -222,7 +233,7 @@ export default function ModelHubDownloads({ downloads }: ModelHubDownloadsProps)
             type="button"
             onClick={() => { void handleRetryAll(); }}
             disabled={retryAllBusy}
-            className="dl-mgr-tab value-chip px-1.5 py-0 font-mono rounded-sm transition-colors disabled:opacity-50"
+            className={`${styles.tabBtn} value-chip`}
             title="Retry all halted downloads from their on-disk progress"
           >
             {retryAllBusy ? 'RETRYING…' : 'RETRY ALL'}
@@ -232,7 +243,7 @@ export default function ModelHubDownloads({ downloads }: ModelHubDownloadsProps)
           <button
             type="button"
             onClick={cycleSizeSort}
-            className={`dl-mgr-tab ml-auto value-chip px-1.5 py-0 font-mono rounded-sm transition-colors ${
+            className={`${styles.tabBtn} ${styles.tabBtnRight} value-chip ${
               sizeSort !== 'default' ? 'value-chip-active' : ''
             }`}
             title="Sort by total size — click to cycle: default (newest) → largest → smallest"
@@ -244,7 +255,7 @@ export default function ModelHubDownloads({ downloads }: ModelHubDownloadsProps)
           <button
             type="button"
             onClick={cycleHistoryFilter}
-            className={`dl-mgr-tab ml-auto value-chip px-1.5 py-0 font-mono rounded-sm transition-colors ${
+            className={`${styles.tabBtn} ${styles.tabBtnRight} value-chip ${
               historyFilter !== 'all' ? 'value-chip-active' : ''
             }`}
             title="Filter history — click to cycle: all → completed → cancelled/failed"
@@ -253,14 +264,14 @@ export default function ModelHubDownloads({ downloads }: ModelHubDownloadsProps)
           </button>
         )}
       </div>
-      <p className="dl-mgr-caption mb-2 font-mono leading-snug">
+      <p className={styles.caption}>
         Models · app updates · engine packs · toolchain
       </p>
 
-      <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto">
+      <div className={styles.list}>
         {pane === 'history' ? (
           historyItems.length === 0 ? (
-            <div className="dl-mgr-empty py-6 text-center font-mono">
+            <div className={styles.emptyText}>
               {history.length === 0 ? 'NO DOWNLOAD HISTORY' : 'NO MATCHING HISTORY'}
             </div>
           ) : (
@@ -281,70 +292,68 @@ export default function ModelHubDownloads({ downloads }: ModelHubDownloadsProps)
                 const showStem = Boolean(item.stem && item.stem !== title);
 
                 return (
-                  <div key={item.id} className="dl-mgr-history dl-mgr-history--group rounded-sm border px-2 py-1.5">
+                  <div key={item.id} className={`${styles.historyCard} ${styles.historyGroup}`}>
                     <button
                       type="button"
                       onClick={() => toggleGroup(item.id)}
                       aria-expanded={isExpanded}
-                      className="dl-group-trigger text-left"
+                      className={styles.groupTrigger}
                       title={isExpanded ? 'Collapse shards' : 'Expand shards in this model set'}
                     >
-                      <div className="flex items-center justify-between gap-1.5">
-                        <span className="flex min-w-0 items-center gap-1">
-                          <span className="dl-group-chevron font-mono" aria-hidden="true">
+                      <div className={styles.rowBetween}>
+                        <span className={styles.rowLeft}>
+                          <span className={styles.groupChevron} aria-hidden="true">
                             {isExpanded ? '▾' : '▸'}
                           </span>
-                          <span className="dl-mgr-history-name truncate font-mono" title={title}>
+                          <span className={styles.historyName} title={title}>
                             {title}
                           </span>
                         </span>
                         <span
-                          className={`dl-tag shrink-0 font-mono tabular-nums ${
-                            allDone ? 'dl-tag--done' : 'dl-tag--shard'
-                          }`}
+                          className={`${styles.tag} ${allDone ? styles.tagDone : styles.tagShard}`}
                           title={`${item.completedCount} completed of ${item.totalShards} shards`}
                         >
                           {pillLabel}
                         </span>
                       </div>
                       {showStem && (
-                        <div className="dl-mgr-history-file truncate font-mono" title={item.stem}>
+                        <div className={`${styles.historyFile} ${styles.historyFileTruncate}`} title={item.stem}>
                           {item.stem}
                         </div>
                       )}
-                      <div className="dl-mgr-history-meta mt-0.5 flex items-center justify-between gap-2 font-mono">
-                        <span className="truncate">
+                      <div className={styles.historyMeta}>
+                        <span className={styles.historyMetaTruncate}>
                           {item.failedCount === 0 && item.cancelledCount === 0 ? (
-                            <span className="dl-hist-status--ok">completed</span>
+                            <span className={styles.histOk}>completed</span>
                           ) : (
                             <>
                               {item.completedCount > 0 && (
-                                <span className="dl-hist-status--ok">{item.completedCount} done</span>
+                                <span className={styles.histOk}>{item.completedCount} done</span>
                               )}
                               {item.failedCount > 0 && (
                                 <>
                                   {item.completedCount > 0 ? ' · ' : ''}
-                                  <span className="dl-hist-status--danger">{item.failedCount} failed</span>
+                                  <span className={styles.histDanger}>{item.failedCount} failed</span>
                                 </>
                               )}
                               {item.cancelledCount > 0 && (
                                 <>
                                   {item.completedCount > 0 || item.failedCount > 0 ? ' · ' : ''}
-                                  <span className="dl-hist-status--warn">{item.cancelledCount} cancelled</span>
+                                  <span className={styles.histWarn}>{item.cancelledCount} cancelled</span>
                                 </>
                               )}
                             </>
                           )}
                           {item.quantType ? ` · ${item.quantType}` : ''}
                           {ts.short ? (
-                            <span className="dl-mgr-history-time" title={ts.full}>
+                            <span className={styles.historyTime} title={ts.full}>
                               {` · ${ts.short}`}
                             </span>
                           ) : null}
                         </span>
                         {sizeLabel && (
                           <span
-                            className="shrink-0 tabular-nums"
+                            className={styles.historyMetaSize}
                             title={`${item.bytes.toLocaleString()} bytes${
                               item.allBytes !== item.bytes
                                 ? ` (${item.allBytes.toLocaleString()} total transferred)`
@@ -358,51 +367,51 @@ export default function ModelHubDownloads({ downloads }: ModelHubDownloadsProps)
                     </button>
 
                     {isExpanded && (
-                      <div className="dl-group-children dl-group-children--history">
+                      <div className={styles.groupChildren}>
                         {item.rows.map((row) => {
                           const shard = parseShardBadge(row.file_name);
                           const splitName = splitFileNameTail(row.file_name);
                           const rowSize = formatTransferSize(row.bytes);
                           const rowTs = formatHistoryTimestamp(row.finishedAt);
                           return (
-                            <div key={row.id} className="dl-hist-child">
-                              <div className="flex items-center justify-between gap-1.5">
-                                <span className="flex min-w-0 items-center gap-1.5">
+                            <div key={row.id} className={styles.histChild}>
+                              <div className={styles.rowBetween}>
+                                <span className={`${styles.rowLeft} ${styles.rowLeftWide}`}>
                                   {shard && (
-                                    <span className="dl-tag dl-tag--shard shrink-0 font-mono tabular-nums">
+                                    <span className={`${styles.tag} ${styles.tagShard}`}>
                                       {shard.label}
                                     </span>
                                   )}
-                                  <span className="dl-mgr-history-file dl-file-split font-mono" title={row.file_name}>
-                                    <span className="dl-file-split__head">{splitName.head}</span>
+                                  <span className={`${styles.historyFile} ${styles.fileSplit}`} title={row.file_name}>
+                                    <span className={styles.fileSplitHead}>{splitName.head}</span>
                                     {splitName.tail && (
-                                      <span className="dl-file-split__tail">{splitName.tail}</span>
+                                      <span className={styles.fileSplitTail}>{splitName.tail}</span>
                                     )}
                                   </span>
                                 </span>
                                 {rowSize && (
                                   <span
-                                    className="dl-mgr-history-meta shrink-0 font-mono tabular-nums"
+                                    className={`${styles.historyMeta} ${styles.historyMetaNoTop} ${styles.historyMetaSize}`}
                                     title={`${row.bytes.toLocaleString()} bytes`}
                                   >
                                     {rowSize}
                                   </span>
                                 )}
                               </div>
-                              <div className="dl-mgr-history-meta flex items-center justify-between gap-2 font-mono">
-                                <span className="truncate">
+                              <div className={styles.historyMeta}>
+                                <span className={styles.historyMetaTruncate}>
                                   <span className={historyStatusTone(row.status)}>{row.status}</span>
                                   {rowTs.short ? (
-                                    <span className="dl-mgr-history-time" title={rowTs.full}>
+                                    <span className={styles.historyTime} title={rowTs.full}>
                                       {` · ${rowTs.short}`}
                                     </span>
                                   ) : null}
                                 </span>
                                 <span
-                                  className={`dl-mgr-history-kind shrink-0 font-mono ${
+                                  className={`${styles.historyKind} ${
                                     row.kind === 'xet-delta' || row.kind === 'header'
-                                      ? 'dl-mgr-history-kind--header'
-                                      : 'dl-mgr-history-kind--full'
+                                      ? styles.historyKindHeader
+                                      : styles.historyKindFull
                                   }`}
                                 >
                                   {row.kind === 'xet-delta' ? 'XET' : row.kind === 'header' ? 'HEADER' : 'FULL'}
@@ -429,18 +438,18 @@ export default function ModelHubDownloads({ downloads }: ModelHubDownloadsProps)
               const ts = formatHistoryTimestamp(row.finishedAt);
               const statusTone = historyStatusTone(row.status);
               return (
-                <div key={row.id} className="dl-mgr-history rounded-sm border px-2 py-1.5">
-                  <div className="flex items-center justify-between gap-1.5">
+                <div key={row.id} className={styles.historyCard}>
+                  <div className={styles.rowBetween}>
                     <span
-                      className="dl-mgr-history-name truncate font-mono"
+                      className={styles.historyName}
                       title={row.hfModelId || row.file_name}
                     >
                       {row.hfModelId || row.file_name}
                     </span>
-                    <div className="flex shrink-0 items-center gap-1">
+                    <div className={styles.rowRight}>
                       {shard && (
                         <span
-                          className="dl-tag dl-tag--shard font-mono tabular-nums"
+                          className={`${styles.tag} ${styles.tagShard}`}
                           title={`Shard ${shard.index} of ${shard.total}`}
                         >
                           {shard.label}
@@ -448,17 +457,17 @@ export default function ModelHubDownloads({ downloads }: ModelHubDownloadsProps)
                       )}
                       {roleTag && (
                         <span
-                          className={`dl-tag dl-tag--${roleTag.toLowerCase()} font-mono`}
+                          className={`${styles.tag} ${roleTagTone(roleTag)}`}
                           title={`${roleTag} file`}
                         >
                           {roleTag}
                         </span>
                       )}
                       <span
-                        className={`dl-mgr-history-kind shrink-0 font-mono ${
+                        className={`${styles.historyKind} ${
                           row.kind === 'xet-delta' || row.kind === 'header'
-                            ? 'dl-mgr-history-kind--header'
-                            : 'dl-mgr-history-kind--full'
+                            ? styles.historyKindHeader
+                            : styles.historyKindFull
                         }`}
                       >
                         {row.kind === 'xet-delta' ? 'XET' : row.kind === 'header' ? 'HEADER' : 'FULL'}
@@ -466,26 +475,26 @@ export default function ModelHubDownloads({ downloads }: ModelHubDownloadsProps)
                     </div>
                   </div>
                   {splitName && (
-                    <div className="dl-mgr-history-file dl-file-split font-mono" title={row.file_name}>
-                      <span className="dl-file-split__head">{splitName.head}</span>
+                    <div className={`${styles.historyFile} ${styles.fileSplit}`} title={row.file_name}>
+                      <span className={styles.fileSplitHead}>{splitName.head}</span>
                       {splitName.tail && (
-                        <span className="dl-file-split__tail">{splitName.tail}</span>
+                        <span className={styles.fileSplitTail}>{splitName.tail}</span>
                       )}
                     </div>
                   )}
-                  <div className="dl-mgr-history-meta mt-0.5 flex items-center justify-between gap-2 font-mono">
-                    <span className="truncate">
+                  <div className={styles.historyMeta}>
+                    <span className={styles.historyMetaTruncate}>
                       <span className={statusTone}>{row.status}</span>
                       {quantTag ? ` · ${quantTag}` : ''}
                       {ts.short ? (
-                        <span className="dl-mgr-history-time" title={ts.full}>
+                        <span className={styles.historyTime} title={ts.full}>
                           {` · ${ts.short}`}
                         </span>
                       ) : null}
                     </span>
                     {sizeLabel && (
                       <span
-                        className="shrink-0 tabular-nums"
+                        className={styles.historyMetaSize}
                         title={`${row.bytes.toLocaleString()} bytes`}
                       >
                         {sizeLabel}
@@ -497,15 +506,15 @@ export default function ModelHubDownloads({ downloads }: ModelHubDownloadsProps)
             })
           )
         ) : queueItems.length === 0 ? (
-          <div className="py-6 text-center">
-            <div className="dl-mgr-empty mb-3 text-center font-mono">
+          <div className={styles.emptyWrap}>
+            <div className={`${styles.emptyText} ${styles.emptyTextCompact}`}>
               NO ACTIVE DOWNLOADS
             </div>
             <button
               type="button"
               onClick={handleRecover}
               disabled={recoveryBusy}
-              className="dl-mgr-recover inline-flex items-center gap-1.5 rounded-sm border px-2 py-1 font-mono transition-colors disabled:opacity-50"
+              className={styles.recoverBtn}
               title="Reconcile persisted batch manifests with on-disk .part files. Use if a multi-shard download disappeared from the queue after a restart."
             >
               {recoveryBusy ? 'SCANNING...' : 'RECOVER LOST SHARDS'}

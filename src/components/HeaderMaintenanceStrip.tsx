@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { cancelMetadataScan, getMetadataJob, subscribeLibraryJobs } from "../lib/libraryJobs";
+import styles from "./HeaderMaintenanceStrip.module.css";
 
 function baseName(path: string | null): string | null {
   if (!path) return null;
@@ -37,7 +38,7 @@ export default function HeaderMaintenanceStrip() {
 
   return (
     <div
-      className="hdr-maint-strip flex items-center gap-2 flex-shrink-0"
+      className={styles.strip}
       data-job="metadata"
       title={current ? `${detail}\nModel ${current}` : detail}
     >
@@ -45,28 +46,28 @@ export default function HeaderMaintenanceStrip() {
           that moves, and the strip is right-anchored - so progress, mode and buttons keep a stable
           position instead of sliding as names change. */}
       {current && (
-        <span className="hdr-maint-strip__current" title={`Model ${current}`}>
+        <span className={styles.current} title={`Model ${current}`}>
           Model {current}
         </span>
       )}
-      <span className="hdr-maint-strip__label">{label}</span>
-      <span className="hdr-maint-strip__count">
+      <span className={styles.label}>{label}</span>
+      <span className={styles.count}>
         {done}/{total || "?"}
       </span>
       <span
-        className="hdr-maint-strip__track"
+        className={styles.track}
         role="progressbar"
         aria-label={label}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={Math.round(pct)}
       >
-        <span className="hdr-maint-strip__fill" style={{ width: `${pct}%` }} />
+        <span className={styles.fill} style={{ width: `${pct}%` }} />
       </span>
-      <span className="hdr-maint-strip__mode">{mode}</span>
+      <span className={styles.mode}>{mode}</span>
       <button
         type="button"
-        className="hdr-maint-strip__btn hdr-maint-strip__btn--stop"
+        className={styles.stopBtn}
         onClick={() => cancelMetadataScan()}
         aria-label="Stop metadata scan"
         title="Stop"

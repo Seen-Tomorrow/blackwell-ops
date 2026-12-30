@@ -3,6 +3,19 @@
    --font-sans for UI titles/labels/buttons, --font-mono (tabular-nums) for numbers & paths.
    Theme tokens only (--theme-* / --type-*); zero color literals. */
 
+.page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  padding-bottom: 0.25rem;
+}
+
+:global(.app-shell--console-docked) .page {
+  padding-bottom: 0;
+}
+
 .pageBody {
   flex: 1;
   min-height: 0;
@@ -35,7 +48,7 @@
   border: 1px solid var(--border);
   background: transparent;
   color: var(--text-muted);
-  font-family: var(--font-sans);
+  font-family: var(--font-mono);
   font-size: var(--type-tiny);
   font-weight: 600;
   letter-spacing: 0.08em;

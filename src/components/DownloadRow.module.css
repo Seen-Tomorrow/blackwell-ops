@@ -1,0 +1,350 @@
+/* Co-located styles shared by DownloadProgressRow and DownloadGroupRow
+   (replaces .dl-row-*, .dl-file-split*, .dl-tag*, .dl-group-*, .dl-progress-fill* from modelhub.css). */
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--surface) 45%, transparent);
+  font-family: var(--font-sans);
+}
+
+.cardNested {
+  padding: 0.4rem 0.5rem;
+  gap: 0.3rem;
+  border-color: color-mix(in srgb, var(--border) 45%, transparent);
+  background: color-mix(in srgb, var(--text) 3%, transparent);
+}
+
+.identity {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.375rem;
+  font-size: var(--type-label);
+}
+
+.headLeft {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.headRight {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex-shrink: 0;
+}
+
+.title {
+  font-family: var(--font-sans);
+  font-size: var(--type-tiny);
+  font-weight: 600;
+  color: var(--text);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file {
+  margin: 0;
+  font-size: var(--type-tiny);
+  font-family: var(--font-mono);
+  color: color-mix(in srgb, var(--text-muted) 72%, transparent);
+}
+
+.fileTruncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fileSplit {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.fileSplitHead {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fileSplitTail {
+  flex-shrink: 0;
+}
+
+.tag {
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  line-height: 1.25;
+  padding: 0 4px;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+  letter-spacing: 0.04em;
+}
+
+.tagShard {
+  font-variant-numeric: tabular-nums;
+  color: color-mix(in srgb, var(--text) 82%, transparent);
+  border-color: color-mix(in srgb, var(--border) 65%, transparent);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+.tagEngram {
+  color: var(--info);
+  border-color: color-mix(in srgb, var(--info) 40%, transparent);
+  background: color-mix(in srgb, var(--info) 10%, transparent);
+}
+
+.tagDraft {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 40%, transparent);
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
+}
+
+.tagVision,
+.tagImatrix {
+  color: color-mix(in srgb, var(--text-muted) 85%, transparent);
+  border-color: color-mix(in srgb, var(--border) 60%, transparent);
+  background: color-mix(in srgb, var(--surface) 50%, transparent);
+}
+
+.status {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+}
+
+.statusActive {
+  color: var(--accent);
+}
+
+.statusWarn {
+  color: var(--warn);
+}
+
+.statusDanger {
+  color: var(--danger);
+}
+
+.statusInfo {
+  color: var(--info);
+}
+
+.statusIdle {
+  color: color-mix(in srgb, var(--text-muted) 55%, transparent);
+}
+
+.bar {
+  background: color-mix(in srgb, var(--border) 55%, var(--surface));
+  margin: 0.1rem 0;
+  overflow: hidden;
+  border-radius: 9999px;
+  height: 0.375rem;
+}
+
+.fill {
+  height: 100%;
+  width: 100%;
+  transform-origin: left;
+  transition: transform 300ms ease;
+}
+
+@keyframes pulseFill {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+
+.fillActive {
+  background: var(--accent);
+}
+
+.fillWarn {
+  background: var(--warn);
+}
+
+.fillDanger {
+  background: var(--danger);
+}
+
+.fillInfo {
+  background: var(--info);
+  animation: pulseFill 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+.fillIdle {
+  background: color-mix(in srgb, var(--text-muted) 25%, transparent);
+}
+
+.scanMsg {
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  color: color-mix(in srgb, var(--info) 80%, transparent);
+}
+
+.statusMsg {
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  color: color-mix(in srgb, var(--text-muted) 70%, transparent);
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  padding-top: 0.1rem;
+}
+
+.stats {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.size {
+  font-size: var(--type-micro);
+  color: color-mix(in srgb, var(--text-muted) 75%, transparent);
+}
+
+.speed {
+  font-size: var(--type-micro);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.eta {
+  font-size: var(--type-micro);
+  color: color-mix(in srgb, var(--text-muted) 65%, transparent);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.btn {
+  font-family: var(--font-sans);
+  font-size: var(--type-micro);
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  line-height: 1.25;
+  padding: 2px 7px;
+  border-radius: 2px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease;
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btnMove {
+  padding: 0.125rem 0.25rem;
+  font-family: var(--font-mono);
+}
+
+.btnMove:disabled {
+  opacity: 0.25;
+}
+
+.btnIdle {
+  border-color: color-mix(in srgb, var(--text-muted) 30%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 70%, transparent);
+}
+
+.btnIdle:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text-muted) 10%, transparent);
+}
+
+.btnWarn {
+  border-color: color-mix(in srgb, var(--warn) 30%, transparent);
+  color: var(--warn);
+}
+
+.btnWarn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
+}
+
+.btnActive {
+  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+  color: var(--accent);
+}
+
+.btnActive:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.btnDanger {
+  border-color: color-mix(in srgb, var(--danger) 30%, transparent);
+  color: var(--danger);
+}
+
+.btnDanger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+
+.error {
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  color: color-mix(in srgb, var(--danger) 80%, transparent);
+  overflow-wrap: break-word;
+}
+
+.groupTrigger {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+}
+
+.groupChevron {
+  flex-shrink: 0;
+  width: 0.7rem;
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  color: color-mix(in srgb, var(--text-muted) 80%, transparent);
+}
+
+.groupChildren {
+  margin-top: 0.45rem;
+  padding-top: 0.45rem;
+  border-top: 1px solid color-mix(in srgb, var(--border) 40%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
