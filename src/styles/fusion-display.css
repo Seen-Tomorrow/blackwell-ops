@@ -82,13 +82,12 @@
 
 /* ══ Onboarding setup guide — valid unitless scale (respects Alt+scroll text scale) ══ */
 .setup-guide {
-  --setup-scale: clamp(0.95, var(--text-scale, 1), 1.2);
-  --setup-fs-title: calc(14px * var(--setup-scale));
-  --setup-fs-eyebrow: calc(9.5px * var(--setup-scale));
-  --setup-fs-item: calc(11.5px * var(--setup-scale));
-  --setup-fs-detail: calc(10px * var(--setup-scale));
-  --setup-fs-note: calc(10px * var(--setup-scale));
-  --setup-fs-btn: calc(10px * var(--setup-scale));
+  --setup-fs-title: calc(14px * var(--text-scale, 1));
+  --setup-fs-eyebrow: calc(9.5px * var(--text-scale, 1));
+  --setup-fs-item: calc(11.5px * var(--text-scale, 1));
+  --setup-fs-detail: calc(10px * var(--text-scale, 1));
+  --setup-fs-note: calc(10px * var(--text-scale, 1));
+  --setup-fs-btn: calc(10px * var(--text-scale, 1));
   --setup-pad-x: clamp(16px, 1.6vw, 24px);
   --setup-pad-y: clamp(14px, 1.5vh, 20px);
   --setup-gap: clamp(10px, 1.3vh, 14px);
@@ -109,7 +108,7 @@
   justify-content: space-between;
   gap: 0.75rem;
   flex-wrap: wrap;
-  padding-bottom: calc(10px * var(--setup-scale));
+  padding-bottom: calc(10px * var(--text-scale, 1));
   border-bottom: 1px solid color-mix(in srgb, var(--theme-border) 60%, transparent);
 }
 
@@ -160,7 +159,7 @@
   display: flex;
   flex-direction: column;
   font-size: var(--setup-fs-item);
-  gap: calc(9px * var(--setup-scale));
+  gap: calc(9px * var(--text-scale, 1));
   flex-shrink: 0;
 }
 
@@ -168,8 +167,8 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: calc(10px * var(--setup-scale)) calc(18px * var(--setup-scale));
-  padding: calc(11px * var(--setup-scale)) calc(14px * var(--setup-scale));
+  gap: calc(10px * var(--text-scale, 1)) calc(18px * var(--text-scale, 1));
+  padding: calc(11px * var(--text-scale, 1)) calc(14px * var(--text-scale, 1));
   border-radius: 4px;
   border: 1px solid color-mix(in srgb, var(--theme-border) 55%, transparent);
   border-left: 2px solid color-mix(in srgb, var(--theme-border) 80%, transparent);
@@ -206,7 +205,7 @@
 .setup-step-row__info {
   display: flex;
   align-items: flex-start;
-  gap: calc(10px * var(--setup-scale));
+  gap: calc(10px * var(--text-scale, 1));
   min-width: 0;
 }
 
@@ -215,13 +214,13 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: calc(6px * var(--setup-scale));
+  gap: calc(6px * var(--text-scale, 1));
   flex-shrink: 0;
 }
 
 .setup-checklist__mark {
   flex-shrink: 0;
-  width: calc(16px * var(--setup-scale));
+  width: calc(16px * var(--text-scale, 1));
   text-align: center;
   font-weight: 700;
   line-height: 1.35;
@@ -244,7 +243,7 @@
 .setup-checklist__body {
   display: flex;
   flex-direction: column;
-  gap: calc(3px * var(--setup-scale));
+  gap: calc(3px * var(--text-scale, 1));
   min-width: 0;
   flex: 1 1 auto;
 }
@@ -268,7 +267,7 @@
 }
 
 .setup-step-tag {
-  font-size: calc(8px * var(--setup-scale));
+  font-size: calc(8px * var(--text-scale, 1));
   font-weight: 700;
   letter-spacing: 0.12em;
   padding: 1px 5px;
@@ -294,7 +293,7 @@
 }
 
 .setup-checklist__optional {
-  font-size: calc(8.5px * var(--setup-scale));
+  font-size: calc(8.5px * var(--text-scale, 1));
   font-weight: 400;
   text-transform: uppercase;
   letter-spacing: 0.1em;
@@ -308,7 +307,7 @@
 }
 
 .setup-step-badge {
-  font-size: calc(8.5px * var(--setup-scale));
+  font-size: calc(8.5px * var(--text-scale, 1));
   font-weight: 700;
   letter-spacing: 0.12em;
   padding: 3px 7px;
@@ -376,13 +375,13 @@
   flex-wrap: wrap;
   gap: 0.75rem;
   margin-top: auto;
-  padding-top: calc(8px * var(--setup-scale));
+  padding-top: calc(8px * var(--text-scale, 1));
   border-top: 1px solid color-mix(in srgb, var(--theme-border) 55%, transparent);
 }
 
 /* Buttons */
 .setup-guide__btn {
-  padding: calc(5px * var(--setup-scale)) calc(12px * var(--setup-scale));
+  padding: calc(5px * var(--text-scale, 1)) calc(12px * var(--text-scale, 1));
   font-size: var(--setup-fs-btn);
   font-family: inherit;
   font-weight: 600;
@@ -454,8 +453,8 @@
 }
 
 .setup-guide__btn--finish {
-  font-size: calc(11.5px * var(--setup-scale));
-  padding: calc(7px * var(--setup-scale)) calc(20px * var(--setup-scale));
+  font-size: calc(11.5px * var(--text-scale, 1));
+  padding: calc(7px * var(--text-scale, 1)) calc(20px * var(--text-scale, 1));
   margin-left: auto;
 }
 
@@ -1165,33 +1164,32 @@
 
 /* ═══════════════════════════════════════════════════════════════════════
  * VRAM FORECAST — flex instruments + auto GPU topo (slot-bank style)
- * --vram-fc-scale tracks --chrome-scale so 4K @ 100% zoom stays readable.
+ * Typography tracks --text-scale directly.
  * Topo cards flex-fill remaining glass; density tiers by GPU count (1–8).
  * ═══════════════════════════════════════════════════════════════════════ */
 
 .vram-fc {
-  --vram-fc-scale: var(--chrome-scale, 1.12);
-  --vram-fc-fs-micro: calc(6.5px * var(--vram-fc-scale));
-  --vram-fc-fs-sm: calc(8px * var(--vram-fc-scale));
-  --vram-fc-fs-md: calc(11px * var(--vram-fc-scale));
-  --vram-fc-fs-lg: calc(14px * var(--vram-fc-scale));
-  --vram-fc-fs-hero: calc(30px * var(--vram-fc-scale));
-  --vram-fc-bar-h: calc(18px * var(--vram-fc-scale));
-  --vram-fc-gap: calc(5px * var(--vram-fc-scale));
+  --vram-fc-fs-micro: calc(6.5px * var(--text-scale, 1));
+  --vram-fc-fs-sm: calc(8px * var(--text-scale, 1));
+  --vram-fc-fs-md: calc(11px * var(--text-scale, 1));
+  --vram-fc-fs-lg: calc(14px * var(--text-scale, 1));
+  --vram-fc-fs-hero: calc(30px * var(--text-scale, 1));
+  --vram-fc-bar-h: calc(18px * var(--text-scale, 1));
+  --vram-fc-gap: calc(5px * var(--text-scale, 1));
   display: flex;
   flex-direction: column;
   gap: var(--vram-fc-gap);
   box-sizing: border-box;
   height: 100%;
   min-height: 0;
-  padding: calc(6px * var(--vram-fc-scale)) calc(10px * var(--vram-fc-scale)) calc(5px * var(--vram-fc-scale));
+  padding: calc(6px * var(--text-scale, 1)) calc(10px * var(--text-scale, 1)) calc(5px * var(--text-scale, 1));
   overflow: hidden;
 }
 
 .vram-fc__header {
   display: flex;
   flex-direction: column;
-  gap: calc(3px * var(--vram-fc-scale));
+  gap: calc(3px * var(--text-scale, 1));
   flex-shrink: 0;
   min-width: 0;
   /* The SNAP recap anchors to the header so its width clamps to the glass, not to the chip. */
@@ -1210,14 +1208,14 @@
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  gap: calc(8px * var(--vram-fc-scale));
-  margin-bottom: calc(6px * var(--vram-fc-scale, 1.12));
+  gap: calc(8px * var(--text-scale, 1));
+  margin-bottom: calc(6px * var(--text-scale, 1));
 }
 .vram-fc__launch-summary {
   margin: 0;
   min-width: 0;
   font-family: var(--font-sans);
-  font-size: calc(15px * var(--vram-fc-scale, 1.12));
+  font-size: calc(15px * var(--text-scale, 1));
   font-weight: 700;
   letter-spacing: 0.015em;
   line-height: 1.2;
@@ -1237,7 +1235,7 @@
 .vram-forecast-header--assisted .vram-fc-source__reprobe {
   flex: 0 0 auto;
   align-self: center;
-  margin-left: calc(8px * var(--vram-fc-scale, 1.12));
+  margin-left: calc(8px * var(--text-scale, 1));
 }
 
 /* VRAM PLACEMENT - one owner, always on screen. AUTO means the launch carries the plan's
@@ -1245,7 +1243,7 @@
 .vram-fc-placement {
   display: flex;
   align-items: center;
-  gap: calc(6px * var(--vram-fc-scale, 1.12));
+  gap: calc(6px * var(--text-scale, 1));
   flex: 0 0 auto;
   min-width: 0;
   align-self: center;
@@ -1253,7 +1251,7 @@
 
 .vram-fc-placement__label {
   font-family: var(--font-sans);
-  font-size: calc(9px * var(--vram-fc-scale, 1.12));
+  font-size: calc(9px * var(--text-scale, 1));
   font-weight: 600;
   letter-spacing: 0.12em;
   line-height: 1.2;
@@ -1265,7 +1263,7 @@
 .vram-fc-placement__mode {
   display: inline-flex;
   align-items: baseline;
-  gap: calc(5px * var(--vram-fc-scale, 1.12));
+  gap: calc(5px * var(--text-scale, 1));
   min-width: 0;
   padding: 2px 6px;
   border: 1px solid color-mix(in srgb, var(--theme-provider-pill-border) 60%, transparent);
@@ -1273,7 +1271,7 @@
   background: color-mix(in srgb, var(--theme-provider-pill-bg) 55%, transparent);
   color: var(--theme-provider-pill-text);
   font-family: var(--font-sans);
-  font-size: calc(9px * var(--vram-fc-scale, 1.12));
+  font-size: calc(9px * var(--text-scale, 1));
   font-weight: 600;
   letter-spacing: 0.08em;
   line-height: 1.2;
@@ -1300,7 +1298,7 @@
 .vram-fc__source-row {
   display: flex;
   align-items: center;
-  gap: calc(6px * var(--vram-fc-scale));
+  gap: calc(6px * var(--text-scale, 1));
   min-width: 0;
 }
 
@@ -1333,7 +1331,7 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: calc(2px * var(--vram-fc-scale, 1.12));
+  gap: calc(2px * var(--text-scale, 1));
   flex: 0 0 auto;
   align-self: stretch;
   width: 100%;
@@ -1349,8 +1347,8 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-rows: auto auto auto;
-  column-gap: calc(6px * var(--vram-fc-scale, 1.12));
-  row-gap: calc(6px * var(--vram-fc-scale, 1.12));
+  column-gap: calc(6px * var(--text-scale, 1));
+  row-gap: calc(6px * var(--text-scale, 1));
   width: 100%;
   min-width: 0;
   align-items: stretch;
@@ -1362,7 +1360,7 @@
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  gap: calc(8px * var(--vram-fc-scale, 1.12));
+  gap: calc(8px * var(--text-scale, 1));
   width: 100%;
   min-width: 0;
   min-height: 0;
@@ -1674,7 +1672,7 @@
 .vram-fc-need-frame__precision-label {
   margin-right: 2px;
   font-family: var(--font-sans);
-  font-size: calc(6.5px * var(--vram-fc-scale, 1.12));
+  font-size: calc(6.5px * var(--text-scale, 1));
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -1706,7 +1704,7 @@
   justify-content: center;
   min-width: 0;
   font-family: var(--font-sans);
-  font-size: calc(13.5px * var(--vram-fc-scale, 1.12));
+  font-size: calc(13.5px * var(--text-scale, 1));
   font-weight: 800;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -1728,7 +1726,7 @@
 }
 /* One point, scaled: the word is longer than the measured states — keep the frame calm. */
 .vram-fc-need-frame__status[data-status="INCOMPLETE"] {
-  font-size: calc(10.5px * var(--vram-fc-scale, 1.12));
+  font-size: calc(10.5px * var(--text-scale, 1));
   letter-spacing: 0.06em;
   opacity: 0.94;
 }
@@ -1744,25 +1742,25 @@
   flex: 0 0 auto;
 }
 .vram-fc__body--assisted .vram-fc-bars--assisted {
-  gap: calc(6px * var(--vram-fc-scale, 1.12));
+  gap: calc(6px * var(--text-scale, 1));
 }
 
 .vram-fc__body--assisted {
   /* Air between RAM bar and GPU bank (one empty-row feel) */
-  gap: calc(12px * var(--vram-fc-scale, 1.12));
+  gap: calc(12px * var(--text-scale, 1));
   justify-content: flex-start;
 }
 .vram-fc__body--assisted .vram-fc-bars--assisted {
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
-  gap: calc(4px * var(--vram-fc-scale, 1.12));
+  gap: calc(4px * var(--text-scale, 1));
 }
 .vram-fc__body--assisted .vram-fc-bar-row {
   flex: 0 0 auto;
-  height: calc(34px * var(--vram-fc-scale, 1.12));
-  min-height: calc(34px * var(--vram-fc-scale, 1.12));
-  max-height: calc(34px * var(--vram-fc-scale, 1.12));
+  height: calc(34px * var(--text-scale, 1));
+  min-height: calc(34px * var(--text-scale, 1));
+  max-height: calc(34px * var(--text-scale, 1));
   display: flex;
   flex-direction: row;
   align-items: stretch;
@@ -1779,8 +1777,8 @@
   display: flex;
   flex-direction: column;
   /* Extra separation from RAM measure cluster */
-  margin-top: calc(4px * var(--vram-fc-scale, 1.12));
-  padding-top: calc(2px * var(--vram-fc-scale, 1.12));
+  margin-top: calc(4px * var(--text-scale, 1));
+  padding-top: calc(2px * var(--text-scale, 1));
 }
 
 /* Placement switch feedback: the numbers can land in the same place (a launch measured with our
@@ -1819,7 +1817,7 @@
 .vram-fc-bars {
   display: flex;
   flex-direction: column;
-  gap: calc(6px * var(--vram-fc-scale));
+  gap: calc(6px * var(--text-scale, 1));
   min-width: 0;
   flex: 0 0 auto;
 }
@@ -1827,7 +1825,7 @@
 .vram-fc-bars--assisted {
   flex-direction: column;
   align-items: stretch;
-  gap: calc(5px * var(--vram-fc-scale, 1.12));
+  gap: calc(5px * var(--text-scale, 1));
 }
 
 
@@ -1880,12 +1878,12 @@
   line-height: 1;
 }
 .vram-fc-bar__name-lab {
-  font-size: calc(9px * var(--vram-fc-scale, 1.12));
+  font-size: calc(9px * var(--text-scale, 1));
   font-weight: 800;
   letter-spacing: 0.08em;
 }
 .vram-fc-bar__name-total {
-  font-size: calc(6px * var(--vram-fc-scale, 1.12));
+  font-size: calc(6px * var(--text-scale, 1));
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: lowercase;
@@ -1967,7 +1965,7 @@
   color: var(--display-face-fc-label-ram-fg);
 }
 .vram-fc-bar__cap-val {
-  font-size: calc(11px * var(--vram-fc-scale, 1.12));
+  font-size: calc(11px * var(--text-scale, 1));
   font-weight: 700;
   opacity: 1;
   color: inherit;
@@ -1975,7 +1973,7 @@
   letter-spacing: 0.02em;
 }
 .vram-fc-bar__cap-unit {
-  font-size: calc(8px * var(--vram-fc-scale, 1.12));
+  font-size: calc(8px * var(--text-scale, 1));
   letter-spacing: 0.06em;
   opacity: 0.85;
   color: inherit;
@@ -2022,7 +2020,7 @@
   border: 1px solid color-mix(in srgb, currentColor 28%, transparent);
   border-radius: 2px;
   background: transparent;
-  font-size: calc(7px * var(--vram-fc-scale, 1.12));
+  font-size: calc(7px * var(--text-scale, 1));
   font-weight: 700;
   letter-spacing: 0.02em;
   line-height: 1.12;
@@ -2046,7 +2044,7 @@
 }
 /* NEED hero — free-pool visual paint (ok / caution / warn / hot); locked to bar fill */
 .vram-fc-bar__need-prefix {
-  font-size: calc(7px * var(--vram-fc-scale, 1.12));
+  font-size: calc(7px * var(--text-scale, 1));
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -2055,7 +2053,7 @@
   padding-top: 1px;
 }
 .vram-fc-bar__need-chip .vram-fc-bar__need {
-  font-size: calc(20px * var(--vram-fc-scale, 1.12));
+  font-size: calc(20px * var(--text-scale, 1));
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
@@ -2083,7 +2081,7 @@
   -webkit-text-fill-color: var(--theme-telemetry-red);
 }
 .vram-fc-bar__need-chip .vram-fc-bar__unit {
-  font-size: calc(9px * var(--vram-fc-scale, 1.12));
+  font-size: calc(9px * var(--text-scale, 1));
   opacity: 0.9;
   letter-spacing: 0.08em;
   font-weight: 700;
@@ -2097,13 +2095,13 @@
 
 .vram-fc[data-forecast-mode="assisted"] .vram-fc-bars {
   flex: 0 0 auto;
-  padding: calc(1px * var(--vram-fc-scale)) 0;
+  padding: calc(1px * var(--text-scale, 1)) 0;
 }
 
 .vram-fc-bar-row {
   display: flex;
   align-items: center;
-  gap: calc(6px * var(--vram-fc-scale));
+  gap: calc(6px * var(--text-scale, 1));
   min-width: 0;
   flex: 1 1 0;
 }
@@ -2155,10 +2153,10 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  padding: 0 calc(8px * var(--vram-fc-scale, 1.12));
+  padding: 0 calc(8px * var(--text-scale, 1));
   font-family: var(--font-sans);
   /* Match NEED hero number */
-  font-size: calc(20px * var(--vram-fc-scale, 1.12));
+  font-size: calc(20px * var(--text-scale, 1));
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
@@ -2210,7 +2208,7 @@
 
 /* Empty state is actionable: the only way to get a number at this CTX. */
 .vram-fc-skeleton__probe {
-  margin-top: calc(2px * var(--vram-fc-scale, 1.12));
+  margin-top: calc(2px * var(--text-scale, 1));
   pointer-events: auto;
 }
 
@@ -2218,7 +2216,7 @@
    bottom. History only: it never feeds the gate or the need total. */
 .vram-fc-bar__history {
   position: absolute;
-  left: calc(7px * var(--vram-fc-scale, 1.12));
+  left: calc(7px * var(--text-scale, 1));
   bottom: 1px;
   z-index: 2;
   max-width: 62%;
@@ -2226,7 +2224,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--font-sans);
-  font-size: calc(6.4px * var(--vram-fc-scale, 1.12));
+  font-size: calc(6.4px * var(--text-scale, 1));
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -2439,7 +2437,7 @@
   flex-direction: row;
   align-items: center;
   justify-content: flex-end;
-  gap: calc(5px * var(--vram-fc-scale, 1.12));
+  gap: calc(5px * var(--text-scale, 1));
 }
 .vram-fc-source__line2 {
   display: flex;
@@ -2448,7 +2446,7 @@
 }
 .vram-fc-source__curve-hint {
   font-family: var(--font-sans);
-  font-size: calc(7.5px * var(--vram-fc-scale, 1.12));
+  font-size: calc(7.5px * var(--text-scale, 1));
   font-weight: 600;
   letter-spacing: 0.04em;
   line-height: 1.15;
@@ -2459,7 +2457,7 @@
   visibility: hidden;
 }
 .vram-fc-source--dominant .vram-fc-source__lab {
-  font-size: calc(7px * var(--vram-fc-scale, 1.12));
+  font-size: calc(7px * var(--text-scale, 1));
   letter-spacing: 0.08em;
   font-weight: 800;
   opacity: 0.8;
@@ -2470,13 +2468,13 @@
 .vram-fc-source--dominant .vram-fc-source__kind {
   display: inline-flex;
   align-items: center;
-  gap: calc(3px * var(--vram-fc-scale, 1.12));
+  gap: calc(3px * var(--text-scale, 1));
   min-width: 0;
   flex-shrink: 0;
   order: 2;
 }
 .vram-fc-source--dominant .vram-fc-source__kind-lab {
-  font-size: calc(9px * var(--vram-fc-scale, 1.12));
+  font-size: calc(9px * var(--text-scale, 1));
   font-weight: 700;
   letter-spacing: 0.08em;
   opacity: 0.88;
@@ -2494,7 +2492,7 @@
 }
 
 .vram-fc-source--inline {
-  min-height: calc(16px * var(--vram-fc-scale));
+  min-height: calc(16px * var(--text-scale, 1));
   justify-content: center;
 }
 
@@ -2502,8 +2500,8 @@
 .memory-source-header {
   display: flex;
   align-items: center;
-  gap: calc(5px * var(--vram-fc-scale));
-  min-height: calc(14px * var(--vram-fc-scale));
+  gap: calc(5px * var(--text-scale, 1));
+  min-height: calc(14px * var(--text-scale, 1));
   min-width: 0;
 }
 
@@ -2524,7 +2522,7 @@
   gap: 3px;
   min-width: 0;
   font-family: var(--font-sans);
-  font-size: calc(7.5px * var(--vram-fc-scale));
+  font-size: calc(7.5px * var(--text-scale, 1));
   font-weight: 700;
   letter-spacing: 0.1em;
   line-height: 1;
@@ -2565,7 +2563,7 @@
   min-height: 0;
   max-height: none;
   height: auto;
-  padding: calc(3px * var(--vram-fc-scale, 1.12)) calc(6px * var(--vram-fc-scale, 1.12)) calc(4px * var(--vram-fc-scale, 1.12));
+  padding: calc(3px * var(--text-scale, 1)) calc(6px * var(--text-scale, 1)) calc(4px * var(--text-scale, 1));
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -2590,7 +2588,7 @@
 .vram-fc__topo--compact .gpu-card-name {
   flex: 1 1 auto;
   min-width: 0;
-  font-size: calc(8px * var(--vram-fc-scale, 1.12));
+  font-size: calc(8px * var(--text-scale, 1));
   font-weight: 700;
   letter-spacing: 0.04em;
   white-space: nowrap;
@@ -2603,7 +2601,7 @@
   display: inline-flex;
   align-items: baseline;
   gap: 0.4em;
-  font-size: calc(7px * var(--vram-fc-scale, 1.12));
+  font-size: calc(7px * var(--text-scale, 1));
   line-height: 1.1;
 }
 .gpu-card__stat-lab {
@@ -2653,8 +2651,8 @@
  */
 .vram-fc__topo--compact .gpu-card__bar--3d {
   position: relative;
-  height: calc(10px * var(--vram-fc-scale, 1.12));
-  min-height: calc(10px * var(--vram-fc-scale, 1.12));
+  height: calc(10px * var(--text-scale, 1));
+  min-height: calc(10px * var(--text-scale, 1));
   border-radius: 2px;
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--theme-accent) 28%, transparent);
@@ -2694,7 +2692,7 @@
   );
 }
 .vram-fc__topo--compact .gpu-topology-grid {
-  --gpu-topo-gap: calc(4px * var(--vram-fc-scale, 1.12));
+  --gpu-topo-gap: calc(4px * var(--text-scale, 1));
 }
 .vram-fc__topo--compact .gpu-topology-root--fill {
   flex: 1 1 auto;
@@ -2848,7 +2846,7 @@
 }
 
 .gpu-topology-grid {
-  --gpu-topo-gap: calc(6px * var(--vram-fc-scale, 1.12));
+  --gpu-topo-gap: calc(6px * var(--text-scale, 1));
   display: grid;
   gap: var(--gpu-topo-gap);
   min-width: 0;
@@ -2878,7 +2876,7 @@
   flex: 0 0 auto;
   margin-top: 2px;
   font-family: var(--font-sans);
-  font-size: calc(7px * var(--vram-fc-scale, 1.12));
+  font-size: calc(7px * var(--text-scale, 1));
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: color-mix(in srgb, var(--display-face-text-muted) 70%, transparent);
@@ -2889,7 +2887,7 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  padding: calc(6px * var(--vram-fc-scale, 1.12)) calc(7px * var(--vram-fc-scale, 1.12));
+  padding: calc(6px * var(--text-scale, 1)) calc(7px * var(--text-scale, 1));
   border-radius: 3px;
   background: color-mix(in srgb, var(--theme-industrial-gpu-card-bg) 100%, transparent);
   box-sizing: border-box;
@@ -2904,7 +2902,7 @@
   justify-content: space-between;
   align-items: center;
   gap: 6px;
-  margin-bottom: calc(4px * var(--vram-fc-scale, 1.12));
+  margin-bottom: calc(4px * var(--text-scale, 1));
   min-width: 0;
   flex-shrink: 0;
 }
@@ -2913,7 +2911,7 @@
   flex: 1 1 auto;
   min-width: 0;
   font-family: var(--font-sans);
-  font-size: calc(9px * var(--vram-fc-scale, 1.12));
+  font-size: calc(9px * var(--text-scale, 1));
   line-height: 1.15;
   white-space: nowrap;
   overflow: hidden;
@@ -2923,7 +2921,7 @@
 .gpu-card__pct {
   flex-shrink: 0;
   font-family: var(--font-mono);
-  font-size: calc(8px * var(--vram-fc-scale, 1.12));
+  font-size: calc(8px * var(--text-scale, 1));
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--display-face-gpu-readout, var(--theme-accent));
@@ -2934,7 +2932,7 @@
 .gpu-card__bar {
   position: relative;
   flex: 1 1 auto;
-  min-height: calc(14px * var(--vram-fc-scale, 1.12));
+  min-height: calc(14px * var(--text-scale, 1));
   border-radius: 3px;
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--theme-accent) 26%, transparent);
@@ -3002,14 +3000,14 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 calc(5px * var(--vram-fc-scale, 1.12));
+  padding: 0 calc(5px * var(--text-scale, 1));
   pointer-events: none;
 }
 
 .gpu-card__bar-need,
 .gpu-card__bar-cap {
   font-family: var(--font-mono);
-  font-size: calc(8px * var(--vram-fc-scale, 1.12));
+  font-size: calc(8px * var(--text-scale, 1));
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   text-shadow: none;
@@ -3030,14 +3028,14 @@
 
 /* Density tiers — fat 1–2, med 3–4, dense 5–8 */
 .gpu-topology-root--fill[data-gpu-density="fat"] .gpu-card {
-  padding: calc(8px * var(--vram-fc-scale, 1.12)) calc(10px * var(--vram-fc-scale, 1.12));
+  padding: calc(8px * var(--text-scale, 1)) calc(10px * var(--text-scale, 1));
 }
 
 .gpu-topology-root--fill[data-gpu-density="fat"] .gpu-card-name {
-  font-size: calc(11px * var(--vram-fc-scale, 1.12));
+  font-size: calc(11px * var(--text-scale, 1));
 }
 .gpu-topology-root--fill[data-gpu-density="fat"] .gpu-card__readout {
-  font-size: calc(8px * var(--vram-fc-scale, 1.12));
+  font-size: calc(8px * var(--text-scale, 1));
 }
 
 
@@ -3048,7 +3046,7 @@
 }
 
 .gpu-topology-root--fill[data-gpu-density="dense"] .gpu-card__readout {
-  font-size: calc(7px * var(--vram-fc-scale, 1.12));
+  font-size: calc(7px * var(--text-scale, 1));
 }
 
 .gpu-topology-root--fill[data-gpu-density="dense"] .gpu-card__bar-need,
@@ -4403,14 +4401,14 @@ html[data-side-bezel="brush"] {
 }
 
 .app-shell[data-monitor-focus="1"] .app-main-frame {
-  /* Restore app zoom: fill the HWND at the saved --ui-text-scale (no 960px cockpit floor).
+  /* Restore app zoom: fill the HWND at the saved --app-zoom-fallback (no 960px cockpit floor).
      Layout box is window/scale, scaled back up from top-left; .app-main-zoom's stretch
      rules left- + top-align it so the scaled frame fills the window exactly. */
-  width: calc(100% / var(--ui-text-scale));
-  height: calc(100% / var(--ui-text-scale));
+  width: calc(100% / var(--app-zoom-fallback));
+  height: calc(100% / var(--app-zoom-fallback));
   min-height: 0;
   flex-shrink: 0;
-  transform: scale(var(--ui-text-scale));
+  transform: scale(var(--app-zoom-fallback));
   transform-origin: top left;
 }
 
@@ -6623,7 +6621,7 @@ html[data-side-bezel="brush"] {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: calc(8px * var(--vram-fc-scale, 1.12)) calc(10px * var(--vram-fc-scale, 1.12));
+  padding: calc(8px * var(--text-scale, 1)) calc(10px * var(--text-scale, 1));
   /* Opaque face, not a translucent veil: a 4% pass-through left the numbers behind legible. */
   background: var(--display-face-recap-bg);
   color: var(--display-face-text);
@@ -6645,7 +6643,7 @@ html[data-side-bezel="brush"] {
 .vram-snap-ov__table {
   width: 100%;
   border-collapse: collapse;
-  font-size: calc(10px * var(--vram-fc-scale, 1.12));
+  font-size: calc(10px * var(--text-scale, 1));
 }
 
 .vram-snap-ov__table th,
@@ -6690,7 +6688,7 @@ html[data-side-bezel="brush"] {
 }
 
 .vram-snap-ov__group {
-  font-size: calc(9px * var(--vram-fc-scale, 1.12));
+  font-size: calc(9px * var(--text-scale, 1));
   font-weight: 800;
   letter-spacing: 0.16em;
   color: color-mix(in srgb, var(--display-face-text-muted) 88%, transparent);
@@ -6750,14 +6748,14 @@ html[data-side-bezel="brush"] {
 
 .vram-snap-ov__foot {
   padding-top: 6px;
-  font-size: calc(9px * var(--vram-fc-scale, 1.12));
+  font-size: calc(9px * var(--text-scale, 1));
   color: color-mix(in srgb, var(--display-face-text-muted) 82%, transparent);
 }
 
 .vram-snap-ov__error {
   padding-top: 6px;
   color: var(--fixed-red-400);
-  font-size: calc(9px * var(--vram-fc-scale, 1.12));
+  font-size: calc(9px * var(--text-scale, 1));
 }
 /* Onboarding: the HF key is recommended, never required — one quiet row, one link. */
 .setup-guide__hf {

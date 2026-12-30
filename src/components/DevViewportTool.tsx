@@ -6,7 +6,7 @@
  * display scale (100% / 125% / 150%…). CSS / shell then see
  * logical = physical ÷ scaleFactor — the real density that user gets.
  *
- * App zoom (--ui-text-scale) is separate: leave at 100% while using this tool
+ * App zoom (--app-zoom-fallback) is separate: leave at 100% while using this tool
  * so you don't double-scale on top of Windows DPI.
  */
 

@@ -31,24 +31,10 @@
    * instead of the page scrolling/painting under it.
    */
   padding-bottom: 0.25rem;
-  /*
-   * The page lives INSIDE .app-main-frame, which already applies app zoom via
-   * transform. The foundry-* tokens were built for the old fixed window outside
-   * that transform and include --ui-text-scale — re-declare them here against the
-   * text scale only, or the hero/log/cache would be zoomed twice.
-   */
-  --foundry-scale: var(--text-scale, 1);
-  --foundry-fs-xs: calc(9px * var(--foundry-scale));
-  --foundry-fs-sm: calc(10px * var(--foundry-scale));
-  --foundry-fs-md: calc(12px * var(--foundry-scale));
-  --foundry-fs-lg: calc(13px * var(--foundry-scale));
-  --foundry-fs-title: calc(12px * var(--foundry-scale));
-  --foundry-fs-log: calc(12px * var(--foundry-scale));
-  --foundry-fs-btn: calc(11px * var(--foundry-scale));
 }
 
 .app-shell--console-docked [data-foundry-page] {
-  padding-bottom: calc(var(--boc-docked-reserve) / var(--ui-text-scale, 1));
+  padding-bottom: calc(var(--boc-docked-reserve) / var(--app-zoom-fallback, 1));
 }
 
 .fnd-page-scroll {

@@ -41,7 +41,7 @@ import {
   loadDevUpdateVersionFake,
   saveDevUpdateVersionFake,
 } from "../lib/storage";
-import { APP_SHELL_MIN_PX, resolveAppShellWidthPx, resolveChromeScale } from "../lib/uiShell";
+import { APP_SHELL_MIN_PX, resolveAppShellWidthPx } from "../lib/uiShell";
 import { isMobileDevice } from "../lib/utils";
 import { frontendPollEnabled } from "../lib/debugFlags";
 import AppUpdateMenu from "./AppUpdateMenu";
@@ -128,7 +128,6 @@ export default function Layout({
         if (!cancelled) {
           setNativeZoomActive(true);
           setShellWidthPx(resolveAppShellWidthPx(window.innerWidth, window.innerHeight));
-          setChromeScale(resolveChromeScale(window.innerWidth, window.innerHeight));
         }
       } catch {
         // Permission missing or non-Tauri host — fall back to CSS transform zoom.
@@ -150,11 +149,6 @@ export default function Layout({
     typeof window !== "undefined"
       ? resolveAppShellWidthPx(window.innerWidth, window.innerHeight)
       : APP_SHELL_MIN_PX,
-  );
-  const [chromeScale, setChromeScale] = useState(() =>
-    typeof window !== "undefined"
-      ? resolveChromeScale(window.innerWidth, window.innerHeight)
-      : 1.12,
   );
   const { totalParams, hiddenCount, onShowAll, flashMessage, attention, clearAttention } = useStatus();
 
@@ -447,7 +441,6 @@ export default function Layout({
   useEffect(() => {
     const onResize = () => {
       setShellWidthPx(resolveAppShellWidthPx(window.innerWidth, window.innerHeight));
-      setChromeScale(resolveChromeScale(window.innerWidth, window.innerHeight));
     };
     onResize();
     window.addEventListener("resize", onResize);
@@ -516,7 +509,7 @@ export default function Layout({
       ro?.disconnect();
       window.removeEventListener("resize", measureQs);
     };
-  }, [chromeScale, uiDensity]);
+  }, [textScale, uiDensity]);
 
   const adjustZoom = useCallback((delta: number) => {
     setZoom(prev => {
@@ -584,10 +577,8 @@ export default function Layout({
 
   const cssTransformScale = nativeZoomActive ? 1 : zoom;
   const shellStyle = {
-    "--ui-text-scale": String(cssTransformScale),
+    "--app-zoom-fallback": String(cssTransformScale),
     "--app-shell-width-px": `${shellWidthPx}px`,
-    /** Header/footer density — independent of app zoom (see resolveChromeScale). */
-    "--chrome-scale": String(chromeScale),
     "--device-pixel-ratio": String(
       typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1,
     ),
@@ -701,7 +692,7 @@ export default function Layout({
               onFoundrySelect={handleFoundrySelect}
               setupGuideActive={setupGuideActive}
               setupGuidePhase={setupGuidePhase}
-              chromeScale={chromeScale}
+              textScale={textScale}
               zoom={zoom}
               shellWidthPx={shellWidthPx}
               qsHeightPx={qsHeightPx}

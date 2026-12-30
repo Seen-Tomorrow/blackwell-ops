@@ -46,16 +46,7 @@ export function resolveAppShellWidthPx(
 }
 
 /**
- * Chrome density for header/footer elements that live *outside* app zoom.
- * App zoom (--ui-text-scale) only scales `.app-main-frame`. Chrome must stay
- * readable at 100% zoom on large DPR-1.0 panels (4K workstation).
- *
- * 1080p ≈ 1.12, 1440p ≈ 1.18, 4K ≈ 1.28 (clamped).
+ * Chrome density used to have a separate --chrome-scale factor; it now collapses
+ * into --text-scale so one scale drives header/footer and body typography alike.
+ * App zoom (--app-zoom-fallback) only scales `.app-main-frame` when native zoom is off.
  */
-export function resolveChromeScale(viewportWidth: number, viewportHeight = 1080): number {
-  const ref = Math.sqrt(
-    (Math.max(viewportWidth, 1) / 1920) * (Math.max(viewportHeight, 1) / 1080),
-  );
-  const scale = 1.1 + (ref - 1) * 0.35;
-  return Math.round(Math.min(1.35, Math.max(1.12, scale)) * 100) / 100;
-}

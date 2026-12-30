@@ -51,10 +51,10 @@ interface HeaderNavProps {
   /**
    * Sub-rail anchor re-measure triggers. The ResizeObserver on the cluster
    * and primary switch already catches most resizes; these explicit values
-   * keep the anchor in sync when chrome scale / app zoom / shell width /
+   * keep the anchor in sync when text scale / app zoom / shell width /
    * quick-settings height change the switch geometry.
    */
-  chromeScale: number;
+  textScale: number;
   zoom: number;
   shellWidthPx: number;
   qsHeightPx: number;
@@ -76,7 +76,7 @@ function HeaderNav({
     onFoundrySelect,
     setupGuideActive = false,
     setupGuidePhase,
-    chromeScale,
+    textScale,
     zoom,
     shellWidthPx,
     qsHeightPx,
@@ -256,7 +256,7 @@ function HeaderNav({
       cancelAnimationFrame(raf);
       window.removeEventListener("resize", measure);
     };
-  }, [showSubRail, primaryId, chromeScale, zoom, shellWidthPx, primaryOptions, qsHeightPx]);
+  }, [showSubRail, primaryId, textScale, zoom, shellWidthPx, primaryOptions, qsHeightPx]);
 
   return (
     <div ref={clusterRef} className="app-header__nav-cluster min-w-0 flex-1">

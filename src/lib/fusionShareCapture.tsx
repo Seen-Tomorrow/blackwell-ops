@@ -817,7 +817,7 @@ function createFrameCaptureStage(
   stage.setAttribute("data-fusion-share-exclude", "");
   applyShareCaptureTheme(stage, variant);
   /* UI zoom is a live-app preference; the card renders at scale 1 deterministically. */
-  stage.style.setProperty("--ui-text-scale", "1");
+  stage.style.setProperty("--app-zoom-fallback", "1");
   stage.style.width = `${layout.cardWidthPx}px`;
   stage.style.height = `${layout.frameHeightPx}px`;
   stage.style.padding = `${FUSION_SHARE_EXPORT_FRAME_PAD_TOP}px ${FUSION_SHARE_EXPORT_FRAME_PAD_X}px ${FUSION_SHARE_EXPORT_FRAME_PAD_BOTTOM}px ${FUSION_SHARE_EXPORT_FRAME_PAD_X}px`;
@@ -1045,7 +1045,7 @@ function createHeaderShell(meta: FusionShareMeta, variant: FusionShareVariant, l
   shell.setAttribute("data-fusion-share-exclude", "");
   shell.setAttribute("data-fusion-share-capture", "");
   applyShareCaptureTheme(shell, variant);
-  shell.style.setProperty("--ui-text-scale", "1");
+  shell.style.setProperty("--app-zoom-fallback", "1");
 
   shell.style.top = "0";
   shell.style.left = "0";
