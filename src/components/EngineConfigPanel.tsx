@@ -46,6 +46,7 @@ import type { WorkspaceLayoutState } from "../hooks/useWorkspaceLayout";
 import EngineBoostSection from "./EngineBoostSection";
 import IncompleteEngramAttach from "./IncompleteEngramAttach";
 import EngineProviderProfileBar from "./EngineProviderProfileBar";
+import styles from "./EngineConfigPanel.module.css";
 import CockpitCtxStrip from "./CockpitCtxStrip";
 import {
   FULL_AUTO_COLLAPSE_GROUPS,
@@ -428,6 +429,9 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
   });
   const customFlagsAnchorRef = useRef<HTMLDivElement>(null);
   const customFlagsPopoverRef = useRef<HTMLDivElement>(null);
+  const configPanelRootRef = useRef<HTMLDivElement>(null);
+  const railLeftColRef = useRef<HTMLDivElement>(null);
+  const launchRailRef = useRef<HTMLDivElement>(null);
   const [replaceLaunchConfirmOpen, setReplaceLaunchConfirmOpen] = useState(false);
 
   const [aliasInput, setAliasInput] = useState<string>("");
@@ -1782,7 +1786,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
   const customFlagsLaunchActive = testFlagsEnabled;
   // REPLACE mode only — panel params are bypassed, so they dim to say so.
   const paramsBypassedClass = customFlagsReplaceActive
-    ? " config-panel-params--bypassed"
+    ? ` ${styles.paramsBypassed}`
     : "";
 
   useEffect(() => {
@@ -1808,17 +1812,11 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     const anchor = customFlagsAnchorRef.current;
     if (!anchor) return;
     const rect = anchor.getBoundingClientRect();
-    const inRailFlags = anchor.closest(".config-launch-dock__rail-flags") != null;
-    const dockRight =
-      anchor.closest("[data-config-panel]")?.getAttribute("data-launch-dock-position") === "right";
+    const dockRight = launchDockPosition === "right";
 
-    if (inRailFlags || dockRight) {
-      const panel = anchor.closest("[data-config-panel]");
-      const workspace = panel?.querySelector(".config-rail-workspace");
-      const leftCol = workspace?.querySelector(".config-rail-left");
-      const rail = anchor.closest(".config-launch-rail");
-      const leftRect = leftCol?.getBoundingClientRect();
-      const railRect = rail?.getBoundingClientRect();
+    if (dockRight) {
+      const leftRect = railLeftColRef.current?.getBoundingClientRect();
+      const railRect = launchRailRef.current?.getBoundingClientRect();
       const inset = 10;
       const spanLeft = (leftRect?.left ?? rect.left) + inset;
       const spanRight = (railRect?.left ?? rect.left) - inset;
@@ -1864,7 +1862,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
         ? prev
         : nextPos,
     );
-  }, []);
+  }, [launchDockPosition]);
 
   useLayoutEffect(() => {
     if (!customFlagsEditorOpen) return;
@@ -1911,12 +1909,13 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     };
   }, [customFlagsEditorOpen, closeCustomFlagsEditor]);
 
-  const renderCustomFlagsBlock = useCallback(() => {
+  const renderCustomFlagsBlock = useCallback((variant: "bar" | "rail" = "bar") => {
     if (configView !== "full") return null;
+    const isRail = variant === "rail";
     const blockClass = customFlagsReplaceActive
-      ? "custom-flags-replace"
+      ? styles.cfReplace
       : testFlagsEnabled
-        ? "custom-flags-active"
+        ? styles.cfActive
         : "";
     const popoverPlacementBelow = customFlagsPopoverPos.placement === "below";
     const popoverRailLeft = customFlagsPopoverPos.placement === "rail-left";
@@ -1924,12 +1923,12 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
       ? createPortal(
           <div
             ref={customFlagsPopoverRef}
-            className={`custom-flags-popover border rounded-sm${
-              popoverPlacementBelow ? " custom-flags-popover--below" : ""
-            }${popoverRailLeft ? " custom-flags-popover--rail-left" : ""}${
+            className={`${styles.cfPopover}${
+              popoverPlacementBelow ? ` ${styles.cfPopoverBelow}` : ""
+            }${popoverRailLeft ? ` ${styles.cfPopoverRailLeft}` : ""}${
               customFlagsReplaceActive
-                ? " custom-flags-popover--replace"
-                : " custom-flags-popover--append"
+                ? ` ${styles.cfPopoverReplace}`
+                : ` ${styles.cfPopoverAppend}`
             }`}
             style={
               popoverRailLeft
@@ -1954,10 +1953,10 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
               onChange={(e) => setCustomFlagsDraft(e.target.value)}
               autoFocus
               placeholder="-m model.gguf --split-mode layer -c 32768 ..."
-              className="custom-flags-popover__input w-full border font-mono px-2 py-1.5 leading-snug focus:outline-none rounded-sm"
+              className={styles.cfPopoverInput}
               style={{ maxHeight: customFlagsPopoverPos.maxHeight }}
             />
-            <p className="custom-flags-popover__hint font-mono uppercase tracking-wide mt-1 opacity-70">
+            <p className={styles.cfPopoverHint}>
               Click outside to save
             </p>
           </div>,
@@ -1967,10 +1966,13 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
 
     return (
       <>
-        <div ref={customFlagsAnchorRef} className="custom-flags-anchor relative">
-          <div className={`custom-flags-block border rounded-sm overflow-hidden ${blockClass}`}>
-            <div className="custom-flags-body px-2 py-1 flex items-center gap-1.5 min-h-0">
-              <span className="type-tiny font-mono uppercase tracking-wider shrink-0 custom-flags-label">
+        <div
+          ref={customFlagsAnchorRef}
+          className={`${styles.cfAnchor}${isRail ? ` ${styles.cfAnchorRail}` : ""}`}
+        >
+          <div className={`${styles.cfBlock}${isRail ? ` ${styles.cfBlockRail}` : ""}${blockClass ? ` ${blockClass}` : ""}`}>
+            <div className={`${styles.cfBody}${isRail ? ` ${styles.cfBodyRail}` : ""}`}>
+              <span className={styles.cfLabel}>
                 CUSTOM FLAGS
               </span>
               {testFlagsEnabled && (
@@ -1982,16 +1984,16 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
                   onFocus={openCustomFlagsEditor}
                   placeholder="-sm layer -smf32 1 ..."
                   title="Click to open editor"
-                  className="custom-flags-input flex-1 min-w-0 border type-tiny font-mono px-2 py-0 leading-none focus:outline-none rounded-sm eng-flags-input cursor-text"
+                  className={`${styles.cfInput}${isRail ? ` ${styles.cfInputRail}` : ""}`}
                 />
               )}
-              <div className="flex items-center gap-1 shrink-0 ml-auto">
+              <div className={`${styles.cfActions}${isRail ? ` ${styles.cfActionsRail}` : ""}`}>
                 {testFlagsEnabled && (
                   <button
                     type="button"
                     onClick={() => setTestFlagsMode((m) => (m === "add" ? "replace" : "add"))}
-                    className={`px-1.5 py-0 type-micro font-mono border rounded-sm transition-colors duration-150 cursor-pointer ${
-                      testFlagsMode === "add" ? "mode-btn-add" : "mode-btn-replace"
+                    className={`${styles.cfBtn}${isRail ? ` ${styles.cfBtnRail}` : ""} ${
+                      testFlagsMode === "add" ? styles.cfBtnAdd : styles.cfBtnReplace
                     }`}
                   >
                     {testFlagsMode === "add" ? "+ APPEND to config" : "= REPLACE config"}
@@ -2003,8 +2005,8 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
                     setCustomFlagsEditorOpen(false);
                     setTestFlagsEnabled((v) => !v);
                   }}
-                  className={`px-1.5 py-0 type-micro font-mono border rounded-sm transition-colors duration-150 cursor-pointer ${
-                    testFlagsEnabled ? "mode-btn-add" : "mode-btn-off"
+                  className={`${styles.cfBtn}${isRail ? ` ${styles.cfBtnRail}` : ""} ${
+                    testFlagsEnabled ? styles.cfBtnAdd : styles.cfBtnOff
                   }`}
                 >
                   {testFlagsEnabled ? "ON" : "OFF"}
@@ -3488,7 +3490,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     const handler = (e: KeyboardEvent) => {
       if (!e.ctrlKey || (e.key !== "Enter" && e.code !== "NumpadEnter")) return;
       if (launchDisabled) return;
-      const panel = document.querySelector("[data-config-panel]") as HTMLElement | null;
+      const panel = configPanelRootRef.current;
       if (!panel || panel.offsetParent === null || panel.getBoundingClientRect().width === 0) return;
       e.preventDefault();
       e.stopPropagation();
@@ -3513,9 +3515,8 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
   if (setupGuide.active) {
     return (
       <div
-        className="flex flex-col h-full min-h-0 overflow-hidden"
-        data-config-panel
-        data-onboarding-active
+        ref={configPanelRootRef}
+        className={styles.root}
       >
         <div
           className={onboardingDisplay.area}
@@ -3563,35 +3564,32 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
       );
     }
     return (
-      <div className="flex flex-col items-center justify-center h-full eng-empty font-mono">
-        <div className="text-center config-empty-enter">
-          <div className="text-3xl mb-3 eng-empty__glyph">⬡</div>
-          <p className="text-xs tracking-widest uppercase">SELECT A MODEL</p>
-          <p className="type-label mt-1 opacity-50">Choose from the catalog to configure</p>
+      <div className={styles.emptyHost}>
+        <div className={styles.emptyBox}>
+          <div className={styles.emptyGlyph}>⬡</div>
+          <p className={styles.emptyTitle}>SELECT A MODEL</p>
+          <p className={styles.emptySubtitle}>Choose from the catalog to configure</p>
         </div>
       </div>
     );
   }
 
+  const workspaceRow = launchDockPosition === "right" || hwMonitorOpen;
+
   return (
     <div
-      className="flex flex-col h-full min-h-0 overflow-hidden"
-      data-config-panel
-      data-launch-dock-position={launchDockPosition}
-      data-launch-dock-collapsed={launchDockCollapsed && launchDockPosition === "bottom" ? "true" : "false"}
-      data-hw-monitor-open={hwMonitorOpen ? "true" : "false"}
-      data-hw-monitor-dock={hwMonitorDock}
-      data-engines-in-rail={enginesInRail ? "true" : "false"}
+      ref={configPanelRootRef}
+      className={styles.root}
     >
       <div
         ref={launchDockMainRef}
-        className={`config-panel-body flex flex-1 min-h-0 min-w-0${
-          showRightColumn ? " config-panel-body--split" : " config-panel-body--stacked"
+        className={`config-panel-body ${styles.panelBody} ${
+          showRightColumn ? styles.panelBodySplit : styles.panelBodyStacked
         }`}
         data-monitor-focus={fusionDisplay.monitorFocus ? "1" : undefined}
       >
-        <div className="config-panel-center-stack flex flex-col flex-1 min-h-0 min-w-0">
-          <div ref={launchRailTopChromeMeasureRef} className="config-panel-top-chrome flex-shrink-0">
+        <div className={`config-panel-center-stack ${styles.centerStack}`}>
+          <div ref={launchRailTopChromeMeasureRef} className={styles.topChrome}>
         <EngineProviderProfileBar
           providers={resolvedProviders}
           selectedProvider={selectedProvider}
@@ -3611,21 +3609,22 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
       */}
       {showCtxAboveConfig && (
         <div
-          className={`config-params-above-shell config-params-above-shell--with-ctx relative${paramsBypassedClass}`}
+          className={`${styles.paramsAboveShell} ${styles.paramsAboveShellWithCtx}${paramsBypassedClass}`}
         >
-          <div className="config-params-above-ctx px-3 pb-1.5 min-w-0">
+          <div className={styles.paramsAboveCtx}>
             <CockpitCtxStrip {...ctxStripProps} className="w-full" />
           </div>
         </div>
       )}
           </div>
 
-      <div className="config-rail-workspace flex-1 min-h-0">
+      <div className={`${styles.railWorkspace} ${workspaceRow ? styles.railWorkspaceRow : styles.railWorkspaceBottom}`}>
       <div
+        ref={railLeftColRef}
         className={
           showRightColumn || launchDockPosition === "bottom"
-            ? "config-rail-left flex flex-col flex-1 min-h-0 min-w-0"
-            : "contents"
+            ? `${styles.railLeft} ${workspaceRow ? styles.railLeftRow : styles.railLeftBottom}`
+            : styles.contents
         }
       >
       <EngineGpuForecast
@@ -3805,8 +3804,8 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
       <div
         className={
           launchDockPosition === "right"
-            ? "config-rail-main-column flex flex-col flex-1 min-h-0 min-w-0"
-            : `config-panel-center flex flex-col min-h-0 ${launchDockPosition === "bottom" ? "flex-1" : ""}`
+            ? styles.railMainColumn
+            : `${styles.panelCenter}${launchDockPosition === "bottom" ? ` ${styles.panelCenterGrow}` : ""}`
         }
       >
 
@@ -3815,33 +3814,31 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
         Full Auto = hero cockpit only. Assisted Essentials = command cockpit + essentials.
         Assisted Full = compact power cockpit (no Smart) + full chips.
       */}
-      <div
-        className={`config-params-scroll px-4 py-3 relative flex-1 overflow-y-auto eink-scrollbar eink-panel min-h-0${
-          fullAutoFixed ? " config-params-scroll--full-auto" : ""
-        }`}
-      >
+      <div className={`${styles.paramsScroll} eink-scrollbar`}>
         {endpointEdit ? (
           <div
-            className={`catalog-endpoint-edit-banner catalog-endpoint-edit-banner--${endpointEdit.role}`}
+            className={`${styles.endpointBanner} ${
+              endpointEdit.role === "brain" ? styles.endpointBannerBrain : styles.endpointBannerWorker
+            }`}
             role="status"
           >
-            <span className="catalog-endpoint-edit-banner__label">
+            <span className={styles.endpointBannerLabel}>
               EDITING {endpointEdit.role.toUpperCase()} · SET {endpointEdit.setIndex + 1}
             </span>
-            <span className="catalog-endpoint-edit-banner__hint">
+            <span className={styles.endpointBannerHint}>
               Tune the cockpit, then SAVE to store these knobs on the endpoint.
             </span>
-            <span className="catalog-endpoint-edit-banner__actions">
+            <span className={styles.endpointBannerActions}>
               <button
                 type="button"
-                className="catalog-endpoint-edit-banner__btn catalog-endpoint-edit-banner__btn--save"
+                className={`${styles.endpointBannerBtn} ${styles.endpointBannerBtnSave}`}
                 onClick={saveEndpointEdit}
               >
                 SAVE
               </button>
               <button
                 type="button"
-                className="catalog-endpoint-edit-banner__btn"
+                className={styles.endpointBannerBtn}
                 onClick={() => endEndpointEdit(false)}
               >
                 CANCEL
@@ -3850,10 +3847,10 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
           </div>
         ) : null}
         {model && !modelIsDraftOnly && !modelIsAttachment && !modelIncomplete && !showCockpitSurface && isCustomProvider && (
-          <div className="mb-3 pb-3 border-b section-divider px-1">
-            <p className="type-label font-mono config-muted leading-relaxed">
+          <div className={`${styles.customProviderNotice} ${styles.sectionDivider}`}>
+            <p className={styles.customProviderText}>
               Cockpit controls bind to Master param keys (ctx, parallel, kv_quant, reasoning…).
-              Add them via CONFIG catalog or <span className="eng-note-emph">Starter pack</span>.
+              Add them via CONFIG catalog or <span className={styles.noteEmph}>Starter pack</span>.
             </p>
           </div>
         )}
@@ -3861,8 +3858,8 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
           show={Boolean(model && !modelIsDraftOnly && !modelIsAttachment && !modelIncomplete && showCockpitSurface)}
           wrapperClass={
             fullAutoFixed
-              ? "mb-3"
-              : "mb-3 pb-3 border-b section-divider"
+              ? styles.boostWrapHero
+              : `${styles.boostWrapAssisted} ${styles.sectionDivider}`
           }
           codingMode={codingMode}
           speedBoost={speedBoost}
@@ -4038,7 +4035,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
                 <button
                   type="button"
                   onClick={() => setShowEngineCatalogSearch(true)}
-                  className={`config-panel-toolbar-chip ${serviceBayStyles.catalog} px-1.5 py-0.5 type-tiny font-mono rounded-sm flex-shrink-0`}
+                  className={`${styles.toolbarChip} ${serviceBayStyles.catalog}`}
                   title="Add any parameter from the live engine catalog — the list is read from the running engine"
                 >
                   + PARAM CATALOG
@@ -4052,12 +4049,12 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
                       : "You haven't added any custom parameters from the catalog yet — use + PARAM CATALOG above."}
                   </div>
                 ) : (
-                  <div className="config-params-below config-params-below--1c min-w-0">
+                  <div className={styles.paramsBelow}>
                     {belowGroupKeys.map((groupId, groupIdx) => {
                       const group = belowGroupMetaById.get(groupId);
                       if (!group) return null;
                       return (
-                        <div key={groupId} data-group-zone="below" data-group-idx={groupIdx} data-group-id={groupId}>
+                        <div key={groupId} className={styles.paramsBelowZone} data-group-zone="below" data-group-idx={groupIdx} data-group-id={groupId}>
                           {renderParamGroup(paramGroupsCtx, group)}
                         </div>
                       );
@@ -4074,7 +4071,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
           && configView === "full"
           && launchDockPosition === "bottom"
           && !launchDockCollapsed ? (
-          <div className="config-launch-dock__flags-scroll">{renderCustomFlagsBlock()}</div>
+          <div className={styles.flagsScroll}>{renderCustomFlagsBlock("bar")}</div>
         ) : null}
       </div>
 
@@ -4161,7 +4158,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
             aria-orientation="vertical"
             aria-valuenow={launchRailWidth}
             aria-label="Resize side column"
-            className={`launch-rail-split-handle catalog-split-handle${launchRailDragging ? " is-dragging" : ""}`}
+            className={`${styles.railSplitHandle} catalog-split-handle${launchRailDragging ? " is-dragging" : ""}`}
             onMouseDown={(e) => {
               e.preventDefault();
               startLaunchRailDrag();
@@ -4170,19 +4167,20 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
             title="Drag to resize side column · double-click to reset"
           />
           <div
-            className={`config-launch-rail flex flex-col flex-shrink-0 min-h-0 min-w-0 self-stretch${
-              hwMonitorOpen && !showLaunchRail ? " config-launch-rail--hw-only" : ""
+            ref={launchRailRef}
+            className={`${styles.launchRail}${
+              hwMonitorOpen && !showLaunchRail ? ` ${styles.launchRailHwOnly}` : ""
             }`}
             style={{ width: launchRailWidth }}
           >
             {launchRailUpperPadHeight > 0 && !hwMonitorOpen ? (
               <div
-                className="launch-rail-upper-pad flex-shrink-0"
+                className={styles.railPad}
                 style={{ height: launchRailUpperPadHeight }}
                 aria-hidden
               />
             ) : null}
-            <div className="launch-rail-body flex flex-col flex-1 min-h-0 min-w-0">
+            <div className={styles.railBody}>
             {hwInRail && (
               <div className={hwMonitorStyles.slot}>
                 <HwMonitor placement="rail" modelLoading={hasLoadingEngine} />
@@ -4190,7 +4188,7 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
             )}
             {showLaunchRail && !hwMonitorOpen && launchRailDisplayHeight > 0 ? (
               <div
-                className="launch-rail-align-pad flex-shrink-0"
+                className={styles.railPad}
                 style={{ height: launchRailDisplayHeight }}
                 aria-hidden
               />

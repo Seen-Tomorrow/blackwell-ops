@@ -3280,7 +3280,7 @@
 
 .industrial-display-frame {
   position: relative;
-  z-index: 2;
+  z-index: 4;
   border-radius: 16px 16px 8px 8px;
   /*
    * Bezel metal width = frame padding.
@@ -4178,21 +4178,7 @@ html[data-side-bezel="brush"] {
 }
 
 /* Monitor focus — stacked HUD: fusion + optional HW below. Keep mounts hot. */
-/* Providers bar + CTX / pin-above zone above display */
-.app-shell[data-monitor-focus="1"] .config-panel-top-chrome,
-.app-shell[data-monitor-focus="1"] .config-params-above-shell,
 .app-shell[data-monitor-focus="1"] .industrial-display-frame__top-chrome {
-  display: none;
-}
-
-/* Cockpit / param editor body */
-.app-shell[data-monitor-focus="1"] .config-rail-main-column,
-.app-shell[data-monitor-focus="1"] .config-panel-center {
-  display: none;
-}
-
-/* Launch dock + leftover right rail (eject strip stays visible — monitor model switcher) */
-.app-shell[data-monitor-focus="1"] .launch-rail-launch, .app-shell[data-monitor-focus="1"] .config-launch-dock, .app-shell[data-monitor-focus="1"] .config-launch-rail, .app-shell[data-monitor-focus="1"] .launch-rail-split-handle{
   display: none;
 }
 
@@ -4210,28 +4196,6 @@ html[data-side-bezel="brush"] {
 .app-shell[data-monitor-focus="1"] .industrial-display-area {
   flex: 0 0 auto;
   min-height: 0;
-  width: 100%;
-  align-self: stretch;
-  align-items: stretch;
-}
-
-.app-shell[data-monitor-focus="1"] .config-panel-body,
-.app-shell[data-monitor-focus="1"] .config-panel-center-stack {
-  flex: 0 0 auto;
-  width: 100%;
-  align-self: stretch;
-  align-items: stretch;
-}
-
-/* Right rail is display:none in MONITOR — force column so body never runs as a row */
-.app-shell[data-monitor-focus="1"] .config-panel-body {
-  display: flex;
-  flex-direction: column;
-}
-
-.app-shell[data-monitor-focus="1"] .config-rail-workspace,
-.app-shell[data-monitor-focus="1"] .config-rail-left {
-  flex: 0 0 auto;
   width: 100%;
   align-self: stretch;
   align-items: stretch;

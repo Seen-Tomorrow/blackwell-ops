@@ -1,0 +1,621 @@
+/* Co-located styles for EngineLaunchDock (bottom bar & right-rail launch dock).
+   Loads BEFORE surfaces.css, so value-chip overrides use higher specificity. */
+
+.railLaunch {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  margin-top: auto;
+  min-width: 0;
+  border-top: 1.5px solid color-mix(in srgb, var(--border-subtle) 70%, transparent);
+  box-shadow:
+    0 -3px 10px rgb(0 0 0 / 28%),
+    0 -1px 0 color-mix(in srgb, var(--edge-lo) 40%, transparent);
+  padding-top: 2px;
+  position: relative;
+  z-index: 2;
+}
+
+.dock {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  background: transparent;
+  border-top: 1px solid color-mix(in srgb, var(--border-subtle) 70%, transparent);
+  box-shadow: none;
+  position: relative;
+  z-index: 4;
+  isolation: isolate;
+  padding: var(--config-launch-dock-pad-top) 1rem var(--config-launch-dock-pad);
+  gap: 0.25rem;
+}
+
+.dock::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-color: var(--bezel);
+  background-image: var(--bezel-tex-active);
+}
+
+.dockRail {
+  border-top: none;
+  border-left: none;
+  box-shadow: none;
+  background: transparent;
+  flex: 0 0 auto;
+  min-height: 0;
+  z-index: 1;
+  padding: 0.45rem 0.75rem var(--config-launch-dock-pad);
+}
+
+.dockRail::before {
+  display: none;
+}
+
+:global(.app-shell--console-docked) .dock,
+:global(.app-shell--console-docked) .dockRail {
+  padding-bottom: 0;
+}
+
+:global(.app-shell[data-monitor-focus="1"]) .railLaunch,
+:global(.app-shell[data-monitor-focus="1"]) .dock {
+  display: none;
+}
+
+.content {
+  position: relative;
+  z-index: 1;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 0.25rem;
+}
+
+.contentRail {
+  flex-shrink: 0;
+}
+
+.flagsPill {
+  width: 100%;
+  text-align: left;
+  border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent);
+  border-radius: 2px;
+  padding: 0.25rem 0.5rem;
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  color: color-mix(in srgb, var(--warn) 85%, transparent);
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.flagsPill:hover {
+  background: color-mix(in srgb, var(--warn) 15%, transparent);
+}
+
+.mtpWarn {
+  border: 1px solid color-mix(in srgb, #ffb800 30%, transparent);
+  border-radius: 2px;
+  padding: 0.375rem 0.625rem;
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  line-height: 1.375;
+  background-color: color-mix(in srgb, #ffb800 14%, var(--surface-sunken) 86%);
+  color: color-mix(in srgb, #ffb800 95%, transparent);
+}
+
+.mtpWarnRail {
+  flex-shrink: 0;
+}
+
+.mtpWarnTitle {
+  text-transform: uppercase;
+  letter-spacing: 0.025em;
+}
+
+.mtpWarnDetail {
+  color: color-mix(in srgb, #ffb800 85%, transparent);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 3fr);
+  gap: 10px;
+  align-items: stretch;
+}
+
+.gridRail {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  min-height: 0;
+  gap: 0.5rem;
+}
+
+.left {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  justify-content: center;
+}
+
+.meta {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.metaRail {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.railFlags {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  max-height: 10rem;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.alias {
+  flex: 6 1 0;
+  display: flex;
+  align-items: center;
+  min-height: 22px;
+  min-width: 0;
+}
+
+.label {
+  width: 2.75rem;
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+
+.aliasField {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+}
+
+.aliasFieldHasClr .aliasInput {
+  padding-right: 1.75rem;
+}
+
+.aliasInput {
+  width: 100%;
+  min-width: 0;
+  padding: 0.125rem 0.5rem;
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  border-radius: 2px;
+  transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.aliasInput:focus {
+  outline: none;
+}
+
+input.aliasInput:global(.value-chip) {
+  background-color: var(--surface-sunken);
+  background-image: none;
+}
+
+input.aliasInputUser:global(.value-chip-active) {
+  background-color: var(--solid-bg);
+  border-color: var(--solid-bg);
+  color: #ffffff;
+}
+
+.aliasClr {
+  position: absolute;
+  right: 3px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 13px;
+  padding: 1px 3px;
+  font-size: var(--type-hairline);
+  font-family: var(--font-mono);
+  letter-spacing: 0.05em;
+  line-height: 1;
+  border: 1px solid #000000;
+  border-radius: 3px;
+  background: #000000;
+  color: color-mix(in srgb, var(--data-hot) 82%, #fff);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.aliasClr:hover {
+  background: #141414;
+  border-color: #000000;
+  color: #fca5a5;
+}
+
+.port {
+  flex: 4 1 0;
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.action {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+  align-self: stretch;
+  justify-content: stretch;
+}
+
+.actionRail {
+  flex-shrink: 0;
+}
+
+.replaceConfirm {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 2px;
+  padding: 0.5rem;
+  border: 1px solid var(--dev-danger);
+  background: var(--dev-danger-shell);
+}
+
+.replaceConfirmNote {
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  line-height: 1.375;
+  color: color-mix(in srgb, var(--text) 95%, transparent);
+}
+
+.replaceConfirmTitle {
+  text-transform: uppercase;
+  letter-spacing: 0.025em;
+  font-weight: 600;
+}
+
+.replaceConfirmActions {
+  display: flex;
+  gap: 0.375rem;
+}
+
+.replaceConfirmLaunch {
+  flex: 1;
+  padding: 0.25rem 0.5rem;
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  text-transform: uppercase;
+  letter-spacing: 0.025em;
+  border-radius: 2px;
+  border: 1px solid var(--dev-danger);
+  background: var(--dev-danger);
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.replaceConfirmLaunch:hover {
+  background: var(--dev-danger-deep);
+}
+
+.replaceConfirmCancel {
+  padding: 0.25rem 0.5rem;
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  text-transform: uppercase;
+  letter-spacing: 0.025em;
+  border-radius: 2px;
+  border: 1px solid rgb(255 255 255 / 22%);
+  background: rgb(255 255 255 / 6%);
+  color: rgba(255, 255, 255, 0.82);
+  cursor: pointer;
+}
+
+.launchBtn {
+  width: 100%;
+  height: 100%;
+  min-height: 2.75rem;
+  min-width: 0;
+  padding: 0.375rem 0.5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 0.125rem;
+  border-radius: 2px;
+  background: var(--solid-bg);
+  border: 1px solid color-mix(in srgb, var(--solid-bg) 82%, transparent);
+  color: var(--solid-text);
+  box-shadow: 0 2px 10px var(--accent-glow);
+  font-family: var(--font-mono);
+  font-size: var(--type-sm);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  font-weight: 600;
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.launchBtn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Keep .launchBtnCustomActive BEFORE :not(:disabled):not(.launchAck) so overflow: hidden clips the sweep identically to animations.css. */
+.launchBtnCustomActive {
+  min-height: 3.75rem;
+  padding-top: 0.125rem;
+  padding-bottom: 0.125rem;
+  gap: 0.2rem;
+  overflow: visible;
+}
+
+.launchBtnCustomActive .launchBtnCustomWarn {
+  width: 100%;
+  margin: 0 0 0.15rem;
+}
+
+.launchBtn:not(:disabled):not(.launchAck) {
+  box-shadow: 0 1px 4px rgb(0 0 0 / 35%), 0 0 10px 1px var(--accent-glow);
+  overflow: hidden;
+}
+
+.launchBtn:not(:disabled):not(.launchAck)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--solid-ink) 22%, transparent);
+  opacity: 0.85;
+  pointer-events: none;
+}
+
+.launchBtn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--solid-bg) 86%, var(--text) 14%);
+  border-color: var(--solid-bg);
+  color: var(--solid-text);
+  box-shadow: 0 3px 14px var(--accent-glow);
+  transform: translateY(-1px);
+  transition: transform 0.15s ease, border-color 0.12s ease, background-color 0.12s ease, color 0.12s ease;
+}
+
+.launchBtn:not(:disabled)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    105deg,
+    transparent 38%,
+    color-mix(in srgb, var(--accent-bright) 18%, transparent) 50%,
+    transparent 62%
+  );
+  transform: translateX(-130%);
+  transition: transform 0.55s ease;
+  pointer-events: none;
+}
+
+.launchBtn:not(:disabled):hover::after {
+  transform: translateX(130%);
+}
+
+.launchBtn:active:not(:disabled) {
+  background: color-mix(in srgb, var(--solid-bg) 78%, var(--solid-text) 22%);
+  border-color: var(--solid-bg);
+  color: var(--solid-text);
+  box-shadow: 0 1px 6px var(--accent-glow);
+  transform: scale(0.992) translateY(0);
+  transition: transform 0.08s ease;
+}
+
+@keyframes launchAckPulse {
+  0%, 100% {
+    border-color: color-mix(in srgb, var(--solid-bg) 82%, transparent);
+    background-color: var(--solid-bg);
+    color: var(--solid-text);
+  }
+  40% {
+    border-color: var(--solid-bg);
+    background-color: color-mix(in srgb, var(--solid-bg) 86%, var(--text) 14%);
+    color: var(--solid-text);
+  }
+}
+
+.launchAck {
+  animation: launchAckPulse 0.14s ease-out;
+}
+
+.launchBtnCustomWarn {
+  display: block;
+  width: calc(100% + 1rem);
+  margin: -0.375rem -0.5rem 0.2rem;
+  padding: 3px 6px;
+  background: var(--dev-danger);
+  color: #ffffff;
+  font-size: var(--type-micro);
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.launchBtnCustomWarnAppend {
+  background: var(--custom-flags-amber);
+  color: #ffffff;
+}
+
+.launchBtnLabel {
+  text-align: center;
+}
+
+.launchBtnHint {
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  color: color-mix(in srgb, currentColor 62%, transparent);
+  letter-spacing: 0.06em;
+  line-height: 1;
+  text-transform: none;
+  font-weight: 400;
+  text-align: center;
+}
+
+.aux {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.auxBtn {
+  padding: 0.125rem 0.375rem;
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+  background: color-mix(in srgb, var(--surface-sunken) 45%, transparent);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.auxBtn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.auxBtn:hover:not(:disabled) {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.nsysBtn {
+  padding: 0.125rem 0.375rem;
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--dev-danger) 55%, transparent);
+  background: color-mix(in srgb, var(--dev-danger) 12%, transparent);
+  color: color-mix(in srgb, var(--dev-danger) 88%, #ffffff 12%);
+  cursor: pointer;
+}
+
+.nsysBtn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.nsysBtn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--dev-danger) 75%, transparent);
+  background: color-mix(in srgb, var(--dev-danger) 22%, transparent);
+  color: #ffffff;
+}
+
+.nsysBtnOn {
+  border-color: color-mix(in srgb, var(--dev-danger) 90%, transparent);
+  background: color-mix(in srgb, var(--dev-danger) 38%, transparent);
+  color: #ffffff;
+}
+
+/* Collapsed bottom dock */
+.gridCollapsed {
+  grid-template-columns: minmax(0, 2.2fr) minmax(0, 2.2fr) minmax(0, 1.6fr);
+  align-items: stretch;
+}
+
+.gridCollapsed .left {
+  display: contents;
+}
+
+.gridCollapsed .meta {
+  display: contents;
+}
+
+.gridCollapsed .alias {
+  grid-column: 1;
+}
+
+.gridCollapsed .port {
+  grid-column: 2;
+}
+
+.gridCollapsed .action {
+  grid-column: 3;
+}
+
+.gridCollapsed .launchBtn {
+  min-height: 2.25rem;
+}
+
+.gridCollapsed .launchBtnHint {
+  display: none;
+}
+
+/* Compact density */
+:global(.app-shell[data-ui-density="compact"]) .grid {
+  gap: 6px;
+}
+
+:global(.app-shell[data-ui-density="compact"]) .left {
+  gap: 0;
+}
+
+:global(.app-shell[data-ui-density="compact"]) .alias {
+  min-height: 18px;
+}
+
+:global(.app-shell[data-ui-density="compact"]) .label {
+  font-size: var(--type-tiny);
+}
+
+:global(.app-shell[data-ui-density="compact"]) .aliasInput {
+  padding-top: 0;
+  padding-bottom: 0;
+  font-size: var(--type-tiny);
+}
+
+:global(.app-shell[data-ui-density="compact"]) .launchBtn {
+  min-height: 2rem;
+  padding-top: 0.2rem;
+  padding-bottom: 0.2rem;
+  font-size: var(--type-body);
+  letter-spacing: 0.14em;
+}
+
+:global(.app-shell[data-ui-density="compact"]) .launchBtnHint {
+  display: none;
+}
