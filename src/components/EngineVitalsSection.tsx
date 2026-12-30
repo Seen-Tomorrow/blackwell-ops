@@ -352,7 +352,15 @@ export default function EngineVitalsSection({
 
   return (
     <div className={styles.bay}>
-      <section className={styles.well} role="region" aria-label="Engine vitals">
+      <section
+        className={
+          dualActive || orderedEntries.length > 1
+            ? `${styles.well} ${styles.wellMulti}`
+            : styles.well
+        }
+        role="region"
+        aria-label="Engine vitals"
+      >
         <div className={styles.header}>
           <div className={styles.titleRow}>
             <span className={styles.title}>ENGINE VITALS (/vitals)</span>
@@ -437,7 +445,10 @@ export default function EngineVitalsSection({
           ) : (
             orderedEntries.map((entry) => {
               const isSelected =
-                orderedEntries.length > 1 && selectedSlotIdx != null && entry.slot === selectedSlotIdx;
+                !abSlots &&
+                orderedEntries.length > 1 &&
+                selectedSlotIdx != null &&
+                entry.slot === selectedSlotIdx;
               const cardClass = isSelected
                 ? `${styles.slotCard} ${styles.slotCardSelected}`
                 : styles.slotCard;
@@ -512,9 +523,9 @@ export default function EngineVitalsSection({
 
               const graphBadgeTone =
                 graphFallbacks > 0 || graphZeroInTg
-                  ? styles.badgeBad
+                  ? styles.kernelBadgeBad
                   : graphLaunches > 0 || graphReused > 0
-                    ? styles.badgeOk
+                    ? styles.kernelBadgeOk
                     : "";
               const graphBadgeText =
                 graphFallbacks > 0
@@ -606,73 +617,41 @@ export default function EngineVitalsSection({
                     ? "warn"
                     : "ok";
 
+              const bwFastActive = Boolean(
+                cuda?.bw_fast_compiled && cuda.bw_fast_supported && cuda.bw_fast_enabled,
+              );
+              const bwHcOn =
+                bwFastActive &&
+                (cuda?.bw_fast_hc != null
+                  ? cuda.bw_fast_hc
+                  : env?.GGML_CUDA_BW_HC !== "0");
+              const bwTopkOn =
+                bwFastActive &&
+                (cuda?.bw_fast_topk != null
+                  ? cuda.bw_fast_topk
+                  : env?.GGML_CUDA_BW_TOPK_COMPACT !== "0");
+              const bwMpadOn =
+                bwFastActive &&
+                (cuda?.bw_fast_mpad != null
+                  ? cuda.bw_fast_mpad
+                  : env?.GGML_CUDA_BW_MM_MPAD !== "0");
+              const bwL2PersistMb =
+                cuda?.bw_l2_persist_mb != null
+                  ? cuda.bw_l2_persist_mb
+                  : env?.GGML_CUDA_L2_PERSIST_MB
+                    ? Math.max(0, Number.parseInt(env.GGML_CUDA_L2_PERSIST_MB, 10) || 0)
+                    : 0;
+              const bwStatsWarn = Boolean(
+                (cuda?.bw_fast_enabled && !cuda.bw_fast_supported) ||
+                  (cuda?.bw_fast_enabled &&
+                    cuda.bw_fast_fattn_fallbacks > 0 &&
+                    cuda.bw_fast_fattn_hits === 0),
+              );
+              const bwStatsMuted = !cuda?.bw_fast_compiled || !cuda.bw_fast_enabled;
+
               return (
                 <div key={`${entry.slot}-${entry.port}`} className={cardClass}>
-                  <div className={styles.slotHead}>
-                    {slotTitleNode}
-                    <div className={styles.badges}>
-                      <span className={`${styles.badge} ${graphBadgeTone}`}>{graphBadgeText}</span>
-                      {cuda ? (
-                        <span
-                          className={`${styles.badge} ${cuda.pdl_enabled ? styles.badgeOk : styles.badgeWarn}`}
-                        >
-                          PDL {cuda.pdl_enabled ? "ON" : "OFF"}
-                        </span>
-                      ) : null}
-                      {cuda && cuda.physical_device_count > 1 ? (
-                        <span
-                          className={`${styles.badge} ${
-                            p2p.tone === "ok"
-                              ? styles.badgeOk
-                              : p2p.tone === "warn"
-                                ? styles.badgeWarn
-                                : ""
-                          }`}
-                        >
-                          {p2p.tone === "ok" ? "P2P ON" : "P2P STAGED"}
-                        </span>
-                      ) : null}
-                      {cuda?.bw_fast_compiled && cuda.bw_fast_supported ? (
-                        <span
-                          className={`${styles.badge} ${cuda.bw_fast_enabled ? styles.badgeOk : ""}`}
-                          title={
-                            cuda.bw_fast_enabled
-                              ? `Blackwell fast path: MM ${cuda.bw_fast_mm ? `${cuda.bw_fast_mm_hits.toLocaleString("en-US")} hits` : "OFF"} (${cuda.bw_fast_quant_mode || "mxfp8"}) · MOE ${cuda.bw_fast_moe_hits.toLocaleString("en-US")} hits · FA ${cuda.bw_fast_fattn ? `${cuda.bw_fast_fattn_hits.toLocaleString("en-US")} hits, ${cuda.bw_fast_fattn_fallbacks.toLocaleString("en-US")} fb${cuda.bw_fast_fattn_last_skip ? ` (${cuda.bw_fast_fattn_last_skip})` : ""}` : "OFF"} · cache ${cuda.bw_fast_repack_cache_mib.toFixed(1)} MiB`
-                              : "Blackwell sm_120a prefill fast-path compiled and supported (enable in CONFIG → RUNTIME)"
-                          }
-                        >
-                          BW FAST {cuda.bw_fast_enabled ? "ON" : "OFF"}
-                        </span>
-                      ) : cuda?.bw_fast_enabled ? (
-                        <span className={`${styles.badge} ${styles.badgeWarn}`}>
-                          BW FAST UNSUP
-                        </span>
-                      ) : null}
-                      {cuda?.graph_debug ? (
-                        <span className={`${styles.badge} ${styles.badgeWarn}`}>GRAPH DEBUG</span>
-                      ) : null}
-                      {splitCcdOn ? (
-                        <span
-                          className={`${styles.badge} ${styles.badgeOk}`}
-                          title={`Main/sampler mask 0x${env?.LLAMA_SERVER_MAIN_CPU_MASK} · HTTP I/O mask 0x${env?.LLAMA_SERVER_HTTP_CPU_MASK}`}
-                        >
-                          SPLIT CCD
-                        </span>
-                      ) : null}
-                      {l3Overfill ? (
-                        <span
-                          className={`${styles.badge} ${styles.badgeBad}`}
-                          title={
-                            hasBlackwellPatches
-                              ? `Sampling working set (${l3MaxMib.toFixed(1)} MiB at ×${maxSlots}) exceeds ${l3BudgetMib} MiB L3 cache and spills to RAM — enable FAST SAMPLING in CONFIG → RUNTIME`
-                              : `Vanilla CPU sampling working set (${l3MaxMib.toFixed(1)} MiB at ×${maxSlots}) exceeds ${l3BudgetMib} MiB L3 cache and spills to RAM (use BLACKWELL profile or GPU SMPL)`
-                          }
-                        >
-                          L3 OVERFILL
-                        </span>
-                      ) : null}
-                    </div>
-                  </div>
+                  <div className={styles.slotHead}>{slotTitleNode}</div>
 
                   <div className={styles.grid}>
                     <div className={styles.row}>
@@ -866,16 +845,123 @@ export default function EngineVitalsSection({
                       </div>
                     ) : null}
 
-                    <div className={`${styles.row} ${styles.rowFull}`}>
-                      <span className={styles.key}>Blackwell fast path</span>
+                  </div>
+
+                  <div className={styles.kernelBar}>
+                    <div className={styles.kernelBadges}>
+                      <span className={`${styles.kernelBadge} ${graphBadgeTone}`}>
+                        {graphBadgeText}
+                      </span>
+                      {cuda ? (
+                        <span
+                          className={`${styles.kernelBadge} ${
+                            cuda.pdl_enabled ? styles.kernelBadgeOk : styles.kernelBadgeWarn
+                          }`}
+                        >
+                          PDL {cuda.pdl_enabled ? "ON" : "OFF"}
+                        </span>
+                      ) : null}
+                      {cuda && cuda.physical_device_count > 1 ? (
+                        <span
+                          className={`${styles.kernelBadge} ${
+                            p2p.tone === "ok"
+                              ? styles.kernelBadgeOk
+                              : p2p.tone === "warn"
+                                ? styles.kernelBadgeWarn
+                                : ""
+                          }`}
+                        >
+                          {p2p.tone === "ok" ? "P2P ON" : "P2P STAGED"}
+                        </span>
+                      ) : null}
+                      {cuda?.bw_fast_compiled && cuda.bw_fast_supported ? (
+                        <span
+                          className={`${styles.kernelBadge} ${
+                            cuda.bw_fast_enabled ? styles.kernelBadgeOk : ""
+                          }`}
+                          title={
+                            cuda.bw_fast_enabled
+                              ? `Blackwell fast path: MM ${cuda.bw_fast_mm ? `${cuda.bw_fast_mm_hits.toLocaleString("en-US")} hits` : "OFF"} (${cuda.bw_fast_quant_mode || "mxfp8"}) · MOE ${cuda.bw_fast_moe_hits.toLocaleString("en-US")} hits · FA ${cuda.bw_fast_fattn ? `${cuda.bw_fast_fattn_hits.toLocaleString("en-US")} hits, ${cuda.bw_fast_fattn_fallbacks.toLocaleString("en-US")} fb${cuda.bw_fast_fattn_last_skip ? ` (${cuda.bw_fast_fattn_last_skip})` : ""}` : "OFF"} · cache ${cuda.bw_fast_repack_cache_mib.toFixed(1)} MiB`
+                              : "Blackwell sm_120a prefill fast-path compiled and supported (enable in CONFIG → RUNTIME)"
+                          }
+                        >
+                          BW FAST {cuda.bw_fast_enabled ? "ON" : "OFF"}
+                        </span>
+                      ) : cuda?.bw_fast_enabled ? (
+                        <span className={`${styles.kernelBadge} ${styles.kernelBadgeWarn}`}>
+                          BW FAST UNSUP
+                        </span>
+                      ) : null}
+                      {bwHcOn ? (
+                        <span
+                          className={`${styles.kernelBadge} ${styles.kernelBadgeOk}`}
+                          title="Vectorized 128-bit Hyper-Connections sidecar (bw-hc.cuh)"
+                        >
+                          HC
+                        </span>
+                      ) : null}
+                      {bwTopkOn ? (
+                        <span
+                          className={`${styles.kernelBadge} ${styles.kernelBadgeOk}`}
+                          title="64-aligned QSA top-k row compaction + empty KV block skip (bw-topk-rows.cuh)"
+                        >
+                          TOPK
+                        </span>
+                      ) : null}
+                      {bwMpadOn ? (
+                        <span
+                          className={`${styles.kernelBadge} ${styles.kernelBadgeOk}`}
+                          title="M-padded MXFP8 cuBLASLt for non-32-aligned dense matrices (bw-mm-quant.cu)"
+                        >
+                          M-PAD
+                        </span>
+                      ) : null}
+                      {bwL2PersistMb > 0 ? (
+                        <span
+                          className={`${styles.kernelBadge} ${styles.kernelBadgeOk}`}
+                          title={`Persisting L2 cache window (${bwL2PersistMb} MiB)`}
+                        >
+                          L2 {bwL2PersistMb}M
+                        </span>
+                      ) : null}
+                      {cuda?.graph_debug ? (
+                        <span className={`${styles.kernelBadge} ${styles.kernelBadgeWarn}`}>
+                          GRAPH DEBUG
+                        </span>
+                      ) : null}
+                      {splitCcdOn ? (
+                        <span
+                          className={`${styles.kernelBadge} ${styles.kernelBadgeOk}`}
+                          title={`Main/sampler mask 0x${env?.LLAMA_SERVER_MAIN_CPU_MASK} · HTTP I/O mask 0x${env?.LLAMA_SERVER_HTTP_CPU_MASK}`}
+                        >
+                          SPLIT CCD
+                        </span>
+                      ) : null}
+                      {l3Overfill ? (
+                        <span
+                          className={`${styles.kernelBadge} ${styles.kernelBadgeBad}`}
+                          title={
+                            hasBlackwellPatches
+                              ? `Sampling working set (${l3MaxMib.toFixed(1)} MiB at ×${maxSlots}) exceeds ${l3BudgetMib} MiB L3 cache and spills to RAM — enable FAST SAMPLING in CONFIG → RUNTIME`
+                              : `Vanilla CPU sampling working set (${l3MaxMib.toFixed(1)} MiB at ×${maxSlots}) exceeds ${l3BudgetMib} MiB L3 cache and spills to RAM (use BLACKWELL profile or GPU SMPL)`
+                          }
+                        >
+                          L3 OVERFILL
+                        </span>
+                      ) : null}
+                    </div>
+
+                    <div className={styles.kernelRight}>
+                      <span className={styles.kernelSep} aria-hidden>
+                        |
+                      </span>
                       <span
-                        className={`${styles.val} ${
-                          (cuda?.bw_fast_enabled && !cuda.bw_fast_supported) ||
-                          (cuda?.bw_fast_enabled &&
-                            cuda.bw_fast_fattn_fallbacks > 0 &&
-                            cuda.bw_fast_fattn_hits === 0)
-                            ? styles.valWarn
-                            : ""
+                        className={`${styles.kernelStats} ${
+                          bwStatsWarn
+                            ? styles.kernelStatsWarn
+                            : bwStatsMuted
+                              ? styles.kernelStatsMuted
+                              : ""
                         }`}
                         title={
                           cuda?.bw_fast_enabled

@@ -9,12 +9,16 @@
   background: var(--display-face-recap-bg);
   color: var(--display-face-text);
   font-family: var(--font-mono);
-  font-size: calc(10px * var(--vram-fc-scale, 1.12));
+  font-size: var(--type-tiny);
   border: 1px solid var(--theme-frame-border-strong);
   border-top: 2px solid color-mix(in srgb, var(--theme-accent) 55%, transparent);
   border-radius: 3px;
   box-shadow: inset 0 1px 3px color-mix(in srgb, var(--theme-bezel-edge-lo) 35%, transparent);
   overflow: hidden;
+}
+
+.wellMulti {
+  max-height: min(56vh, 480px);
 }
 
 .header {
@@ -35,7 +39,7 @@
 }
 
 .title {
-  font-size: calc(9px * var(--vram-fc-scale, 1.12));
+  font-size: var(--type-tiny);
   font-weight: 800;
   letter-spacing: 0.16em;
   color: color-mix(in srgb, var(--display-face-text-muted) 92%, transparent);
@@ -43,7 +47,7 @@
 }
 
 .count {
-  font-size: calc(8.5px * var(--vram-fc-scale, 1.12));
+  font-size: var(--type-micro);
   font-weight: 700;
   letter-spacing: 0.1em;
   color: var(--theme-accent);
@@ -53,7 +57,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: calc(8px * var(--vram-fc-scale, 1.12));
+  font-size: var(--type-micro);
   font-weight: 700;
   letter-spacing: 0.12em;
   color: color-mix(in srgb, var(--theme-accent) 90%, var(--display-face-text));
@@ -67,7 +71,7 @@
 }
 
 .deltaTag {
-  font-size: calc(8px * var(--vram-fc-scale, 1.12));
+  font-size: var(--type-micro);
   font-weight: 700;
   letter-spacing: 0.1em;
   color: var(--theme-tel-amber);
@@ -87,7 +91,7 @@
   background: transparent;
   color: var(--display-face-text);
   font-family: var(--font-mono);
-  font-size: calc(8.5px * var(--vram-fc-scale, 1.12));
+  font-size: var(--type-micro);
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -126,7 +130,7 @@
 .error {
   padding: 4px 2px 6px;
   color: var(--theme-danger);
-  font-size: calc(9px * var(--vram-fc-scale, 1.12));
+  font-size: var(--type-micro);
 }
 
 .slotCard {
@@ -165,7 +169,7 @@
   justify-content: center;
   padding: 1px 6px;
   border-radius: 2px;
-  font-size: calc(9.5px * var(--vram-fc-scale, 1.12));
+  font-size: var(--type-tiny);
   font-weight: 800;
   line-height: 1.15;
 }
@@ -183,7 +187,7 @@
 }
 
 .abProfile {
-  font-size: calc(8.5px * var(--vram-fc-scale, 1.12));
+  font-size: var(--type-micro);
   font-weight: 700;
   letter-spacing: 0.1em;
   color: color-mix(in srgb, var(--display-face-text-muted) 90%, transparent);
@@ -204,25 +208,14 @@
   color: color-mix(in srgb, var(--display-face-text-muted) 80%, transparent);
 }
 
-.badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
 .badge {
   padding: 1px 5px;
   border-radius: 2px;
   border: 1px solid color-mix(in srgb, var(--display-face-text) 20%, transparent);
-  font-size: calc(8.5px * var(--vram-fc-scale, 1.12));
+  font-size: var(--type-micro);
   font-weight: 700;
   letter-spacing: 0.08em;
   color: color-mix(in srgb, var(--display-face-text) 86%, transparent);
-}
-
-.badgeOk {
-  border-color: color-mix(in srgb, var(--theme-accent) 55%, transparent);
-  color: var(--theme-accent);
 }
 
 .badgeWarn {
@@ -230,9 +223,102 @@
   color: var(--theme-tel-amber);
 }
 
-.badgeBad {
-  border-color: color-mix(in srgb, var(--theme-danger) 65%, transparent);
-  color: var(--theme-danger);
+/* Kernel optimizations strip — inherits high-contrast solid ribbon visuals from FusionAbCompareBar (.barStack). */
+.kernelBar {
+  width: 100%;
+  min-height: 20px;
+  margin-top: 4px;
+  padding: 2px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border: 1px solid color-mix(in srgb, var(--theme-chip-solid-text) 22%, transparent);
+  border-radius: 2px;
+  background: var(--theme-chip-solid-bg);
+  color: var(--theme-chip-solid-text);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--fixed-white) 22%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, var(--fixed-black) 20%, transparent);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  user-select: none;
+}
+
+.kernelBadges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.kernelBadge {
+  padding: 0 5px;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--theme-chip-solid-text) 28%, transparent);
+  background: transparent;
+  font-size: var(--type-hairline);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  line-height: 1.35;
+  color: color-mix(in srgb, var(--theme-chip-solid-text) 82%, transparent);
+  white-space: nowrap;
+}
+
+.kernelBadgeOk {
+  border-color: color-mix(in srgb, var(--theme-chip-solid-text) 42%, transparent);
+  background: color-mix(in srgb, var(--theme-chip-solid-text) 16%, transparent);
+  color: var(--theme-chip-solid-text);
+}
+
+.kernelBadgeWarn {
+  border-color: var(--theme-warn);
+  background: var(--theme-warn);
+  color: var(--fixed-black);
+}
+
+.kernelBadgeBad {
+  border-color: var(--theme-danger);
+  background: var(--theme-danger);
+  color: var(--fixed-white);
+}
+
+.kernelRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.kernelSep {
+  color: color-mix(in srgb, var(--theme-chip-solid-text) 34%, transparent);
+  font-size: var(--type-micro);
+  flex-shrink: 0;
+}
+
+.kernelStats {
+  font-size: var(--type-micro);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: var(--theme-chip-solid-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kernelStatsMuted {
+  font-weight: 700;
+  color: color-mix(in srgb, var(--theme-chip-solid-text) 72%, transparent);
+}
+
+.kernelStatsWarn {
+  padding: 0 5px;
+  border-radius: 2px;
+  background: var(--theme-warn);
+  color: var(--fixed-black);
 }
 
 .grid {
@@ -247,10 +333,6 @@
   justify-content: space-between;
   gap: 8px;
   padding: 1px 0;
-}
-
-.rowFull {
-  grid-column: 1 / -1;
 }
 
 .key {
@@ -309,5 +391,5 @@
 .note {
   padding: 4px 0;
   color: color-mix(in srgb, var(--display-face-text-muted) 82%, transparent);
-  font-size: calc(9px * var(--vram-fc-scale, 1.12));
+  font-size: var(--type-micro);
 }

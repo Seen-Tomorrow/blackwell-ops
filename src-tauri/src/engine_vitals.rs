@@ -83,6 +83,14 @@ pub struct EngineVitalsCuda {
     #[serde(default)]
     pub bw_fast_fattn: bool,
     #[serde(default)]
+    pub bw_fast_hc: Option<bool>,
+    #[serde(default)]
+    pub bw_fast_topk: Option<bool>,
+    #[serde(default)]
+    pub bw_fast_mpad: Option<bool>,
+    #[serde(default)]
+    pub bw_l2_persist_mb: Option<i32>,
+    #[serde(default)]
     pub bw_fast_quant_mode: String,
     #[serde(default)]
     pub bw_fast_repack_cache_mib: f64,
@@ -196,6 +204,14 @@ pub struct EngineVitalsEnv {
     pub ggml_cuda_pdl: Option<String>,
     #[serde(rename = "GGML_CUDA_BLACKWELL_FAST", default)]
     pub ggml_cuda_blackwell_fast: Option<String>,
+    #[serde(rename = "GGML_CUDA_BW_HC", default)]
+    pub ggml_cuda_bw_hc: Option<String>,
+    #[serde(rename = "GGML_CUDA_BW_TOPK_COMPACT", default)]
+    pub ggml_cuda_bw_topk_compact: Option<String>,
+    #[serde(rename = "GGML_CUDA_BW_MM_MPAD", default)]
+    pub ggml_cuda_bw_mm_mpad: Option<String>,
+    #[serde(rename = "GGML_CUDA_L2_PERSIST_MB", default)]
+    pub ggml_cuda_l2_persist_mb: Option<String>,
     #[serde(rename = "GGML_CUDA_GRAPH_DEBUG", default)]
     pub ggml_cuda_graph_debug: Option<String>,
     #[serde(rename = "GGML_CUDA_GRAPH_TTL_S", default)]

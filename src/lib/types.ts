@@ -1105,6 +1105,10 @@ export interface EngineVitalsCuda {
   bw_fast_enabled: boolean;
   bw_fast_mm: boolean;
   bw_fast_fattn: boolean;
+  bw_fast_hc?: boolean | null;
+  bw_fast_topk?: boolean | null;
+  bw_fast_mpad?: boolean | null;
+  bw_l2_persist_mb?: number | null;
   bw_fast_quant_mode: string;
   bw_fast_repack_cache_mib: number;
   bw_fast_mm_hits: number;
@@ -1166,6 +1170,10 @@ export interface EngineVitalsConfig {
 export interface EngineVitalsEnv {
   GGML_CUDA_PDL: string | null;
   GGML_CUDA_BLACKWELL_FAST: string | null;
+  GGML_CUDA_BW_HC?: string | null;
+  GGML_CUDA_BW_TOPK_COMPACT?: string | null;
+  GGML_CUDA_BW_MM_MPAD?: string | null;
+  GGML_CUDA_L2_PERSIST_MB?: string | null;
   GGML_CUDA_GRAPH_DEBUG: string | null;
   GGML_CUDA_GRAPH_TTL_S: string | null;
   GGML_NO_LARGE_PAGES: string | null;
