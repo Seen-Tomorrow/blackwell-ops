@@ -6,7 +6,6 @@
 @import "./styles/surfaces.css";
 @import "./styles/fusion-display.css";
 @import "./styles/animations.css";
-@import "./styles/badges.css";
 /* Type scale LAST: it replaces Tailwind `text-[Npx]`, which won every
    same-specificity contest because utilities emit after all partials. */
 @import "./styles/type-scale.css";

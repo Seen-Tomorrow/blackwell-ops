@@ -514,25 +514,6 @@ export function needToneFromLaunchPaint(
   return "ok";
 }
 
-/** Surface classes for bar fill / borders from NEED tone (bar locked to NEED).
- *  Paint lives in src/styles/badges.css — state decision stays here. */
-export function barStyleFromNeedTone(tone: ForecastNeedTone): {
-  titleColor: string;
-  gpuBarColor: string;
-  borderColor: string;
-  bgTint: string;
-  badgeBg: string;
-} {
-  const m = `bar-need--${tone}`;
-  return {
-    titleColor: `bar-need-title ${m}`,
-    gpuBarColor: `bar-need-fill ${m}`,
-    borderColor: `bar-need-border ${m}`,
-    bgTint: `bar-need-tint ${m}`,
-    badgeBg: `bar-need-badge ${m}`,
-  };
-}
-
 // ── Host RAM split & bar insets (moved from deleted lowVramProbe.ts) ─────────
 
 const HOST_BUFFER_CEILING_GB = 2.5;

@@ -33,6 +33,7 @@ const formatCacheTickLabel = (mib: number): string =>
 import { loadForecastTwoPoint, saveForecastTwoPoint } from "../lib/storage";
 import { isCurveRunBusy, useForecastCurveRun } from "../lib/forecastCurveRun";
 import { isDevBuild } from "../lib/build";
+import styles from "./VramBadge.module.css";
 
 interface VramBadgeProps {
   manifest: VramManifest | null;
@@ -376,7 +377,7 @@ export default function VramBadge({
     };
     return (
       <div
-        className={`vram-badge-forecast relative flex flex-col min-h-0 overflow-hidden ${className || ""}`}
+        className={`vram-badge-forecast ${styles.root} ${className || ""}`}
         data-fusion-only="1"
         data-fusion-dual={dualActive ? dualOrient : undefined}
       >
@@ -409,73 +410,73 @@ export default function VramBadge({
   if (fixedFace) {
     return (
       <div
-        className={`vram-badge-forecast vram-fc vram-badge-forecast--draft${incomplete ? " vram-badge-forecast--incomplete" : draftOnly ? "" : " vram-badge-forecast--attachment"} relative flex flex-col min-h-0 overflow-hidden ${className || ""}`}
+        className={`vram-badge-forecast ${styles.root} ${styles.draft}${incomplete ? ` ${styles.incomplete}` : draftOnly ? "" : ` ${styles.attachment}`} ${styles.fc} ${className || ""}`}
         data-forecast-draft={draftOnly ? "1" : undefined}
         data-attachment-role={attachmentKind ?? undefined}
         aria-label={fixedFace.aria}
       >
-        <div className="vram-forecast-draft flex flex-1 min-h-0 items-stretch justify-between w-full">
-          <div className="vram-forecast-draft__hatch" aria-hidden="true" />
+        <div className={styles.draftFace}>
+          <div className={styles.draftHatch} aria-hidden="true" />
 
-          <div className="vram-forecast-draft__flank vram-forecast-draft__flank--left font-mono" aria-hidden>
-            <span className="vram-forecast-draft__flank-label">ROLE</span>
-            <span className="vram-forecast-draft__ladder">
+          <div className={`${styles.draftFlank} ${styles.draftFlankLeft}`} aria-hidden>
+            <span className={styles.draftFlankLabel}>ROLE</span>
+            <span className={styles.draftLadder}>
               <i /><i /><i /><i /><i /><i />
             </span>
-            <span className="vram-forecast-draft__flank-readout">
+            <span className={styles.draftFlankReadout}>
               {incomplete ? "SHARDS" : draftOnly ? "DRAFT" : attachmentCopy?.readout}
             </span>
           </div>
 
-          <div className="vram-forecast-draft__center flex flex-col items-center justify-center gap-2 min-w-0 self-center">
+          <div className={styles.draftCenter}>
             {/* The interrupted set carries numbers now, so the seal is the one thing that
                 does not fit the fixed glass — the figures are the identity here. */}
             {!incomplete ? (
-              <div className="vram-forecast-draft__seal font-mono" aria-hidden>
-                <span className="vram-forecast-draft__seal-ring" />
-                <span className="vram-forecast-draft__seal-ring vram-forecast-draft__seal-ring--outer" />
-                <span className="vram-forecast-draft__seal-core">{draftOnly ? "SPEC" : "FILE"}</span>
+              <div className={styles.draftSeal} aria-hidden>
+                <span className={styles.draftSealRing} />
+                <span className={`${styles.draftSealRing} ${styles.draftSealRingOuter}`} />
+                <span className={styles.draftSealCore}>{draftOnly ? "SPEC" : "FILE"}</span>
               </div>
             ) : null}
-            <div className="vram-forecast-draft__copy font-mono">
-              <span className="vram-forecast-draft__kicker">{fixedFace.kicker}</span>
-              <span className="vram-forecast-draft__title">{fixedFace.title}</span>
-              <span className="vram-forecast-draft__body">{fixedFace.body}</span>
+            <div className={styles.draftCopy}>
+              <span className={styles.draftKicker}>{fixedFace.kicker}</span>
+              <span className={styles.draftTitle}>{fixedFace.title}</span>
+              <span className={styles.draftBody}>{fixedFace.body}</span>
               {fixedFace.hint ? (
-                <span className="vram-forecast-draft__hint">{fixedFace.hint}</span>
+                <span className={styles.draftHint}>{fixedFace.hint}</span>
               ) : null}
             </div>
             {incomplete ? (
-              <div className="vram-forecast-draft__stats font-mono">
-                <span className="vram-forecast-draft__stat">
-                  <span className="vram-forecast-draft__stat-label">ON DISK</span>
-                  <span className="vram-forecast-draft__stat-value">
+              <div className={styles.draftStats}>
+                <span className={styles.draftStat}>
+                  <span className={styles.draftStatLabel}>ON DISK</span>
+                  <span className={styles.draftStatValue}>
                     {sizeBytesLabel(incomplete.onDiskBytes)}
                   </span>
-                  <span className="vram-forecast-draft__stat-sub">
+                  <span className={styles.draftStatSub}>
                     {incomplete.present ?? incomplete.declared - incomplete.missing} /{" "}
                     {incomplete.declared} shards
                   </span>
                 </span>
-                <span className="vram-forecast-draft__stat">
-                  <span className="vram-forecast-draft__stat-label">MISSING</span>
-                  <span className="vram-forecast-draft__stat-value">
+                <span className={styles.draftStat}>
+                  <span className={styles.draftStatLabel}>MISSING</span>
+                  <span className={styles.draftStatValue}>
                     ≈{sizeBytesLabel(incomplete.estimatedMissingBytes)}
                   </span>
-                  <span className="vram-forecast-draft__stat-sub">
+                  <span className={styles.draftStatSub}>
                     {incomplete.missing} shard{incomplete.missing === 1 ? "" : "s"}
                   </span>
                 </span>
-                <span className="vram-forecast-draft__stat">
-                  <span className="vram-forecast-draft__stat-label">SET TOTAL</span>
-                  <span className="vram-forecast-draft__stat-value">
+                <span className={styles.draftStat}>
+                  <span className={styles.draftStatLabel}>SET TOTAL</span>
+                  <span className={styles.draftStatValue}>
                     ≈
                     {sizeBytesLabel(
                       (incomplete.onDiskBytes ?? 0) +
                         (incomplete.estimatedMissingBytes ?? 0),
                     )}
                   </span>
-                  <span className="vram-forecast-draft__stat-sub">
+                  <span className={styles.draftStatSub}>
                     {incomplete.declared} shards
                   </span>
                 </span>
@@ -484,31 +485,31 @@ export default function VramBadge({
             {incomplete && onRestage ? (
               <button
                 type="button"
-                className="vram-forecast-draft__action font-mono uppercase"
+                className={styles.draftAction}
                 onClick={onRestage}
               >
                 RE-DOWNLOAD MISSING SHARDS
               </button>
             ) : null}
             {incomplete && restageStatus ? (
-              <span className="vram-forecast-draft__status font-mono">{restageStatus}</span>
+              <span className={styles.draftStatus}>{restageStatus}</span>
             ) : null}
             {(modelName || modelQuant) && (
-              <div className="vram-forecast-draft__meta font-mono" title={modelName}>
-                <span className="vram-forecast-draft__meta-name">{modelName || "draft pack"}</span>
+              <div className={styles.draftMeta} title={modelName}>
+                <span className={styles.draftMetaName}>{modelName || "draft pack"}</span>
                 {modelQuant ? (
-                  <span className="vram-forecast-draft__meta-quant">{modelQuant}</span>
+                  <span className={styles.draftMetaQuant}>{modelQuant}</span>
                 ) : null}
               </div>
             )}
           </div>
 
-          <div className="vram-forecast-draft__flank vram-forecast-draft__flank--right font-mono" aria-hidden>
-            <span className="vram-forecast-draft__flank-label">FIT</span>
-            <span className="vram-forecast-draft__ladder">
+          <div className={`${styles.draftFlank} ${styles.draftFlankRight}`} aria-hidden>
+            <span className={styles.draftFlankLabel}>FIT</span>
+            <span className={styles.draftLadder}>
               <i /><i /><i /><i /><i /><i />
             </span>
-            <span className="vram-forecast-draft__flank-readout">SKIP</span>
+            <span className={styles.draftFlankReadout}>SKIP</span>
           </div>
         </div>
       </div>
@@ -531,18 +532,18 @@ export default function VramBadge({
     const core = isKv ? "KV" : "CFG";
     return (
       <div
-        className={`vram-badge-forecast vram-denial relative flex flex-col min-h-0 overflow-hidden items-center justify-center gap-3 ${className || ""}`}
+        className={`vram-badge-forecast ${styles.root} ${styles.denial} ${className || ""}`}
         role="alert"
         data-forecast-denied={deniedKnob.id}
       >
-        <div className="vram-denial__scope" aria-hidden>
-          <span className="vram-forecast-measuring__ring" />
-          <span className="vram-forecast-measuring__ring vram-forecast-measuring__ring--delay" />
-          <span className="vram-forecast-measuring__beam" />
-          <span className="vram-forecast-measuring__core font-mono">{core}</span>
+        <div className={styles.denialScope} aria-hidden>
+          <span className={styles.measuringRing} />
+          <span className={`${styles.measuringRing} ${styles.measuringRingDelay}`} />
+          <span className={styles.measuringBeam} />
+          <span className={styles.measuringCore}>{core}</span>
         </div>
-        <span className="vram-denial__title font-mono">CANNOT USE {what}</span>
-        <span className="vram-denial__sub">
+        <span className={styles.denialTitle}>CANNOT USE {what}</span>
+        <span className={styles.denialSub}>
           {isKv
             ? "This engine build does not support it — move the MEMORY slider to a different value."
             : "This engine build does not support this combination — pick a different value."}
@@ -554,45 +555,45 @@ export default function VramBadge({
   if (!manifest) {
     return (
       <div
-        className={`vram-badge-forecast vram-fc vram-badge-forecast--skeleton relative flex flex-col min-h-0 overflow-hidden ${className || ""}`}
+        className={`vram-badge-forecast ${styles.root} ${styles.skeleton} ${styles.fc} ${className || ""}`}
         data-forecast-skeleton="1"
         aria-busy="true"
         aria-label={EVALUATING_COPY.aria}
       >
-        <div className="vram-forecast-measuring flex flex-1 min-h-0 items-stretch justify-between w-full">
-          <div className="vram-forecast-measuring__flank vram-forecast-measuring__flank--left font-mono" aria-hidden>
-            <span className="vram-forecast-measuring__flank-label">GPU</span>
-            <span className="vram-forecast-measuring__ladder">
+        <div className={styles.measuring}>
+          <div className={`${styles.measuringFlank} ${styles.measuringFlankLeft}`} aria-hidden>
+            <span className={styles.measuringFlankLabel}>GPU</span>
+            <span className={styles.measuringLadder}>
               <i /><i /><i /><i /><i /><i /><i /><i />
             </span>
-            <span className="vram-forecast-measuring__flank-readout">SCAN</span>
-            <span className="vram-forecast-measuring__flank-meter">
-              <span className="vram-forecast-measuring__flank-meter-fill" />
+            <span className={styles.measuringFlankReadout}>SCAN</span>
+            <span className={styles.measuringFlankMeter}>
+              <span className={styles.measuringFlankMeterFill} />
             </span>
           </div>
 
-          <div className="vram-forecast-measuring__center flex flex-col items-center justify-center gap-2.5 min-w-0 self-center">
-            <div className="vram-forecast-measuring__scope" aria-hidden>
-              <span className="vram-forecast-measuring__ring" />
-              <span className="vram-forecast-measuring__ring vram-forecast-measuring__ring--delay" />
-              <span className="vram-forecast-measuring__beam" />
-              <span className="vram-forecast-measuring__core font-mono">VRAM</span>
+          <div className={styles.measuringCenter}>
+            <div className={styles.measuringScope} aria-hidden>
+              <span className={styles.measuringRing} />
+              <span className={`${styles.measuringRing} ${styles.measuringRingDelay}`} />
+              <span className={styles.measuringBeam} />
+              <span className={styles.measuringCore}>VRAM</span>
             </div>
-            <div className="vram-forecast-measuring__copy font-mono">
-              <span className="vram-forecast-measuring__title">
+            <div className={styles.measuringCopy}>
+              <span className={styles.measuringTitle}>
                 {isValidating ? "MEASURING VRAM…" : EVALUATING_COPY.title}
               </span>
-              <span className="vram-forecast-measuring__sub">
+              <span className={styles.measuringSub}>
                 {isValidating ? "probing this ctx" : EVALUATING_COPY.sub}
               </span>
             </div>
-            <div className="vram-forecast-measuring__bar" aria-hidden>
-              <span className="vram-forecast-measuring__bar-fill" />
+            <div className={styles.measuringBar} aria-hidden>
+              <span className={styles.measuringBarFill} />
             </div>
             {onValidate ? (
               <button
                 type="button"
-                className={`${reprobeButtonClass} vram-fc-skeleton__probe`}
+                className={`${reprobeButtonClass} ${styles.skeletonProbe}`}
                 onClick={() => onValidate()}
                 disabled={isValidating}
                 aria-hidden={isValidating || undefined}
@@ -605,14 +606,14 @@ export default function VramBadge({
             ) : null}
           </div>
 
-          <div className="vram-forecast-measuring__flank vram-forecast-measuring__flank--right font-mono" aria-hidden>
-            <span className="vram-forecast-measuring__flank-label">CTX</span>
-            <span className="vram-forecast-measuring__ladder">
+          <div className={`${styles.measuringFlank} ${styles.measuringFlankRight}`} aria-hidden>
+            <span className={styles.measuringFlankLabel}>CTX</span>
+            <span className={styles.measuringLadder}>
               <i /><i /><i /><i /><i /><i /><i /><i />
             </span>
-            <span className="vram-forecast-measuring__flank-readout">MAP</span>
-            <span className="vram-forecast-measuring__flank-meter">
-              <span className="vram-forecast-measuring__flank-meter-fill vram-forecast-measuring__flank-meter-fill--rev" />
+            <span className={styles.measuringFlankReadout}>MAP</span>
+            <span className={styles.measuringFlankMeter}>
+              <span className={`${styles.measuringFlankMeterFill} ${styles.measuringFlankMeterFillRev}`} />
             </span>
           </div>
         </div>
@@ -687,16 +688,47 @@ export default function VramBadge({
       ` · ${layerPlan.deviceLayers.join("/")} layers`
     : "No layer table for this model yet - the engine's own fit chooses placement";
 
+  const vramBarToneClass =
+    vramNeedTone === "hot"
+      ? styles.barFillNeedHot
+      : vramNeedTone === "warn"
+        ? styles.barFillNeedWarn
+        : vramNeedTone === "caution"
+          ? styles.barFillNeedCaution
+          : styles.barFillNeedOk;
+  const ramBarToneClass =
+    ramNeedTone === "hot"
+      ? styles.barFillRamHot
+      : ramNeedTone === "warn" || ramNeedTone === "caution"
+        ? styles.barFillRamWarn
+        : styles.barFillRamOk;
+  const needToneClass = (tone: string) =>
+    tone === "hot"
+      ? ` ${styles.needValueHot}`
+      : tone === "warn"
+        ? ` ${styles.needValueWarn}`
+        : tone === "caution"
+          ? ` ${styles.needValueCaution}`
+          : "";
+  const insetToneClass = (tone: string) =>
+    tone === "hot"
+      ? ` ${styles.barInsetHot}`
+      : tone === "warn"
+        ? ` ${styles.barInsetWarn}`
+        : tone === "caution"
+          ? ` ${styles.barInsetCaution}`
+          : "";
+
   return (
     <div
-      className={`vram-badge-forecast vram-fc relative flex flex-col min-h-0 overflow-hidden ${className || ""}`}
+      className={`vram-badge-forecast ${styles.root} ${styles.fc} ${className || ""}`}
       data-forecast-mode="assisted"
       data-fits={manifest.fits ? "1" : "0"}
       data-source-kind={sourceKind || undefined}
     >
-      <div className="vram-fc__header vram-forecast-header vram-forecast-header--assisted flex-shrink-0 min-w-0">
+      <div className={`vram-forecast-header ${styles.header}`}>
         <p
-          className={`vram-fc__launch-summary${manifest.fits ? " is-ok" : " is-fail"}`}
+          className={`${styles.launchSummary} ${manifest.fits ? styles.launchSummaryOk : styles.launchSummaryFail}`}
           title={launchSummary}
         >
           {launchSummary}
@@ -723,7 +755,7 @@ export default function VramBadge({
           return (
             <button
               type="button"
-              className="vram-fc-two-point"
+              className={styles.twoPoint}
               data-on={backendSampling ? "1" : undefined}
               data-gpu-sampling={backendSampling ? "on" : "off"}
               onClick={onToggleBackendSampling}
@@ -736,7 +768,7 @@ export default function VramBadge({
         {!fullAutoMode && (
           <button
             type="button"
-            className="vram-fc-two-point"
+            className={styles.twoPoint}
             data-on={twoPoint ? "1" : undefined}
             data-busy={curveBusy ? "1" : undefined}
             onClick={() => {
@@ -757,13 +789,13 @@ export default function VramBadge({
         )}
       </div>
 
-      <div className="vram-badge-body vram-fc__body vram-fc__body--assisted relative min-h-0 overflow-hidden">
-        <div className="vram-fc-measure relative">
-          <div className="vram-fc-measure__main">
+      <div className={styles.body}>
+        <div className={styles.measure}>
+          <div className={styles.measureMain}>
             {memorySource || (modelIsMoe && (!fullAutoMode || manifest.moeOverdrive?.active)) ? (
-              <div className="vram-fc-measure__source">
+              <div className={styles.measureSource}>
                 {modelIsMoe && fullAutoMode && manifest.moeOverdrive?.active ? (
-                  <span className="vram-fc-od-pill">TRIM ALL · AUTO</span>
+                  <span className={styles.odPill}>TRIM ALL · AUTO</span>
                 ) : null}
                 {modelIsMoe && !fullAutoMode && onSetNCpuMoe && maxNCpuMoe > 0 && (() => {
                   const trimAll = manifest.moeOverdrive?.active === true;
@@ -773,7 +805,7 @@ export default function VramBadge({
                   return (
                     <>
                       <span
-                        className="vram-fc-od-stepper font-mono"
+                        className={styles.odStepper}
                         title={
                           trimAll
                             ? "All routed experts in host RAM (-cmoe) with multi-GPU VRAM hot-expert cache"
@@ -784,7 +816,7 @@ export default function VramBadge({
                                 : "Offload first N layers' routed experts to host RAM (-ncmoe N), keeping remaining layers natively in VRAM"
                         }
                       >
-                        <span className="vram-fc-od-stepper__val">
+                        <span className={styles.odStepperVal}>
                           {trimAll
                             ? `TRIM ALL${hostGb && hostGb > 0 ? ` · ${hostGb.toFixed(1)}G` : ""}`
                             : nCpuMoe > 0
@@ -793,7 +825,7 @@ export default function VramBadge({
                         </span>
                         <button
                           type="button"
-                          className="vram-fc-od-stepper__btn"
+                          className={styles.odStepperBtn}
                           disabled={!trimAll && nCpuMoe <= 0}
                           onClick={() => onSetNCpuMoe(trimAll ? maxNCpuMoe : Math.max(0, nCpuMoe - 1))}
                           title="Keep 1 more layer's experts in VRAM (−1)"
@@ -803,7 +835,7 @@ export default function VramBadge({
                         </button>
                         <button
                           type="button"
-                          className="vram-fc-od-stepper__btn"
+                          className={styles.odStepperBtn}
                           disabled={trimAll}
                           onClick={() => {
                             if (nCpuMoe >= maxNCpuMoe && onSetTrimAll) onSetTrimAll(true);
@@ -816,10 +848,10 @@ export default function VramBadge({
                         </button>
                       </span>
                       {onSetTrimAll && (
-                        <div className="vram-fc-od-switch" role="group" aria-label="Trim all experts">
+                        <div className={styles.odSwitch} role="group" aria-label="Trim all experts">
                           <button
                             type="button"
-                            className="vram-fc-od-switch__btn"
+                            className={styles.odSwitchBtn}
                             data-trim-all="1"
                             data-active={trimAll ? "1" : undefined}
                             data-nudge={!trimAll && expertNudge ? "1" : undefined}
@@ -835,10 +867,10 @@ export default function VramBadge({
                         </div>
                       )}
                       {!trimAll && nCpuMoe > 0 && onSetNcmoeStrategy && (hasVariableExpertLayers || hasSmartProfile) && (
-                        <div className="vram-fc-od-switch" role="group" aria-label="Trim layer selection">
+                        <div className={styles.odSwitch} role="group" aria-label="Trim layer selection">
                           <button
                             type="button"
-                            className="vram-fc-od-switch__btn"
+                            className={styles.odSwitchBtn}
                             data-active={ncmoeStrategy === "first" ? "1" : undefined}
                             onClick={() => onSetNcmoeStrategy("first")}
                             title="Trim first N layers in order (-ncmoe N)"
@@ -848,7 +880,7 @@ export default function VramBadge({
                           {hasVariableExpertLayers && (
                             <button
                               type="button"
-                              className="vram-fc-od-switch__btn"
+                              className={styles.odSwitchBtn}
                               data-active={ncmoeStrategy === "light" ? "1" : undefined}
                               onClick={() => onSetNcmoeStrategy("light")}
                               title="Trim N lightest expert layers on GPU-0 via -ot (keeps heavy MXFP4 early layers in VRAM — faster TG & PP on dynamic quants)"
@@ -858,7 +890,7 @@ export default function VramBadge({
                           )}
                           <button
                             type="button"
-                            className="vram-fc-od-switch__btn"
+                            className={styles.odSwitchBtn}
                             data-active={ncmoeStrategy === "smart" ? "1" : undefined}
                             disabled={!hasSmartProfile}
                             onClick={() => onSetNcmoeStrategy("smart")}
@@ -874,14 +906,14 @@ export default function VramBadge({
                       )}
                       {(reapCollectArmed || reapPrunePct > 0) && (
                         <span
-                          className="vram-fc-od-switch"
+                          className={styles.odSwitch}
                           title={
                             reapCollectArmed
                               ? `Virtual REAP recording armed -> profile "${reapProfileName}" (associative re-feed on launch)`
                               : `Virtual REAP -${reapPrunePct}% active (profile "${reapProfileName}", ${reapProfileTokens.toLocaleString()} cal tokens · ~${reapSavedGb.toFixed(1)}G VRAM reclaimed on load)`
                           }
                         >
-                          <span className="vram-fc-od-switch__btn" data-active="1">
+                          <span className={styles.odSwitchBtn} data-active="1">
                             {reapCollectArmed
                               ? `REAP REC · ${reapProfileName.toUpperCase()}`
                               : `REAP -${reapPrunePct}%${reapSavedGb > 0.05 ? ` · -${reapSavedGb.toFixed(1)}G` : ""}`}
@@ -892,8 +924,8 @@ export default function VramBadge({
                   );
                 })()}
                 {memorySource ? (
-                  <div className="vram-fc__source-row vram-forecast-header__fit-row">
-                    <div className="vram-forecast-source min-w-0">
+                  <div className={styles.sourceRow}>
+                    <div className={styles.sourceWrap}>
                       <MemorySourcePanel
                         memorySource={memorySource}
                         launchSummary={launchSummary}
@@ -904,7 +936,7 @@ export default function VramBadge({
                       (memorySource.kind === "fit_probe" || memorySource.exact === false) && (
                         <button
                           type="button"
-                          className="vram-fc-autocal-nudge"
+                          className={styles.autocalNudge}
                           data-on={twoPoint ? "1" : undefined}
                           onClick={() => {
                             const next = !twoPoint;
@@ -924,24 +956,24 @@ export default function VramBadge({
                 ) : null}
               </div>
             ) : (
-              <div className="vram-fc-measure__source vram-fc-measure__source--empty" aria-hidden />
+              <div className={`${styles.measureSource} ${styles.measureSourceEmpty}`} aria-hidden />
             )}
 
-            <div className="vram-fc-measure__rails vram-fc-bars vram-badge-bars vram-fc-bars--assisted">
-              <div className="vram-fc-bar-row vram-fc-bar-row--vram">
+            <div className={styles.measureRails}>
+              <div className={`${styles.barRow} ${styles.barRowVram}`}>
                 <div
-                  className="vram-fc-bar vram-fc-bar--fused vram-fc-bar--track-only vram-forecast-vram-bar"
+                  className={styles.bar}
                   aria-label={`VRAM ${displayVramNeedGb.toFixed(1)} of ${totalVramGb.toFixed(1)} GB`}
                 >
-                  <span className="vram-fc-bar__name-chip">
-                    <span className="vram-fc-bar__name-lab">VRAM</span>
-                    <span className="vram-fc-bar__name-total">total</span>
+                  <span className={styles.barNameChip}>
+                    <span className={styles.barNameLab}>VRAM</span>
+                    <span className={styles.barNameTotal}>total</span>
                   </span>
-                  <span className="vram-fc-bar__cap-chip" title="Free pool capacity">
-                    <span className="vram-fc-bar__cap-val">{totalVramGb.toFixed(1)}</span>
-                    <span className="vram-fc-bar__cap-unit">GB</span>
+                  <span className={styles.barCapChip} title="Free pool capacity">
+                    <span className={styles.barCapVal}>{totalVramGb.toFixed(1)}</span>
+                    <span className={styles.barCapUnit}>GB</span>
                   </span>
-                  <div className="vram-fc-bar__track">
+                  <div className={styles.barTrack}>
                     {(() => {
                       const od = manifest.moeOverdrive?.active ? manifest.moeOverdrive : null;
                       const trim = !od && (manifest.ncmoeTrim?.layers ?? 0) > 0 ? manifest.ncmoeTrim! : null;
@@ -985,7 +1017,7 @@ export default function VramBadge({
                           {cacheCtrl && totalVramGb > 0 ? (
                             <>
                               <div
-                                className={`vram-fc-bar__fill vram-fc-bar__fill--bevel ${s.gpuBarColor}`}
+                                className={`${styles.barFill} ${styles.barFillBevel} ${vramBarToneClass}`}
                                 style={{
                                   width: `${Math.max(0, Math.min((cacheCtrl.baseGb / totalVramGb) * 100, 100))}%`,
                                 }}
@@ -998,7 +1030,7 @@ export default function VramBadge({
                                 );
                                 return (
                                   <div
-                                    className="vram-fc-bar__fill vram-fc-bar__fill--cache"
+                                    className={`${styles.barFill} ${styles.barFillCache}`}
                                     style={{ left: `${basePct}%`, width: `${cachePct}%` }}
                                     title={
                                       cacheCtrl.borrowedMib
@@ -1007,7 +1039,7 @@ export default function VramBadge({
                                     }
                                   >
                                     {cachePct >= 10 && cacheCtrl.autoCache && !cachePillActive && (
-                                      <span className="vram-fc-bar__cache-tag font-mono">
+                                      <span className={styles.barCacheTag}>
                                         +{(cacheCtrl.cacheMib / 1024).toFixed(1)} GB HOT
                                       </span>
                                     )}
@@ -1017,21 +1049,21 @@ export default function VramBadge({
                             </>
                           ) : (
                             <div
-                              className={`vram-fc-bar__fill vram-fc-bar__fill--bevel ${s.gpuBarColor}`}
+                              className={`${styles.barFill} ${styles.barFillBevel} ${vramBarToneClass}`}
                               style={{ width: `${vramUsagePct}%` }}
                             />
                           )}
                           {cachePillActive && cacheCtrl && onSetMoeCacheAuto && (
                             <div
-                              className="vram-fc-vram-cache-ctrl font-mono"
+                              className={styles.vramCacheCtrl}
                               onClick={(e) => e.stopPropagation()}
                             >
-                              <span className="vram-fc-od-stepper__val">
+                              <span className={styles.odStepperVal}>
                                 CACHE AUTO · {(cacheCtrl.cacheMib / 1024).toFixed(1)} GB
                               </span>
                               <button
                                 type="button"
-                                className="vram-fc-vram-cache-btn vram-fc-vram-cache-btn--auto"
+                                className={`${styles.vramCacheBtn} ${styles.vramCacheBtnAuto}`}
                                 onClick={() => onSetMoeCacheAuto(false)}
                                 title="Switch to manual hot expert VRAM cache slider"
                               >
@@ -1049,7 +1081,7 @@ export default function VramBadge({
                             ];
                             return (
                               <div
-                                className="vram-fc-vram-cache-bar font-mono"
+                                className={styles.vramCacheBar}
                                 onClick={(e) => e.stopPropagation()}
                               >
                                 <CustomSliderParam
@@ -1061,12 +1093,12 @@ export default function VramBadge({
                                   values={cacheStops}
                                   formatLabel={formatCacheTickLabel}
                                 />
-                                <span className="vram-fc-od-stepper__val">
+                                <span className={styles.odStepperVal}>
                                   {(cacheCtrl.cacheMib / 1024).toFixed(1)}G
                                 </span>
                                 <button
                                   type="button"
-                                  className="vram-fc-vram-cache-btn vram-fc-vram-cache-btn--auto"
+                                  className={`${styles.vramCacheBtn} ${styles.vramCacheBtnAuto}`}
                                   onClick={() => onSetMoeCacheAuto(true)}
                                   title="Return to automatic hot expert VRAM cache sizing"
                                 >
@@ -1077,11 +1109,7 @@ export default function VramBadge({
                           })()}
                           {vramBarInset && !(cacheOverlayOpen || cachePillActive) ? (
                             <span
-                              className={`vram-forecast-bar__inset-label vram-forecast-bar__inset-label--vram${
-                                vramNeedTone !== "ok"
-                                  ? ` vram-forecast-bar__inset-label--${vramNeedTone}`
-                                  : ""
-                              }`}
+                              className={`${styles.barInsetLabel}${insetToneClass(vramNeedTone)}`}
                               title={vramBarInset}
                             >
                               {vramBarInset}
@@ -1095,36 +1123,30 @@ export default function VramBadge({
               </div>
 
               {showRamBar && (
-                <div className="vram-fc-bar-row vram-fc-bar-row--ram">
+                <div className={`${styles.barRow} ${styles.barRowRam}`}>
                   <div
-                    className="vram-fc-bar vram-fc-bar--fused vram-fc-bar--track-only vram-forecast-ram-bar"
+                    className={styles.bar}
                     aria-label={`RAM ${displayRamNeedGb.toFixed(1)} of ${ramManufacturedGb.toFixed(1)} GB`}
                   >
-                    <span className="vram-fc-bar__name-chip vram-fc-bar__name-chip--ram">
-                      <span className="vram-fc-bar__name-lab">RAM</span>
-                      <span className="vram-fc-bar__name-total">total</span>
+                    <span className={`${styles.barNameChip} ${styles.barNameChipRam}`}>
+                      <span className={styles.barNameLab}>RAM</span>
+                      <span className={styles.barNameTotal}>total</span>
                     </span>
-                    <span className="vram-fc-bar__cap-chip vram-fc-bar__cap-chip--ram" title="Installed RAM">
-                      <span className="vram-fc-bar__cap-val">{ramManufacturedGb.toFixed(1)}</span>
-                      <span className="vram-fc-bar__cap-unit">GB</span>
+                    <span className={`${styles.barCapChip} ${styles.barCapChipRam}`} title="Installed RAM">
+                      <span className={styles.barCapVal}>{ramManufacturedGb.toFixed(1)}</span>
+                      <span className={styles.barCapUnit}>GB</span>
                     </span>
-                    <div className="vram-fc-bar__track">
+                    <div className={styles.barTrack}>
                       <div
-                        className={`vram-fc-bar__fill vram-fc-bar__fill--bevel ${
-                          ramNeedTone === "hot"
-                            ? "ram-fill--hot"
-                            : ramNeedTone === "warn" || ramNeedTone === "caution"
-                              ? "ram-fill--warn"
-                              : "ram-fill--ok"
-                        }`}
+                        className={`${styles.barFill} ${styles.barFillBevel} ${ramBarToneClass}`}
                         style={{ width: `${ramUsagePct}%` }}
                       />
                       {expertNudge && onSetTrimAll ? (
-                        <div className="vram-fc-ram-nudge font-mono">
-                          <span className="vram-fc-ram-nudge__text">EXPERTS FIT IN RAM</span>
+                        <div className={styles.ramNudge}>
+                          <span className={styles.ramNudgeText}>EXPERTS FIT IN RAM</span>
                           <button
                             type="button"
-                            className="vram-fc-ram-nudge__btn"
+                            className={styles.ramNudgeBtn}
                             onClick={() => onSetTrimAll(true)}
                             title="Move all routed experts to host RAM (-cmoe) and cache hot experts in VRAM"
                           >
@@ -1133,8 +1155,8 @@ export default function VramBadge({
                         </div>
                       ) : manifest.moeOverdrive?.active && !ramBarInset ? (
                         <span
-                          className={`vram-fc-ram-od-info font-mono${
-                            manifest.moeOverdrive.ssdPaged ? " vram-fc-ram-od-info--paged" : ""
+                          className={`${styles.ramOdInfo}${
+                            manifest.moeOverdrive.ssdPaged ? ` ${styles.ramOdInfoPaged}` : ""
                           }`}
                           title={
                             manifest.moeOverdrive.ssdPaged
@@ -1157,8 +1179,8 @@ export default function VramBadge({
                         </span>
                       ) : manifest.ncmoeTrim && !ramBarInset ? (
                         <span
-                          className={`vram-fc-ram-od-info font-mono${
-                            manifest.ncmoeTrim.ssdPaged ? " vram-fc-ram-od-info--paged" : ""
+                          className={`${styles.ramOdInfo}${
+                            manifest.ncmoeTrim.ssdPaged ? ` ${styles.ramOdInfoPaged}` : ""
                           }`}
                           title={
                             manifest.ncmoeTrim.ssdPaged
@@ -1179,11 +1201,7 @@ export default function VramBadge({
                         </span>
                       ) : ramBarInset ? (
                         <span
-                          className={`vram-forecast-bar__inset-label vram-forecast-bar__inset-label--ram${
-                            ramNeedTone !== "ok"
-                              ? ` vram-forecast-bar__inset-label--${ramNeedTone}`
-                              : ""
-                          }`}
+                          className={`${styles.barInsetLabel} ${styles.barInsetRam}${insetToneClass(ramNeedTone)}`}
                           title={ramBarInset}
                         >
                           {ramBarInset}
@@ -1191,7 +1209,7 @@ export default function VramBadge({
                       ) : null}
                       {showRamHistory && !expertNudge && !manifest.moeOverdrive?.active ? (
                         <span
-                          className="vram-fc-bar__history"
+                          className={styles.barHistory}
                           title={`Last recorded launch put ${ramHistoryGb.toFixed(1)} GB of weights in system RAM${
                             ramHistoryAt ? ` · ${ramHistoryAt}` : ""
                           }`}
@@ -1206,7 +1224,7 @@ export default function VramBadge({
             </div>
 
             <div
-              className="vram-fc-need-frame"
+              className={styles.needFrame}
               data-source-kind={sourceKind ?? undefined}
               data-exact={sourceView?.isExact ? "1" : sourceView ? "0" : undefined}
               data-has-status={sourceView?.showStatus ? "1" : "0"}
@@ -1218,26 +1236,26 @@ export default function VramBadge({
               {memorySource && sourceView?.showStatus ? (
                 <MemorySourceStatusMark memorySource={memorySource} />
               ) : (
-                <div className="vram-fc-need-frame__status-row vram-fc-need-frame__status-row--empty" aria-hidden />
+                <div className={styles.statusRowEmpty} aria-hidden />
               )}
 
               <span
-                className="vram-fc-bar__need-chip vram-fc-need-frame__need vram-fc-need-frame__need--vram"
+                className={`${styles.needChip} ${styles.needVram}`}
                 data-need-tone={vramNeedTone}
                 title={`Projected VRAM: ${displayVramNeedGb.toFixed(1)} GB — engine buffers plus the measured per-card runtime (CUDA context, graph pools)`}
               >
-                <span className="vram-fc-bar__need-prefix">need</span>
-                <span className={`vram-fc-bar__need vram-fc-bar__need--${vramNeedTone}`}>
+                <span className={styles.needPrefix}>need</span>
+                <span className={`${styles.needValue}${needToneClass(vramNeedTone)}`}>
                   {displayVramNeedGb.toFixed(1)}
                 </span>
-                <span className="vram-fc-bar__unit">GB</span>
+                <span className={styles.needUnit}>GB</span>
                 {/* The plan is a placement decision, not a second forecast: its total lives on
                     the placement switch and the bars, never next to NEED. */}
               </span>
 
               {showRamBar ? (
                 <span
-                  className="vram-fc-bar__need-chip vram-fc-bar__need-chip--ram vram-fc-need-frame__need vram-fc-need-frame__need--ram"
+                  className={`${styles.needChip} ${styles.needChipRam} ${styles.needRam}`}
                   data-need-tone={ramNeedTone}
                   data-ram-split={
                     (manifest.ramWeightGb ?? 0) > 0.05 || (manifest.ramEngramGb ?? 0) > 0.05
@@ -1258,38 +1276,38 @@ export default function VramBadge({
                       : `Host ${displayRamNeedGb.toFixed(1)} GB buffer (not layer offload)`
                   }
                 >
-                  <span className="vram-fc-bar__need-prefix">need</span>
-                  <span className={`vram-fc-bar__need vram-fc-bar__need--${ramNeedTone}`}>
+                  <span className={styles.needPrefix}>need</span>
+                  <span className={`${styles.needValue}${needToneClass(ramNeedTone)}`}>
                     {displayRamNeedGb.toFixed(1)}
                   </span>
-                  <span className="vram-fc-bar__unit">GB</span>
+                  <span className={styles.needUnit}>GB</span>
                   {((manifest.ramEngramGb ?? 0) > 0.05 ||
                     (manifest.moeOverdrive?.active && manifest.moeOverdrive.hostExpertsGb > 0.05) ||
                     (!manifest.moeOverdrive?.active && (manifest.ramWeightGb ?? 0) >= 1.0)) && (
-                    <span className="vram-fc-bar__need-split" aria-label="RAM need breakdown">
+                    <span className={styles.needSplit} aria-label="RAM need breakdown">
                       {(manifest.ramEngramGb ?? 0) > 0.05 ? (
                         <span
-                          className={`vram-fc-bar__need-split-line vram-fc-bar__need-split-line--engram vram-fc-bar__need--${ramNeedTone}`}
+                          className={`${styles.needSplitLine} ${styles.needSplitLineEngram}${needToneClass(ramNeedTone)}`}
                         >
-                          <span className="vram-fc-bar__need-split-val">
+                          <span className={styles.needSplitVal}>
                             {(manifest.ramEngramGb ?? 0).toFixed(1)}GB
                           </span>
-                          <span className="vram-fc-bar__need-split-lab">ENGRAM (SSD)</span>
+                          <span className={styles.needSplitLab}>ENGRAM (SSD)</span>
                         </span>
                       ) : null}
                       {manifest.moeOverdrive?.active && manifest.moeOverdrive.hostExpertsGb > 0.05 ? (
-                        <span className="vram-fc-bar__need-split-line">
-                          <span className="vram-fc-bar__need-split-val">
+                        <span className={styles.needSplitLine}>
+                          <span className={styles.needSplitVal}>
                             {manifest.moeOverdrive.hostExpertsGb.toFixed(1)}GB
                           </span>
-                          <span className="vram-fc-bar__need-split-lab">experts</span>
+                          <span className={styles.needSplitLab}>experts</span>
                         </span>
                       ) : !manifest.moeOverdrive?.active && (manifest.ramWeightGb ?? 0) >= 1.0 ? (
-                        <span className="vram-fc-bar__need-split-line">
-                          <span className="vram-fc-bar__need-split-val">
+                        <span className={styles.needSplitLine}>
+                          <span className={styles.needSplitVal}>
                             {(manifest.ramWeightGb ?? 0).toFixed(1)}GB
                           </span>
-                          <span className="vram-fc-bar__need-split-lab">weights</span>
+                          <span className={styles.needSplitLab}>weights</span>
                         </span>
                       ) : null}
                     </span>
@@ -1308,7 +1326,7 @@ export default function VramBadge({
             </div>
           </div>
           {manifest.gpuAllocations.length > 1 && (
-            <span className="vram-fc__topo-hint" aria-hidden>
+            <span className={styles.topoHint} aria-hidden>
               {(selectedGpuIndices?.length ?? 0) > 1 ||
               (splitMode != null && splitMode.trim().toLowerCase() !== "none" && splitMode.trim() !== "")
                 ? "Split active — auto-placing across selected GPUs"
@@ -1317,12 +1335,12 @@ export default function VramBadge({
           )}
           {Boolean(splitMode && splitMode.trim().toLowerCase() !== "none") && (
             <div
-              className="vram-fc-placement vram-fc-placement--topo-bar"
+              className={styles.placement}
               data-placement={placementActive ? "auto" : "engine"}
               title={placementTitle}
             >
-              <span className="vram-fc-placement__label">WEIGHTS SPLIT</span>
-              <span className="vram-fc-placement__mode">
+              <span className={styles.placementLabel}>WEIGHTS SPLIT</span>
+              <span className={styles.placementMode}>
                 {placementActive && layerPlan
                   ? `${layerPlan.deviceLayers.join("/")} // ${layerPlan.ts
                       .map((f) => `${Math.round(f * 100)}%`)
@@ -1337,12 +1355,11 @@ export default function VramBadge({
 
         {manifest.gpuAllocations.length > 0 && (
           <div
-            className="vram-fc__topo"
+            className={styles.topo}
             data-placement-flash={placementFlash ? "1" : undefined}
           >
             <GpuTopology
               gpuAllocations={manifest.gpuAllocations}
-              gpuBarColor={s.gpuBarColor}
               needTone={vramNeedTone}
               gpuIdleBaselineMib={gpuIdleBaselineMib}
               selectedGpuIndices={selectedGpuIndices}

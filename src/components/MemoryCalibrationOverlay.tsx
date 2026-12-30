@@ -70,7 +70,7 @@ export default function MemoryCalibrationOverlay({
   const ioToneClass = ioMib >= 4096 ? styles.ioHot : ioMib > 8 ? styles.ioWarm : "";
 
   return (
-    <div className={`vram-badge-forecast vram-fc ${styles.overlay} ${className || ""}`}>
+    <div className={`vram-badge-forecast ${styles.overlay} ${className || ""}`}>
       <div className={styles.head}>
         <span className={styles.title}>MEMORY CALIBRATION</span>
         <span className={styles.step}>{stepLabel}</span>

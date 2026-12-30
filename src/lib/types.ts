@@ -946,11 +946,6 @@ export type ForecastLaunchPaint = "fit" | "offload" | "nofit";
 export type ForecastNeedTone = "ok" | "caution" | "warn" | "hot";
 
 interface StyleObject {
-  titleColor: string;
-  gpuBarColor: string;
-  borderColor: string;
-  bgTint: string;
-  badgeBg: string;
   icon: string;
   label: string;
   /** Launch gate palette (fit / offload / nofit). */

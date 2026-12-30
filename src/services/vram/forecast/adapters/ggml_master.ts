@@ -22,7 +22,6 @@ import {
 import { parseDeviceSelection } from "../../../../lib/gpuSelection";
 import {
   buildGpuAllocations,
-  barStyleFromNeedTone,
   cfgStr,
   computeGpuAvailableList,
   forecastBarInsets,
@@ -947,7 +946,6 @@ function evaluateGgmlMaster(input: ForecastInput): VramManifest | null {
     cpuExperts && autoCache && fitsAllCards
       ? "ok"
       : needToneFromLaunchPaint(launchPaint, realSpill ? undefined : vramFreeUtil);
-  const paintClasses = barStyleFromNeedTone(vramNeedTone);
   const insets = forecastBarInsets({
     launchPaint,
     freeUtil: vramFreeUtil,
@@ -1008,7 +1006,6 @@ function evaluateGgmlMaster(input: ForecastInput): VramManifest | null {
   const base: VramManifest = {
     scenario: "AUTO_FIT",
     style: {
-      ...paintClasses,
       icon: (cpuExperts ? fits && fitsAllCards : vramNeedTone === "ok") ? "*" : "o",
       label: cpuExperts ? "OVERDRIVE" : fitLabel,
       launchPaint,

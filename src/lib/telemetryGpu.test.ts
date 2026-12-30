@@ -66,11 +66,6 @@ describe("vramManifestSnapshotEqual", () => {
   const baseManifest = (): VramManifest => ({
     scenario: "AUTO_FIT",
     style: {
-      titleColor: "",
-      gpuBarColor: "",
-      borderColor: "",
-      bgTint: "",
-      badgeBg: "",
       icon: "",
       label: "FITS",
       uiTemplate: {

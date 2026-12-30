@@ -7,7 +7,6 @@ const GPU_TOPO_MAX_ROWS = 2;
 
 interface GpuTopologyProps {
   gpuAllocations: GpuAllocation[];
-  gpuBarColor: string;
   /** Free-pool NEED tone for projected load G (manufactured % stays uncolored). */
   needTone?: ForecastNeedTone;
   /** Per-GPU NVML used (MiB) while idle — session baseline before first engine launch. */
@@ -48,7 +47,6 @@ function gpuTopoDensity(count: number): "fat" | "med" | "dense" {
 
 export default function GpuTopology({
   gpuAllocations,
-  gpuBarColor,
   needTone = "ok",
   gpuIdleBaselineMib,
   selectedGpuIndices,
@@ -78,6 +76,14 @@ export default function GpuTopology({
         : needTone === "caution"
           ? ` ${styles.barNeedCaution}`
           : "";
+  const barFillToneClass =
+    needTone === "hot"
+      ? styles.barFillToneHot
+      : needTone === "warn"
+        ? styles.barFillToneWarn
+        : needTone === "caution"
+          ? styles.barFillToneCaution
+          : styles.barFillToneOk;
 
   return (
     <div
@@ -225,7 +231,7 @@ export default function GpuTopology({
               <div className={styles.bar}>
                 <div
                   style={{ width: `${Math.min(projectedPct, 100)}%` }}
-                  className={`${styles.barFill} ${styles.barFillBevel} ${gpuBarColor}`}
+                  className={`${styles.barFill} ${barFillToneClass} ${styles.barFillBevel}`}
                 />
 
                 {osOtherMib > 0 && (
