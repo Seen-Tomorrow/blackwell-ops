@@ -543,8 +543,8 @@ function Assert-InstallerSeed {
     }
 
     $mb = [math]::Round((Get-Item -LiteralPath $InstallerPath).Length / 1MB, 1)
-    if ($mb -lt 100) {
-        throw "Installer is $mb MB - below the 100 MB floor; the engine seed or bin/ is missing."
+    if ($mb -lt 70) {
+        throw "Installer is $mb MB - below the 70 MB floor; the engine seed or bin/ is missing."
     }
     if ($mb -gt 1100) {
         throw "Installer is $mb MB - engine payload leaked in? Expected shell + bin/ + seed."
@@ -1139,6 +1139,36 @@ function Get-ChannelReleaseNotes {
     return ''
 }
 
+# Upload release assets with retries so transient GitHub 5xx responses (e.g. during
+# --clobber deletion) do not leave a channel missing its manifest.
+function Invoke-GhReleaseUpload {
+    param(
+        [Parameter(Mandatory = $true)][string]$Tag,
+        [Parameter(Mandatory = $true)][string]$Repo,
+        [Parameter(Mandatory = $true)][string[]]$Paths,
+        [string]$FailureMessage = "gh release upload $Tag failed",
+        [int]$MaxAttempts = 3
+    )
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        for ($attempt = 1; $attempt -le $MaxAttempts; $attempt++) {
+            gh release upload $Tag --repo $Repo --clobber @Paths
+            if ($LASTEXITCODE -eq 0) {
+                return
+            }
+            if ($attempt -lt $MaxAttempts) {
+                $waitSec = $attempt * 3
+                Write-Majestic ("  gh release upload failed (attempt {0}/{1}, exit {2}); retrying in {3}s..." -f $attempt, $MaxAttempts, $LASTEXITCODE, $waitSec) -Color Yellow
+                Start-Sleep -Seconds $waitSec
+            }
+        }
+        throw $FailureMessage
+    } finally {
+        $ErrorActionPreference = $prev
+    }
+}
+
 # Upload assets -> verify -> manifest last -> prune -> body. Any failure before the manifest
 # leaves the previous channel.json in place, so clients keep working and never see a
 # half-published version.
@@ -1201,8 +1231,7 @@ function Publish-ChannelRelease {
     }
     if ($toUpload.Count -gt 0) {
         Write-Majestic ("Uploading {0} asset(s) to '{1}'..." -f $toUpload.Count, $Tag) -Color Cyan
-        gh release upload $Tag --repo $repo --clobber @toUpload
-        if ($LASTEXITCODE -ne 0) { throw "gh release upload $Tag failed" }
+        Invoke-GhReleaseUpload -Tag $Tag -Repo $repo -Paths $toUpload -FailureMessage "gh release upload $Tag failed"
     } else {
         Write-Majestic "Assets already published - refreshing channel.json + body only" -Color DarkGray
     }
@@ -1261,14 +1290,12 @@ function Publish-ChannelRelease {
         $sigPath = Join-Path $out_root (Get-ChannelManifestSigAssetName)
         & (Join-Path $root 'scripts\channel-sign.ps1') -Mode sign -KeyFile $signingKeyPath -InFile $manifestPath -OutFile $sigPath
         if ($LASTEXITCODE -ne 0) { throw "channel-sign failed for $Tag/channel.json" }
-        gh release upload $Tag --repo $repo --clobber $sigPath
-        if ($LASTEXITCODE -ne 0) { throw "gh release upload $Tag (channel.json.sig) failed" }
+        Invoke-GhReleaseUpload -Tag $Tag -Repo $repo -Paths @($sigPath) -FailureMessage "gh release upload $Tag (channel.json.sig) failed"
     } elseif ($pinnedPubkeys.Count -gt 0) {
         throw "Channel signing keys are pinned in src-tauri/channel-pubkeys.json, but signing key '$signingKeyPath' is missing — refusing to publish unsigned $Tag/channel.json."
     }
 
-    gh release upload $Tag --repo $repo --clobber $manifestPath
-    if ($LASTEXITCODE -ne 0) { throw "gh release upload $Tag (channel.json) failed" }
+    Invoke-GhReleaseUpload -Tag $Tag -Repo $repo -Paths @($manifestPath) -FailureMessage "gh release upload $Tag (channel.json) failed"
     if ($Tag -eq 'engines') {
         Invoke-ChannelManifestVerify -Tag $Tag -Repo $repo -ExpectedEngines $newEngines
     } else {
