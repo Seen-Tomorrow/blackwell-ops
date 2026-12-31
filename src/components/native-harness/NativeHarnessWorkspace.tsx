@@ -122,6 +122,17 @@ type SlashCommand = {
   customBody?: string;
 };
 
+const UNDO_DELETE_MS = 8000;
+
+type PendingDelete = {
+  id: string;
+  meta: NativeSessionMeta;
+  wasActive: boolean;
+  wasPinned: boolean;
+  checkpoints: NativeTurnCheckpoint[];
+  timerId: number;
+};
+
 const SLASH_COMMANDS: SlashCommand[] = [
   { cmd: "/diag", desc: "1-turn Win32 events, hw, disk, services, ports & NIC triage (win_diag_batch)" },
   { cmd: "/gpu-triage", desc: "Triage GPU TDRs, driver crashes, WHEA errors & BSODs" },
@@ -299,6 +310,8 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
   const initialPrefsSyncedRef = useRef(false);
 
   const [sessionMetas, setSessionMetas] = useState<NativeSessionMeta[]>([]);
+  const [pendingDeletes, setPendingDeletes] = useState<PendingDelete[]>([]);
+  const pendingDeletesRef = useRef<PendingDelete[]>([]);
   const [sessions, setSessions] = useState<Record<string, NativeSessionView>>({});
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [watchedAgentId, setWatchedAgentId] = useState<string>("root");
@@ -1091,7 +1104,23 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
     }
   };
 
-  const handleDeleteSession = async (sessionId: string) => {
+  useEffect(() => {
+    return () => {
+      const remaining = pendingDeletesRef.current;
+      pendingDeletesRef.current = [];
+      for (const entry of remaining) {
+        window.clearTimeout(entry.timerId);
+        void nativeHarnessSessionDelete(entry.id);
+      }
+    };
+  }, []);
+
+  const commitDeleteSession = useCallback(async (sessionId: string) => {
+    const entry = pendingDeletesRef.current.find((d) => d.id === sessionId);
+    if (!entry) return;
+    window.clearTimeout(entry.timerId);
+    pendingDeletesRef.current = pendingDeletesRef.current.filter((d) => d.id !== sessionId);
+    setPendingDeletes(pendingDeletesRef.current);
     try {
       await nativeHarnessSessionDelete(sessionId);
       setSessions((prev) => {
@@ -1105,13 +1134,93 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
           ? prev.filter((p) => p.sessionId !== sessionId)
           : prev,
       );
-      if (activeSessionId === sessionId) {
-        setActiveSessionId(null);
-        setWatchedAgentId("root");
-        setCheckpoints([]);
+      if (entry.wasPinned) {
+        setPinnedIds((prev) => {
+          if (!prev.includes(sessionId)) return prev;
+          const next = prev.filter((id) => id !== sessionId);
+          writeJsonStorage(KEYS.harnessPinnedThreads, next);
+          return next;
+        });
       }
     } catch (err) {
       setErrorBanner(String(err));
+    }
+  }, []);
+
+  const commitAllPendingDeletes = useCallback(() => {
+    const ids = pendingDeletesRef.current.map((d) => d.id);
+    for (const id of ids) {
+      void commitDeleteSession(id);
+    }
+  }, [commitDeleteSession]);
+
+  const handleDeleteSession = (sessionId: string) => {
+    if (pendingDeletesRef.current.some((d) => d.id === sessionId)) return;
+    const now = Date.now();
+    const meta: NativeSessionMeta = sessionMetas.find((m) => m.id === sessionId) ?? {
+      id: sessionId,
+      title: sessionId,
+      cwd: workspaceCwd,
+      seatId: activeSeat?.seatId ?? "",
+      slotCtx: activeSeat?.slotCtx ?? 0,
+      messageCount: 0,
+      lastPromptTokens: 0,
+      lastCachedTokens: 0,
+      createdAtMs: now,
+      updatedAtMs: now,
+    };
+    const wasActive = activeSessionId === sessionId;
+    const wasPinned = pinnedIds.includes(sessionId);
+    const savedCheckpoints = wasActive ? checkpoints : [];
+    const timerId = window.setTimeout(() => {
+      void commitDeleteSession(sessionId);
+    }, UNDO_DELETE_MS);
+    const entry: PendingDelete = {
+      id: sessionId,
+      meta,
+      wasActive,
+      wasPinned,
+      checkpoints: savedCheckpoints,
+      timerId,
+    };
+    pendingDeletesRef.current = [...pendingDeletesRef.current, entry];
+    setPendingDeletes(pendingDeletesRef.current);
+    if (wasActive) {
+      setActiveSessionId(null);
+      setWatchedAgentId("root");
+      setCheckpoints([]);
+    }
+  };
+
+  const handleUndoDelete = (sessionId?: string) => {
+    const current = pendingDeletesRef.current;
+    const entry = sessionId
+      ? current.find((d) => d.id === sessionId)
+      : current[current.length - 1];
+    if (!entry) return;
+    window.clearTimeout(entry.timerId);
+    pendingDeletesRef.current = current.filter((d) => d.id !== entry.id);
+    setPendingDeletes(pendingDeletesRef.current);
+    if (entry.wasActive && !activeSessionId) {
+      setActiveSessionId(entry.id);
+      setCheckpoints(entry.checkpoints);
+    }
+  };
+
+  const handleUndoAllDeletes = () => {
+    const entries = pendingDeletesRef.current;
+    if (entries.length === 0) return;
+    for (const entry of entries) {
+      window.clearTimeout(entry.timerId);
+    }
+    pendingDeletesRef.current = [];
+    setPendingDeletes([]);
+    if (!activeSessionId) {
+      const lastActive = [...entries].reverse().find((d) => d.wasActive);
+      if (lastActive) {
+        setActiveSessionId(lastActive.id);
+        setCheckpoints(lastActive.checkpoints);
+      }
     }
   };
 
@@ -1767,6 +1876,11 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
       totalTokens: m.promptTokens + m.completionTokens,
     };
   }, [subagentList]);
+  const visibleSessionMetas = useMemo(() => {
+    if (pendingDeletes.length === 0) return sessionMetas;
+    const hidden = new Set(pendingDeletes.map((d) => d.id));
+    return sessionMetas.filter((m) => !hidden.has(m.id));
+  }, [sessionMetas, pendingDeletes]);
   const allProjects = useMemo(() => {
     const map = new Map<string, string>();
     const add = (raw: string) => {
@@ -1777,11 +1891,11 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
     };
     for (const p of savedProjects) add(p);
     if (workspaceCwd) add(workspaceCwd);
-    for (const m of sessionMetas) add(m.cwd);
+    for (const m of visibleSessionMetas) add(m.cwd);
     return Array.from(map.values()).sort((a, b) =>
       shortProjectName(a).localeCompare(shortProjectName(b), undefined, { sensitivity: "base" }),
     );
-  }, [savedProjects, workspaceCwd, sessionMetas]);
+  }, [savedProjects, workspaceCwd, visibleSessionMetas]);
   const activeMetrics = watchedSubagent?.lastMetrics ?? activeSession?.lastMetrics ?? null;
   const activeApproval = pendingApprovals.find((a) => a.sessionId === activeSessionId) ?? null;
   const activePlanApproval = activeSession?.pendingPlanApproval ?? null;
@@ -1879,7 +1993,7 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
         {sidebarOpen && (
           <>
             <HarnessSidebar
-              sessionMetas={sessionMetas}
+              sessionMetas={visibleSessionMetas}
               activeSessionId={activeSessionId}
               pinnedIds={pinnedIds}
               savedProjects={savedProjects}
@@ -2239,6 +2353,59 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
               </div>
             </div>
           )}
+
+          {pendingDeletes.length > 0 && (() => {
+            const latest = pendingDeletes[pendingDeletes.length - 1];
+            const extraCount = pendingDeletes.length - 1;
+            return (
+              <div className={styles.bannerSlot}>
+                <div
+                  className={styles.undoDeleteCard}
+                  data-native-undo-delete=""
+                  role="status"
+                  aria-live="polite"
+                >
+                  <span className={styles.undoDeleteText}>
+                    Deleted <strong>{latest.meta.title || latest.meta.id}</strong>
+                    {extraCount > 0 ? ` (+${extraCount} more)` : ""}
+                  </span>
+                  <div className={styles.undoDeleteActions}>
+                    <button
+                      type="button"
+                      className={styles.undoDeleteBtn}
+                      data-native-undo-delete-btn=""
+                      onClick={() => handleUndoDelete(latest.id)}
+                    >
+                      Undo
+                    </button>
+                    {extraCount > 0 && (
+                      <button
+                        type="button"
+                        className={styles.miniBtn}
+                        onClick={handleUndoAllDeletes}
+                      >
+                        Undo all
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className={styles.miniBtn}
+                      title="Delete permanently now"
+                      aria-label="Delete permanently now"
+                      onClick={commitAllPendingDeletes}
+                    >
+                      ✕
+                    </button>
+                  </div>
+                  <span
+                    key={`${latest.id}-${pendingDeletes.length}`}
+                    className={styles.undoDeleteBar}
+                    aria-hidden="true"
+                  />
+                </div>
+              </div>
+            );
+          })()}
 
           {watchedSubagent && (
             <div className={styles.watchBanner}>

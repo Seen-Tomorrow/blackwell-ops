@@ -1512,6 +1512,73 @@
   color: var(--danger);
 }
 
+@keyframes undoDeleteCountdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.undoDeleteCard {
+  position: relative;
+  overflow: hidden;
+  padding: 7px 12px 9px;
+  border-radius: 7px;
+  font-family: var(--font-sans);
+  font-size: var(--type-sm);
+  border: 1px solid color-mix(in srgb, var(--warn) 50%, var(--border));
+  background: color-mix(in srgb, var(--warn) 10%, var(--surface));
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.undoDeleteText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.undoDeleteActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.undoDeleteBtn {
+  font-family: var(--font-sans);
+  font-size: var(--type-micro);
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 5px;
+  border: 1px solid color-mix(in srgb, var(--accent) 65%, transparent);
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface-raised));
+  color: var(--accent-bright);
+  cursor: pointer;
+}
+
+.undoDeleteBtn:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 28%, var(--surface-raised));
+}
+
+.undoDeleteBar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--warn);
+  transform-origin: left center;
+  animation: undoDeleteCountdown 8s linear forwards;
+}
+
 .interactiveCard {
   padding: 11px 14px;
   border-radius: 10px;
