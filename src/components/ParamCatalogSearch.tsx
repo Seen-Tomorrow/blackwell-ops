@@ -185,6 +185,11 @@ export default function ParamCatalogSearch({
           {!loading && !error && filtered.map((entry, idx) => {
             const status = entryStatus(entry);
             const rowKey = entry.key ? `${entry.key}-${entry.flag}-${idx}` : `catalog-row-${idx}`;
+            const defaultText =
+              entry.default_display?.trim() ||
+              (entry.default_value !== undefined && entry.default_value !== null && String(entry.default_value).trim() !== ""
+                ? String(entry.default_value)
+                : null);
             return (
               <div
                 key={rowKey}
@@ -217,27 +222,37 @@ export default function ParamCatalogSearch({
                   )}
                 </div>
 
-                <div className={styles.cardBottom}>
+                <div className={styles.cardMeta}>
                   <span className={styles.flag}>
                     {entry.flag}
                     {entry.short && (
                       <span className={styles.shortFlag}>{entry.short}</span>
                     )}
+                    {entry.alternates && entry.alternates.length > 0 && (
+                      <span className={styles.altFlags}>
+                        {entry.alternates.join(" ")}
+                      </span>
+                    )}
                   </span>
 
-                  {entry.default_value !== undefined && entry.default_value !== null && (
-                    <>
-                      <span className={styles.dot}>·</span>
-                      <span className={styles.defVal}>
-                        default: {String(entry.default_value)}
-                      </span>
-                    </>
+                  {defaultText && (
+                    <span className={styles.defPill}>
+                      default: {defaultText}
+                    </span>
                   )}
 
-                  <span className={styles.desc}>
-                    {entry.description}
-                  </span>
+                  {entry.env_var && (
+                    <span className={styles.envPill}>
+                      {entry.env_var}
+                    </span>
+                  )}
                 </div>
+
+                {entry.description && (
+                  <div className={styles.cardDesc}>
+                    {entry.description}
+                  </div>
+                )}
               </div>
             );
           })}

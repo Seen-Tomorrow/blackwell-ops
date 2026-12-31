@@ -27,16 +27,20 @@ pub struct LlamaCatalogEntry {
     pub label: String,
     /// Parameter type inferred from help text
     pub ptype: String,
-    /// Parsed default value
+    /// Parsed default value (machine-usable scalar when available)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_value: Option<serde_json::Value>,
+    /// Human-readable default phrase from `--help` (e.g. "-1", "same as --threads",
+    /// "empty", "layer", "loaded from model"), for catalog UI display.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_display: Option<String>,
     /// Allowed/discrete values extracted from help text
     #[serde(skip_serializing_if = "Option::is_none")]
     pub values: Option<Vec<serde_json::Value>>,
     /// 5 smart presets for numeric parameters
     #[serde(skip_serializing_if = "Option::is_none")]
     pub presets: Option<Vec<serde_json::Value>>,
-    /// Description text (first line of help)
+    /// Full description text (wrapped prose joined, structured blocks preserved)
     pub description: String,
     /// Environment variable override, if documented
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -127,7 +131,7 @@ pub fn parse_help_output(
         // Only parse primary flag lines at column 0. Indented continuation lines often
         // mention other flags (e.g. "--logit-bias EOS-inf") and must not become entries.
         if is_primary_flag_line(raw, help_flag_max_indent) {
-            let entry = parse_flag_line(&lines, &mut i);
+            let entry = parse_flag_line(&lines, &mut i, help_flag_max_indent);
             if let Some(e) = entry {
                 if !e.key.is_empty() && (!filter_system_params || !should_skip(&e.flag)) {
                     entries.push(e);
@@ -141,69 +145,62 @@ pub fn parse_help_output(
     dedupe_catalog_entries(entries)
 }
 
-/// Parse a single flag line and its continuation lines.
-fn parse_flag_line(lines: &[&str], idx: &mut usize) -> Option<LlamaCatalogEntry> {
-    let line = lines[*idx].trim();
+/// Parse a single flag line and its indented continuation lines.
+fn parse_flag_line(
+    lines: &[&str],
+    idx: &mut usize,
+    help_flag_max_indent: u8,
+) -> Option<LlamaCatalogEntry> {
+    let trimmed = lines[*idx].trim();
+    let (flags, arg_token, line1_desc) = split_flag_line(trimmed)?;
+    let has_arg_token = arg_token.is_some();
 
-    // Split the first segment on commas to get all flag aliases
-    let parts: Vec<&str> = line.split(',')
-        .map(|s| s.trim())
-        .filter(|s| !s.is_empty())
-        .collect();
-
-    if parts.is_empty() {
-        return None;
-    }
-
-    // Collect flags (starting with `-`) and find where description starts
-    let mut flags: Vec<String> = Vec::new();
-    let mut desc_start = 0;
-    let mut has_arg_token = false;
-    let mut arg_token: Option<String> = None; // e.g. "N", "<0|1>", "[on|off|auto]", "{a,b,c}"
-
-    for (pi, part) in parts.iter().enumerate() {
-        if part.starts_with('-') {
-            let flag_token = part.split_whitespace().next().unwrap_or(part);
-            if flag_token.len() >= 2 {
-                flags.push(flag_token.to_string());
-                desc_start = pi + 1;
-            }
-        } else if pi == desc_start {
-            // Check if this is an argument token (single uppercase word or bracketed)
-            let token = part.trim();
-            if is_arg_token(token) {
-                has_arg_token = true;
-                arg_token = Some(token.to_string());
-                desc_start = pi + 1;
-            }
-        }
-    }
-
-    if flags.is_empty() {
-        return None;
-    }
-
-    // Build description: everything after the flags (and arg token if present)
-    let desc = extract_description(lines, idx, &flags, arg_token.as_deref());
-
-    // Collect continuation lines for env var
-    let mut continuation = String::new();
+    // Collect continuation lines whose leading indent exceeds `help_flag_max_indent`.
+    // Do not stop on lines starting with `-` (indented bullets and wrapped `--flag` refs),
+    // and bridge blank lines when the next non-empty line is still indented.
+    let max_indent = help_flag_max_indent as usize;
+    let mut cont_lines: Vec<&str> = Vec::new();
     let mut ci = *idx + 1;
     while ci < lines.len() {
         let cl = lines[ci];
-        if cl.trim().is_empty() || cl.trim().starts_with('-') {
+        let trimmed_cl = cl.trim();
+        if trimmed_cl.is_empty() {
+            let mut next = ci + 1;
+            while next < lines.len() && lines[next].trim().is_empty() {
+                next += 1;
+            }
+            if next < lines.len() {
+                let next_line = lines[next];
+                let next_trimmed = next_line.trim_start();
+                let next_indent = next_line.len().saturating_sub(next_trimmed.len());
+                if next_indent > max_indent && !next_trimmed.starts_with("---") {
+                    ci = next;
+                    continue;
+                }
+            }
             break;
         }
-        continuation.push_str(cl.trim());
-        continuation.push('\n');
+        let trimmed_start = cl.trim_start();
+        let indent = cl.len().saturating_sub(trimmed_start.len());
+        if indent <= max_indent || trimmed_start.starts_with("---") {
+            break;
+        }
+        cont_lines.push(trimmed_cl);
         ci += 1;
     }
+    *idx = ci.saturating_sub(1);
 
-    // Parse full text = description + continuation
-    let full_text = format!("{} {}", desc, continuation.trim());
+    // Combine raw description lines (line 1 + continuations) for env/default extraction.
+    let mut raw_desc_lines: Vec<&str> = Vec::with_capacity(cont_lines.len() + 1);
+    if !line1_desc.is_empty() {
+        raw_desc_lines.push(line1_desc);
+    }
+    raw_desc_lines.extend(cont_lines.iter().copied());
 
-    // Extract env var
-    let env_var = extract_env(&full_text);
+    let raw_for_parse = raw_desc_lines.join(" ");
+    let env_var = extract_env(&raw_for_parse);
+    let raw_without_env = strip_env_tags(&raw_for_parse);
+    let desc = format_help_description(&raw_desc_lines);
 
     // Determine primary flag (prefer long form)
     let primary_flag = flags.iter()
@@ -226,12 +223,12 @@ fn parse_flag_line(lines: &[&str], idx: &mut usize) -> Option<LlamaCatalogEntry>
     let key = flag_to_key(&primary_flag);
     let label = key_to_label(&key);
 
-    // Extract default value
-    let default_value = extract_default(&full_text, &primary_flag);
+    // Extract machine-usable default value and human-readable display string
+    let (default_value, default_display) = extract_default_info(&raw_without_env, &raw_desc_lines);
 
     // Determine ptype and values
     let (ptype, values, presets) = determine_ptype(
-        &primary_flag, &full_text, arg_token.as_deref(), has_arg_token, &default_value,
+        &primary_flag, &raw_for_parse, arg_token.as_deref(), has_arg_token, &default_value,
     );
 
     Some(LlamaCatalogEntry {
@@ -242,6 +239,7 @@ fn parse_flag_line(lines: &[&str], idx: &mut usize) -> Option<LlamaCatalogEntry>
         label,
         ptype,
         default_value,
+        default_display,
         values: if values.is_empty() { None } else { Some(values) },
         presets: if presets.is_empty() { None } else { Some(presets) },
         description: desc,
@@ -249,60 +247,127 @@ fn parse_flag_line(lines: &[&str], idx: &mut usize) -> Option<LlamaCatalogEntry>
     })
 }
 
-/// Check if a token looks like an argument placeholder: `N`, `M`, `PATH`, `URL`, `<0|1>`, `[on|off|auto]`, `{a,b,c}`
-fn is_arg_token(token: &str) -> bool {
-    let t = token.trim();
-    if t.is_empty() {
-        return false;
+/// Split a trimmed primary `--help` flag line into `(flags, arg_token, line1_desc)`.
+/// Walks comma-separated `-flag` aliases first, then uses the 2+ space column gap
+/// to separate any argument placeholder (including `{a,b}`, `<x,y>`, `lo-hi`) from prose.
+fn split_flag_line(trimmed: &str) -> Option<(Vec<String>, Option<String>, &str)> {
+    if trimmed.starts_with("---") {
+        return None;
     }
-    // All-caps single word (N, M, PATH, URL, HOST, PORT, STRING, JSON, FORMAT, etc.)
-    if t.chars().all(|c| c.is_ascii_alphabetic() || c == '_') && t.chars().all(|c| c.is_uppercase() || c == '_') {
-        return true;
-    }
-    // Bracketed: <...>, [...]
-    if (t.starts_with('<') && t.ends_with('>')) || (t.starts_with('[') && t.ends_with(']')) {
-        return true;
-    }
-    // Curly: {...}
-    if t.starts_with('{') && t.ends_with('}') {
-        return true;
-    }
-    false
-}
 
-/// Extract description text from the flag line.
-fn extract_description(lines: &[&str], idx: &usize, _flags: &[String], _arg_token: Option<&str>) -> String {
-    let line = lines[*idx];
+    let bytes = trimmed.as_bytes();
+    let mut flags: Vec<String> = Vec::new();
+    let mut pos = 0;
 
-    // Find the first segment that doesn't start with `-` and isn't an arg token
-    // Strategy: split on whitespace, skip flag-like and arg-token-like tokens
-    let words: Vec<&str> = line.split_whitespace().collect();
-    let mut desc_start = 0;
-    for (wi, word) in words.iter().enumerate() {
-        if word.starts_with('-') {
-            desc_start = wi + 1;
-            continue;
+    while pos < bytes.len() {
+        if bytes[pos] != b'-' {
+            break;
         }
-        if is_arg_token(word) {
-            desc_start = wi + 1;
-            continue;
+        let start = pos;
+        while pos < bytes.len() && !bytes[pos].is_ascii_whitespace() && bytes[pos] != b',' {
+            pos += 1;
         }
-        // First non-flag, non-arg-token word starts the description
-        desc_start = wi;
+        let tok = &trimmed[start..pos];
+        if tok.len() >= 2 && !tok.chars().all(|c| c == '-') {
+            flags.push(tok.to_string());
+        }
+
+        let mut peek = pos;
+        while peek < bytes.len() && bytes[peek].is_ascii_whitespace() {
+            peek += 1;
+        }
+        if peek < bytes.len() && bytes[peek] == b',' {
+            let mut after_comma = peek + 1;
+            while after_comma < bytes.len() && bytes[after_comma].is_ascii_whitespace() {
+                after_comma += 1;
+            }
+            if after_comma < bytes.len() && bytes[after_comma] == b'-' {
+                pos = after_comma;
+                continue;
+            }
+        }
         break;
     }
 
-    if desc_start >= words.len() {
-        return String::new();
+    if flags.is_empty() {
+        return None;
     }
 
-    // Reconstruct description from the remaining part of the line using exact slice pointer offset
-    let byte_offset = (words[desc_start].as_ptr() as usize).saturating_sub(line.as_ptr() as usize);
-    let desc = line.get(byte_offset..).unwrap_or("").trim();
-    if desc.is_empty() || desc.starts_with('-') || is_arg_token(desc) {
-        return String::new();
+    let tail = &trimmed[pos..];
+    if tail.is_empty() {
+        return Some((flags, None, ""));
     }
-    desc.to_string()
+    if tail.starts_with("  ") {
+        return Some((flags, None, tail.trim()));
+    }
+    if let Some(after_sp) = tail.strip_prefix(' ') {
+        if let Some(gap) = after_sp.find("  ") {
+            let arg = after_sp[..gap].trim();
+            let desc = after_sp[gap..].trim();
+            let arg_opt = if arg.is_empty() { None } else { Some(arg.to_string()) };
+            return Some((flags, arg_opt, desc));
+        }
+        let arg = after_sp.trim();
+        let arg_opt = if arg.is_empty() { None } else { Some(arg.to_string()) };
+        return Some((flags, arg_opt, ""));
+    }
+
+    Some((flags, None, tail.trim()))
+}
+
+fn starts_new_desc_block(line: &str) -> bool {
+    if line.starts_with("- ") {
+        return true;
+    }
+    let lower = line.to_ascii_lowercase();
+    [
+        "allowed values:",
+        "types:",
+        "list of ",
+        "use --",
+        "see http",
+        "for schemas",
+        "when this flag",
+    ]
+    .iter()
+    .any(|p| lower.starts_with(p))
+}
+
+/// Remove `(env: VAR_NAME)` tags from a help text fragment.
+fn strip_env_tags(text: &str) -> String {
+    let mut out = text.to_string();
+    loop {
+        let lower = out.to_ascii_lowercase();
+        let Some(pos) = lower.find("(env: ") else {
+            break;
+        };
+        let Some(rel_end) = out[pos..].find(')') else {
+            break;
+        };
+        let end = pos + rel_end + 1;
+        out.replace_range(pos..end, "");
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Join hard-wrapped prose lines while keeping bullets and structured blocks on separate lines.
+fn format_help_description(raw_lines: &[&str]) -> String {
+    let mut blocks: Vec<String> = Vec::new();
+
+    for raw in raw_lines {
+        let cleaned = strip_env_tags(raw);
+        if cleaned.is_empty() {
+            continue;
+        }
+        if blocks.is_empty() || starts_new_desc_block(&cleaned) {
+            blocks.push(cleaned);
+        } else if let Some(last) = blocks.last_mut() {
+            last.push(' ');
+            last.push_str(&cleaned);
+        }
+    }
+
+    blocks.join("\n")
 }
 
 /// Extract `(env: VAR_NAME)` from text.
@@ -321,108 +386,218 @@ fn extract_env(text: &str) -> Option<String> {
     None
 }
 
-/// Extract default value from help text.
-fn extract_default(text: &str, _flag: &str) -> Option<serde_json::Value> {
-    let lower = text.to_ascii_lowercase();
+/// Extract text up to a matching closing `)` (starting with `depth = 1`).
+fn slice_until_matching_paren(s: &str) -> &str {
+    let mut depth = 1usize;
+    for (i, ch) in s.char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return &s[..i];
+                }
+            }
+            _ => {}
+        }
+    }
+    s
+}
 
-    for needle in ["(default: ", "default: ", "defaults to "] {
-        if let Some(pos) = lower.find(needle) {
-            if let Some(rest) = text.get(pos + needle.len()..) {
-                if let Some(v) = extract_default_value(rest) {
-                    return Some(v);
+/// True when there is an unclosed `(` in the slice preceding a match position.
+fn has_unclosed_paren(prefix: &str) -> bool {
+    let mut depth = 0isize;
+    for ch in prefix.chars() {
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                if depth > 0 {
+                    depth -= 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    depth > 0
+}
+
+/// Extract `(default_value, default_display)` from help text.
+fn extract_default_info(
+    raw_without_env: &str,
+    raw_desc_lines: &[&str],
+) -> (Option<serde_json::Value>, Option<String>) {
+    let lower = raw_without_env.to_ascii_lowercase();
+
+    let raw_phrase = if let Some(pos) = lower.find("(default: ") {
+        let rest = &raw_without_env[pos + "(default: ".len()..];
+        Some(slice_until_matching_paren(rest).trim().to_string())
+    } else if let Some(pos) = lower.find(", default: ") {
+        let rest = &raw_without_env[pos + ", default: ".len()..];
+        let phrase = if has_unclosed_paren(&raw_without_env[..pos]) {
+            slice_until_matching_paren(rest)
+        } else {
+            rest.split(['\n', '(']).next().unwrap_or(rest)
+        };
+        Some(phrase.trim().trim_end_matches('.').trim().to_string())
+    } else if let Some(pos) = lower.find("default: ") {
+        let rest = &raw_without_env[pos + "default: ".len()..];
+        let phrase = rest.split([')', '\n', '(']).next().unwrap_or(rest);
+        Some(phrase.trim().trim_end_matches('.').trim().to_string())
+    } else if let Some(pos) = lower.find("defaults to ") {
+        let rest = &raw_without_env[pos + "defaults to ".len()..];
+        let phrase = rest.split(['.', '\n', '(']).next().unwrap_or(rest);
+        Some(phrase.trim().to_string())
+    } else {
+        None
+    };
+
+    if let Some(phrase) = raw_phrase {
+        if !phrase.is_empty() {
+            return classify_default_phrase(&phrase);
+        }
+    }
+
+    // Bullet default: `- layer (default): split layers and KV across GPUs`
+    for line in raw_desc_lines {
+        if let Some(after_dash) = line.strip_prefix("- ") {
+            let mut parts = after_dash.split_whitespace();
+            if let (Some(tok), Some(next)) = (parts.next(), parts.next()) {
+                if next.starts_with("(default)") {
+                    let clean_tok = tok.trim_end_matches(':');
+                    if !clean_tok.is_empty() {
+                        return (
+                            Some(serde_json::json!(clean_tok)),
+                            Some(clean_tok.to_string()),
+                        );
+                    }
                 }
             }
         }
     }
 
-    None
+    (None, None)
 }
 
-/// Extract the actual value after "default: " — handles quoted strings, booleans, numbers.
-fn extract_default_value(rest: &str) -> Option<serde_json::Value> {
-    let trimmed = rest.trim_start();
+fn is_token_boundary(ch: Option<char>) -> bool {
+    ch.map(|c| c.is_whitespace() || c == ')' || c == ',' || c == ';')
+        .unwrap_or(true)
+}
+
+fn is_descriptive_default(lower: &str) -> bool {
+    lower.starts_with("same as")
+        || lower.starts_with("loaded from")
+        || lower.starts_with("read from")
+        || lower.starts_with("value from")
+        || lower.starts_with("unused")
+        || lower.starts_with("--")
+        || lower.contains(" if ")
+        || lower.contains(" for ")
+}
+
+/// Classify a raw default phrase into `(machine_value, display_string)`.
+fn classify_default_phrase(raw: &str) -> (Option<serde_json::Value>, Option<String>) {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return (None, None);
+    }
+
+    // Empty quoted string: `""` or `''`
+    if trimmed == "\"\"" || trimmed == "''" {
+        return (None, Some("empty".to_string()));
+    }
 
     // Quoted string: 'value' or "value"
     if let Some(first) = trimmed.chars().next() {
         if first == '\'' || first == '"' {
-            let quote = first;
-            if let Some(end) = trimmed[1..].find(quote) {
+            if let Some(end) = trimmed[1..].find(first) {
                 let val = trimmed[1..1 + end].trim();
-                // Check for "same as --flag" patterns
-                if val.starts_with("same as") || val.starts_with("loaded from") || val.starts_with("read from") {
-                    return None;
+                if val.is_empty() {
+                    return (None, Some("empty".to_string()));
                 }
-                return Some(serde_json::json!(val));
+                let val_lower = val.to_ascii_lowercase();
+                if is_descriptive_default(&val_lower) {
+                    return (None, Some(val.to_string()));
+                }
+                return (Some(serde_json::json!(val)), Some(val.to_string()));
             }
         }
     }
 
-    // "disabled" → false
-    if trimmed.starts_with("disabled") {
-        return Some(serde_json::json!(false));
-    }
-    // "enabled" → true
-    if trimmed.starts_with("enabled") {
-        return Some(serde_json::json!(true));
-    }
-    // "none" → null string
-    if trimmed.starts_with("none") && !trimmed.starts_with("none)") {
-        // Check if next char is punctuation or space
-        let after = trimmed[4..].chars().next();
-        if after.map(|c| c.is_whitespace() || c == ')' || c == ',').unwrap_or(false) {
-            return Some(serde_json::json!("none"));
-        }
-    }
-    // "infinity" / "unlimited" → special
-    if trimmed.starts_with("infinity") || trimmed.starts_with("unlimited") {
-        return Some(serde_json::json!("-1"));
-    }
-    // "auto" → string
-    if trimmed.starts_with("auto") && !trimmed.starts_with("automatically") {
-        let after = trimmed[4..].chars().next();
-        if after.map(|c| c.is_whitespace() || c == ')' || c == ',').unwrap_or(false) {
-            return Some(serde_json::json!("auto"));
-        }
-    }
-    // "false" → false
-    if let Some(rest) = trimmed.strip_prefix("false") {
-        let after = rest.chars().next();
-        if after.map(|c| c.is_whitespace() || c == ')' || c == ',' || c == ';').unwrap_or(true) {
-            return Some(serde_json::json!(false));
-        }
-    }
-    // "true" → true
-    if let Some(rest) = trimmed.strip_prefix("true") {
-        let after = rest.chars().next();
-        if after.map(|c| c.is_whitespace() || c == ')' || c == ',' || c == ';').unwrap_or(true) {
-            return Some(serde_json::json!(true));
-        }
+    let lower = trimmed.to_ascii_lowercase();
+
+    // Relative / descriptive / non-CLI phrases stay display-only
+    if is_descriptive_default(&lower) {
+        return (None, Some(trimmed.to_string()));
     }
 
-    // Number: parse up to first non-numeric char (but allow negative, decimal)
-    let num_str: String = trimmed.chars()
-        .take_while(|c| c.is_ascii_digit() || (*c == '-' && trimmed.starts_with('-')) || *c == '.')
-        .collect();
-    if !num_str.is_empty() {
-        // Integer
+    if lower.starts_with("prefill enabled") {
+        return (Some(serde_json::json!(true)), Some(trimmed.to_string()));
+    }
+    if let Some(rest) = lower.strip_prefix("disabled") {
+        if is_token_boundary(rest.chars().next()) {
+            return (Some(serde_json::json!(false)), Some(trimmed.to_string()));
+        }
+    }
+    if let Some(rest) = lower.strip_prefix("false") {
+        if is_token_boundary(rest.chars().next()) {
+            return (Some(serde_json::json!(false)), Some(trimmed.to_string()));
+        }
+    }
+    if let Some(rest) = lower.strip_prefix("enabled") {
+        if is_token_boundary(rest.chars().next()) {
+            return (Some(serde_json::json!(true)), Some(trimmed.to_string()));
+        }
+    }
+    if let Some(rest) = lower.strip_prefix("true") {
+        if is_token_boundary(rest.chars().next()) {
+            return (Some(serde_json::json!(true)), Some(trimmed.to_string()));
+        }
+    }
+    if let Some(rest) = lower.strip_prefix("none") {
+        if is_token_boundary(rest.chars().next()) {
+            return (Some(serde_json::json!("none")), Some(trimmed.to_string()));
+        }
+    }
+    if let Some(rest) = lower.strip_prefix("auto") {
+        if is_token_boundary(rest.chars().next()) {
+            return (Some(serde_json::json!("auto")), Some(trimmed.to_string()));
+        }
+    }
+    if lower.starts_with("infinity") || lower.starts_with("unlimited") {
+        return (Some(serde_json::json!("-1")), Some(trimmed.to_string()));
+    }
+
+    // Leading integer or float (preserve full explanation in display string)
+    let mut num_len = 0usize;
+    for (i, ch) in trimmed.char_indices() {
+        if ch.is_ascii_digit() || (i == 0 && ch == '-') || ch == '.' {
+            num_len = i + ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    if num_len > 0 {
+        let num_str = &trimmed[..num_len];
         if let Ok(n) = num_str.parse::<i64>() {
-            return Some(serde_json::json!(n));
+            return (Some(serde_json::json!(n)), Some(trimmed.to_string()));
         }
-        // Float
         if let Ok(f) = num_str.parse::<f64>() {
-            return Some(serde_json::json!(f));
+            return (Some(serde_json::json!(f)), Some(trimmed.to_string()));
         }
     }
 
-    // Fallback: take first word
-    if let Some(word) = trimmed.split(|c: char| c.is_whitespace() || c == ')' || c == ',').next() {
+    // Fallback single identifier token
+    if let Some(word) = trimmed
+        .split(|c: char| c.is_whitespace() || c == ')' || c == ',' || c == ';')
+        .next()
+    {
         let word = word.trim();
-        if !word.is_empty() && !word.starts_with("same") && !word.starts_with("loaded") && !word.starts_with("read") {
-            return Some(serde_json::json!(word));
+        if !word.is_empty() {
+            return (Some(serde_json::json!(word)), Some(trimmed.to_string()));
         }
     }
 
-    None
+    (None, None)
 }
 
 /// Determine ptype, values, and presets from help text and arg token.
@@ -672,6 +847,7 @@ general:
                 label: "Alpha".into(),
                 ptype: "slider".into(),
                 default_value: None,
+                default_display: None,
                 values: None,
                 presets: None,
                 description: "first".into(),
@@ -685,6 +861,7 @@ general:
                 label: "Alpha".into(),
                 ptype: "slider".into(),
                 default_value: None,
+                default_display: None,
                 values: None,
                 presets: None,
                 description: "duplicate".into(),
@@ -698,6 +875,7 @@ general:
                 label: "".into(),
                 ptype: "slider".into(),
                 default_value: None,
+                default_display: None,
                 values: None,
                 presets: None,
                 description: "empty key".into(),
@@ -709,5 +887,141 @@ general:
         assert_eq!(deduped.len(), 1);
         assert_eq!(deduped[0].key, "alpha");
         assert_eq!(deduped[0].description, "first");
+    }
+
+    #[test]
+    fn parse_help_preserves_full_multiline_descriptions_and_word_prefixes() {
+        let text = r#"
+-tb,   --threads-batch N                number of threads to use during batch and prompt processing (default:
+                                        same as --threads)
+-C,    --cpu-mask M                     CPU affinity mask: arbitrarily long hex. Complements cpu-range
+                                        (default: "")
+-Cr,   --cpu-range lo-hi                range of CPUs for affinity. Complements --cpu-mask
+--prio N                                set process/thread priority : low(-1), normal(0), medium(1), high(2),
+                                        realtime(3) (default: 0)
+--ignore-eos                            ignore end of stream token and continue generating (implies
+                                        --logit-bias EOS-inf)
+-kvo,  --kv-offload, -nkvo, --no-kv-offload
+                                        whether to enable KV cache offloading (default: enabled)
+                                        (env: LLAMA_ARG_KV_OFFLOAD)
+-lm,   --load-mode MODE                 model loading mode (default: mmap)
+                                        - none: no special loading mode
+                                        - mmap: memory-map model
+                                        
+                                        (env: LLAMA_ARG_LOAD_MODE)
+-ctk,  --cache-type-k TYPE              KV cache data type for K
+                                        allowed values: f32, f16, bf16, q8_0
+                                        (default: f16)
+                                        (env: LLAMA_ARG_CACHE_TYPE_K)
+"#;
+
+        let entries = parse_help_output(text, false, 0);
+        let by_key = |k: &str| entries.iter().find(|e| e.key == k).unwrap_or_else(|| panic!("missing {k}"));
+
+        let tb = by_key("threads_batch");
+        assert!(tb.description.contains("same as --threads"));
+        assert!(tb.default_value.is_none());
+        assert_eq!(tb.default_display.as_deref(), Some("same as --threads"));
+
+        let cpu_mask = by_key("cpu_mask");
+        assert!(cpu_mask.description.starts_with("CPU affinity mask:"));
+        assert!(cpu_mask.default_value.is_none());
+        assert_eq!(cpu_mask.default_display.as_deref(), Some("empty"));
+
+        let cpu_range = by_key("cpu_range");
+        assert!(cpu_range.description.starts_with("range of CPUs"));
+
+        let prio = by_key("prio");
+        assert!(prio.description.contains("realtime(3) (default: 0)"));
+        assert_eq!(prio.default_value, Some(serde_json::json!(0)));
+        assert_eq!(prio.default_display.as_deref(), Some("0"));
+
+        let ignore_eos = by_key("ignore_eos");
+        assert!(ignore_eos.description.contains("--logit-bias EOS-inf)"));
+
+        let kvo = by_key("kv_offload");
+        assert!(kvo.description.starts_with("whether to enable KV cache offloading"));
+        assert!(!kvo.description.contains("env:"));
+        assert_eq!(kvo.env_var.as_deref(), Some("LLAMA_ARG_KV_OFFLOAD"));
+        assert_eq!(kvo.default_value, Some(serde_json::json!(true)));
+
+        let lm = by_key("load_mode");
+        assert!(lm.description.contains("\n- none: no special loading mode"));
+        assert!(lm.description.contains("\n- mmap: memory-map model"));
+        assert!(!lm.description.contains("env:"));
+        assert_eq!(lm.env_var.as_deref(), Some("LLAMA_ARG_LOAD_MODE"));
+        assert_eq!(lm.default_value, Some(serde_json::json!("mmap")));
+
+        let ctk = by_key("cache_type_k");
+        assert!(ctk.description.starts_with("KV cache data type for K"));
+        assert!(ctk.description.contains("\nallowed values: f32, f16, bf16, q8_0"));
+        assert_eq!(ctk.env_var.as_deref(), Some("LLAMA_ARG_CACHE_TYPE_K"));
+        assert_eq!(ctk.default_value, Some(serde_json::json!("f16")));
+    }
+
+    #[test]
+    fn parse_help_handles_enum_braces_bullet_defaults_and_special_defaults() {
+        let text = r#"
+-sm,   --split-mode {none,layer,row,tensor}
+                                        how to split the model across multiple GPUs, one of:
+                                        - none: use one GPU only
+                                        - layer (default): split layers and KV across GPUs
+                                        - row: split weight across GPUs by rows
+                                        (env: LLAMA_ARG_SPLIT_MODE)
+-c,    --ctx-size N                     size of the prompt context (default: 0, 0 = loaded from model)
+-fitt, --fit-target MiB0,MiB1,MiB2,...
+                                        target margin per device for --fit, comma-separated list of values,
+                                        single value is broadcast across all devices, default: 1024
+                                        (env: LLAMA_ARG_FIT_TARGET)
+--spec-type none,draft-simple,draft-mtp
+                                        comma-separated list of types of speculative decoding to use (default:
+                                        none)
+                                        (env: LLAMA_ARG_SPEC_TYPE)
+--spec-draft-model, -md, --model-draft FNAME
+                                        draft model for speculative decoding (default: unused)
+-hft,  --hf-token TOKEN                 Hugging Face token (default: value from HF_TOKEN environment variable)
+-kvu,  --kv-unified                     unified KV cache (default: enabled if number of slots is auto)
+"#;
+
+        let entries = parse_help_output(text, false, 0);
+        let by_key = |k: &str| entries.iter().find(|e| e.key == k).unwrap_or_else(|| panic!("missing {k}"));
+
+        let sm = by_key("split_mode");
+        assert_eq!(
+            sm.values,
+            Some(vec![
+                serde_json::json!("none"),
+                serde_json::json!("layer"),
+                serde_json::json!("row"),
+                serde_json::json!("tensor"),
+            ])
+        );
+        assert_eq!(sm.default_value, Some(serde_json::json!("layer")));
+        assert_eq!(sm.default_display.as_deref(), Some("layer"));
+
+        let ctx = by_key("ctx_size");
+        assert_eq!(ctx.default_value, Some(serde_json::json!(0)));
+        assert_eq!(ctx.default_display.as_deref(), Some("0, 0 = loaded from model"));
+
+        let fitt = by_key("fit_target");
+        assert_eq!(fitt.default_value, Some(serde_json::json!(1024)));
+        assert_eq!(fitt.default_display.as_deref(), Some("1024"));
+        assert_eq!(fitt.env_var.as_deref(), Some("LLAMA_ARG_FIT_TARGET"));
+
+        let spec_type = by_key("spec_type");
+        assert_eq!(spec_type.default_value, Some(serde_json::json!("none")));
+        assert_eq!(spec_type.default_display.as_deref(), Some("none"));
+
+        let draft = by_key("spec_draft_model");
+        assert!(draft.default_value.is_none());
+        assert_eq!(draft.default_display.as_deref(), Some("unused"));
+
+        let hft = by_key("hf_token");
+        assert!(hft.default_value.is_none());
+        assert_eq!(hft.default_display.as_deref(), Some("value from HF_TOKEN environment variable"));
+
+        let kvu = by_key("kv_unified");
+        assert!(kvu.default_value.is_none());
+        assert_eq!(kvu.default_display.as_deref(), Some("enabled if number of slots is auto"));
     }
 }

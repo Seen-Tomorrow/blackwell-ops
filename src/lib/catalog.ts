@@ -12,6 +12,7 @@ export interface RawCatalogEntry {
   label: string;
   ptype: string;
   default_value?: string | number | boolean | null;
+  default_display?: string | null;
   values?: (string | number | boolean)[];
   presets?: (string | number | boolean)[];
   description: string;
@@ -196,6 +197,7 @@ export function searchCatalog(
         entry.key,
         entry.label,
         entry.description,
+        entry.default_display || "",
         entry.env_var || "",
         ...(entry.alternates || []),
       ].join(" ");
