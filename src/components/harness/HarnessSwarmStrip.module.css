@@ -197,7 +197,7 @@
 
 .scopeHeader {
   display: grid;
-  grid-template-columns: 108px minmax(0, 1fr) 118px;
+  grid-template-columns: 160px minmax(0, 1fr) 118px;
   align-items: center;
   height: 24px;
   border-bottom: 1px solid var(--glass-border);
@@ -206,10 +206,35 @@
   flex-shrink: 0;
 }
 
-.scopeHeaderLabel {
-  padding: 0 8px 0 10px;
+.scopeHeaderLeft {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 0 6px 0 10px;
   font-weight: 700;
   letter-spacing: 0.09em;
+  min-width: 0;
+}
+
+.channelStopAllBtn {
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  padding: 1px 4px;
+  border-radius: 3px;
+  border: 1px solid color-mix(in srgb, var(--danger) 55%, transparent);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger);
+  cursor: pointer;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.channelStopAllBtn:hover {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 24%, transparent);
 }
 
 .timeAxis {
@@ -273,7 +298,7 @@
 
 .scopeMatrix {
   display: grid;
-  grid-template-columns: 108px minmax(0, 1fr) 118px;
+  grid-template-columns: 160px minmax(0, 1fr) 118px;
   height: 100%;
   min-width: 0;
 }
@@ -306,6 +331,33 @@
 
 .channelRowButton:hover {
   background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.channelRowWatched {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.channelStopBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border-radius: 3px;
+  border: 1px solid color-mix(in srgb, var(--danger) 60%, transparent);
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+  color: var(--danger);
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.channelStopBtn:hover {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 28%, transparent);
 }
 
 .laneGroupDivider {

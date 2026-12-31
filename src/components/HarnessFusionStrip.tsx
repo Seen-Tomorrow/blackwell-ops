@@ -28,6 +28,7 @@ type Props = {
   threads?: Record<string, HarnessThreadState>;
   activeThreadId?: string | null;
   onWatchThread?: (thread: HarnessThreadState) => void;
+  onStopThread?: (threadId?: string) => void;
 };
 
 function readLayout(): FusionLayout {
@@ -58,6 +59,7 @@ export default function HarnessFusionStrip({
   threads,
   activeThreadId,
   onWatchThread,
+  onStopThread,
 }: Props) {
   const [collapsed, setCollapsed] = useState<boolean>(
     () => readStorage(KEYS.harnessFusionCollapsed) === "1",
@@ -245,6 +247,7 @@ export default function HarnessFusionStrip({
               threads={threads ?? {}}
               activeThreadId={activeThreadId ?? null}
               onWatchThread={onWatchThread}
+              onStopThread={onStopThread}
             />
           ) : isDual ? (
             <FusionDualStage

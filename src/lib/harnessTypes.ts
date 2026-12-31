@@ -47,6 +47,9 @@ export type HarnessThreadState = {
   parentThreadId?: string | null;
   agentNickname?: string | null;
   agentRole?: string | null;
+  slotId?: number | null;
+  seatAlias?: string | null;
+  subagentStatus?: "running" | "queued" | "completed" | "failed" | "cancelled";
   updatedAt?: number;
   loaded?: boolean;
   lastError?: string | null;

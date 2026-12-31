@@ -1490,6 +1490,9 @@ export function toHarnessThreadStates(
         parentThreadId: id,
         agentNickname: sub.name,
         agentRole: sub.role,
+        slotId: sub.slotId,
+        seatAlias: sub.seatAlias,
+        subagentStatus: sub.status,
         updatedAt: sub.updatedAtMs,
         loaded: true,
       };

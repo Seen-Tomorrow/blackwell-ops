@@ -543,18 +543,6 @@
   background: var(--accent);
 }
 
-.swarmSection {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  border-top: 1px solid var(--border-subtle);
-  padding: 6px 6px 8px;
-  max-height: 36%;
-  overflow-y: auto;
-  flex-shrink: 0;
-  background: color-mix(in srgb, var(--surface-sunken) 45%, transparent);
-}
-
 .agentRow {
   display: flex;
   align-items: center;

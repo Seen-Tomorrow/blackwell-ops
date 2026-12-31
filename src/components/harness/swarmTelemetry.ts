@@ -22,6 +22,7 @@ export interface SwarmLaneSnapshot {
   agentLabel: string | null;
   toolName: string | null;
   threadId: string | null;
+  threadActive: boolean;
 }
 
 export interface SwarmSummary {
@@ -177,17 +178,28 @@ export function buildSwarmSummary(
       ? threads[activeThreadId]
       : null);
 
+  const childBelongsToRoot = (t: HarnessThreadState) =>
+    !rootThread || t.parentThreadId === rootThread.id;
+
   const activeChildren = allThreads
-    .filter((t) => t.parentThreadId != null && t.status === "active")
+    .filter((t) => t.parentThreadId != null && t.status === "active" && childBelongsToRoot(t))
     .sort((a, b) => {
       const dt = (b.updatedAt ?? 0) - (a.updatedAt ?? 0);
       return dt !== 0 ? dt : a.id.localeCompare(b.id);
     });
 
-  const brainChildren = activeChildren.filter(isBrainChildThread);
-  const workerChildren = activeChildren.filter((t) => !isBrainChildThread(t));
-  let nextBrainIdx = 0;
-  let nextWorkerIdx = 0;
+  const inactiveChildren = allThreads
+    .filter((t) => t.parentThreadId != null && t.status !== "active" && childBelongsToRoot(t))
+    .sort((a, b) => {
+      const dt = (b.updatedAt ?? 0) - (a.updatedAt ?? 0);
+      return dt !== 0 ? dt : a.id.localeCompare(b.id);
+    });
+
+  const remainingActiveBrain = new Set(activeChildren.filter(isBrainChildThread).map((t) => t.id));
+  const remainingActiveWorker = new Set(
+    activeChildren.filter((t) => !isBrainChildThread(t)).map((t) => t.id),
+  );
+  const byId = new Map(activeChildren.map((t) => [t.id, t]));
 
   const lanes: SwarmLaneSnapshot[] = [];
   let brainTgTps = 0;
@@ -225,14 +237,41 @@ export function buildSwarmSummary(
     if (role === "brain") {
       boundThreadBySlot.set(0, rootThread);
     }
-    for (const idx of nonRootOrder) {
-      let assigned: HarnessThreadState | null = null;
-      if (role === "brain") {
-        assigned = brainChildren[nextBrainIdx++] ?? null;
-      } else if (role === "worker") {
-        assigned = workerChildren[nextWorkerIdx++] ?? null;
+
+    // Pass 1a: bind active children with exact matching physical slotId first.
+    const roleMatches = (t: HarnessThreadState) =>
+      role === "brain" ? isBrainChildThread(t) : role === "worker" ? !isBrainChildThread(t) : false;
+    const roleActivePool =
+      role === "brain" ? remainingActiveBrain : role === "worker" ? remainingActiveWorker : null;
+
+    if (roleActivePool) {
+      for (const idx of nonRootOrder) {
+        for (const id of roleActivePool) {
+          const cand = byId.get(id);
+          if (cand && cand.slotId === idx && roleMatches(cand)) {
+            boundThreadBySlot.set(idx, cand);
+            roleActivePool.delete(id);
+            break;
+          }
+        }
       }
-      boundThreadBySlot.set(idx, assigned);
+      // Pass 1b: fallback for active children without an explicit/matched slotId (busy-slot-first).
+      for (const idx of nonRootOrder) {
+        if (boundThreadBySlot.has(idx)) continue;
+        const nextId = roleActivePool.values().next().value;
+        if (nextId) {
+          boundThreadBySlot.set(idx, byId.get(nextId) ?? null);
+          roleActivePool.delete(nextId);
+        }
+      }
+      // Pass 2: retain the most recent completed child on any still-idle slot for click-to-inspect.
+      for (const idx of nonRootOrder) {
+        if (boundThreadBySlot.has(idx)) continue;
+        const recent = inactiveChildren.find((t) => t.slotId === idx && roleMatches(t)) ?? null;
+        if (recent) {
+          boundThreadBySlot.set(idx, recent);
+        }
+      }
     }
 
     for (let phys = 0; phys < parallel; phys++) {
@@ -240,10 +279,11 @@ export function buildSwarmSummary(
       const state = slotGpuState(slot, fusion, parallel);
       const isRoot = role === "brain" && phys === 0;
       const boundThread = boundThreadBySlot.get(phys) ?? null;
+      const threadActive = Boolean(boundThread && boundThread.status === "active");
 
       let phase: SwarmLanePhase = state.gpuPhase;
       let toolName: string | null = null;
-      if (phase === "IDLE" && boundThread && boundThread.status === "active") {
+      if (phase === "IDLE" && threadActive && boundThread) {
         const tool = extractInProgressTool(boundThread);
         if (tool) {
           phase = "TOOL";
@@ -301,6 +341,7 @@ export function buildSwarmSummary(
         agentLabel,
         toolName,
         threadId: boundThread?.id ?? null,
+        threadActive,
       });
     }
   }

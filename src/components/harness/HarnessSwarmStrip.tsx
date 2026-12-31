@@ -22,6 +22,7 @@ interface Props {
   threads: Record<string, HarnessThreadState>;
   activeThreadId: string | null;
   onWatchThread?: (thread: HarnessThreadState) => void;
+  onStopThread?: (threadId?: string) => void;
 }
 
 interface ThemePalette {
@@ -217,6 +218,7 @@ export default function HarnessSwarmStrip({
   threads,
   activeThreadId,
   onWatchThread,
+  onStopThread,
 }: Props) {
   const snapshotsRef = useRef<Map<number, FusionUpdate>>(new Map());
   const entriesRef = useRef(entries);
@@ -832,6 +834,9 @@ export default function HarnessSwarmStrip({
   };
 
   const ledLanes = summary.lanes.slice(0, 10);
+  const hasActiveSubagents = summary.lanes.some(
+    (l) => !l.isRoot && l.threadActive && Boolean(l.threadId),
+  );
 
   return (
     <div ref={rootRef} className={styles.swarmStrip}>
@@ -912,7 +917,20 @@ export default function HarnessSwarmStrip({
 
       <div className={styles.scopeBay}>
         <div className={styles.scopeHeader}>
-          <span className={styles.scopeHeaderLabel}>CHANNELS</span>
+          <div className={styles.scopeHeaderLeft}>
+            <span>CHANNELS</span>
+            {hasActiveSubagents && onStopThread && (
+              <button
+                type="button"
+                className={styles.channelStopAllBtn}
+                data-native-flux-stop-all=""
+                title="Stop all running and queued subagents"
+                onClick={() => onStopThread()}
+              >
+                STOP ALL
+              </button>
+            )}
+          </div>
           {hoverReadout ? (
             <span className={styles.hoverReadout}>{hoverReadout.text}</span>
           ) : (
@@ -944,6 +962,13 @@ export default function HarnessSwarmStrip({
             <div className={styles.channelCol}>
               {summary.lanes.map((lane, i) => {
                 const targetThread = lane.threadId ? threads[lane.threadId] : undefined;
+                const watchable = Boolean(targetThread && onWatchThread);
+                const isWatched = Boolean(
+                  activeThreadId && lane.threadId && activeThreadId === lane.threadId,
+                );
+                const canStop = Boolean(
+                  !lane.isRoot && lane.threadActive && targetThread && onStopThread,
+                );
                 const isGroupBreak =
                   i > 0 && summary.lanes[i - 1].engineSlotIdx !== lane.engineSlotIdx;
                 const isHovered = hoverReadout?.laneIdx === i;
@@ -961,32 +986,62 @@ export default function HarnessSwarmStrip({
                     ? styles.laneTagWorker
                     : "";
                 const rowCls = `${styles.channelRow}${
+                  watchable ? ` ${styles.channelRowButton}` : ""
+                }${isWatched ? ` ${styles.channelRowWatched}` : ""}${
                   isGroupBreak ? ` ${styles.laneGroupDivider}` : ""
                 }${isHovered ? ` ${styles.laneHovered}` : ""}`;
                 const inner = (
                   <>
                     <span className={`${styles.channelLed} ${ledTone}`} aria-hidden="true" />
                     <span className={`${styles.laneTag} ${tagTone}`}>{lane.slotTag}</span>
+                    {canStop && targetThread && onStopThread && (
+                      <button
+                        type="button"
+                        className={styles.channelStopBtn}
+                        data-native-flux-stop={targetThread.id}
+                        title={`Stop ${lane.agentLabel ?? lane.slotTag} and release its slot`}
+                        aria-label={`Stop ${lane.agentLabel ?? lane.slotTag}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onStopThread(targetThread.id);
+                        }}
+                      >
+                        ■
+                      </button>
+                    )}
                     <span
                       className={`${styles.laneAgent} ${
-                        !lane.agentLabel ? styles.laneAgentIdle : ""
+                        !lane.agentLabel || (!lane.isRoot && !lane.threadActive)
+                          ? styles.laneAgentIdle
+                          : ""
                       }`}
                     >
                       {lane.agentLabel ?? "idle"}
                     </span>
                   </>
                 );
-                if (targetThread && onWatchThread) {
+                if (watchable && targetThread && onWatchThread) {
                   return (
-                    <button
+                    <div
                       key={lane.key}
-                      type="button"
-                      className={`${rowCls} ${styles.channelRowButton}`}
-                      title={`Watch ${lane.agentLabel ?? lane.slotTag} in split view`}
+                      role="button"
+                      tabIndex={0}
+                      className={rowCls}
+                      title={
+                        isWatched
+                          ? `Viewing ${lane.agentLabel ?? lane.slotTag}`
+                          : `Switch to ${lane.agentLabel ?? lane.slotTag}`
+                      }
                       onClick={() => onWatchThread(targetThread)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          onWatchThread(targetThread);
+                        }
+                      }}
                     >
                       {inner}
-                    </button>
+                    </div>
                   );
                 }
                 return (

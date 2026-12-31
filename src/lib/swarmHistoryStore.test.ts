@@ -34,6 +34,7 @@ function makeSummary(overrides: Partial<SwarmSummary> = {}): SwarmSummary {
         agentLabel: "ROOT",
         toolName: null,
         threadId: "root",
+        threadActive: true,
       },
       {
         key: "1:0",
@@ -53,6 +54,7 @@ function makeSummary(overrides: Partial<SwarmSummary> = {}): SwarmSummary {
         agentLabel: "w1",
         toolName: null,
         threadId: "c1",
+        threadActive: true,
       },
     ],
     totalTgTps: 180,

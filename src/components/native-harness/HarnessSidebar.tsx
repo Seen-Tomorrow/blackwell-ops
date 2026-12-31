@@ -1,7 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { formatRelativeAge } from "../../lib/harnessTypes";
-import type { NativeSessionMeta, NativeSubagentView } from "../../lib/nativeHarnessClient";
+import type { NativeSessionMeta } from "../../lib/nativeHarnessClient";
 import styles from "./NativeHarnessWorkspace.module.css";
 
 export type SidebarGroupBy = "project" | "date" | "none";
@@ -72,11 +72,6 @@ type Props = {
   onAddProject: () => void;
   onRemoveProject: (cwd: string) => void;
   onSync: () => void;
-  subagentList: NativeSubagentView[];
-  watchedAgentId: string;
-  onWatchAgent: (id: string) => void;
-  onStopSubagent: (id?: string) => void;
-  hasActiveSession: boolean;
 };
 
 type ProjectGroup = {
@@ -104,11 +99,6 @@ const HarnessSidebar = memo(function HarnessSidebar({
   onAddProject,
   onRemoveProject,
   onSync,
-  subagentList,
-  watchedAgentId,
-  onWatchAgent,
-  onStopSubagent,
-  hasActiveSession,
 }: Props) {
   const [viewMenuOpen, setViewMenuOpen] = useState(false);
   const [viewMenuPos, setViewMenuPos] = useState<{ top: number; left: number } | null>(null);
@@ -638,92 +628,6 @@ const HarnessSidebar = memo(function HarnessSidebar({
             regularSessions.map((meta) => renderSessionRow(meta, false))
           ))}
       </div>
-
-      {hasActiveSession && subagentList.length > 0 && (
-        <div className={styles.swarmSection}>
-          <div className={styles.sidebarHeader}>
-            <span className={styles.sidebarTitle}>AGENTS ({subagentList.length})</span>
-            {subagentList.some((s) => s.status === "running" || s.status === "queued") && (
-              <button
-                type="button"
-                className={styles.miniBtn}
-                data-native-stop-all-subagents=""
-                title="Stop all running and queued subagents (keeps root turn alive)"
-                onClick={() => onStopSubagent()}
-              >
-                STOP ALL
-              </button>
-            )}
-          </div>
-          <button
-            type="button"
-            className={`${styles.agentRow} ${
-              watchedAgentId === "root" ? styles.agentRowActive : ""
-            }`}
-            onClick={() => onWatchAgent("root")}
-          >
-            <span className={`${styles.agentDot} ${styles.agentDotOk}`} aria-hidden="true" />
-            <span className={styles.agentName}>Root (Brain)</span>
-            <span className={styles.agentBadge}>S0</span>
-          </button>
-          {subagentList.map((sub) => {
-            const dotTone =
-              sub.status === "running"
-                ? styles.agentDotRunning
-                : sub.status === "queued"
-                  ? styles.agentDotQueued
-                  : styles.agentDotDone;
-            const badgeTone =
-              sub.status === "running"
-                ? styles.agentBadgeRunning
-                : sub.status === "queued"
-                  ? styles.agentBadgeQueued
-                  : "";
-            const canStop = sub.status === "running" || sub.status === "queued";
-            return (
-              <div
-                key={sub.agentId}
-                className={`${styles.agentRow} ${
-                  watchedAgentId === sub.agentId ? styles.agentRowActive : ""
-                }`}
-                role="button"
-                tabIndex={0}
-                onClick={() => onWatchAgent(sub.agentId)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    onWatchAgent(sub.agentId);
-                  }
-                }}
-              >
-                <span className={`${styles.agentDot} ${dotTone}`} aria-hidden="true" />
-                <span className={styles.agentName}>{sub.name}</span>
-                <span className={`${styles.agentBadge} ${badgeTone}`}>
-                  {sub.slotId !== null
-                    ? `${sub.seatAlias ? sub.seatAlias[0] : "S"}${sub.slotId}`
-                    : sub.status === "queued" && sub.queuePosition
-                      ? `Q#${sub.queuePosition}`
-                      : sub.status.toUpperCase()}
-                </span>
-                {canStop && (
-                  <button
-                    type="button"
-                    className={styles.stopAgentBtn}
-                    data-native-stop-subagent={sub.agentId}
-                    title={`Stop ${sub.name} and release its slot`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onStopSubagent(sub.agentId);
-                    }}
-                  >
-                    ■
-                  </button>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
     </aside>
   );
 });

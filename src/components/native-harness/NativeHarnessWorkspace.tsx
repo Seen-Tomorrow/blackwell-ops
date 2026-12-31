@@ -295,7 +295,6 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
     onDeleteSession: (id: string) => void;
     onAddProject: () => void;
     onSync: () => void;
-    onStopSubagent: (id?: string) => void;
   }>({
     onCreateSession: () => {},
     onCreateSessionInProject: () => {},
@@ -305,8 +304,8 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
     onDeleteSession: () => {},
     onAddProject: () => {},
     onSync: () => {},
-    onStopSubagent: () => {},
   });
+  const stopSubagentRef = useRef<(id?: string) => void>(() => {});
   const initialPrefsSyncedRef = useRef(false);
 
   const [sessionMetas, setSessionMetas] = useState<NativeSessionMeta[]>([]);
@@ -320,6 +319,8 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
   const [diffOpen, setDiffOpen] = useState(false);
   const [planModeArmed, setPlanModeArmed] = useState(false);
   const [customCommands, setCustomCommands] = useState<NativeCustomCommandSpec[]>([]);
+  const [agentsOpen, setAgentsOpen] = useState(false);
+  const agentsRef = useRef<HTMLDivElement | null>(null);
   const [tasksOpen, setTasksOpen] = useState(false);
   const [liveTasks, setLiveTasks] = useState<NativeTaskSnapshot[]>([]);
   const tasksRef = useRef<HTMLDivElement | null>(null);
@@ -788,6 +789,24 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
   useEffect(() => {
     void refreshTasks(activeSessionId);
   }, [activeSessionId, refreshTasks]);
+
+  useEffect(() => {
+    if (!agentsOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (agentsRef.current && !agentsRef.current.contains(e.target as Node)) {
+        setAgentsOpen(false);
+      }
+    };
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") setAgentsOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [agentsOpen]);
 
   useEffect(() => {
     if (!tasksOpen) return;
@@ -1902,6 +1921,10 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
   const activeQuestion = activeSession?.pendingQuestion ?? null;
   const activeStepLimit = activeSession?.stepLimitReached ?? null;
   const planPhase = activeSession?.planPhase ?? "normal";
+  const runningSubagentCount = useMemo(
+    () => subagentList.filter((s) => s.status === "running" || s.status === "queued").length,
+    [subagentList],
+  );
   const runningTaskCount = useMemo(
     () => liveTasks.filter((t) => t.status === "running").length,
     [liveTasks],
@@ -1921,8 +1944,8 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
     onDeleteSession: (id) => void handleDeleteSession(id),
     onAddProject: () => void handleAddProject(),
     onSync: () => void refreshMetadata(),
-    onStopSubagent: (id) => void handleStopSubagent(id),
   };
+  stopSubagentRef.current = (id?: string) => void handleStopSubagent(id);
 
   const sidebarOnCreateSession = useCallback(
     () => sidebarHandlersRef.current.onCreateSession(),
@@ -1950,10 +1973,7 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
   );
   const sidebarOnAddProject = useCallback(() => sidebarHandlersRef.current.onAddProject(), []);
   const sidebarOnSync = useCallback(() => sidebarHandlersRef.current.onSync(), []);
-  const sidebarOnStopSubagent = useCallback(
-    (id?: string) => sidebarHandlersRef.current.onStopSubagent(id),
-    [],
-  );
+  const handleStopSubagentCb = useCallback((id?: string) => stopSubagentRef.current(id), []);
 
   const policyMode = status?.policyMode ?? "ask";
   const policyBadgeClass =
@@ -1982,6 +2002,7 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
         threads={fusionThreads}
         activeThreadId={watchedSubagent ? watchedSubagent.agentId : activeSessionId}
         onWatchThread={handleWatchThread}
+        onStopThread={handleStopSubagentCb}
       />
 
       <div
@@ -2008,11 +2029,6 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
               onAddProject={sidebarOnAddProject}
               onRemoveProject={handleRemoveSavedProject}
               onSync={sidebarOnSync}
-              subagentList={subagentList}
-              watchedAgentId={watchedAgentId}
-              onWatchAgent={setWatchedAgentId}
-              onStopSubagent={sidebarOnStopSubagent}
-              hasActiveSession={Boolean(activeSession)}
             />
             <div
               className={styles.sidebarResizer}
@@ -2119,6 +2135,136 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
                 </svg>
                 <span>{elevating ? "UAC…" : status?.elevated ? "ADMIN" : "STD"}</span>
               </button>
+
+              {activeSession && subagentList.length > 0 && (
+                <div ref={agentsRef} className={styles.popoverWrap}>
+                  <button
+                    type="button"
+                    className={`${styles.topPillBtn} ${
+                      runningSubagentCount > 0
+                        ? styles.pillBtnActive
+                        : watchedSubagent
+                          ? styles.pillBtnAccent
+                          : ""
+                    }`}
+                    data-native-agents-trigger=""
+                    aria-expanded={agentsOpen}
+                    title="View and switch between Root and session subagents"
+                    onClick={() => setAgentsOpen((v) => !v)}
+                  >
+                    {runningSubagentCount > 0
+                      ? `AGENTS ${runningSubagentCount}/${subagentList.length}`
+                      : `AGENTS ${subagentList.length}`}
+                  </button>
+                  {agentsOpen && (
+                    <div
+                      className={styles.headerPopover}
+                      data-native-agents-popover=""
+                      role="dialog"
+                      aria-label="Session agents"
+                    >
+                      <div className={styles.sidebarHeader}>
+                        <span className={styles.sidebarTitle}>
+                          AGENTS ({subagentList.length})
+                        </span>
+                        {runningSubagentCount > 0 && (
+                          <button
+                            type="button"
+                            className={styles.miniBtn}
+                            data-native-stop-all-subagents=""
+                            title="Stop all running and queued subagents (keeps root turn alive)"
+                            onClick={() => void handleStopSubagent()}
+                          >
+                            STOP ALL
+                          </button>
+                        )}
+                      </div>
+                      <div className={styles.popoverList}>
+                        <button
+                          type="button"
+                          className={`${styles.agentRow} ${
+                            watchedAgentId === "root" ? styles.agentRowActive : ""
+                          }`}
+                          onClick={() => {
+                            setWatchedAgentId("root");
+                            setAgentsOpen(false);
+                          }}
+                        >
+                          <span
+                            className={`${styles.agentDot} ${styles.agentDotOk}`}
+                            aria-hidden="true"
+                          />
+                          <span className={styles.agentName}>Root (Brain)</span>
+                          <span className={styles.agentBadge}>S0</span>
+                        </button>
+                        {subagentList.map((sub) => {
+                          const dotTone =
+                            sub.status === "running"
+                              ? styles.agentDotRunning
+                              : sub.status === "queued"
+                                ? styles.agentDotQueued
+                                : styles.agentDotDone;
+                          const badgeTone =
+                            sub.status === "running"
+                              ? styles.agentBadgeRunning
+                              : sub.status === "queued"
+                                ? styles.agentBadgeQueued
+                                : "";
+                          const canStop = sub.status === "running" || sub.status === "queued";
+                          return (
+                            <div
+                              key={sub.agentId}
+                              className={`${styles.agentRow} ${
+                                watchedAgentId === sub.agentId ? styles.agentRowActive : ""
+                              }`}
+                              role="button"
+                              tabIndex={0}
+                              onClick={() => {
+                                setWatchedAgentId(sub.agentId);
+                                setAgentsOpen(false);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === " ") {
+                                  e.preventDefault();
+                                  setWatchedAgentId(sub.agentId);
+                                  setAgentsOpen(false);
+                                }
+                              }}
+                            >
+                              <span
+                                className={`${styles.agentDot} ${dotTone}`}
+                                aria-hidden="true"
+                              />
+                              <span className={styles.agentName}>{sub.name}</span>
+                              <span className={`${styles.agentBadge} ${badgeTone}`}>
+                                {sub.slotId !== null
+                                  ? `${sub.seatAlias ? sub.seatAlias[0] : "S"}${sub.slotId}`
+                                  : sub.status === "queued" && sub.queuePosition
+                                    ? `Q#${sub.queuePosition}`
+                                    : sub.status.toUpperCase()}
+                              </span>
+                              {canStop && (
+                                <button
+                                  type="button"
+                                  className={styles.stopAgentBtn}
+                                  data-native-stop-subagent={sub.agentId}
+                                  title={`Stop ${sub.name} and release its slot`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void handleStopSubagent(sub.agentId);
+                                  }}
+                                >
+                                  ■
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {liveTasks.length > 0 && (
                 <div ref={tasksRef} className={styles.popoverWrap}>

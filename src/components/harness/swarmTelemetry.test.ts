@@ -251,4 +251,52 @@ describe("buildSwarmSummary", () => {
     expect(summary.lanes[2]?.toolName).toBe("fs_batch");
     expect(summary.toolSlots).toBe(1);
   });
+
+  it("binds exact slotId for active subagents and retains the most recent completed subagent on idle slots", () => {
+    const entries = [makeEntry(0, "BRAIN", 8888, 1), makeEntry(1, "WORKER", 8889, 2)];
+    const snapshots = new Map<number, FusionUpdate>();
+    const threads: Record<string, HarnessThreadState> = {
+      root: makeThread({ id: "root", seatId: "seat:0", parentThreadId: null, status: "active" }),
+      oldW0: makeThread({
+        id: "old-w0",
+        seatId: "seat:1",
+        parentThreadId: "root",
+        agentRole: "worker",
+        agentNickname: "wave1-zig",
+        status: "idle",
+        slotId: 0,
+        updatedAt: 100,
+      }),
+      newW0: makeThread({
+        id: "new-w0",
+        seatId: "seat:1",
+        parentThreadId: "root",
+        agentRole: "worker",
+        agentNickname: "wave2-web",
+        status: "idle",
+        slotId: 0,
+        updatedAt: 200,
+      }),
+      liveW1: makeThread({
+        id: "live-w1",
+        seatId: "seat:1",
+        parentThreadId: "root",
+        agentRole: "worker",
+        agentNickname: "live-tools",
+        status: "active",
+        slotId: 1,
+        updatedAt: 300,
+      }),
+    };
+
+    const summary = buildSwarmSummary(entries, snapshots, threads, "root");
+    expect(summary.lanes[1]?.agentLabel).toBe("wave2-web");
+    expect(summary.lanes[1]?.threadId).toBe("new-w0");
+    expect(summary.lanes[1]?.threadActive).toBe(false);
+    expect(summary.lanes[1]?.phase).toBe("IDLE");
+
+    expect(summary.lanes[2]?.agentLabel).toBe("live-tools");
+    expect(summary.lanes[2]?.threadId).toBe("live-w1");
+    expect(summary.lanes[2]?.threadActive).toBe(true);
+  });
 });
