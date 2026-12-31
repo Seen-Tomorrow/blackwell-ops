@@ -675,7 +675,10 @@ fn discover_xlsx_sheets(archive: &mut ZipArchive<File>) -> Result<Vec<(String, S
         let Ok(entry) = archive.by_index(i) else {
             continue;
         };
-        let ename = entry.name().to_string();
+        let Ok(ename) = entry.name() else {
+            continue;
+        };
+        let ename = ename.into_owned();
         if let Some(num) = parse_numbered_xml_entry(&ename, "xl/worksheets/sheet", ".xml") {
             found.push((num, ename));
         }
@@ -876,7 +879,10 @@ fn extract_pptx(path: &Path, name: &str, size_bytes: u64, out: &mut OutputBuf) -
         let Ok(entry) = archive.by_index(i) else {
             continue;
         };
-        let ename = entry.name().to_string();
+        let Ok(ename) = entry.name() else {
+            continue;
+        };
+        let ename = ename.into_owned();
         if let Some(num) = parse_numbered_xml_entry(&ename, "ppt/slides/slide", ".xml") {
             slides.push((num, ename));
         }
