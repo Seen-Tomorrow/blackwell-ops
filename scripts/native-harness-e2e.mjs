@@ -52,6 +52,7 @@ const { values, positionals } = parseArgs({
     shot: { type: "string" },
     "shot-popover": { type: "string" },
     "shot-diff": { type: "string" },
+    "keep-sessions": { type: "boolean", default: false },
   },
 });
 
@@ -737,6 +738,7 @@ async function runScenario(cdp, seats, name) {
       ok: true,
       elapsedMs: Date.now() - t0,
       sessionId,
+      sandbox,
       metrics,
       consoleErrors: [...cdp.consoleErrors],
     };
@@ -746,6 +748,7 @@ async function runScenario(cdp, seats, name) {
       ok: false,
       elapsedMs: Date.now() - t0,
       sessionId,
+      sandbox,
       error: err instanceof Error ? err.message : String(err),
       consoleErrors: [...cdp.consoleErrors],
       exceptions: [...cdp.exceptions],
@@ -890,6 +893,7 @@ async function main() {
           ? ["coding", "checkpoint-undo", "approval", "win-diag", "cancel", "steer", "swarm"]
           : [suite];
     const results = [];
+    try {
 
     for (const sc of plan) {
       console.log(`\n=== Running scenario: ${sc} ===`);
@@ -986,6 +990,31 @@ async function main() {
 
     if (!overallPass) {
       process.exitCode = 1;
+    }
+    } finally {
+      if (!values["keep-sessions"]) {
+        for (const r of results) {
+          if (r.sessionId) {
+            await cdp
+              .invokeTauri("native_harness_session_delete", { sessionId: r.sessionId })
+              .catch(() => {});
+          }
+          if (r.sandbox) {
+            try {
+              fs.rmSync(r.sandbox, { recursive: true, force: true });
+            } catch {
+              // ignore cleanup errors on locked temp files
+            }
+          }
+        }
+        await cdp
+          .evalJson(`(() => {
+            const syncBtn = Array.from(document.querySelectorAll('[data-native-workspace] button'))
+              .find((b) => b.textContent?.trim() === 'SYNC');
+            syncBtn?.click();
+          })()`)
+          .catch(() => {});
+      }
     }
   } finally {
     cdp.close();

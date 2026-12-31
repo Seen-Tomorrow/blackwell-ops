@@ -108,6 +108,8 @@ export const KEYS = {
   harnessSidebarWidth: `${STORAGE_PREFIX}harness-sidebar-width`,
   /** Native Rust harness: main chat pane font size in px (11-20, default 14). */
   harnessChatFontSize: `${STORAGE_PREFIX}harness-chat-font-size`,
+  /** Native Rust harness: max width preset ("narrow" | "default" | "wide" | "fill"). */
+  harnessChatWidth: `${STORAGE_PREFIX}harness-chat-width`,
   /** Native Rust harness: security policy mode ("readonly" | "ask" | "block" | "allow"). */
   harnessDeleteGuard: `${STORAGE_PREFIX}harness-delete-guard`,
   /** Native Rust harness: multi-agent routing mode ("worker_pool" | "tiered" | "brain_first"). */

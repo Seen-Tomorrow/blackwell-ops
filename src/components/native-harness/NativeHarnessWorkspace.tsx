@@ -228,6 +228,22 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
     const saved = Number(readStorage(KEYS.harnessChatFontSize));
     return Number.isFinite(saved) && saved >= 11 && saved <= 20 ? saved : 14;
   });
+  const [chatWidth, setChatWidth] = useState<"narrow" | "default" | "wide" | "fill">(() => {
+    const saved = readStorage(KEYS.harnessChatWidth);
+    return saved === "narrow" || saved === "wide" || saved === "fill" ? saved : "default";
+  });
+  const updateChatWidth = useCallback((mode: "narrow" | "default" | "wide" | "fill") => {
+    setChatWidth(mode);
+    writeStorage(KEYS.harnessChatWidth, mode);
+  }, []);
+  const chatMaxWidthCss =
+    chatWidth === "narrow"
+      ? "720px"
+      : chatWidth === "wide"
+        ? "1180px"
+        : chatWidth === "fill"
+          ? "100%"
+          : "920px";
   const [pinnedIds, setPinnedIds] = useState<string[]>(() => {
     const saved = readJsonStorage<string[]>(KEYS.harnessPinnedThreads);
     return Array.isArray(saved) ? saved.filter((id) => typeof id === "string") : [];
@@ -1817,7 +1833,10 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
 
         <section
           className={styles.mainPane}
-          style={{ ["--harness-chat-size" as string]: `${chatFontSize}px` }}
+          style={{
+            ["--harness-chat-size" as string]: `${chatFontSize}px`,
+            ["--harness-chat-max-w" as string]: chatMaxWidthCss,
+          }}
         >
           <header className={styles.topBar}>
             <div className={styles.topBarLeft}>
@@ -2529,6 +2548,27 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
                           </div>
                         )}
                       </div>
+                    </div>
+                    <div className={styles.widthSegGroup} role="group" aria-label="Conversation width">
+                      {(
+                        [
+                          ["narrow", "Narrow"],
+                          ["default", "Default"],
+                          ["wide", "Wide"],
+                          ["fill", "Fill"],
+                        ] as const
+                      ).map(([mode, label]) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          className={`${styles.widthSegBtn} ${
+                            chatWidth === mode ? styles.widthSegBtnActive : ""
+                          }`}
+                          onClick={() => updateChatWidth(mode)}
+                        >
+                          {label}
+                        </button>
+                      ))}
                     </div>
                     <span className={styles.composerContextMeta}>
                       {workspaceRoots.length > 1

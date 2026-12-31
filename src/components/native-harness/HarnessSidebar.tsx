@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { formatRelativeAge } from "../../lib/harnessTypes";
 import type { NativeSessionMeta, NativeSubagentView } from "../../lib/nativeHarnessClient";
 import styles from "./NativeHarnessWorkspace.module.css";
@@ -110,28 +111,51 @@ export default function HarnessSidebar({
   hasActiveSession,
 }: Props) {
   const [viewMenuOpen, setViewMenuOpen] = useState(false);
+  const [viewMenuPos, setViewMenuPos] = useState<{ top: number; left: number } | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [projectsSectionOpen, setProjectsSectionOpen] = useState(true);
   const [expandedProjects, setExpandedProjects] = useState<Record<string, boolean>>({});
-  const viewMenuRef = useRef<HTMLDivElement | null>(null);
+  const viewBtnRef = useRef<HTMLButtonElement | null>(null);
+  const viewPopupRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!viewMenuOpen) return;
     const onDown = (e: MouseEvent) => {
-      if (viewMenuRef.current && !viewMenuRef.current.contains(e.target as Node)) {
-        setViewMenuOpen(false);
+      const target = e.target as Node;
+      if (viewBtnRef.current?.contains(target) || viewPopupRef.current?.contains(target)) {
+        return;
       }
+      setViewMenuOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setViewMenuOpen(false);
     };
+    const onResize = () => setViewMenuOpen(false);
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
+    window.addEventListener("resize", onResize);
     return () => {
       document.removeEventListener("mousedown", onDown);
       document.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", onResize);
     };
   }, [viewMenuOpen]);
+
+  const toggleViewMenu = () => {
+    if (viewMenuOpen) {
+      setViewMenuOpen(false);
+      return;
+    }
+    const rect = viewBtnRef.current?.getBoundingClientRect();
+    if (rect) {
+      const top = Math.min(rect.bottom + 5, window.innerHeight - 250);
+      const left = Math.min(Math.max(8, rect.left), window.innerWidth - 252);
+      setViewMenuPos({ top, left });
+    } else {
+      setViewMenuPos({ top: 120, left: 16 });
+    }
+    setViewMenuOpen(true);
+  };
 
   const pinnedSet = useMemo(() => new Set(pinnedIds), [pinnedIds]);
   const collapsedSet = useMemo(
@@ -335,16 +359,18 @@ export default function HarnessSidebar({
           <button type="button" className={styles.miniBtn} onClick={onSync}>
             SYNC
           </button>
-          <div ref={viewMenuRef} className={styles.popoverWrap}>
+          <div className={styles.popoverWrap}>
             <button
+              ref={viewBtnRef}
               type="button"
               className={`${styles.sidebarIconBtn} ${
                 viewMenuOpen || hasActiveFilter ? styles.sidebarIconBtnActive : ""
               }`}
+              data-native-view-options-trigger=""
               aria-label="Conversation view options"
               aria-expanded={viewMenuOpen}
               title="Group, sort & filter conversations"
-              onClick={() => setViewMenuOpen((v) => !v)}
+              onClick={toggleViewMenu}
             >
               <svg
                 width="13"
@@ -365,76 +391,86 @@ export default function HarnessSidebar({
                 <circle cx="10" cy="18" r="2" />
               </svg>
             </button>
-            {viewMenuOpen && (
-              <div className={styles.viewMenu} role="dialog" aria-label="Conversation view options">
-                <div className={styles.viewSearchRow}>
-                  <input
-                    type="text"
-                    className={styles.viewSearchInput}
-                    placeholder="Filter conversations…"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                  />
-                  {searchQuery && (
-                    <button
-                      type="button"
-                      className={styles.miniBtn}
-                      aria-label="Clear filter"
-                      onClick={() => setSearchQuery("")}
-                    >
-                      ×
-                    </button>
-                  )}
-                </div>
-
-                <div className={styles.viewMenuSection}>
-                  <span className={styles.viewMenuLabel}>Group by</span>
-                  <div className={styles.viewSegRow}>
-                    {(["project", "date", "none"] as SidebarGroupBy[]).map((mode) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        className={`${styles.viewSegBtn} ${
-                          viewPrefs.groupBy === mode ? styles.viewSegBtnActive : ""
-                        }`}
-                        onClick={() => onChangeViewPrefs({ ...viewPrefs, groupBy: mode })}
-                      >
-                        {mode === "project" ? "Project" : mode === "date" ? "Date" : "None"}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className={styles.viewMenuSection}>
-                  <span className={styles.viewMenuLabel}>Sort by</span>
-                  <div className={styles.viewSegRow}>
-                    {(["updated", "created", "title"] as SidebarSortBy[]).map((mode) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        className={`${styles.viewSegBtn} ${
-                          viewPrefs.sortBy === mode ? styles.viewSegBtnActive : ""
-                        }`}
-                        onClick={() => onChangeViewPrefs({ ...viewPrefs, sortBy: mode })}
-                      >
-                        {mode === "updated" ? "Updated" : mode === "created" ? "Created" : "Title"}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  className={styles.viewToggleRow}
-                  onClick={() =>
-                    onChangeViewPrefs({ ...viewPrefs, showSubtitle: !viewPrefs.showSubtitle })
-                  }
+            {viewMenuOpen &&
+              viewMenuPos &&
+              createPortal(
+                <div
+                  ref={viewPopupRef}
+                  className={styles.viewMenu}
+                  data-native-view-options-menu=""
+                  role="dialog"
+                  aria-label="Conversation view options"
+                  style={{ top: `${viewMenuPos.top}px`, left: `${viewMenuPos.left}px` }}
                 >
-                  <span>Folder subtitle</span>
-                  <strong>{viewPrefs.showSubtitle ? "ON" : "OFF"}</strong>
-                </button>
-              </div>
-            )}
+                  <div className={styles.viewSearchRow}>
+                    <input
+                      type="text"
+                      className={styles.viewSearchInput}
+                      placeholder="Filter conversations…"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                    />
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        className={styles.miniBtn}
+                        aria-label="Clear filter"
+                        onClick={() => setSearchQuery("")}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+
+                  <div className={styles.viewMenuSection}>
+                    <span className={styles.viewMenuLabel}>Group by</span>
+                    <div className={styles.viewSegRow}>
+                      {(["project", "date", "none"] as SidebarGroupBy[]).map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          className={`${styles.viewSegBtn} ${
+                            viewPrefs.groupBy === mode ? styles.viewSegBtnActive : ""
+                          }`}
+                          onClick={() => onChangeViewPrefs({ ...viewPrefs, groupBy: mode })}
+                        >
+                          {mode === "project" ? "Project" : mode === "date" ? "Date" : "None"}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className={styles.viewMenuSection}>
+                    <span className={styles.viewMenuLabel}>Sort by</span>
+                    <div className={styles.viewSegRow}>
+                      {(["updated", "created", "title"] as SidebarSortBy[]).map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          className={`${styles.viewSegBtn} ${
+                            viewPrefs.sortBy === mode ? styles.viewSegBtnActive : ""
+                          }`}
+                          onClick={() => onChangeViewPrefs({ ...viewPrefs, sortBy: mode })}
+                        >
+                          {mode === "updated" ? "Updated" : mode === "created" ? "Created" : "Title"}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    className={styles.viewToggleRow}
+                    onClick={() =>
+                      onChangeViewPrefs({ ...viewPrefs, showSubtitle: !viewPrefs.showSubtitle })
+                    }
+                  >
+                    <span>Folder subtitle</span>
+                    <strong>{viewPrefs.showSubtitle ? "ON" : "OFF"}</strong>
+                  </button>
+                </div>,
+                document.body,
+              )}
           </div>
         </div>
       </div>

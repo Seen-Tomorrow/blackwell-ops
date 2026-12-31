@@ -116,11 +116,9 @@
 }
 
 .viewMenu {
-  position: absolute;
-  top: calc(100% + 5px);
-  left: 0;
-  z-index: 65;
-  width: 236px;
+  position: fixed;
+  z-index: 1200;
+  width: 240px;
   padding: 9px;
   border-radius: 9px;
   border: 1px solid var(--border-strong);
@@ -273,6 +271,7 @@
   display: flex;
   align-items: center;
   gap: 2px;
+  height: 26px;
   padding-right: 2px;
 }
 
@@ -406,6 +405,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  height: 22px;
   min-width: 0;
 }
 
@@ -413,7 +413,7 @@
   font-family: var(--font-sans);
   font-size: var(--type-sm);
   font-weight: 500;
-  line-height: 1.35;
+  line-height: 22px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -438,6 +438,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
+  height: 20px;
   flex-shrink: 0;
   min-width: 24px;
 }
@@ -1062,7 +1063,7 @@
 }
 
 .timelineInner {
-  max-width: 880px;
+  max-width: var(--harness-chat-max-w, 920px);
   width: 100%;
   margin: 0 auto;
   display: flex;
@@ -1704,7 +1705,7 @@
 }
 
 .composerInner {
-  max-width: 880px;
+  max-width: var(--harness-chat-max-w, 920px);
   width: 100%;
   margin: 0 auto;
   display: flex;
@@ -1726,11 +1727,44 @@
 }
 
 .composerContextBar {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
   padding: 4px 8px;
+}
+
+.widthSegGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  padding: 2px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--bg) 70%, transparent);
+}
+
+.widthSegBtn {
+  font-family: var(--font-sans);
+  font-size: var(--type-micro);
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.widthSegBtn:hover {
+  color: var(--text);
+}
+
+.widthSegBtnActive {
+  background: color-mix(in srgb, var(--surface-raised) 95%, var(--accent) 12%);
+  color: var(--text);
+  font-weight: 600;
 }
 
 .composerContextLeft {
@@ -1784,6 +1818,7 @@
 }
 
 .composerContextMeta {
+  justify-self: end;
   font-family: var(--font-mono);
   font-size: var(--type-hairline);
   color: var(--text-muted);
