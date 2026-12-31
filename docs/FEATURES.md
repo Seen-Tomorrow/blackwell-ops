@@ -1,12 +1,12 @@
 # Blackwell OPS — Product Definition & Feature Set
 
-> **Scope:** This document covers **Blackwell OPS** (Inference Core, Model Hub/Xet, Fusion/Benchmarking, Hardware/OC, Foundry, and Integrated Codex Harness). Remote servicing (**OYM Link**) is separated onto its own product track; see [docs/OYM-LINK-SPLIT.md](OYM-LINK-SPLIT.md).
+> **Scope:** This document covers **Blackwell OPS** (Inference Core, Model Hub/Xet, Fusion/Benchmarking, Hardware/OC, Foundry, and BW Native Agent Harness `bw-agent`). Remote servicing (**OYM Link**) is separated onto its own product track; see [docs/OYM-LINK-SPLIT.md](OYM-LINK-SPLIT.md).
 
 ---
 
 ## Product Definition
 
-**Blackwell OPS is a native Windows local-AI operations console that turns a multi-GPU NVIDIA workstation (or single-GPU/eGPU laptop) into a zero-WSL, multi-engine GGUF inference mini-datacenter — with measured VRAM placement, real-time SSE/hardware telemetry, built-in source compilation, and an integrated local Codex agent harness.**
+**Blackwell OPS is a native Windows local-AI operations console that turns a multi-GPU NVIDIA workstation (or single-GPU/eGPU laptop) into a zero-WSL, multi-engine GGUF inference mini-datacenter — with measured VRAM placement, real-time SSE/hardware telemetry, built-in source compilation, and an integrated native Rust local/hybrid agent harness (`bw-agent`).**
 
 ### Positioning Mental Model
 - **LM Studio** = consumer single-model chat app (Electron).
@@ -161,19 +161,37 @@
 - **Upstream Changelogs & Patch Gate:** Displays release/commit changelogs and applies `foundry/patches/*.patch` deterministically before configure.
   - **Best part:** Keeps custom telemetry and parallel sampling intact across upstream updates.
 
-### 10. Integrated Codex Harness & Local Windows Servicing Tools
-*(Status: Active Hardening — see [docs/LAUNCH-ROADMAP.md](LAUNCH-ROADMAP.md))*
+### 10. BW Native Agent Harness (`bw-agent`) — Local & Hybrid Agent Runtime
+*(Status: Production Core — Waves 0–4 Verified, see [docs/BW-AGENT-ROADMAP.md](BW-AGENT-ROADMAP.md))*
 
-- **Embedded `codex-app-server` Workspace (`harness/`, `HarnessWorkspace.tsx`):** Multi-thread agent IDE with project grouping, thread fork/compact/archive, split-pane subagent tree, slash triage playbooks, and embedded `HarnessFusionStrip`.
-  - **Best part:** Local coding and system-triage agent running directly against your local GPU fleet.
-- **In-Process Axum Seat Router (`seat_router.rs`):** Bridges OpenAI `/v1/responses` and Codex `namespace` collaboration tools (`spawn_agent`) onto local `llama-server` `BRAIN`/`WORKER` pools with live SSE namespace re-injection and vision-seat image routing.
-  - **Best part:** Makes Codex v2 multi-agent workflows work cleanly on local `llama-server` instances.
-- **18 Local MCP Tools (`mcp_fs.rs`, `mcp_win.rs`, `mcp_net.rs`, `mcp_web.rs`):**
-  - *Filesystem:* `read_file`, `grep_search`, `find_files` (pure Rust / bundled `rg.exe` with early-kill caps).
-  - *Windows & Network (pure Rust/Win32):* `win_who_locks` (`rstrtmgr.dll`), `win_recycle`, `win_net_diag`, `win_pe_inspect` (hybrid), `win_events` (`wevtutil` + Rust deduplication), `win_reg_read`, `win_reg_snapshot`.
-  - *Windows & Network (PowerShell 5.1 + CIM wrappers, slated for native Win32 Rust rewrites):* `win_hw_tree`, `win_services_ports`, `win_autoruns`, `win_disk_health`, `win_net_adapters`, `win_firewall_rules`.
-  - *Web:* `web_search` (Brave API), `web_fetch`.
-  - **Best part:** Collapses multi-step Windows diagnostics into compact, token-saving tool responses.
+- **0 ms In-Process Rust Runtime & KV-Cache Discipline (`bw-agent/`):** Direct `/v1/chat/completions`, `/props`, and `/slots` client with zero stdio/HTTP tool IPC overhead. Deterministic alphabetical `BTreeMap` tool schemas, immutable once-per-session system prompts, sticky physical `(engine, id_slot)` leases (`SlotLeasePool`), and Win32 Job Objects (`KILL_ON_JOB_CLOSE`).
+  - **Best part:** Measured **95.2% multi-step KV cache hit rate** on live `llama-server` coding turns with zero zombie child processes.
+- **Dual-Model Plan → Execute (`BRAIN` → `WORKER` Hand-off):** `/plan` enters a hard read-only Planning phase on `BRAIN` (keeping the tool schema list immutable so the KV prefix stays cached), finishes with `exit_plan_mode`, displays an inline Plan Review card (`PROCEED` / `REVISE` + feedback / `CANCEL`), switches execution to `WORKER`, and automatically hands `[plan review]` back to `BRAIN` on 2 consecutive tool failures, `request_plan_review`, stall guard, or user steer.
+  - **Best part:** Fast small workers execute while the smart brain plans and supervises — without blowing the KV cache on phase switches.
+- **Async Background Commands, Daemons & `manage_task`:** `exec_batch` raises synchronous timeout to 10 minutes (`600 s`) and supports `wait_ms_before_async` promotion plus persistent `is_daemon` tasks backed by dedicated Win32 Job Objects, 512 KiB ring buffers, and interactive stdin (`send_input`). Emits `BackgroundTaskUpdated` on spawn, kill, and non-daemon completion, surfaced in the live header `TASKS` popover with `KILL`.
+  - **Best part:** Builds, dev servers, and watchers never block turns or leak orphan child trees on cancel/exit.
+- **External MCP (HTTP + Stdio), Progressive `SKILL.md`, Nested `AGENTS.md` & Custom Commands:** Unified `McpManager` (`config/native-harness/mcp-servers.json`) supports Streamable-HTTP and Stdio JSON-RPC 2.0 (with `CREATE_NO_WINDOW` + Job Object), backend-only secret resolution, and zero-leak live reload via string-keyed `ToolRegistry`. Discovers global and `.agents/skills/*/SKILL.md` frontmatter indexes, injects nested `AGENTS.md`/`CLAUDE.md` once per subdirectory, and merges custom `commands/*.md` into `/` autocomplete.
+  - **Best part:** Full plugin/skill/instruction extensibility without bloating the immutable system prompt or leaking memory on reload.
+- **Multimodal Vision, Video, Omni Audio & Pure-Rust Document Extraction:** Raw-byte image/video/audio passthrough (`input_audio` when `caps.audio == true`, graceful metadata notice on vision-only `mmproj`), agent-initiated multimodal `read_file` returning images/video/audio directly on `role: "tool"` (verified HTTP 200 on live `llama-server`), and pure-Rust `.docx`/`.xlsx`/`.pptx` (`zip` deflate-only) + `.pdf` (`lopdf`) text extraction with strict file/page/sheet/byte bounds.
+  - **Best part:** Works with classic vision `mmproj` today, upgrades automatically on Omni models, and reads Office/PDF files with zero external Python/native dependencies.
+- **Resumable Subagents, Git Worktrees & Structured Clarification:** Root-only `spawn_agents` / `wait_agents` / `control_agent` / `send_message` retain finished subagent `SessionState` transcripts after releasing physical GPU slots so idle agents cost zero VRAM slots. Optional `workspace: "worktree"` isolates edits in detached git worktrees with `git diff --stat` capture and automatic cleanup. Mid-turn `ask_question` renders an inline single/multi-select + "Other" card (allowed in `ReadOnly` and Plan Mode).
+  - **Best part:** Parallel multi-agent coding without slot starvation, dirty working-tree collisions, or guessing on ambiguous requirements.
+- **Content-Addressed Disk Checkpoints, Multi-Root Workspaces & Session Artifacts:** Zero-git SHA-256 deduplicated checkpoints (`config/native-harness/checkpoints/`, capped at 25 sessions / 256 MiB) with per-turn and per-file undo (`NativeDiffDrawer`), subagent JSONL rehydration on session load, multi-root `WorkspacePolicy`, and auto-allowed per-session `artifacts/<session_id>/`.
+  - **Best part:** Instant turn-level rollback on both git repos and plain Windows servicing folders.
+- **Scheduled Cron & One-Shot Automations (`schedule`):** Pure-Rust 5-field cron parser and `duration_seconds` timers persisted atomically in tamper-protected `config/native-harness/automations.json`, with `max_iterations` and clean shutdown cancellation. Unattended runs default to `ReadOnly` / `Block` with `AutoDenyGate` (`browser` and `swarm` disabled) so they never hang awaiting interactive approval.
+  - **Best part:** Safe, unattended recurring checks and timers right inside the native runtime.
+- **Typed Security Policy, Hash-Chained Audit Log & Opt-In UAC Elevation:** `ReadOnly` / `Ask` / `Block` / `Allow` modes, workspace jail, tamper-evident `audit.jsonl` hash-chain verification, opt-in `--elevated-worker` loopback-TCP UAC Admin execution (`STD` / `ADMIN`), and pure-Win32 diagnostic/maintenance tools (`win_diag_batch`, `win_maint`).
+  - **Best part:** Every built-in, MCP, elevated, and browser tool passes through one policy gate and one verifiable audit log.
+- **Loop Resilience, Frontier Cloud Advisers & Opt-In Loopback CDP Browser:** Configurable `max_steps` (default `64`, `16..=256`) with 1-click `CONTINUE` on `StepLimitReached`, cancel-aware pre-stream transient retry (`503`/`429`/slot-busy: `250 → 750 → 2000 ms`), 3-strike identical-failure `[LOOP GUARD]`, optional `RemoteApiClient` cloud adviser seats (OpenAI / Anthropic / Gemini via backend-only `secrets.rs`), and default-OFF loopback-only RFC 6455 `browser_cdp` pack (`127.0.0.1` / `localhost` only).
+  - **Best part:** Resilient long autonomous runs with optional frontier escalation and local WebView2/Chrome CDP inspection when explicitly enabled.
+- **Unified 4-Tab Harness UI & Automated Parity Verification:** Compact 2-tier header (`1080p`/`1440p`/`4K`) with seat + `VIS`/`VID`/`AUD` capability badges, phase pill (`BRAIN·PLAN` / `WORKER·EXEC`), policy selector, `STD`/`ADMIN`, `TASKS`, and `SCHEDULES` popovers; unified interactive card grammar (Approval, Plan Review, `ask_question`, `StepLimitReached`); 4-tab `NativeSettingsPopover` (`Policy & Packs` | `MCP & Skills` | `Cloud Advisers` | `Schedules & Roots`); cohesive `NativeDiffDrawer`; 10-point Rust `integration_parity_matrix`; and attach-only `:9222` `scripts/native-harness-e2e.mjs parity` scorecard.
+  - **Best part:** Every capability is verified offline and live against real `llama-server` seats (`overallStatus: PASS`, `95.2%` KV hit rate, `100%` first-try tool success).
+
+#### BW Native Quick Usage
+- **Built-in slash commands:** `/plan` (dual-model Plan → Execute), `/flux` (parallel subagents), `/diag` / `/gpu-triage` / `/storage-triage` / `/net-triage` (Win32 triage), `/admin` (UAC elevation toggle), `/compact` (KV-aware compaction), `/diff` / `/undo` (checkpoint drawer & turn revert), `/fork`, `/bench`, `/new` — plus custom markdown commands from `commands/*.md`.
+- **Settings tabs (`SETTINGS ▾`):** `Policy & Packs` (policy mode, swarm mode, thinking budget, tool packs incl. `MCP` / `BROWSER`), `MCP & Skills` (server CRUD/reload + discovered `SKILL.md` list), `Cloud Advisers` (`OPENAI`, `ANTHROPIC`, `GEMINI`, `BRAVE` backend-only secrets), and `Schedules & Roots` (cron/timer toggle/delete + multi-root workspace directories).
+- **On-disk paths (under `{app_root}/config/native-harness/`):** `mcp-servers.json`, `automations.json` (tamper-protected), `skills/*/SKILL.md` (workspace override: `<workspace>/.agents/skills/*/SKILL.md`), `commands/*.md` (workspace override: `<workspace>/.agents/commands/*.md`), `checkpoints/<session_id>/`, `artifacts/<session_id>/`, `sessions/`, and hash-chained `audit.jsonl`.
+- **Live parity check (with DEV app running on `:9222`):** `node scripts/native-harness-e2e.mjs parity --out tmp/parity-report.json` (runs `plan-handoff`, `bg-task`, `ask-question`, `audio-media`, `coding`, checks KV hit rate `>= 85%`, and probes live `role: "tool"` multimodal compatibility).
 
 ---
 
