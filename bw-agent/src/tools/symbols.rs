@@ -140,13 +140,17 @@ impl SymbolIndex {
         let cap = max_results.clamp(1, CAP_MAX_RESULTS);
         let q_raw = query.trim();
         // Support qualified queries like `engine.open` or `Engine::open` by matching the leaf too.
-        let q_full = q_raw.to_ascii_lowercase();
-        let q_leaf = q_raw
+        let q_leaf_orig = q_raw
             .rsplit(|c| c == '.' || c == ':')
             .next()
             .unwrap_or(q_raw)
-            .trim()
-            .to_ascii_lowercase();
+            .trim();
+        let query_is_type_like = q_leaf_orig
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_uppercase());
+        let q_full = q_raw.to_ascii_lowercase();
+        let q_leaf = q_leaf_orig.to_ascii_lowercase();
         let scope = scope_prefix.map(normalize_scope_prefix);
 
         let guard = self.tables.read();
@@ -204,9 +208,41 @@ impl SymbolIndex {
             }
         }
 
-        exact.sort_by(|a, b| a.rel_path.cmp(&b.rel_path).then(a.line.cmp(&b.line)));
-        prefix.sort_by(|a, b| a.name_lower.len().cmp(&b.name_lower.len()).then(a.rel_path.cmp(&b.rel_path)));
-        substr.sort_by(|a, b| a.name_lower.len().cmp(&b.name_lower.len()).then(a.rel_path.cmp(&b.rel_path)));
+        exact.sort_by(|a, b| {
+            (a.name != q_leaf_orig)
+                .cmp(&(b.name != q_leaf_orig))
+                .then(
+                    symbol_kind_rank(a.kind, query_is_type_like)
+                        .cmp(&symbol_kind_rank(b.kind, query_is_type_like)),
+                )
+                .then(a.rel_path.matches('/').count().cmp(&b.rel_path.matches('/').count()))
+                .then(a.rel_path.cmp(&b.rel_path))
+                .then(a.line.cmp(&b.line))
+        });
+        prefix.sort_by(|a, b| {
+            (!a.name.starts_with(q_leaf_orig))
+                .cmp(&(!b.name.starts_with(q_leaf_orig)))
+                .then(
+                    symbol_kind_rank(a.kind, query_is_type_like)
+                        .cmp(&symbol_kind_rank(b.kind, query_is_type_like)),
+                )
+                .then(a.name_lower.len().cmp(&b.name_lower.len()))
+                .then(a.rel_path.matches('/').count().cmp(&b.rel_path.matches('/').count()))
+                .then(a.rel_path.cmp(&b.rel_path))
+                .then(a.line.cmp(&b.line))
+        });
+        substr.sort_by(|a, b| {
+            (!a.name.contains(q_leaf_orig))
+                .cmp(&(!b.name.contains(q_leaf_orig)))
+                .then(
+                    symbol_kind_rank(a.kind, query_is_type_like)
+                        .cmp(&symbol_kind_rank(b.kind, query_is_type_like)),
+                )
+                .then(a.name_lower.len().cmp(&b.name_lower.len()))
+                .then(a.rel_path.matches('/').count().cmp(&b.rel_path.matches('/').count()))
+                .then(a.rel_path.cmp(&b.rel_path))
+                .then(a.line.cmp(&b.line))
+        });
 
         let build_tag = if was_cold {
             format!("built in {}ms", table.build_ms)
@@ -872,6 +908,29 @@ fn normalize_scope_prefix(rel: &str) -> String {
     }
 }
 
+fn symbol_kind_rank(kind: &str, prefer_types: bool) -> u8 {
+    let is_type = matches!(
+        kind,
+        "struct" | "enum" | "trait" | "interface" | "class" | "union" | "type"
+    );
+    let is_fn = matches!(kind, "fn" | "method");
+    if prefer_types {
+        if is_type {
+            0
+        } else if is_fn {
+            1
+        } else {
+            2
+        }
+    } else if is_fn {
+        0
+    } else if is_type {
+        1
+    } else {
+        2
+    }
+}
+
 pub fn default_symbol_max_results() -> usize {
     DEFAULT_MAX_RESULTS
 }
@@ -939,6 +998,29 @@ mod tests {
         assert!(refreshed.contains("src/engine.rs:2 [fn]"), "{refreshed}");
         let gone = idx.query_definitions(&dir, "open_engine", None, 20);
         assert!(gone.contains("no symbol definitions"), "{gone}");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn query_definitions_ranks_exact_case_type_above_lowercase_script_symbol() {
+        let dir = std::env::temp_dir().join(format!("bw-agent-sym-rank-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("zig")).unwrap();
+        std::fs::write(dir.join("a_helper.py"), "def evented():\n    pass\n").unwrap();
+        std::fs::write(
+            dir.join("zig/evented.zig"),
+            "pub const Evented = struct {};\n",
+        )
+        .unwrap();
+
+        let idx = SymbolIndex::new();
+        let out = idx.query_definitions(&dir, "Evented", None, 10);
+        let first_hit = out.lines().nth(1).unwrap_or("");
+        assert!(
+            first_hit.starts_with("zig/evented.zig:1 [struct]"),
+            "expected zig/evented.zig first, got:\n{out}"
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }

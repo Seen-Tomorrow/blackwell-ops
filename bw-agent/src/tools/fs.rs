@@ -367,7 +367,19 @@ fn run_grep_op(args: &Value, target: &Path, root: &Path, rg_bin: &Path) -> Resul
         .get("pattern")
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| "Missing required non-empty 'pattern'".to_string())?;
+        .ok_or_else(|| {
+            let has_filter_or_query = args
+                .get("filter")
+                .or_else(|| args.get("query"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .is_some_and(|s| !s.is_empty());
+            if has_filter_or_query {
+                "Missing required non-empty 'pattern' (for op='grep', pass search regex in 'pattern' and filename glob in 'glob', not 'filter')".to_string()
+            } else {
+                "Missing required non-empty 'pattern'".to_string()
+            }
+        })?;
     let counts_only = args.get("counts_only").and_then(Value::as_bool).unwrap_or(false);
     let default_max = if counts_only {
         MAX_GREP_COUNTS_DEFAULT
@@ -387,7 +399,14 @@ fn run_grep_op(args: &Value, target: &Path, root: &Path, rg_bin: &Path) -> Resul
         .get("fixed_strings")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    let glob = args.get("glob").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+    let glob_arg = args.get("glob").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+    let filter_arg = args.get("filter").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+    if let (Some(g), Some(f)) = (glob_arg, filter_arg) {
+        if g != f {
+            return Err("op='grep': pass only 'glob' for file filtering (do not combine with 'filter')".to_string());
+        }
+    }
+    let glob = glob_arg.or(filter_arg);
 
     let mut cmd = Command::new(rg_bin);
     apply_no_window(&mut cmd);
@@ -555,17 +574,81 @@ fn is_binary_ext(path: &Path) -> bool {
     )
 }
 
+fn glob_to_regex_body(glob: &str) -> String {
+    let chars: Vec<char> = glob.chars().collect();
+    let mut out = String::with_capacity(glob.len() * 2);
+    let mut i = 0;
+    while i < chars.len() {
+        match chars[i] {
+            '*' => {
+                if i + 1 < chars.len() && chars[i + 1] == '*' {
+                    if i + 2 < chars.len() && chars[i + 2] == '/' {
+                        out.push_str("(?:.*/)?");
+                        i += 3;
+                    } else {
+                        out.push_str(".*");
+                        i += 2;
+                    }
+                } else {
+                    out.push_str("[^/]*");
+                    i += 1;
+                }
+            }
+            '?' => {
+                out.push_str("[^/]");
+                i += 1;
+            }
+            c if matches!(
+                c,
+                '.' | '+' | '^' | '$' | '(' | ')' | '[' | ']' | '{' | '}' | '|' | '\\'
+            ) =>
+            {
+                out.push('\\');
+                out.push(c);
+                i += 1;
+            }
+            c => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
 fn matches_simple_glob(rel: &str, glob: &str) -> bool {
-    let g = glob.trim().to_ascii_lowercase();
-    if g.is_empty() || g == "*" || g == "**/*" {
+    let g = glob.trim().replace('\\', "/").to_ascii_lowercase();
+    if g.is_empty() || g == "*" || g == "**" || g == "**/*" {
         return true;
     }
-    let rel_low = rel.to_ascii_lowercase();
-    if let Some(ext) = g.strip_prefix("*.") {
-        return rel_low.ends_with(&format!(".{ext}"));
+    let rel_low = rel.replace('\\', "/").to_ascii_lowercase();
+    let body = glob_to_regex_body(&g);
+
+    if g.contains('/') {
+        let pat = if g.starts_with('*') {
+            format!("^{body}$")
+        } else {
+            format!("(?:^|/){body}$")
+        };
+        return regex::Regex::new(&pat)
+            .map(|rx| rx.is_match(&rel_low))
+            .unwrap_or(false);
     }
-    let needle = g.trim_matches('*');
-    rel_low.contains(needle)
+
+    let Ok(rx) = regex::Regex::new(&format!("^{body}$")) else {
+        return false;
+    };
+    let basename = rel_low.rsplit('/').next().unwrap_or(&rel_low);
+    if rx.is_match(basename) {
+        return true;
+    }
+    // Allow non-extension folder prefixes like `harness-probe*` to match files inside matching directories.
+    if !g.starts_with("*.") {
+        if let Some((parent, _)) = rel_low.rsplit_once('/') {
+            return parent.split('/').any(|seg| rx.is_match(seg));
+        }
+    }
+    false
 }
 
 fn fallback_rust_grep(
@@ -694,6 +777,14 @@ fn fallback_rust_grep(
 }
 
 fn run_find_op(args: &Value, target: &Path, root: &Path, rg_bin: &Path) -> Result<String, String> {
+    for bad_key in ["callers", "query", "start_line", "end_line"] {
+        if args.get(bad_key).is_some_and(|v| !v.is_null()) {
+            return Err(format!(
+                "op='find' does not accept '{bad_key}' (use 'glob' to filter files)"
+            ));
+        }
+    }
+
     let counts_only = args.get("counts_only").and_then(Value::as_bool).unwrap_or(false);
     let max_depth = args
         .get("max_depth")
@@ -704,7 +795,22 @@ fn run_find_op(args: &Value, target: &Path, root: &Path, rg_bin: &Path) -> Resul
         .and_then(Value::as_u64)
         .unwrap_or(MAX_FIND_DEFAULT as u64)
         .clamp(1, MAX_FIND_CAP as u64) as usize;
-    let glob = args.get("glob").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+    let glob_arg = args.get("glob").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+    let filter_arg = args.get("filter").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+    let pattern_arg = args.get("pattern").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+
+    let mut distinct: Vec<&str> = Vec::new();
+    for val in [glob_arg, filter_arg, pattern_arg].into_iter().flatten() {
+        if !distinct.contains(&val) {
+            distinct.push(val);
+        }
+    }
+    if distinct.len() > 1 {
+        return Err(
+            "op='find': specify only 'glob' (do not combine with 'filter' or 'pattern')".to_string(),
+        );
+    }
+    let glob = distinct.first().copied();
 
     let mut cmd = Command::new(rg_bin);
     apply_no_window(&mut cmd);
@@ -717,6 +823,9 @@ fn run_find_op(args: &Value, target: &Path, root: &Path, rg_bin: &Path) -> Resul
     }
     if let Some(g) = glob {
         cmd.arg("--iglob").arg(g);
+        if !g.contains('/') && !g.contains('\\') && !g.starts_with("*.") {
+            cmd.arg("--iglob").arg(format!("{g}/**"));
+        }
     }
     cmd.arg(target)
         .stdin(Stdio::null())
@@ -731,6 +840,7 @@ fn run_find_op(args: &Value, target: &Path, root: &Path, rg_bin: &Path) -> Resul
                 .map(|line| normalize_rel_prefix(line, root))
                 .collect()
         }
+        Ok(o) if o.status.code() == Some(1) => Vec::new(),
         _ => {
             let walk_cap = if counts_only { 50_000 } else { max_results + 1 };
             let mut files = Vec::new();
@@ -984,10 +1094,10 @@ impl Tool for FsBatchTool {
                             "properties": {
                                 "op": { "type": "string", "enum": ["symbol", "read", "grep", "find", "outline"] },
                                 "path": { "type": "string", "description": "File or directory scope (default '.')" },
-                                "pattern": { "type": "string" },
+                                "pattern": { "type": "string", "description": "For op='grep': required regex/literal search pattern (also fallback query for op='symbol')" },
                                 "query": { "type": "string", "description": "For op='symbol': find definitions matching symbol name in <1ms (Rust/Zig/TS/Py/C/CUDA)" },
                                 "callers": { "type": "string", "description": "For op='symbol': find call-sites/references to identifier across indexed source files" },
-                                "glob": { "type": "string" },
+                                "glob": { "type": "string", "description": "For op='find' or 'grep': file glob filter (e.g. '*.rs', 'src/**/*.tsx', 'harness-probe*')" },
                                 "start_line": { "type": "integer", "minimum": 1 },
                                 "end_line": { "type": "integer", "minimum": 1 },
                                 "counts_only": { "type": "boolean", "description": "For op='find' or 'grep': return compact per-directory/per-file counts instead of full listings" },
@@ -997,7 +1107,7 @@ impl Tool for FsBatchTool {
                                 "max_results": { "type": "integer", "minimum": 1 },
                                 "max_lines": { "type": "integer", "minimum": 1 },
                                 "compact": { "type": "boolean" },
-                                "filter": { "type": "string" }
+                                "filter": { "type": "string", "description": "For op='outline': substring filter (for op='find'/'grep', prefer 'glob')" }
                             },
                             "required": ["op"]
                         }
@@ -1059,7 +1169,8 @@ impl Tool for FsBatchTool {
                 .unwrap_or(auto_budget as u64)
                 .clamp(2_000, MAX_FS_BATCH_BUDGET as u64) as usize;
 
-            let mut handles = Vec::with_capacity(ops.len());
+            let total_ops = ops.len();
+            let mut handles = Vec::with_capacity(total_ops);
             for (idx, op_val) in ops.into_iter().enumerate() {
                 let policy = ctx.policy.clone();
                 let read_cache = ctx.read_cache.clone();
@@ -1090,49 +1201,80 @@ impl Tool for FsBatchTool {
                         .and_then(Value::as_str)
                         .unwrap_or("unknown");
                     let path_label = op_val.get("path").and_then(Value::as_str).unwrap_or(".");
-                    let body = match kind {
-                        "symbol" => run_symbol_op(&op_val, &sub_ctx)
-                            .unwrap_or_else(|e| format!("[error: {e}]")),
-                        "read" => run_read_op(&op_val, &sub_ctx)
-                            .map(|(t, _)| t)
-                            .unwrap_or_else(|e| format!("[error: {e}]")),
-                        "grep" => match sub_ctx.policy.resolve_file_read(path_label) {
-                            Ok(target) => run_grep_op(&op_val, &target, &workspace_root, &rg_bin)
-                                .unwrap_or_else(|e| format!("[error: {e}]")),
-                            Err(e) => format!("[error: {e}]"),
-                        },
-                        "find" => match sub_ctx.policy.resolve_file_read(path_label) {
-                            Ok(target) => run_find_op(&op_val, &target, &workspace_root, &rg_bin)
-                                .unwrap_or_else(|e| format!("[error: {e}]")),
-                            Err(e) => format!("[error: {e}]"),
-                        },
-                        "outline" => match sub_ctx.policy.resolve_file_read(path_label) {
-                            Ok(target) => run_outline_op(&op_val, &target, &sub_ctx)
-                                .unwrap_or_else(|e| format!("[error: {e}]")),
-                            Err(e) => format!("[error: {e}]"),
-                        },
-                        other => format!("[error: unsupported op '{other}']"),
+                    let res: Result<String, String> = match kind {
+                        "symbol" => run_symbol_op(&op_val, &sub_ctx),
+                        "read" => run_read_op(&op_val, &sub_ctx).map(|(t, _)| t),
+                        "grep" => sub_ctx
+                            .policy
+                            .resolve_file_read(path_label)
+                            .and_then(|target| {
+                                run_grep_op(&op_val, &target, &workspace_root, &rg_bin)
+                            }),
+                        "find" => sub_ctx
+                            .policy
+                            .resolve_file_read(path_label)
+                            .and_then(|target| {
+                                run_find_op(&op_val, &target, &workspace_root, &rg_bin)
+                            }),
+                        "outline" => sub_ctx
+                            .policy
+                            .resolve_file_read(path_label)
+                            .and_then(|target| run_outline_op(&op_val, &target, &sub_ctx)),
+                        other => Err(format!("unsupported op '{other}'")),
                     };
-                    let header = format!(
-                        "=== [{idx}] {kind} ({path_label}, {}ms) ===",
-                        op_t0.elapsed().as_millis()
-                    );
-                    BatchEntry { header, body }
+                    let (ok, body) = match res {
+                        Ok(text) => (true, text),
+                        Err(e) => (false, format!("[error: {e}]")),
+                    };
+                    let elapsed = op_t0.elapsed().as_millis();
+                    let header = if ok {
+                        format!("=== [{idx}] {kind} ({path_label}, {elapsed}ms) ===")
+                    } else {
+                        format!("=== [{idx}] {kind} ({path_label}, ERROR, {elapsed}ms) ===")
+                    };
+                    (idx, ok, BatchEntry { header, body })
                 }));
             }
 
             let mut entries = Vec::with_capacity(handles.len());
-            for h in handles {
+            let mut failed_ops: Vec<usize> = Vec::new();
+            for (fallback_idx, h) in handles.into_iter().enumerate() {
                 match h.await {
-                    Ok(entry) => entries.push(entry),
-                    Err(e) => entries.push(BatchEntry {
-                        header: "=== [panic] ===".into(),
-                        body: format!("[error: {e}]"),
-                    }),
+                    Ok((idx, ok, entry)) => {
+                        if !ok {
+                            failed_ops.push(idx);
+                        }
+                        entries.push(entry);
+                    }
+                    Err(e) => {
+                        failed_ops.push(fallback_idx);
+                        entries.push(BatchEntry {
+                            header: format!("=== [{fallback_idx}] (ERROR, panic) ==="),
+                            body: format!("[error: {e}]"),
+                        });
+                    }
                 }
             }
 
-            ToolOutput::ok(digest::format_batch_waterfill(entries, budget))
+            let formatted = digest::format_batch_waterfill(entries, budget);
+            if failed_ops.is_empty() {
+                ToolOutput::ok(formatted)
+            } else {
+                let failed_list = failed_ops
+                    .iter()
+                    .map(|i| i.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let content = format!(
+                    "[fs_batch: {}/{total_ops} op(s) failed — failed_ops: [{failed_list}]]\n\n{formatted}",
+                    failed_ops.len()
+                );
+                ToolOutput {
+                    ok: false,
+                    content,
+                    ..Default::default()
+                }
+            }
         })
     }
 }
@@ -1331,6 +1473,92 @@ mod tests {
         assert!(txt_out.attachments.is_empty());
         assert!(txt_out.content.contains("1: line1"));
         assert!(txt_out.content.contains("2: line2"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn find_honors_filter_and_glob_without_silent_noop() {
+        let dir = std::env::temp_dir().join(format!("bw-agent-fs-filter-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("harness-probe")).unwrap();
+        std::fs::write(dir.join("doc.pdf"), "pdf").unwrap();
+        std::fs::write(dir.join("notes.txt"), "txt").unwrap();
+        std::fs::write(dir.join("lib.rs"), "rs").unwrap();
+        std::fs::write(dir.join("harness-probe/alpha.txt"), "a").unwrap();
+        std::fs::write(dir.join("harness-probe/beta.txt"), "b").unwrap();
+        std::fs::write(dir.join("harness-probe/gamma.txt"), "c").unwrap();
+
+        let bogus_rg = PathBuf::from("rg-nonexistent-for-test");
+        let pdfs = run_find_op(&json!({ "filter": "*.pdf" }), &dir, &dir, &bogus_rg).unwrap();
+        assert_eq!(pdfs.lines().collect::<Vec<_>>(), vec!["doc.pdf"]);
+
+        let txts = run_find_op(&json!({ "filter": "*.txt" }), &dir, &dir, &bogus_rg).unwrap();
+        assert!(txts.contains("notes.txt"), "{txts}");
+        assert!(txts.contains("harness-probe/alpha.txt"), "{txts}");
+        assert!(!txts.contains("doc.pdf"), "{txts}");
+        assert!(!txts.contains("lib.rs"), "{txts}");
+
+        let probe = run_find_op(&json!({ "filter": "harness-probe*" }), &dir, &dir, &bogus_rg).unwrap();
+        let probe_lines: Vec<&str> = probe.lines().collect();
+        assert_eq!(probe_lines.len(), 3, "{probe}");
+        assert!(probe.contains("harness-probe/alpha.txt"), "{probe}");
+        assert!(probe.contains("harness-probe/beta.txt"), "{probe}");
+        assert!(probe.contains("harness-probe/gamma.txt"), "{probe}");
+
+        let none = run_find_op(&json!({ "glob": "*.nonexistent" }), &dir, &dir, &bogus_rg).unwrap();
+        assert_eq!(none, "[no files]");
+
+        let conflict = run_find_op(
+            &json!({ "glob": "*.pdf", "filter": "*.txt" }),
+            &dir,
+            &dir,
+            &bogus_rg,
+        );
+        assert!(conflict.is_err(), "expected conflict error");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn fs_batch_surfaces_partial_failure_at_batch_level() {
+        let dir = std::env::temp_dir().join(format!("bw-agent-fs-batch-err-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("main.zig"), "pub fn main() void {}\n").unwrap();
+
+        let ctx = make_test_ctx(&dir);
+        let out = FsBatchTool
+            .execute(
+                json!({
+                    "ops": [
+                        { "op": "find", "path": ".", "filter": "*.zig" },
+                        { "op": "grep", "path": ".", "filter": "*.zig" }
+                    ]
+                }),
+                &ctx,
+                CancellationToken::new(),
+            )
+            .await;
+
+        assert!(!out.ok, "expected batch ok=false, got: {}", out.content);
+        assert!(
+            out.content
+                .starts_with("[fs_batch: 1/2 op(s) failed — failed_ops: [1]]"),
+            "unexpected header:\n{}",
+            out.content
+        );
+        assert!(out.content.contains("main.zig"), "sibling find missing:\n{}", out.content);
+        assert!(
+            out.content.contains("ERROR"),
+            "per-op ERROR tag missing:\n{}",
+            out.content
+        );
+        assert!(
+            out.content.contains("'pattern'") && out.content.contains("'glob'"),
+            "helpful hint missing:\n{}",
+            out.content
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }
