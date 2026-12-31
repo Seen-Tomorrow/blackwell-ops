@@ -341,7 +341,7 @@ impl Tool for GrepSearchTool {
     fn schema(&self) -> ToolSchema {
         ToolSchema {
             name: self.name().into(),
-            description: "Fast regex/literal code search via ripgrep (respects .gitignore). Set counts_only=true for compact per-file hit counts. Prefer fs_batch for multiple searches.".into(),
+            description: "Fast regex/literal code search via ripgrep (respects .gitignore and skips dotfiles by default; pass hidden=true or no_ignore=true to include them). Set counts_only=true for compact per-file hit counts. Prefer fs_batch for multiple searches.".into(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -351,7 +351,9 @@ impl Tool for GrepSearchTool {
                     "counts_only": { "type": "boolean", "description": "Return per-file match counts only (-c, default false)" },
                     "case_insensitive": { "type": "boolean", "description": "Case-insensitive search (default false)" },
                     "fixed_strings": { "type": "boolean", "description": "Treat pattern as literal text (-F, default false)" },
-                    "max_results": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Max result lines (default 100, cap 200)" }
+                    "max_results": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Max result lines (default 100, cap 200)" },
+                    "hidden": { "type": "boolean", "description": "Include dotfiles/hidden entries during directory walks (default false)" },
+                    "no_ignore": { "type": "boolean", "description": "Do not respect .gitignore rules (default false)" }
                 },
                 "required": ["pattern"]
             }),
@@ -428,6 +430,11 @@ fn run_grep_op(args: &Value, target: &Path, root: &Path, rg_bin: &Path) -> Resul
         .get("fixed_strings")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    let hidden = args.get("hidden").and_then(Value::as_bool).unwrap_or(false);
+    let no_ignore = args
+        .get("no_ignore")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let glob_arg = args.get("glob").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
     let filter_arg = args.get("filter").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
     if let (Some(g), Some(f)) = (glob_arg, filter_arg) {
@@ -457,6 +464,12 @@ fn run_grep_op(args: &Value, target: &Path, root: &Path, rg_bin: &Path) -> Resul
     if fixed_strings {
         cmd.arg("--fixed-strings");
     }
+    if hidden {
+        cmd.arg("--hidden");
+    }
+    if no_ignore {
+        cmd.arg("--no-ignore");
+    }
     if let Some(g) = glob {
         cmd.arg("--iglob").arg(g);
     }
@@ -479,6 +492,7 @@ fn run_grep_op(args: &Value, target: &Path, root: &Path, rg_bin: &Path) -> Resul
                 fixed_strings,
                 counts_only,
                 max_results,
+                hidden,
             );
         }
         Err(e) => return Err(format!("Failed to execute rg: {e}")),
@@ -690,6 +704,7 @@ fn fallback_rust_grep(
     fixed_strings: bool,
     counts_only: bool,
     max_results: usize,
+    include_hidden: bool,
 ) -> Result<String, String> {
     const MAX_GREP_FILE_BYTES: u64 = 2 * 1024 * 1024;
     let rx_pat = if fixed_strings {
@@ -705,7 +720,7 @@ fn fallback_rust_grep(
     let rx = regex::Regex::new(&rx_str).map_err(|e| format!("Invalid regex: {e}"))?;
 
     let mut files = Vec::new();
-    collect_files_walk(target, 12_000, true, None, &mut files);
+    collect_files_walk(target, 12_000, true, None, include_hidden, &mut files);
     if let Some(g) = glob {
         files.retain(|f| matches_simple_glob(&display_rel(f, root), g));
     }
@@ -841,6 +856,11 @@ fn run_find_op(args: &Value, target: &Path, root: &Path, rg_bin: &Path) -> Resul
         );
     }
     let glob = distinct.first().copied();
+    let hidden = args.get("hidden").and_then(Value::as_bool).unwrap_or(false);
+    let no_ignore = args
+        .get("no_ignore")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
 
     let mut cmd = Command::new(rg_bin);
     apply_no_window(&mut cmd);
@@ -848,13 +868,19 @@ fn run_find_op(args: &Value, target: &Path, root: &Path, rg_bin: &Path) -> Resul
         .arg("--files")
         .arg("--no-config")
         .arg("--color=never");
+    if hidden {
+        cmd.arg("--hidden");
+    }
+    if no_ignore {
+        cmd.arg("--no-ignore");
+    }
     if let Some(d) = max_depth {
         cmd.arg("--max-depth").arg(d.to_string());
     }
     if let Some(g) = glob {
         cmd.arg("--iglob").arg(g);
         if !g.contains('/') && !g.contains('\\') && !g.starts_with("*.") {
-            cmd.arg("--iglob").arg(format!("{g}/**"));
+            cmd.arg("--iglob").arg(format!("**/{g}/**"));
         }
     }
     apply_default_rg_ignores(&mut cmd, target, root, glob);
@@ -875,7 +901,7 @@ fn run_find_op(args: &Value, target: &Path, root: &Path, rg_bin: &Path) -> Resul
         _ => {
             let walk_cap = if counts_only { 50_000 } else { max_results + 1 };
             let mut files = Vec::new();
-            collect_files_walk(target, walk_cap, false, max_depth, &mut files);
+            collect_files_walk(target, walk_cap, false, max_depth, hidden, &mut files);
             let mut out: Vec<String> = files
                 .into_iter()
                 .map(|p| display_rel(&p, root))
@@ -913,7 +939,14 @@ fn run_find_op(args: &Value, target: &Path, root: &Path, rg_bin: &Path) -> Resul
         for (dir, count) in rows.into_iter().take(max_results) {
             lines.push(format!("{dir}: {count} file(s)"));
         }
-        lines.push(format!("total: {} file(s)", all_rel.len()));
+        if !no_ignore && !hidden {
+            lines.push(format!(
+                "total: {} file(s) (gitignore/hidden defaults; pass no_ignore=true or hidden=true for raw tree)",
+                all_rel.len()
+            ));
+        } else {
+            lines.push(format!("total: {} file(s)", all_rel.len()));
+        }
         return Ok(lines.join("\n"));
     }
 
@@ -954,7 +987,7 @@ fn run_outline_op(args: &Value, target: &Path, ctx: &ToolContext) -> Result<Stri
     if target.is_file() {
         targets.push(target.to_path_buf());
     } else if target.is_dir() {
-        collect_files_walk(target, 120, true, None, &mut targets);
+        collect_files_walk(target, 120, true, None, false, &mut targets);
     } else {
         return Err(format!("Path does not exist: {}", target.display()));
     }
@@ -1024,6 +1057,7 @@ fn collect_files_walk(
     limit: usize,
     skip_binaries: bool,
     max_depth: Option<usize>,
+    include_hidden: bool,
     out: &mut Vec<PathBuf>,
 ) {
     if out.len() >= limit {
@@ -1047,8 +1081,12 @@ fn collect_files_walk(
     for entry in rd.flatten() {
         let Ok(ft) = entry.file_type() else { continue };
         let path = entry.path();
+        let raw_name = entry.file_name().to_string_lossy().into_owned();
+        if !include_hidden && raw_name.starts_with('.') {
+            continue;
+        }
         if ft.is_dir() {
-            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            let name = raw_name.to_ascii_lowercase();
             if DEFAULT_NOISE_DIRS.contains(&name.as_str()) {
                 continue;
             }
@@ -1066,7 +1104,7 @@ fn collect_files_walk(
             break;
         }
         if is_dir {
-            collect_files_walk(&p, limit, skip_binaries, next_depth, out);
+            collect_files_walk(&p, limit, skip_binaries, next_depth, include_hidden, out);
         } else {
             out.push(p);
         }
@@ -1120,7 +1158,9 @@ impl Tool for FsBatchTool {
                                 "max_results": { "type": "integer", "minimum": 1 },
                                 "max_lines": { "type": "integer", "minimum": 1 },
                                 "compact": { "type": "boolean" },
-                                "filter": { "type": "string", "description": "For op='outline': substring filter (for op='find'/'grep', prefer 'glob')" }
+                                "filter": { "type": "string", "description": "For op='outline': substring filter (for op='find'/'grep', prefer 'glob')" },
+                                "hidden": { "type": "boolean", "description": "For op='find' or 'grep': include dotfiles/hidden entries (default false)" },
+                                "no_ignore": { "type": "boolean", "description": "For op='find' or 'grep': do not respect .gitignore rules (default false)" }
                             },
                             "required": ["op"]
                         }
@@ -1634,6 +1674,72 @@ mod tests {
                 explicit.contains("app.cpython-312.py"),
                 "[{rg_bin:?}] explicit __pycache__ target should still list file:\n{explicit}"
             );
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn find_nested_dir_glob_and_hidden_no_ignore_flags() {
+        let dir = std::env::temp_dir().join(format!("bw-agent-fs-nested-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("docs/sub/bt-111")).unwrap();
+        std::fs::write(dir.join(".gitignore"), "*.log\n").unwrap();
+        std::fs::write(dir.join("docs/sub/bt-111/a.txt"), "ok").unwrap();
+        std::fs::write(dir.join("docs/sub/bt-111/b.log"), "ignored").unwrap();
+        std::fs::write(dir.join("docs/.secret"), "hidden").unwrap();
+
+        let bogus_rg = PathBuf::from("rg-nonexistent-for-test");
+        let mut rg_candidates = vec![(bogus_rg, false)];
+        let real_rg = PathBuf::from("rg");
+        if Command::new(&real_rg)
+            .arg("--version")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+        {
+            rg_candidates.push((real_rg, true));
+        }
+
+        for (rg_bin, is_real_rg) in rg_candidates {
+            let nested = run_find_op(&json!({ "filter": "bt-111" }), &dir, &dir, &rg_bin).unwrap();
+            assert!(
+                nested.contains("docs/sub/bt-111/a.txt"),
+                "[{rg_bin:?}] expected nested bt-111 match:\n{nested}"
+            );
+
+            let default_docs = run_find_op(&json!({}), &dir.join("docs"), &dir, &rg_bin).unwrap();
+            assert!(
+                !default_docs.contains(".secret"),
+                "[{rg_bin:?}] default find should skip .secret:\n{default_docs}"
+            );
+
+            let with_hidden =
+                run_find_op(&json!({ "hidden": true }), &dir.join("docs"), &dir, &rg_bin).unwrap();
+            assert!(
+                with_hidden.contains(".secret"),
+                "[{rg_bin:?}] hidden=true should include .secret:\n{with_hidden}"
+            );
+
+            if is_real_rg {
+                assert!(
+                    !default_docs.contains("b.log"),
+                    "default rg find should honor .gitignore:\n{default_docs}"
+                );
+                let with_no_ignore = run_find_op(
+                    &json!({ "no_ignore": true }),
+                    &dir.join("docs"),
+                    &dir,
+                    &rg_bin,
+                )
+                .unwrap();
+                assert!(
+                    with_no_ignore.contains("b.log"),
+                    "no_ignore=true should include .log:\n{with_no_ignore}"
+                );
+            }
         }
 
         let _ = std::fs::remove_dir_all(&dir);

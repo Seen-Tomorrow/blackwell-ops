@@ -221,7 +221,7 @@ impl SwarmCoordinator {
         let mut spawned = Vec::with_capacity(specs.len());
         for spec in specs {
             let seq = self.next_seq.fetch_add(1, Ordering::SeqCst);
-            let role = AgentRole::parse_subagent(spec.role.as_deref().unwrap_or("worker"));
+            let role = AgentRole::parse_subagent(spec.role.as_deref().unwrap_or("explorer"));
             let name = spec
                 .name
                 .as_deref()

@@ -53,7 +53,7 @@ impl Tool for SpawnAgentsTool {
                             "type": "object",
                             "properties": {
                                 "name": { "type": "string", "description": "Short descriptive nickname (e.g. 'parser-fix', 'test-audit')" },
-                                "role": { "type": "string", "enum": ["explorer", "worker", "specialist"], "description": "Least-privilege role and seat affinity (default 'worker')" },
+                                "role": { "type": "string", "enum": ["explorer", "worker", "specialist"], "description": "Least-privilege role and seat affinity (default 'explorer' read-only; pass 'worker' for edit/exec)" },
                                 "task": { "type": "string", "description": "Clear, self-contained task brief and completion criteria" },
                                 "files": {
                                     "type": "array",

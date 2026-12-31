@@ -67,9 +67,9 @@ impl AgentRole {
 
     pub fn parse_subagent(raw: &str) -> Self {
         match raw.trim().to_ascii_lowercase().as_str() {
-            "explorer" | "research" | "reader" => Self::Explorer,
+            "worker" | "builder" | "editor" => Self::Worker,
             "specialist" | "expert" | "reviewer" => Self::Specialist,
-            _ => Self::Worker,
+            "explorer" | "research" | "reader" | _ => Self::Explorer,
         }
     }
 
@@ -705,5 +705,14 @@ mod tests {
         drop(r1);
         drop(r2);
         assert_eq!(pool.capacity_snapshot().active_leases, 0);
+    }
+
+    #[test]
+    fn parse_subagent_fails_closed_to_explorer() {
+        assert_eq!(AgentRole::parse_subagent("worker"), AgentRole::Worker);
+        assert_eq!(AgentRole::parse_subagent("specialist"), AgentRole::Specialist);
+        assert_eq!(AgentRole::parse_subagent("explorer"), AgentRole::Explorer);
+        assert_eq!(AgentRole::parse_subagent(""), AgentRole::Explorer);
+        assert_eq!(AgentRole::parse_subagent("unknown-role"), AgentRole::Explorer);
     }
 }
