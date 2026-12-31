@@ -191,14 +191,16 @@ impl ToolRegistry {
     }
 
     /// Builds the full standard registry (core coding + `win_diag_batch`,
-    /// `win_maint`, `web_search`, `web_fetch`). Visible schemas are filtered at
-    /// runtime by `SecurityPolicy` pack toggles & `PolicyMode`.
+    /// `win_maint`, `web_search`, `web_fetch`, `browser_cdp`). Visible schemas
+    /// are filtered at runtime by `SecurityPolicy` pack toggles & `PolicyMode`
+    /// (`ToolPack::Browser` defaults to OFF).
     pub fn with_standard_tools() -> Self {
         let mut reg = Self::with_core_coding_tools();
         reg.register(Arc::new(win_diag::WinDiagBatchTool));
         reg.register(Arc::new(win_maint::WinMaintTool));
         reg.register(Arc::new(web::WebSearchTool));
         reg.register(Arc::new(web::WebFetchTool));
+        reg.register(Arc::new(browser_cdp::BrowserCdpTool::new()));
         reg
     }
 
@@ -347,5 +349,30 @@ mod tests {
             .map(|s| s.name)
             .collect();
         assert_eq!(remaining, vec!["a_tool", "mcp_b_one"]);
+    }
+
+    #[test]
+    fn standard_registry_includes_browser_cdp_gated_by_browser_pack() {
+        let tmp = std::env::temp_dir().join(format!("bw-agent-browser-pack-{}", std::process::id()));
+        let policy = SecurityPolicy::new(WorkspacePolicy::single_root(&tmp), None);
+        let reg = ToolRegistry::with_standard_tools();
+
+        assert!(reg.get("browser_cdp").is_some());
+        let default_names: Vec<String> = reg
+            .visible_schemas(&policy)
+            .into_iter()
+            .map(|s| s.name)
+            .collect();
+        assert!(!default_names.iter().any(|n| n == "browser_cdp"));
+
+        let mut packs = policy.packs();
+        packs.browser = true;
+        policy.set_packs(packs);
+        let enabled_names: Vec<String> = reg
+            .visible_schemas(&policy)
+            .into_iter()
+            .map(|s| s.name)
+            .collect();
+        assert!(enabled_names.iter().any(|n| n == "browser_cdp"));
     }
 }

@@ -11,6 +11,7 @@ pub mod media;
 
 use crate::engine::AppContext;
 use bw_agent::events::{AgentEvent, EventEnvelope, EventSink, QuestionAnswer, TurnMetricsPayload};
+use bw_agent::llm::cloud::RemoteApiClient;
 use bw_agent::llm::llama::LlamaServerClient;
 use bw_agent::llm::{BoxFuture, ChatMessage, MediaAttachment, MediaKind, ModelCaps, ModelClient, ModelProviderKind};
 use bw_agent::policy::audit::{verify_audit_chain, AuditLog};
@@ -772,37 +773,132 @@ pub async fn native_harness_list_seats(
     Ok(seats)
 }
 
+struct CloudProviderSpec {
+    seat_id: &'static str,
+    secret_key: &'static str,
+    alias: &'static str,
+    kind: ModelProviderKind,
+    base_url: &'static str,
+    default_model: &'static str,
+    slot_ctx: u64,
+    supports_thinking_toggle: bool,
+}
+
+const CLOUD_PROVIDER_SPECS: &[CloudProviderSpec] = &[
+    CloudProviderSpec {
+        seat_id: "cloud:openai",
+        secret_key: "openai_api_key",
+        alias: "OPENAI ADVISER",
+        kind: ModelProviderKind::CloudOpenAi,
+        base_url: "https://api.openai.com/v1",
+        default_model: "gpt-4o",
+        slot_ctx: 128_000,
+        supports_thinking_toggle: false,
+    },
+    CloudProviderSpec {
+        seat_id: "cloud:anthropic",
+        secret_key: "anthropic_api_key",
+        alias: "ANTHROPIC ADVISER",
+        kind: ModelProviderKind::CloudAnthropic,
+        base_url: "https://api.anthropic.com/v1",
+        default_model: "claude-sonnet-4-20250514",
+        slot_ctx: 200_000,
+        supports_thinking_toggle: true,
+    },
+    CloudProviderSpec {
+        seat_id: "cloud:gemini",
+        secret_key: "gemini_api_key",
+        alias: "GEMINI ADVISER",
+        kind: ModelProviderKind::CloudGemini,
+        base_url: "https://generativelanguage.googleapis.com/v1beta",
+        default_model: "gemini-2.5-pro",
+        slot_ctx: 1_000_000,
+        supports_thinking_toggle: true,
+    },
+];
+
+fn cloud_provider_spec(seat_id: &str) -> Option<(usize, &'static CloudProviderSpec)> {
+    let trimmed = seat_id.trim();
+    CLOUD_PROVIDER_SPECS
+        .iter()
+        .enumerate()
+        .find(|(_, spec)| spec.seat_id == trimmed)
+}
+
+fn cloud_seat_target(idx: usize, spec: &CloudProviderSpec) -> NativeSeatTarget {
+    NativeSeatTarget {
+        seat_id: spec.seat_id.to_string(),
+        alias: spec.alias.to_string(),
+        port: 0,
+        model_name: spec.default_model.to_string(),
+        role: "adviser".to_string(),
+        slot_idx: 1000 + idx,
+        vision: true,
+        video: false,
+        audio: false,
+        parallel: 1,
+        slot_ctx: spec.slot_ctx,
+        reasoning_levels: Vec::new(),
+    }
+}
+
+fn build_cloud_client_with_key(
+    spec: &CloudProviderSpec,
+    api_key: String,
+) -> Result<Arc<dyn ModelClient>, String> {
+    let caps = ModelCaps {
+        max_ctx: spec.slot_ctx,
+        supports_slot_pinning: false,
+        supports_cache_prompt: false,
+        reasoning_levels: Vec::new(),
+        supports_thinking_toggle: spec.supports_thinking_toggle,
+        vision: true,
+        video: false,
+        audio: false,
+        kind: spec.kind,
+    };
+    let client = RemoteApiClient::new(
+        spec.kind,
+        spec.base_url.to_string(),
+        api_key,
+        spec.default_model.to_string(),
+        spec.slot_ctx,
+    )
+    .map_err(|e| format!("Failed to initialize {} client: {}", spec.alias, e.message))?
+    .with_caps(caps);
+    Ok(Arc::new(client) as Arc<dyn ModelClient>)
+}
+
+fn resolve_cloud_seat_and_client(
+    seat_id: &str,
+) -> Result<(NativeSeatTarget, Arc<dyn ModelClient>), String> {
+    let (idx, spec) = cloud_provider_spec(seat_id)
+        .ok_or_else(|| format!("Unknown cloud adviser seat '{seat_id}'."))?;
+    let api_key = crate::secrets::get_secret(spec.secret_key)
+        .map_err(|e| format!("Failed to read {} API key: {e}", spec.alias))?
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+        .ok_or_else(|| {
+            format!(
+                "{} API key is not configured. Add '{}' in Settings before using seat '{}'.",
+                spec.alias, spec.secret_key, spec.seat_id
+            )
+        })?;
+    let client = build_cloud_client_with_key(spec, api_key)?;
+    Ok((cloud_seat_target(idx, spec), client))
+}
+
 fn discover_cloud_adviser_seats() -> Vec<NativeSeatTarget> {
-    const PROVIDERS: &[(&str, &str, &str, &str, u64)] = &[
-        ("openai_api_key", "cloud:openai", "OPENAI ADVISER", "openai", 128_000),
-        ("anthropic_api_key", "cloud:anthropic", "ANTHROPIC ADVISER", "anthropic", 200_000),
-        ("gemini_api_key", "cloud:gemini", "GEMINI ADVISER", "gemini", 1_000_000),
-    ];
     let mut out = Vec::new();
-    for (idx, &(secret_key, seat_id, alias, model_name, slot_ctx)) in
-        PROVIDERS.iter().enumerate()
-    {
-        let configured = crate::secrets::get_secret(secret_key)
+    for (idx, spec) in CLOUD_PROVIDER_SPECS.iter().enumerate() {
+        let configured = crate::secrets::get_secret(spec.secret_key)
             .ok()
             .flatten()
             .is_some_and(|v| !v.trim().is_empty());
         if !configured {
             continue;
         }
-        out.push(NativeSeatTarget {
-            seat_id: seat_id.to_string(),
-            alias: alias.to_string(),
-            port: 0,
-            model_name: model_name.to_string(),
-            role: "adviser".to_string(),
-            slot_idx: 1000 + idx,
-            vision: true,
-            video: false,
-            audio: false,
-            parallel: 1,
-            slot_ctx,
-            reasoning_levels: Vec::new(),
-        });
+        out.push(cloud_seat_target(idx, spec));
     }
     out
 }
@@ -1094,22 +1190,42 @@ pub async fn native_harness_turn_start(
         .as_deref()
         .filter(|s| !s.trim().is_empty())
         .unwrap_or(&session.meta.seat_id);
-    if target_seat_id.starts_with("cloud:") {
-        return Err(
-            "Cloud adviser seat API key is configured, but cloud ModelClient runtime dispatch awaits post-merge integration."
-                .to_string(),
-        );
-    }
-    let seat = seats
-        .iter()
-        .find(|s| s.seat_id == target_seat_id)
-        .or_else(|| seats.first())
-        .cloned()
-        .ok_or_else(|| "No RUNNING llama-server engine available. Launch an engine first.".to_string())?;
+    let (seat, client, is_cloud_seat): (NativeSeatTarget, Arc<dyn ModelClient>, bool) =
+        if target_seat_id.starts_with("cloud:") {
+            let (c_seat, c_client) = resolve_cloud_seat_and_client(target_seat_id)?;
+            (c_seat, c_client, true)
+        } else {
+            let local_seat = seats
+                .iter()
+                .find(|s| s.seat_id == target_seat_id)
+                .or_else(|| seats.first())
+                .cloned()
+                .ok_or_else(|| {
+                    "No RUNNING llama-server engine available. Launch an engine first.".to_string()
+                })?;
+            let caps = ModelCaps {
+                max_ctx: local_seat.slot_ctx,
+                supports_slot_pinning: true,
+                supports_cache_prompt: true,
+                reasoning_levels: local_seat.reasoning_levels.clone(),
+                supports_thinking_toggle: true,
+                vision: local_seat.vision,
+                video: local_seat.video,
+                audio: local_seat.audio,
+                kind: ModelProviderKind::LocalLlama,
+            };
+            let local_client = LlamaServerClient::from_port(local_seat.port, caps)
+                .map(|c| Arc::new(c) as Arc<dyn ModelClient>)
+                .map_err(|e| e.message)?;
+            (local_seat, local_client, false)
+        };
 
     let has_video = att_list.iter().any(|a| a.kind == MediaKind::Video);
     let has_image = att_list.iter().any(|a| a.kind == MediaKind::Image);
     if has_video && !seat.video {
+        if is_cloud_seat {
+            return Err("Selected cloud adviser seat does not support video attachments.".to_string());
+        }
         if seat.vision {
             return Err("Selected seat has video disabled (modalities.video=false). Install portable FFmpeg in DOWNLOAD -> SOFTWARE and restart the vision engine seat.".to_string());
         }
@@ -1141,19 +1257,6 @@ pub async fn native_harness_turn_start(
     let turn_id = new_id("turn");
     let turn_id_ret = turn_id.clone();
 
-    let caps = ModelCaps {
-        max_ctx: seat.slot_ctx,
-        supports_slot_pinning: true,
-        supports_cache_prompt: true,
-        reasoning_levels: seat.reasoning_levels.clone(),
-        supports_thinking_toggle: true,
-        vision: seat.vision,
-        video: seat.video,
-        audio: seat.audio,
-        kind: ModelProviderKind::LocalLlama,
-    };
-    let client = LlamaServerClient::from_port(seat.port, caps).map_err(|e| e.message)?;
-
     let effective_plan_mode = plan_mode.unwrap_or(false);
     let (worker_client, resolved_worker_seat_id, resolved_worker_model): (
         Option<Arc<dyn ModelClient>>,
@@ -1164,28 +1267,33 @@ pub async fn native_harness_turn_start(
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty());
-        let w_seat = requested_worker
-            .and_then(|wid| seats.iter().find(|s| s.seat_id == wid))
-            .or_else(|| seats.iter().find(|s| s.role == "worker"))
-            .cloned();
-        if let Some(ws) = w_seat {
-            let w_caps = ModelCaps {
-                max_ctx: ws.slot_ctx,
-                supports_slot_pinning: true,
-                supports_cache_prompt: true,
-                reasoning_levels: ws.reasoning_levels.clone(),
-                supports_thinking_toggle: true,
-                vision: ws.vision,
-                video: ws.video,
-                audio: ws.audio,
-                kind: ModelProviderKind::LocalLlama,
-            };
-            let w_client = LlamaServerClient::from_port(ws.port, w_caps)
-                .map(|c| Arc::new(c) as Arc<dyn ModelClient>)
-                .ok();
-            (w_client, Some(ws.seat_id), Some(ws.model_name))
+        if let Some(wid) = requested_worker.filter(|w| w.starts_with("cloud:")) {
+            let (w_seat, w_client) = resolve_cloud_seat_and_client(wid)?;
+            (Some(w_client), Some(w_seat.seat_id), Some(w_seat.model_name))
         } else {
-            (None, Some(seat.seat_id.clone()), Some(seat.model_name.clone()))
+            let w_seat = requested_worker
+                .and_then(|wid| seats.iter().find(|s| s.seat_id == wid))
+                .or_else(|| seats.iter().find(|s| s.role == "worker"))
+                .cloned();
+            if let Some(ws) = w_seat {
+                let w_caps = ModelCaps {
+                    max_ctx: ws.slot_ctx,
+                    supports_slot_pinning: true,
+                    supports_cache_prompt: true,
+                    reasoning_levels: ws.reasoning_levels.clone(),
+                    supports_thinking_toggle: true,
+                    vision: ws.vision,
+                    video: ws.video,
+                    audio: ws.audio,
+                    kind: ModelProviderKind::LocalLlama,
+                };
+                let w_client = LlamaServerClient::from_port(ws.port, w_caps)
+                    .map(|c| Arc::new(c) as Arc<dyn ModelClient>)
+                    .ok();
+                (w_client, Some(ws.seat_id), Some(ws.model_name))
+            } else {
+                (None, Some(seat.seat_id.clone()), Some(seat.model_name.clone()))
+            }
         }
     } else {
         (None, None, None)
@@ -1373,7 +1481,7 @@ pub async fn native_harness_turn_start(
     let cfg = RunTurnConfig {
         model_name: seat.model_name.clone(),
         seat_id: seat.seat_id.clone(),
-        id_slot: Some(0),
+        id_slot: if is_cloud_seat { None } else { Some(0) },
         reasoning_effort,
         reasoning_budget_tokens,
         enable_thinking,
@@ -1399,7 +1507,7 @@ pub async fn native_harness_turn_start(
     tokio::spawn(async move {
         let res = runtime
             .run_turn(
-                &client,
+                client.as_ref(),
                 &mut session,
                 "root",
                 turn_id,
@@ -1918,5 +2026,64 @@ fn walk_workspace_files(
                 out.push(rel);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cloud_provider_specs_cover_all_supported_advisers_with_https_urls() {
+        for (seat_id, expected_kind, expected_url) in [
+            (
+                "cloud:openai",
+                ModelProviderKind::CloudOpenAi,
+                "https://api.openai.com/v1",
+            ),
+            (
+                "cloud:anthropic",
+                ModelProviderKind::CloudAnthropic,
+                "https://api.anthropic.com/v1",
+            ),
+            (
+                "cloud:gemini",
+                ModelProviderKind::CloudGemini,
+                "https://generativelanguage.googleapis.com/v1beta",
+            ),
+        ] {
+            let (idx, spec) = cloud_provider_spec(seat_id).expect("spec exists");
+            assert_eq!(spec.kind, expected_kind);
+            assert_eq!(spec.base_url, expected_url);
+            assert!(!spec.default_model.trim().is_empty());
+            let target = cloud_seat_target(idx, spec);
+            assert_eq!(target.seat_id, seat_id);
+            assert_eq!(target.model_name, spec.default_model);
+            assert_eq!(target.role, "adviser");
+            assert!(target.vision);
+            assert!(!target.video);
+        }
+        assert!(cloud_provider_spec("cloud:unknown").is_none());
+    }
+
+    #[test]
+    fn build_cloud_client_with_key_enforces_key_and_cloud_caps() {
+        for (_, spec) in CLOUD_PROVIDER_SPECS.iter().enumerate() {
+            assert!(build_cloud_client_with_key(spec, "   ".to_string()).is_err());
+            let client = build_cloud_client_with_key(spec, "test-dummy-key".to_string())
+                .expect("client builds");
+            let caps = client.capabilities();
+            assert_eq!(caps.kind, spec.kind);
+            assert_eq!(caps.max_ctx, spec.slot_ctx);
+            assert!(!caps.supports_slot_pinning);
+            assert!(!caps.supports_cache_prompt);
+            assert!(caps.vision);
+            assert!(!caps.video);
+            assert!(!caps.audio);
+        }
+        let err = resolve_cloud_seat_and_client("cloud:nonexistent")
+            .err()
+            .expect("unknown seat must fail");
+        assert!(err.contains("cloud:nonexistent"));
     }
 }
