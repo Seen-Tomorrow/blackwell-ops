@@ -1,8 +1,8 @@
 # BW Native Agent (`bw-agent`) — Antigravity-Parity Roadmap & Swarm Plan
 
-- **Baseline:** `main` @ `0ee4208f8` (post Codex harness retirement + opt-in UAC Admin `--elevated-worker`)
+- **Baseline:** `main` @ `0ee4208f8` (original Waves 0–3 baseline); Waves 0–3 landed @ `af1366398`
 - **Scope:** `bw-agent/` + `src-tauri/src/native_harness/` + `src/components/native-harness/` + `src/lib/nativeHarnessClient.ts`
-- **Status:** Planned (ready for fresh-session `/swarm` execution starting at Wave 0)
+- **Status:** Waves 0–3 landed on `main` @ `af1366398`; Wave 4 planned (Sub-waves 4A–4C)
 
 This document defines the 5-track engineering roadmap to bring `bw-agent` to functional Antigravity workflow parity while preserving its local-inference performance architecture. All tracks are partitioned into file-isolated waves so concurrent `/swarm` workers can execute in parallel with minimal merge contention.
 
@@ -41,20 +41,20 @@ Every track must keep these existing invariants intact:
 
 ## Gap Audit Summary (Current State vs. Target State)
 
-| # | Capability Gap | Current State (`0ee4208f8`) | Target State | Track | Primary Files | Status |
+| # | Capability Gap | Original State (`0ee4208f8`) | Target State | Track | Primary Files | Status |
 |---|---|---|---|---|---|---|
-| 1 | Dual-model Plan → Execute | `/plan` is a prompt prefix; single seat per session | Read-only `BRAIN` Plan Mode + `exit_plan_mode` hand-off to `WORKER` + auto hand-back on 2× failure/steer | Track 1 | `runtime/plan_mode.rs`, `tools/plan.rs`, `policy/mod.rs`, `runtime/loop_runner.rs` | PLANNED |
-| 2 | Background commands & daemons | `exec_batch` blocks (max 120 s) and kills Job Object on return | `wait_ms_before_async`, `is_daemon`, `TaskManager`, `manage_task` (`list`/`status`/`send_input`/`kill`) | Track 2 | `tools/tasks.rs`, `tools/exec.rs`, `runtime/loop_runner.rs` | PLANNED |
-| 3 | External MCP (HTTP + Stdio) | `mcp_client.rs` has zero callers, HTTP-only, uses `Box::leak` | Unified HTTP + Stdio JSON-RPC manager, `mcp-servers.json`, zero-leak reload, settings UI | Track 3A | `tools/mcp_stdio.rs`, `tools/mcp_client.rs`, `native_harness/mod.rs` | PLANNED |
-| 4 | Progressive `SKILL.md` & nested `AGENTS.md` | Root `AGENTS.md` / `CLAUDE.md` only | Global + `.agents/skills/*/SKILL.md` index, nested `AGENTS.md` one-shot injection, custom `commands/*.md` | Track 3B | `runtime/skills.rs`, `runtime/prompt.rs`, `runtime/loop_runner.rs` | PLANNED |
-| 5 | Omni audio end-to-end | `MediaKind::{Image, Video}` only; `caps.audio` probed but unused | `MediaKind::Audio`, `input_audio` wire encoding, picker/drag-drop/composer chips | Track 4A | `llm/media.rs`, `llm/llama.rs`, `native_harness/media.rs` | PLANNED |
-| 6 | Agent-initiated multimodal `read_file` | Text-only `ReadFileTool`; user-attached media only | `read_file` returns image/audio/video via `ToolOutput.attachments` (+ optional doc text extract) | Track 4B | `tools/fs.rs`, `llm/llama.rs`, optional `tools/doc_extract.rs` | PLANNED |
-| 7 | Disk checkpoints & subagent rehydration | RAM-only `CheckpointManager`; subagent JSONL not loaded on switch | Content-addressed disk store (25 sessions / 256 MiB) + subagent rehydration on session load | Track 5A | `runtime/checkpoint.rs`, `native_harness/mod.rs` | PLANNED |
-| 8 | Multi-root workspaces & artifacts | `WorkspacePolicy` always `single_root`; no artifacts dir | `native_harness_workspace_roots_set` + per-session `config/native-harness/artifacts/<session_id>/` | Track 5A | `native_harness/mod.rs`, `tools/mod.rs` | PLANNED |
-| 9 | Resumable subagents & git worktrees | One-shot `spawn_agents` sharing one live workspace | Retain idle `SessionState` (slot released) + `send_message` + optional `workspace: "worktree"` | Track 5B | `swarm/coordinator.rs`, `tools/swarm.rs` | PLANNED |
-| 10 | Structured mid-turn clarification | Binary security `ApprovalGate` only | `ask_question` tool + `InteractionGate` + multi-choice UI prompt card | Track 5C | `tools/interaction.rs`, `native_harness/mod.rs`, `NativeHarnessWorkspace.tsx` | PLANNED |
-| 11 | Loop resilience | Hardcoded `DEFAULT_MAX_STEPS = 32`, no 503 retry, no stall guard | Configurable `max_steps` + Continue resume, transient pre-stream backoff retry, 3-strike stall guard | Track 5D | `runtime/loop_runner.rs`, `llm/llama.rs` | PLANNED |
-| 12 | Cloud Adviser & loopback CDP browser | `LlamaServerClient` only; static `web_fetch` only | `RemoteApiClient` (OpenAI/Anthropic/Gemini) + opt-in loopback CDP `browser_cdp.rs` | Track 5E | `llm/cloud.rs`, `tools/browser_cdp.rs`, `src-tauri/src/secrets.rs` | PLANNED |
+| 1 | Dual-model Plan → Execute | `/plan` is a prompt prefix; single seat per session | Read-only `BRAIN` Plan Mode + `exit_plan_mode` hand-off to `WORKER` + auto hand-back on 2× failure/steer | Track 1 | `runtime/plan_mode.rs`, `tools/plan.rs`, `policy/mod.rs`, `runtime/loop_runner.rs` | LANDED (`af1366398`) |
+| 2 | Background commands & daemons | `exec_batch` blocks (max 120 s) and kills Job Object on return | `wait_ms_before_async`, `is_daemon`, `TaskManager`, `manage_task` (`list`/`status`/`send_input`/`kill`) | Track 2 | `tools/tasks.rs`, `tools/exec.rs`, `runtime/loop_runner.rs` | LANDED (`af1366398`) |
+| 3 | External MCP (HTTP + Stdio) | `mcp_client.rs` has zero callers, HTTP-only, uses `Box::leak` | Unified HTTP + Stdio JSON-RPC manager, `mcp-servers.json`, zero-leak reload, settings UI | Track 3A | `tools/mcp_stdio.rs`, `tools/mcp_client.rs`, `native_harness/mod.rs` | LANDED (`af1366398`) |
+| 4 | Progressive `SKILL.md` & nested `AGENTS.md` | Root `AGENTS.md` / `CLAUDE.md` only | Global + `.agents/skills/*/SKILL.md` index, nested `AGENTS.md` one-shot injection, custom `commands/*.md` | Track 3B | `runtime/skills.rs`, `runtime/prompt.rs`, `runtime/loop_runner.rs` | LANDED (`af1366398`) |
+| 5 | Omni audio end-to-end | `MediaKind::{Image, Video}` only; `caps.audio` probed but unused | `MediaKind::Audio`, `input_audio` wire encoding, picker/drag-drop/composer chips | Track 4A | `llm/media.rs`, `llm/llama.rs`, `native_harness/media.rs` | LANDED (`af1366398`) |
+| 6 | Agent-initiated multimodal `read_file` | Text-only `ReadFileTool`; user-attached media only | `read_file` returns image/audio/video via `ToolOutput.attachments` + doc text extract | Track 4B | `tools/fs.rs`, `llm/llama.rs`, `tools/doc_extract.rs` | LANDED (`af1366398`); `doc_extract.rs` → Sub-wave 4A |
+| 7 | Disk checkpoints & subagent rehydration | RAM-only `CheckpointManager`; subagent JSONL not loaded on switch | Content-addressed disk store (25 sessions / 256 MiB) + subagent rehydration on session load | Track 5A | `runtime/checkpoint.rs`, `native_harness/mod.rs` | LANDED (`af1366398`) |
+| 8 | Multi-root workspaces & artifacts | `WorkspacePolicy` always `single_root`; no artifacts dir | `native_harness_workspace_roots_set` + per-session `config/native-harness/artifacts/<session_id>/` | Track 5A | `native_harness/mod.rs`, `tools/mod.rs` | LANDED (`af1366398`) |
+| 9 | Resumable subagents & git worktrees | One-shot `spawn_agents` sharing one live workspace | Retain idle `SessionState` (slot released) + `send_message` + optional `workspace: "worktree"` | Track 5B | `swarm/coordinator.rs`, `tools/swarm.rs` | LANDED (`af1366398`) |
+| 10 | Structured mid-turn clarification | Binary security `ApprovalGate` only | `ask_question` tool + `InteractionGate` + multi-choice UI prompt card | Track 5C | `tools/interaction.rs`, `native_harness/mod.rs`, `NativeHarnessWorkspace.tsx` | LANDED (`af1366398`) |
+| 11 | Loop resilience | Hardcoded `DEFAULT_MAX_STEPS = 32`, no 503 retry, no stall guard | Configurable `max_steps` + Continue resume, transient pre-stream backoff retry, 3-strike stall guard | Track 5D | `runtime/loop_runner.rs`, `llm/llama.rs` | LANDED (`af1366398`) |
+| 12 | Cloud Adviser & loopback CDP browser | `LlamaServerClient` only; static `web_fetch` only | `RemoteApiClient` (OpenAI/Anthropic/Gemini) + opt-in loopback CDP `browser_cdp.rs` | Track 5E | `llm/cloud.rs`, `tools/browser_cdp.rs`, `src-tauri/src/secrets.rs` | LANDED (`af1366398`) |
 
 ---
 
@@ -362,3 +362,78 @@ blackwell-ops). Land and verify Wave 0 first, then fan out Wave 1 workers (plan-
 tasks-core, ext-core, media-core, persist-swarm) with workspace:"share" following exact
 file ownership in the 4-Wave Execution Matrix. Merge and test between each wave.
 ```
+
+---
+
+## Wave 4 — Parity Testing, Document Extraction, Scheduled Automations & UX Polish
+
+Waves 0–3 landed cleanly on `main` @ `af1366398`. Wave 4 closes out parity verification, promotes pure-Rust document extraction from optional Track 4B, adds persistent scheduled automations, and lands deferred visual/UX polish under strict repository invariants.
+
+### Sub-wave 4A — Parallel Core Tracks (3 Workers, `workspace: "share"`)
+
+1. **`qa-stress` — Parity Integration Matrix & Live E2E Scorecard**
+   - **Owned files:** `bw-agent/tests/integration_parity_matrix.rs`, `scripts/native-harness-e2e.mjs`
+   - **Scope:**
+     - 10-point deterministic parity integration matrix in `integration_parity_matrix.rs` exercising the full Waves 0–3 tool, policy, plan hand-off, task, MCP, skill/nested-AGENTS, multimodal, checkpoint/rehydration, resumable-subagent/worktree, `ask_question`, and loop-resilience surface.
+     - Attach-only CDP `:9222` `parity` E2E suite in `scripts/native-harness-e2e.mjs` (never launches a duplicate DEV instance).
+     - Enforces KV prefix hit rate `>= 85%`.
+     - Probes live `llama-server` multimodal `role: "tool"` handling directly (verifying array content support vs. synthetic follow-up user attachment fallback).
+     - Writes structured scorecard via `--out tmp/parity-report.json`.
+
+2. **`doc-extract` — Pure-Rust Document Extraction (Promoted Track 4B)**
+   - **Owned files:** `bw-agent/src/tools/doc_extract.rs`, `bw-agent/src/tools/fs.rs`, `bw-agent/Cargo.toml` (+ lockfiles refreshed **ONLY** via `cargo metadata --format-version 1`, never `cargo update`)
+   - **Scope:**
+     - Pure-Rust text extraction for `.docx`, `.xlsx`, `.pptx` (`zip`, deflate-only) and `.pdf` (`lopdf`).
+     - Wired into `ReadFileTool` in `bw-agent/src/tools/fs.rs` alongside existing text and multimodal branches, preserving `WorkspacePolicy` and `ReadOnly` rules.
+     - Enforces strict page, sheet, and byte bounds to prevent context blow-ups or archive bombs.
+
+3. **`sched-auto` — Timers & 5-Field Cron Scheduler**
+   - **Owned files:** `bw-agent/src/runtime/scheduler.rs`, `bw-agent/src/tools/schedule.rs`, `bw-agent/src/runtime/mod.rs`, `bw-agent/src/tools/mod.rs`
+   - **Scope:**
+     - One-shot timers (`duration_seconds`) and 5-field cron runner supporting `max_iterations`.
+     - Persists schedules to `{app_root}/config/native-harness/automations.json`.
+     - Enforces safe unattended defaults: `ReadOnly` / `Block` policy for scheduled runs.
+     - Clean cancellation and join on shutdown (`scheduler.shutdown()`).
+
+### Post-4A Host Bridge (`sched-wire`)
+
+- **Owned files:** `src-tauri/src/native_harness/mod.rs`, `src-tauri/src/main.rs`, `src/lib/nativeHarnessClient.ts`, `src/lib/nativeHarnessClient.test.ts`
+- **Scope:**
+  - Wire scheduler lifecycle into `NativeHarnessManager`, calling `scheduler.shutdown()` on shutdown/app exit.
+  - Register Tauri IPC commands: `native_harness_schedules_list`, `native_harness_schedule_toggle`, `native_harness_schedule_delete`.
+  - Mirror typed client wrappers and unit tests in `src/lib/nativeHarnessClient.ts` (+ `.test.ts`).
+  - Regenerate IPC wire keys if any registered contract type changes.
+
+### Sub-wave 4B — UX & Visual Polish (`ui-polish`)
+
+- **Owned files:** `src/components/native-harness/NativeHarnessWorkspace.{tsx,module.css}`, `src/components/native-harness/NativeSettingsPopover.{tsx,module.css}`, `src/components/native-harness/NativeDiffDrawer.{tsx,module.css}`
+- **Scope:**
+  - Unified header layout tuned for 1080p minimum, 1440p recommended, and 4K optimal.
+  - Consistent interactive card grammar across plan review, `ask_question`, background tasks, and tool/status surfaces.
+  - 4-tab `NativeSettingsPopover`: `Policy & Packs` | `MCP & Skills` | `Cloud Advisers` | `Schedules & Roots`.
+  - Clean media attachment chips and seat-capability hints (image/video/audio).
+  - Strict CSS invariants: co-located `*.module.css`, 50 semantic tokens only (no color literals, no `rgba()`, no `backdrop-filter: blur`, no `*/` inside CSS comments, `!important <= 50`).
+
+### Sub-wave 4C — Final Verification (`verifier-2`, read-only)
+
+- **Owned files:** None (read-only audit)
+- **Scope:**
+  - Run full verification gate after dot-sourcing `. .\scripts\toolchain-env.ps1 -Quiet`:
+    - `npm run check:lock`
+    - `npm run check`
+    - `cargo test --locked --manifest-path bw-agent/Cargo.toml`
+    - `git diff --check`
+  - Optional attach-only DEV `:9222` E2E run:
+    - `node scripts/native-harness-e2e.mjs parity --out tmp/parity-report.json`
+  - Report a single concise PASS/FAIL table covering every gate and scorecard metric.
+
+### Wave 4 Execution Matrix
+
+| Sub-wave | Worker | Workspace | Owned Files | Depends On |
+|---|---|---|---|---|
+| **4A** | `qa-stress` | `share` | `bw-agent/tests/integration_parity_matrix.rs`, `scripts/native-harness-e2e.mjs` | `main` @ `af1366398` |
+| **4A** | `doc-extract` | `share` | `bw-agent/src/tools/doc_extract.rs`, `bw-agent/src/tools/fs.rs`, `bw-agent/Cargo.toml` (+ `cargo metadata` lock refresh) | `main` @ `af1366398` |
+| **4A** | `sched-auto` | `share` | `bw-agent/src/runtime/scheduler.rs`, `bw-agent/src/tools/schedule.rs`, `bw-agent/src/runtime/mod.rs`, `bw-agent/src/tools/mod.rs` | `main` @ `af1366398` |
+| **Post-4A** | `sched-wire` | `share` | `src-tauri/src/native_harness/mod.rs`, `src-tauri/src/main.rs`, `src/lib/nativeHarnessClient.ts`, `src/lib/nativeHarnessClient.test.ts` | Sub-wave 4A merged |
+| **4B** | `ui-polish` | `share` | `src/components/native-harness/NativeHarnessWorkspace.{tsx,module.css}`, `src/components/native-harness/NativeSettingsPopover.{tsx,module.css}`, `src/components/native-harness/NativeDiffDrawer.{tsx,module.css}` | `sched-wire` merged |
+| **4C** | `verifier-2` | `inherit` (read-only) | Verification only (no edits) | Sub-wave 4B merged |
