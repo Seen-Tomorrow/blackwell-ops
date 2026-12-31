@@ -213,6 +213,27 @@ export type NativeTaskSnapshot = {
   truncated?: boolean;
 };
 
+export type NativeScheduleKind = "one_shot" | "cron";
+export type NativeSchedulePolicyMode = "readonly" | "block";
+
+export type NativeScheduleEntry = {
+  id: string;
+  name: string;
+  prompt: string;
+  kind: NativeScheduleKind;
+  durationSeconds?: number | null;
+  cronExpression?: string | null;
+  enabled: boolean;
+  maxIterations?: number | null;
+  iterationsRun: number;
+  policyMode: NativeSchedulePolicyMode;
+  createdAtMs: number;
+  nextRunAtMs?: number | null;
+  lastRunAtMs?: number | null;
+  lastStatus?: string | null;
+  lastError?: string | null;
+};
+
 export type NativeQuestionPrompt = {
   requestId: string;
   turnId: string;
@@ -583,6 +604,15 @@ export const nativeHarnessTasksList = (sessionId: string) =>
 
 export const nativeHarnessTaskKill = (args: { sessionId: string; taskId: string }) =>
   invoke<NativeTaskSnapshot>("native_harness_task_kill", args);
+
+export const nativeHarnessSchedulesList = () =>
+  invoke<NativeScheduleEntry[]>("native_harness_schedules_list");
+
+export const nativeHarnessScheduleToggle = (args: { id: string; enabled: boolean }) =>
+  invoke<NativeScheduleEntry>("native_harness_schedule_toggle", args);
+
+export const nativeHarnessScheduleDelete = (id: string) =>
+  invoke<boolean>("native_harness_schedule_delete", { id });
 
 export const nativeHarnessMcpList = () =>
   invoke<NativeMcpServerConfig[]>("native_harness_mcp_list");

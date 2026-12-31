@@ -1,14 +1,25 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { invoke } from "@tauri-apps/api/core";
 import {
   applyNativeAgentEvent,
   buildEntriesFromMessages,
   extractLatestPlanFromMessages,
   hydrateSubagentsFromTranscripts,
   isAudioAttachment,
+  nativeHarnessScheduleDelete,
+  nativeHarnessSchedulesList,
+  nativeHarnessScheduleToggle,
   toHarnessThreadStates,
   type NativeEventEnvelope,
+  type NativeScheduleEntry,
+  type NativeScheduleKind,
+  type NativeSchedulePolicyMode,
   type NativeSessionView,
 } from "./nativeHarnessClient";
+
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: vi.fn(),
+}));
 
 function baseSession(): NativeSessionView {
   return {
@@ -484,5 +495,55 @@ describe("nativeHarnessClient reducer & adapters", () => {
     expect(subs["sub-1"].entries).toHaveLength(2);
     expect(isAudioAttachment({ kind: "audio", mime: "audio/wav" })).toBe(true);
     expect(isAudioAttachment({ kind: "image", mime: "image/png" })).toBe(false);
+  });
+});
+
+describe("nativeHarnessClient schedule IPC wrappers", () => {
+  const mockedInvoke = vi.mocked(invoke);
+
+  beforeEach(() => {
+    mockedInvoke.mockReset();
+  });
+
+  it("matches backend command names and camelCase payload shape", async () => {
+    const kind: NativeScheduleKind = "cron";
+    const policyMode: NativeSchedulePolicyMode = "readonly";
+    const entry: NativeScheduleEntry = {
+      id: "sched-1",
+      name: "Daily audit",
+      prompt: "Run read-only audit",
+      kind,
+      durationSeconds: null,
+      cronExpression: "0 9 * * *",
+      enabled: true,
+      maxIterations: 5,
+      iterationsRun: 0,
+      policyMode,
+      createdAtMs: 1_700_000_000_000,
+      nextRunAtMs: 1_700_003_600_000,
+      lastRunAtMs: null,
+      lastStatus: null,
+      lastError: null,
+    };
+
+    mockedInvoke.mockResolvedValueOnce([entry]);
+    const list = await nativeHarnessSchedulesList();
+    expect(mockedInvoke).toHaveBeenLastCalledWith("native_harness_schedules_list");
+    expect(list).toEqual([entry]);
+
+    mockedInvoke.mockResolvedValueOnce({ ...entry, enabled: false, nextRunAtMs: null });
+    const toggled = await nativeHarnessScheduleToggle({ id: "sched-1", enabled: false });
+    expect(mockedInvoke).toHaveBeenLastCalledWith("native_harness_schedule_toggle", {
+      id: "sched-1",
+      enabled: false,
+    });
+    expect(toggled.enabled).toBe(false);
+
+    mockedInvoke.mockResolvedValueOnce(true);
+    const deleted = await nativeHarnessScheduleDelete("sched-1");
+    expect(mockedInvoke).toHaveBeenLastCalledWith("native_harness_schedule_delete", {
+      id: "sched-1",
+    });
+    expect(deleted).toBe(true);
   });
 });

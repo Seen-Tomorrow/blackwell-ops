@@ -358,6 +358,7 @@ async fn main() {
                 stack_init.lock().await.set_log_hub(LogHub::new(app_handle));
             });
 
+            let stack_for_harness = stack.clone();
             let ctx = AppContext {
                 stack,
                 log_hub,
@@ -426,7 +427,10 @@ async fn main() {
             });
 
             app.manage(download_mgr);
-            app.manage(native_harness::NativeHarnessManager::new());
+            let harness_mgr = native_harness::NativeHarnessManager::new();
+            harness_mgr.attach_engine_stack(stack_for_harness);
+            harness_mgr.ensure_scheduler_started();
+            app.manage(harness_mgr);
 
             log::info!(
                 "[startup] setup total: {:.0}ms",
@@ -696,6 +700,9 @@ async fn main() {
             native_harness::native_harness_respond_question,
             native_harness::native_harness_tasks_list,
             native_harness::native_harness_task_kill,
+            native_harness::native_harness_schedules_list,
+            native_harness::native_harness_schedule_toggle,
+            native_harness::native_harness_schedule_delete,
             native_harness::native_harness_mcp_list,
             native_harness::native_harness_mcp_save,
             native_harness::native_harness_mcp_reload,

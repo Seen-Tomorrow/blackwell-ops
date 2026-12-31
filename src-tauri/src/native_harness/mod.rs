@@ -16,8 +16,8 @@ use bw_agent::llm::llama::LlamaServerClient;
 use bw_agent::llm::{BoxFuture, ChatMessage, MediaAttachment, MediaKind, ModelCaps, ModelClient, ModelProviderKind};
 use bw_agent::policy::audit::{verify_audit_chain, AuditLog};
 use bw_agent::policy::{
-    ApprovalGate, ApprovalOutcome, ApprovalRequest, PolicyMode, SecurityPolicy, ToolPackPolicy,
-    WorkspacePolicy,
+    ApprovalGate, ApprovalOutcome, ApprovalRequest, AutoDenyGate, PolicyMode, SecurityPolicy,
+    ToolPackPolicy, WorkspacePolicy,
 };
 use bw_agent::runtime::context::compact_session_now;
 use bw_agent::runtime::loop_runner::{DEFAULT_MAX_STEPS, MAX_MAX_STEPS, MIN_MAX_STEPS, SeenInstructionDirs};
@@ -25,13 +25,14 @@ use bw_agent::runtime::plan_mode::{
     PlanApprovalAction, PlanApprovalGate, PlanApprovalOutcome, PlanApprovalRequest,
 };
 use bw_agent::runtime::prompt::{build_system_prompt_with_skills, PromptContext};
-use bw_agent::runtime::session::SessionRecord;
+use bw_agent::runtime::session::{SessionRecord, SessionState};
 use bw_agent::runtime::skills::{
     discover_custom_commands, discover_skills, CustomCommandSpec, SkillSummary,
 };
 use bw_agent::runtime::{
-    AgentRuntime, BenchmarkCollector, BenchmarkSummary, CheckpointManager, FileLockMap,
-    RevertReport, RunTurnConfig, SessionMeta, SessionStore, SteerQueue, TurnCheckpointSummary,
+    AgentRuntime, AutomationScheduler, BenchmarkCollector, BenchmarkSummary, CheckpointManager,
+    FileLockMap, RevertReport, RunTurnConfig, ScheduleEntry, SessionMeta, SessionStore,
+    SteerQueue, TurnCheckpointSummary,
 };
 use bw_agent::swarm::coordinator::default_llama_client_factory;
 use bw_agent::swarm::{SeatSpec, SlotLeasePool, SwarmCoordinator, SwarmMode};
@@ -301,6 +302,8 @@ struct ElevatedWorkerHandle {
     executor: Arc<bw_agent::tools::elevated::TcpElevatedExecutor>,
 }
 
+type SharedEngineStack = Arc<tokio::sync::Mutex<crate::engine_stack::EngineStack>>;
+
 pub struct NativeHarnessManager {
     base_dir: PathBuf,
     policy: Arc<SecurityPolicy>,
@@ -308,6 +311,7 @@ pub struct NativeHarnessManager {
     audit_log: Option<Arc<AuditLog>>,
     audit_log_path: PathBuf,
     guard_rules_path: PathBuf,
+    automations_path: PathBuf,
     sessions_dir: PathBuf,
     checkpoints_dir: PathBuf,
     artifacts_root: PathBuf,
@@ -315,7 +319,9 @@ pub struct NativeHarnessManager {
     session_store: Option<SessionStore>,
     registry: SyncMutex<Arc<ToolRegistry>>,
     mcp_manager: Arc<McpManager>,
-    workspace_roots: SyncMutex<Vec<PathBuf>>,
+    engine_stack: Arc<SyncMutex<Option<SharedEngineStack>>>,
+    scheduler: Arc<AutomationScheduler>,
+    workspace_roots: Arc<SyncMutex<Vec<PathBuf>>>,
     read_cache: Arc<FileReadCache>,
     read_trackers: SyncMutex<HashMap<String, Arc<ReadTracker>>>,
     checkpoints: SyncMutex<HashMap<String, Arc<CheckpointManager>>>,
@@ -336,6 +342,7 @@ impl NativeHarnessManager {
             .join("native-harness");
         let guard_rules_path = base_dir.join("native-harness-guard.json");
         let audit_log_path = base_dir.join("audit.jsonl");
+        let automations_path = base_dir.join("automations.json");
         let sessions_dir = base_dir.join("sessions");
         let checkpoints_dir = base_dir.join("checkpoints");
         let artifacts_root = base_dir.join("artifacts");
@@ -344,7 +351,11 @@ impl NativeHarnessManager {
         let ws = WorkspacePolicy {
             allowed_roots: Vec::new(),
             allow_external_reads: false,
-            protected_paths: vec![audit_log_path.clone(), guard_rules_path.clone()],
+            protected_paths: vec![
+                audit_log_path.clone(),
+                guard_rules_path.clone(),
+                automations_path.clone(),
+            ],
         };
         let policy = Arc::new(SecurityPolicy::new(ws, Some(guard_rules_path.clone())));
         let audit_log = match AuditLog::open(&audit_log_path) {
@@ -362,13 +373,58 @@ impl NativeHarnessManager {
             }
         };
 
-        Self {
+        let engine_stack: Arc<SyncMutex<Option<SharedEngineStack>>> = Arc::new(SyncMutex::new(None));
+        let workspace_roots: Arc<SyncMutex<Vec<PathBuf>>> = Arc::new(SyncMutex::new(Vec::new()));
+        let read_cache = Arc::new(FileReadCache::new());
+
+        let sched_base_dir = base_dir.clone();
+        let sched_guard_path = guard_rules_path.clone();
+        let sched_audit_path = audit_log_path.clone();
+        let sched_auto_path = automations_path.clone();
+        let sched_audit_log = audit_log.clone();
+        let sched_stack = engine_stack.clone();
+        let sched_ws_roots = workspace_roots.clone();
+        let sched_read_cache = read_cache.clone();
+
+        let scheduler = Arc::new(AutomationScheduler::new(
+            automations_path.clone(),
+            Arc::new(move |entry: ScheduleEntry, cancel: CancellationToken| {
+                let base_dir = sched_base_dir.clone();
+                let guard_rules_path = sched_guard_path.clone();
+                let audit_log_path = sched_audit_path.clone();
+                let automations_path = sched_auto_path.clone();
+                let audit_log = sched_audit_log.clone();
+                let stack_ref = sched_stack.clone();
+                let ws_roots_ref = sched_ws_roots.clone();
+                let read_cache = sched_read_cache.clone();
+                Box::pin(async move {
+                    let stack = stack_ref.lock().clone();
+                    let ws_roots = ws_roots_ref.lock().clone();
+                    execute_scheduled_entry(
+                        entry,
+                        cancel,
+                        stack,
+                        base_dir,
+                        guard_rules_path,
+                        audit_log_path,
+                        automations_path,
+                        audit_log,
+                        ws_roots,
+                        read_cache,
+                    )
+                    .await
+                })
+            }),
+        ));
+
+        let mgr = Self {
             base_dir,
             policy,
             swarm_mode: SyncMutex::new(SwarmMode::Tiered),
             audit_log,
             audit_log_path,
             guard_rules_path,
+            automations_path,
             sessions_dir,
             checkpoints_dir,
             artifacts_root,
@@ -376,8 +432,10 @@ impl NativeHarnessManager {
             session_store,
             registry: SyncMutex::new(Arc::new(ToolRegistry::with_standard_tools())),
             mcp_manager: Arc::new(McpManager::new()),
-            workspace_roots: SyncMutex::new(Vec::new()),
-            read_cache: Arc::new(FileReadCache::new()),
+            engine_stack,
+            scheduler,
+            workspace_roots,
+            read_cache,
             read_trackers: SyncMutex::new(HashMap::new()),
             checkpoints: SyncMutex::new(HashMap::new()),
             tasks: SyncMutex::new(HashMap::new()),
@@ -388,6 +446,18 @@ impl NativeHarnessManager {
             pending_plan_approvals: Arc::new(SyncMutex::new(HashMap::new())),
             pending_questions: Arc::new(SyncMutex::new(HashMap::new())),
             elevated_worker: SyncMutex::new(None),
+        };
+        mgr.ensure_scheduler_started();
+        mgr
+    }
+
+    pub fn attach_engine_stack(&self, stack: SharedEngineStack) {
+        *self.engine_stack.lock() = Some(stack);
+    }
+
+    pub fn ensure_scheduler_started(&self) {
+        if tokio::runtime::Handle::try_current().is_ok() {
+            self.scheduler.start();
         }
     }
 
@@ -524,6 +594,7 @@ impl NativeHarnessManager {
     }
 
     pub fn shutdown(&self) {
+        self.scheduler.shutdown();
         let handles: Vec<ActiveTurnHandles> = self
             .active_turns
             .lock()
@@ -562,9 +633,179 @@ fn derive_role(alias: &str) -> String {
     }
 }
 
+fn build_scheduled_policy(
+    entry: &ScheduleEntry,
+    base_dir: &Path,
+    ws_roots: &[PathBuf],
+    audit_log_path: &Path,
+    guard_rules_path: &Path,
+    automations_path: &Path,
+) -> (PathBuf, Arc<SecurityPolicy>) {
+    let primary_cwd = ws_roots
+        .first()
+        .cloned()
+        .unwrap_or_else(|| base_dir.to_path_buf());
+    let allowed_roots = if ws_roots.is_empty() {
+        vec![bw_agent::policy::canonicalize_best_effort(base_dir)]
+    } else {
+        ws_roots.to_vec()
+    };
+    let ws = WorkspacePolicy {
+        allowed_roots,
+        allow_external_reads: false,
+        protected_paths: vec![
+            bw_agent::policy::canonicalize_best_effort(audit_log_path),
+            bw_agent::policy::canonicalize_best_effort(guard_rules_path),
+            bw_agent::policy::canonicalize_best_effort(automations_path),
+        ],
+    };
+    let policy = Arc::new(SecurityPolicy::new(ws, Some(guard_rules_path.to_path_buf())));
+    policy.set_mode(entry.policy_mode.to_policy_mode());
+    let mut packs = policy.packs();
+    packs.browser = false;
+    packs.swarm = false;
+    policy.set_packs(packs);
+    (primary_cwd, policy)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn execute_scheduled_entry(
+    entry: ScheduleEntry,
+    cancel: CancellationToken,
+    stack: Option<SharedEngineStack>,
+    base_dir: PathBuf,
+    guard_rules_path: PathBuf,
+    audit_log_path: PathBuf,
+    automations_path: PathBuf,
+    audit_log: Option<Arc<AuditLog>>,
+    ws_roots: Vec<PathBuf>,
+    read_cache: Arc<FileReadCache>,
+) -> Result<String, String> {
+    let Some(stack) = stack else {
+        return Err("EngineStack is not attached; cannot run scheduled automation.".to_string());
+    };
+    let seats = discover_live_seats_from_stack(&stack).await;
+    let Some(seat) = seats.into_iter().next() else {
+        return Err(
+            "No RUNNING llama-server engine available for scheduled automation.".to_string(),
+        );
+    };
+
+    let (primary_cwd, policy) = build_scheduled_policy(
+        &entry,
+        &base_dir,
+        &ws_roots,
+        &audit_log_path,
+        &guard_rules_path,
+        &automations_path,
+    );
+    let caps = ModelCaps {
+        max_ctx: seat.slot_ctx,
+        supports_slot_pinning: true,
+        supports_cache_prompt: true,
+        reasoning_levels: seat.reasoning_levels.clone(),
+        supports_thinking_toggle: true,
+        vision: seat.vision,
+        video: seat.video,
+        audio: seat.audio,
+        kind: ModelProviderKind::LocalLlama,
+    };
+    let client = LlamaServerClient::from_port(seat.port, caps).map_err(|e| e.message)?;
+
+    let sys_prompt = build_system_prompt_with_skills(
+        &PromptContext {
+            workspace_root: &primary_cwd,
+            seat_alias: &seat.alias,
+            slot_ctx: seat.slot_ctx,
+            read_only: policy.mode() == PolicyMode::ReadOnly,
+            swarm_capacity: None,
+        },
+        &[],
+    );
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let session_id = format!("sched-run-{}-{now_ms:x}", entry.id);
+    let mut session = SessionState {
+        meta: SessionMeta {
+            id: session_id,
+            title: format!("[Schedule] {}", entry.name),
+            cwd: primary_cwd.display().to_string(),
+            seat_id: seat.seat_id.clone(),
+            created_at_ms: now_ms,
+            updated_at_ms: now_ms,
+            message_count: 1,
+            last_prompt_tokens: 0,
+            last_cached_tokens: 0,
+            slot_ctx: seat.slot_ctx,
+        },
+        messages: vec![ChatMessage::System {
+            content: sys_prompt,
+        }],
+        last_metrics: None,
+    };
+
+    let runtime = AgentRuntime {
+        registry: Arc::new(ToolRegistry::with_standard_tools()),
+        policy,
+        approval_gate: Arc::new(AutoDenyGate),
+        audit_log,
+        read_cache,
+        read_tracker: Arc::new(ReadTracker::new()),
+        session_store: None,
+        bundled_bin_dir: NativeHarnessManager::bundled_bin_dir(),
+        brave_api_key: NativeHarnessManager::load_brave_api_key(),
+        elevated_executor: None,
+        checkpoints: None,
+        steer_queue: None,
+        shared_file_locks: None,
+        event_sink: Arc::new(|_| {}),
+    };
+
+    let cfg = RunTurnConfig {
+        model_name: seat.model_name.clone(),
+        seat_id: seat.seat_id.clone(),
+        id_slot: None,
+        max_steps: DEFAULT_MAX_STEPS,
+        plan_mode: false,
+        auto_approve_plan: false,
+        plan_approval_gate: None,
+        interaction_gate: None,
+        tasks: None,
+        ..Default::default()
+    };
+
+    let outcome = runtime
+        .run_turn(
+            &client,
+            &mut session,
+            "scheduler",
+            new_id("sched-turn"),
+            entry.prompt,
+            cfg,
+            cancel,
+        )
+        .await?;
+
+    if outcome.cancelled {
+        return Err("Scheduled automation cancelled".to_string());
+    }
+    let summary = outcome.final_text.trim();
+    if summary.is_empty() {
+        Ok(format!("Completed in {} step(s)", outcome.steps))
+    } else if summary.len() > 2000 {
+        let end = bw_agent::tools::digest::floor_char_boundary(summary, 2000);
+        Ok(format!("{}...", &summary[..end]))
+    } else {
+        Ok(summary.to_string())
+    }
+}
+
 async fn discover_live_seats(ctx: &AppContext) -> Vec<NativeSeatTarget> {
+    discover_live_seats_from_stack(&ctx.stack).await
+}
+
+async fn discover_live_seats_from_stack(stack: &SharedEngineStack) -> Vec<NativeSeatTarget> {
     let entries = {
-        let guard = ctx.stack.lock().await;
+        let guard = stack.lock().await;
         guard.get_status()
     };
 
@@ -1238,7 +1479,8 @@ pub async fn native_harness_turn_start(
     let artifacts_dir = mgr.artifacts_dir_for(&session_id)?;
     let mut ws = WorkspacePolicy::single_root(&session.meta.cwd)
         .with_protected_path(mgr.audit_log_path.clone())
-        .with_protected_path(mgr.guard_rules_path.clone());
+        .with_protected_path(mgr.guard_rules_path.clone())
+        .with_protected_path(mgr.automations_path.clone());
     for extra_root in mgr.workspace_roots.lock().iter() {
         let canon = bw_agent::policy::canonicalize_best_effort(extra_root);
         if !ws.allowed_roots.contains(&canon) {
@@ -1453,12 +1695,14 @@ pub async fn native_harness_turn_start(
         h.coordinator = Some(coordinator.clone());
     }
 
+    mgr.ensure_scheduler_started();
     let root_registry = Arc::new(
         base_registry
             .with_swarm_tools(coordinator.clone())
             .with_plan_tool()
             .with_task_tool()
-            .with_interaction_tool(),
+            .with_interaction_tool()
+            .with_schedule_tool(mgr.scheduler.clone()),
     );
 
     let runtime = AgentRuntime {
@@ -1637,6 +1881,32 @@ pub async fn native_harness_tasks_list(
         .get(&session_id)
         .map(|tm| tm.list())
         .unwrap_or_default())
+}
+
+#[tauri::command]
+pub async fn native_harness_schedules_list(
+    mgr: State<'_, NativeHarnessManager>,
+) -> Result<Vec<ScheduleEntry>, String> {
+    mgr.ensure_scheduler_started();
+    Ok(mgr.scheduler.list())
+}
+
+#[tauri::command]
+pub async fn native_harness_schedule_toggle(
+    mgr: State<'_, NativeHarnessManager>,
+    id: String,
+    enabled: bool,
+) -> Result<ScheduleEntry, String> {
+    mgr.ensure_scheduler_started();
+    mgr.scheduler.toggle(&id, enabled)
+}
+
+#[tauri::command]
+pub async fn native_harness_schedule_delete(
+    mgr: State<'_, NativeHarnessManager>,
+    id: String,
+) -> Result<bool, String> {
+    mgr.scheduler.delete(&id)
 }
 
 #[tauri::command]
@@ -2085,5 +2355,114 @@ mod tests {
             .err()
             .expect("unknown seat must fail");
         assert!(err.contains("cloud:nonexistent"));
+    }
+
+    #[test]
+    fn scheduled_policy_maps_safe_modes_and_protects_automations_store() {
+        let base_dir = std::env::temp_dir().join(format!("bw-sched-wire-{}", std::process::id()));
+        let ws_root = base_dir.join("ws");
+        let audit_path = base_dir.join("audit.jsonl");
+        let guard_path = base_dir.join("native-harness-guard.json");
+        let auto_path = base_dir.join("automations.json");
+
+        for (sched_mode, expected_mode) in [
+            (bw_agent::runtime::SchedulePolicyMode::ReadOnly, PolicyMode::ReadOnly),
+            (bw_agent::runtime::SchedulePolicyMode::Block, PolicyMode::Block),
+        ] {
+            let entry = ScheduleEntry {
+                id: "s1".into(),
+                name: "test".into(),
+                prompt: "check".into(),
+                kind: bw_agent::runtime::ScheduleKind::OneShot,
+                duration_seconds: Some(60),
+                cron_expression: None,
+                enabled: true,
+                max_iterations: None,
+                iterations_run: 0,
+                policy_mode: sched_mode,
+                created_at_ms: 0,
+                next_run_at_ms: Some(60_000),
+                last_run_at_ms: None,
+                last_status: None,
+                last_error: None,
+            };
+            let (cwd, policy) = build_scheduled_policy(
+                &entry,
+                &base_dir,
+                &[ws_root.clone()],
+                &audit_path,
+                &guard_path,
+                &auto_path,
+            );
+            assert_eq!(cwd, ws_root);
+            assert_eq!(policy.mode(), expected_mode);
+            assert!(!policy.packs().browser);
+            assert!(!policy.packs().swarm);
+            assert!(policy.workspace().resolve_and_check(&auto_path.display().to_string(), true).is_err());
+        }
+    }
+
+    #[test]
+    fn manager_new_outside_tokio_runtime_does_not_panic_and_errors_without_live_engine() {
+        let mgr = NativeHarnessManager::new();
+        assert!(!mgr.scheduler.is_running());
+        assert_eq!(mgr.automations_path, mgr.base_dir.join("automations.json"));
+        mgr.shutdown();
+
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime");
+        let entry = ScheduleEntry {
+            id: "s-no-engine".into(),
+            name: "no engine".into(),
+            prompt: "ping".into(),
+            kind: bw_agent::runtime::ScheduleKind::OneShot,
+            duration_seconds: Some(10),
+            cron_expression: None,
+            enabled: true,
+            max_iterations: None,
+            iterations_run: 0,
+            policy_mode: bw_agent::runtime::SchedulePolicyMode::ReadOnly,
+            created_at_ms: 0,
+            next_run_at_ms: Some(10_000),
+            last_run_at_ms: None,
+            last_status: None,
+            last_error: None,
+        };
+        let err_no_stack = rt
+            .block_on(execute_scheduled_entry(
+                entry.clone(),
+                CancellationToken::new(),
+                None,
+                std::env::temp_dir(),
+                std::env::temp_dir().join("guard.json"),
+                std::env::temp_dir().join("audit.jsonl"),
+                std::env::temp_dir().join("automations.json"),
+                None,
+                Vec::new(),
+                Arc::new(FileReadCache::new()),
+            ))
+            .expect_err("must error without attached stack");
+        assert!(err_no_stack.contains("EngineStack"));
+
+        let empty_stack = Arc::new(tokio::sync::Mutex::new(
+            crate::engine_stack::EngineStack::new(1),
+        ));
+        let err_no_engine = rt
+            .block_on(execute_scheduled_entry(
+                entry,
+                CancellationToken::new(),
+                Some(empty_stack),
+                std::env::temp_dir(),
+                std::env::temp_dir().join("guard.json"),
+                std::env::temp_dir().join("audit.jsonl"),
+                std::env::temp_dir().join("automations.json"),
+                None,
+                Vec::new(),
+                Arc::new(FileReadCache::new()),
+            ))
+            .expect_err("must error without running engine");
+        assert!(err_no_engine.contains("RUNNING"));
     }
 }
