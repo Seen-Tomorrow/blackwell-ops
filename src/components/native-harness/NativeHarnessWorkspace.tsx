@@ -1,5 +1,4 @@
 import {
-  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -35,7 +34,6 @@ import {
   nativeHarnessListCommands,
   nativeHarnessListFiles,
   nativeHarnessListSeats,
-  nativeHarnessMediaPreview,
   nativeHarnessPickMediaFiles,
   nativeHarnessReadClipboardFiles,
   nativeHarnessRespondApproval,
@@ -96,7 +94,13 @@ import type { StackEntry } from "../../lib/types";
 import HarnessFusionStrip from "../HarnessFusionStrip";
 import HarnessCtxGauge from "../harness/HarnessCtxGauge";
 import HarnessMarkdown from "../harness/HarnessMarkdown";
-import { WinDiagBatchView } from "../harness/WinInstrumentWidget";
+import {
+  ApprovalBanner,
+  MediaAttachmentTile,
+  NativeToolCard,
+  PlanReviewCard,
+  QuestionPromptCard,
+} from "./HarnessTimelineCards";
 import NativeDiffDrawer from "./NativeDiffDrawer";
 import NativeSettingsPopover from "./NativeSettingsPopover";
 import styles from "./NativeHarnessWorkspace.module.css";
@@ -140,334 +144,6 @@ const STORAGE_TRIAGE_PROMPT =
 const NET_TRIAGE_PROMPT =
   "Run win_diag_batch with net_adapters, net_diag (host: 1.1.1.1), ports, firewall_rules, and events (System for NIC/Tcpip/DNS errors). Summarize link state, latency, and any blocks.";
 
-function formatApprovalHuman(req: NativeApprovalPrompt): {
-  badge: string;
-  headline: string;
-  targets: string[];
-  rawCmd: string | null;
-} {
-  const args = (req.args && typeof req.args === "object"
-    ? (req.args as Record<string, unknown>)
-    : {}) as Record<string, unknown>;
-  const isRecycle = req.toolName === "win_maint" && args.action === "recycle";
-
-  if (isRecycle) {
-    const targets: string[] = [];
-    if (typeof args.path === "string" && args.path.trim()) targets.push(args.path.trim());
-    if (Array.isArray(args.paths)) {
-      for (const p of args.paths) {
-        if (typeof p === "string" && p.trim()) targets.push(p.trim());
-      }
-    }
-    const count = targets.length || 1;
-    return {
-      badge: "RECYCLE BIN",
-      headline:
-        count === 1
-          ? "Agent wants to move 1 item to the Recycle Bin (recoverable)"
-          : `Agent wants to move ${count.toLocaleString()} items to the Recycle Bin (recoverable)`,
-      targets,
-      rawCmd: null,
-    };
-  }
-
-  let raw = req.summary;
-  if (req.toolName === "exec_batch" && Array.isArray(args.cmds)) {
-    raw = args.cmds
-      .filter((c): c is string => typeof c === "string")
-      .join("\n");
-  } else if (typeof args.command === "string" && args.command.trim()) {
-    raw = args.command;
-  }
-
-  const pathMatches = raw.match(/[A-Za-z]:\\[^\s'";|&)]+/g) ?? [];
-  const targets = Array.from(
-    new Set(
-      pathMatches
-        .map((p) => p.replace(/\\\\/g, "\\"))
-        .filter((p) => !/\\powershell\\7\\pwsh\.exe$/i.test(p) && !/\\windowspowershell\\/i.test(p)),
-    ),
-  );
-
-  const r = req.reason.toLowerCase();
-  let headline = `Agent wants to run a protected ${req.toolName} action`;
-  if (r.includes("file delete") || r.includes("rm/unlink") || r.includes("directory delete")) {
-    headline = "Agent wants to permanently delete files (cannot be undone)";
-  } else if (r.includes("registry")) {
-    headline = "Agent wants to modify or delete Windows Registry entries";
-  } else if (r.includes("disk")) {
-    headline = "Agent wants to modify disks or partitions";
-  } else if (r.includes("service") || r.includes("boot")) {
-    headline = "Agent wants to modify a Windows service or system entry";
-  } else if (r.includes("firewall")) {
-    headline = "Agent wants to modify a firewall or network rule";
-  } else if (r.includes("git")) {
-    headline = "Agent wants to run a destructive Git command";
-  }
-
-  return {
-    badge: `GUARD · ${req.reason || req.toolName}`,
-    headline,
-    targets,
-    rawCmd: raw || null,
-  };
-}
-
-const ApprovalBanner = memo(function ApprovalBanner({
-  req,
-  onRespond,
-}: {
-  req: NativeApprovalPrompt;
-  onRespond: (approved: boolean, applyToTurn: boolean) => void;
-}) {
-  const [showRaw, setShowRaw] = useState(false);
-  const info = useMemo(() => formatApprovalHuman(req), [req]);
-
-  return (
-    <div
-      className={`${styles.interactiveCard} ${styles.interactiveCardWarn}`}
-      data-native-approval-banner=""
-    >
-      <div className={styles.interactiveCardHeader}>
-        <span className={`${styles.interactiveCardBadge} ${styles.interactiveCardBadgeWarn}`}>
-          {info.badge}
-        </span>
-        <span className={styles.interactiveCardTitle}>{info.headline}</span>
-      </div>
-      {(info.targets.length > 0 || info.rawCmd) && (
-        <div className={styles.interactiveCardBody}>
-          {info.targets.length > 0 && (
-            <div className={styles.approvalTargets}>
-              {info.targets.slice(0, 6).map((t, i) => (
-                <span key={i} className={styles.approvalTarget} title={t}>
-                  {t}
-                </span>
-              ))}
-              {info.targets.length > 6 && (
-                <span className={styles.approvalMore}>+{info.targets.length - 6} more</span>
-              )}
-            </div>
-          )}
-          {info.rawCmd && (
-            <>
-              <button
-                type="button"
-                className={styles.approvalRawToggle}
-                onClick={() => setShowRaw((v) => !v)}
-              >
-                {showRaw ? "▾ Hide command" : "▸ Show command"}
-              </button>
-              {showRaw && <pre className={styles.approvalRaw}>{info.rawCmd}</pre>}
-            </>
-          )}
-        </div>
-      )}
-      <div className={styles.interactiveCardActions}>
-        <button
-          type="button"
-          className={`${styles.actionBtn} ${styles.primaryBtn}`}
-          data-native-approve=""
-          onClick={() => onRespond(true, false)}
-        >
-          ALLOW ONCE
-        </button>
-        <button
-          type="button"
-          className={styles.actionBtn}
-          title={`Allow ${req.toolName} for the remainder of this turn`}
-          onClick={() => onRespond(true, true)}
-        >
-          ALLOW FOR TURN
-        </button>
-        <button
-          type="button"
-          className={`${styles.actionBtn} ${styles.dangerBtn}`}
-          data-native-deny=""
-          onClick={() => onRespond(false, false)}
-        >
-          DENY
-        </button>
-      </div>
-    </div>
-  );
-});
-
-const PlanReviewCard = memo(function PlanReviewCard({
-  req,
-  onRespond,
-}: {
-  req: NativePlanApprovalPrompt;
-  onRespond: (action: "proceed" | "revise" | "cancel", feedback?: string) => void;
-}) {
-  const [feedback, setFeedback] = useState("");
-  return (
-    <div
-      className={`${styles.interactiveCard} ${styles.interactiveCardInfo}`}
-      data-native-plan-review=""
-    >
-      <div className={styles.interactiveCardHeader}>
-        <span className={styles.interactiveCardBadge}>
-          PLAN REVIEW · {req.targetSeatId}
-        </span>
-        <span className={styles.interactiveCardTitle}>
-          {req.summary || "Plan ready for execution"}
-        </span>
-      </div>
-      <div className={styles.interactiveCardBody}>
-        {req.plan && <pre className={styles.reviewPlanBody}>{req.plan}</pre>}
-        <input
-          type="text"
-          className={styles.reviewFeedbackInput}
-          placeholder="Optional revision feedback for BRAIN…"
-          value={feedback}
-          onChange={(e) => setFeedback(e.target.value)}
-        />
-      </div>
-      <div className={styles.interactiveCardActions}>
-        <button
-          type="button"
-          className={`${styles.actionBtn} ${styles.primaryBtn}`}
-          data-native-plan-proceed=""
-          onClick={() => onRespond("proceed")}
-        >
-          PROCEED
-        </button>
-        <button
-          type="button"
-          className={styles.actionBtn}
-          data-native-plan-revise=""
-          onClick={() => onRespond("revise", feedback.trim() || undefined)}
-        >
-          REVISE
-        </button>
-        <button
-          type="button"
-          className={`${styles.actionBtn} ${styles.dangerBtn}`}
-          data-native-plan-cancel=""
-          onClick={() => onRespond("cancel", feedback.trim() || undefined)}
-        >
-          CANCEL
-        </button>
-      </div>
-    </div>
-  );
-});
-
-const QuestionPromptCard = memo(function QuestionPromptCard({
-  req,
-  onSubmit,
-  onCancel,
-}: {
-  req: NativeQuestionPrompt;
-  onSubmit: (answers: NativeQuestionAnswer[]) => void;
-  onCancel: () => void;
-}) {
-  const [selections, setSelections] = useState<Record<number, string[]>>({});
-  const [others, setOthers] = useState<Record<number, string>>({});
-
-  useEffect(() => {
-    setSelections({});
-    setOthers({});
-  }, [req.requestId]);
-
-  const toggleOption = (qIdx: number, opt: string, multi: boolean) => {
-    setSelections((prev) => {
-      const cur = prev[qIdx] ?? [];
-      if (!multi) {
-        return { ...prev, [qIdx]: [opt] };
-      }
-      return {
-        ...prev,
-        [qIdx]: cur.includes(opt) ? cur.filter((x) => x !== opt) : [...cur, opt],
-      };
-    });
-  };
-
-  const handleSendAnswers = () => {
-    const answers: NativeQuestionAnswer[] = req.questions.map((q, qIdx) => {
-      const selected = selections[qIdx] ?? [];
-      const otherText = (others[qIdx] ?? "").trim();
-      return {
-        question: q.question,
-        selected,
-        otherText: otherText || undefined,
-      };
-    });
-    onSubmit(answers);
-  };
-
-  return (
-    <div
-      className={`${styles.interactiveCard} ${styles.interactiveCardAccent}`}
-      data-native-question-card=""
-    >
-      <div className={styles.interactiveCardHeader}>
-        <span className={`${styles.interactiveCardBadge} ${styles.interactiveCardBadgeAccent}`}>
-          QUESTION
-        </span>
-        <span className={styles.interactiveCardTitle}>
-          {req.questions.length === 1
-            ? "Clarification requested"
-            : `${req.questions.length} clarifications requested`}
-        </span>
-      </div>
-      <div className={styles.interactiveCardBody}>
-        <div className={styles.questionList}>
-          {req.questions.map((q, qIdx) => {
-            const chosen = selections[qIdx] ?? [];
-            const multi = Boolean(q.multiSelect);
-            return (
-              <div key={`${req.requestId}-${qIdx}`} className={styles.questionItem}>
-                <span className={styles.interactiveCardTitle}>{q.question}</span>
-                <div className={styles.questionOptions}>
-                  {q.options.map((opt) => (
-                    <label key={opt} className={styles.questionOption}>
-                      <input
-                        type={multi ? "checkbox" : "radio"}
-                        name={`q-${req.requestId}-${qIdx}`}
-                        checked={chosen.includes(opt)}
-                        onChange={() => toggleOption(qIdx, opt, multi)}
-                      />
-                      <span>{opt}</span>
-                    </label>
-                  ))}
-                </div>
-                <input
-                  type="text"
-                  className={styles.reviewFeedbackInput}
-                  placeholder="Other (optional)…"
-                  value={others[qIdx] ?? ""}
-                  onChange={(e) =>
-                    setOthers((prev) => ({ ...prev, [qIdx]: e.target.value }))
-                  }
-                />
-              </div>
-            );
-          })}
-        </div>
-      </div>
-      <div className={styles.interactiveCardActions}>
-        <button
-          type="button"
-          className={`${styles.actionBtn} ${styles.primaryBtn}`}
-          data-native-question-submit=""
-          onClick={handleSendAnswers}
-        >
-          SUBMIT
-        </button>
-        <button
-          type="button"
-          className={`${styles.actionBtn} ${styles.dangerBtn}`}
-          data-native-question-cancel=""
-          onClick={onCancel}
-        >
-          CANCEL
-        </button>
-      </div>
-    </div>
-  );
-});
-
 function formatScheduleSummary(entry: NativeScheduleEntry): string {
   if (entry.kind === "cron") {
     return entry.cronExpression ? `CRON · ${entry.cronExpression}` : "CRON";
@@ -492,62 +168,16 @@ function shortPath(p: string): string {
   return parts[parts.length - 1] || clean || "Workspace";
 }
 
-function renderInlineDiff(diff: string) {
-  return diff.split("\n").map((line, i) => {
-    if (line.startsWith("+") && !line.startsWith("+++")) {
-      return (
-        <span key={i} className={styles.diffLineAdd}>
-          {line}
-        </span>
-      );
-    }
-    if (line.startsWith("-") && !line.startsWith("---")) {
-      return (
-        <span key={i} className={styles.diffLineDel}>
-          {line}
-        </span>
-      );
-    }
-    if (line.startsWith("@@") || line.startsWith("---") || line.startsWith("+++")) {
-      return (
-        <span key={i} className={styles.diffLineMeta}>
-          {line}
-        </span>
-      );
-    }
-    return (
-      <span key={i}>
-        {line}
-        {"\n"}
-      </span>
-    );
-  });
+function formatSeatOptionLabel(s: NativeSeatTarget): string {
+  if (s.seatId.startsWith("cloud:")) {
+    const shortAlias = s.alias.replace(/\s+ADVISER$/i, "");
+    return s.modelName ? `${shortAlias} · ${s.modelName}` : shortAlias;
+  }
+  const ctxLabel = `${Math.round(s.slotCtx / 1024)}k`;
+  return `${s.alias} · ${ctxLabel}`;
 }
 
 const MAX_MEDIA_ATTACHMENTS = 8;
-const PREVIEW_CACHE_MAX = 64;
-const mediaPreviewCache = new Map<string, string | null>();
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10_240 ? 1 : 0)} KB`;
-  if (bytes < 1024 * 1024 * 1024) {
-    return `${(bytes / (1024 * 1024)).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB`;
-  }
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
-}
-
-function fileExtLabel(name: string, mime: string): string {
-  const dot = name.lastIndexOf(".");
-  if (dot >= 0 && dot < name.length - 1) {
-    return name.slice(dot + 1).toUpperCase().slice(0, 6);
-  }
-  const slash = mime.indexOf("/");
-  if (slash >= 0 && slash < mime.length - 1) {
-    return mime.slice(slash + 1).toUpperCase().replace("X-MATROSKA", "MKV").slice(0, 6);
-  }
-  return "BIN";
-}
 
 function seatCapsLabel(s: NativeSeatTarget): string {
   const flags: string[] = [];
@@ -567,177 +197,6 @@ async function fileToBase64Payload(blob: Blob): Promise<string> {
   const comma = dataUrl.indexOf(",");
   return comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl;
 }
-
-function setCachedPreview(source: string, url: string | null) {
-  if (mediaPreviewCache.size >= PREVIEW_CACHE_MAX) {
-    const firstKey = mediaPreviewCache.keys().next().value;
-    if (firstKey !== undefined) mediaPreviewCache.delete(firstKey);
-  }
-  mediaPreviewCache.set(source, url);
-}
-
-const MediaAttachmentTile = memo(function MediaAttachmentTile({
-  attachment,
-  previewDataUrl,
-  onRemove,
-}: {
-  attachment: NativeMediaAttachment;
-  previewDataUrl?: string | null;
-  onRemove?: () => void;
-}) {
-  const [lazyPreview, setLazyPreview] = useState<string | null>(() => {
-    if (previewDataUrl) return previewDataUrl;
-    if (attachment.source.startsWith("data:") && attachment.kind === "image") {
-      return attachment.source;
-    }
-    return mediaPreviewCache.get(attachment.source) ?? null;
-  });
-
-  useEffect(() => {
-    if (previewDataUrl) {
-      setLazyPreview(previewDataUrl);
-      return;
-    }
-    if (attachment.kind !== "image") return;
-    if (attachment.source.startsWith("data:")) {
-      setLazyPreview(attachment.source);
-      return;
-    }
-    if (mediaPreviewCache.has(attachment.source)) {
-      setLazyPreview(mediaPreviewCache.get(attachment.source) ?? null);
-      return;
-    }
-    let cancelled = false;
-    void nativeHarnessMediaPreview(attachment.source)
-      .then((url) => {
-        setCachedPreview(attachment.source, url);
-        if (!cancelled) setLazyPreview(url);
-      })
-      .catch(() => {
-        setCachedPreview(attachment.source, null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [attachment.kind, attachment.source, previewDataUrl]);
-
-  const title = `${attachment.name} (${attachment.mime} · ${formatBytes(attachment.sizeBytes)})`;
-  if (attachment.kind === "image" && lazyPreview) {
-    return (
-      <span className={styles.thumbWrap} title={title}>
-        <img src={lazyPreview} alt={attachment.name} className={styles.thumbImg} />
-        {onRemove && (
-          <button
-            type="button"
-            className={styles.thumbRemove}
-            title="Remove attachment"
-            onClick={onRemove}
-          >
-            ×
-          </button>
-        )}
-      </span>
-    );
-  }
-
-  const ext = fileExtLabel(attachment.name, attachment.mime);
-  const isVideo = attachment.kind === "video";
-  const isAudio = isAudioAttachment(attachment);
-  const badgeClass = isVideo
-    ? styles.mediaKindVideo
-    : isAudio
-      ? styles.mediaKindAudio
-      : "";
-  const kindLabel = isVideo ? "VID" : isAudio ? "AUD" : "IMG";
-  return (
-    <span className={styles.mediaChip} data-native-media-kind={attachment.kind} title={title}>
-      <span className={`${styles.mediaKindBadge} ${badgeClass}`}>
-        {kindLabel} · {ext}
-      </span>
-      <span className={styles.mediaChipMeta}>
-        <span className={styles.mediaChipName}>{attachment.name}</span>
-        <span className={styles.mediaChipSize}>{formatBytes(attachment.sizeBytes)}</span>
-      </span>
-      {onRemove && (
-        <button
-          type="button"
-          className={styles.mediaChipRemove}
-          title="Remove attachment"
-          onClick={onRemove}
-        >
-          ×
-        </button>
-      )}
-    </span>
-  );
-});
-
-type NativeToolEntry = Extract<NativeTimelineEntry, { kind: "tool" }>;
-
-const NativeToolCard = memo(function NativeToolCard({ entry }: { entry: NativeToolEntry }) {
-  const isWinDiag = entry.toolName === "win_diag_batch";
-  const [open, setOpen] = useState(() => isWinDiag && entry.status === "ok" && Boolean(entry.output));
-  const userToggledRef = useRef(false);
-
-  useEffect(() => {
-    if (isWinDiag && entry.status === "ok" && entry.output && !userToggledRef.current) {
-      setOpen(true);
-    }
-  }, [isWinDiag, entry.status, entry.output]);
-
-  const toneClass =
-    entry.status === "error"
-      ? styles.toolCardError
-      : entry.status === "blocked"
-        ? styles.toolCardBlocked
-        : "";
-  const renderedDiff = useMemo(
-    () => (open && entry.diff ? renderInlineDiff(entry.diff) : null),
-    [open, entry.diff],
-  );
-  return (
-    <details
-      className={`${styles.toolCard} ${toneClass}`}
-      open={open}
-      onToggle={(e) => {
-        const next = e.currentTarget.open;
-        if (next !== open) {
-          userToggledRef.current = true;
-          setOpen(next);
-        }
-      }}
-    >
-      <summary className={styles.toolSummary}>
-        <span className={styles.toolName}>{entry.toolName}</span>
-        {entry.status === "blocked" && entry.guardReason && (
-          <span className={styles.toolGuardPill} title={entry.guardReason}>
-            GUARD BLOCKED
-          </span>
-        )}
-        <span className={styles.toolArgs}>{entry.summary}</span>
-        <span>
-          {entry.status === "running"
-            ? "RUNNING…"
-            : `${entry.status.toUpperCase()}${
-                entry.durationMs !== undefined ? ` · ${entry.durationMs}ms` : ""
-              }`}
-        </span>
-      </summary>
-      {open &&
-        (renderedDiff ? (
-          <pre className={styles.toolBody}>{renderedDiff}</pre>
-        ) : entry.output ? (
-          isWinDiag ? (
-            <div className={styles.toolBody}>
-              <WinDiagBatchView output={entry.output} />
-            </div>
-          ) : (
-            <pre className={styles.toolBody}>{entry.output}</pre>
-          )
-        ) : null)}
-    </details>
-  );
-});
 
 export default function NativeHarnessWorkspace({ stack, visible = true }: Props) {
   const [status, setStatus] = useState<NativeHarnessStatus | null>(null);
@@ -2179,14 +1638,6 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
         : policyMode === "allow"
           ? styles.policyAllow
           : styles.policyAsk;
-  const policyShortLabel =
-    policyMode === "readonly"
-      ? "RO"
-      : policyMode === "block"
-        ? "BLOCK"
-        : policyMode === "allow"
-          ? "ALLOW"
-          : "ASK";
 
   return (
     <div
@@ -2207,656 +1658,603 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
         onWatchThread={handleWatchThread}
       />
 
-      <div className={styles.headerBar}>
-        <div className={styles.headerTier}>
-          <div className={styles.headerCluster}>
-            <button
-              type="button"
-              className={styles.actionBtn}
-              title={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
-              onClick={() => setSidebarOpen((v) => !v)}
-            >
-              ◧
-            </button>
-            <span className={styles.brandBadge}>HARNESS</span>
-            <button
-              type="button"
-              className={styles.actionBtn}
-              onClick={handlePickWorkspace}
-              title={workspaceCwd || "Choose workspace root"}
-            >
-              {workspaceCwd ? `DIR: ${shortPath(workspaceCwd)}` : "SELECT WORKSPACE"}
-            </button>
-
-            <select
-              className={styles.controlSelect}
-              aria-label="Target Engine Seat"
-              data-native-seat=""
-              value={selectedSeatId}
-              onChange={(e) => setSelectedSeatId(e.target.value)}
-            >
-              {seats.length === 0 ? (
-                <option value="">No RUNNING engine</option>
-              ) : (
-                seats.map((s) => (
-                  <option key={s.seatId} value={s.seatId}>
-                    ROOT: {s.alias} ({s.role.toUpperCase()} · P={s.parallel} · {Math.round(s.slotCtx / 1024)}k{seatCapsLabel(s)})
-                  </option>
-                ))
-              )}
-            </select>
-
-            {activeSeat && activeSeat.reasoningLevels.length > 0 && (
-              <select
-                className={styles.controlSelect}
-                aria-label="Reasoning Effort"
-                value={reasoningEffort}
-                onChange={(e) => setReasoningEffort(e.target.value)}
-              >
-                {activeSeat.reasoningLevels.map((lvl) => (
-                  <option key={lvl} value={lvl}>
-                    REASON: {lvl.toUpperCase()}
-                  </option>
-                ))}
-              </select>
-            )}
-
-            {planPhase !== "normal" && (
-              <span
-                className={`${styles.phaseBadge} ${
-                  planPhase === "planning" ? styles.phasePlanning : styles.phaseExecuting
-                }`}
-                data-native-plan-phase={planPhase}
-                title={
-                  activeSession?.activeSeatId
-                    ? `Active seat: ${activeSession.activeSeatId}`
-                    : undefined
-                }
-              >
-                {planPhase === "planning" ? "BRAIN·PLAN" : "WORKER·EXEC"}
-              </span>
-            )}
-          </div>
-
-          <div className={styles.headerCluster}>
-            <div data-native-metrics="">
-              <HarnessCtxGauge
-                seats={harnessSeats}
-                slotCtxBySeat={slotCtxBySeat}
-                activeSeat={activeHarnessSeat}
-                brainUsage={brainUsage}
-                workerUsage={workerUsage}
-                busy={isRunning}
-                onCompact={activeSessionId ? () => void handleCompactNow() : undefined}
-              />
-            </div>
-
-            {activeMetrics && (activeMetrics.decodeTps || activeMetrics.slotId !== null) && (
-              <span className={styles.metricsPill}>
-                {activeMetrics.decodeTps ? `${activeMetrics.decodeTps.toFixed(0)} t/s` : ""}
-                {activeMetrics.decodeTps &&
-                activeMetrics.slotId !== null &&
-                activeMetrics.slotId !== undefined
-                  ? " · "
-                  : ""}
-                {activeMetrics.slotId !== null && activeMetrics.slotId !== undefined
-                  ? `S${activeMetrics.slotId}`
-                  : ""}
-              </span>
-            )}
-
-            <button
-              type="button"
-              className={`${styles.actionBtn} ${
-                diffOpen || activeCheckpointFileCount > 0 ? styles.diffBtnActive : ""
-              }`}
-              data-native-diff-toggle=""
-              onClick={() => setDiffOpen((v) => !v)}
-              title="Toggle zero-git Checkpoints & Diffs drawer (/diff)"
-            >
-              Δ {activeCheckpointFileCount} {activeCheckpointFileCount === 1 ? "FILE" : "FILES"}
-            </button>
-
-            <NativeSettingsPopover
-              status={status}
-              thinkingBudget={thinkingBudget}
-              onThinkingBudgetChange={setThinkingBudget}
-              showThinking={showThinking}
-              onToggleShowThinking={toggleShowThinking}
-              onPolicyChange={(m) => void handlePolicyChange(m)}
-              onSwarmModeChange={(m) => void handleSwarmModeChange(m)}
-              onTogglePack={(k) => void handleTogglePack(k)}
-              onToggleExternalReads={() => void handleToggleExternalReads()}
-              onBraveKeyChanged={() => void refreshMetadata()}
-              onCompactNow={() => void handleCompactNow()}
-              onVerifyAudit={() => void handleVerifyAudit()}
-              onShowBenchmark={() => void handleShowBenchmark()}
-              hasActiveSession={Boolean(activeSessionId)}
-              isRunning={isRunning}
-              workspaceCwd={effectiveCwd}
-              schedules={schedules}
-              schedulesError={schedulesError}
-              onRefreshSchedules={refreshSchedules}
-              onToggleSchedule={(id, enabled) => void handleToggleSchedule(id, enabled)}
-              onDeleteSchedule={(id) => void handleDeleteSchedule(id)}
-              workspaceRoots={workspaceRoots}
-              onWorkspaceRootsApplied={setWorkspaceRoots}
-            />
-
-            <button
-              type="button"
-              className={`${styles.actionBtn} ${styles.primaryBtn}`}
-              data-native-new-session=""
-              onClick={() => void handleCreateSession()}
-            >
-              + NEW
-            </button>
-          </div>
-        </div>
-
-        <div className={`${styles.headerTier} ${styles.headerTierControls}`}>
-          <div className={styles.headerCluster}>
-            <div className={styles.policyGroup} title={`Security Policy: ${policyMode.toUpperCase()}`}>
-              <span
-                className={`${styles.policyBadge} ${policyBadgeClass}`}
-                data-native-policy-badge={policyMode}
-              >
-                {policyShortLabel}
-              </span>
-              <select
-                className={styles.policySelect}
-                aria-label="Security Policy"
-                data-native-policy-select=""
-                value={policyMode}
-                onChange={(e) => void handlePolicyChange(e.target.value as NativePolicyMode)}
-              >
-                <option value="readonly">Read-Only</option>
-                <option value="ask">Ask</option>
-                <option value="block">Block</option>
-                <option value="allow">Allow</option>
-              </select>
-            </div>
-
-            <button
-              type="button"
-              className={`${styles.elevatedBtn} ${status?.elevated ? styles.elevatedBtnActive : ""}`}
-              data-native-elevated-toggle=""
-              disabled={elevating || Boolean(status?.elevatedInherited)}
-              title={
-                status?.elevatedInherited
-                  ? "Blackwell Ops itself is running as Administrator"
-                  : status?.elevated
-                    ? "Admin worker active — click to drop back to Standard privileges"
-                    : "Elevate win_diag_batch, win_maint, and exec_batch via gsudo (UAC)"
-              }
-              onClick={() => void handleToggleElevated()}
-            >
-              <svg
-                width="12"
-                height="12"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-              </svg>
-              <span>{elevating ? "UAC…" : status?.elevated ? "ADMIN" : "STD"}</span>
-            </button>
-
-            {liveTasks.length > 0 && (
-              <div ref={tasksRef} className={styles.popoverWrap}>
-                <button
-                  type="button"
-                  className={`${styles.actionBtn} ${
-                    runningTaskCount > 0 ? styles.pillBtnActive : ""
-                  }`}
-                  data-native-tasks-trigger=""
-                  aria-expanded={tasksOpen}
-                  onClick={() => setTasksOpen((v) => !v)}
-                >
-                  TASKS {runningTaskCount}
-                </button>
-                {tasksOpen && (
-                  <div
-                    className={styles.headerPopover}
-                    data-native-tasks-popover=""
-                    role="dialog"
-                    aria-label="Background tasks"
-                  >
-                    <div className={styles.sidebarHeader}>
-                      <span className={styles.sidebarTitle}>
-                        BACKGROUND TASKS ({liveTasks.length})
-                      </span>
-                      <button
-                        type="button"
-                        className={styles.miniBtn}
-                        onClick={() => void refreshTasks(activeSessionId)}
-                      >
-                        REFRESH
-                      </button>
-                    </div>
-                    <div className={styles.popoverList}>
-                      {liveTasks.map((t) => (
-                        <div key={t.taskId} className={styles.popoverRow}>
-                          <div className={styles.popoverRowInfo}>
-                            <span className={styles.popoverRowTitle} title={t.cmd}>
-                              {t.cmd}
-                            </span>
-                            <span className={styles.popoverRowMeta}>
-                              <span>{t.status.toUpperCase()}</span>
-                              {t.isDaemon && <span className={styles.daemonTag}>DAEMON</span>}
-                              <span>· {formatElapsedMs(t.elapsedMs)}</span>
-                              {t.exitCode !== null && t.exitCode !== undefined && (
-                                <span>· exit {t.exitCode}</span>
-                              )}
-                            </span>
-                          </div>
-                          {t.status === "running" && (
-                            <div className={styles.popoverRowActions}>
-                              <button
-                                type="button"
-                                className={styles.stopAgentBtn}
-                                data-native-task-kill={t.taskId}
-                                onClick={() => void handleTaskKill(t.taskId)}
-                              >
-                                KILL
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            <div ref={schedulesRef} className={styles.popoverWrap}>
-              <button
-                type="button"
-                className={`${styles.actionBtn} ${
-                  enabledScheduleCount > 0 ? styles.pillBtnAccent : ""
-                }`}
-                data-native-schedules-trigger=""
-                aria-expanded={schedulesOpen}
-                onClick={() => setSchedulesOpen((v) => !v)}
-              >
-                SCHED {enabledScheduleCount}
-              </button>
-              {schedulesOpen && (
-                <div
-                  className={styles.headerPopover}
-                  data-native-schedules-popover=""
-                  role="dialog"
-                  aria-label="Scheduled automations"
-                >
-                  <div className={styles.sidebarHeader}>
-                    <span className={styles.sidebarTitle}>
-                      SCHEDULES ({enabledScheduleCount}/{schedules.length} ON)
-                    </span>
-                    <button
-                      type="button"
-                      className={styles.miniBtn}
-                      onClick={() => void refreshSchedules()}
-                    >
-                      REFRESH
-                    </button>
-                  </div>
-                  {schedulesError && (
-                    <span className={styles.popoverError}>{schedulesError}</span>
-                  )}
-                  {schedules.length === 0 ? (
-                    <div className={styles.popoverEmpty}>
-                      No scheduled automations yet.
-                    </div>
-                  ) : (
-                    <div className={styles.popoverList}>
-                      {schedules.map((entry) => (
-                        <div key={entry.id} className={styles.popoverRow}>
-                          <div className={styles.popoverRowInfo}>
-                            <span className={styles.popoverRowTitle} title={entry.prompt}>
-                              {entry.name || entry.id}
-                            </span>
-                            <span className={styles.popoverRowMeta}>
-                              <span>{formatScheduleSummary(entry)}</span>
-                              <span>· {entry.policyMode.toUpperCase()}</span>
-                              <span>
-                                · {entry.iterationsRun}
-                                {entry.maxIterations ? `/${entry.maxIterations}` : ""}
-                              </span>
-                            </span>
-                            {entry.lastError && (
-                              <span className={styles.popoverError}>{entry.lastError}</span>
-                            )}
-                          </div>
-                          <div className={styles.popoverRowActions}>
-                            <button
-                              type="button"
-                              className={`${styles.miniBtn} ${
-                                entry.enabled ? styles.toggleMiniActive : ""
-                              }`}
-                              data-native-schedule-toggle={entry.id}
-                              onClick={() =>
-                                void handleToggleSchedule(entry.id, !entry.enabled)
-                              }
-                            >
-                              {entry.enabled ? "ON" : "OFF"}
-                            </button>
-                            <button
-                              type="button"
-                              className={styles.stopAgentBtn}
-                              data-native-schedule-delete={entry.id}
-                              onClick={() => void handleDeleteSchedule(entry.id)}
-                            >
-                              DELETE
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className={styles.headerCluster}>
-            {activeSeat && (
-              <div
-                className={styles.capStrip}
-                title={`Active seat capabilities (${activeSeat.alias})`}
-              >
-                <span
-                  className={`${styles.capBadge} ${
-                    activeSeat.vision ? styles.capBadgeOn : ""
-                  }`}
-                >
-                  VIS
-                </span>
-                <span
-                  className={`${styles.capBadge} ${
-                    activeSeat.video ? styles.capBadgeVideoOn : ""
-                  }`}
-                >
-                  VID
-                </span>
-                <span
-                  className={`${styles.capBadge} ${
-                    activeSeat.audio ? styles.capBadgeAudioOn : ""
-                  }`}
-                >
-                  AUD
-                </span>
-              </div>
-            )}
-
-            <div className={styles.fontCtrl} title="Chat text size (independent of app zoom)">
-              <button
-                type="button"
-                className={styles.fontCtrlBtn}
-                disabled={chatFontSize <= 11}
-                title="Smaller chat text"
-                onClick={() => updateChatFontSize(chatFontSize - 1)}
-              >
-                A−
-              </button>
-              <button
-                type="button"
-                className={styles.fontCtrlVal}
-                title="Reset chat text size to 14px"
-                onClick={() => updateChatFontSize(14)}
-              >
-                {chatFontSize}
-              </button>
-              <button
-                type="button"
-                className={styles.fontCtrlBtn}
-                disabled={chatFontSize >= 20}
-                title="Larger chat text"
-                onClick={() => updateChatFontSize(chatFontSize + 1)}
-              >
-                A+
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {errorBanner && (
-        <div className={`${styles.noticeCard} ${styles.noticeError}`}>
-          <span>{errorBanner}</span>
-          <button
-            type="button"
-            className={styles.miniBtn}
-            onClick={() => setErrorBanner(null)}
-          >
-            ✕
-          </button>
-        </div>
-      )}
-
-      {infoBanner && (
-        <div className={styles.noticeCard} data-native-info-banner="">
-          <span>{infoBanner}</span>
-          <button
-            type="button"
-            className={styles.miniBtn}
-            onClick={() => setInfoBanner(null)}
-          >
-            ✕
-          </button>
-        </div>
-      )}
-
       <div
-        className={`${styles.workspaceBody}${
-          !sidebarOpen ? ` ${styles.workspaceBodyNoSidebar}` : ""
-        }${diffOpen ? ` ${styles.workspaceBodyWithDiff}` : ""}`}
+        className={`${styles.workspaceShell}${
+          !sidebarOpen ? ` ${styles.workspaceShellNoSidebar}` : ""
+        }${diffOpen ? ` ${styles.workspaceShellWithDiff}` : ""}`}
         style={{ ["--harness-sidebar-w" as string]: `${sidebarWidth}px` }}
       >
         {sidebarOpen && (
-        <>
-        <aside className={styles.sidebar}>
-          <div className={styles.sidebarHeader}>
-            <span className={styles.sidebarTitle}>SESSIONS ({sessionMetas.length})</span>
-            <button
-              type="button"
-              className={styles.miniBtn}
-              onClick={() => void refreshMetadata()}
-            >
-              SYNC
-            </button>
-          </div>
-          <div className={styles.sessionList}>
-            {pinnedSessionMetas.length > 0 && (
-              <div className={styles.pinnedLabel}>★ PINNED</div>
-            )}
-            {[...pinnedSessionMetas, ...regularSessionMetas].map((meta) => {
-              const isActive = meta.id === activeSessionId;
-              const isPinned = pinnedSet.has(meta.id);
-              const age = formatRelativeAge(meta.updatedAtMs);
-              return (
-                <div
-                  key={meta.id}
-                  className={`${styles.sessionItem} ${isActive ? styles.sessionItemActive : ""}`}
-                  onClick={() => void handleSelectSession(meta.id)}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      void handleSelectSession(meta.id);
-                    }
-                  }}
+          <>
+            <aside className={styles.sidebar}>
+              <div className={styles.sidebarTop}>
+                <button
+                  type="button"
+                  className={styles.workspacePickerBtn}
+                  onClick={handlePickWorkspace}
+                  title={workspaceCwd || "Choose workspace root"}
                 >
-                  <span className={styles.sessionTitle}>{meta.title || meta.id}</span>
-                  <div className={styles.sessionMeta}>
-                    <span>
-                      {shortPath(meta.cwd)}
-                      {age ? <span className={styles.sessionAge}> · {age}</span> : null}
-                    </span>
-                    <span className={styles.sessionActions}>
-                      <button
-                        type="button"
-                        className={`${styles.miniBtn} ${isPinned ? styles.sessionPinActive : ""}`}
-                        title={isPinned ? "Unpin session" : "Pin session"}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          togglePin(meta.id);
-                        }}
-                      >
-                        {isPinned ? "★" : "☆"}
-                      </button>
-                      <button
-                        type="button"
-                        className={styles.miniBtn}
-                        title="Fork session"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void handleForkSession(meta.id);
-                        }}
-                      >
-                        ⑂
-                      </button>
-                      <button
-                        type="button"
-                        className={styles.miniBtn}
-                        title="Delete session"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void handleDeleteSession(meta.id);
-                        }}
-                      >
-                        DEL
-                      </button>
-                    </span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+                  <svg
+                    width="13"
+                    height="13"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+                  </svg>
+                  <span className={styles.workspacePickerLabel}>
+                    {workspaceCwd ? shortPath(workspaceCwd) : "Select workspace"}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className={styles.newConvBtn}
+                  data-native-new-session=""
+                  onClick={() => void handleCreateSession()}
+                >
+                  <span>+ New conversation</span>
+                </button>
+              </div>
 
-          {activeSession && subagentList.length > 0 && (
-            <div className={styles.swarmSection}>
               <div className={styles.sidebarHeader}>
                 <span className={styles.sidebarTitle}>
-                  FLUX AGENTS ({subagentList.length})
+                  CONVERSATIONS ({sessionMetas.length})
                 </span>
-                {subagentList.some((s) => s.status === "running" || s.status === "queued") && (
-                  <button
-                    type="button"
-                    className={styles.miniBtn}
-                    data-native-stop-all-subagents=""
-                    title="Stop all running and queued subagents (keeps root turn alive)"
-                    onClick={() => void handleStopSubagent()}
-                  >
-                    STOP ALL
-                  </button>
-                )}
+                <button
+                  type="button"
+                  className={styles.miniBtn}
+                  onClick={() => void refreshMetadata()}
+                >
+                  SYNC
+                </button>
               </div>
-              <button
-                type="button"
-                className={`${styles.agentRow} ${
-                  watchedAgentId === "root" ? styles.agentRowActive : ""
-                }`}
-                onClick={() => setWatchedAgentId("root")}
-              >
-                <span className={styles.agentName}>ROOT (BRAIN)</span>
-                <span className={styles.agentBadge}>S0</span>
-              </button>
-              {subagentList.map((sub) => {
-                const badgeTone =
-                  sub.status === "running"
-                    ? styles.agentBadgeRunning
-                    : sub.status === "queued"
-                      ? styles.agentBadgeQueued
-                      : "";
-                const canStop = sub.status === "running" || sub.status === "queued";
-                return (
-                  <div
-                    key={sub.agentId}
-                    className={`${styles.agentRow} ${
-                      watchedAgentId === sub.agentId ? styles.agentRowActive : ""
-                    }`}
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => setWatchedAgentId(sub.agentId)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        setWatchedAgentId(sub.agentId);
-                      }
-                    }}
-                  >
-                    <span className={styles.agentName}>
-                      {sub.name} ({sub.role})
+
+              <div className={styles.sessionList}>
+                {pinnedSessionMetas.length > 0 && (
+                  <div className={styles.pinnedLabel}>PINNED</div>
+                )}
+                {[...pinnedSessionMetas, ...regularSessionMetas].map((meta) => {
+                  const isActive = meta.id === activeSessionId;
+                  const isPinned = pinnedSet.has(meta.id);
+                  const age = formatRelativeAge(meta.updatedAtMs);
+                  return (
+                    <div
+                      key={meta.id}
+                      className={`${styles.sessionItem} ${
+                        isActive ? styles.sessionItemActive : ""
+                      }`}
+                      onClick={() => void handleSelectSession(meta.id)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          void handleSelectSession(meta.id);
+                        }
+                      }}
+                    >
+                      <span className={styles.sessionTitle}>{meta.title || meta.id}</span>
+                      <div className={styles.sessionMeta}>
+                        <span className={styles.sessionSub}>
+                          {shortPath(meta.cwd)}
+                          {age ? <span className={styles.sessionAge}> · {age}</span> : null}
+                        </span>
+                        <span className={styles.sessionActions}>
+                          <button
+                            type="button"
+                            className={`${styles.miniBtn} ${
+                              isPinned ? styles.sessionPinActive : ""
+                            }`}
+                            title={isPinned ? "Unpin conversation" : "Pin conversation"}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              togglePin(meta.id);
+                            }}
+                          >
+                            {isPinned ? "★" : "☆"}
+                          </button>
+                          <button
+                            type="button"
+                            className={styles.miniBtn}
+                            title="Fork conversation"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleForkSession(meta.id);
+                            }}
+                          >
+                            ⑂
+                          </button>
+                          <button
+                            type="button"
+                            className={styles.miniBtn}
+                            title="Delete conversation"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleDeleteSession(meta.id);
+                            }}
+                          >
+                            ×
+                          </button>
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {activeSession && subagentList.length > 0 && (
+                <div className={styles.swarmSection}>
+                  <div className={styles.sidebarHeader}>
+                    <span className={styles.sidebarTitle}>
+                      AGENTS ({subagentList.length})
                     </span>
-                    <span className={`${styles.agentBadge} ${badgeTone}`}>
-                      {sub.slotId !== null
-                        ? `${sub.seatAlias ? sub.seatAlias[0] : "S"}${sub.slotId}`
-                        : sub.status === "queued" && sub.queuePosition
-                          ? `Q#${sub.queuePosition}`
-                          : sub.status.toUpperCase()}
-                    </span>
-                    {canStop && (
+                    {subagentList.some(
+                      (s) => s.status === "running" || s.status === "queued",
+                    ) && (
                       <button
                         type="button"
-                        className={styles.stopAgentBtn}
-                        data-native-stop-subagent={sub.agentId}
-                        title={`Stop ${sub.name} and release its slot`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void handleStopSubagent(sub.agentId);
-                        }}
+                        className={styles.miniBtn}
+                        data-native-stop-all-subagents=""
+                        title="Stop all running and queued subagents (keeps root turn alive)"
+                        onClick={() => void handleStopSubagent()}
                       >
-                        ■
+                        STOP ALL
                       </button>
                     )}
                   </div>
-                );
-              })}
-            </div>
-          )}
-        </aside>
-        <div
-          className={styles.sidebarResizer}
-          role="separator"
-          aria-orientation="vertical"
-          title="Drag to resize sidebar"
-          onMouseDown={(e) => {
-            e.preventDefault();
-            resizingRef.current = { startX: e.clientX, startW: sidebarWidth };
-            document.body.style.userSelect = "none";
-            document.body.style.cursor = "col-resize";
-          }}
-        />
-        </>
+                  <button
+                    type="button"
+                    className={`${styles.agentRow} ${
+                      watchedAgentId === "root" ? styles.agentRowActive : ""
+                    }`}
+                    onClick={() => setWatchedAgentId("root")}
+                  >
+                    <span className={`${styles.agentDot} ${styles.agentDotOk}`} aria-hidden="true" />
+                    <span className={styles.agentName}>Root (Brain)</span>
+                    <span className={styles.agentBadge}>S0</span>
+                  </button>
+                  {subagentList.map((sub) => {
+                    const dotTone =
+                      sub.status === "running"
+                        ? styles.agentDotRunning
+                        : sub.status === "queued"
+                          ? styles.agentDotQueued
+                          : styles.agentDotDone;
+                    const badgeTone =
+                      sub.status === "running"
+                        ? styles.agentBadgeRunning
+                        : sub.status === "queued"
+                          ? styles.agentBadgeQueued
+                          : "";
+                    const canStop = sub.status === "running" || sub.status === "queued";
+                    return (
+                      <div
+                        key={sub.agentId}
+                        className={`${styles.agentRow} ${
+                          watchedAgentId === sub.agentId ? styles.agentRowActive : ""
+                        }`}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => setWatchedAgentId(sub.agentId)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setWatchedAgentId(sub.agentId);
+                          }
+                        }}
+                      >
+                        <span className={`${styles.agentDot} ${dotTone}`} aria-hidden="true" />
+                        <span className={styles.agentName}>
+                          {sub.name}
+                        </span>
+                        <span className={`${styles.agentBadge} ${badgeTone}`}>
+                          {sub.slotId !== null
+                            ? `${sub.seatAlias ? sub.seatAlias[0] : "S"}${sub.slotId}`
+                            : sub.status === "queued" && sub.queuePosition
+                              ? `Q#${sub.queuePosition}`
+                              : sub.status.toUpperCase()}
+                        </span>
+                        {canStop && (
+                          <button
+                            type="button"
+                            className={styles.stopAgentBtn}
+                            data-native-stop-subagent={sub.agentId}
+                            title={`Stop ${sub.name} and release its slot`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleStopSubagent(sub.agentId);
+                            }}
+                          >
+                            ■
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </aside>
+            <div
+              className={styles.sidebarResizer}
+              role="separator"
+              aria-orientation="vertical"
+              title="Drag to resize sidebar"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                resizingRef.current = { startX: e.clientX, startW: sidebarWidth };
+                document.body.style.userSelect = "none";
+                document.body.style.cursor = "col-resize";
+              }}
+            />
+          </>
         )}
 
         <section
           className={styles.mainPane}
           style={{ ["--harness-chat-size" as string]: `${chatFontSize}px` }}
         >
+          <header className={styles.topBar}>
+            <div className={styles.topBarLeft}>
+              <button
+                type="button"
+                className={styles.iconBtn}
+                title={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+                onClick={() => setSidebarOpen((v) => !v)}
+              >
+                ◧
+              </button>
+              <span className={styles.sessionHeading} title={activeSession?.title || "New conversation"}>
+                {activeSession?.title || "New conversation"}
+              </span>
+              {planPhase !== "normal" && (
+                <span
+                  className={`${styles.phaseBadge} ${
+                    planPhase === "planning" ? styles.phasePlanning : styles.phaseExecuting
+                  }`}
+                  data-native-plan-phase={planPhase}
+                  title={
+                    activeSession?.activeSeatId
+                      ? `Active seat: ${activeSession.activeSeatId}`
+                      : undefined
+                  }
+                >
+                  {planPhase === "planning" ? "BRAIN · PLAN" : "WORKER · EXEC"}
+                </span>
+              )}
+            </div>
+
+            <div className={styles.topBarRight}>
+              <div data-native-metrics="">
+                <HarnessCtxGauge
+                  seats={harnessSeats}
+                  slotCtxBySeat={slotCtxBySeat}
+                  activeSeat={activeHarnessSeat}
+                  brainUsage={brainUsage}
+                  workerUsage={workerUsage}
+                  busy={isRunning}
+                  onCompact={activeSessionId ? () => void handleCompactNow() : undefined}
+                />
+              </div>
+
+              {activeMetrics && (activeMetrics.decodeTps || activeMetrics.slotId !== null) && (
+                <span className={styles.metricsPill}>
+                  {activeMetrics.decodeTps ? `${activeMetrics.decodeTps.toFixed(0)} t/s` : ""}
+                  {activeMetrics.decodeTps &&
+                  activeMetrics.slotId !== null &&
+                  activeMetrics.slotId !== undefined
+                    ? " · "
+                    : ""}
+                  {activeMetrics.slotId !== null && activeMetrics.slotId !== undefined
+                    ? `S${activeMetrics.slotId}`
+                    : ""}
+                </span>
+              )}
+
+              <div
+                className={styles.policyGroup}
+                title={`Security Policy: ${policyMode.toUpperCase()}`}
+              >
+                <span
+                  className={`${styles.policyBadge} ${policyBadgeClass}`}
+                  data-native-policy-badge={policyMode}
+                  aria-hidden="true"
+                />
+                <select
+                  className={styles.policySelect}
+                  aria-label="Security Policy"
+                  data-native-policy-select=""
+                  value={policyMode}
+                  onChange={(e) => void handlePolicyChange(e.target.value as NativePolicyMode)}
+                >
+                  <option value="readonly">Read-Only</option>
+                  <option value="ask">Ask</option>
+                  <option value="block">Block</option>
+                  <option value="allow">Allow</option>
+                </select>
+              </div>
+
+              <button
+                type="button"
+                className={`${styles.elevatedBtn} ${
+                  status?.elevated ? styles.elevatedBtnActive : ""
+                }`}
+                data-native-elevated-toggle=""
+                disabled={elevating || Boolean(status?.elevatedInherited)}
+                title={
+                  status?.elevatedInherited
+                    ? "Blackwell Ops itself is running as Administrator"
+                    : status?.elevated
+                      ? "Admin worker active — click to drop back to Standard privileges"
+                      : "Elevate win_diag_batch, win_maint, and exec_batch via gsudo (UAC)"
+                }
+                onClick={() => void handleToggleElevated()}
+              >
+                <svg
+                  width="11"
+                  height="11"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                </svg>
+                <span>{elevating ? "UAC…" : status?.elevated ? "ADMIN" : "STD"}</span>
+              </button>
+
+              {liveTasks.length > 0 && (
+                <div ref={tasksRef} className={styles.popoverWrap}>
+                  <button
+                    type="button"
+                    className={`${styles.topPillBtn} ${
+                      runningTaskCount > 0 ? styles.pillBtnActive : ""
+                    }`}
+                    data-native-tasks-trigger=""
+                    aria-expanded={tasksOpen}
+                    onClick={() => setTasksOpen((v) => !v)}
+                  >
+                    TASKS {runningTaskCount}
+                  </button>
+                  {tasksOpen && (
+                    <div
+                      className={styles.headerPopover}
+                      data-native-tasks-popover=""
+                      role="dialog"
+                      aria-label="Background tasks"
+                    >
+                      <div className={styles.sidebarHeader}>
+                        <span className={styles.sidebarTitle}>
+                          BACKGROUND TASKS ({liveTasks.length})
+                        </span>
+                        <button
+                          type="button"
+                          className={styles.miniBtn}
+                          onClick={() => void refreshTasks(activeSessionId)}
+                        >
+                          REFRESH
+                        </button>
+                      </div>
+                      <div className={styles.popoverList}>
+                        {liveTasks.map((t) => (
+                          <div key={t.taskId} className={styles.popoverRow}>
+                            <div className={styles.popoverRowInfo}>
+                              <span className={styles.popoverRowTitle} title={t.cmd}>
+                                {t.cmd}
+                              </span>
+                              <span className={styles.popoverRowMeta}>
+                                <span>{t.status.toUpperCase()}</span>
+                                {t.isDaemon && <span className={styles.daemonTag}>DAEMON</span>}
+                                <span>· {formatElapsedMs(t.elapsedMs)}</span>
+                                {t.exitCode !== null && t.exitCode !== undefined && (
+                                  <span>· exit {t.exitCode}</span>
+                                )}
+                              </span>
+                            </div>
+                            {t.status === "running" && (
+                              <div className={styles.popoverRowActions}>
+                                <button
+                                  type="button"
+                                  className={styles.stopAgentBtn}
+                                  data-native-task-kill={t.taskId}
+                                  onClick={() => void handleTaskKill(t.taskId)}
+                                >
+                                  KILL
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div ref={schedulesRef} className={styles.popoverWrap}>
+                <button
+                  type="button"
+                  className={`${styles.topPillBtn} ${
+                    enabledScheduleCount > 0 ? styles.pillBtnAccent : ""
+                  }`}
+                  data-native-schedules-trigger=""
+                  aria-expanded={schedulesOpen}
+                  onClick={() => setSchedulesOpen((v) => !v)}
+                >
+                  SCHED {enabledScheduleCount}
+                </button>
+                {schedulesOpen && (
+                  <div
+                    className={styles.headerPopover}
+                    data-native-schedules-popover=""
+                    role="dialog"
+                    aria-label="Scheduled automations"
+                  >
+                    <div className={styles.sidebarHeader}>
+                      <span className={styles.sidebarTitle}>
+                        SCHEDULES ({enabledScheduleCount}/{schedules.length} ON)
+                      </span>
+                      <button
+                        type="button"
+                        className={styles.miniBtn}
+                        onClick={() => void refreshSchedules()}
+                      >
+                        REFRESH
+                      </button>
+                    </div>
+                    {schedulesError && (
+                      <span className={styles.popoverError}>{schedulesError}</span>
+                    )}
+                    {schedules.length === 0 ? (
+                      <div className={styles.popoverEmpty}>
+                        No scheduled automations yet.
+                      </div>
+                    ) : (
+                      <div className={styles.popoverList}>
+                        {schedules.map((entry) => (
+                          <div key={entry.id} className={styles.popoverRow}>
+                            <div className={styles.popoverRowInfo}>
+                              <span className={styles.popoverRowTitle} title={entry.prompt}>
+                                {entry.name || entry.id}
+                              </span>
+                              <span className={styles.popoverRowMeta}>
+                                <span>{formatScheduleSummary(entry)}</span>
+                                <span>· {entry.policyMode.toUpperCase()}</span>
+                                <span>
+                                  · {entry.iterationsRun}
+                                  {entry.maxIterations ? `/${entry.maxIterations}` : ""}
+                                </span>
+                              </span>
+                              {entry.lastError && (
+                                <span className={styles.popoverError}>{entry.lastError}</span>
+                              )}
+                            </div>
+                            <div className={styles.popoverRowActions}>
+                              <button
+                                type="button"
+                                className={`${styles.miniBtn} ${
+                                  entry.enabled ? styles.toggleMiniActive : ""
+                                }`}
+                                data-native-schedule-toggle={entry.id}
+                                onClick={() =>
+                                  void handleToggleSchedule(entry.id, !entry.enabled)
+                                }
+                              >
+                                {entry.enabled ? "ON" : "OFF"}
+                              </button>
+                              <button
+                                type="button"
+                                className={styles.stopAgentBtn}
+                                data-native-schedule-delete={entry.id}
+                                onClick={() => void handleDeleteSchedule(entry.id)}
+                              >
+                                DELETE
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                className={`${styles.topPillBtn} ${
+                  diffOpen || activeCheckpointFileCount > 0 ? styles.diffBtnActive : ""
+                }`}
+                data-native-diff-toggle=""
+                onClick={() => setDiffOpen((v) => !v)}
+                title="Toggle zero-git Checkpoints & Diffs inspector (/diff)"
+              >
+                Δ {activeCheckpointFileCount}
+              </button>
+
+              <NativeSettingsPopover
+                status={status}
+                thinkingBudget={thinkingBudget}
+                onThinkingBudgetChange={setThinkingBudget}
+                showThinking={showThinking}
+                onToggleShowThinking={toggleShowThinking}
+                chatFontSize={chatFontSize}
+                onChatFontSizeChange={updateChatFontSize}
+                onPolicyChange={(m) => void handlePolicyChange(m)}
+                onSwarmModeChange={(m) => void handleSwarmModeChange(m)}
+                onTogglePack={(k) => void handleTogglePack(k)}
+                onToggleExternalReads={() => void handleToggleExternalReads()}
+                onBraveKeyChanged={() => void refreshMetadata()}
+                onCompactNow={() => void handleCompactNow()}
+                onVerifyAudit={() => void handleVerifyAudit()}
+                onShowBenchmark={() => void handleShowBenchmark()}
+                hasActiveSession={Boolean(activeSessionId)}
+                isRunning={isRunning}
+                workspaceCwd={effectiveCwd}
+                schedules={schedules}
+                schedulesError={schedulesError}
+                onRefreshSchedules={refreshSchedules}
+                onToggleSchedule={(id, enabled) => void handleToggleSchedule(id, enabled)}
+                onDeleteSchedule={(id) => void handleDeleteSchedule(id)}
+                workspaceRoots={workspaceRoots}
+                onWorkspaceRootsApplied={setWorkspaceRoots}
+              />
+            </div>
+          </header>
+
           {dragActive && (
             <div className={styles.dropOverlay}>
               DROP IMAGES, VIDEOS, OR AUDIO TO ATTACH (RAW TO BLACKWELL ENGINE)
             </div>
           )}
 
+          {errorBanner && (
+            <div className={styles.bannerSlot}>
+              <div className={`${styles.noticeCard} ${styles.noticeError}`}>
+                <span>{errorBanner}</span>
+                <button
+                  type="button"
+                  className={styles.miniBtn}
+                  onClick={() => setErrorBanner(null)}
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+          )}
+
+          {infoBanner && (
+            <div className={styles.bannerSlot}>
+              <div className={styles.noticeCard} data-native-info-banner="">
+                <span>{infoBanner}</span>
+                <button
+                  type="button"
+                  className={styles.miniBtn}
+                  onClick={() => setInfoBanner(null)}
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+          )}
+
           {watchedSubagent && (
             <div className={styles.watchBanner}>
               <span>
-                WATCHING SUBAGENT <strong>{watchedSubagent.name}</strong> ({watchedSubagent.role}
+                Viewing subagent <strong>{watchedSubagent.name}</strong> ({watchedSubagent.role}
                 {watchedSubagent.seatAlias ? ` · ${watchedSubagent.seatAlias}` : ""}
                 {watchedSubagent.slotId !== null ? ` S${watchedSubagent.slotId}` : ""} ·{" "}
                 {watchedSubagent.status.toUpperCase()})
               </span>
-              <div className={styles.headerCluster}>
-                {(watchedSubagent.status === "running" || watchedSubagent.status === "queued") && (
+              <div className={styles.watchActions}>
+                {(watchedSubagent.status === "running" ||
+                  watchedSubagent.status === "queued") && (
                   <button
                     type="button"
                     className={`${styles.actionBtn} ${styles.dangerBtn}`}
@@ -2870,51 +2268,10 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
                   className={styles.actionBtn}
                   onClick={() => setWatchedAgentId("root")}
                 >
-                  ← BACK TO ROOT
+                  ← Root
                 </button>
               </div>
             </div>
-          )}
-
-          {!watchedSubagent && activeSession && activeSession.plan.length > 0 && (
-            <details className={styles.planStrip} data-native-plan="" open>
-              <summary className={styles.planSummary}>
-                <span>
-                  PLAN ·{" "}
-                  {activeSession.plan.filter((s) => s.status === "completed").length}/
-                  {activeSession.plan.length} DONE
-                </span>
-                {activeSession.planExplanation && (
-                  <span className={styles.planNote}>{activeSession.planExplanation}</span>
-                )}
-              </summary>
-              <div className={styles.planList}>
-                {activeSession.plan.map((step, idx) => {
-                  const icon =
-                    step.status === "completed"
-                      ? "✓"
-                      : step.status === "in_progress"
-                        ? "▶"
-                        : step.status === "blocked"
-                          ? "!"
-                          : "○";
-                  const tone =
-                    step.status === "completed"
-                      ? styles.planDone
-                      : step.status === "in_progress"
-                        ? styles.planActive
-                        : step.status === "blocked"
-                          ? styles.planBlocked
-                          : styles.planPending;
-                  return (
-                    <div key={`${idx}-${step.title}`} className={`${styles.planRow} ${tone}`}>
-                      <span className={styles.planIcon}>{icon}</span>
-                      <span>{step.title}</span>
-                    </div>
-                  );
-                })}
-              </div>
-            </details>
           )}
 
           <div
@@ -2925,344 +2282,481 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
               stickToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 64;
             }}
           >
-            {!activeSession || visibleEntries.length === 0 ? (
-              <div className={styles.emptyState}>
-                <strong>BW Native Rust Runtime · Windows-First</strong>
-                <span>
-                  Direct llama-server /v1/chat/completions with sticky S0/W0..Wn physical slot
-                  pinning, zero-git per-turn undo checkpoints, mid-turn steering, and native Win32
-                  tooling.
-                </span>
-                <div className={styles.quickRow}>
-                  <button
-                    type="button"
-                    className={styles.actionBtn}
-                    disabled={seats.length === 0}
-                    onClick={() => void executeSlashCommand("/diag")}
-                  >
-                    /diag · Win32 Triage
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.actionBtn}
-                    onClick={() => setDiffOpen(true)}
-                  >
-                    /diff · Checkpoints
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.actionBtn}
-                    onClick={() => void handleVerifyAudit()}
-                  >
-                    Verify Audit Chain
-                  </button>
-                </div>
-              </div>
-            ) : (
-              visibleEntries.map((entry) => {
-                if (entry.kind === "user") {
-                  return (
-                    <div
-                      key={entry.id}
-                      className={`${styles.userCard} ${entry.isSteer ? styles.steerCard : ""}`}
-                    >
-                      {entry.isSteer && <span className={styles.steerTag}>MID-TURN STEER</span>}
-                      <span>{entry.text}</span>
-                      {entry.attachments && entry.attachments.length > 0 && (
-                        <div className={styles.mediaStrip}>
-                          {entry.attachments.map((att, idx) => (
-                            <MediaAttachmentTile key={`${att.source}-${idx}`} attachment={att} />
-                          ))}
+            <div className={styles.timelineInner}>
+              {!watchedSubagent && activeSession && activeSession.plan.length > 0 && (
+                <details className={styles.planStrip} data-native-plan="" open>
+                  <summary className={styles.planSummary}>
+                    <span>
+                      Plan ·{" "}
+                      {activeSession.plan.filter((s) => s.status === "completed").length}/
+                      {activeSession.plan.length} done
+                    </span>
+                    {activeSession.planExplanation && (
+                      <span className={styles.planNote}>{activeSession.planExplanation}</span>
+                    )}
+                  </summary>
+                  <div className={styles.planList}>
+                    {activeSession.plan.map((step, idx) => {
+                      const icon =
+                        step.status === "completed"
+                          ? "✓"
+                          : step.status === "in_progress"
+                            ? "▶"
+                            : step.status === "blocked"
+                              ? "!"
+                              : "○";
+                      const tone =
+                        step.status === "completed"
+                          ? styles.planDone
+                          : step.status === "in_progress"
+                            ? styles.planActive
+                            : step.status === "blocked"
+                              ? styles.planBlocked
+                              : styles.planPending;
+                      return (
+                        <div key={`${idx}-${step.title}`} className={`${styles.planRow} ${tone}`}>
+                          <span className={styles.planIcon}>{icon}</span>
+                          <span>{step.title}</span>
                         </div>
-                      )}
-                    </div>
-                  );
-                }
-                if (entry.kind === "assistant") {
-                  if (!entry.text && (!showThinking || !entry.reasoning)) return null;
-                  return (
-                    <div key={entry.id} className={styles.assistantCard}>
-                      {showThinking && entry.reasoning && (
-                        <details open={entry.streaming}>
-                          <summary className={styles.sidebarTitle}>REASONING</summary>
-                          <div className={styles.reasoningBox}>{entry.reasoning}</div>
-                        </details>
-                      )}
-                      {entry.text && <HarnessMarkdown content={entry.text} />}
-                    </div>
-                  );
-                }
-                if (entry.kind === "tool") {
-                  return <NativeToolCard key={entry.id} entry={entry} />;
-                }
-                const noticeTone =
-                  entry.tone === "error"
-                    ? styles.noticeError
-                    : entry.tone === "warn"
-                      ? styles.noticeWarn
-                      : "";
-                return (
-                  <div key={entry.id} className={`${styles.noticeCard} ${noticeTone}`}>
-                    <span>{entry.text}</span>
+                      );
+                    })}
                   </div>
-                );
-              })
-            )}
-            <div ref={timelineEndRef} />
+                </details>
+              )}
+
+              {!activeSession || visibleEntries.length === 0 ? (
+                <div className={styles.emptyState}>
+                  <div className={styles.emptyEyebrow}>
+                    <span>{workspaceCwd ? shortPath(workspaceCwd) : "BW Native"}</span>
+                    {activeSeat && (
+                      <span className={styles.emptySeatPill}>
+                        {formatSeatOptionLabel(activeSeat)}
+                      </span>
+                    )}
+                  </div>
+                  <h2 className={styles.emptyTitle}>What should we build or inspect?</h2>
+                  <p className={styles.emptySub}>
+                    Local-first Rust runtime with sticky KV-cached slots, zero-git undo checkpoints,
+                    and native Win32 tooling.
+                  </p>
+                  <div className={styles.starterGrid}>
+                    <button
+                      type="button"
+                      className={styles.starterCard}
+                      disabled={seats.length === 0}
+                      onClick={() => void executeSlashCommand("/diag")}
+                    >
+                      <span className={styles.starterCmd}>/diag</span>
+                      <span className={styles.starterTitle}>Win32 Host Triage</span>
+                      <span className={styles.starterDesc}>Events, hardware, disks, services &amp; ports</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.starterCard}
+                      onClick={() => setPlanModeArmed(true)}
+                    >
+                      <span className={styles.starterCmd}>/plan</span>
+                      <span className={styles.starterTitle}>Plan Before Editing</span>
+                      <span className={styles.starterDesc}>Read-only investigation with approval hand-off</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.starterCard}
+                      disabled={seats.length === 0}
+                      onClick={() => void executeSlashCommand("/gpu-triage")}
+                    >
+                      <span className={styles.starterCmd}>/gpu-triage</span>
+                      <span className={styles.starterTitle}>GPU &amp; Driver Triage</span>
+                      <span className={styles.starterDesc}>TDRs, WHEA errors, BSODs &amp; PE checks</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.starterCard}
+                      onClick={() => setDiffOpen(true)}
+                    >
+                      <span className={styles.starterCmd}>/diff</span>
+                      <span className={styles.starterTitle}>Checkpoints &amp; Diffs</span>
+                      <span className={styles.starterDesc}>Inspect edits and undo turns without Git</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                visibleEntries.map((entry) => {
+                  if (entry.kind === "user") {
+                    return (
+                      <div
+                        key={entry.id}
+                        className={`${styles.userCard} ${entry.isSteer ? styles.steerCard : ""}`}
+                      >
+                        {entry.isSteer && <span className={styles.steerTag}>MID-TURN STEER</span>}
+                        <span>{entry.text}</span>
+                        {entry.attachments && entry.attachments.length > 0 && (
+                          <div className={styles.mediaStrip}>
+                            {entry.attachments.map((att, idx) => (
+                              <MediaAttachmentTile key={`${att.source}-${idx}`} attachment={att} />
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  }
+                  if (entry.kind === "assistant") {
+                    if (!entry.text && (!showThinking || !entry.reasoning)) return null;
+                    return (
+                      <div key={entry.id} className={styles.assistantTurn}>
+                        {showThinking && entry.reasoning && (
+                          <details className={styles.thoughtDetails} open={entry.streaming}>
+                            <summary className={styles.thoughtSummary}>
+                              {entry.streaming ? "Thinking…" : "Thought process"}
+                            </summary>
+                            <div className={styles.reasoningBox}>{entry.reasoning}</div>
+                          </details>
+                        )}
+                        {entry.text && <HarnessMarkdown content={entry.text} />}
+                      </div>
+                    );
+                  }
+                  if (entry.kind === "tool") {
+                    return <NativeToolCard key={entry.id} entry={entry} />;
+                  }
+                  const noticeTone =
+                    entry.tone === "error"
+                      ? styles.noticeError
+                      : entry.tone === "warn"
+                        ? styles.noticeWarn
+                        : "";
+                  return (
+                    <div key={entry.id} className={`${styles.noticeCard} ${noticeTone}`}>
+                      <span>{entry.text}</span>
+                    </div>
+                  );
+                })
+              )}
+              <div ref={timelineEndRef} />
+            </div>
           </div>
 
-          {activeApproval && (
-            <ApprovalBanner
-              req={activeApproval}
-              onRespond={(approved, applyToTurn) =>
-                void handleApproval(activeApproval, approved, applyToTurn)
-              }
-            />
-          )}
+          <div className={styles.composerOuter}>
+            <div className={styles.composerInner}>
+              {activeApproval && (
+                <ApprovalBanner
+                  req={activeApproval}
+                  onRespond={(approved, applyToTurn) =>
+                    void handleApproval(activeApproval, approved, applyToTurn)
+                  }
+                />
+              )}
 
-          {activePlanApproval && (
-            <PlanReviewCard
-              req={activePlanApproval}
-              onRespond={(action, feedback) =>
-                void handlePlanApproval(activePlanApproval, action, feedback)
-              }
-            />
-          )}
+              {activePlanApproval && (
+                <PlanReviewCard
+                  req={activePlanApproval}
+                  onRespond={(action, feedback) =>
+                    void handlePlanApproval(activePlanApproval, action, feedback)
+                  }
+                />
+              )}
 
-          {activeQuestion && (
-            <QuestionPromptCard
-              req={activeQuestion}
-              onSubmit={(answers) => void handleQuestionSubmit(activeQuestion, answers)}
-              onCancel={() => void handleQuestionCancel(activeQuestion)}
-            />
-          )}
+              {activeQuestion && (
+                <QuestionPromptCard
+                  req={activeQuestion}
+                  onSubmit={(answers) => void handleQuestionSubmit(activeQuestion, answers)}
+                  onCancel={() => void handleQuestionCancel(activeQuestion)}
+                />
+              )}
 
-          {!isRunning && activeStepLimit && (
-            <div
-              className={`${styles.interactiveCard} ${styles.interactiveCardWarn} ${styles.interactiveCardInline}`}
-              data-native-step-limit=""
-            >
-              <div className={styles.interactiveCardHeader}>
-                <span className={`${styles.interactiveCardBadge} ${styles.interactiveCardBadgeWarn}`}>
-                  STEP LIMIT
-                </span>
-                <span className={styles.interactiveCardTitle}>
-                  Reached {activeStepLimit.steps}/{activeStepLimit.maxSteps} steps.
-                </span>
-              </div>
-              <button
-                type="button"
-                className={`${styles.actionBtn} ${styles.primaryBtn}`}
-                data-native-continue=""
-                onClick={() => void handleContinueStepLimit()}
-              >
-                CONTINUE
-              </button>
-            </div>
-          )}
-
-          <div className={styles.composerWrap}>
-            {slashMatches.length > 0 && (
-              <div className={styles.popupMenu} data-native-slash-menu="">
-                {slashMatches.map((item, idx) => (
-                  <button
-                    key={item.cmd}
-                    type="button"
-                    className={`${styles.popupItem} ${
-                      idx === popupIndex ? styles.popupItemActive : ""
-                    }`}
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      void executeSlashCommand(item.cmd);
-                    }}
-                  >
-                    <strong>{item.cmd}</strong>
-                    <span className={styles.popupDesc}>{item.desc}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {slashMatches.length === 0 && atFiles.length > 0 && (
-              <div className={styles.popupMenu} data-native-file-menu="">
-                {atFiles.map((relPath, idx) => (
-                  <button
-                    key={relPath}
-                    type="button"
-                    className={`${styles.popupItem} ${
-                      idx === popupIndex ? styles.popupItemActive : ""
-                    }`}
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      insertAtFile(relPath);
-                    }}
-                  >
-                    <span>@{relPath}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {attachedMedia.length > 0 && (
-              <div className={styles.mediaStrip}>
-                {attachedMedia.map((item) => (
-                  <MediaAttachmentTile
-                    key={item.id}
-                    attachment={item}
-                    previewDataUrl={item.previewDataUrl}
-                    onRemove={() =>
-                      setAttachedMedia((prev) => prev.filter((m) => m.id !== item.id))
-                    }
-                  />
-                ))}
-                {capableMediaSeats.length > 0 &&
-                  !capableMediaSeats.some((s) => s.seatId === activeSeat?.seatId) && (
-                    <span className={styles.mediaSeatPick}>
-                      <span>{hasAttachedVideo ? "VIDEO SEAT:" : "VISION SEAT:"}</span>
-                      <select
-                        className={styles.controlSelect}
-                        aria-label="Media seat"
-                        value={mediaSeatId}
-                        onChange={(e) => setMediaSeatId(e.target.value)}
-                      >
-                        {capableMediaSeats.map((s) => (
-                          <option key={s.seatId} value={s.seatId}>
-                            {s.alias} · :{s.port}
-                            {seatCapsLabel(s)}
-                          </option>
-                        ))}
-                      </select>
+              {!isRunning && activeStepLimit && (
+                <div
+                  className={`${styles.interactiveCard} ${styles.interactiveCardWarn} ${styles.interactiveCardInline}`}
+                  data-native-step-limit=""
+                >
+                  <div className={styles.interactiveCardHeader}>
+                    <span
+                      className={`${styles.interactiveCardBadge} ${styles.interactiveCardBadgeWarn}`}
+                    >
+                      STEP LIMIT
                     </span>
+                    <span className={styles.interactiveCardTitle}>
+                      Reached {activeStepLimit.steps}/{activeStepLimit.maxSteps} steps.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className={`${styles.actionBtn} ${styles.solidPrimaryBtn}`}
+                    data-native-continue=""
+                    onClick={() => void handleContinueStepLimit()}
+                  >
+                    CONTINUE
+                  </button>
+                </div>
+              )}
+
+              <div className={styles.composerAnchor}>
+                {slashMatches.length > 0 && (
+                  <div className={styles.popupMenu} data-native-slash-menu="">
+                    {slashMatches.map((item, idx) => (
+                      <button
+                        key={item.cmd}
+                        type="button"
+                        className={`${styles.popupItem} ${
+                          idx === popupIndex ? styles.popupItemActive : ""
+                        }`}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          void executeSlashCommand(item.cmd);
+                        }}
+                      >
+                        <strong>{item.cmd}</strong>
+                        <span className={styles.popupDesc}>{item.desc}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {slashMatches.length === 0 && atFiles.length > 0 && (
+                  <div className={styles.popupMenu} data-native-file-menu="">
+                    {atFiles.map((relPath, idx) => (
+                      <button
+                        key={relPath}
+                        type="button"
+                        className={`${styles.popupItem} ${
+                          idx === popupIndex ? styles.popupItemActive : ""
+                        }`}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          insertAtFile(relPath);
+                        }}
+                      >
+                        <span>@{relPath}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div className={styles.composerCard}>
+                  {attachedMedia.length > 0 && (
+                    <div className={styles.composerMediaTray}>
+                      <div className={styles.mediaStrip}>
+                        {attachedMedia.map((item) => (
+                          <MediaAttachmentTile
+                            key={item.id}
+                            attachment={item}
+                            previewDataUrl={item.previewDataUrl}
+                            onRemove={() =>
+                              setAttachedMedia((prev) => prev.filter((m) => m.id !== item.id))
+                            }
+                          />
+                        ))}
+                        {capableMediaSeats.length > 0 &&
+                          !capableMediaSeats.some((s) => s.seatId === activeSeat?.seatId) && (
+                            <span className={styles.mediaSeatPick}>
+                              <span>{hasAttachedVideo ? "VIDEO SEAT:" : "VISION SEAT:"}</span>
+                              <select
+                                className={styles.composerSelect}
+                                aria-label="Media seat"
+                                value={mediaSeatId}
+                                onChange={(e) => setMediaSeatId(e.target.value)}
+                              >
+                                {capableMediaSeats.map((s) => (
+                                  <option key={s.seatId} value={s.seatId}>
+                                    {s.alias} · :{s.port}
+                                    {seatCapsLabel(s)}
+                                  </option>
+                                ))}
+                              </select>
+                            </span>
+                          )}
+                      </div>
+                    </div>
                   )}
-              </div>
-            )}
 
-            {attachedMedia.length > 0 && capableMediaSeats.length === 0 && (
-              <div className={styles.mediaWarn}>
-                <span>
-                  {hasAttachedVideo && visionSeats.length > 0
-                    ? ffmpegReady
-                      ? "Portable FFmpeg is installed — restart the vision engine seat in OPS so llama-server enables video."
-                      : "Portable FFmpeg (35 MB) is required for llama-server NVDEC video ingest."
-                    : "VISION is disabled on running engines — enable VISION (mmproj) on a seat in OPS to send media."}
-                </span>
-                {hasAttachedVideo && visionSeats.length > 0 && !ffmpegReady && (
-                  <button
-                    type="button"
-                    className={`${styles.actionBtn} ${styles.primaryBtn}`}
-                    disabled={startingFfmpeg || Boolean(ffmpegTask)}
-                    onClick={() => void handleInstallFfmpeg()}
-                  >
-                    {ffmpegTask
-                      ? ffmpegTask.status === "scanning"
-                        ? "EXTRACTING…"
-                        : `DOWNLOADING…${ffmpegPct !== null ? ` ${ffmpegPct}%` : ""}`
-                      : startingFfmpeg
-                        ? "STARTING…"
-                        : "INSTALL FFMPEG"}
-                  </button>
-                )}
-              </div>
-            )}
+                  {attachedMedia.length > 0 && capableMediaSeats.length === 0 && (
+                    <div className={styles.mediaWarn}>
+                      <span>
+                        {hasAttachedVideo && visionSeats.length > 0
+                          ? ffmpegReady
+                            ? "Portable FFmpeg is installed — restart the vision engine seat in OPS so llama-server enables video."
+                            : "Portable FFmpeg (35 MB) is required for llama-server NVDEC video ingest."
+                          : "VISION is disabled on running engines — enable VISION (mmproj) on a seat in OPS to send media."}
+                      </span>
+                      {hasAttachedVideo && visionSeats.length > 0 && !ffmpegReady && (
+                        <button
+                          type="button"
+                          className={`${styles.actionBtn} ${styles.solidPrimaryBtn}`}
+                          disabled={startingFfmpeg || Boolean(ffmpegTask)}
+                          onClick={() => void handleInstallFfmpeg()}
+                        >
+                          {ffmpegTask
+                            ? ffmpegTask.status === "scanning"
+                              ? "EXTRACTING…"
+                              : `DOWNLOADING…${ffmpegPct !== null ? ` ${ffmpegPct}%` : ""}`
+                            : startingFfmpeg
+                              ? "STARTING…"
+                              : "INSTALL FFMPEG"}
+                        </button>
+                      )}
+                    </div>
+                  )}
 
-            {attachedMedia.length > 0 && hasAttachedAudio && effectiveSendSeat && !effectiveSendSeat.audio && (
-              <div className={styles.mediaWarn} data-native-audio-warn="">
-                <span>
-                  Selected seat ({effectiveSendSeat.alias}) has audio input disabled — audio will be sent as metadata only.
-                </span>
-              </div>
-            )}
+                  {attachedMedia.length > 0 &&
+                    hasAttachedAudio &&
+                    effectiveSendSeat &&
+                    !effectiveSendSeat.audio && (
+                      <div className={styles.mediaWarn} data-native-audio-warn="">
+                        <span>
+                          Selected seat ({effectiveSendSeat.alias}) has audio input disabled — audio
+                          will be sent as metadata only.
+                        </span>
+                      </div>
+                    )}
 
-            <div className={styles.composer}>
-              <textarea
-                className={styles.composerInput}
-                data-native-prompt=""
-                placeholder={
-                  seats.length === 0
-                    ? "Launch a llama-server engine first…"
-                    : isRunning
-                      ? "Steer mid-turn (injected at next tool boundary)… Enter to steer"
-                      : "Send a task… (/diag /plan /compact /diff /undo /bench, @file, paste or drop images/videos/audio)"
-                }
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={handleComposerKeyDown}
-                onPaste={(e) => void handlePaste(e)}
-              />
-
-              <div className={styles.composerActions}>
-                {!isRunning && (
-                  <button
-                    type="button"
-                    className={styles.actionBtn}
-                    onClick={() => void handlePickMedia()}
-                    title="Attach raw images, videos, or audio"
-                  >
-                    + MEDIA
-                  </button>
-                )}
-
-                {isRunning ? (
-                  <>
-                    <button
-                      type="button"
-                      className={`${styles.actionBtn} ${styles.steerBtn}`}
-                      data-native-steer=""
-                      disabled={!draft.trim()}
-                      onClick={() => void handleSteer()}
-                    >
-                      STEER
-                    </button>
-                    <button
-                      type="button"
-                      className={`${styles.actionBtn} ${styles.dangerBtn}`}
-                      data-native-cancel=""
-                      onClick={() => void handleHardCancel()}
-                    >
-                      CANCEL
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    className={`${styles.actionBtn} ${styles.primaryBtn}`}
-                    data-native-send=""
-                    disabled={
-                      (!draft.trim() && attachedMedia.length === 0) ||
-                      (attachedMedia.length > 0 && capableMediaSeats.length === 0) ||
+                  <textarea
+                    className={styles.composerInput}
+                    data-native-prompt=""
+                    placeholder={
                       seats.length === 0
+                        ? "Launch a llama-server engine first…"
+                        : isRunning
+                          ? "Steer mid-turn (injected at next tool boundary)… Enter to steer"
+                          : "Ask anything… / for commands, @ for files, paste or drop media"
                     }
-                    onClick={() => void handleSend()}
-                  >
-                    SEND
-                  </button>
-                )}
-              </div>
-            </div>
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                    onKeyDown={handleComposerKeyDown}
+                    onPaste={(e) => void handlePaste(e)}
+                  />
 
-            <div className={styles.composerHint}>
-              <span>
-                / commands · @ file mention · Shift+Enter newline
-                {planModeArmed && (
-                  <button
-                    type="button"
-                    className={styles.planArmedPill}
-                    data-native-plan-armed=""
-                    title="Click to disable Plan Mode for the next turn"
-                    onClick={() => setPlanModeArmed(false)}
-                  >
-                    PLAN MODE ×
-                  </button>
-                )}
-              </span>
-              <span>
-                {thinkingBudget !== null
-                  ? thinkingBudget === 0
-                    ? "THINKING: OFF"
-                    : `BUDGET: ${thinkingBudget} TOK`
-                  : "BUDGET: AUTO"}
-                {status ? ` · FLUX: ${status.swarmMode.toUpperCase()}` : ""}
-              </span>
+                  <div className={styles.composerToolbar}>
+                    <div className={styles.composerToolLeft}>
+                      {!isRunning && (
+                        <button
+                          type="button"
+                          className={styles.composerChipBtn}
+                          onClick={() => void handlePickMedia()}
+                          title="Attach raw images, videos, or audio"
+                        >
+                          +
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        className={`${styles.composerChipBtn} ${
+                          planModeArmed ? styles.composerPlanActive : ""
+                        }`}
+                        data-native-plan-armed={planModeArmed ? "" : undefined}
+                        title={
+                          planModeArmed
+                            ? "Plan Mode armed — click to turn off"
+                            : "Arm read-only Plan Mode for next turn (/plan)"
+                        }
+                        onClick={() => setPlanModeArmed((v) => !v)}
+                      >
+                        {planModeArmed ? "Plan ×" : "Plan"}
+                      </button>
+
+                      <select
+                        className={styles.composerSelect}
+                        aria-label="Target Engine Seat"
+                        data-native-seat=""
+                        value={selectedSeatId}
+                        onChange={(e) => setSelectedSeatId(e.target.value)}
+                      >
+                        {seats.length === 0 ? (
+                          <option value="">No RUNNING engine</option>
+                        ) : (
+                          seats.map((s) => (
+                            <option key={s.seatId} value={s.seatId}>
+                              {formatSeatOptionLabel(s)}
+                            </option>
+                          ))
+                        )}
+                      </select>
+
+                      {activeSeat && activeSeat.reasoningLevels.length > 0 && (
+                        <select
+                          className={styles.composerSelect}
+                          aria-label="Reasoning Effort"
+                          value={reasoningEffort}
+                          onChange={(e) => setReasoningEffort(e.target.value)}
+                        >
+                          {activeSeat.reasoningLevels.map((lvl) => (
+                            <option key={lvl} value={lvl}>
+                              {lvl}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+
+                      {activeSeat && (activeSeat.vision || activeSeat.video || activeSeat.audio) && (
+                        <span
+                          className={styles.capStrip}
+                          title={`Active seat capabilities (${activeSeat.alias})`}
+                        >
+                          {activeSeat.vision && (
+                            <span className={`${styles.capBadge} ${styles.capBadgeOn}`}>VIS</span>
+                          )}
+                          {activeSeat.video && (
+                            <span className={`${styles.capBadge} ${styles.capBadgeVideoOn}`}>
+                              VID
+                            </span>
+                          )}
+                          {activeSeat.audio && (
+                            <span className={`${styles.capBadge} ${styles.capBadgeAudioOn}`}>
+                              AUD
+                            </span>
+                          )}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className={styles.composerToolRight}>
+                      <span className={styles.composerHintText}>
+                        {thinkingBudget !== null
+                          ? thinkingBudget === 0
+                            ? "Think off"
+                            : `${thinkingBudget} tok`
+                          : "/ · @"}
+                      </span>
+
+                      {isRunning ? (
+                        <>
+                          <button
+                            type="button"
+                            className={`${styles.actionBtn} ${styles.steerBtn}`}
+                            data-native-steer=""
+                            disabled={!draft.trim()}
+                            onClick={() => void handleSteer()}
+                          >
+                            Steer
+                          </button>
+                          <button
+                            type="button"
+                            className={`${styles.actionBtn} ${styles.dangerBtn}`}
+                            data-native-cancel=""
+                            onClick={() => void handleHardCancel()}
+                          >
+                            Stop
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          className={`${styles.actionBtn} ${styles.solidPrimaryBtn}`}
+                          data-native-send=""
+                          disabled={
+                            (!draft.trim() && attachedMedia.length === 0) ||
+                            (attachedMedia.length > 0 && capableMediaSeats.length === 0) ||
+                            seats.length === 0
+                          }
+                          onClick={() => void handleSend()}
+                        >
+                          Send
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </section>

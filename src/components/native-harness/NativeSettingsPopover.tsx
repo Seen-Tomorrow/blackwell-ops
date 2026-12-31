@@ -102,6 +102,8 @@ type Props = {
   onThinkingBudgetChange: (v: number | null) => void;
   showThinking: boolean;
   onToggleShowThinking: () => void;
+  chatFontSize: number;
+  onChatFontSizeChange: (size: number) => void;
   onPolicyChange: (mode: NativePolicyMode) => void;
   onSwarmModeChange: (mode: NativeSwarmMode) => void;
   onTogglePack: (key: keyof NativeToolPackPolicy) => void;
@@ -128,6 +130,8 @@ export default function NativeSettingsPopover({
   onThinkingBudgetChange,
   showThinking,
   onToggleShowThinking,
+  chatFontSize,
+  onChatFontSizeChange,
   onPolicyChange,
   onSwarmModeChange,
   onTogglePack,
@@ -544,6 +548,37 @@ export default function NativeSettingsPopover({
                       <span>ALLOW EXTERNAL READS (RO)</span>
                       <strong>{status.allowExternalReads ? "ON" : "OFF"}</strong>
                     </button>
+                    <div className={styles.toggleRowStatic}>
+                      <span>CHAT TEXT SIZE</span>
+                      <div className={styles.fontCtrl}>
+                        <button
+                          type="button"
+                          className={styles.fontCtrlBtn}
+                          disabled={chatFontSize <= 11}
+                          title="Smaller chat text"
+                          onClick={() => onChatFontSizeChange(chatFontSize - 1)}
+                        >
+                          A−
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.fontCtrlVal}
+                          title="Reset chat text size to 14px"
+                          onClick={() => onChatFontSizeChange(14)}
+                        >
+                          {chatFontSize}px
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.fontCtrlBtn}
+                          disabled={chatFontSize >= 20}
+                          title="Larger chat text"
+                          onClick={() => onChatFontSizeChange(chatFontSize + 1)}
+                        >
+                          A+
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 )}
               </>
