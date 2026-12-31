@@ -441,6 +441,10 @@ pub fn sccache_ready_at(root: &Path) -> bool {
     root.join("sccache/sccache.exe").is_file()
 }
 
+pub fn ffmpeg_ready_at(root: &Path) -> bool {
+    root.join("ffmpeg/bin/ffmpeg.exe").is_file()
+}
+
 pub fn msvc_toolset_ready_at(root: &Path, vs_year: &str, resolved_msvc_ver: &str) -> bool {
     let series: String = resolved_msvc_ver
         .split('.')
@@ -903,7 +907,7 @@ pub async fn execute_provision_plan(
         let dest_dir = plan.root.join(&arch.extract_rel_dir);
 
         match &arch.kind {
-            ArchiveKind::Zip => {
+            ArchiveKind::Zip | ArchiveKind::SevenZip => {
                 let archive_path = cache_dir.join(&arch.filename);
                 if arch.id.starts_with("sccache-") {
                     let _sccache_guard = crate::foundry_toolchain::sccache_install_lock()
@@ -917,6 +921,8 @@ pub async fn execute_provision_plan(
                 }
                 if arch.id.starts_with("cmake-") {
                     oss_tools::prune_cmake_dir(&dest_dir);
+                } else if arch.id.starts_with("ffmpeg-") {
+                    oss_tools::prune_ffmpeg_dir(&dest_dir);
                 }
             }
             ArchiveKind::Vsix => {
@@ -937,7 +943,7 @@ pub async fn execute_provision_plan(
                 let msi_path = msi_stage_dir.join(&arch.filename);
                 extract_msi_admin(&msi_path, &msi_admin_out).await?;
             }
-            ArchiveKind::SevenZip | ArchiveKind::RawBinary => {}
+            ArchiveKind::RawBinary => {}
         }
     }
 
@@ -1628,6 +1634,7 @@ mod tests {
         assert!(!cmake_ready_at(&dir));
         assert!(!ninja_ready_at(&dir));
         assert!(!sccache_ready_at(&dir));
+        assert!(!ffmpeg_ready_at(&dir));
         assert!(!msvc_toolset_ready_at(&dir, "2026", "14.51.36231"));
 
         let kits = dir.join("host/kits/10");
@@ -1654,6 +1661,10 @@ mod tests {
         std::fs::create_dir_all(dir.join("sccache")).unwrap();
         std::fs::write(dir.join("sccache/sccache.exe"), b"x").unwrap();
         assert!(sccache_ready_at(&dir));
+
+        std::fs::create_dir_all(dir.join("ffmpeg/bin")).unwrap();
+        std::fs::write(dir.join("ffmpeg/bin/ffmpeg.exe"), b"x").unwrap();
+        assert!(ffmpeg_ready_at(&dir));
 
         let msvc_dir = dir.join("host/vs/2026/VC/Tools/MSVC/14.51.36231");
         std::fs::create_dir_all(msvc_dir.join("bin/Hostx64/x64")).unwrap();

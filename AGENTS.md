@@ -41,7 +41,7 @@ enough; everything here is a rule that costs real time or data when missed.
 - Never call a directory empty from a rounded size — list the files.
 - `toolchain/` is a **runtime** dependency (CUDA runtime DLLs), not just a build input.
 - Uninstall keeps `config\*.json`, `config\cache\`, `config\automation\`,
-  `config\external-tools\codex-home\` and user models (`docs/UNINSTALL.md` is the contract). Never add a
+  `config\native-harness\` and user models (`docs/UNINSTALL.md` is the contract). Never add a
   model path to the uninstaller's `RMDir` list.
 
 ## Line endings — LF everywhere
@@ -114,9 +114,9 @@ when nothing is running, so launch first.
 
 ## Agent harness
 
-- **Supported harness = codex only** (`harness/`). Product surface is the neutral framework
-  (`harness-*` CSS, `html[data-harness-open]`, `EVENTS.harness*`, `HarnessToolId = "pi"`); never
-  product-brand class names. `external_agents.rs` stays.
+- **Supported harness = native Rust `bw-agent`** (`bw-agent/` + `src-tauri/src/native_harness/`).
+  Product surface is the neutral framework (`harness-*` CSS, `EVENTS.harness*`). Never reintroduce
+  an external `codex-app-server` / `harness-bridge` wrapper or product-brand class names.
 - **Session roles:** this seat is the designer/planner. BRAIN thinks, WORKER does grunt work,
   Adviser (external) only when blocked.
 - **Temp / debug / scratch → gitignored `tmp/`**, never the repo root; clean up after.

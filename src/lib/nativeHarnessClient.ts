@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { HarnessThreadState, HarnessTimelineItem } from "./harnessClient";
+import type { HarnessThreadState, HarnessTimelineItem } from "./harnessTypes";
 
 export type NativePolicyMode = "readonly" | "ask" | "block" | "allow";
 export type NativeSwarmMode = "worker_pool" | "tiered" | "brain_first";
@@ -14,6 +14,26 @@ export type NativeToolPackPolicy = {
   swarm: boolean;
 };
 
+export type NativeMediaKind = "image" | "video";
+
+export type NativeMediaAttachment = {
+  kind: NativeMediaKind;
+  mime: string;
+  name: string;
+  sizeBytes: number;
+  source: string;
+};
+
+export type NativeStagedMediaItem = NativeMediaAttachment & {
+  id: string;
+  previewDataUrl?: string | null;
+};
+
+export type NativeStageMediaResult = {
+  items: NativeStagedMediaItem[];
+  rejected: string[];
+};
+
 export type NativeSeatTarget = {
   seatId: string;
   alias: string;
@@ -22,6 +42,8 @@ export type NativeSeatTarget = {
   role: string;
   slotIdx: number;
   vision: boolean;
+  video: boolean;
+  audio: boolean;
   parallel: number;
   slotCtx: number;
   reasoningLevels: string[];
@@ -132,7 +154,7 @@ export type NativeBenchmarkSummary = {
 
 export type NativeChatMessage =
   | { role: "system"; content: string }
-  | { role: "user"; content: string; images?: string[] }
+  | { role: "user"; content: string; attachments?: NativeMediaAttachment[] }
   | {
       role: "assistant";
       content?: string | null;
@@ -157,7 +179,14 @@ export type NativePlanStep = {
 
 export type NativeAgentEvent =
   | { type: "sessionCreated"; cwd: string; seatId: string; title: string }
-  | { type: "turnStarted"; turnId: string; userText: string; seatId: string; slotId?: number | null }
+  | {
+      type: "turnStarted";
+      turnId: string;
+      userText: string;
+      seatId: string;
+      slotId?: number | null;
+      attachments?: NativeMediaAttachment[];
+    }
   | { type: "textDelta"; turnId: string; delta: string }
   | { type: "reasoningDelta"; turnId: string; delta: string }
   | {
@@ -258,7 +287,13 @@ export type NativeEventEnvelope = {
 };
 
 export type NativeTimelineEntry =
-  | { id: string; kind: "user"; text: string; images?: string[]; isSteer?: boolean }
+  | {
+      id: string;
+      kind: "user";
+      text: string;
+      attachments?: NativeMediaAttachment[];
+      isSteer?: boolean;
+    }
   | { id: string; kind: "assistant"; text: string; reasoning: string; streaming?: boolean }
   | {
       id: string;
@@ -301,6 +336,7 @@ export type NativeApprovalPrompt = {
   toolName: string;
   reason: string;
   summary: string;
+  args?: unknown;
 };
 
 export type NativeSessionView = {
@@ -343,6 +379,9 @@ export const nativeHarnessSessionCreate = (args: { cwd: string; seatId: string }
 export const nativeHarnessSessionLoad = (sessionId: string) =>
   invoke<NativeSessionDetail>("native_harness_session_load", { sessionId });
 
+export const nativeHarnessSessionFork = (sessionId: string) =>
+  invoke<NativeSessionDetail>("native_harness_session_fork", { sessionId });
+
 export const nativeHarnessSessionDelete = (sessionId: string) =>
   invoke<void>("native_harness_session_delete", { sessionId });
 
@@ -353,7 +392,7 @@ export const nativeHarnessTurnStart = (args: {
   reasoningEffort?: string | null;
   reasoningBudgetTokens?: number | null;
   enableThinking?: boolean | null;
-  images?: string[];
+  attachments?: NativeMediaAttachment[];
 }) => invoke<string>("native_harness_turn_start", args);
 
 export const nativeHarnessTurnSteer = (args: { sessionId: string; text: string }) =>
@@ -371,6 +410,7 @@ export const nativeHarnessRespondApproval = (args: {
   requestId: string;
   approved: boolean;
   reason?: string;
+  applyToTurn?: boolean;
 }) => invoke<boolean>("native_harness_respond_approval", args);
 
 export const nativeHarnessExportMetrics = (args: {
@@ -405,6 +445,24 @@ export const nativeHarnessListFiles = (args: {
   query?: string;
   limit?: number;
 }) => invoke<string[]>("native_harness_list_files", args);
+
+export const nativeHarnessStageMediaPaths = (paths: string[]) =>
+  invoke<NativeStageMediaResult>("native_harness_stage_media_paths", { paths });
+
+export const nativeHarnessPickMediaFiles = () =>
+  invoke<NativeStageMediaResult>("native_harness_pick_media_files");
+
+export const nativeHarnessStageClipboardBytes = (args: {
+  mime: string;
+  name?: string | null;
+  dataBase64: string;
+}) => invoke<NativeStagedMediaItem>("native_harness_stage_clipboard_bytes", args);
+
+export const nativeHarnessReadClipboardFiles = () =>
+  invoke<NativeStageMediaResult>("native_harness_read_clipboard_files");
+
+export const nativeHarnessMediaPreview = (source: string) =>
+  invoke<string | null>("native_harness_media_preview", { source });
 
 export function extractLatestPlanFromMessages(
   messages: NativeChatMessage[],
@@ -458,7 +516,7 @@ export function buildEntriesFromMessages(messages: NativeChatMessage[]): NativeT
         id: `hist-u-${idx}`,
         kind: "user",
         text: isSteer ? msg.content.slice("[USER STEER] ".length) : msg.content,
-        images: msg.images,
+        attachments: msg.attachments,
         isSteer,
       });
       return;
@@ -527,7 +585,15 @@ function applyEventToEntries(
 ): NativeTimelineEntry[] {
   switch (ev.type) {
     case "turnStarted":
-      return [...entries, { id: `u-${ev.turnId}`, kind: "user", text: ev.userText }];
+      return [
+        ...entries,
+        {
+          id: `u-${ev.turnId}`,
+          kind: "user",
+          text: ev.userText,
+          attachments: ev.attachments,
+        },
+      ];
     case "steerInjected":
       return [
         ...entries,

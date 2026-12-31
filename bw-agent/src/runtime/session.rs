@@ -239,7 +239,7 @@ impl SessionStore {
     }
 
     /// Lightweight metadata-only scan of one session JSONL file — skips deserializing
-    /// full message payloads, tool outputs, base64 images, and compaction snapshots.
+    /// full message payloads, tool outputs, media attachments, and compaction snapshots.
     fn load_meta(&self, session_id: &str) -> Result<SessionMeta, String> {
         #[derive(Deserialize)]
         #[serde(rename_all = "camelCase")]
@@ -402,5 +402,145 @@ impl SessionStore {
             }
         }
         Ok(())
+    }
+
+    pub fn fork(&self, source_id: &str, new_id: String) -> Result<SessionState, String> {
+        let source = self.load(source_id)?;
+        let now = chrono::Utc::now().timestamp_millis();
+        let base_title = source.meta.title.trim_end_matches(" (fork)");
+        let title = format!("{base_title} (fork)");
+        self.append_record(
+            &new_id,
+            &SessionRecord::Header {
+                id: new_id.clone(),
+                title: title.clone(),
+                cwd: source.meta.cwd.clone(),
+                seat_id: source.meta.seat_id.clone(),
+                created_at_ms: now,
+            },
+        )?;
+        for msg in &source.messages {
+            self.append_record(
+                &new_id,
+                &SessionRecord::Message {
+                    ts_ms: now,
+                    message: msg.clone(),
+                },
+            )?;
+        }
+        if let Some(ref metrics) = source.last_metrics {
+            self.append_record(
+                &new_id,
+                &SessionRecord::TurnMetrics {
+                    ts_ms: now,
+                    turn_id: "fork".to_string(),
+                    metrics: metrics.clone(),
+                },
+            )?;
+        }
+        Ok(SessionState {
+            meta: SessionMeta {
+                id: new_id,
+                title,
+                cwd: source.meta.cwd,
+                seat_id: source.meta.seat_id,
+                created_at_ms: now,
+                updated_at_ms: now,
+                message_count: source.messages.len(),
+                last_prompt_tokens: source.meta.last_prompt_tokens,
+                last_cached_tokens: source.meta.last_cached_tokens,
+                slot_ctx: source.meta.slot_ctx,
+            },
+            messages: source.messages,
+            last_metrics: source.last_metrics,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fork_copies_messages_and_metrics_independently() {
+        let dir = std::env::temp_dir().join(format!(
+            "bw-session-fork-{}-{}",
+            std::process::id(),
+            chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        let store = SessionStore::new(&dir).unwrap();
+        let parent = store
+            .create(
+                "nat-parent".into(),
+                "Original".into(),
+                "C:\\repo".into(),
+                "seat:0".into(),
+                "sys".into(),
+                65_536,
+            )
+            .unwrap();
+        store
+            .append_record(
+                &parent.meta.id,
+                &SessionRecord::Message {
+                    ts_ms: 10,
+                    message: ChatMessage::User {
+                        content: "hello".into(),
+                        attachments: Vec::new(),
+                    },
+                },
+            )
+            .unwrap();
+        store
+            .append_record(
+                &parent.meta.id,
+                &SessionRecord::TurnMetrics {
+                    ts_ms: 11,
+                    turn_id: "t1".into(),
+                    metrics: TurnMetricsPayload {
+                        turn_index: 1,
+                        prompt_tokens: 1200,
+                        cached_tokens: 900,
+                        completion_tokens: 45,
+                        reasoning_tokens: 10,
+                        cache_hit_pct: 75.0,
+                        prompt_tps: Some(2000.0),
+                        decode_tps: Some(140.0),
+                        slot_id: Some(0),
+                        slot_ctx: 65_536,
+                        recovered_raw_tool_call: false,
+                        elapsed_ms: 300,
+                    },
+                },
+            )
+            .unwrap();
+
+        let forked = store.fork("nat-parent", "nat-fork".into()).unwrap();
+        assert_eq!(forked.meta.id, "nat-fork");
+        assert_eq!(forked.meta.title, "Original (fork)");
+        assert_eq!(forked.meta.cwd, "C:\\repo");
+        assert_eq!(forked.meta.seat_id, "seat:0");
+        assert_eq!(forked.messages.len(), 2);
+        assert_eq!(forked.last_metrics.as_ref().unwrap().prompt_tokens, 1200);
+
+        store
+            .append_record(
+                "nat-fork",
+                &SessionRecord::Message {
+                    ts_ms: 20,
+                    message: ChatMessage::User {
+                        content: "fork-only".into(),
+                        attachments: Vec::new(),
+                    },
+                },
+            )
+            .unwrap();
+
+        let parent_after = store.load("nat-parent").unwrap();
+        let fork_after = store.load("nat-fork").unwrap();
+        assert_eq!(parent_after.messages.len(), 2);
+        assert_eq!(fork_after.messages.len(), 3);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

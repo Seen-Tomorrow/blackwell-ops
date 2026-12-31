@@ -43,7 +43,6 @@ const OPS_SUB_NAV_ALL: { id: Tab; label: string; devOnly?: boolean }[] = [
   { id: "catalog", label: "OPS" },
   { id: "stack", label: "RUNNING" },
   { id: "harness", label: "HARNESS" },
-  { id: "native-harness", label: "BW NATIVE" },
   { id: "logs", label: "LOGS" },
 ];
 
@@ -79,7 +78,6 @@ export function isOpsTab(tab: Tab): boolean {
     tab === "catalog" ||
     tab === "stack" ||
     tab === "harness" ||
-    tab === "native-harness" ||
     tab === "logs"
   );
 }

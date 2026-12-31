@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { HarnessSeat } from "../../lib/harnessBinding";
-import type { HarnessThreadState } from "../../lib/harnessClient";
+import type { HarnessThreadState } from "../../lib/harnessTypes";
 import styles from "./HarnessCtxGauge.module.css";
 
 type TokenUsage = HarnessThreadState["tokenUsage"];

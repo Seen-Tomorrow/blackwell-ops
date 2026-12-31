@@ -42,6 +42,8 @@ pub fn default_llama_client_factory() -> ModelClientFactory {
             reasoning_levels: seat.reasoning_levels.clone(),
             supports_thinking_toggle: true,
             vision: seat.vision,
+            video: seat.video,
+            audio: seat.audio,
             kind: ModelProviderKind::LocalLlama,
         };
         let client = LlamaServerClient::from_port(seat.port, caps)?;

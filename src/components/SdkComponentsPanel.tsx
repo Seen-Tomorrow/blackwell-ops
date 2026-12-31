@@ -17,7 +17,7 @@ import {
 } from "../lib/foundry_constants";
 import type { DownloadTask } from "../lib/types";
 import styles from "./SdkComponentsPanel.module.css";
-import { IconDownload, IconEngine, IconFoundry } from "./UiIcons";
+import { IconDownload, IconEngine, IconEye, IconFoundry } from "./UiIcons";
 
 export interface ProfileCheck {
   id: string;
@@ -63,6 +63,9 @@ export interface ToolchainInstallInfo {
   pack_installed_version: number;
   pack_expected_version: number;
   pack_outdated: boolean;
+  ffmpeg_ready?: boolean;
+  ffmpeg_version?: string | null;
+  ffmpeg_size_bytes?: number;
 }
 
 interface SdkComponentsPanelProps {
@@ -319,6 +322,14 @@ export default function SdkComponentsPanel({
     (r) => r.runtime.ready || r.pack.installed,
   ).length;
 
+  const ffmpegTask = tasks.find((t) => isActive(t) && t.quantType === "ffmpeg");
+  const ffmpegBusy = isActive(ffmpegTask);
+  const ffmpegReady = Boolean(info.ffmpeg_ready);
+  const ffmpegStarting = startingPacks.has("ffmpeg");
+  const ffmpegPct = taskPct(ffmpegTask);
+  const ffmpegSizeBytes = info.ffmpeg_size_bytes ?? 36_671_021;
+  const ffmpegVersion = info.ffmpeg_version || "9.1";
+
   return (
     <div className={styles.stack}>
       {showRuntimes && runtimeTargets.length > 0 && (
@@ -454,6 +465,96 @@ export default function SdkComponentsPanel({
                 </div>
               );
             })}
+          </div>
+        </section>
+      )}
+
+      {/* Media Runtime (portable FFmpeg for llama-server video ingest & REC) */}
+      {showRuntimes && (
+        <section className={`industrial-panel-face ${styles.section}`}>
+          <div className={styles.sectionHead}>
+            <span className={styles.sectionTitle}>
+              <span className={styles.sectionIcon}>
+                <IconEye />
+              </span>
+              Media Runtime
+            </span>
+            <span className={styles.sectionMeta}>
+              {ffmpegReady ? "INSTALLED" : "OPTIONAL"}
+            </span>
+          </div>
+          <div className={styles.rowList}>
+            <div className={styles.row}>
+              <div className={styles.rowMain}>
+                <div className={styles.rowTitleLine}>
+                  <span className={styles.itemName}>FFmpeg</span>
+                  <span className={styles.metaText}>{ffmpegVersion}</span>
+                  <span
+                    className={`${styles.statusBadge} ${
+                      ffmpegReady
+                        ? styles.statusOk
+                        : ffmpegBusy
+                          ? styles.statusWarn
+                          : styles.statusMuted
+                    }`}
+                  >
+                    {ffmpegBusy
+                      ? ffmpegTask?.status === "scanning"
+                        ? "EXTRACTING"
+                        : `DOWNLOADING${ffmpegPct !== null ? ` · ${ffmpegPct}%` : ""}`
+                      : ffmpegReady
+                        ? "INSTALLED"
+                        : "NOT INSTALLED"}
+                  </span>
+                </div>
+                {ffmpegBusy ? (
+                  <>
+                    <div className={styles.subLine}>
+                      {ffmpegTask?.statusMessage || "Downloading portable FFmpeg…"}
+                      {ffmpegTask && formatSpeed(ffmpegTask.speedBps)
+                        ? ` · ${formatSpeed(ffmpegTask.speedBps)}`
+                        : ""}
+                      {ffmpegTask && formatEta(ffmpegTask.etaSeconds)
+                        ? ` · ${formatEta(ffmpegTask.etaSeconds)} left`
+                        : ""}
+                    </div>
+                    {ffmpegPct !== null && (
+                      <div className={styles.progressTrack}>
+                        <div className={styles.progressFill} style={{ width: `${ffmpegPct}%` }} />
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className={styles.subLine}>
+                    Portable FFmpeg (NVDEC + NVENC) for llama-server video ingest and benchmark screen capture (REC).
+                  </div>
+                )}
+              </div>
+              <div className={styles.rowActions}>
+                {ffmpegBusy && ffmpegTask ? (
+                  <button
+                    type="button"
+                    className={`${styles.actionBtn} ${styles.actionMuted}`}
+                    onClick={() => void cancelTask(ffmpegTask.id)}
+                  >
+                    CANCEL
+                  </button>
+                ) : ffmpegReady ? null : (
+                  <button
+                    type="button"
+                    disabled={ffmpegStarting}
+                    className={`${styles.actionBtn} ${styles.actionPrimary}`}
+                    onClick={() => void startPack("ffmpeg")}
+                  >
+                    <IconDownload />
+                    <span>{ffmpegStarting ? "STARTING…" : "INSTALL"}</span>
+                    {!ffmpegStarting && ffmpegSizeBytes > 0 && (
+                      <span className={styles.actionSize}>{formatSize(ffmpegSizeBytes)}</span>
+                    )}
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
         </section>
       )}

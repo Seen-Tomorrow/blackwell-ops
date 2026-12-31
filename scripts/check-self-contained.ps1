@@ -182,10 +182,10 @@ function Invoke-Phase1Archives {
     Write-Step 'Phase 1: Archive & NSIS Static Contract'
     $nsiPath = Join-Path $repoRoot 'src-tauri\nsis\installer.nsi'
     $nsi = Get-Content -LiteralPath $nsiPath -Raw
-    if ($nsi -match 'RMDir\s+/r\s+"\$INSTDIR\\config\\external-tools\\codex-home"') {
-        throw 'installer.nsi must not delete codex-home in default uninstall'
+    if ($nsi -match 'RMDir\s+/r\s+"\$INSTDIR\\config\\native-harness"') {
+        throw 'installer.nsi must not delete config/native-harness in default uninstall'
     }
-    Write-Pass 'installer.nsi preserves vital config/codex-home contract.'
+    Write-Pass 'installer.nsi preserves vital config/native-harness contract.'
 
     if (-not $InstallerPath -and (Test-Path -LiteralPath $majesticOut)) {
         $found = Get-ChildItem -LiteralPath $majesticOut -Filter 'FULL_SETUP_Blackwell-Ops-v*.exe' -File |

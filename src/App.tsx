@@ -51,7 +51,6 @@ import {
   releaseSlotLogs,
 } from "./lib/logSlotStore";
 
-const HarnessWorkspace = lazy(() => import("./components/HarnessWorkspace"));
 const NativeHarnessWorkspace = lazy(
   () => import("./components/native-harness/NativeHarnessWorkspace"),
 );
@@ -60,7 +59,6 @@ export type Tab =
   | "catalog"
   | "stack"
   | "harness"
-  | "native-harness"
   | "modelhub"
   | "logs"
   | "config"
@@ -69,10 +67,8 @@ export type Tab =
 function App() {
   const [activeTab, setActiveTab] = useState<Tab>("catalog");
   const [harnessMounted, setHarnessMounted] = useState(false);
-  const [nativeHarnessMounted, setNativeHarnessMounted] = useState(false);
   useEffect(() => {
     if (activeTab === "harness") setHarnessMounted(true);
-    if (activeTab === "native-harness") setNativeHarnessMounted(true);
   }, [activeTab]);
   const [configSubTab, setConfigSubTab] = useState<ConfigSubTab>(
     () => consumePendingConfigSubTab() ?? "providers",
@@ -161,23 +157,17 @@ function App() {
       if (setupActiveRef.current) return;
       setActiveTab("harness");
     };
-    const nativeHarnessNavHandler = () => {
-      if (setupActiveRef.current) return;
-      setActiveTab("native-harness");
-    };
     const unsubPowerUser = subscribeStorage(KEYS.powerUser, () => requestAnimationFrame(handler));
     window.addEventListener(EVENTS.navigateStack, navHandler);
     window.addEventListener(EVENTS.navigateCatalog, catalogNavHandler);
     window.addEventListener(EVENTS.navigateModelHub, modelHubNavHandler);
     window.addEventListener(EVENTS.navigateHarness, harnessNavHandler);
-    window.addEventListener(EVENTS.navigateNativeHarness, nativeHarnessNavHandler);
     return () => {
       unsubPowerUser();
       window.removeEventListener(EVENTS.navigateStack, navHandler);
       window.removeEventListener(EVENTS.navigateCatalog, catalogNavHandler);
       window.removeEventListener(EVENTS.navigateModelHub, modelHubNavHandler);
       window.removeEventListener(EVENTS.navigateHarness, harnessNavHandler);
-      window.removeEventListener(EVENTS.navigateNativeHarness, nativeHarnessNavHandler);
     };
   }, []);
 
@@ -662,19 +652,7 @@ function App() {
             inert={activeTab !== "harness" ? true : undefined}
           >
             <Suspense fallback={<TabFallback />}>
-              <HarnessWorkspace stack={stack} visible={activeTab === "harness"} />
-            </Suspense>
-          </div>
-        )}
-
-        {nativeHarnessMounted && (
-          <div
-            className={activeTab === "native-harness" ? styles.tabWrap : styles.tabHidden}
-            aria-hidden={activeTab !== "native-harness"}
-            inert={activeTab !== "native-harness" ? true : undefined}
-          >
-            <Suspense fallback={<TabFallback />}>
-              <NativeHarnessWorkspace stack={stack} visible={activeTab === "native-harness"} />
+              <NativeHarnessWorkspace stack={stack} visible={activeTab === "harness"} />
             </Suspense>
           </div>
         )}

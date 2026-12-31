@@ -1,6 +1,7 @@
 //! Typed, versioned event stream emitted by `bw-agent` to any host
 //! (Tauri UI, headless CLI, Windows Service, or benchmark harness).
 
+use crate::llm::MediaAttachment;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -82,6 +83,8 @@ pub enum AgentEvent {
         user_text: String,
         seat_id: String,
         slot_id: Option<i32>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<MediaAttachment>,
     },
     TextDelta {
         turn_id: String,
@@ -286,5 +289,23 @@ mod tests {
         assert_eq!(plan["explanation"], "Started");
         assert_eq!(plan["steps"][0]["title"], "Write tests");
         assert_eq!(plan["steps"][0]["status"], "in_progress");
+
+        let started = serde_json::to_value(AgentEvent::TurnStarted {
+            turn_id: "t3".into(),
+            user_text: "Watch clip".into(),
+            seat_id: "seat:0".into(),
+            slot_id: Some(0),
+            attachments: vec![MediaAttachment {
+                kind: crate::llm::MediaKind::Video,
+                mime: "video/mp4".into(),
+                name: "clip.mp4".into(),
+                size_bytes: 1234,
+                source: "C:\\clip.mp4".into(),
+            }],
+        })
+        .unwrap();
+        assert_eq!(started["type"], "turnStarted");
+        assert_eq!(started["attachments"][0]["kind"], "video");
+        assert_eq!(started["attachments"][0]["sizeBytes"], 1234);
     }
 }

@@ -1,16 +1,27 @@
 import { useSyncExternalStore } from "react";
 
-let harnessRunning = false;
+let activeTurnsRunning = false;
+let workspaceSessionOpen = false;
 const subs = new Set<() => void>();
 
+function notify() {
+  subs.forEach((cb) => cb());
+}
+
 export function getHarnessRunning(): boolean {
-  return harnessRunning;
+  return activeTurnsRunning || workspaceSessionOpen;
 }
 
 export function setHarnessRunning(running: boolean): void {
-  if (harnessRunning === running) return;
-  harnessRunning = running;
-  subs.forEach((cb) => cb());
+  if (activeTurnsRunning === running) return;
+  activeTurnsRunning = running;
+  notify();
+}
+
+export function setHarnessWorkspaceSessionOpen(open: boolean): void {
+  if (workspaceSessionOpen === open) return;
+  workspaceSessionOpen = open;
+  notify();
 }
 
 function subscribe(cb: () => void): () => void {
@@ -20,7 +31,7 @@ function subscribe(cb: () => void): () => void {
   };
 }
 
-/** Reactive boolean tracking whether the embedded Codex harness server is currently running. */
+/** Reactive boolean tracking whether the native Rust harness has an active session or turn. */
 export function useHarnessRunning(): boolean {
   return useSyncExternalStore(subscribe, getHarnessRunning, getHarnessRunning);
 }

@@ -7,10 +7,12 @@
 //! 4. `bw_agent::policy::ApprovalGate` -> UI approval prompt responses
 //! 5. Persistence under `{app_root}/config/native-harness/`
 
+pub mod media;
+
 use crate::engine::AppContext;
 use bw_agent::events::{AgentEvent, EventEnvelope, TurnMetricsPayload};
 use bw_agent::llm::llama::LlamaServerClient;
-use bw_agent::llm::{BoxFuture, ChatMessage, ModelCaps, ModelProviderKind};
+use bw_agent::llm::{BoxFuture, ChatMessage, MediaAttachment, MediaKind, ModelCaps, ModelProviderKind};
 use bw_agent::policy::audit::{verify_audit_chain, AuditLog};
 use bw_agent::policy::{
     ApprovalGate, ApprovalOutcome, ApprovalRequest, PolicyMode, SecurityPolicy, ToolPackPolicy,
@@ -38,6 +40,15 @@ use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 
 pub const NATIVE_HARNESS_EVENT: &str = "native-harness-event";
+pub const NATIVE_HARNESS_ACTIVE_EVENT: &str = "native-harness-active";
+
+fn emit_active_state(app: &AppHandle, active: bool) {
+    crate::ipc_emit::emit_guarded(
+        app,
+        NATIVE_HARNESS_ACTIVE_EVENT,
+        serde_json::json!({ "active": active }),
+    );
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -49,6 +60,8 @@ pub struct NativeSeatTarget {
     pub role: String,
     pub slot_idx: usize,
     pub vision: bool,
+    pub video: bool,
+    pub audio: bool,
     pub parallel: usize,
     pub slot_ctx: u64,
     pub reasoning_levels: Vec<String>,
@@ -66,6 +79,8 @@ impl From<&NativeSeatTarget> for SeatSpec {
             slot_ctx: s.slot_ctx,
             reasoning_levels: s.reasoning_levels.clone(),
             vision: s.vision,
+            video: s.video,
+            audio: s.audio,
         }
     }
 }
@@ -116,6 +131,7 @@ impl ApprovalGate for TauriApprovalGate {
                 Err(_) => ApprovalOutcome {
                     approved: false,
                     reason: Some("Approval request cancelled".to_string()),
+                    apply_to_turn: false,
                 },
             }
         })
@@ -233,6 +249,34 @@ impl NativeHarnessManager {
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
     }
+
+    pub fn shutdown(&self) {
+        let handles: Vec<ActiveTurnHandles> = self
+            .active_turns
+            .lock()
+            .drain()
+            .map(|(_, h)| h)
+            .collect();
+        for h in handles {
+            h.cancel.cancel();
+            if let Some(coord) = h.coordinator {
+                coord.cancel_all();
+            }
+        }
+        let waiters: Vec<oneshot::Sender<ApprovalOutcome>> = self
+            .pending_approvals
+            .lock()
+            .drain()
+            .map(|(_, tx)| tx)
+            .collect();
+        for tx in waiters {
+            let _ = tx.send(ApprovalOutcome {
+                approved: false,
+                reason: Some("Application shutting down".to_string()),
+                apply_to_turn: false,
+            });
+        }
+    }
 }
 
 fn derive_role(alias: &str) -> String {
@@ -268,11 +312,14 @@ async fn discover_live_seats(ctx: &AppContext) -> Vec<NativeSeatTarget> {
             32_768
         };
         let mut reasoning_levels = Vec::new();
+        let mut vision = entry.vision;
+        let mut video = false;
+        let mut audio = false;
 
         if let Some(ref client) = probe_client {
-            let (probed_ctx, probed_reasoning) = tokio::join!(
+            let (probed_ctx, probed_props) = tokio::join!(
                 crate::bench_prompts::probe_min_slot_n_ctx(client, entry.port),
-                crate::engine_props::probe_reasoning_effort_levels(client, entry.port)
+                crate::engine_props::probe_props_capabilities(client, entry.port)
             );
             if probed_ctx >= 4096 {
                 slot_ctx = probed_ctx as u64;
@@ -280,8 +327,17 @@ async fn discover_live_seats(ctx: &AppContext) -> Vec<NativeSeatTarget> {
                     slot_ctx = (entry.n_ctx as u64 / parallel as u64).max(4096);
                 }
             }
-            if let Some(levels) = probed_reasoning {
-                reasoning_levels = levels;
+            if let Some(props) = probed_props {
+                reasoning_levels = props.reasoning_levels;
+                if let Some(v) = props.vision {
+                    vision = v;
+                }
+                if let Some(v) = props.video {
+                    video = v;
+                }
+                if let Some(a) = props.audio {
+                    audio = a;
+                }
             }
         }
 
@@ -303,7 +359,9 @@ async fn discover_live_seats(ctx: &AppContext) -> Vec<NativeSeatTarget> {
             port: entry.port,
             model_name,
             slot_idx: entry.idx,
-            vision: entry.vision,
+            vision,
+            video,
+            audio,
             parallel,
             slot_ctx,
             reasoning_levels,
@@ -484,12 +542,58 @@ pub async fn native_harness_session_load(
 }
 
 #[tauri::command]
+pub async fn native_harness_session_fork(
+    app: AppHandle,
+    mgr: State<'_, NativeHarnessManager>,
+    session_id: String,
+) -> Result<NativeSessionDetail, String> {
+    let store = mgr.store()?;
+    let forked_id = new_id("nat");
+    let src_id = session_id.clone();
+    let new_id_clone = forked_id.clone();
+    let state = tokio::task::spawn_blocking(move || store.fork(&src_id, new_id_clone))
+        .await
+        .map_err(|e| format!("session fork panicked: {e}"))??;
+
+    let env = EventEnvelope::now(
+        &forked_id,
+        "root",
+        AgentEvent::SessionCreated {
+            cwd: state.meta.cwd.clone(),
+            seat_id: state.meta.seat_id.clone(),
+            title: state.meta.title.clone(),
+        },
+    );
+    crate::ipc_emit::emit_guarded(&app, NATIVE_HARNESS_EVENT, env);
+
+    Ok(NativeSessionDetail {
+        meta: state.meta,
+        messages: state.messages,
+        last_metrics: state.last_metrics,
+        checkpoints: Vec::new(),
+    })
+}
+
+#[tauri::command]
 pub async fn native_harness_session_delete(
+    app: AppHandle,
     mgr: State<'_, NativeHarnessManager>,
     session_id: String,
 ) -> Result<(), String> {
-    if let Some(h) = mgr.active_turns.lock().remove(&session_id) {
-        h.cancel.cancel();
+    let now_empty = {
+        let mut active = mgr.active_turns.lock();
+        if let Some(h) = active.remove(&session_id) {
+            h.cancel.cancel();
+            if let Some(coord) = h.coordinator {
+                coord.cancel_all();
+            }
+            Some(active.is_empty())
+        } else {
+            None
+        }
+    };
+    if now_empty == Some(true) {
+        emit_active_state(&app, false);
     }
     mgr.checkpoints.lock().remove(&session_id);
     mgr.benchmarks.lock().remove(&session_id);
@@ -512,11 +616,11 @@ pub async fn native_harness_turn_start(
     reasoning_effort: Option<String>,
     reasoning_budget_tokens: Option<i32>,
     enable_thinking: Option<bool>,
-    images: Option<Vec<String>>,
+    attachments: Option<Vec<MediaAttachment>>,
 ) -> Result<String, String> {
     let trimmed_text = user_text.trim().to_string();
-    let img_list = images.unwrap_or_default();
-    if trimmed_text.is_empty() && img_list.is_empty() {
+    let att_list = attachments.unwrap_or_default();
+    if trimmed_text.is_empty() && att_list.is_empty() {
         return Err("Prompt cannot be empty".to_string());
     }
 
@@ -534,6 +638,18 @@ pub async fn native_harness_turn_start(
         .or_else(|| seats.first())
         .cloned()
         .ok_or_else(|| "No RUNNING llama-server engine available. Launch an engine first.".to_string())?;
+
+    let has_video = att_list.iter().any(|a| a.kind == MediaKind::Video);
+    let has_image = att_list.iter().any(|a| a.kind == MediaKind::Image);
+    if has_video && !seat.video {
+        if seat.vision {
+            return Err("Selected seat has video disabled (modalities.video=false). Install portable FFmpeg in DOWNLOAD -> SOFTWARE and restart the vision engine seat.".to_string());
+        }
+        return Err("Selected seat has VISION/VIDEO disabled — enable VISION (mmproj) on a seat in OPS.".to_string());
+    }
+    if has_image && !seat.vision {
+        return Err("Selected seat has VISION disabled — enable VISION (mmproj) on a seat in OPS or pick a vision seat.".to_string());
+    }
 
     let ws = WorkspacePolicy::single_root(&session.meta.cwd)
         .with_protected_path(mgr.audit_log_path.clone())
@@ -553,15 +669,18 @@ pub async fn native_harness_turn_start(
         reasoning_levels: seat.reasoning_levels.clone(),
         supports_thinking_toggle: true,
         vision: seat.vision,
+        video: seat.video,
+        audio: seat.audio,
         kind: ModelProviderKind::LocalLlama,
     };
     let client = LlamaServerClient::from_port(seat.port, caps).map_err(|e| e.message)?;
 
-    {
+    let became_active = {
         let mut active = mgr.active_turns.lock();
         if active.contains_key(&session_id) {
             return Err("A turn is already running in this session".to_string());
         }
+        let was_empty = active.is_empty();
         active.insert(
             session_id.clone(),
             ActiveTurnHandles {
@@ -570,6 +689,10 @@ pub async fn native_harness_turn_start(
                 coordinator: None,
             },
         );
+        was_empty
+    };
+    if became_active {
+        emit_active_state(&app, true);
     }
 
     let collector = BenchmarkCollector::new(&session_id);
@@ -718,7 +841,7 @@ pub async fn native_harness_turn_start(
         reasoning_effort,
         reasoning_budget_tokens,
         enable_thinking,
-        images: img_list,
+        attachments: att_list,
         ..Default::default()
     };
 
@@ -742,7 +865,14 @@ pub async fn native_harness_turn_start(
             log::warn!("[native-harness] turn error in {sess_id_cleanup}: {err}");
         }
         if let Some(mgr_state) = app_cleanup.try_state::<NativeHarnessManager>() {
-            mgr_state.active_turns.lock().remove(&sess_id_cleanup);
+            let now_empty = {
+                let mut active = mgr_state.active_turns.lock();
+                active.remove(&sess_id_cleanup);
+                active.is_empty()
+            };
+            if now_empty {
+                emit_active_state(&app_cleanup, false);
+            }
         }
     });
 
@@ -774,12 +904,20 @@ pub async fn native_harness_turn_steer(
 
 #[tauri::command]
 pub async fn native_harness_turn_cancel(
+    app: AppHandle,
     mgr: State<'_, NativeHarnessManager>,
     session_id: String,
 ) -> Result<bool, String> {
-    let handle = mgr.active_turns.lock().remove(&session_id);
+    let (handle, now_empty) = {
+        let mut active = mgr.active_turns.lock();
+        let h = active.remove(&session_id);
+        (h, active.is_empty())
+    };
     if let Some(h) = handle {
         h.cancel.cancel();
+        if let Some(coord) = h.coordinator {
+            coord.cancel_all();
+        }
         let mut pending = mgr.pending_approvals.lock();
         let keys: Vec<String> = pending.keys().cloned().collect();
         for k in keys {
@@ -787,8 +925,12 @@ pub async fn native_harness_turn_cancel(
                 let _ = tx.send(ApprovalOutcome {
                     approved: false,
                     reason: Some("Turn cancelled".to_string()),
+                    apply_to_turn: false,
                 });
             }
+        }
+        if now_empty {
+            emit_active_state(&app, false);
         }
         Ok(true)
     } else {
@@ -825,10 +967,15 @@ pub async fn native_harness_respond_approval(
     request_id: String,
     approved: bool,
     reason: Option<String>,
+    apply_to_turn: Option<bool>,
 ) -> Result<bool, String> {
     let tx = mgr.pending_approvals.lock().remove(&request_id);
     if let Some(sender) = tx {
-        let _ = sender.send(ApprovalOutcome { approved, reason });
+        let _ = sender.send(ApprovalOutcome {
+            approved,
+            reason,
+            apply_to_turn: apply_to_turn.unwrap_or(false),
+        });
         Ok(true)
     } else {
         Ok(false)

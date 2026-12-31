@@ -193,6 +193,21 @@ describe("nativeHarnessClient reducer & adapters", () => {
   });
 
   it("handles mid-turn steer injection and multimodal user messages", () => {
+    const liveImg = {
+      kind: "image" as const,
+      mime: "image/png",
+      name: "ui.png",
+      sizeBytes: 2048,
+      source: "C:\\tmp\\ui.png",
+    };
+    const liveVid = {
+      kind: "video" as const,
+      mime: "video/mp4",
+      name: "clip.mp4",
+      sizeBytes: 54_000_000,
+      source: "C:\\tmp\\clip.mp4",
+    };
+
     let s = baseSession();
     s = applyNativeAgentEvent(
       s,
@@ -202,6 +217,7 @@ describe("nativeHarnessClient reducer & adapters", () => {
         userText: "Refactor parser",
         seatId: "seat:0",
         slotId: 0,
+        attachments: [liveImg, liveVid],
       }),
     );
     s = applyNativeAgentEvent(
@@ -223,6 +239,9 @@ describe("nativeHarnessClient reducer & adapters", () => {
     );
 
     expect(s.entries).toHaveLength(2);
+    if (s.entries[0].kind === "user") {
+      expect(s.entries[0].attachments).toEqual([liveImg, liveVid]);
+    }
     expect(s.entries[1].kind).toBe("user");
     if (s.entries[1].kind === "user") {
       expect(s.entries[1].isSteer).toBe(true);
@@ -230,12 +249,12 @@ describe("nativeHarnessClient reducer & adapters", () => {
     }
 
     const rebuilt = buildEntriesFromMessages([
-      { role: "user", content: "Inspect UI", images: ["data:image/jpeg;base64,AAA"] },
+      { role: "user", content: "Inspect UI", attachments: [liveImg, liveVid] },
       { role: "user", content: "[USER STEER] Use dark theme" },
     ]);
     expect(rebuilt).toHaveLength(2);
     if (rebuilt[0].kind === "user") {
-      expect(rebuilt[0].images).toEqual(["data:image/jpeg;base64,AAA"]);
+      expect(rebuilt[0].attachments).toEqual([liveImg, liveVid]);
       expect(rebuilt[0].isSteer).toBe(false);
     }
     if (rebuilt[1].kind === "user") {

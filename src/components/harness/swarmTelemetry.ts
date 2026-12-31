@@ -1,5 +1,5 @@
 import { aliasRole } from "../../lib/harnessBinding";
-import type { HarnessThreadState } from "../../lib/harnessClient";
+import type { HarnessThreadState } from "../../lib/harnessTypes";
 import type { FusionUpdate, SlotCtxInfo, StackEntry } from "../../lib/types";
 
 export type SwarmLanePhase = "TG" | "PP" | "TOOL" | "IDLE";

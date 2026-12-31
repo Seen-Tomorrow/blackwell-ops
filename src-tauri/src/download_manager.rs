@@ -909,6 +909,11 @@ impl DownloadManager {
             .unwrap_or_else(|| "build".to_string())
             .trim()
             .to_lowercase();
+        if pack_key == "ffmpeg" {
+            return self
+                .start_ffmpeg_download(cuda_version, msvc_prefix, self_arc)
+                .await;
+        }
         let (profile, scope, display_label) = crate::vendor_toolchain::resolve_pack_request(
             &pack_key,
             cuda_version.as_deref(),
@@ -1229,6 +1234,328 @@ impl DownloadManager {
                             t.downloaded_bytes = t.total_bytes;
                             t.error = None;
                             t.status_message = Some("SDK installed".to_string());
+                            t.speed_bps = 0;
+                            t.eta_seconds = 0;
+                            record_download_history(history_from_task(t, "completed"));
+                        }
+                        dm.app_update_handle.clone()
+                    };
+                    if let Some(handle) = app_handle {
+                        crate::ipc_emit::emit_guarded(
+                            &handle,
+                            "download-event",
+                            serde_json::json!({
+                                "type": "completed",
+                                "taskId": tid,
+                                "taskKind": "toolchain",
+                            }),
+                        );
+                    }
+                }
+                Err(e) => {
+                    finish_failed(Arc::clone(&manager_arc), tid, e).await;
+                }
+            }
+        });
+
+        Ok(task_id)
+    }
+
+    async fn start_ffmpeg_download(
+        &mut self,
+        cuda_version: Option<String>,
+        msvc_prefix: Option<String>,
+        self_arc: Arc<RwLock<Self>>,
+    ) -> Result<String, String> {
+        if let Some(task_id) = self
+            .tasks
+            .iter()
+            .find(|(_, t)| {
+                is_toolchain_task(t)
+                    && t.quant_type == "ffmpeg"
+                    && matches!(
+                        t.status,
+                        DownloadStatus::Queued
+                            | DownloadStatus::Downloading
+                            | DownloadStatus::Scanning
+                    )
+            })
+            .map(|(id, _)| id.clone())
+        {
+            return Ok(task_id);
+        }
+
+        let stale_ids: Vec<String> = self
+            .tasks
+            .iter()
+            .filter(|(_, t)| {
+                is_toolchain_task(t)
+                    && t.quant_type == "ffmpeg"
+                    && matches!(
+                        t.status,
+                        DownloadStatus::Completed | DownloadStatus::Failed | DownloadStatus::Paused
+                    )
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in stale_ids {
+            self.tasks.remove(&id);
+            self.vendor_task_requests.remove(&id);
+            remove_task_from_manifest(&id);
+        }
+
+        let arch = crate::vendor_toolchain::oss_tools::resolve_ffmpeg_archive();
+        let sdk_root = crate::vendor_toolchain::default_sdk_dir();
+        let dest_dir = sdk_root.join(&arch.extract_rel_dir);
+        let task_id = generate_task_id();
+        let task = DownloadTask {
+            id: task_id.clone(),
+            hf_model_id: format!(
+                "Portable FFmpeg {}",
+                crate::vendor_toolchain::oss_tools::DEFAULT_FFMPEG_VERSION
+            ),
+            file_name: format!(
+                "FFmpeg {} (NVDEC + NVENC)",
+                crate::vendor_toolchain::oss_tools::DEFAULT_FFMPEG_VERSION
+            ),
+            download_url: "vendor-direct".to_string(),
+            total_bytes: arch.size_bytes,
+            downloaded_bytes: 0,
+            status: DownloadStatus::Downloading,
+            dest_path: dest_dir.to_string_lossy().to_string(),
+            speed_bps: 0,
+            pause_offset: 0,
+            error: None,
+            status_message: Some("Preparing FFmpeg download…".to_string()),
+            retry_count: 0,
+            eta_seconds: 0,
+            hf_author: String::new(),
+            quant_type: "ffmpeg".to_string(),
+            expected_sha256: Some(arch.sha256.clone()),
+            source_tag: "vendor-direct".to_string(),
+            lfs_oid: String::new(),
+            batch_id: None,
+            task_kind: TASK_KIND_TOOLCHAIN.to_string(),
+            priority: 100,
+        };
+        self.vendor_task_requests
+            .insert(task_id.clone(), ("ffmpeg".to_string(), cuda_version, msvc_prefix));
+        self.tasks.insert(task_id.clone(), task);
+
+        if let Some(handle) = self.app_update_handle.clone() {
+            crate::ipc_emit::emit_guarded(
+                &handle,
+                "download-event",
+                serde_json::json!({
+                    "type": "queued",
+                    "taskId": task_id,
+                    "taskKind": "toolchain",
+                }),
+            );
+        }
+
+        let cancel_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        if let Ok(mut flags) = VENDOR_CANCEL_FLAGS.lock() {
+            flags.insert(task_id.clone(), Arc::clone(&cancel_flag));
+        }
+
+        let manager_arc = self_arc;
+        let tid = task_id.clone();
+        tokio::spawn(async move {
+            let finish_failed = |mgr: Arc<RwLock<DownloadManager>>,
+                                 id: String,
+                                 err_msg: String| async move {
+                if let Ok(mut flags) = VENDOR_CANCEL_FLAGS.lock() {
+                    flags.remove(&id);
+                }
+                let app_handle = {
+                    let mut dm = mgr.write().await;
+                    if let Some(t) = dm.tasks.get_mut(&id) {
+                        t.status = DownloadStatus::Failed;
+                        t.error = Some(err_msg);
+                        t.status_message = None;
+                        t.speed_bps = 0;
+                        t.eta_seconds = 0;
+                        record_download_history(history_from_task(t, "failed"));
+                    }
+                    dm.app_update_handle.clone()
+                };
+                if let Some(handle) = app_handle {
+                    crate::ipc_emit::emit_guarded(
+                        &handle,
+                        "download-event",
+                        serde_json::json!({
+                            "type": "failed",
+                            "taskId": id,
+                            "taskKind": "toolchain",
+                        }),
+                    );
+                }
+            };
+
+            let finish_cancelled = |mgr: Arc<RwLock<DownloadManager>>, id: String| async move {
+                if let Ok(mut flags) = VENDOR_CANCEL_FLAGS.lock() {
+                    flags.remove(&id);
+                }
+                let app_handle = {
+                    let mut dm = mgr.write().await;
+                    dm.tasks.remove(&id);
+                    dm.vendor_task_requests.remove(&id);
+                    remove_task_from_manifest(&id);
+                    dm.app_update_handle.clone()
+                };
+                if let Some(handle) = app_handle {
+                    crate::ipc_emit::emit_guarded(
+                        &handle,
+                        "download-event",
+                        serde_json::json!({
+                            "type": "cancelled",
+                            "taskId": id,
+                            "taskKind": "toolchain",
+                        }),
+                    );
+                }
+            };
+
+            let _install_guard = crate::foundry_toolchain::ffmpeg_install_lock().lock().await;
+
+            if cancel_flag.load(std::sync::atomic::Ordering::Relaxed) {
+                finish_cancelled(Arc::clone(&manager_arc), tid).await;
+                return;
+            }
+
+            if let Err(space_err) = ensure_space_for_download(
+                &sdk_root.to_string_lossy(),
+                arch.size_bytes.saturating_mul(5),
+                "Portable FFmpeg",
+            ) {
+                finish_failed(Arc::clone(&manager_arc), tid, space_err).await;
+                return;
+            }
+
+            let stage_root = sdk_root.join(".ffmpeg-stage");
+            if stage_root.exists() {
+                let _ = std::fs::remove_dir_all(&stage_root);
+            }
+            if let Err(e) = std::fs::create_dir_all(&stage_root) {
+                finish_failed(
+                    Arc::clone(&manager_arc),
+                    tid,
+                    format!("Failed to create FFmpeg staging dir: {e}"),
+                )
+                .await;
+                return;
+            }
+
+            let archive_path = stage_root.join(&arch.filename);
+            let out_dir = stage_root.join("out");
+            let mgr_prog = Arc::clone(&manager_arc);
+            let tid_prog = tid.clone();
+            let total_expected = arch.size_bytes;
+            let rate_state = std::sync::Mutex::new((std::time::Instant::now(), 0u64, 0u64));
+            let on_bytes = move |dl: u64| {
+                if let Ok(mut dm) = mgr_prog.try_write() {
+                    if let Some(t) = dm.tasks.get_mut(&tid_prog) {
+                        t.status = DownloadStatus::Downloading;
+                        t.downloaded_bytes = dl;
+                        t.total_bytes = total_expected;
+                        if let Ok(mut st) = rate_state.lock() {
+                            let now = std::time::Instant::now();
+                            let elapsed = now.saturating_duration_since(st.0).as_secs_f64();
+                            if elapsed >= 0.4 && dl >= st.1 {
+                                let bps = ((dl - st.1) as f64 / elapsed) as u64;
+                                st.0 = now;
+                                st.1 = dl;
+                                st.2 = bps;
+                            }
+                            t.speed_bps = st.2;
+                            let rem = total_expected.saturating_sub(dl);
+                            t.eta_seconds = if st.2 > 0 { rem / st.2 } else { 0 };
+                        }
+                        t.status_message = Some(format!(
+                            "Downloading {}…",
+                            arch.id
+                        ));
+                    }
+                }
+            };
+
+            let install_res: Result<(), String> = async {
+                let client = crate::vendor_toolchain::build_http_client()?;
+                crate::vendor_toolchain::downloader::download_verified_cancellable(
+                    &client,
+                    &arch.url,
+                    &arch.sha256,
+                    &archive_path,
+                    Some(&cancel_flag),
+                    Some(&on_bytes),
+                )
+                .await?;
+
+                if cancel_flag.load(std::sync::atomic::Ordering::Relaxed) {
+                    return Err("Cancelled".to_string());
+                }
+
+                {
+                    let mut dm = manager_arc.write().await;
+                    if let Some(t) = dm.tasks.get_mut(&tid) {
+                        t.status = DownloadStatus::Scanning;
+                        t.downloaded_bytes = t.total_bytes;
+                        t.speed_bps = 0;
+                        t.eta_seconds = 0;
+                        t.status_message = Some("Extracting FFmpeg…".to_string());
+                    }
+                }
+
+                crate::vendor_toolchain::downloader::extract_zip_or_vsix(
+                    &archive_path,
+                    &out_dir,
+                    arch.strip_top_dir,
+                    false,
+                )
+                .await?;
+
+                crate::vendor_toolchain::oss_tools::prune_ffmpeg_dir(&out_dir);
+                if !out_dir.join("bin").join("ffmpeg.exe").is_file() {
+                    return Err("FFmpeg archive did not contain bin/ffmpeg.exe".to_string());
+                }
+                let ver_path = out_dir.join("version.txt");
+                crate::vendor_toolchain::atomic_write_file(
+                    &ver_path,
+                    crate::vendor_toolchain::oss_tools::DEFAULT_FFMPEG_VERSION.as_bytes(),
+                )?;
+
+                if cancel_flag.load(std::sync::atomic::Ordering::Relaxed) {
+                    return Err("Cancelled".to_string());
+                }
+
+                crate::vendor_toolchain::atomic_swap_dir(&out_dir, &dest_dir)
+            }
+            .await;
+
+            let _ = std::fs::remove_dir_all(&stage_root);
+
+            let was_cancelled = cancel_flag.load(std::sync::atomic::Ordering::Relaxed)
+                || matches!(&install_res, Err(e) if e == "Cancelled");
+            if was_cancelled {
+                finish_cancelled(Arc::clone(&manager_arc), tid).await;
+                return;
+            }
+
+            match install_res {
+                Ok(()) => {
+                    crate::screen_recorder::invalidate_ffmpeg_probe_cache();
+                    if let Ok(mut flags) = VENDOR_CANCEL_FLAGS.lock() {
+                        flags.remove(&tid);
+                    }
+                    let app_handle = {
+                        let mut dm = manager_arc.write().await;
+                        dm.vendor_task_requests.remove(&tid);
+                        if let Some(t) = dm.tasks.get_mut(&tid) {
+                            t.status = DownloadStatus::Completed;
+                            t.downloaded_bytes = t.total_bytes;
+                            t.error = None;
+                            t.status_message = Some("FFmpeg installed".to_string());
                             t.speed_bps = 0;
                             t.eta_seconds = 0;
                             record_download_history(history_from_task(t, "completed"));

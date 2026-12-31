@@ -397,3 +397,183 @@ async fn ask_policy_intercepts_destructive_exec_and_auto_deny_blocks_execution()
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+struct ScriptedGate {
+    calls: Arc<AtomicUsize>,
+    approved: bool,
+    apply_to_turn: bool,
+}
+
+impl bw_agent::policy::ApprovalGate for ScriptedGate {
+    fn request_approval<'a>(
+        &'a self,
+        _req: bw_agent::policy::ApprovalRequest,
+    ) -> bw_agent::llm::BoxFuture<'a, bw_agent::policy::ApprovalOutcome> {
+        let calls = self.calls.clone();
+        let approved = self.approved;
+        let apply_to_turn = self.apply_to_turn;
+        Box::pin(async move {
+            calls.fetch_add(1, Ordering::SeqCst);
+            bw_agent::policy::ApprovalOutcome {
+                approved,
+                reason: if approved {
+                    None
+                } else {
+                    Some("No thanks".into())
+                },
+                apply_to_turn,
+            }
+        })
+    }
+}
+
+#[tokio::test]
+async fn approval_allow_for_turn_and_deny_lock_are_scoped_to_turn() {
+    let dir = std::env::temp_dir().join(format!(
+        "bw-agent-turn-scope-{}-{}",
+        std::process::id(),
+        chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+
+    // Case 1: approve with apply_to_turn=true -> second call skips ApprovalGate.
+    let sse_call0 = concat!(
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"exec_batch\",\"arguments\":\"{\\\"cmds\\\":[\\\"git reset --hard HEAD\\\"]}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n",
+        "data: [DONE]\n\n"
+    );
+    let sse_call1 = concat!(
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c2\",\"function\":{\"name\":\"exec_batch\",\"arguments\":\"{\\\"cmds\\\":[\\\"git reset --hard HEAD\\\"]}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n",
+        "data: [DONE]\n\n"
+    );
+    let sse_done = concat!(
+        "data: {\"choices\":[{\"delta\":{\"content\":\"done\"},\"finish_reason\":\"stop\"}]}\n\n",
+        "data: [DONE]\n\n"
+    );
+
+    let (port_allow, _, _) =
+        spawn_mock_llama_server(vec![sse_call0.into(), sse_call1.into(), sse_done.into()], None)
+            .await;
+    let client_allow =
+        LlamaServerClient::probe_and_connect(format!("http://127.0.0.1:{port_allow}"), false)
+            .await
+            .unwrap();
+    let allow_calls = Arc::new(AtomicUsize::new(0));
+    let policy_allow = Arc::new(SecurityPolicy::new(WorkspacePolicy::single_root(&dir), None));
+    policy_allow.set_mode(PolicyMode::Ask);
+    let rt_allow = AgentRuntime {
+        registry: Arc::new(ToolRegistry::with_core_coding_tools()),
+        policy: policy_allow,
+        approval_gate: Arc::new(ScriptedGate {
+            calls: allow_calls.clone(),
+            approved: true,
+            apply_to_turn: true,
+        }),
+        audit_log: None,
+        read_cache: Arc::new(FileReadCache::new()),
+        read_tracker: Arc::new(ReadTracker::new()),
+        session_store: None,
+        bundled_bin_dir: None,
+        brave_api_key: None,
+        checkpoints: None,
+        steer_queue: None,
+        shared_file_locks: None,
+        event_sink: Arc::new(|_| {}),
+    };
+    let store = SessionStore::new(dir.join("sessions")).unwrap();
+    let mut sess_allow = store
+        .create(
+            "s-allow".into(),
+            "Allow".into(),
+            dir.display().to_string(),
+            "seat:0".into(),
+            "sys".into(),
+            65_536,
+        )
+        .unwrap();
+    rt_allow
+        .run_turn(
+            &client_allow,
+            &mut sess_allow,
+            "root",
+            "t-allow".into(),
+            "go".into(),
+            RunTurnConfig::default(),
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        allow_calls.load(Ordering::SeqCst),
+        1,
+        "allow-for-turn should skip second prompt for same tool"
+    );
+
+    // Case 2: deny -> retry in same turn is immediately blocked without re-prompting.
+    let (port_deny, _, _) =
+        spawn_mock_llama_server(vec![sse_call0.into(), sse_call1.into(), sse_done.into()], None)
+            .await;
+    let client_deny =
+        LlamaServerClient::probe_and_connect(format!("http://127.0.0.1:{port_deny}"), false)
+            .await
+            .unwrap();
+    let deny_calls = Arc::new(AtomicUsize::new(0));
+    let events_deny: Arc<Mutex<Vec<EventEnvelope>>> = Arc::new(Mutex::new(Vec::new()));
+    let ev_deny_clone = events_deny.clone();
+    let policy_deny = Arc::new(SecurityPolicy::new(WorkspacePolicy::single_root(&dir), None));
+    policy_deny.set_mode(PolicyMode::Ask);
+    let rt_deny = AgentRuntime {
+        registry: Arc::new(ToolRegistry::with_core_coding_tools()),
+        policy: policy_deny,
+        approval_gate: Arc::new(ScriptedGate {
+            calls: deny_calls.clone(),
+            approved: false,
+            apply_to_turn: false,
+        }),
+        audit_log: None,
+        read_cache: Arc::new(FileReadCache::new()),
+        read_tracker: Arc::new(ReadTracker::new()),
+        session_store: None,
+        bundled_bin_dir: None,
+        brave_api_key: None,
+        checkpoints: None,
+        steer_queue: None,
+        shared_file_locks: None,
+        event_sink: Arc::new(move |env| ev_deny_clone.lock().push(env)),
+    };
+    let mut sess_deny = store
+        .create(
+            "s-deny".into(),
+            "Deny".into(),
+            dir.display().to_string(),
+            "seat:0".into(),
+            "sys".into(),
+            65_536,
+        )
+        .unwrap();
+    rt_deny
+        .run_turn(
+            &client_deny,
+            &mut sess_deny,
+            "root",
+            "t-deny".into(),
+            "go".into(),
+            RunTurnConfig::default(),
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        deny_calls.load(Ordering::SeqCst),
+        1,
+        "decline should lock retries for the rest of the turn"
+    );
+    let locked_hit = events_deny.lock().iter().any(|e| match &e.event {
+        AgentEvent::ToolExecutionFinished {
+            guard_reason: Some(r), ..
+        } => r.contains("Declined earlier in this turn"),
+        _ => false,
+    });
+    assert!(locked_hit, "second call should report turn-decline lock");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

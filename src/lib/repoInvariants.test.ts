@@ -99,6 +99,7 @@ describe("repo invariants", () => {
     const violations: string[] = [];
 
     for (const path of trackedTextFiles()) {
+      if (!existsSync(path)) continue;
       if (!path.endsWith(".rs") || !path.startsWith("src-tauri")) continue;
       const lines: string[] = readFileSync(path, "utf8").split(/\r?\n/);
       for (let i = 0; i < lines.length; i += 1) {
@@ -130,6 +131,7 @@ describe("repo invariants", () => {
     const violations: string[] = [];
 
     for (const path of trackedTextFiles()) {
+      if (!existsSync(path)) continue;
       if (!path.endsWith(".rs") || !path.startsWith("src-tauri")) continue;
       const lines = readFileSync(path, "utf8").split(/\r?\n/);
       for (let i = 0; i < lines.length; i += 1) {

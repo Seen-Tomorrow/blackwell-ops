@@ -596,7 +596,7 @@ pub fn run_win_events(args: &Value) -> Result<String, String> {
         let lower = stderr.to_ascii_lowercase();
         if lower.contains("access is denied") || lower.contains("unauthorized") {
             return Err(format!(
-                "Access denied reading Event Log '{log}': {stderr} (enable Admin mode in Harness to read protected logs like Security)"
+                "Access denied reading Event Log '{log}': {stderr} (requires Administrator privileges to read protected logs like Security)"
             ));
         }
         return Err(format!(
@@ -1529,10 +1529,8 @@ pub fn run_win_recycle(args: &Value, default_root: Option<&Path>) -> Result<Stri
                 ));
             }
         }
-        if lower.ends_with("harness-delete-guard.json")
-            || lower.ends_with(r"codex-home\config.toml")
-            || lower.ends_with(r"codex-home\agents.md")
-            || lower.contains(r"codex-home\rules")
+        if lower.ends_with("native-harness-guard.json")
+            || lower.ends_with(r"native-harness\audit.jsonl")
         {
             return Err(format!(
                 "refusing to recycle protected harness policy path: {trimmed}"

@@ -391,7 +391,10 @@ pub async fn start_toolchain_download(
     cuda_version: Option<String>,
     msvc_prefix: Option<String>,
 ) -> Result<String, String> {
-    {
+    let is_ffmpeg = pack
+        .as_deref()
+        .is_some_and(|p| p.trim().eq_ignore_ascii_case("ffmpeg"));
+    if !is_ffmpeg {
         let stack = ctx.stack.lock().await;
         if let Some(msg) = crate::engine::toolchain_install_blocked_message(&stack) {
             return Err(msg);

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { HarnessThreadState } from "../../lib/harnessClient";
+import type { HarnessThreadState } from "../../lib/harnessTypes";
 import { getFusionSlot, subscribeFusionSlot } from "../../lib/fusionSlotStore";
 import {
   SWARM_HISTORY_COLS,

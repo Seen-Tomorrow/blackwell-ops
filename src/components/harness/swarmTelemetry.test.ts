@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { HarnessThreadState } from "../../lib/harnessClient";
+import type { HarnessThreadState } from "../../lib/harnessTypes";
 import type { FusionUpdate, StackEntry } from "../../lib/types";
 import { buildSwarmSummary } from "./swarmTelemetry";
 

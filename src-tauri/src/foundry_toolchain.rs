@@ -140,6 +140,13 @@ pub struct ToolchainInstallInfo {
     pub pack_expected_version: u32,
     /// True when the pack on disk predates this app.
     pub pack_outdated: bool,
+    /// Portable FFmpeg (NVDEC + NVENC) installed under `<app_root>/sdk/ffmpeg/bin/ffmpeg.exe`.
+    pub ffmpeg_ready: bool,
+    /// Installed portable FFmpeg version (from `version.txt` or default pin).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ffmpeg_version: Option<String>,
+    /// Compressed download size of the pinned portable FFmpeg archive.
+    pub ffmpeg_size_bytes: u64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -440,6 +447,96 @@ pub async fn ensure_sccache_available() -> Result<PathBuf, String> {
 #[cfg(not(windows))]
 pub async fn ensure_sccache_available() -> Result<PathBuf, String> {
     Err("sccache install is supported on Windows only.".into())
+}
+
+/// Shared lock serializing writes to `sdk/ffmpeg` between on-demand installs.
+pub(crate) fn ffmpeg_install_lock() -> &'static tokio::sync::Mutex<()> {
+    static FFMPEG_INSTALL_LOCK: std::sync::OnceLock<tokio::sync::Mutex<()>> =
+        std::sync::OnceLock::new();
+    FFMPEG_INSTALL_LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+}
+
+/// Portable directory containing `ffmpeg.exe` (for child `PATH` prepending).
+/// Never returns a system `PATH` directory.
+pub fn ffmpeg_bin_dir() -> Option<PathBuf> {
+    let tc = toolchain_dir();
+    let app_root = crate::config::app_root_dir();
+    let candidates = [
+        tc.join("ffmpeg").join("bin"),
+        tc.join("ffmpeg"),
+        app_root.join("bin"),
+    ];
+    candidates
+        .into_iter()
+        .find(|dir| dir.join("ffmpeg.exe").is_file())
+}
+
+/// Resolve `ffmpeg.exe`: portable `<app_root>/sdk/ffmpeg/bin/` first, then `bin/`, then `PATH`.
+pub fn resolve_ffmpeg_exe() -> Option<PathBuf> {
+    if let Some(dir) = ffmpeg_bin_dir() {
+        let exe = dir.join("ffmpeg.exe");
+        if exe.is_file() {
+            return Some(exe);
+        }
+    }
+    let path_var = std::env::var_os("PATH")?;
+    let exe_name = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
+    std::env::split_paths(&path_var)
+        .map(|dir| dir.join(exe_name))
+        .find(|path| path.is_file())
+}
+
+/// Installed portable FFmpeg version (reads `sdk/ffmpeg/version.txt` without spawning a child).
+pub fn installed_ffmpeg_version() -> Option<String> {
+    let tc = toolchain_dir();
+    if !crate::vendor_toolchain::ffmpeg_ready_at(&tc) {
+        return None;
+    }
+    let ver_file = tc.join("ffmpeg").join("version.txt");
+    if let Ok(raw) = std::fs::read_to_string(ver_file) {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            return Some(trimmed.to_string());
+        }
+    }
+    Some(crate::vendor_toolchain::oss_tools::DEFAULT_FFMPEG_VERSION.to_string())
+}
+
+fn prepend_dir_to_command_path(cmd: &mut std::process::Command, dir: &std::path::Path) {
+    let dir_s = dir.to_string_lossy();
+    let old = match cmd
+        .get_envs()
+        .find(|(k, _)| k.to_string_lossy().eq_ignore_ascii_case("PATH"))
+    {
+        // Prefer PATH already staged on the command (CUDA isolation runs first).
+        Some((_, Some(v))) => v.to_string_lossy().into_owned(),
+        // Explicitly cleared on the command — do not resurrect the parent PATH.
+        Some((_, None)) => String::new(),
+        None => std::env::var("PATH").unwrap_or_default(),
+    };
+    let dir_norm = dir_s.replace('/', "\\").to_ascii_lowercase();
+    let already = old.split(';').any(|entry| {
+        let e = entry.trim();
+        !e.is_empty() && e.replace('/', "\\").to_ascii_lowercase() == dir_norm
+    });
+    if already {
+        return;
+    }
+    let joined = if old.is_empty() {
+        dir_s.into_owned()
+    } else {
+        format!("{dir_s};{old}")
+    };
+    cmd.env("PATH", joined);
+}
+
+/// Prepend portable `<app_root>/sdk/ffmpeg/bin` to a child command's `PATH` so
+/// `llama-server`'s `mtmd` video ingest discovers FFmpeg without relying on a system install.
+/// Preserves any `PATH` already staged on `cmd` (CUDA / CRT isolation).
+pub fn apply_ffmpeg_to_command(cmd: &mut std::process::Command) {
+    if let Some(dir) = ffmpeg_bin_dir() {
+        prepend_dir_to_command_path(cmd, &dir);
+    }
 }
 
 pub fn manifest_path() -> PathBuf {
@@ -1161,6 +1258,9 @@ pub fn portable_cuda_env_for_profile(binary_profile: &str) -> Result<PortableCud
     if let Some(crt) = crt_dir {
         toolchain_bins.insert(0, crt.to_string_lossy().to_string());
     }
+    if let Some(ff_bin) = ffmpeg_bin_dir() {
+        toolchain_bins.push(ff_bin.to_string_lossy().to_string());
+    }
     Ok(PortableCudaEnv {
         cuda_version,
         cuda_root,
@@ -1554,6 +1654,9 @@ pub fn install_info(driver_major: Option<u32>) -> Result<ToolchainInstallInfo, S
         pack_installed_version,
         pack_expected_version,
         pack_outdated: pack_is_outdated(pack_installed_version, pack_expected_version),
+        ffmpeg_ready: crate::vendor_toolchain::ffmpeg_ready_at(&tc_dir),
+        ffmpeg_version: installed_ffmpeg_version(),
+        ffmpeg_size_bytes: crate::vendor_toolchain::oss_tools::DEFAULT_FFMPEG_SIZE_BYTES,
     })
 }
 
@@ -1706,6 +1809,33 @@ mod crt_tests {
         assert!(
             path.split(';').any(|e| e.eq_ignore_ascii_case(r"C:\Windows\System32")),
             "remainder of seeded PATH must survive CRT merge, got: {path}"
+        );
+    }
+
+    #[test]
+    fn prepend_dir_to_command_path_preserves_cuda_and_deduplicates() {
+        let mut cmd = std::process::Command::new("cmd");
+        let cuda_marker = r"C:\app\sdk\backends\cuda\v13.4\bin\x64";
+        let ff_dir = PathBuf::from(r"C:\app\sdk\ffmpeg\bin");
+        cmd.env("PATH", format!("{cuda_marker};C:\\Windows\\System32"));
+
+        prepend_dir_to_command_path(&mut cmd, &ff_dir);
+        prepend_dir_to_command_path(&mut cmd, std::path::Path::new(r"c:/app/sdk/ffmpeg/bin"));
+
+        let path = cmd
+            .get_envs()
+            .find(|(k, _)| k.to_string_lossy().eq_ignore_ascii_case("PATH"))
+            .and_then(|(_, v)| v.map(|s| s.to_string_lossy().into_owned()))
+            .expect("PATH must remain set on the command");
+        let parts: Vec<&str> = path.split(';').collect();
+        assert_eq!(parts[0], r"C:\app\sdk\ffmpeg\bin");
+        assert!(parts.iter().any(|e| e.eq_ignore_ascii_case(cuda_marker)));
+        assert_eq!(
+            parts
+                .iter()
+                .filter(|e| e.replace('/', "\\").eq_ignore_ascii_case(r"C:\app\sdk\ffmpeg\bin"))
+                .count(),
+            1
         );
     }
 }

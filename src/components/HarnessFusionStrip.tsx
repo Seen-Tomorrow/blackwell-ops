@@ -10,7 +10,7 @@ import {
   sampleSwarmHistory,
   syncSwarmEngines,
 } from "../lib/swarmHistoryStore";
-import type { HarnessThreadState } from "../lib/harnessClient";
+import type { HarnessThreadState } from "../lib/harnessTypes";
 import type { FusionUpdate, StackEntry } from "../lib/types";
 import FusionDualStage, { type FusionPaneIdentity } from "./FusionDualStage";
 import FusionPane from "./FusionPane";

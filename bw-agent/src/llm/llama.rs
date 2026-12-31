@@ -7,6 +7,7 @@
 //! - Exact `usage` + `timings` parsing from SSE stream
 //! - Instant hard cancel via `CancellationToken` socket drop + optional slot release
 
+use crate::llm::media::{self, MediaKind};
 use crate::llm::{
     BoxFuture, ChatMessage, LlamaTimings, LlmError, LlmEvent, LlmEventStream, LlmRequest,
     LlmUsage, ModelCaps, ModelClient, ModelProviderKind, ToolSchema,
@@ -31,6 +32,9 @@ pub struct LlamaPropsInfo {
     pub supports_reasoning_effort: bool,
     pub reasoning_effort_levels: Vec<String>,
     pub model_alias: Option<String>,
+    pub vision: Option<bool>,
+    pub video: Option<bool>,
+    pub audio: Option<bool>,
 }
 
 #[derive(Clone)]
@@ -120,7 +124,9 @@ impl LlamaServerClient {
             supports_cache_prompt: true,
             reasoning_levels,
             supports_thinking_toggle: true,
-            vision,
+            vision: props.as_ref().and_then(|p| p.vision).unwrap_or(vision),
+            video: props.as_ref().and_then(|p| p.video).unwrap_or(false),
+            audio: props.as_ref().and_then(|p| p.audio).unwrap_or(false),
             kind: ModelProviderKind::LocalLlama,
         };
         Self::new(base, caps)
@@ -179,12 +185,25 @@ async fn probe_props_with_client(
         .get("model_alias")
         .and_then(Value::as_str)
         .map(str::to_string);
+    let modalities = body.get("modalities");
+    let vision = modalities
+        .and_then(|m| m.get("vision"))
+        .and_then(Value::as_bool);
+    let video = modalities
+        .and_then(|m| m.get("video"))
+        .and_then(Value::as_bool);
+    let audio = modalities
+        .and_then(|m| m.get("audio"))
+        .and_then(Value::as_bool);
 
     Ok(LlamaPropsInfo {
         default_n_ctx,
         supports_reasoning_effort,
         reasoning_effort_levels,
         model_alias,
+        vision,
+        video,
+        audio,
     })
 }
 
@@ -230,7 +249,7 @@ async fn probe_slots_with_client(
 
 /// Builds the exact `/v1/chat/completions` JSON request body with deterministic
 /// field ordering so `llama-server` prompt caching stays hot across turns.
-pub fn build_chat_completions_body(req: &LlmRequest, caps: &ModelCaps) -> Value {
+pub fn build_chat_completions_body(req: &LlmRequest, caps: &ModelCaps) -> Result<Value, LlmError> {
     let mut body = Map::new();
     body.insert("model".into(), json!(req.model));
     body.insert("stream".into(), json!(true));
@@ -288,7 +307,14 @@ pub fn build_chat_completions_body(req: &LlmRequest, caps: &ModelCaps) -> Value 
         body.insert("max_tokens".into(), json!(max_tokens));
     }
 
-    let messages: Vec<Value> = req.messages.iter().map(encode_message).collect();
+    let last_user_idx = req
+        .messages
+        .iter()
+        .rposition(|m| matches!(m, ChatMessage::User { .. }));
+    let mut messages = Vec::with_capacity(req.messages.len());
+    for (idx, msg) in req.messages.iter().enumerate() {
+        messages.push(encode_message(msg, last_user_idx == Some(idx))?);
+    }
     body.insert("messages".into(), Value::Array(messages));
 
     if !req.tools.is_empty() {
@@ -297,36 +323,85 @@ pub fn build_chat_completions_body(req: &LlmRequest, caps: &ModelCaps) -> Value 
         body.insert("tool_choice".into(), json!("auto"));
     }
 
-    Value::Object(body)
+    Ok(Value::Object(body))
 }
 
-fn encode_message(msg: &ChatMessage) -> Value {
+fn has_disk_backed_media(messages: &[ChatMessage]) -> bool {
+    messages.iter().any(|m| match m {
+        ChatMessage::User { attachments, .. } => {
+            attachments.iter().any(|a| !a.source.starts_with("data:"))
+        }
+        _ => false,
+    })
+}
+
+fn encode_message(msg: &ChatMessage, is_latest_user: bool) -> Result<Value, LlmError> {
     match msg {
-        ChatMessage::System { content } => json!({
+        ChatMessage::System { content } => Ok(json!({
             "role": "system",
             "content": content,
-        }),
-        ChatMessage::User { content, images } => {
-            if images.is_empty() {
-                json!({
+        })),
+        ChatMessage::User {
+            content,
+            attachments,
+        } => {
+            if attachments.is_empty() {
+                Ok(json!({
                     "role": "user",
                     "content": content,
-                })
+                }))
             } else {
-                let mut parts = Vec::with_capacity(images.len() + 1);
-                if !content.is_empty() {
-                    parts.push(json!({ "type": "text", "text": content }));
+                let mut meta_lines = Vec::with_capacity(attachments.len());
+                let mut media_parts = Vec::with_capacity(attachments.len());
+                for att in attachments {
+                    match media::attachment_to_data_url(att) {
+                        Ok(url) => {
+                            meta_lines.push(media::format_attachment_metadata_line(att));
+                            match att.kind {
+                                MediaKind::Image => {
+                                    media_parts.push(json!({
+                                        "type": "image_url",
+                                        "image_url": { "url": url },
+                                    }));
+                                }
+                                MediaKind::Video => {
+                                    media_parts.push(json!({
+                                        "type": "video_url",
+                                        "video_url": { "url": url },
+                                    }));
+                                }
+                            }
+                        }
+                        Err(e) => {
+                            if is_latest_user {
+                                return Err(LlmError::new(format!(
+                                    "Failed to load attachment '{}': {e}",
+                                    att.name
+                                )));
+                            }
+                            meta_lines.push(format!(
+                                "[attachment unavailable on disk: {} ({})]",
+                                att.name, att.source
+                            ));
+                        }
+                    }
                 }
-                for url in images {
-                    parts.push(json!({
-                        "type": "image_url",
-                        "image_url": { "url": url },
-                    }));
+                let text_block = if !content.is_empty() && !meta_lines.is_empty() {
+                    format!("{content}\n\n{}", meta_lines.join("\n"))
+                } else if !meta_lines.is_empty() {
+                    meta_lines.join("\n")
+                } else {
+                    content.clone()
+                };
+                let mut parts = Vec::with_capacity(media_parts.len() + 1);
+                parts.extend(media_parts);
+                if !text_block.is_empty() {
+                    parts.push(json!({ "type": "text", "text": text_block }));
                 }
-                json!({
+                Ok(json!({
                     "role": "user",
                     "content": parts,
-                })
+                }))
             }
         }
         ChatMessage::Assistant {
@@ -364,18 +439,18 @@ fn encode_message(msg: &ChatMessage) -> Value {
                     .collect();
                 obj.insert("tool_calls".into(), Value::Array(encoded));
             }
-            Value::Object(obj)
+            Ok(Value::Object(obj))
         }
         ChatMessage::Tool {
             tool_call_id,
             name,
             content,
-        } => json!({
+        } => Ok(json!({
             "role": "tool",
             "tool_call_id": tool_call_id,
             "name": name,
             "content": content,
-        }),
+        })),
     }
 }
 
@@ -547,10 +622,18 @@ impl ModelClient for LlamaServerClient {
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<LlmEventStream, LlmError>> {
         let url = format!("{}/v1/chat/completions", self.base_url);
-        let body = build_chat_completions_body(&req, &self.caps);
+        let caps = self.caps.clone();
         let http = self.http.clone();
 
         Box::pin(async move {
+            let body = if has_disk_backed_media(&req.messages) {
+                tokio::task::spawn_blocking(move || build_chat_completions_body(&req, &caps))
+                    .await
+                    .map_err(|e| LlmError::new(format!("Media encoding task failed: {e}")))??
+            } else {
+                build_chat_completions_body(&req, &caps)?
+            };
+
             let resp = tokio::select! {
                 _ = cancel.cancelled() => return Err(LlmError::cancelled()),
                 r = http.post(&url).json(&body).send() => r.map_err(|e| LlmError::new(format!("POST {url} failed: {e}")))?,
@@ -666,5 +749,149 @@ impl ModelClient for LlamaServerClient {
         Box::pin(async move {
             let _ = tokio::time::timeout(Duration::from_millis(400), http.post(&url).send()).await;
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::llm::MediaAttachment;
+
+    fn sample_req(messages: Vec<ChatMessage>) -> LlmRequest {
+        LlmRequest {
+            model: "local".into(),
+            messages,
+            tools: Vec::new(),
+            id_slot: Some(0),
+            cache_prompt: true,
+            reasoning_effort: None,
+            reasoning_budget_tokens: None,
+            reasoning_budget_message: None,
+            enable_thinking: None,
+            temperature: None,
+            top_p: None,
+            max_tokens: None,
+        }
+    }
+
+    #[test]
+    fn builds_single_content_array_with_raw_images_and_video() {
+        let pid = std::process::id();
+        let dir = std::env::temp_dir().join(format!("bw-llama-media-{pid}"));
+        let _ = std::fs::create_dir_all(&dir);
+        let img1 = dir.join("a.png");
+        let img2 = dir.join("b.jpg");
+        let vid = dir.join("clip.mp4");
+        std::fs::write(&img1, b"foo").unwrap();
+        std::fs::write(&img2, b"bar").unwrap();
+        std::fs::write(&vid, b"foobar").unwrap();
+
+        let req = sample_req(vec![ChatMessage::User {
+            content: "Compare frames and clip".into(),
+            attachments: vec![
+                MediaAttachment {
+                    kind: MediaKind::Image,
+                    mime: "image/png".into(),
+                    name: "a.png".into(),
+                    size_bytes: 3,
+                    source: img1.display().to_string(),
+                },
+                MediaAttachment {
+                    kind: MediaKind::Image,
+                    mime: "image/jpeg".into(),
+                    name: "b.jpg".into(),
+                    size_bytes: 3,
+                    source: img2.display().to_string(),
+                },
+                MediaAttachment {
+                    kind: MediaKind::Video,
+                    mime: "video/mp4".into(),
+                    name: "clip.mp4".into(),
+                    size_bytes: 6,
+                    source: vid.display().to_string(),
+                },
+            ],
+        }]);
+
+        let body = build_chat_completions_body(&req, &ModelCaps::default()).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let parts = body["messages"][0]["content"].as_array().unwrap();
+        assert_eq!(parts.len(), 4);
+        assert_eq!(
+            parts[0],
+            json!({ "type": "image_url", "image_url": { "url": "data:image/png;base64,Zm9v" } })
+        );
+        assert_eq!(
+            parts[1],
+            json!({ "type": "image_url", "image_url": { "url": "data:image/jpeg;base64,YmFy" } })
+        );
+        assert_eq!(
+            parts[2],
+            json!({ "type": "video_url", "video_url": { "url": "data:video/mp4;base64,Zm9vYmFy" } })
+        );
+        assert_eq!(parts[3]["type"], "text");
+        let text = parts[3]["text"].as_str().unwrap();
+        assert!(text.starts_with("Compare frames and clip\n\n"), "got: {text}");
+        assert!(
+            text.contains(&format!("[Attached image: {} (3 B)]", img1.display())),
+            "got: {text}"
+        );
+        assert!(
+            text.contains(&format!("[Attached image: {} (3 B)]", img2.display())),
+            "got: {text}"
+        );
+        assert!(
+            text.contains(&format!("[Attached video: {} (6 B)]", vid.display())),
+            "got: {text}"
+        );
+    }
+
+    #[test]
+    fn missing_media_errors_on_latest_turn_and_degrades_on_history() {
+        let missing = MediaAttachment {
+            kind: MediaKind::Video,
+            mime: "video/mp4".into(),
+            name: "gone.mp4".into(),
+            size_bytes: 10,
+            source: "Z:\\definitely-missing\\gone.mp4".into(),
+        };
+
+        let err = build_chat_completions_body(
+            &sample_req(vec![ChatMessage::User {
+                content: "Inspect".into(),
+                attachments: vec![missing.clone()],
+            }]),
+            &ModelCaps::default(),
+        )
+        .unwrap_err();
+        assert!(err.message.contains("gone.mp4"));
+
+        let body = build_chat_completions_body(
+            &sample_req(vec![
+                ChatMessage::User {
+                    content: "Earlier".into(),
+                    attachments: vec![missing],
+                },
+                ChatMessage::Assistant {
+                    content: Some("Noted.".into()),
+                    reasoning_content: None,
+                    tool_calls: Vec::new(),
+                },
+                ChatMessage::User {
+                    content: "Follow up".into(),
+                    attachments: Vec::new(),
+                },
+            ]),
+            &ModelCaps::default(),
+        )
+        .unwrap();
+        let old_parts = body["messages"][0]["content"].as_array().unwrap();
+        let old_text = old_parts[0]["text"].as_str().unwrap();
+        assert!(old_text.contains("Earlier"), "got: {old_text}");
+        assert!(
+            old_text.contains("[attachment unavailable on disk: gone.mp4 (Z:\\definitely-missing\\gone.mp4)]"),
+            "got: {old_text}"
+        );
     }
 }

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import type {
   NativeHarnessStatus,
   NativePolicyMode,
@@ -42,10 +43,13 @@ type Props = {
   status: NativeHarnessStatus | null;
   thinkingBudget: number | null;
   onThinkingBudgetChange: (v: number | null) => void;
+  showThinking: boolean;
+  onToggleShowThinking: () => void;
   onPolicyChange: (mode: NativePolicyMode) => void;
   onSwarmModeChange: (mode: NativeSwarmMode) => void;
   onTogglePack: (key: keyof NativeToolPackPolicy) => void;
   onToggleExternalReads: () => void;
+  onBraveKeyChanged: () => void;
   onCompactNow: () => void;
   onVerifyAudit: () => void;
   onShowBenchmark: () => void;
@@ -57,10 +61,13 @@ export default function NativeSettingsPopover({
   status,
   thinkingBudget,
   onThinkingBudgetChange,
+  showThinking,
+  onToggleShowThinking,
   onPolicyChange,
   onSwarmModeChange,
   onTogglePack,
   onToggleExternalReads,
+  onBraveKeyChanged,
   onCompactNow,
   onVerifyAudit,
   onShowBenchmark,
@@ -68,6 +75,7 @@ export default function NativeSettingsPopover({
   isRunning,
 }: Props) {
   const [open, setOpen] = useState(false);
+  const [braveKeyInput, setBraveKeyInput] = useState("");
   const rootRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -191,12 +199,66 @@ export default function NativeSettingsPopover({
               <button
                 type="button"
                 className={styles.toggleRow}
+                onClick={onToggleShowThinking}
+                title="Show or hide reasoning blocks in the timeline (does not change model effort)"
+              >
+                <span>SHOW REASONING</span>
+                <strong>{showThinking ? "ON" : "OFF"}</strong>
+              </button>
+              <button
+                type="button"
+                className={styles.toggleRow}
                 onClick={onToggleExternalReads}
                 title="Allow read_file & grep_search outside workspace root (e.g. ~/.cargo/registry)"
               >
                 <span>ALLOW EXTERNAL READS (RO)</span>
                 <strong>{status.allowExternalReads ? "ON" : "OFF"}</strong>
               </button>
+              {status.packs.web && (
+                <div className={styles.keyRow}>
+                  <input
+                    type="password"
+                    className={styles.keyInput}
+                    placeholder={
+                      status.braveKeyConfigured
+                        ? "Brave key saved in OS Credential Manager"
+                        : "Brave Search API key (BSA...)"
+                    }
+                    value={braveKeyInput}
+                    onChange={(e) => setBraveKeyInput(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className={styles.keyBtn}
+                    disabled={!braveKeyInput.trim()}
+                    onClick={() => {
+                      const val = braveKeyInput.trim();
+                      if (!val) return;
+                      void invoke("set_app_secret", { key: "brave_api_key", value: val })
+                        .then(() => {
+                          setBraveKeyInput("");
+                          onBraveKeyChanged();
+                        })
+                        .catch(() => {});
+                    }}
+                  >
+                    SAVE
+                  </button>
+                  {status.braveKeyConfigured && (
+                    <button
+                      type="button"
+                      className={styles.keyBtn}
+                      onClick={() => {
+                        void invoke("delete_app_secret", { key: "brave_api_key" })
+                          .then(() => onBraveKeyChanged())
+                          .catch(() => {});
+                      }}
+                    >
+                      CLEAR
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           )}
 

@@ -94,35 +94,23 @@ export const KEYS = {
   selectedSlotIdx: `${STORAGE_PREFIX}selected-slot-idx`,
   /** Forecast: after a fresh launch, add a second CTX point automatically (2 extra loads). */
   forecastTwoPoint: `${STORAGE_PREFIX}forecast-two-point`,
-  /** Embedded harness: last selected workspace directory. */
+  /** Native Rust harness: last selected workspace directory. */
   harnessLastWorkspace: `${STORAGE_PREFIX}harness-last-workspace`,
-  /** BW Native harness (DEV): last selected workspace directory. */
-  nativeHarnessLastWorkspace: `${STORAGE_PREFIX}native-harness-last-workspace`,
-  /** Embedded harness: collapsible fusion telemetry strip state ("1" = collapsed). */
+  /** Native Rust harness: collapsible fusion telemetry strip state ("1" = collapsed). */
   harnessFusionCollapsed: `${STORAGE_PREFIX}harness-fusion-collapsed`,
-  /** Embedded harness: fusion telemetry layout ("side" | "stack" | "single"). */
+  /** Native Rust harness: fusion telemetry layout ("swarm" | "side" | "stack" | "single"). */
   harnessFusionLayout: `${STORAGE_PREFIX}harness-fusion-layout`,
-  /** Embedded harness: saved workspace project paths. */
-  harnessProjects: `${STORAGE_PREFIX}harness-projects`,
-  /** Embedded harness: pinned thread IDs. */
+  /** Native Rust harness: pinned session IDs. */
   harnessPinnedThreads: `${STORAGE_PREFIX}harness-pinned-threads`,
-  /** Embedded harness: show thinking/reasoning accordions ("0" = hidden). */
+  /** Native Rust harness: show thinking/reasoning blocks ("0" = hidden). */
   harnessShowThinking: `${STORAGE_PREFIX}harness-show-thinking`,
-  /** Embedded harness: built-in Filesystem MCP toggle ("0" = off, default on). */
-  harnessMcpFs: `${STORAGE_PREFIX}harness-mcp-fs`,
-  /** Embedded harness: built-in Windows Servicing MCP toggle ("0" = off, default on). */
-  harnessMcpWin: `${STORAGE_PREFIX}harness-mcp-win`,
-  /** Embedded harness: built-in Network Servicing MCP toggle ("0" = off, default on). */
-  harnessMcpNet: `${STORAGE_PREFIX}harness-mcp-net`,
-  /** Embedded harness: built-in Web MCP toggle ("0" = off, default on). */
-  harnessMcpWeb: `${STORAGE_PREFIX}harness-mcp-web`,
-  /** Embedded harness: left sidebar width in pixels. */
+  /** Native Rust harness: left sidebar width in pixels. */
   harnessSidebarWidth: `${STORAGE_PREFIX}harness-sidebar-width`,
-  /** Embedded harness: main chat pane font size in px (11-20, default 14). */
+  /** Native Rust harness: main chat pane font size in px (11-20, default 14). */
   harnessChatFontSize: `${STORAGE_PREFIX}harness-chat-font-size`,
-  /** Embedded harness: MITM Delete Guard mode ("ask" | "block" | "allow", default "ask"). */
+  /** Native Rust harness: security policy mode ("readonly" | "ask" | "block" | "allow"). */
   harnessDeleteGuard: `${STORAGE_PREFIX}harness-delete-guard`,
-  /** Embedded harness: multi-agent swarm routing mode ("worker_pool" | "tiered" | "brain_first"). */
+  /** Native Rust harness: multi-agent routing mode ("worker_pool" | "tiered" | "brain_first"). */
   harnessSwarmMode: `${STORAGE_PREFIX}harness-swarm-mode`,
 
 

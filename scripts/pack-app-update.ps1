@@ -108,7 +108,7 @@ if ($template_count -eq 0) {
     throw "No provider config trees under $BundleRoot"
 }
 
-# Always ship 7z + gsudo (+ rg.exe when present) so App update apply, elevated OC, and Codex MCP work on every install
+# Always ship 7z + gsudo (+ rg.exe when present) so App update apply, elevated OC, and Harness tools work on every install
 $bin_dst = Join-Path $app_stage 'bin'
 New-Item -ItemType Directory -Path $bin_dst -Force | Out-Null
 Copy-Item -LiteralPath $SevenZip -Destination (Join-Path $bin_dst '7z.exe') -Force

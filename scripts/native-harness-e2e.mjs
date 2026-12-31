@@ -7,7 +7,7 @@
  *
  * Drives the real React UI + real Tauri IPC + live llama-server seats:
  *   - Lists or launches your predefined BRAIN/WORKER Catalog Endpoint sets
- *   - Opens OPERATIONS -> BW NATIVE
+ *   - Opens OPERATIONS -> HARNESS
  *   - Runs isolated sandbox scenarios:
  *       list-sets : inspect saved endpoint sets and currently running seats
  *       coding          : fs_batch -> edit_file -> exec_batch in temp workspace
@@ -236,13 +236,13 @@ async function ensureEnginesReady(cdp) {
 
 async function openNativeTab(cdp) {
   await cdp.evalJson(`(() => {
-    window.dispatchEvent(new CustomEvent("BlackOps-navigate-native-harness"));
+    window.dispatchEvent(new CustomEvent("BlackOps-navigate-harness"));
   })()`);
   await pollUntil(
     () => cdp.evalJson(`Boolean(document.querySelector('[data-native-workspace]'))`),
     10_000,
     200,
-    "BW NATIVE workspace mount",
+    "HARNESS workspace mount",
   );
 }
 

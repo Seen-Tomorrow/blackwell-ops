@@ -11,7 +11,10 @@ use crate::events::{
     AgentEvent, EventEnvelope, EventSink, ProposedToolCall, TurnMetricsPayload,
 };
 use crate::llm::normalize::{parse_tool_arguments, try_recover_raw_tool_calls, ToolCallAccumulator};
-use crate::llm::{ChatMessage, LlamaTimings, LlmEvent, LlmRequest, LlmUsage, ModelClient, ToolCallRecord};
+use crate::llm::{
+    ChatMessage, LlamaTimings, LlmEvent, LlmRequest, LlmUsage, MediaAttachment, ModelClient,
+    ToolCallRecord,
+};
 use crate::policy::audit::{AuditInput, AuditLog};
 use crate::policy::{ApprovalGate, ApprovalRequest, PolicyDecision, SecurityPolicy};
 use crate::runtime::checkpoint::CheckpointManager;
@@ -43,7 +46,7 @@ pub struct RunTurnConfig {
     pub reasoning_effort: Option<String>,
     pub reasoning_budget_tokens: Option<i32>,
     pub enable_thinking: Option<bool>,
-    pub images: Vec<String>,
+    pub attachments: Vec<MediaAttachment>,
     pub temperature: Option<f32>,
     pub top_p: Option<f32>,
     pub max_tokens: Option<u32>,
@@ -59,7 +62,7 @@ impl Default for RunTurnConfig {
             reasoning_effort: None,
             reasoning_budget_tokens: None,
             enable_thinking: None,
-            images: Vec::new(),
+            attachments: Vec::new(),
             temperature: None,
             top_p: None,
             max_tokens: None,
@@ -137,12 +140,13 @@ impl AgentRuntime {
                 user_text: user_text.clone(),
                 seat_id: cfg.seat_id.clone(),
                 slot_id: cfg.id_slot,
+                attachments: cfg.attachments.clone(),
             },
         );
 
         let user_msg = ChatMessage::User {
             content: user_text.clone(),
-            images: cfg.images.clone(),
+            attachments: cfg.attachments.clone(),
         };
         session.messages.push(user_msg.clone());
         self.persist_message(&session_id, &user_msg);
@@ -182,6 +186,14 @@ impl AgentRuntime {
             .shared_file_locks
             .clone()
             .unwrap_or_else(|| Arc::new(AsyncMutex::new(HashMap::new())));
+
+        // Turn-local, tool-scoped approval cache:
+        // - `turn_approved_tools`: populated only when the user chooses "Allow for turn"
+        // - `turn_denied_tools`: populated whenever the user declines (decline is terminal for the turn)
+        let turn_approved_tools: Arc<parking_lot::Mutex<std::collections::HashSet<String>>> =
+            Arc::new(parking_lot::Mutex::new(std::collections::HashSet::new()));
+        let turn_denied_tools: Arc<parking_lot::Mutex<std::collections::HashSet<String>>> =
+            Arc::new(parking_lot::Mutex::new(std::collections::HashSet::new()));
 
         for step_idx in 0..max_steps {
             if cancel.is_cancelled() {
@@ -534,6 +546,8 @@ impl AgentRuntime {
                     &workspace_root,
                     &tool_calls,
                     &file_locks,
+                    &turn_approved_tools,
+                    &turn_denied_tools,
                     cancel.clone(),
                 )
                 .await;
@@ -554,7 +568,7 @@ impl AgentRuntime {
                     }
                     let steer_msg = ChatMessage::User {
                         content: format!("[USER STEER] {trimmed}"),
-                        images: Vec::new(),
+                        attachments: Vec::new(),
                     };
                     session.messages.push(steer_msg.clone());
                     self.persist_message(&session_id, &steer_msg);
@@ -598,6 +612,8 @@ impl AgentRuntime {
         workspace_root: &PathBuf,
         calls: &[ToolCallRecord],
         file_locks: &Arc<AsyncMutex<HashMap<PathBuf, Arc<AsyncMutex<()>>>>>,
+        turn_approved_tools: &Arc<parking_lot::Mutex<std::collections::HashSet<String>>>,
+        turn_denied_tools: &Arc<parking_lot::Mutex<std::collections::HashSet<String>>>,
         cancel: CancellationToken,
     ) -> Vec<ChatMessage> {
         let mut futures = Vec::with_capacity(calls.len());
@@ -609,6 +625,8 @@ impl AgentRuntime {
             let turn_id = turn_id.to_string();
             let workspace_root = workspace_root.clone();
             let file_locks = file_locks.clone();
+            let turn_approved_tools = turn_approved_tools.clone();
+            let turn_denied_tools = turn_denied_tools.clone();
             let cancel = cancel.clone();
 
             futures.push(async move {
@@ -722,61 +740,19 @@ impl AgentRuntime {
                         reason,
                         summary: ask_summary,
                     } => {
-                        let req_id = format!("apr-{}-{}", turn_id, tc.id);
-                        self.emit(
-                            &session_id,
-                            &agent_id,
-                            AgentEvent::ApprovalRequested {
-                                request_id: req_id.clone(),
-                                turn_id: turn_id.clone(),
-                                call_id: tc.id.clone(),
-                                tool_name: tc.name.clone(),
-                                reason: reason.clone(),
-                                summary: ask_summary.clone(),
-                                args: args.clone(),
-                            },
-                        );
-                        let outcome = self
-                            .approval_gate
-                            .request_approval(ApprovalRequest {
-                                request_id: req_id.clone(),
-                                session_id: session_id.clone(),
-                                agent_id: agent_id.clone(),
-                                turn_id: turn_id.clone(),
-                                call_id: tc.id.clone(),
-                                tool_name: tc.name.clone(),
-                                reason: reason.clone(),
-                                summary: ask_summary,
-                                args: args.clone(),
-                            })
-                            .await;
-                        self.emit(
-                            &session_id,
-                            &agent_id,
-                            AgentEvent::ApprovalResolved {
-                                request_id: req_id,
-                                approved: outcome.approved,
-                                reason: outcome.reason.clone(),
-                            },
-                        );
-                        guard_action = Some("prompted".into());
-                        guard_reason = Some(reason.clone());
-                        if !outcome.approved {
-                            let deny_why = outcome
-                                .reason
-                                .unwrap_or_else(|| "User declined approval".into());
+                        if turn_denied_tools.lock().contains(&tc.name) {
                             self.write_audit(AuditInput {
                                 session_id: session_id.clone(),
                                 agent_id: agent_id.clone(),
                                 kind: "tool_exec".into(),
                                 tool: Some(tc.name.clone()),
                                 args_summary: Some(summary.clone()),
-                                policy_verdict: "prompted_denied".into(),
+                                policy_verdict: "turn_denied".into(),
                                 ok: Some(false),
-                                duration_ms: Some(t0.elapsed().as_millis() as u64),
+                                duration_ms: Some(0),
                                 ..Default::default()
                             });
-                            let content = format!("[declined by user: {deny_why}]");
+                            let content = "[declined by user earlier in this turn: do not retry this destructive action; ask the user how to proceed]".to_string();
                             self.emit(
                                 &session_id,
                                 &agent_id,
@@ -785,12 +761,12 @@ impl AgentRuntime {
                                     call_id: tc.id.clone(),
                                     tool_name: tc.name.clone(),
                                     ok: false,
-                                    duration_ms: t0.elapsed().as_millis() as u64,
+                                    duration_ms: 0,
                                     output: content.clone(),
                                     diff: None,
                                     file_path: None,
                                     guard_action: Some("blocked".into()),
-                                    guard_reason: Some(deny_why),
+                                    guard_reason: Some("Declined earlier in this turn".into()),
                                 },
                             );
                             return ChatMessage::Tool {
@@ -798,8 +774,94 @@ impl AgentRuntime {
                                 name: tc.name,
                                 content,
                             };
+                        } else if turn_approved_tools.lock().contains(&tc.name) {
+                            verdict_label = "turn_approved".to_string();
+                            guard_action = Some("prompted".into());
+                            guard_reason = Some(reason);
+                        } else {
+                            let req_id = format!("apr-{}-{}", turn_id, tc.id);
+                            self.emit(
+                                &session_id,
+                                &agent_id,
+                                AgentEvent::ApprovalRequested {
+                                    request_id: req_id.clone(),
+                                    turn_id: turn_id.clone(),
+                                    call_id: tc.id.clone(),
+                                    tool_name: tc.name.clone(),
+                                    reason: reason.clone(),
+                                    summary: ask_summary.clone(),
+                                    args: args.clone(),
+                                },
+                            );
+                            let outcome = self
+                                .approval_gate
+                                .request_approval(ApprovalRequest {
+                                    request_id: req_id.clone(),
+                                    session_id: session_id.clone(),
+                                    agent_id: agent_id.clone(),
+                                    turn_id: turn_id.clone(),
+                                    call_id: tc.id.clone(),
+                                    tool_name: tc.name.clone(),
+                                    reason: reason.clone(),
+                                    summary: ask_summary,
+                                    args: args.clone(),
+                                })
+                                .await;
+                            self.emit(
+                                &session_id,
+                                &agent_id,
+                                AgentEvent::ApprovalResolved {
+                                    request_id: req_id,
+                                    approved: outcome.approved,
+                                    reason: outcome.reason.clone(),
+                                },
+                            );
+                            guard_action = Some("prompted".into());
+                            guard_reason = Some(reason.clone());
+                            if !outcome.approved {
+                                turn_denied_tools.lock().insert(tc.name.clone());
+                                let deny_why = outcome
+                                    .reason
+                                    .unwrap_or_else(|| "User declined approval".into());
+                                self.write_audit(AuditInput {
+                                    session_id: session_id.clone(),
+                                    agent_id: agent_id.clone(),
+                                    kind: "tool_exec".into(),
+                                    tool: Some(tc.name.clone()),
+                                    args_summary: Some(summary.clone()),
+                                    policy_verdict: "prompted_denied".into(),
+                                    ok: Some(false),
+                                    duration_ms: Some(t0.elapsed().as_millis() as u64),
+                                    ..Default::default()
+                                });
+                                let content = format!("[declined by user: {deny_why}]");
+                                self.emit(
+                                    &session_id,
+                                    &agent_id,
+                                    AgentEvent::ToolExecutionFinished {
+                                        turn_id: turn_id.clone(),
+                                        call_id: tc.id.clone(),
+                                        tool_name: tc.name.clone(),
+                                        ok: false,
+                                        duration_ms: t0.elapsed().as_millis() as u64,
+                                        output: content.clone(),
+                                        diff: None,
+                                        file_path: None,
+                                        guard_action: Some("blocked".into()),
+                                        guard_reason: Some(deny_why),
+                                    },
+                                );
+                                return ChatMessage::Tool {
+                                    tool_call_id: tc.id,
+                                    name: tc.name,
+                                    content,
+                                };
+                            }
+                            if outcome.apply_to_turn {
+                                turn_approved_tools.lock().insert(tc.name.clone());
+                            }
+                            verdict_label = "prompted_approved".to_string();
                         }
-                        verdict_label = "prompted_approved".to_string();
                     }
                 }
 

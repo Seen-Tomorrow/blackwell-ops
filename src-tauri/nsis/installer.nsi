@@ -826,7 +826,7 @@ Section Uninstall
 
 
   ; Uninstall policy (docs/UNINSTALL.md).
-  ; Vitals kept by default: config\*.json, config\cache\, config\external-tools\codex-home\,
+  ; Vitals kept by default: config\*.json, config\cache\, config\native-harness\,
   ; config\automation\ and model files. Everything below is installer-owned or re-downloadable.
   ; Updates run this uninstaller with /UPDATE and must never touch user data.
   ${If} $UpdateMode <> 1

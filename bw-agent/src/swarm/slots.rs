@@ -125,6 +125,10 @@ pub struct SeatSpec {
     pub slot_ctx: u64,
     pub reasoning_levels: Vec<String>,
     pub vision: bool,
+    #[serde(default)]
+    pub video: bool,
+    #[serde(default)]
+    pub audio: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -464,6 +468,8 @@ mod tests {
             slot_ctx: 32_768,
             reasoning_levels: vec![],
             vision: false,
+            video: false,
+            audio: false,
         }
     }
 

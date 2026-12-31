@@ -161,7 +161,20 @@ pub async fn maybe_compact_tier2(
     for msg in middle {
         let line = match msg {
             ChatMessage::System { content } => format!("[SYSTEM] {content}\n"),
-            ChatMessage::User { content, .. } => format!("[USER] {content}\n"),
+            ChatMessage::User {
+                content,
+                attachments,
+            } => {
+                if attachments.is_empty() {
+                    format!("[USER] {content}\n")
+                } else {
+                    let meta: Vec<String> = attachments
+                        .iter()
+                        .map(crate::llm::media::format_attachment_metadata_line)
+                        .collect();
+                    format!("[USER] {content}\n{}\n", meta.join("\n"))
+                }
+            }
             ChatMessage::Assistant {
                 content,
                 tool_calls,
@@ -198,7 +211,7 @@ pub async fn maybe_compact_tier2(
             },
             ChatMessage::User {
                 content: format!("Compact the following earlier session history:\n\n{digest_text}"),
-                images: Vec::new(),
+                attachments: Vec::new(),
             },
         ],
         tools: Vec::new(),
@@ -236,7 +249,7 @@ pub async fn maybe_compact_tier2(
     next_msgs.push(sys_msg);
     next_msgs.push(ChatMessage::User {
         content: format!("[SESSION COMPACTION SUMMARY — {compacted_count} earlier messages]\n{summary}"),
-        images: Vec::new(),
+        attachments: Vec::new(),
     });
     next_msgs.extend(tail);
 
@@ -333,7 +346,7 @@ mod tests {
         for i in 0..RECENT_MESSAGES_KEEP {
             msgs.push(ChatMessage::User {
                 content: format!("recent {i}"),
-                images: Vec::new(),
+                attachments: Vec::new(),
             });
         }
         let res = maybe_prune_tier1(&mut msgs, 8_500, 10_000).expect("should prune reasoning");

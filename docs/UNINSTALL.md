@@ -17,7 +17,7 @@ lives in `src-tauri/nsis/languages/English.nsh`.
 | `config\runtime_settings.json` | session logging, CPU affinity |
 | `config\automation\` | user automation scripts |
 | `config\cache\` | `learned-vram`, `gpu-calibration`, `model_cache`, `download_history` — measured VRAM and learned metadata; expensive to relearn, tiny on disk |
-| `config\external-tools\codex-home\` | Codex harness `config.toml`, `AGENTS.md`, sessions, state |
+| `config\native-harness\` | Native Rust harness sessions, guard rules, hash-chained audit log, staged media |
 | Model files | every path in `app_config.model_paths` (`C:\AI-MASTER\models` by default); never touched by the uninstaller |
 
 The vitals are ~35 MB in a typical install.
@@ -42,7 +42,7 @@ That is roughly 14–17 GB on a full install.
 
 **"Also delete my settings, agent sessions and UI preferences"** (unchecked by default):
 
-- removes `config\` entirely (including `codex-home` and the learned cache),
+- removes `config\` entirely (including `native-harness` and the learned cache),
 - removes `%APPDATA%\com.blackwell-ops.app` and `%LOCALAPPDATA%\com.blackwell-ops.app`
   (WebView profile, localStorage UI prefs),
 - leaves model files and any external model folders untouched.

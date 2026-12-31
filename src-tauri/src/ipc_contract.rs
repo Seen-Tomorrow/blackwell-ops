@@ -240,10 +240,6 @@ ipc_registry! {
     "GpuControlApplyResult" => crate::gpu_control::GpuControlApplyResult,
     "SecretStatus" => crate::secrets::SecretStatus,
 
-    // ── embedded Codex harness ────────────────────────────────────────
-    "HarnessStatus" => crate::harness::HarnessStatus,
-    "HarnessSeatTarget" => harness_bridge::seat_router::SeatTarget,
-
     // ── built-in screen recorder ──────────────────────────────────────
     "ScreenRecordProbe" => crate::screen_recorder::ScreenRecordProbe,
     "ScreenRecordStatus" => crate::screen_recorder::ScreenRecordStatus,

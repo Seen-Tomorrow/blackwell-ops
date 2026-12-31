@@ -14,6 +14,35 @@ pub struct ReasoningCaps {
     pub levels: Vec<String>,
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct PropsCapabilities {
+    pub reasoning_levels: Vec<String>,
+    pub vision: Option<bool>,
+    pub video: Option<bool>,
+    pub audio: Option<bool>,
+}
+
+pub fn extract_props_capabilities(body: &Value) -> PropsCapabilities {
+    let reasoning = extract_reasoning_caps(body);
+    let modalities = body.get("modalities");
+    PropsCapabilities {
+        reasoning_levels: if reasoning.supported {
+            reasoning.levels
+        } else {
+            Vec::new()
+        },
+        vision: modalities
+            .and_then(|m| m.get("vision"))
+            .and_then(Value::as_bool),
+        video: modalities
+            .and_then(|m| m.get("video"))
+            .and_then(Value::as_bool),
+        audio: modalities
+            .and_then(|m| m.get("audio"))
+            .and_then(Value::as_bool),
+    }
+}
+
 pub fn extract_reasoning_caps(body: &Value) -> ReasoningCaps {
     let caps = body.get("chat_template_caps");
     let supported = caps
@@ -40,13 +69,12 @@ fn parse_reasoning_caps(body: &Value) -> Value {
     json!({ "supported": caps.supported, "levels": caps.levels })
 }
 
-/// Probe a live engine's `/props` for its chat-template reasoning effort levels.
-/// Returns `None` if the engine could not be reached or returned an error,
-/// `Some(vec)` when `/props` succeeded (empty when unsupported or disabled).
-pub async fn probe_reasoning_effort_levels(
+/// Probe a live engine's `/props` for both chat-template reasoning effort
+/// levels and `modalities.{vision, video, audio}` booleans in a single request.
+pub async fn probe_props_capabilities(
     client: &reqwest::Client,
     port: u16,
-) -> Option<Vec<String>> {
+) -> Option<PropsCapabilities> {
     if port == 0 {
         return None;
     }
@@ -59,12 +87,7 @@ pub async fn probe_reasoning_effort_levels(
         return None;
     }
     let body: Value = response.json().await.ok()?;
-    let caps = extract_reasoning_caps(&body);
-    if caps.supported {
-        Some(caps.levels)
-    } else {
-        Some(Vec::new())
-    }
+    Some(extract_props_capabilities(&body))
 }
 
 /// Query the live engine's `/props` for the chat-template effort levels.
@@ -98,7 +121,7 @@ pub async fn get_engine_reasoning_levels(port: u16) -> Result<Value, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_reasoning_caps;
+    use super::{extract_props_capabilities, parse_reasoning_caps};
     use serde_json::json;
 
     #[test]
@@ -118,5 +141,30 @@ mod tests {
         let caps = parse_reasoning_caps(&json!({}));
         assert_eq!(caps["supported"], false);
         assert_eq!(caps["levels"], json!([]));
+    }
+
+    #[test]
+    fn extracts_modalities_and_reasoning_together() {
+        let caps = extract_props_capabilities(&json!({
+            "chat_template_caps": {
+                "supports_reasoning_effort": true,
+                "reasoning_effort_levels": ["low", "medium", "high"]
+            },
+            "modalities": {
+                "vision": true,
+                "video": true,
+                "audio": false
+            }
+        }));
+        assert_eq!(caps.reasoning_levels, vec!["low", "medium", "high"]);
+        assert_eq!(caps.vision, Some(true));
+        assert_eq!(caps.video, Some(true));
+        assert_eq!(caps.audio, Some(false));
+
+        let absent = extract_props_capabilities(&json!({}));
+        assert!(absent.reasoning_levels.is_empty());
+        assert_eq!(absent.vision, None);
+        assert_eq!(absent.video, None);
+        assert_eq!(absent.audio, None);
     }
 }

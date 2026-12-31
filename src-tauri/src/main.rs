@@ -87,8 +87,6 @@ mod foundry_toolchain;
 mod vendor_toolchain;
 mod reactor_foundry;
 mod output_console;
-mod external_agents;
-mod harness;
 mod native_harness;
 mod gpu_control;
 mod nvml_oc;
@@ -192,9 +190,6 @@ async fn main() {
         std::process::exit(code);
     }
     if let Some(code) = nvml_oc::run_cli() {
-        std::process::exit(code);
-    }
-    if let Some(code) = harness::run_mcp_serve_cli().await {
         std::process::exit(code);
     }
     if let Some(code) = vendor_toolchain::run_cli().await {
@@ -428,7 +423,6 @@ async fn main() {
             });
 
             app.manage(download_mgr);
-            app.manage(harness::HarnessManager::new());
             app.manage(native_harness::NativeHarnessManager::new());
 
             log::info!(
@@ -679,28 +673,7 @@ async fn main() {
             screen_recorder::get_screen_record_status,
             screen_recorder::start_screen_recording,
             screen_recorder::stop_screen_recording,
-            // Embedded Codex harness + Seat Router
-            harness::harness_status,
-            harness::harness_install,
-            harness::harness_uninstall,
-            harness::harness_start_server,
-            harness::harness_stop_server,
-            harness::harness_set_mcp_config,
-            harness::harness_set_delete_guard,
-            harness::harness_set_swarm_mode,
-            harness::harness_dev_restart_mcp,
-            harness::harness_list_seats,
-            harness::harness_thread_start,
-            harness::harness_thread_fork,
-            harness::harness_thread_list,
-            harness::harness_thread_resume,
-            harness::harness_thread_archive,
-            harness::harness_thread_compact,
-            harness::harness_turn_start,
-            harness::harness_turn_steer,
-            harness::harness_turn_interrupt,
-            harness::harness_respond_approval,
-            // BW Native Harness (DEV-only standalone bw-agent runtime)
+            // Native Rust Harness (`bw-agent`)
             native_harness::native_harness_status,
             native_harness::native_harness_list_seats,
             native_harness::native_harness_set_policy,
@@ -708,6 +681,7 @@ async fn main() {
             native_harness::native_harness_session_list,
             native_harness::native_harness_session_create,
             native_harness::native_harness_session_load,
+            native_harness::native_harness_session_fork,
             native_harness::native_harness_session_delete,
             native_harness::native_harness_turn_start,
             native_harness::native_harness_turn_steer,
@@ -721,6 +695,11 @@ async fn main() {
             native_harness::native_harness_checkpoint_revert_file,
             native_harness::native_harness_session_compact,
             native_harness::native_harness_list_files,
+            native_harness::media::native_harness_stage_media_paths,
+            native_harness::media::native_harness_pick_media_files,
+            native_harness::media::native_harness_stage_clipboard_bytes,
+            native_harness::media::native_harness_read_clipboard_files,
+            native_harness::media::native_harness_media_preview,
 
         ])
         .run(tauri::generate_context!())

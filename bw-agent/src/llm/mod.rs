@@ -6,7 +6,10 @@
 //! without touching runtime, policy, tools, or swarm code.
 
 pub mod llama;
+pub mod media;
 pub mod normalize;
+
+pub use media::{MediaAttachment, MediaKind};
 
 use futures_util::stream::BoxStream;
 use serde::{Deserialize, Serialize};
@@ -33,6 +36,8 @@ pub struct ModelCaps {
     pub reasoning_levels: Vec<String>,
     pub supports_thinking_toggle: bool,
     pub vision: bool,
+    pub video: bool,
+    pub audio: bool,
     pub kind: ModelProviderKind,
 }
 
@@ -45,6 +50,8 @@ impl Default for ModelCaps {
             reasoning_levels: Vec::new(),
             supports_thinking_toggle: false,
             vision: false,
+            video: false,
+            audio: false,
             kind: ModelProviderKind::LocalLlama,
         }
     }
@@ -67,7 +74,7 @@ pub enum ChatMessage {
     User {
         content: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        images: Vec<String>,
+        attachments: Vec<MediaAttachment>,
     },
     Assistant {
         #[serde(default, skip_serializing_if = "Option::is_none")]

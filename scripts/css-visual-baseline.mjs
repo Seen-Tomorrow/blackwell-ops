@@ -71,7 +71,6 @@ const VIEWS = [
   { id: "ops-boc-docked", primary: "OPERATIONS", sub: "OPS", subAria: "Operations section", face: "DOTTED", bocOpen: true },
   { id: "ops-running", primary: "OPERATIONS", sub: "RUNNING", subAria: "Operations section", lazy: true },
   { id: "ops-harness", primary: "OPERATIONS", sub: "HARNESS", subAria: "Operations section", lazy: true },
-  { id: "ops-native-harness", primary: "OPERATIONS", sub: "BW NATIVE", subAria: "Operations section", lazy: true },
   { id: "ops-logs", primary: "OPERATIONS", sub: "LOGS", subAria: "Operations section", lazy: true },
   { id: "downloads-models", primary: "DOWNLOAD", sub: "MODELS", subAria: "Downloads section", lazy: true },
   { id: "downloads-software", primary: "DOWNLOAD", sub: "SOFTWARE", subAria: "Downloads section", lazy: true },

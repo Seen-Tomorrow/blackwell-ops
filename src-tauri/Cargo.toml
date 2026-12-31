@@ -58,7 +58,6 @@ hex = "0.4"
 base64 = "0.22"
 ring = "0.17"
 lz4_flex = "0.14"
-harness-bridge = { path = "../harness-bridge" }
 bw-agent = { path = "../bw-agent" }
 
 [target.'cfg(windows)'.dependencies]

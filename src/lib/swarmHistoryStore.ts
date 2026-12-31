@@ -1,4 +1,4 @@
-import type { HarnessThreadState } from "./harnessClient";
+import type { HarnessThreadState } from "./harnessTypes";
 import type { SwarmLanePhase, SwarmSummary } from "../components/harness/swarmTelemetry";
 
 export interface SwarmTraceSample {

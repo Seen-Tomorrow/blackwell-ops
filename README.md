@@ -2,7 +2,7 @@
 
 **The native Windows operations console for local AI.**
 
-Blackwell Ops turns a multi-GPU NVIDIA workstation (or single-GPU/eGPU laptop) into a zero-WSL, multi-engine GGUF inference mini-datacenter — with measured VRAM placement, real-time 40 Hz SSE and hardware telemetry, reproducible benchmarking, built-in source compilation, and an integrated local Codex agent harness.
+Blackwell Ops turns a multi-GPU NVIDIA workstation (or single-GPU/eGPU laptop) into a zero-WSL, multi-engine GGUF inference mini-datacenter — with measured VRAM placement, real-time 40 Hz SSE and hardware telemetry, reproducible benchmarking, built-in source compilation, and an integrated native Rust agent harness.
 
 Native Windows 10/11 x64. Built in Rust + Tauri v2. **No WSL, no Docker, no Electron.**
 
@@ -38,7 +38,7 @@ Chat apps hide VRAM math, prefill vs. decode bottlenecks, and multi-GPU splits. 
 - **40 Hz Fusion Telemetry & Scientific Benchmarking:** Custom `llama.cpp` C++ patches (`GET /memory`, allocation ledger, parallel multi-slot CPU sampling, `/events/sse` fan-out), `ParallelWaveTracker` burst benchmarks, `/tokenize`-calibrated prompts, and 2x 1800x1012 16:9 PNG share cards.
 - **Model Hub & Pure-Rust Xet Delta Updates:** Multi-path catalog (with 1-click LM Studio linking), resumable SHA-256-verified Hugging Face batch downloads, and a native Rust Xet CAS delta updater (`xet_client`) with 0-byte reuse estimation.
 - **Foundry In-App Compiler:** 1-click Ninja Multi-Config `llama.cpp` builds (`EDGE` CUDA 13.4 / `STABLE` CUDA 12.9) with PR cherry-picking, `sccache`, and 1-slot `Release.prev` rollback.
-- **Integrated Local Codex Harness:** Embedded `codex-app-server` workspace with an in-process `/v1/responses` Seat Router (`BRAIN`/`WORKER`), vision-seat routing, and 18 local Windows/FS/Net/Web MCP tools *(actively hardening)*.
+- **Integrated Native Rust Harness (`bw-agent`):** Zero-overhead in-process agent runtime speaking directly to `llama-server` with sticky physical `id_slot` pinning, raw multimodal image/video ingest, per-turn undo checkpoints, hash-chained audit logs, and pure-Rust Win32 diagnostic tools.
 
 See **[docs/FEATURES.md](docs/FEATURES.md)** for the full feature catalog and **[docs/LAUNCH-ROADMAP.md](docs/LAUNCH-ROADMAP.md)** for the pre-launch roadmap.
 
@@ -55,7 +55,7 @@ See **[docs/FEATURES.md](docs/FEATURES.md)** for the full feature catalog and **
 
 - **Platform:** Windows 10/11 x64 with NVIDIA CUDA (`12.9` / `13.4`). AMD/Intel/Apple GPUs are not supported.
 - **Engine Focus:** Built around `llama.cpp` / GGUF (and `llama.cpp` forks).
-- **Preview Status:** Binaries are currently unsigned; the integrated Codex harness is undergoing security and native-Win32 hardening.
+- **Preview Status:** Binaries are currently unsigned.
 
 ---
 

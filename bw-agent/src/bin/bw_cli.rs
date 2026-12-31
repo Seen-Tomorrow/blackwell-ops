@@ -232,6 +232,8 @@ async fn probe_seat(
         slot_ctx: caps.max_ctx,
         reasoning_levels: caps.reasoning_levels,
         vision: caps.vision,
+        video: caps.video,
+        audio: caps.audio,
     };
     Ok((client, spec))
 }

@@ -143,3 +143,49 @@
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+.keyRow {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.keyInput {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  padding: 4px 6px;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
+  background: var(--bg);
+  color: var(--text);
+}
+
+.keyInput:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.keyBtn {
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  font-weight: 600;
+  padding: 4px 7px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.keyBtn:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent-bright);
+}
+
+.keyBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

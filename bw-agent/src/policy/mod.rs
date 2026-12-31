@@ -130,6 +130,8 @@ pub struct ApprovalRequest {
 pub struct ApprovalOutcome {
     pub approved: bool,
     pub reason: Option<String>,
+    #[serde(default)]
+    pub apply_to_turn: bool,
 }
 
 pub trait ApprovalGate: Send + Sync {
@@ -145,6 +147,7 @@ impl ApprovalGate for AutoDenyGate {
             ApprovalOutcome {
                 approved: false,
                 reason: Some(format!("No interactive approval gate ({})", req.reason)),
+                apply_to_turn: false,
             }
         })
     }
@@ -159,6 +162,7 @@ impl ApprovalGate for AutoAllowGate {
             ApprovalOutcome {
                 approved: true,
                 reason: None,
+                apply_to_turn: false,
             }
         })
     }
@@ -487,7 +491,6 @@ impl SecurityPolicy {
             }),
             extra_protected_needles: [
                 "native-harness-guard.json",
-                "harness-delete-guard.json",
                 "audit.jsonl",
             ]
             .into_iter()

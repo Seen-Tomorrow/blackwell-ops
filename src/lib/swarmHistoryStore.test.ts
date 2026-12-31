@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import type { HarnessThreadState } from "./harnessClient";
+import type { HarnessThreadState } from "./harnessTypes";
 import type { SwarmSummary } from "../components/harness/swarmTelemetry";
 import {
   SWARM_HISTORY_COLS,

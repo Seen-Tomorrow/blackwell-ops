@@ -1575,42 +1575,6 @@ export interface GpuControlSavedState {
   presets: GpuControlPreset[];
 }
 
-export type HarnessSwarmMode = "worker_pool" | "tiered" | "brain_first";
-
-export interface HarnessStatus {
-  installed: boolean;
-  installedVersion: string | null;
-  pinnedVersion: string;
-  running: boolean;
-  routerPort: number | null;
-  pid: number | null;
-  elevated: boolean;
-  mcpFs?: boolean;
-  mcpWin?: boolean;
-  mcpNet?: boolean;
-  mcpWeb?: boolean;
-  devMcpRunning?: boolean;
-  devMcpElevated?: boolean;
-  deleteGuard?: "readonly" | "ask" | "block" | "allow";
-  deleteGuardRulesPath?: string;
-  swarmMode?: HarnessSwarmMode;
-  braveKeyConfigured?: boolean;
-  configStale?: boolean;
-}
-
-export interface HarnessSeatTarget {
-  seatId: string;
-  alias: string;
-  port: number;
-  upstreamModel: string;
-  role: string;
-  slotIdx: number;
-  vision?: boolean;
-  parallel?: number;
-  /** Window of one physical slot (backend `/slots` probe; same as Codex `models.json`). 0 = unknown. */
-  slotCtx?: number;
-}
-
 export type ScreenRecordEncoder =
   | "auto"
   | "nvenc_h264"

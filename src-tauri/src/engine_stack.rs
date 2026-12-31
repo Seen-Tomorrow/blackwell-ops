@@ -445,6 +445,7 @@ impl EngineStack {
             profile_for_toolchain,
             std::path::Path::new(&binary_path).parent(),
         );
+        crate::foundry_toolchain::apply_ffmpeg_to_command(&mut cmd);
         if let Some(wrap) = &nsys_wrap {
             wrap.apply_env(&mut cmd);
         }

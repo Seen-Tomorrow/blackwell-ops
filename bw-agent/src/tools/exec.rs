@@ -617,14 +617,30 @@ fn try_parse_simple_argv(cmd: &str) -> Option<Vec<String>> {
     }
 }
 
+fn push_unique_dir(dirs: &mut Vec<PathBuf>, dir: PathBuf) {
+    let key = dir.to_string_lossy().replace('/', "\\").to_ascii_lowercase();
+    if !dirs
+        .iter()
+        .any(|d| d.to_string_lossy().replace('/', "\\").to_ascii_lowercase() == key)
+    {
+        dirs.push(dir);
+    }
+}
+
 fn augmented_path_dirs(bundled_bin: Option<&Path>) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Some(bin) = bundled_bin {
         if bin.is_dir() {
-            dirs.push(bin.to_path_buf());
+            push_unique_dir(&mut dirs, bin.to_path_buf());
             let git_cmd = bin.join("git").join("cmd");
             if git_cmd.is_dir() {
-                dirs.push(git_cmd);
+                push_unique_dir(&mut dirs, git_cmd);
+            }
+        }
+        if let Some(root) = bin.parent() {
+            let ffmpeg_bin = root.join("sdk").join("ffmpeg").join("bin");
+            if ffmpeg_bin.is_dir() {
+                push_unique_dir(&mut dirs, ffmpeg_bin);
             }
         }
     }
@@ -632,16 +648,22 @@ fn augmented_path_dirs(bundled_bin: Option<&Path>) -> Vec<PathBuf> {
         if let Some(dir) = exe.parent() {
             let bin = dir.join("bin");
             if bin.is_dir() {
-                dirs.push(bin.clone());
+                push_unique_dir(&mut dirs, bin.clone());
                 let git_cmd = bin.join("git").join("cmd");
                 if git_cmd.is_dir() {
-                    dirs.push(git_cmd);
+                    push_unique_dir(&mut dirs, git_cmd);
                 }
+            }
+            let ffmpeg_bin = dir.join("sdk").join("ffmpeg").join("bin");
+            if ffmpeg_bin.is_dir() {
+                push_unique_dir(&mut dirs, ffmpeg_bin);
             }
         }
     }
     if let Some(existing) = std::env::var_os("PATH") {
-        dirs.extend(std::env::split_paths(&existing));
+        for p in std::env::split_paths(&existing) {
+            push_unique_dir(&mut dirs, p);
+        }
     }
     dirs
 }

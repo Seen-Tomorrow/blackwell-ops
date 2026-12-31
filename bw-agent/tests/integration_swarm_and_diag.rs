@@ -189,6 +189,8 @@ async fn native_swarm_pins_root_s0_specialist_s1_and_workers_on_worker_engine() 
             slot_ctx: 65_536,
             reasoning_levels: vec![],
             vision: false,
+            video: false,
+            audio: false,
         },
         SeatSpec {
             seat_id: "seat:1".into(),
@@ -200,6 +202,8 @@ async fn native_swarm_pins_root_s0_specialist_s1_and_workers_on_worker_engine() 
             slot_ctx: 32_768,
             reasoning_levels: vec![],
             vision: false,
+            video: false,
+            audio: false,
         },
     ];
 
@@ -388,7 +392,7 @@ async fn tier2_llm_compaction_summarizes_middle_history_preserving_system_and_ta
     for i in 0..10 {
         msgs.push(ChatMessage::User {
             content: format!("step {i} user message"),
-            images: Vec::new(),
+            attachments: Vec::new(),
         });
         msgs.push(ChatMessage::Assistant {
             content: Some(format!("step {i} assistant answer")),

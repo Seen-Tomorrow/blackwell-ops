@@ -15,6 +15,11 @@ pub const DEFAULT_SCCACHE_VERSION: &str = "v0.21.0";
 pub const DEFAULT_SCCACHE_WIN_SHA256: &str =
     "1a2b19e68170ce500784a9d252c2a63eeca37fe5649bccb6a6bc681072241a34";
 
+pub const DEFAULT_FFMPEG_VERSION: &str = "9.1";
+pub const DEFAULT_FFMPEG_SIZE_BYTES: u64 = 36_671_021;
+pub const DEFAULT_FFMPEG_WIN64_SHA256: &str =
+    "835b9a733445ba7a56a37a26cf7bde84e2f3ce7da2a8ec984276bb2abb1b922c";
+
 pub fn parse_cmake_sha256_txt(text: &str, filename: &str) -> Option<String> {
     for line in text.lines() {
         let trimmed = line.trim();
@@ -136,6 +141,38 @@ pub fn prune_cmake_dir(cmake_root: &Path) {
     }
 }
 
+pub fn resolve_ffmpeg_archive() -> ResolvedArchive {
+    ResolvedArchive {
+        id: format!("ffmpeg-{DEFAULT_FFMPEG_VERSION}"),
+        vendor: "GyanD / FFmpeg".to_string(),
+        license_notice: "GPL-3.0 (FFmpeg Windows Essentials)".to_string(),
+        url: format!(
+            "https://github.com/GyanD/codexffmpeg/releases/download/{DEFAULT_FFMPEG_VERSION}/ffmpeg-{DEFAULT_FFMPEG_VERSION}-essentials_build.7z"
+        ),
+        filename: format!("ffmpeg-{DEFAULT_FFMPEG_VERSION}-essentials_build.7z"),
+        sha256: DEFAULT_FFMPEG_WIN64_SHA256.to_string(),
+        size_bytes: DEFAULT_FFMPEG_SIZE_BYTES,
+        kind: ArchiveKind::SevenZip,
+        extract_rel_dir: "ffmpeg".to_string(),
+        strip_top_dir: true,
+    }
+}
+
+/// Remove `doc/`, `presets/`, and `bin/ffplay.exe` from extracted FFmpeg root while
+/// keeping `bin/ffmpeg.exe`, `bin/ffprobe.exe`, and licenses.
+pub fn prune_ffmpeg_dir(ffmpeg_root: &Path) {
+    for sub in ["doc", "presets"] {
+        let p = ffmpeg_root.join(sub);
+        if p.is_dir() {
+            let _ = std::fs::remove_dir_all(p);
+        }
+    }
+    let ffplay = ffmpeg_root.join("bin").join("ffplay.exe");
+    if ffplay.is_file() {
+        let _ = std::fs::remove_file(ffplay);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -146,10 +183,34 @@ mod tests {
             DEFAULT_CMAKE_WIN64_SHA256,
             DEFAULT_NINJA_WIN_SHA256,
             DEFAULT_SCCACHE_WIN_SHA256,
+            DEFAULT_FFMPEG_WIN64_SHA256,
         ] {
             assert_eq!(pin.len(), 64);
             assert!(pin.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
         }
+    }
+
+    #[test]
+    fn prune_ffmpeg_dir_drops_docs_presets_and_ffplay_but_keeps_ffmpeg_and_ffprobe() {
+        let dir = std::env::temp_dir().join(format!("bw-prune-ffmpeg-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        std::fs::create_dir_all(dir.join("doc")).unwrap();
+        std::fs::create_dir_all(dir.join("presets")).unwrap();
+        std::fs::write(dir.join("bin/ffmpeg.exe"), b"ff").unwrap();
+        std::fs::write(dir.join("bin/ffprobe.exe"), b"fp").unwrap();
+        std::fs::write(dir.join("bin/ffplay.exe"), b"pl").unwrap();
+        std::fs::write(dir.join("LICENSE"), b"gpl").unwrap();
+
+        prune_ffmpeg_dir(&dir);
+
+        assert!(dir.join("bin/ffmpeg.exe").is_file());
+        assert!(dir.join("bin/ffprobe.exe").is_file());
+        assert!(dir.join("LICENSE").is_file());
+        assert!(!dir.join("bin/ffplay.exe").exists());
+        assert!(!dir.join("doc").exists());
+        assert!(!dir.join("presets").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

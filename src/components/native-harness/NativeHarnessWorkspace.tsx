@@ -8,8 +8,20 @@ import {
   type ClipboardEvent,
   type KeyboardEvent,
 } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { useSoftwareUpdates } from "../../context/SoftwareUpdatesContext";
+import { useDownloadTasks } from "../../hooks/useDownloadTasks";
 import { useTauriListen } from "../../hooks/useTauriListen";
-import { openWorkspaceFolderDialog, type HarnessThreadState } from "../../lib/harnessClient";
+import { loadCatalogEndpoints, type EndpointSet } from "../../lib/catalogQuickAccess";
+import { EVENTS } from "../../lib/events";
+import { deriveHarnessSeats } from "../../lib/harnessBinding";
+import { setHarnessWorkspaceSessionOpen } from "../../lib/harnessRunningStore";
+import {
+  formatRelativeAge,
+  openWorkspaceFolderDialog,
+  type HarnessThreadState,
+  type HarnessTokenUsage,
+} from "../../lib/harnessTypes";
 import {
   applyNativeAgentEvent,
   buildEntriesFromMessages,
@@ -20,14 +32,20 @@ import {
   nativeHarnessExportMetrics,
   nativeHarnessListFiles,
   nativeHarnessListSeats,
+  nativeHarnessMediaPreview,
+  nativeHarnessPickMediaFiles,
+  nativeHarnessReadClipboardFiles,
   nativeHarnessRespondApproval,
   nativeHarnessSessionCompact,
   nativeHarnessSessionCreate,
   nativeHarnessSessionDelete,
+  nativeHarnessSessionFork,
   nativeHarnessSessionList,
   nativeHarnessSessionLoad,
   nativeHarnessSetPolicy,
   nativeHarnessSetSwarmMode,
+  nativeHarnessStageClipboardBytes,
+  nativeHarnessStageMediaPaths,
   nativeHarnessStatus,
   nativeHarnessSubagentCancel,
   nativeHarnessTurnCancel,
@@ -38,19 +56,30 @@ import {
   type NativeApprovalPrompt,
   type NativeEventEnvelope,
   type NativeHarnessStatus,
+  type NativeMediaAttachment,
   type NativePolicyMode,
   type NativeSeatTarget,
   type NativeSessionMeta,
   type NativeSessionView,
+  type NativeStagedMediaItem,
   type NativeSwarmMode,
   type NativeTimelineEntry,
   type NativeToolPackPolicy,
   type NativeTurnCheckpoint,
 } from "../../lib/nativeHarnessClient";
-import { KEYS, readStorage, writeStorage } from "../../lib/storage";
+import {
+  KEYS,
+  readJsonStorage,
+  readStorage,
+  subscribeStorage,
+  writeJsonStorage,
+  writeStorage,
+} from "../../lib/storage";
 import type { StackEntry } from "../../lib/types";
 import HarnessFusionStrip from "../HarnessFusionStrip";
+import HarnessCtxGauge from "../harness/HarnessCtxGauge";
 import HarnessMarkdown from "../harness/HarnessMarkdown";
+import { WinDiagBatchView } from "../harness/WinInstrumentWidget";
 import NativeDiffDrawer from "./NativeDiffDrawer";
 import NativeSettingsPopover from "./NativeSettingsPopover";
 import styles from "./NativeHarnessWorkspace.module.css";
@@ -66,7 +95,13 @@ type SlashCommand = {
 };
 
 const SLASH_COMMANDS: SlashCommand[] = [
-  { cmd: "/diag", desc: "1-turn Win32 hardware, OS, GPU & process triage (win_diag_batch)" },
+  { cmd: "/diag", desc: "1-turn Win32 events, hw, disk, services, ports & NIC triage (win_diag_batch)" },
+  { cmd: "/gpu-triage", desc: "Triage GPU TDRs, driver crashes, WHEA errors & BSODs" },
+  { cmd: "/storage-triage", desc: "Triage NVMe/SATA/USB health, SMART wear & storage errors" },
+  { cmd: "/net-triage", desc: "Triage NIC link state, DNS/TCP latency, ports & firewall rules" },
+  { cmd: "/fork", desc: "Fork the active session into a new branch" },
+  { cmd: "/plan", desc: "Plan step-by-step with update_plan before editing" },
+  { cmd: "/flux", desc: "Fan out parallel subtasks across subagent slots" },
   { cmd: "/compact", desc: "Run KV-aware context compaction on the active session" },
   { cmd: "/diff", desc: "Toggle zero-git Checkpoints & Diffs drawer" },
   { cmd: "/undo", desc: "Revert the latest file-editing turn checkpoint" },
@@ -75,7 +110,159 @@ const SLASH_COMMANDS: SlashCommand[] = [
 ];
 
 const WIN_DIAG_PROMPT =
-  "Run a single win_diag_batch covering sys_info, processes (top 10 by memory), disk_space, and net_ports, then summarize Windows host health, GPU/memory pressure, and any anomalies concisely.";
+  "Run a single win_diag_batch covering events (System, Critical/Error/Warning), hw_tree (problems_only: true), disk_health, services, ports, and net_adapters, then summarize Windows host health and any anomalies concisely.";
+
+const GPU_TRIAGE_PROMPT =
+  "Run win_diag_batch with events (System, last 24h, levels Critical/Error/Warning for nvlddmkm, Display, WHEA-Logger, BugCheck, Kernel-Power) and hw_tree (filter: Display + problems_only: true). If a driver or DLL is implicated, inspect it with pe_inspect. Summarize root cause and concrete remediation steps.";
+
+const STORAGE_TRIAGE_PROMPT =
+  "Run win_diag_batch with disk_health, events (System for disk, stornvme, ntfs, USBXHCI), and hw_tree (problems_only: true). If a file is locked, run who_locks. Summarize storage health, wear, and anomalies.";
+
+const NET_TRIAGE_PROMPT =
+  "Run win_diag_batch with net_adapters, net_diag (host: 1.1.1.1), ports, firewall_rules, and events (System for NIC/Tcpip/DNS errors). Summarize link state, latency, and any blocks.";
+
+function formatApprovalHuman(req: NativeApprovalPrompt): {
+  badge: string;
+  headline: string;
+  targets: string[];
+  rawCmd: string | null;
+} {
+  const args = (req.args && typeof req.args === "object"
+    ? (req.args as Record<string, unknown>)
+    : {}) as Record<string, unknown>;
+  const isRecycle = req.toolName === "win_maint" && args.action === "recycle";
+
+  if (isRecycle) {
+    const targets: string[] = [];
+    if (typeof args.path === "string" && args.path.trim()) targets.push(args.path.trim());
+    if (Array.isArray(args.paths)) {
+      for (const p of args.paths) {
+        if (typeof p === "string" && p.trim()) targets.push(p.trim());
+      }
+    }
+    const count = targets.length || 1;
+    return {
+      badge: "RECYCLE BIN",
+      headline:
+        count === 1
+          ? "Agent wants to move 1 item to the Recycle Bin (recoverable)"
+          : `Agent wants to move ${count.toLocaleString()} items to the Recycle Bin (recoverable)`,
+      targets,
+      rawCmd: null,
+    };
+  }
+
+  let raw = req.summary;
+  if (req.toolName === "exec_batch" && Array.isArray(args.cmds)) {
+    raw = args.cmds
+      .filter((c): c is string => typeof c === "string")
+      .join("\n");
+  } else if (typeof args.command === "string" && args.command.trim()) {
+    raw = args.command;
+  }
+
+  const pathMatches = raw.match(/[A-Za-z]:\\[^\s'";|&)]+/g) ?? [];
+  const targets = Array.from(
+    new Set(
+      pathMatches
+        .map((p) => p.replace(/\\\\/g, "\\"))
+        .filter((p) => !/\\powershell\\7\\pwsh\.exe$/i.test(p) && !/\\windowspowershell\\/i.test(p)),
+    ),
+  );
+
+  const r = req.reason.toLowerCase();
+  let headline = `Agent wants to run a protected ${req.toolName} action`;
+  if (r.includes("file delete") || r.includes("rm/unlink") || r.includes("directory delete")) {
+    headline = "Agent wants to permanently delete files (cannot be undone)";
+  } else if (r.includes("registry")) {
+    headline = "Agent wants to modify or delete Windows Registry entries";
+  } else if (r.includes("disk")) {
+    headline = "Agent wants to modify disks or partitions";
+  } else if (r.includes("service") || r.includes("boot")) {
+    headline = "Agent wants to modify a Windows service or system entry";
+  } else if (r.includes("firewall")) {
+    headline = "Agent wants to modify a firewall or network rule";
+  } else if (r.includes("git")) {
+    headline = "Agent wants to run a destructive Git command";
+  }
+
+  return {
+    badge: `GUARD · ${req.reason || req.toolName}`,
+    headline,
+    targets,
+    rawCmd: raw || null,
+  };
+}
+
+const ApprovalBanner = memo(function ApprovalBanner({
+  req,
+  onRespond,
+}: {
+  req: NativeApprovalPrompt;
+  onRespond: (approved: boolean, applyToTurn: boolean) => void;
+}) {
+  const [showRaw, setShowRaw] = useState(false);
+  const info = useMemo(() => formatApprovalHuman(req), [req]);
+
+  return (
+    <div className={styles.approvalBanner} data-native-approval-banner="">
+      <div className={styles.approvalInfo}>
+        <span className={styles.approvalBadge}>{info.badge}</span>
+        <span className={styles.approvalHeadline}>{info.headline}</span>
+        {info.targets.length > 0 && (
+          <div className={styles.approvalTargets}>
+            {info.targets.slice(0, 6).map((t, i) => (
+              <span key={i} className={styles.approvalTarget} title={t}>
+                {t}
+              </span>
+            ))}
+            {info.targets.length > 6 && (
+              <span className={styles.approvalMore}>+{info.targets.length - 6} more</span>
+            )}
+          </div>
+        )}
+        {info.rawCmd && (
+          <>
+            <button
+              type="button"
+              className={styles.approvalRawToggle}
+              onClick={() => setShowRaw((v) => !v)}
+            >
+              {showRaw ? "▾ Hide command" : "▸ Show command"}
+            </button>
+            {showRaw && <pre className={styles.approvalRaw}>{info.rawCmd}</pre>}
+          </>
+        )}
+      </div>
+      <div className={styles.headerCluster}>
+        <button
+          type="button"
+          className={`${styles.actionBtn} ${styles.primaryBtn}`}
+          data-native-approve=""
+          onClick={() => onRespond(true, false)}
+        >
+          ALLOW ONCE
+        </button>
+        <button
+          type="button"
+          className={styles.actionBtn}
+          title={`Allow ${req.toolName} for the remainder of this turn`}
+          onClick={() => onRespond(true, true)}
+        >
+          ALLOW FOR TURN
+        </button>
+        <button
+          type="button"
+          className={`${styles.actionBtn} ${styles.dangerBtn}`}
+          data-native-deny=""
+          onClick={() => onRespond(false, false)}
+        >
+          DENY
+        </button>
+      </div>
+    </div>
+  );
+});
 
 function shortPath(p: string): string {
   const clean = p.replace(/[\\/]+$/, "");
@@ -115,46 +302,160 @@ function renderInlineDiff(diff: string) {
   });
 }
 
-async function downscaleImageToDataUrl(file: Blob): Promise<string> {
-  const rawUrl = await new Promise<string>((resolve, reject) => {
+const MAX_MEDIA_ATTACHMENTS = 8;
+const PREVIEW_CACHE_MAX = 64;
+const mediaPreviewCache = new Map<string, string | null>();
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10_240 ? 1 : 0)} KB`;
+  if (bytes < 1024 * 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB`;
+  }
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function fileExtLabel(name: string, mime: string): string {
+  const dot = name.lastIndexOf(".");
+  if (dot >= 0 && dot < name.length - 1) {
+    return name.slice(dot + 1).toUpperCase().slice(0, 6);
+  }
+  const slash = mime.indexOf("/");
+  if (slash >= 0 && slash < mime.length - 1) {
+    return mime.slice(slash + 1).toUpperCase().replace("X-MATROSKA", "MKV").slice(0, 6);
+  }
+  return "BIN";
+}
+
+function seatCapsLabel(s: NativeSeatTarget): string {
+  const flags: string[] = [];
+  if (s.vision && s.video) flags.push("VIS+VID");
+  else if (s.vision) flags.push("VIS");
+  if (s.audio) flags.push("AUD");
+  return flags.length > 0 ? ` · ${flags.join("+")}` : "";
+}
+
+async function fileToBase64Payload(blob: Blob): Promise<string> {
+  const dataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result ?? ""));
-    reader.onerror = () => reject(new Error("Failed to read image"));
-    reader.readAsDataURL(file);
+    reader.onerror = () => reject(new Error("Failed to read clipboard media"));
+    reader.readAsDataURL(blob);
   });
-  return new Promise<string>((resolve) => {
-    const img = new Image();
-    img.onload = () => {
-      const maxEdge = 2048;
-      let { width, height } = img;
-      if (width > maxEdge || height > maxEdge) {
-        const scale = maxEdge / Math.max(width, height);
-        width = Math.max(1, Math.round(width * scale));
-        height = Math.max(1, Math.round(height * scale));
-      }
-      const canvas = document.createElement("canvas");
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) {
-        resolve(rawUrl);
-        return;
-      }
-      ctx.drawImage(img, 0, 0, width, height);
-      const out = canvas.toDataURL("image/jpeg", 0.88);
-      canvas.width = 0;
-      canvas.height = 0;
-      resolve(out);
-    };
-    img.onerror = () => resolve(rawUrl);
-    img.src = rawUrl;
-  });
+  const comma = dataUrl.indexOf(",");
+  return comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl;
 }
+
+function setCachedPreview(source: string, url: string | null) {
+  if (mediaPreviewCache.size >= PREVIEW_CACHE_MAX) {
+    const firstKey = mediaPreviewCache.keys().next().value;
+    if (firstKey !== undefined) mediaPreviewCache.delete(firstKey);
+  }
+  mediaPreviewCache.set(source, url);
+}
+
+const MediaAttachmentTile = memo(function MediaAttachmentTile({
+  attachment,
+  previewDataUrl,
+  onRemove,
+}: {
+  attachment: NativeMediaAttachment;
+  previewDataUrl?: string | null;
+  onRemove?: () => void;
+}) {
+  const [lazyPreview, setLazyPreview] = useState<string | null>(() => {
+    if (previewDataUrl) return previewDataUrl;
+    if (attachment.source.startsWith("data:") && attachment.kind === "image") {
+      return attachment.source;
+    }
+    return mediaPreviewCache.get(attachment.source) ?? null;
+  });
+
+  useEffect(() => {
+    if (previewDataUrl) {
+      setLazyPreview(previewDataUrl);
+      return;
+    }
+    if (attachment.kind !== "image") return;
+    if (attachment.source.startsWith("data:")) {
+      setLazyPreview(attachment.source);
+      return;
+    }
+    if (mediaPreviewCache.has(attachment.source)) {
+      setLazyPreview(mediaPreviewCache.get(attachment.source) ?? null);
+      return;
+    }
+    let cancelled = false;
+    void nativeHarnessMediaPreview(attachment.source)
+      .then((url) => {
+        setCachedPreview(attachment.source, url);
+        if (!cancelled) setLazyPreview(url);
+      })
+      .catch(() => {
+        setCachedPreview(attachment.source, null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [attachment.kind, attachment.source, previewDataUrl]);
+
+  const title = `${attachment.name} (${attachment.mime} · ${formatBytes(attachment.sizeBytes)})`;
+  if (attachment.kind === "image" && lazyPreview) {
+    return (
+      <span className={styles.thumbWrap} title={title}>
+        <img src={lazyPreview} alt={attachment.name} className={styles.thumbImg} />
+        {onRemove && (
+          <button
+            type="button"
+            className={styles.thumbRemove}
+            title="Remove attachment"
+            onClick={onRemove}
+          >
+            ×
+          </button>
+        )}
+      </span>
+    );
+  }
+
+  const ext = fileExtLabel(attachment.name, attachment.mime);
+  const isVideo = attachment.kind === "video";
+  return (
+    <span className={styles.mediaChip} title={title}>
+      <span className={`${styles.mediaKindBadge} ${isVideo ? styles.mediaKindVideo : ""}`}>
+        {isVideo ? "VID" : "IMG"} · {ext}
+      </span>
+      <span className={styles.mediaChipMeta}>
+        <span className={styles.mediaChipName}>{attachment.name}</span>
+        <span className={styles.mediaChipSize}>{formatBytes(attachment.sizeBytes)}</span>
+      </span>
+      {onRemove && (
+        <button
+          type="button"
+          className={styles.mediaChipRemove}
+          title="Remove attachment"
+          onClick={onRemove}
+        >
+          ×
+        </button>
+      )}
+    </span>
+  );
+});
 
 type NativeToolEntry = Extract<NativeTimelineEntry, { kind: "tool" }>;
 
 const NativeToolCard = memo(function NativeToolCard({ entry }: { entry: NativeToolEntry }) {
-  const [open, setOpen] = useState(false);
+  const isWinDiag = entry.toolName === "win_diag_batch";
+  const [open, setOpen] = useState(() => isWinDiag && entry.status === "ok" && Boolean(entry.output));
+  const userToggledRef = useRef(false);
+
+  useEffect(() => {
+    if (isWinDiag && entry.status === "ok" && entry.output && !userToggledRef.current) {
+      setOpen(true);
+    }
+  }, [isWinDiag, entry.status, entry.output]);
+
   const toneClass =
     entry.status === "error"
       ? styles.toolCardError
@@ -168,10 +469,22 @@ const NativeToolCard = memo(function NativeToolCard({ entry }: { entry: NativeTo
   return (
     <details
       className={`${styles.toolCard} ${toneClass}`}
-      onToggle={(e) => setOpen(e.currentTarget.open)}
+      open={open}
+      onToggle={(e) => {
+        const next = e.currentTarget.open;
+        if (next !== open) {
+          userToggledRef.current = true;
+          setOpen(next);
+        }
+      }}
     >
       <summary className={styles.toolSummary}>
         <span className={styles.toolName}>{entry.toolName}</span>
+        {entry.status === "blocked" && entry.guardReason && (
+          <span className={styles.toolGuardPill} title={entry.guardReason}>
+            GUARD BLOCKED
+          </span>
+        )}
         <span className={styles.toolArgs}>{entry.summary}</span>
         <span>
           {entry.status === "running"
@@ -184,9 +497,15 @@ const NativeToolCard = memo(function NativeToolCard({ entry }: { entry: NativeTo
       {open &&
         (renderedDiff ? (
           <pre className={styles.toolBody}>{renderedDiff}</pre>
-        ) : (
-          entry.output && <pre className={styles.toolBody}>{entry.output}</pre>
-        ))}
+        ) : entry.output ? (
+          isWinDiag ? (
+            <div className={styles.toolBody}>
+              <WinDiagBatchView output={entry.output} />
+            </div>
+          ) : (
+            <pre className={styles.toolBody}>{entry.output}</pre>
+          )
+        ) : null)}
     </details>
   );
 });
@@ -198,8 +517,30 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
   const [reasoningEffort, setReasoningEffort] = useState<string>("");
   const [thinkingBudget, setThinkingBudget] = useState<number | null>(null);
   const [workspaceCwd, setWorkspaceCwd] = useState<string>(
-    () => readStorage(KEYS.nativeHarnessLastWorkspace) ?? "",
+    () => readStorage(KEYS.harnessLastWorkspace) ?? "",
   );
+  const [catalogEndpoints, setCatalogEndpoints] = useState<EndpointSet>(() =>
+    loadCatalogEndpoints(),
+  );
+  const [showThinking, setShowThinking] = useState<boolean>(
+    () => readStorage(KEYS.harnessShowThinking) !== "0",
+  );
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
+    const saved = Number(readStorage(KEYS.harnessSidebarWidth));
+    return Number.isFinite(saved) && saved >= 180 && saved <= 420 ? saved : 236;
+  });
+  const [chatFontSize, setChatFontSize] = useState<number>(() => {
+    const saved = Number(readStorage(KEYS.harnessChatFontSize));
+    return Number.isFinite(saved) && saved >= 11 && saved <= 20 ? saved : 14;
+  });
+  const [pinnedIds, setPinnedIds] = useState<string[]>(() => {
+    const saved = readJsonStorage<string[]>(KEYS.harnessPinnedThreads);
+    return Array.isArray(saved) ? saved.filter((id) => typeof id === "string") : [];
+  });
+  const resizingRef = useRef<{ startX: number; startW: number } | null>(null);
+  const initialPrefsSyncedRef = useRef(false);
+
   const [sessionMetas, setSessionMetas] = useState<NativeSessionMeta[]>([]);
   const [sessions, setSessions] = useState<Record<string, NativeSessionView>>({});
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
@@ -209,25 +550,140 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
   const [diffOpen, setDiffOpen] = useState(false);
 
   const [draft, setDraft] = useState("");
-  const [attachedImages, setAttachedImages] = useState<string[]>([]);
+  const [attachedMedia, setAttachedMedia] = useState<NativeStagedMediaItem[]>([]);
+  const [mediaSeatId, setMediaSeatId] = useState<string>("");
+  const [dragActive, setDragActive] = useState<boolean>(false);
   const [atFiles, setAtFiles] = useState<string[]>([]);
   const [popupIndex, setPopupIndex] = useState(0);
 
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [infoBanner, setInfoBanner] = useState<string | null>(null);
+  const [startingFfmpeg, setStartingFfmpeg] = useState(false);
+
+  const { toolchain } = useSoftwareUpdates();
+  const toolchainTasks = useDownloadTasks("toolchain");
+  const ffmpegReady = Boolean(toolchain?.ffmpeg_ready);
+  const ffmpegTask = toolchainTasks.find(
+    (t) =>
+      t.quantType === "ffmpeg" &&
+      ["queued", "downloading", "paused", "scanning"].includes(t.status),
+  );
+  const ffmpegPct =
+    ffmpegTask && ffmpegTask.totalBytes > 0
+      ? Math.min(100, Math.round((ffmpegTask.downloadedBytes / ffmpegTask.totalBytes) * 100))
+      : null;
+
+  const handleInstallFfmpeg = useCallback(async () => {
+    setErrorBanner(null);
+    setStartingFfmpeg(true);
+    try {
+      await invoke("start_toolchain_download", { pack: "ffmpeg" });
+    } catch (err) {
+      setErrorBanner(typeof err === "string" ? err : String(err));
+    } finally {
+      setStartingFfmpeg(false);
+    }
+  }, []);
 
   const timelineScrollRef = useRef<HTMLDivElement | null>(null);
   const timelineEndRef = useRef<HTMLDivElement | null>(null);
   const stickToBottomRef = useRef<boolean>(true);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const visibleRef = useRef<boolean>(visible);
+  visibleRef.current = visible;
+
+  useEffect(() => {
+    if (!visible) setDragActive(false);
+  }, [visible]);
 
   const stackKey = useMemo(
     () => stack.map((e) => `${e.idx}:${e.status}:${e.port}:${e.parallel ?? 1}`).join("|"),
     [stack],
   );
 
+  useEffect(() => {
+    const reload = () => setCatalogEndpoints(loadCatalogEndpoints());
+    const unsub = subscribeStorage(KEYS.catalogQuickAccess, reload);
+    window.addEventListener(EVENTS.catalogEndpointsChanged, reload);
+    return () => {
+      unsub();
+      window.removeEventListener(EVENTS.catalogEndpointsChanged, reload);
+    };
+  }, []);
+
+  useEffect(() => {
+    setHarnessWorkspaceSessionOpen(Boolean(activeSessionId));
+    return () => {
+      setHarnessWorkspaceSessionOpen(false);
+    };
+  }, [activeSessionId]);
+
+  useEffect(() => {
+    const onMove = (e: MouseEvent) => {
+      const r = resizingRef.current;
+      if (!r) return;
+      const next = Math.min(420, Math.max(180, r.startW + (e.clientX - r.startX)));
+      setSidebarWidth(next);
+    };
+    const onUp = () => {
+      if (!resizingRef.current) return;
+      const finalW = sidebarWidth;
+      resizingRef.current = null;
+      document.body.style.userSelect = "";
+      document.body.style.cursor = "";
+      writeStorage(KEYS.harnessSidebarWidth, String(Math.round(finalW)));
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+    return () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+  }, [sidebarWidth]);
+
+  const updateChatFontSize = (next: number) => {
+    const clamped = Math.min(20, Math.max(11, Math.round(next)));
+    setChatFontSize(clamped);
+    writeStorage(KEYS.harnessChatFontSize, String(clamped));
+  };
+
+  const toggleShowThinking = () => {
+    const next = !showThinking;
+    setShowThinking(next);
+    writeStorage(KEYS.harnessShowThinking, next ? "1" : "0");
+  };
+
+  const togglePin = (sessionId: string) => {
+    setPinnedIds((prev) => {
+      const next = prev.includes(sessionId)
+        ? prev.filter((id) => id !== sessionId)
+        : [sessionId, ...prev];
+      writeJsonStorage(KEYS.harnessPinnedThreads, next);
+      return next;
+    });
+  };
+
   const refreshMetadata = useCallback(async () => {
     try {
+      if (!initialPrefsSyncedRef.current) {
+        initialPrefsSyncedRef.current = true;
+        const savedPolicy = readStorage(KEYS.harnessDeleteGuard);
+        const savedSwarm = readStorage(KEYS.harnessSwarmMode);
+        if (
+          savedPolicy === "readonly" ||
+          savedPolicy === "ask" ||
+          savedPolicy === "block" ||
+          savedPolicy === "allow"
+        ) {
+          await nativeHarnessSetPolicy({ mode: savedPolicy }).catch(() => {});
+        }
+        if (
+          savedSwarm === "worker_pool" ||
+          savedSwarm === "tiered" ||
+          savedSwarm === "brain_first"
+        ) {
+          await nativeHarnessSetSwarmMode(savedSwarm).catch(() => {});
+        }
+      }
       const [st, liveSeats, metas] = await Promise.all([
         nativeHarnessStatus(),
         nativeHarnessListSeats(),
@@ -266,6 +722,81 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
     () => seats.find((s) => s.seatId === selectedSeatId) ?? seats[0] ?? null,
     [seats, selectedSeatId],
   );
+  const visionSeats = useMemo(() => seats.filter((s) => s.vision), [seats]);
+  const videoSeats = useMemo(() => seats.filter((s) => s.video), [seats]);
+  const hasAttachedVideo = useMemo(
+    () => attachedMedia.some((m) => m.kind === "video"),
+    [attachedMedia],
+  );
+  const hasAttachedImage = useMemo(
+    () => attachedMedia.some((m) => m.kind === "image"),
+    [attachedMedia],
+  );
+  const capableMediaSeats = useMemo(
+    () => (hasAttachedVideo ? videoSeats : hasAttachedImage ? visionSeats : seats),
+    [hasAttachedVideo, hasAttachedImage, videoSeats, visionSeats, seats],
+  );
+
+  useEffect(() => {
+    if (capableMediaSeats.length === 0) {
+      if (mediaSeatId) setMediaSeatId("");
+      return;
+    }
+    if (activeSeat && capableMediaSeats.some((s) => s.seatId === activeSeat.seatId)) {
+      setMediaSeatId(activeSeat.seatId);
+      return;
+    }
+    if (!capableMediaSeats.some((s) => s.seatId === mediaSeatId)) {
+      setMediaSeatId(capableMediaSeats[0].seatId);
+    }
+  }, [activeSeat, capableMediaSeats, mediaSeatId]);
+
+  const effectiveSendSeat = useMemo(() => {
+    if (attachedMedia.length === 0) return activeSeat;
+    return capableMediaSeats.find((s) => s.seatId === mediaSeatId) ?? capableMediaSeats[0] ?? null;
+  }, [attachedMedia.length, activeSeat, capableMediaSeats, mediaSeatId]);
+
+  const mergeStagedMedia = useCallback((items: NativeStagedMediaItem[], rejected: string[]) => {
+    if (items.length > 0) {
+      setAttachedMedia((prev) => {
+        const seen = new Set(prev.map((m) => m.source.toLowerCase()));
+        const next = [...prev];
+        for (const item of items) {
+          const key = item.source.toLowerCase();
+          if (seen.has(key)) continue;
+          seen.add(key);
+          next.push(item);
+          if (next.length >= MAX_MEDIA_ATTACHMENTS) break;
+        }
+        return next;
+      });
+    }
+    if (rejected.length > 0) {
+      setErrorBanner(`Skipped media: ${rejected.join(" · ")}`);
+    }
+  }, []);
+
+  useTauriListen<{ paths?: string[] }>("tauri://drag-enter", (payload) => {
+    if (!visibleRef.current) return;
+    if (payload?.paths && payload.paths.length > 0) {
+      setDragActive(true);
+    }
+  });
+
+  useTauriListen("tauri://drag-leave", () => {
+    setDragActive(false);
+  });
+
+  useTauriListen<{ paths?: string[] }>("tauri://drag-drop", (payload) => {
+    setDragActive(false);
+    if (!visibleRef.current) return;
+    const paths = payload?.paths;
+    if (!paths || paths.length === 0) return;
+    setErrorBanner(null);
+    void nativeHarnessStageMediaPaths(paths)
+      .then((res) => mergeStagedMedia(res.items, res.rejected))
+      .catch((err) => setErrorBanner(String(err)));
+  });
 
   useEffect(() => {
     if (!activeSeat || activeSeat.reasoningLevels.length === 0) {
@@ -292,6 +823,7 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
           toolName: req.toolName,
           reason: req.reason,
           summary: req.summary,
+          args: req.args,
         },
       ]);
     } else if (env.event.type === "approvalResolved") {
@@ -423,7 +955,7 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
       const picked = await openWorkspaceFolderDialog();
       if (picked) {
         setWorkspaceCwd(picked);
-        writeStorage(KEYS.nativeHarnessLastWorkspace, picked);
+        writeStorage(KEYS.harnessLastWorkspace, picked);
       }
     } catch (err) {
       setErrorBanner(String(err));
@@ -437,7 +969,7 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
       if (!picked) return null;
       cwd = picked;
       setWorkspaceCwd(picked);
-      writeStorage(KEYS.nativeHarnessLastWorkspace, picked);
+      writeStorage(KEYS.harnessLastWorkspace, picked);
     }
     const detail = await nativeHarnessSessionCreate({
       cwd,
@@ -505,6 +1037,39 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
       setSessions((prev) => ({ ...prev, [view.id]: view }));
       setWorkspaceCwd(detail.meta.cwd);
       setCheckpoints(detail.checkpoints ?? []);
+    } catch (err) {
+      setErrorBanner(String(err));
+    }
+  };
+
+  const handleForkSession = async (sessionId: string) => {
+    setErrorBanner(null);
+    setInfoBanner(null);
+    try {
+      const detail = await nativeHarnessSessionFork(sessionId);
+      const restoredPlan = extractLatestPlanFromMessages(detail.messages);
+      const view: NativeSessionView = {
+        id: detail.meta.id,
+        title: detail.meta.title,
+        cwd: detail.meta.cwd,
+        seatId: detail.meta.seatId,
+        status: "idle",
+        activeTurnId: null,
+        entries: buildEntriesFromMessages(detail.messages),
+        subagents: {},
+        plan: restoredPlan.steps,
+        planExplanation: restoredPlan.explanation,
+        lastMetrics: detail.lastMetrics ?? null,
+        slotCtx: detail.meta.slotCtx,
+        updatedAtMs: detail.meta.updatedAtMs,
+      };
+      setSessions((prev) => ({ ...prev, [view.id]: view }));
+      setActiveSessionId(view.id);
+      setWatchedAgentId("root");
+      setCheckpoints([]);
+      const metas = await nativeHarnessSessionList();
+      setSessionMetas(metas);
+      setInfoBanner(`Forked session into "${detail.meta.title}".`);
     } catch (err) {
       setErrorBanner(String(err));
     }
@@ -617,7 +1182,11 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
     }
   };
 
-  const startTurnWithText = async (prompt: string, images: string[]) => {
+  const startTurnWithText = async (
+    prompt: string,
+    attachments: NativeMediaAttachment[],
+    targetSeatId?: string,
+  ) => {
     setErrorBanner(null);
     setInfoBanner(null);
     setWatchedAgentId("root");
@@ -637,11 +1206,11 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
       await nativeHarnessTurnStart({
         sessionId: targetId,
         userText: prompt,
-        seatId: activeSeat?.seatId,
+        seatId: targetSeatId ?? activeSeat?.seatId,
         reasoningEffort: reasoningEffort || null,
         reasoningBudgetTokens: thinkingBudget,
         enableThinking: thinkingBudget === 0 ? false : null,
-        images: images.length > 0 ? images : undefined,
+        attachments: attachments.length > 0 ? attachments : undefined,
       });
     } catch (err) {
       setErrorBanner(String(err));
@@ -653,6 +1222,40 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
     if (clean === "/diag") {
       setDraft("");
       await startTurnWithText(WIN_DIAG_PROMPT, []);
+      return true;
+    }
+    if (clean === "/gpu-triage") {
+      setDraft("");
+      await startTurnWithText(GPU_TRIAGE_PROMPT, []);
+      return true;
+    }
+    if (clean === "/storage-triage") {
+      setDraft("");
+      await startTurnWithText(STORAGE_TRIAGE_PROMPT, []);
+      return true;
+    }
+    if (clean === "/net-triage") {
+      setDraft("");
+      await startTurnWithText(NET_TRIAGE_PROMPT, []);
+      return true;
+    }
+    if (clean === "/fork") {
+      setDraft("");
+      if (activeSessionId) {
+        await handleForkSession(activeSessionId);
+      } else {
+        setInfoBanner("No active session to fork.");
+      }
+      return true;
+    }
+    if (clean === "/plan") {
+      setDraft("Create a concise step-by-step plan using update_plan before making any edits: ");
+      return true;
+    }
+    if (clean === "/flux") {
+      setDraft(
+        "Fan out independent subtasks in parallel using spawn_agents (explorer for read-only recon, worker for scoped edits/tests), then call wait_agents: ",
+      );
       return true;
     }
     if (clean === "/compact") {
@@ -705,22 +1308,40 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
 
   const handleSend = async () => {
     const prompt = draft.trim();
-    if (!prompt && attachedImages.length === 0) return;
+    if (!prompt && attachedMedia.length === 0) return;
 
     if (activeSession?.status === "active") {
       await handleSteer();
       return;
     }
 
-    if (prompt.startsWith("/") && attachedImages.length === 0) {
+    if (prompt.startsWith("/") && attachedMedia.length === 0) {
       const handled = await executeSlashCommand(prompt);
       if (handled) return;
     }
 
-    const imagesToSend = [...attachedImages];
+    if (attachedMedia.length > 0 && !effectiveSendSeat) {
+      setErrorBanner(
+        hasAttachedVideo && visionSeats.length > 0
+          ? ffmpegReady
+            ? "Portable FFmpeg is installed — restart the vision engine seat in OPS so llama-server enables video."
+            : "Portable FFmpeg (35 MB) is required for llama-server NVDEC video ingest."
+          : "VISION is disabled on running engines — enable VISION (mmproj) on a seat in OPS to send media.",
+      );
+      return;
+    }
+
+    const mediaToSend: NativeMediaAttachment[] = attachedMedia.map((m) => ({
+      kind: m.kind,
+      mime: m.mime,
+      name: m.name,
+      sizeBytes: m.sizeBytes,
+      source: m.source,
+    }));
+    const targetSeatId = effectiveSendSeat?.seatId ?? activeSeat?.seatId;
     setDraft("");
-    setAttachedImages([]);
-    await startTurnWithText(prompt || "Inspect the attached image(s).", imagesToSend);
+    setAttachedMedia([]);
+    await startTurnWithText(prompt || "Inspect the attached media.", mediaToSend, targetSeatId);
   };
 
   const handleHardCancel = async () => {
@@ -752,6 +1373,7 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
   };
 
   const handlePolicyChange = async (mode: NativePolicyMode) => {
+    writeStorage(KEYS.harnessDeleteGuard, mode);
     try {
       const updated = await nativeHarnessSetPolicy({ mode });
       setStatus(updated);
@@ -761,6 +1383,7 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
   };
 
   const handleSwarmModeChange = async (mode: NativeSwarmMode) => {
+    writeStorage(KEYS.harnessSwarmMode, mode);
     try {
       const updated = await nativeHarnessSetSwarmMode(mode);
       setStatus(updated);
@@ -795,12 +1418,17 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
     }
   };
 
-  const handleApproval = async (req: NativeApprovalPrompt, approved: boolean) => {
+  const handleApproval = async (
+    req: NativeApprovalPrompt,
+    approved: boolean,
+    applyToTurn = false,
+  ) => {
     try {
       await nativeHarnessRespondApproval({
         requestId: req.requestId,
         approved,
         reason: approved ? undefined : "Declined by operator",
+        applyToTurn,
       });
       setPendingApprovals((prev) => prev.filter((p) => p.requestId !== req.requestId));
     } catch (err) {
@@ -809,32 +1437,67 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
   };
 
   const handlePaste = async (e: ClipboardEvent<HTMLTextAreaElement>) => {
-    if (!activeSeat?.vision) return;
-    const items = Array.from(e.clipboardData.items).filter((i) => i.type.startsWith("image/"));
-    if (items.length === 0) return;
-    e.preventDefault();
-    const urls: string[] = [];
-    for (const item of items) {
+    // Synchronously extract clipboard File objects before any await (WebView clears
+    // DataTransferItemList once the paste handler yields).
+    const directFiles: File[] = [];
+    for (const item of Array.from(e.clipboardData.items ?? [])) {
+      if (item.kind !== "file") continue;
+      if (!item.type.startsWith("image/") && !item.type.startsWith("video/")) continue;
       const blob = item.getAsFile();
-      if (blob) {
-        urls.push(await downscaleImageToDataUrl(blob));
+      if (blob) directFiles.push(blob);
+    }
+    if (directFiles.length === 0) {
+      for (const file of Array.from(e.clipboardData.files ?? [])) {
+        if (file.type.startsWith("image/") || file.type.startsWith("video/")) {
+          directFiles.push(file);
+        }
       }
     }
-    if (urls.length > 0) {
-      setAttachedImages((prev) => [...prev, ...urls].slice(0, 4));
+
+    if (directFiles.length > 0) {
+      e.preventDefault();
+      setErrorBanner(null);
+      const staged: NativeStagedMediaItem[] = [];
+      const rejected: string[] = [];
+      for (const file of directFiles.slice(0, MAX_MEDIA_ATTACHMENTS)) {
+        try {
+          const dataBase64 = await fileToBase64Payload(file);
+          const item = await nativeHarnessStageClipboardBytes({
+            mime: file.type,
+            name: file.name || null,
+            dataBase64,
+          });
+          staged.push(item);
+        } catch (err) {
+          rejected.push(`${file.name || "clipboard media"}: ${String(err)}`);
+        }
+      }
+      mergeStagedMedia(staged, rejected);
+      return;
+    }
+
+    // No raw image/video bytes in clipboard — check Win32 CF_HDROP for files copied in Explorer.
+    const plainText = e.clipboardData.getData("text/plain");
+    if (!plainText) {
+      void nativeHarnessReadClipboardFiles()
+        .then((res) => {
+          if (res.items.length > 0 || res.rejected.length > 0) {
+            mergeStagedMedia(res.items, res.rejected);
+          }
+        })
+        .catch(() => {});
     }
   };
 
-  const handleAttachImageFiles = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
-    const urls: string[] = [];
-    for (const file of Array.from(files)) {
-      if (file.type.startsWith("image/")) {
-        urls.push(await downscaleImageToDataUrl(file));
+  const handlePickMedia = async () => {
+    setErrorBanner(null);
+    try {
+      const res = await nativeHarnessPickMediaFiles();
+      if (res.items.length > 0 || res.rejected.length > 0) {
+        mergeStagedMedia(res.items, res.rejected);
       }
-    }
-    if (urls.length > 0) {
-      setAttachedImages((prev) => [...prev, ...urls].slice(0, 4));
+    } catch (err) {
+      setErrorBanner(String(err));
     }
   };
 
@@ -915,6 +1578,55 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
   }, []);
 
   const fusionThreads = useMemo(() => toHarnessThreadStates(sessions), [sessions]);
+  const harnessSeats = useMemo(
+    () => deriveHarnessSeats(stack, catalogEndpoints),
+    [stack, catalogEndpoints],
+  );
+  const slotCtxBySeat = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const s of seats) {
+      if (s.slotCtx > 0) map[s.seatId] = s.slotCtx;
+    }
+    return map;
+  }, [seats]);
+  const activeHarnessSeat = useMemo(
+    () => harnessSeats.find((s) => s.seatId === activeSeat?.seatId) ?? harnessSeats[0] ?? null,
+    [harnessSeats, activeSeat?.seatId],
+  );
+  const brainUsage = useMemo<HarnessTokenUsage | undefined>(() => {
+    const m = activeSession?.lastMetrics;
+    if (!m) return undefined;
+    return {
+      lastInput: m.promptTokens,
+      lastCached: m.cachedTokens,
+      lastOutput: m.completionTokens,
+      lastReasoning: m.reasoningTokens,
+      totalTokens: m.promptTokens + m.completionTokens,
+    };
+  }, [activeSession?.lastMetrics]);
+  const workerUsage = useMemo<HarnessTokenUsage | undefined>(() => {
+    const withMetrics = subagentList
+      .filter((s) => s.lastMetrics != null)
+      .sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+    const m = withMetrics[0]?.lastMetrics;
+    if (!m) return undefined;
+    return {
+      lastInput: m.promptTokens,
+      lastCached: m.cachedTokens,
+      lastOutput: m.completionTokens,
+      lastReasoning: m.reasoningTokens,
+      totalTokens: m.promptTokens + m.completionTokens,
+    };
+  }, [subagentList]);
+  const pinnedSet = useMemo(() => new Set(pinnedIds), [pinnedIds]);
+  const pinnedSessionMetas = useMemo(
+    () => sessionMetas.filter((m) => pinnedSet.has(m.id)),
+    [sessionMetas, pinnedSet],
+  );
+  const regularSessionMetas = useMemo(
+    () => sessionMetas.filter((m) => !pinnedSet.has(m.id)),
+    [sessionMetas, pinnedSet],
+  );
   const activeMetrics = watchedSubagent?.lastMetrics ?? activeSession?.lastMetrics ?? null;
   const activeApproval = pendingApprovals.find((a) => a.sessionId === activeSessionId) ?? null;
   const isRunning = activeSession?.status === "active";
@@ -948,6 +1660,7 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
     >
       <HarnessFusionStrip
         stack={stack}
+        endpoints={catalogEndpoints}
         selectedSeatId={activeSeat?.seatId}
         visible={visible}
         threads={fusionThreads}
@@ -957,7 +1670,15 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
 
       <div className={styles.headerBar}>
         <div className={styles.headerCluster}>
-          <span className={styles.brandBadge}>BW NATIVE</span>
+          <button
+            type="button"
+            className={styles.actionBtn}
+            title={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+            onClick={() => setSidebarOpen((v) => !v)}
+          >
+            ◧
+          </button>
+          <span className={styles.brandBadge}>HARNESS</span>
           <button
             type="button"
             className={styles.actionBtn}
@@ -979,7 +1700,7 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
             ) : (
               seats.map((s) => (
                 <option key={s.seatId} value={s.seatId}>
-                  ROOT: {s.alias} ({s.role.toUpperCase()} · P={s.parallel} · {Math.round(s.slotCtx / 1024)}k)
+                  ROOT: {s.alias} ({s.role.toUpperCase()} · P={s.parallel} · {Math.round(s.slotCtx / 1024)}k{seatCapsLabel(s)})
                 </option>
               ))
             )}
@@ -1010,17 +1731,60 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
         </div>
 
         <div className={styles.headerCluster}>
-          {activeMetrics && (
-            <span className={styles.metricsPill} data-native-metrics="">
-              KV {activeMetrics.cacheHitPct.toFixed(0)}% ·{" "}
-              {(activeMetrics.promptTokens / 1000).toFixed(1)}k/
-              {Math.round(activeMetrics.slotCtx / 1024)}k
-              {activeMetrics.decodeTps ? ` · ${activeMetrics.decodeTps.toFixed(0)} t/s` : ""}
+          <div data-native-metrics="">
+            <HarnessCtxGauge
+              seats={harnessSeats}
+              slotCtxBySeat={slotCtxBySeat}
+              activeSeat={activeHarnessSeat}
+              brainUsage={brainUsage}
+              workerUsage={workerUsage}
+              busy={isRunning}
+              onCompact={activeSessionId ? () => void handleCompactNow() : undefined}
+            />
+          </div>
+
+          {activeMetrics && (activeMetrics.decodeTps || activeMetrics.slotId !== null) && (
+            <span className={styles.metricsPill}>
+              {activeMetrics.decodeTps ? `${activeMetrics.decodeTps.toFixed(0)} t/s` : ""}
+              {activeMetrics.decodeTps &&
+              activeMetrics.slotId !== null &&
+              activeMetrics.slotId !== undefined
+                ? " · "
+                : ""}
               {activeMetrics.slotId !== null && activeMetrics.slotId !== undefined
-                ? ` · S${activeMetrics.slotId}`
+                ? `S${activeMetrics.slotId}`
                 : ""}
             </span>
           )}
+
+          <div className={styles.fontCtrl} title="Chat text size (independent of app zoom)">
+            <button
+              type="button"
+              className={styles.fontCtrlBtn}
+              disabled={chatFontSize <= 11}
+              title="Smaller chat text"
+              onClick={() => updateChatFontSize(chatFontSize - 1)}
+            >
+              A−
+            </button>
+            <button
+              type="button"
+              className={styles.fontCtrlVal}
+              title="Reset chat text size to 14px"
+              onClick={() => updateChatFontSize(14)}
+            >
+              {chatFontSize}
+            </button>
+            <button
+              type="button"
+              className={styles.fontCtrlBtn}
+              disabled={chatFontSize >= 20}
+              title="Larger chat text"
+              onClick={() => updateChatFontSize(chatFontSize + 1)}
+            >
+              A+
+            </button>
+          </div>
 
           <button
             type="button"
@@ -1038,10 +1802,13 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
             status={status}
             thinkingBudget={thinkingBudget}
             onThinkingBudgetChange={setThinkingBudget}
+            showThinking={showThinking}
+            onToggleShowThinking={toggleShowThinking}
             onPolicyChange={(m) => void handlePolicyChange(m)}
             onSwarmModeChange={(m) => void handleSwarmModeChange(m)}
             onTogglePack={(k) => void handleTogglePack(k)}
             onToggleExternalReads={() => void handleToggleExternalReads()}
+            onBraveKeyChanged={() => void refreshMetadata()}
             onCompactNow={() => void handleCompactNow()}
             onVerifyAudit={() => void handleVerifyAudit()}
             onShowBenchmark={() => void handleShowBenchmark()}
@@ -1087,8 +1854,13 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
       )}
 
       <div
-        className={`${styles.workspaceBody} ${diffOpen ? styles.workspaceBodyWithDiff : ""}`}
+        className={`${styles.workspaceBody}${
+          !sidebarOpen ? ` ${styles.workspaceBodyNoSidebar}` : ""
+        }${diffOpen ? ` ${styles.workspaceBodyWithDiff}` : ""}`}
+        style={{ ["--harness-sidebar-w" as string]: `${sidebarWidth}px` }}
       >
+        {sidebarOpen && (
+        <>
         <aside className={styles.sidebar}>
           <div className={styles.sidebarHeader}>
             <span className={styles.sidebarTitle}>SESSIONS ({sessionMetas.length})</span>
@@ -1101,8 +1873,13 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
             </button>
           </div>
           <div className={styles.sessionList}>
-            {sessionMetas.map((meta) => {
+            {pinnedSessionMetas.length > 0 && (
+              <div className={styles.pinnedLabel}>★ PINNED</div>
+            )}
+            {[...pinnedSessionMetas, ...regularSessionMetas].map((meta) => {
               const isActive = meta.id === activeSessionId;
+              const isPinned = pinnedSet.has(meta.id);
+              const age = formatRelativeAge(meta.updatedAtMs);
               return (
                 <div
                   key={meta.id}
@@ -1119,17 +1896,45 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
                 >
                   <span className={styles.sessionTitle}>{meta.title || meta.id}</span>
                   <div className={styles.sessionMeta}>
-                    <span>{shortPath(meta.cwd)}</span>
-                    <button
-                      type="button"
-                      className={styles.miniBtn}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void handleDeleteSession(meta.id);
-                      }}
-                    >
-                      DEL
-                    </button>
+                    <span>
+                      {shortPath(meta.cwd)}
+                      {age ? <span className={styles.sessionAge}> · {age}</span> : null}
+                    </span>
+                    <span className={styles.sessionActions}>
+                      <button
+                        type="button"
+                        className={`${styles.miniBtn} ${isPinned ? styles.sessionPinActive : ""}`}
+                        title={isPinned ? "Unpin session" : "Pin session"}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          togglePin(meta.id);
+                        }}
+                      >
+                        {isPinned ? "★" : "☆"}
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.miniBtn}
+                        title="Fork session"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleForkSession(meta.id);
+                        }}
+                      >
+                        ⑂
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.miniBtn}
+                        title="Delete session"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleDeleteSession(meta.id);
+                        }}
+                      >
+                        DEL
+                      </button>
+                    </span>
                   </div>
                 </div>
               );
@@ -1218,8 +2023,31 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
             </div>
           )}
         </aside>
+        <div
+          className={styles.sidebarResizer}
+          role="separator"
+          aria-orientation="vertical"
+          title="Drag to resize sidebar"
+          onMouseDown={(e) => {
+            e.preventDefault();
+            resizingRef.current = { startX: e.clientX, startW: sidebarWidth };
+            document.body.style.userSelect = "none";
+            document.body.style.cursor = "col-resize";
+          }}
+        />
+        </>
+        )}
 
-        <section className={styles.mainPane}>
+        <section
+          className={styles.mainPane}
+          style={{ ["--harness-chat-size" as string]: `${chatFontSize}px` }}
+        >
+          {dragActive && (
+            <div className={styles.dropOverlay}>
+              DROP IMAGES OR VIDEOS TO ATTACH (RAW TO BLACKWELL ENGINE)
+            </div>
+          )}
+
           {watchedSubagent && (
             <div className={styles.watchBanner}>
               <span>
@@ -1341,12 +2169,10 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
                     >
                       {entry.isSteer && <span className={styles.steerTag}>MID-TURN STEER</span>}
                       <span>{entry.text}</span>
-                      {entry.images && entry.images.length > 0 && (
-                        <div className={styles.imageStrip}>
-                          {entry.images.map((src, idx) => (
-                            <span key={idx} className={styles.thumbWrap}>
-                              <img src={src} alt={`attachment ${idx + 1}`} className={styles.thumbImg} />
-                            </span>
+                      {entry.attachments && entry.attachments.length > 0 && (
+                        <div className={styles.mediaStrip}>
+                          {entry.attachments.map((att, idx) => (
+                            <MediaAttachmentTile key={`${att.source}-${idx}`} attachment={att} />
                           ))}
                         </div>
                       )}
@@ -1354,9 +2180,10 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
                   );
                 }
                 if (entry.kind === "assistant") {
+                  if (!entry.text && (!showThinking || !entry.reasoning)) return null;
                   return (
                     <div key={entry.id} className={styles.assistantCard}>
-                      {entry.reasoning && (
+                      {showThinking && entry.reasoning && (
                         <details open={entry.streaming}>
                           <summary className={styles.sidebarTitle}>REASONING</summary>
                           <div className={styles.reasoningBox}>{entry.reasoning}</div>
@@ -1386,30 +2213,12 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
           </div>
 
           {activeApproval && (
-            <div className={styles.approvalBanner} data-native-approval-banner="">
-              <div>
-                <strong>APPROVAL REQUIRED ({activeApproval.toolName}):</strong>{" "}
-                {activeApproval.reason} — <code>{activeApproval.summary}</code>
-              </div>
-              <div className={styles.headerCluster}>
-                <button
-                  type="button"
-                  className={`${styles.actionBtn} ${styles.primaryBtn}`}
-                  data-native-approve=""
-                  onClick={() => void handleApproval(activeApproval, true)}
-                >
-                  ALLOW ONCE
-                </button>
-                <button
-                  type="button"
-                  className={`${styles.actionBtn} ${styles.dangerBtn}`}
-                  data-native-deny=""
-                  onClick={() => void handleApproval(activeApproval, false)}
-                >
-                  DENY
-                </button>
-              </div>
-            </div>
+            <ApprovalBanner
+              req={activeApproval}
+              onRespond={(approved, applyToTurn) =>
+                void handleApproval(activeApproval, approved, applyToTurn)
+              }
+            />
           )}
 
           <div className={styles.composerWrap}>
@@ -1454,22 +2263,65 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
               </div>
             )}
 
-            {attachedImages.length > 0 && (
-              <div className={styles.imageStrip}>
-                {attachedImages.map((src, idx) => (
-                  <span key={idx} className={styles.thumbWrap}>
-                    <img src={src} alt={`attached ${idx + 1}`} className={styles.thumbImg} />
-                    <button
-                      type="button"
-                      className={styles.thumbRemove}
-                      onClick={() =>
-                        setAttachedImages((prev) => prev.filter((_, i) => i !== idx))
-                      }
-                    >
-                      ✕
-                    </button>
-                  </span>
+            {attachedMedia.length > 0 && (
+              <div className={styles.mediaStrip}>
+                {attachedMedia.map((item) => (
+                  <MediaAttachmentTile
+                    key={item.id}
+                    attachment={item}
+                    previewDataUrl={item.previewDataUrl}
+                    onRemove={() =>
+                      setAttachedMedia((prev) => prev.filter((m) => m.id !== item.id))
+                    }
+                  />
                 ))}
+                {capableMediaSeats.length > 0 &&
+                  !capableMediaSeats.some((s) => s.seatId === activeSeat?.seatId) && (
+                    <span className={styles.mediaSeatPick}>
+                      <span>{hasAttachedVideo ? "VIDEO SEAT:" : "VISION SEAT:"}</span>
+                      <select
+                        className={styles.controlSelect}
+                        aria-label="Media seat"
+                        value={mediaSeatId}
+                        onChange={(e) => setMediaSeatId(e.target.value)}
+                      >
+                        {capableMediaSeats.map((s) => (
+                          <option key={s.seatId} value={s.seatId}>
+                            {s.alias} · :{s.port}
+                            {seatCapsLabel(s)}
+                          </option>
+                        ))}
+                      </select>
+                    </span>
+                  )}
+              </div>
+            )}
+
+            {attachedMedia.length > 0 && capableMediaSeats.length === 0 && (
+              <div className={styles.mediaWarn}>
+                <span>
+                  {hasAttachedVideo && visionSeats.length > 0
+                    ? ffmpegReady
+                      ? "Portable FFmpeg is installed — restart the vision engine seat in OPS so llama-server enables video."
+                      : "Portable FFmpeg (35 MB) is required for llama-server NVDEC video ingest."
+                    : "VISION is disabled on running engines — enable VISION (mmproj) on a seat in OPS to send media."}
+                </span>
+                {hasAttachedVideo && visionSeats.length > 0 && !ffmpegReady && (
+                  <button
+                    type="button"
+                    className={`${styles.actionBtn} ${styles.primaryBtn}`}
+                    disabled={startingFfmpeg || Boolean(ffmpegTask)}
+                    onClick={() => void handleInstallFfmpeg()}
+                  >
+                    {ffmpegTask
+                      ? ffmpegTask.status === "scanning"
+                        ? "EXTRACTING…"
+                        : `DOWNLOADING…${ffmpegPct !== null ? ` ${ffmpegPct}%` : ""}`
+                      : startingFfmpeg
+                        ? "STARTING…"
+                        : "INSTALL FFMPEG"}
+                  </button>
+                )}
               </div>
             )}
 
@@ -1482,7 +2334,7 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
                     ? "Launch a llama-server engine first…"
                     : isRunning
                       ? "Steer mid-turn (injected at next tool boundary)… Enter to steer"
-                      : "Send a task… (/diag /compact /diff /undo /bench, @file, paste image if vision)"
+                      : "Send a task… (/diag /compact /diff /undo /bench, @file, paste or drop images/videos)"
                 }
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
@@ -1490,27 +2342,15 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
                 onPaste={(e) => void handlePaste(e)}
               />
 
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                multiple
-                hidden
-                onChange={(e) => {
-                  void handleAttachImageFiles(e.target.files);
-                  e.target.value = "";
-                }}
-              />
-
               <div className={styles.composerActions}>
-                {activeSeat?.vision && !isRunning && (
+                {!isRunning && (
                   <button
                     type="button"
                     className={styles.actionBtn}
-                    onClick={() => fileInputRef.current?.click()}
-                    title="Attach image for vision seat"
+                    onClick={() => void handlePickMedia()}
+                    title="Attach raw images or videos"
                   >
-                    + IMG
+                    + MEDIA
                   </button>
                 )}
 
@@ -1539,7 +2379,11 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
                     type="button"
                     className={`${styles.actionBtn} ${styles.primaryBtn}`}
                     data-native-send=""
-                    disabled={(!draft.trim() && attachedImages.length === 0) || seats.length === 0}
+                    disabled={
+                      (!draft.trim() && attachedMedia.length === 0) ||
+                      (attachedMedia.length > 0 && capableMediaSeats.length === 0) ||
+                      seats.length === 0
+                    }
                     onClick={() => void handleSend()}
                   >
                     SEND
