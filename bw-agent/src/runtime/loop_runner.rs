@@ -1411,6 +1411,17 @@ impl AgentRuntime {
                     None
                 };
 
+                let manage_kill_task_id = if tc.name == "manage_task"
+                    && args.get("action").and_then(Value::as_str) == Some("kill")
+                {
+                    args.get("task_id")
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                } else {
+                    None
+                };
+                let tasks_for_emit = tasks.clone();
+
                 let ctx = ToolContext {
                     workspace_root: workspace_root.clone(),
                     policy: self.policy.clone(),
@@ -1428,6 +1439,37 @@ impl AgentRuntime {
                 let output: ToolOutput = tool.execute(args.clone(), &ctx, cancel).await;
                 let mut tool_content = output.content;
                 if output.ok {
+                    if let Some(ref tm) = tasks_for_emit {
+                        let task_id_to_emit: Option<String> = if tc.name == "exec_batch" {
+                            serde_json::from_str::<Value>(&tool_content)
+                                .ok()
+                                .and_then(|v| {
+                                    v.get("taskId")
+                                        .and_then(Value::as_str)
+                                        .map(str::to_string)
+                                })
+                        } else if tc.name == "manage_task" {
+                            manage_kill_task_id
+                        } else {
+                            None
+                        };
+                        if let Some(ref tid) = task_id_to_emit {
+                            if let Some(snap) = tm.status(tid, Some(0)) {
+                                self.emit(
+                                    &session_id,
+                                    &agent_id,
+                                    AgentEvent::BackgroundTaskUpdated {
+                                        task_id: snap.task_id,
+                                        cmd: snap.cmd,
+                                        status: snap.status.as_str().to_string(),
+                                        is_daemon: snap.is_daemon,
+                                        exit_code: snap.exit_code,
+                                        elapsed_ms: snap.elapsed_ms,
+                                    },
+                                );
+                            }
+                        }
+                    }
                     if let Some(ref plan_upd) = output.plan_update {
                         self.emit(
                             &session_id,

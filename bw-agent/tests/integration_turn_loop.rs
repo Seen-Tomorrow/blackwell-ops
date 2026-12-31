@@ -1303,3 +1303,90 @@ async fn nested_agents_md_injected_once_per_directory() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn exec_batch_daemon_emits_background_task_updated_on_spawn() {
+    let dir = make_temp_ws("daemon-emit");
+    let ws = dir.join("ws");
+    let policy = Arc::new(SecurityPolicy::new(WorkspacePolicy::single_root(&ws), None));
+    policy.set_mode(PolicyMode::Allow);
+    let events: Arc<Mutex<Vec<EventEnvelope>>> = Arc::new(Mutex::new(Vec::new()));
+    let ev_clone = events.clone();
+
+    let runtime = AgentRuntime {
+        registry: Arc::new(ToolRegistry::with_core_coding_tools()),
+        policy,
+        approval_gate: Arc::new(AutoDenyGate),
+        audit_log: None,
+        read_cache: Arc::new(FileReadCache::new()),
+        read_tracker: Arc::new(ReadTracker::new()),
+        session_store: None,
+        bundled_bin_dir: None,
+        brave_api_key: None,
+        elevated_executor: None,
+        checkpoints: None,
+        steer_queue: None,
+        shared_file_locks: None,
+        event_sink: Arc::new(move |env| ev_clone.lock().push(env)),
+    };
+
+    let tasks = Arc::new(bw_agent::tools::tasks::TaskManager::new());
+    let client = MockModelClient::new(
+        "daemon",
+        vec![
+            tool_call_step(
+                "c-daemon",
+                "exec_batch",
+                r#"{"cmds":["ping -n 20 127.0.0.1"],"wait_ms_before_async":500,"is_daemon":true}"#,
+            ),
+            final_text_step("Started daemon."),
+        ],
+    );
+
+    let store = SessionStore::new(dir.join("sessions")).unwrap();
+    let mut session = store
+        .create(
+            "s-daemon".into(),
+            "Daemon".into(),
+            ws.display().to_string(),
+            "seat:0".into(),
+            "sys".into(),
+            65_536,
+        )
+        .unwrap();
+
+    let outcome = runtime
+        .run_turn(
+            &client,
+            &mut session,
+            "root",
+            "t-daemon".into(),
+            "Start ping daemon".into(),
+            RunTurnConfig {
+                tasks: Some(tasks.clone()),
+                ..Default::default()
+            },
+            CancellationToken::new(),
+        )
+        .await
+        .expect("daemon turn must succeed");
+
+    assert_eq!(outcome.final_text, "Started daemon.");
+    let spawned_event = events.lock().iter().find_map(|e| match &e.event {
+        AgentEvent::BackgroundTaskUpdated {
+            task_id,
+            status,
+            is_daemon,
+            ..
+        } => Some((task_id.clone(), status.clone(), *is_daemon)),
+        _ => None,
+    });
+    let (task_id, status, is_daemon) =
+        spawned_event.expect("expected BackgroundTaskUpdated immediately on daemon spawn");
+    assert_eq!(status, "running");
+    assert!(is_daemon);
+
+    let _ = tasks.kill(&task_id);
+    tasks.shutdown_all();
+    let _ = std::fs::remove_dir_all(&dir);
+}

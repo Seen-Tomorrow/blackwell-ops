@@ -1083,6 +1083,14 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
           .then(setLiveTasks)
           .catch(() => {});
       }
+    } else if (
+      env.event.type === "toolExecutionFinished" &&
+      env.sessionId === activeSessionId &&
+      (env.event.toolName === "exec_batch" || env.event.toolName === "manage_task")
+    ) {
+      void nativeHarnessTasksList(env.sessionId)
+        .then(setLiveTasks)
+        .catch(() => {});
     }
 
     setSessions((prev) => {
@@ -1109,6 +1117,7 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
       void nativeHarnessSessionList().then(setSessionMetas).catch(() => {});
       if (env.sessionId === activeSessionId) {
         void refreshCheckpoints(env.sessionId);
+        void refreshTasks(env.sessionId);
       }
     }
   });

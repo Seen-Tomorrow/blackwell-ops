@@ -1911,6 +1911,7 @@ pub async fn native_harness_schedule_delete(
 
 #[tauri::command]
 pub async fn native_harness_task_kill(
+    app: AppHandle,
     mgr: State<'_, NativeHarnessManager>,
     session_id: String,
     task_id: String,
@@ -1921,9 +1922,23 @@ pub async fn native_harness_task_kill(
         .get(&session_id)
         .cloned()
         .ok_or_else(|| format!("No background tasks for session '{session_id}'"))?;
-    tokio::task::spawn_blocking(move || tm.kill(&task_id))
+    let snap = tokio::task::spawn_blocking(move || tm.kill(&task_id))
         .await
-        .map_err(|e| format!("task kill panicked: {e}"))?
+        .map_err(|e| format!("task kill panicked: {e}"))??;
+    let env = EventEnvelope::now(
+        &session_id,
+        "root",
+        AgentEvent::BackgroundTaskUpdated {
+            task_id: snap.task_id.clone(),
+            cmd: snap.cmd.clone(),
+            status: snap.status.as_str().to_string(),
+            is_daemon: snap.is_daemon,
+            exit_code: snap.exit_code,
+            elapsed_ms: snap.elapsed_ms,
+        },
+    );
+    crate::ipc_emit::emit_guarded(&app, NATIVE_HARNESS_EVENT, env);
+    Ok(snap)
 }
 
 #[tauri::command]
