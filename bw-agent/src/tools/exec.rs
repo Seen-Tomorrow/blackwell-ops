@@ -12,19 +12,23 @@
 use crate::llm::{BoxFuture, ToolSchema};
 use crate::policy::{PolicyDecision, SecurityPolicy, ToolPack};
 use crate::tools::digest::{self, BatchEntry};
+use crate::tools::tasks::{
+    SpawnOutcome, TaskManager, DEFAULT_WAIT_MS_BEFORE_ASYNC, MAX_WAIT_MS_BEFORE_ASYNC,
+    MIN_WAIT_MS_BEFORE_ASYNC,
+};
 use crate::tools::{Tool, ToolContext, ToolOutput};
 use serde_json::{json, Value};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 
 const MAX_BATCH_CMDS: usize = 12;
 const DEFAULT_TIMEOUT_MS: u64 = 30_000;
 const MIN_TIMEOUT_MS: u64 = 500;
-const MAX_TIMEOUT_MS: u64 = 120_000;
+const MAX_TIMEOUT_MS: u64 = 600_000;
 const ORPHAN_PIPE_GRACE_MS: u64 = 150;
 const MAX_CAPTURE_BYTES: usize = 2 * 1024 * 1024;
 const DEFAULT_BATCH_BUDGET: usize = 24_000;
@@ -59,9 +63,11 @@ impl Tool for ExecBatchTool {
                     },
                     "sequential": { "type": "boolean", "description": "Run commands sequentially, stopping on first non-zero exit (default false = parallel)" },
                     "cwd": { "type": "string", "description": "Optional working directory (workspace-relative or absolute)" },
-                    "timeout_ms": { "type": "integer", "minimum": 500, "maximum": 120000, "description": "Per-command timeout in ms (default 30000, max 120000)" },
+                    "timeout_ms": { "type": "integer", "minimum": 500, "maximum": 600000, "description": "Per-command timeout in ms (default 30000, max 600000)" },
                     "compact": { "type": "boolean", "description": "Strip ANSI escapes and fold repetitive build/test lines (default true)" },
-                    "max_output_bytes": { "type": "integer", "minimum": 1000, "maximum": 64000, "description": "Total response byte budget shared across commands (default 24000, cap 64000)" }
+                    "max_output_bytes": { "type": "integer", "minimum": 1000, "maximum": 64000, "description": "Total response byte budget shared across commands (default 24000, cap 64000)" },
+                    "wait_ms_before_async": { "type": "integer", "minimum": 500, "maximum": 60000, "description": "Optional wait window in ms (500..=60000) before promoting a single command to a background task" },
+                    "is_daemon": { "type": "boolean", "description": "Run a single command as a persistent background daemon task (default false)" }
                 },
                 "required": ["cmds"]
             }),
@@ -146,8 +152,119 @@ impl Tool for ExecBatchTool {
                     )
                     .await;
             }
+            let is_daemon = args.get("is_daemon").and_then(Value::as_bool).unwrap_or(false);
+            let wait_ms_opt = args.get("wait_ms_before_async").and_then(Value::as_u64);
+            if let Some(ref tasks) = ctx.tasks {
+                if is_daemon || wait_ms_opt.is_some() {
+                    if let Some(cmds_val) = args.get("cmds").and_then(Value::as_array) {
+                        if cmds_val.len() == 1 {
+                            if let Some(cmd_str) =
+                                cmds_val[0].as_str().map(str::trim).filter(|s| !s.is_empty())
+                            {
+                                let wait_ms = wait_ms_opt
+                                    .unwrap_or(DEFAULT_WAIT_MS_BEFORE_ASYNC)
+                                    .clamp(MIN_WAIT_MS_BEFORE_ASYNC, MAX_WAIT_MS_BEFORE_ASYNC);
+                                return execute_single_with_tasks(
+                                    cmd_str.to_string(),
+                                    &args,
+                                    cwd,
+                                    ctx.bundled_bin_dir.as_deref(),
+                                    tasks.clone(),
+                                    is_daemon,
+                                    wait_ms,
+                                    cancel,
+                                )
+                                .await;
+                            }
+                        }
+                    }
+                }
+            }
             execute_exec_batch_local(args, cwd, ctx.bundled_bin_dir.as_deref(), cancel).await
         })
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn execute_single_with_tasks(
+    cmd_str: String,
+    args: &Value,
+    cwd: PathBuf,
+    bundled_bin_dir: Option<&Path>,
+    tasks: Arc<TaskManager>,
+    is_daemon: bool,
+    wait_ms: u64,
+    cancel: CancellationToken,
+) -> ToolOutput {
+    let compact = args.get("compact").and_then(Value::as_bool).unwrap_or(true);
+    let budget = args
+        .get("max_output_bytes")
+        .and_then(Value::as_u64)
+        .unwrap_or(DEFAULT_BATCH_BUDGET as u64)
+        .clamp(1_000, MAX_BATCH_BUDGET as u64) as usize;
+    let bundled_bin = bundled_bin_dir.map(Path::to_path_buf);
+    let cmd_for_task = cmd_str.clone();
+
+    let spawn_res = tokio::task::spawn_blocking(move || {
+        tasks.spawn_with_wait(
+            &cmd_for_task,
+            &cwd,
+            is_daemon,
+            wait_ms,
+            bundled_bin.as_deref(),
+            &cancel,
+        )
+    })
+    .await;
+
+    let outcome = match spawn_res {
+        Ok(Ok(o)) => o,
+        Ok(Err(e)) => return ToolOutput::err(e),
+        Err(e) => return ToolOutput::err(format!("Task spawn panic: {e}")),
+    };
+
+    match outcome {
+        SpawnOutcome::Completed {
+            exit_code,
+            output,
+            elapsed_ms,
+        } => {
+            let (_, output_slice) = normalize_windows_cmd(&cmd_str);
+            let compacted = if compact {
+                digest::compact_build_log(&output)
+            } else {
+                digest::strip_ansi_and_progress(&output)
+            };
+            let final_output = apply_output_slice(compacted, output_slice);
+            let status_str = match exit_code {
+                Some(c) => format!("exit={c}"),
+                None => "spawn-error".to_string(),
+            };
+            let header = format!("=== [0] `{cmd_str}` ({status_str}, {elapsed_ms}ms, task) ===");
+            let body = if final_output.trim().is_empty() {
+                "[no output]".to_string()
+            } else {
+                final_output
+            };
+            ToolOutput {
+                ok: exit_code == Some(0),
+                content: digest::format_batch_waterfill(vec![BatchEntry { header, body }], budget),
+                exit_code,
+                ..Default::default()
+            }
+        }
+        SpawnOutcome::Backgrounded {
+            snapshot,
+            initial_output,
+        } => {
+            let payload = json!({
+                "taskId": snapshot.task_id,
+                "status": "running",
+                "isDaemon": snapshot.is_daemon,
+                "initialOutput": initial_output,
+            });
+            ToolOutput::ok(payload.to_string())
+        }
     }
 }
 
@@ -288,7 +405,7 @@ impl CmdRunResult {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum OutputSlice {
+pub(crate) enum OutputSlice {
     None,
     Head(usize),
     Tail(usize),
@@ -299,7 +416,7 @@ enum OutputSlice {
 /// missing Unix `tail`/`head` utilities:
 /// - Trailing `2>&1` (stdout+stderr are always captured together natively)
 /// - Trailing `| tail -n N` / `| tail -N` / `| head -n N` / `| head -N`
-fn normalize_windows_cmd(raw: &str) -> (&str, OutputSlice) {
+pub(crate) fn normalize_windows_cmd(raw: &str) -> (&str, OutputSlice) {
     let mut s = raw.trim();
     let mut slice = OutputSlice::None;
 
@@ -478,7 +595,7 @@ fn run_single_command(
     }
 }
 
-fn decode_process_bytes(bytes: &[u8]) -> String {
+pub(crate) fn decode_process_bytes(bytes: &[u8]) -> String {
     if bytes.is_empty() {
         return String::new();
     }
@@ -846,7 +963,7 @@ fn needs_powershell(cmd: &str) -> bool {
     PS_MARKERS.iter().any(|m| low.contains(m))
 }
 
-fn build_command(raw_cmd: &str, cwd: &Path, bundled_bin: Option<&Path>) -> (Command, &'static str) {
+pub(crate) fn build_command(raw_cmd: &str, cwd: &Path, bundled_bin: Option<&Path>) -> (Command, &'static str) {
     let path_dirs = augmented_path_dirs(bundled_bin);
     let joined_path = std::env::join_paths(&path_dirs).ok();
 
@@ -923,13 +1040,18 @@ fn build_shell_fallback(raw_cmd: &str, cwd: &Path, path_dirs: &[PathBuf]) -> (Co
 }
 
 #[cfg(windows)]
-struct WinJobGuard {
+pub(crate) struct WinJobGuard {
     handle: windows_sys::Win32::Foundation::HANDLE,
 }
 
 #[cfg(windows)]
+unsafe impl Send for WinJobGuard {}
+#[cfg(windows)]
+unsafe impl Sync for WinJobGuard {}
+
+#[cfg(windows)]
 impl WinJobGuard {
-    fn attach(child: &std::process::Child) -> Option<Self> {
+    pub(crate) fn attach(child: &std::process::Child) -> Option<Self> {
         use std::os::windows::io::AsRawHandle;
         use windows_sys::Win32::Foundation::CloseHandle;
         use windows_sys::Win32::System::JobObjects::{
@@ -958,6 +1080,13 @@ impl WinJobGuard {
             let proc_handle = child.as_raw_handle() as windows_sys::Win32::Foundation::HANDLE;
             let _ = AssignProcessToJobObject(job, proc_handle);
             Some(Self { handle: job })
+        }
+    }
+
+    pub(crate) fn terminate(&self) {
+        use windows_sys::Win32::System::JobObjects::TerminateJobObject;
+        unsafe {
+            let _ = TerminateJobObject(self.handle, 1);
         }
     }
 }
@@ -1073,5 +1202,66 @@ mod tests {
         // Non-UTF-8 OEM bytes must decode cleanly without replacement chars on Windows.
         let non_utf8 = decode_process_bytes(&[0x82, 0x8A, 0x88]);
         assert!(!non_utf8.contains('\u{FFFD}'), "got replacement char: {non_utf8}");
+    }
+
+    #[tokio::test]
+    async fn exec_batch_delegates_single_async_and_daemon_calls_to_task_manager() {
+        let dir = std::env::temp_dir().join(format!("bw-agent-exec-async-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::create_dir_all(&dir);
+        let policy = Arc::new(SecurityPolicy::new(WorkspacePolicy::single_root(&dir), None));
+        let tasks = Arc::new(TaskManager::new());
+        let ctx = ToolContext {
+            workspace_root: dir.clone(),
+            policy,
+            read_cache: Arc::new(FileReadCache::new()),
+            read_tracker: Arc::new(ReadTracker::new()),
+            symbol_index: Arc::new(crate::tools::symbols::SymbolIndex::new()),
+            bundled_bin_dir: None,
+            brave_api_key: None,
+            elevated_executor: None,
+            artifacts_dir: None,
+            tasks: Some(tasks.clone()),
+            interaction_gate: None,
+        };
+        let tool = ExecBatchTool;
+
+        // Schema reflects 600_000 ms timeout cap and async/daemon params.
+        let schema = tool.schema();
+        assert_eq!(schema.parameters["properties"]["timeout_ms"]["maximum"], 600000);
+        assert_eq!(schema.parameters["properties"]["wait_ms_before_async"]["minimum"], 500);
+        assert_eq!(schema.parameters["properties"]["wait_ms_before_async"]["maximum"], 60000);
+        assert_eq!(schema.parameters["properties"]["is_daemon"]["type"], "boolean");
+
+        // Fast single command with wait_ms_before_async returns inline output identically.
+        let fast = tool
+            .execute(
+                json!({ "cmds": ["cmd /c echo fast-inline"], "wait_ms_before_async": 5000 }),
+                &ctx,
+                CancellationToken::new(),
+            )
+            .await;
+        assert!(fast.ok, "fast failed: {}", fast.content);
+        assert_eq!(fast.exit_code, Some(0));
+        assert!(fast.content.contains("fast-inline"));
+        assert!(tasks.list().is_empty());
+
+        // Daemon mode returns JSON { taskId, status: "running", isDaemon: true, initialOutput }.
+        let daemon = tool
+            .execute(
+                json!({ "cmds": [r#"python -c "import time; time.sleep(30)""#], "is_daemon": true }),
+                &ctx,
+                CancellationToken::new(),
+            )
+            .await;
+        assert!(daemon.ok, "daemon failed: {}", daemon.content);
+        let parsed: Value = serde_json::from_str(&daemon.content).expect("daemon json");
+        let task_id = parsed["taskId"].as_str().expect("taskId").to_string();
+        assert_eq!(parsed["status"], "running");
+        assert_eq!(parsed["isDaemon"], true);
+        assert!(parsed["initialOutput"].is_string());
+
+        tasks.kill(&task_id).expect("kill daemon");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
