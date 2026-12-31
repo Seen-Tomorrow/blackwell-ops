@@ -8,6 +8,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { useDownloadTasks } from "../hooks/useDownloadTasks";
 import { useTauriListen } from "../hooks/useTauriListen";
 import {
   EVENTS,
@@ -68,9 +69,20 @@ export default function ScreenRecorderControl() {
   const [probe, setProbe] = useState<ScreenRecordProbe | null>(null);
   const [status, setStatus] = useState<ScreenRecordStatus | null>(null);
   const [busy, setBusy] = useState(false);
+  const [installingFfmpeg, setInstallingFfmpeg] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [nowTick, setNowTick] = useState<number>(() => Date.now());
+  const toolchainTasks = useDownloadTasks("toolchain");
+  const ffmpegTask = toolchainTasks.find(
+    (t) =>
+      t.quantType === "ffmpeg" &&
+      ["queued", "downloading", "paused", "scanning"].includes(t.status),
+  );
+  const ffmpegPct =
+    ffmpegTask && ffmpegTask.totalBytes > 0
+      ? Math.min(100, Math.round((ffmpegTask.downloadedBytes / ffmpegTask.totalBytes) * 100))
+      : null;
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const prefsRef = useRef(prefs);
@@ -91,13 +103,18 @@ export default function ScreenRecorderControl() {
     });
   }, []);
 
+  const refreshProbe = useCallback(async () => {
+    try {
+      const res = await invoke<ScreenRecordProbe>("probe_screen_recorder");
+      setProbe(res);
+    } catch {
+      /* ignore probe errors */
+    }
+  }, []);
+
   useEffect(() => {
+    void refreshProbe();
     let active = true;
-    void invoke<ScreenRecordProbe>("probe_screen_recorder")
-      .then((res) => {
-        if (active) setProbe(res);
-      })
-      .catch(() => {});
     void invoke<ScreenRecordStatus>("get_screen_record_status")
       .then((res) => {
         if (active) setStatus(res);
@@ -106,6 +123,24 @@ export default function ScreenRecorderControl() {
     return () => {
       active = false;
     };
+  }, [refreshProbe]);
+
+  useTauriListen<{ type?: string; taskKind?: string }>("download-event", (payload) => {
+    if (payload?.taskKind === "toolchain" && payload?.type === "completed") {
+      void refreshProbe();
+    }
+  });
+
+  const handleInstallFfmpeg = useCallback(async () => {
+    setInstallingFfmpeg(true);
+    setLocalError(null);
+    try {
+      await invoke("start_toolchain_download", { pack: "ffmpeg" });
+    } catch (e) {
+      setLocalError(typeof e === "string" ? e : String(e));
+    } finally {
+      setInstallingFfmpeg(false);
+    }
   }, []);
 
   useTauriListen<ScreenRecordStatus>("screen-record-status", (next) => {
@@ -483,8 +518,11 @@ export default function ScreenRecorderControl() {
           <div className={styles.statusBox}>
             {unavailable ? (
               <div className={`${styles.statusLine} ${styles.statusLineErr}`}>
-                FFmpeg not found. Install via <code>winget install Gyan.FFmpeg</code> and
-                restart the app.
+                {ffmpegTask
+                  ? ffmpegTask.status === "scanning"
+                    ? "Extracting portable FFmpeg…"
+                    : `Downloading portable FFmpeg…${ffmpegPct !== null ? ` ${ffmpegPct}%` : ""}`
+                  : "Portable FFmpeg not installed yet."}
               </div>
             ) : isRecording ? (
               <div className={`${styles.statusLine} ${styles.statusLineLive}`}>
@@ -512,6 +550,22 @@ export default function ScreenRecorderControl() {
             )}
 
             <div className={styles.clipActions}>
+              {unavailable ? (
+                <button
+                  type="button"
+                  className={styles.actionBtn}
+                  disabled={installingFfmpeg || Boolean(ffmpegTask)}
+                  onClick={() => void handleInstallFfmpeg()}
+                >
+                  {ffmpegTask
+                    ? ffmpegTask.status === "scanning"
+                      ? "EXTRACTING…"
+                      : `INSTALLING…${ffmpegPct !== null ? ` ${ffmpegPct}%` : ""}`
+                    : installingFfmpeg
+                      ? "STARTING…"
+                      : "INSTALL FFMPEG (35 MB)"}
+                </button>
+              ) : null}
               {status?.last_output_path ? (
                 <button
                   type="button"

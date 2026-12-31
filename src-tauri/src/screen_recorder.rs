@@ -201,7 +201,14 @@ struct CachedFfmpegProbe {
     has_ddagrab: bool,
 }
 
-static FFMPEG_PROBE_CACHE: OnceLock<CachedFfmpegProbe> = OnceLock::new();
+static FFMPEG_PROBE_CACHE: OnceLock<Mutex<Option<CachedFfmpegProbe>>> = OnceLock::new();
+
+pub fn invalidate_ffmpeg_probe_cache() {
+    if let Some(cell) = FFMPEG_PROBE_CACHE.get() {
+        let mut guard = cell.lock().unwrap_or_else(|e| e.into_inner());
+        *guard = None;
+    }
+}
 
 struct ActiveSession {
     generation: u64,
@@ -262,24 +269,18 @@ pub fn default_recordings_dir() -> PathBuf {
 }
 
 fn find_ffmpeg_binary() -> Option<PathBuf> {
+    if let Some(exe) = crate::foundry_toolchain::resolve_ffmpeg_exe() {
+        return Some(exe);
+    }
+
     let app_root = crate::config::app_root_dir();
-    let bundled_candidates = [
-        app_root.join("bin").join("ffmpeg.exe"),
+    let legacy_candidates = [
         app_root.join("toolchain").join("ffmpeg").join("ffmpeg.exe"),
         app_root.join("toolchain").join("ffmpeg").join("bin").join("ffmpeg.exe"),
     ];
-    for c in bundled_candidates {
+    for c in legacy_candidates {
         if c.is_file() {
             return Some(c);
-        }
-    }
-
-    if let Some(path_var) = std::env::var_os("PATH") {
-        for dir in std::env::split_paths(&path_var) {
-            let candidate = dir.join(if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" });
-            if candidate.is_file() {
-                return Some(candidate);
-            }
         }
     }
 
@@ -315,30 +316,44 @@ fn run_ffmpeg_query(ffmpeg: &Path, args: &[&str]) -> String {
     }
 }
 
-fn cached_ffmpeg_probe() -> &'static CachedFfmpegProbe {
-    FFMPEG_PROBE_CACHE.get_or_init(|| {
-        let ffmpeg_path = find_ffmpeg_binary();
-        let Some(ref bin) = ffmpeg_path else {
-            return CachedFfmpegProbe {
-                ffmpeg_path: None,
-                has_nvenc_h264: false,
-                has_nvenc_hevc: false,
-                has_nvenc_av1: false,
-                has_amf_hevc: false,
-                has_ddagrab: false,
-            };
-        };
-        let encs = run_ffmpeg_query(bin, &["-hide_banner", "-encoders"]);
-        let filters = run_ffmpeg_query(bin, &["-hide_banner", "-filters"]);
-        CachedFfmpegProbe {
-            ffmpeg_path,
-            has_nvenc_h264: encs.contains("h264_nvenc"),
-            has_nvenc_hevc: encs.contains("hevc_nvenc"),
-            has_nvenc_av1: encs.contains("av1_nvenc"),
-            has_amf_hevc: encs.contains("hevc_amf"),
-            has_ddagrab: filters.contains("ddagrab"),
+fn cached_ffmpeg_probe() -> CachedFfmpegProbe {
+    let cell = FFMPEG_PROBE_CACHE.get_or_init(|| Mutex::new(None));
+    {
+        let guard = cell.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(ref cached) = *guard {
+            if cached.ffmpeg_path.as_ref().is_some_and(|p| p.is_file()) {
+                return cached.clone();
+            }
         }
-    })
+    }
+
+    let ffmpeg_path = find_ffmpeg_binary();
+    let fresh = match ffmpeg_path {
+        None => CachedFfmpegProbe {
+            ffmpeg_path: None,
+            has_nvenc_h264: false,
+            has_nvenc_hevc: false,
+            has_nvenc_av1: false,
+            has_amf_hevc: false,
+            has_ddagrab: false,
+        },
+        Some(ref bin) => {
+            let encs = run_ffmpeg_query(bin, &["-hide_banner", "-encoders"]);
+            let filters = run_ffmpeg_query(bin, &["-hide_banner", "-filters"]);
+            CachedFfmpegProbe {
+                ffmpeg_path,
+                has_nvenc_h264: encs.contains("h264_nvenc"),
+                has_nvenc_hevc: encs.contains("hevc_nvenc"),
+                has_nvenc_av1: encs.contains("av1_nvenc"),
+                has_amf_hevc: encs.contains("hevc_amf"),
+                has_ddagrab: filters.contains("ddagrab"),
+            }
+        }
+    };
+
+    let mut guard = cell.lock().unwrap_or_else(|e| e.into_inner());
+    *guard = Some(fresh.clone());
+    fresh
 }
 
 fn parse_gpu_mask_indices(mask: &str) -> Vec<usize> {
@@ -1051,7 +1066,7 @@ pub async fn start_screen_recording(
         .map_err(|e| format!("Recorder probe join failed: {e}"))?;
     let Some(ref ffmpeg_bin) = probe.ffmpeg_path else {
         return Err(
-            "ffmpeg.exe not found in PATH or portable bin/. Install FFmpeg (e.g. `winget install Gyan.FFmpeg`) to enable recording."
+            "Portable FFmpeg is not installed yet. Install it from DOWNLOAD -> SOFTWARE (or the REC ▾ menu) to enable recording."
                 .into(),
         );
     };
@@ -1079,7 +1094,7 @@ pub async fn start_screen_recording(
     let busy = busy_engine_gpus(&app).await;
     let gpu_count = crate::telemetry::detect_gpu_count();
     let idle_gpu = pick_idle_gpu(gpu_count, &busy);
-    let encoder = resolve_encoder(&request.encoder, probe, idle_gpu)?;
+    let encoder = resolve_encoder(&request.encoder, &probe, idle_gpu)?;
     let quality = RecordQuality::parse(&request.quality);
     let output_path = build_output_path(request.output_dir.as_deref(), request.label.as_deref())?;
     let args = build_ffmpeg_args(rect, fps, &encoder, quality, probe.has_ddagrab, &output_path);
