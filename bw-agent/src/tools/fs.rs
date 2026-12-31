@@ -7,6 +7,7 @@ use crate::llm::media::{self, MediaAttachment, MediaKind};
 use crate::llm::{BoxFuture, ToolSchema};
 use crate::policy::{PolicyDecision, SecurityPolicy, ToolPack};
 use crate::tools::digest::{self, BatchEntry};
+use crate::tools::doc_extract::{self, DocExtractOptions};
 use crate::tools::{Tool, ToolContext, ToolOutput};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -83,6 +84,8 @@ impl Tool for ReadFileTool {
                     "path": { "type": "string", "description": "Workspace-relative or absolute file path" },
                     "start_line": { "type": "integer", "minimum": 1, "description": "1-based inclusive start line (default 1)" },
                     "end_line": { "type": "integer", "minimum": 1, "description": "1-based inclusive end line (capped at 400 lines per call)" },
+                    "start_page": { "type": "integer", "minimum": 1, "description": "1-based inclusive start page for PDF extraction (default 1)" },
+                    "end_page": { "type": "integer", "minimum": 1, "description": "1-based inclusive end page for PDF extraction (default start+19, cap 50 pages)" },
                     "compact": { "type": "boolean", "description": "Strip ANSI escapes and fold repetitive log lines (default false)" }
                 },
                 "required": ["path"]
@@ -159,6 +162,13 @@ fn build_media_read_output(
     })
 }
 
+fn doc_extract_opts_from_args(args: &Value) -> DocExtractOptions {
+    DocExtractOptions {
+        start_page: args.get("start_page").and_then(Value::as_u64).map(|v| v as usize),
+        end_page: args.get("end_page").and_then(Value::as_u64).map(|v| v as usize),
+    }
+}
+
 fn run_read_file_op(args: &Value, ctx: &ToolContext) -> Result<ToolOutput, String> {
     let raw_path = args
         .get("path")
@@ -169,6 +179,16 @@ fn run_read_file_op(args: &Value, ctx: &ToolContext) -> Result<ToolOutput, Strin
     let resolved = ctx.policy.resolve_file_read(raw_path)?;
     if let Some((kind, mime)) = media::classify_media_path(&resolved) {
         return build_media_read_output(&resolved, kind, mime);
+    }
+    if doc_extract::is_supported_document_path(&resolved) {
+        let opts = doc_extract_opts_from_args(args);
+        let text = doc_extract::extract_document_text(&resolved, &opts)?;
+        return Ok(ToolOutput {
+            ok: true,
+            content: text,
+            file_path: Some(resolved.display().to_string()),
+            ..Default::default()
+        });
     }
     let (text, resolved) = run_read_text_resolved(args, resolved, ctx)?;
     Ok(ToolOutput {
@@ -187,6 +207,11 @@ pub(crate) fn run_read_op(args: &Value, ctx: &ToolContext) -> Result<(String, Pa
         .filter(|s| !s.is_empty())
         .ok_or_else(|| "Missing required string parameter 'path'".to_string())?;
     let resolved = ctx.policy.resolve_file_read(raw_path)?;
+    if doc_extract::is_supported_document_path(&resolved) {
+        let opts = doc_extract_opts_from_args(args);
+        let text = doc_extract::extract_document_text(&resolved, &opts)?;
+        return Ok((text, resolved));
+    }
     run_read_text_resolved(args, resolved, ctx)
 }
 

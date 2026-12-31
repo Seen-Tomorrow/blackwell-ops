@@ -5,6 +5,7 @@ pub mod cache;
 pub mod digest;
 #[allow(dead_code)]
 pub mod digest_full;
+pub mod doc_extract;
 pub mod edit;
 pub mod elevated;
 pub mod exec;
