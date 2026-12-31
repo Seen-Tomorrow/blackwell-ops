@@ -3,6 +3,7 @@
 //! Constructed ONCE at session start and never mutated mid-session so
 //! `llama-server` keeps the entire system + tool-schema prefix 100% cached.
 
+use crate::runtime::skills::{format_available_skills_block, SkillSummary};
 use crate::swarm::SlotCapacitySnapshot;
 use crate::tools::digest::floor_char_boundary;
 use std::path::Path;
@@ -42,6 +43,13 @@ fn load_workspace_instructions(workspace_root: &Path) -> Option<(&'static str, S
 }
 
 pub fn build_system_prompt(ctx: &PromptContext<'_>) -> String {
+    build_system_prompt_with_skills(ctx, &[])
+}
+
+pub fn build_system_prompt_with_skills(
+    ctx: &PromptContext<'_>,
+    skills: &[SkillSummary],
+) -> String {
     let os_desc = if cfg!(windows) {
         "Windows (native Win32 execution, direct .exe spawn; avoid PowerShell unless shell operators are strictly required)"
     } else {
@@ -86,6 +94,11 @@ pub fn build_system_prompt(ctx: &PromptContext<'_>) -> String {
 
     if let Some((filename, body)) = load_workspace_instructions(ctx.workspace_root) {
         prompt.push_str(&format!("\n\nWorkspace instructions ({filename}):\n{body}"));
+    }
+
+    let skills_block = format_available_skills_block(skills);
+    if !skills_block.is_empty() {
+        prompt.push_str(&format!("\n\n{skills_block}"));
     }
 
     prompt
@@ -165,5 +178,30 @@ mod tests {
 
         assert!(!out.contains("Workspace instructions ("));
         assert!(out.contains("User DENY is terminal"));
+    }
+
+    #[test]
+    fn available_skills_empty_is_byte_identical_and_non_empty_appends_block() {
+        let dir = temp_dir("skills");
+        let ctx = base_ctx(&dir);
+        let plain = build_system_prompt(&ctx);
+        let with_empty = build_system_prompt_with_skills(&ctx, &[]);
+        assert_eq!(plain, with_empty);
+        assert!(!plain.contains("<available_skills>"));
+
+        let skills = vec![SkillSummary {
+            name: "diagnostics".to_string(),
+            description: "Inspect Windows event logs".to_string(),
+            path: dir.join(".agents").join("skills").join("diagnostics").join("SKILL.md"),
+            scope: "workspace".to_string(),
+        }];
+        let with_skills = build_system_prompt_with_skills(&ctx, &skills);
+        assert!(with_skills.starts_with(&plain));
+        assert!(with_skills.contains("<available_skills>"));
+        assert!(with_skills.contains("name=\"diagnostics\""));
+        assert!(with_skills.contains("Inspect Windows event logs"));
+        assert!(with_skills.contains("read_file"));
+        assert!(with_skills.contains("</available_skills>"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
