@@ -9,7 +9,7 @@ use crate::events::{AgentEvent, EventEnvelope, EventSink};
 use crate::llm::llama::LlamaServerClient;
 use crate::llm::{LlmError, ModelCaps, ModelClient, ModelProviderKind};
 use crate::policy::audit::AuditLog;
-use crate::policy::{ApprovalGate, PolicyMode, SecurityPolicy};
+use crate::policy::{ApprovalGate, PolicyMode, SecurityPolicy, WorkspacePolicy};
 use crate::runtime::prompt::{build_system_prompt, PromptContext};
 use crate::runtime::{
     AgentRuntime, CheckpointManager, FileLockMap, RunTurnConfig, SessionState, SessionStore,
@@ -23,7 +23,7 @@ use crate::tools::ToolRegistry;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -51,6 +51,14 @@ pub fn default_llama_client_factory() -> ModelClientFactory {
     })
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SubagentWorkspaceMode {
+    #[default]
+    Inherit,
+    Worktree,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SpawnAgentSpec {
@@ -60,6 +68,8 @@ pub struct SpawnAgentSpec {
     #[serde(default)]
     pub files: Vec<String>,
     pub reasoning_effort: Option<String>,
+    #[serde(default)]
+    pub workspace: SubagentWorkspaceMode,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -77,6 +87,10 @@ pub struct SubagentReport {
     pub files_read: Vec<String>,
     pub files_modified: Vec<String>,
     pub commands_run: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diff_stat: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree_path: Option<String>,
     pub prompt_tokens: u64,
     pub cached_tokens: u64,
     pub completion_tokens: u64,
@@ -93,13 +107,27 @@ pub struct SpawnedHandleInfo {
     pub status: String,
 }
 
+struct RetainedAgentState {
+    session: SessionState,
+    workspace_root: PathBuf,
+    worktree_path: Option<PathBuf>,
+    read_tracker: Arc<ReadTracker>,
+    reasoning_effort: Option<String>,
+}
+
 struct AgentHandle {
     agent_id: String,
     name: String,
     role: AgentRole,
-    cancel: CancellationToken,
-    done_rx: watch::Receiver<Option<SubagentReport>>,
+    cancel: Mutex<CancellationToken>,
+    done_rx: Mutex<watch::Receiver<Option<SubagentReport>>>,
     live_status: Arc<Mutex<String>>,
+    /// Retained after the subagent completes and drops its physical `SlotLease`,
+    /// enabling `send_message` follow-up turns with zero idle GPU slot cost.
+    /// `None` while the subagent is actively executing a turn.
+    retained: Arc<Mutex<Option<RetainedAgentState>>>,
+    /// Tracked independently so worktree cleanup stays safe and inspectable.
+    worktree_path: Arc<Mutex<Option<PathBuf>>>,
 }
 
 pub struct SwarmCoordinator {
@@ -202,6 +230,8 @@ impl SwarmCoordinator {
             let child_cancel = self.root_cancel.child_token();
             let (done_tx, done_rx) = watch::channel(None);
             let live_status = Arc::new(Mutex::new("queued".to_string()));
+            let retained = Arc::new(Mutex::new(None));
+            let worktree_path = Arc::new(Mutex::new(None));
 
             self.agents.lock().insert(
                 agent_id.clone(),
@@ -209,9 +239,11 @@ impl SwarmCoordinator {
                     agent_id: agent_id.clone(),
                     name: name.clone(),
                     role,
-                    cancel: child_cancel.clone(),
-                    done_rx,
+                    cancel: Mutex::new(child_cancel.clone()),
+                    done_rx: Mutex::new(done_rx),
                     live_status: live_status.clone(),
+                    retained: retained.clone(),
+                    worktree_path: worktree_path.clone(),
                 },
             );
 
@@ -235,11 +267,91 @@ impl SwarmCoordinator {
                         child_cancel,
                         done_tx,
                         live_status,
+                        retained,
+                        worktree_path,
                     )
                     .await;
             });
         }
         spawned
+    }
+
+    /// Continues a finished/idle subagent's conversation with a follow-up user message.
+    /// Re-acquires a matching physical `SlotLease`, runs another turn against the retained
+    /// `SessionState`, releases the lease before returning, and preserves state for future turns.
+    pub async fn send_message(
+        &self,
+        agent_id: &str,
+        message: String,
+        cancel: CancellationToken,
+    ) -> Result<SubagentReport, String> {
+        let trimmed = message.trim();
+        if trimmed.is_empty() {
+            return Err("Message cannot be empty".to_string());
+        }
+
+        let (name, role, retained_arc, worktree_arc, live_status, done_tx, turn_cancel) = {
+            let map = self.agents.lock();
+            let Some(handle) = map.get(agent_id) else {
+                return Err(format!("Unknown subagent id: '{agent_id}'"));
+            };
+            let (tx, rx) = watch::channel(None);
+            let turn_cancel = self.root_cancel.child_token();
+            *handle.done_rx.lock() = rx;
+            *handle.cancel.lock() = turn_cancel.clone();
+            (
+                handle.name.clone(),
+                handle.role,
+                handle.retained.clone(),
+                handle.worktree_path.clone(),
+                handle.live_status.clone(),
+                tx,
+                turn_cancel,
+            )
+        };
+
+        let mut state = retained_arc.lock().take().ok_or_else(|| {
+            format!(
+                "Subagent '{agent_id}' is currently busy or has no retained state; wait for completion first"
+            )
+        })?;
+
+        // Bridge caller cancellation token into turn_cancel so either caller or control_agent stops it.
+        let bridge_cancel = turn_cancel.clone();
+        let caller_cancel = cancel.clone();
+        let stop_bridge = CancellationToken::new();
+        let stop_bridge_c = stop_bridge.clone();
+        tokio::spawn(async move {
+            tokio::select! {
+                _ = stop_bridge_c.cancelled() => {}
+                _ = caller_cancel.cancelled() => bridge_cancel.cancel(),
+            }
+        });
+
+        let turn_id = format!("msg-{}-{}", sanitize_id(agent_id), chrono::Utc::now().timestamp_millis());
+        let report = self
+            .execute_subagent_turn(
+                turn_id.clone(),
+                agent_id.to_string(),
+                name,
+                role,
+                trimmed.to_string(),
+                &mut state,
+                turn_cancel,
+                &live_status,
+                false,
+            )
+            .await;
+
+        stop_bridge.cancel();
+
+        // Keep worktree pointer synced and restore retained state BEFORE notifying waiters.
+        *worktree_arc.lock() = state.worktree_path.clone();
+        *retained_arc.lock() = Some(state);
+
+        self.emit_completed(&turn_id, &report);
+        let _ = done_tx.send(Some(report.clone()));
+        Ok(report)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -253,10 +365,130 @@ impl SwarmCoordinator {
         cancel: CancellationToken,
         done_tx: watch::Sender<Option<SubagentReport>>,
         live_status: Arc<Mutex<String>>,
+        retained_arc: Arc<Mutex<Option<RetainedAgentState>>>,
+        worktree_arc: Arc<Mutex<Option<PathBuf>>>,
     ) {
         let t0 = Instant::now();
-        let task_preview: String = spec
-            .task
+        let (effective_workspace, wt_path) = match spec.workspace {
+            SubagentWorkspaceMode::Inherit => (self.workspace_root.clone(), None),
+            SubagentWorkspaceMode::Worktree => {
+                let repo_root = self.workspace_root.clone();
+                let parent_id = self.parent_session_id.clone();
+                let sub_id = agent_id.clone();
+                let wt_res = tokio::task::spawn_blocking(move || {
+                    create_git_worktree(&repo_root, &parent_id, &sub_id)
+                })
+                .await
+                .map_err(|e| format!("Worktree task panicked: {e}"))
+                .and_then(|r| r);
+
+                match wt_res {
+                    Ok(wt) => {
+                        *worktree_arc.lock() = Some(wt.clone());
+                        (wt.clone(), Some(wt))
+                    }
+                    Err(err) => {
+                        *live_status.lock() = "failed".to_string();
+                        let report = SubagentReport {
+                            agent_id: agent_id.clone(),
+                            name: name.clone(),
+                            role: role.as_str().to_string(),
+                            seat_id: String::new(),
+                            seat_alias: String::new(),
+                            slot_id: None,
+                            status: "failed".to_string(),
+                            summary: String::new(),
+                            files_read: Vec::new(),
+                            files_modified: Vec::new(),
+                            commands_run: Vec::new(),
+                            diff_stat: None,
+                            worktree_path: None,
+                            prompt_tokens: 0,
+                            cached_tokens: 0,
+                            completion_tokens: 0,
+                            elapsed_ms: t0.elapsed().as_millis() as u64,
+                            error: Some(err),
+                        };
+                        self.emit_completed(&turn_id, &report);
+                        let _ = done_tx.send(Some(report));
+                        return;
+                    }
+                }
+            }
+        };
+
+        let mut prompt = spec.task.clone();
+        if !spec.files.is_empty() {
+            prompt.push_str("\n\nFocus files:\n");
+            for f in &spec.files {
+                prompt.push_str(&format!("- {f}\n"));
+            }
+        }
+
+        let sub_session_id = format!("{}__{}", self.parent_session_id, agent_id);
+        let session = ephemeral_session(
+            sub_session_id,
+            format!("[{}] {}", role.as_str(), name),
+            effective_workspace.display().to_string(),
+            String::new(),
+            String::new(),
+            0,
+        );
+
+        let mut state = RetainedAgentState {
+            session,
+            workspace_root: effective_workspace,
+            worktree_path: wt_path,
+            read_tracker: Arc::new(ReadTracker::new()),
+            reasoning_effort: spec.reasoning_effort.clone(),
+        };
+
+        let report = self
+            .execute_subagent_turn(
+                turn_id.clone(),
+                agent_id,
+                name,
+                role,
+                prompt,
+                &mut state,
+                cancel,
+                &live_status,
+                true,
+            )
+            .await;
+
+        // If the initial spawn had its lease cancelled before starting, clean up empty worktree.
+        if report.slot_id.is_none() && report.status == "cancelled" {
+            if let Some(wt) = state.worktree_path.take() {
+                let repo_root = self.workspace_root.clone();
+                let _ = tokio::task::spawn_blocking(move || remove_git_worktree(&repo_root, &wt)).await;
+                *worktree_arc.lock() = None;
+            }
+        } else {
+            // Retain state BEFORE sending done_tx so immediate send_message after wait sees it.
+            *worktree_arc.lock() = state.worktree_path.clone();
+            *retained_arc.lock() = Some(state);
+        }
+
+        self.emit_completed(&turn_id, &report);
+        let _ = done_tx.send(Some(report));
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn execute_subagent_turn(
+        &self,
+        turn_id: String,
+        agent_id: String,
+        name: String,
+        role: AgentRole,
+        prompt: String,
+        state: &mut RetainedAgentState,
+        cancel: CancellationToken,
+        live_status: &Arc<Mutex<String>>,
+        is_initial_spawn: bool,
+    ) -> SubagentReport {
+        let t0 = Instant::now();
+        let task_preview: String = prompt
             .lines()
             .next()
             .unwrap_or("")
@@ -264,6 +496,10 @@ impl SwarmCoordinator {
             .chars()
             .take(120)
             .collect();
+        let wt_str = state
+            .worktree_path
+            .as_ref()
+            .map(|p| p.display().to_string());
 
         // Acquire sticky physical (engine, id_slot) lease — waits in wave admission queue if busy.
         let lease = match self
@@ -287,9 +523,9 @@ impl SwarmCoordinator {
             Ok(l) => l,
             Err(err) => {
                 *live_status.lock() = "cancelled".to_string();
-                let report = SubagentReport {
-                    agent_id: agent_id.clone(),
-                    name: name.clone(),
+                return SubagentReport {
+                    agent_id,
+                    name,
                     role: role.as_str().to_string(),
                     seat_id: String::new(),
                     seat_alias: String::new(),
@@ -299,15 +535,14 @@ impl SwarmCoordinator {
                     files_read: Vec::new(),
                     files_modified: Vec::new(),
                     commands_run: Vec::new(),
+                    diff_stat: None,
+                    worktree_path: wt_str,
                     prompt_tokens: 0,
                     cached_tokens: 0,
                     completion_tokens: 0,
                     elapsed_ms: t0.elapsed().as_millis() as u64,
                     error: Some(err),
                 };
-                self.emit_completed(&turn_id, &report);
-                let _ = done_tx.send(Some(report));
-                return;
             }
         };
 
@@ -315,20 +550,22 @@ impl SwarmCoordinator {
         let slot_id = lease.slot_id;
         *live_status.lock() = "running".to_string();
 
-        (self.event_sink)(EventEnvelope::now(
-            &self.parent_session_id,
-            &agent_id,
-            AgentEvent::SubagentSpawned {
-                turn_id: turn_id.clone(),
-                subagent_id: agent_id.clone(),
-                name: name.clone(),
-                role: role.as_str().to_string(),
-                seat_id: seat.seat_id.clone(),
-                seat_alias: seat.alias.clone(),
-                slot_id: Some(slot_id),
-                task_preview,
-            },
-        ));
+        if is_initial_spawn {
+            (self.event_sink)(EventEnvelope::now(
+                &self.parent_session_id,
+                &agent_id,
+                AgentEvent::SubagentSpawned {
+                    turn_id: turn_id.clone(),
+                    subagent_id: agent_id.clone(),
+                    name: name.clone(),
+                    role: role.as_str().to_string(),
+                    seat_id: seat.seat_id.clone(),
+                    seat_alias: seat.alias.clone(),
+                    slot_id: Some(slot_id),
+                    task_preview,
+                },
+            ));
+        }
         (self.event_sink)(EventEnvelope::now(
             &self.parent_session_id,
             &agent_id,
@@ -346,33 +583,91 @@ impl SwarmCoordinator {
             Ok(c) => c,
             Err(e) => {
                 *live_status.lock() = "failed".to_string();
-                let report = SubagentReport {
-                    agent_id: agent_id.clone(),
-                    name: name.clone(),
+                drop(lease);
+                return SubagentReport {
+                    agent_id,
+                    name,
                     role: role.as_str().to_string(),
-                    seat_id: seat.seat_id.clone(),
-                    seat_alias: seat.alias.clone(),
+                    seat_id: seat.seat_id,
+                    seat_alias: seat.alias,
                     slot_id: Some(slot_id),
                     status: "failed".to_string(),
                     summary: String::new(),
                     files_read: Vec::new(),
                     files_modified: Vec::new(),
                     commands_run: Vec::new(),
+                    diff_stat: None,
+                    worktree_path: wt_str,
                     prompt_tokens: 0,
                     cached_tokens: 0,
                     completion_tokens: 0,
                     elapsed_ms: t0.elapsed().as_millis() as u64,
                     error: Some(e.message),
                 };
-                self.emit_completed(&turn_id, &report);
-                let _ = done_tx.send(Some(report));
-                return;
             }
         };
 
-        // Least-privilege policy scoped to this subagent role.
+        // Initialize persisted session & system prompt once on the initial spawn.
+        if is_initial_spawn {
+            let base_sys = build_system_prompt(&PromptContext {
+                workspace_root: &state.workspace_root,
+                seat_alias: &seat.alias,
+                slot_ctx: seat.slot_ctx,
+                read_only: role.forces_read_only() || self.base_policy.mode() == PolicyMode::ReadOnly,
+                swarm_capacity: None,
+            });
+            let role_sys = format!(
+                "{base_sys}\n\nSubagent role: `{}` (name: `{name}`, physical slot S{slot_id}).\n\
+                 Complete ONLY the assigned scoped task thoroughly and return a concise, factual summary of findings, files modified, and test/command results.",
+                role.as_str()
+            );
+            let sub_session_id = state.session.meta.id.clone();
+            let title = format!("[{}] {}", role.as_str(), name);
+            state.session = if let Some(ref store) = self.session_store {
+                store
+                    .create(
+                        sub_session_id.clone(),
+                        title.clone(),
+                        state.workspace_root.display().to_string(),
+                        seat.seat_id.clone(),
+                        role_sys.clone(),
+                        seat.slot_ctx,
+                    )
+                    .unwrap_or_else(|_| {
+                        ephemeral_session(
+                            sub_session_id,
+                            title,
+                            state.workspace_root.display().to_string(),
+                            seat.seat_id.clone(),
+                            role_sys,
+                            seat.slot_ctx,
+                        )
+                    })
+            } else {
+                ephemeral_session(
+                    sub_session_id,
+                    title,
+                    state.workspace_root.display().to_string(),
+                    seat.seat_id.clone(),
+                    role_sys,
+                    seat.slot_ctx,
+                )
+            };
+        } else {
+            state.session.meta.seat_id = seat.seat_id.clone();
+            state.session.meta.slot_ctx = seat.slot_ctx;
+        }
+
+        // Least-privilege policy scoped to this subagent role and workspace (inherit or worktree).
+        let ws_policy = if state.worktree_path.is_some() {
+            let mut wp = WorkspacePolicy::single_root(&state.workspace_root);
+            wp.allow_external_reads = self.base_policy.allow_external_reads();
+            wp
+        } else {
+            self.base_policy.workspace()
+        };
         let sub_policy = Arc::new(SecurityPolicy::new(
-            self.base_policy.workspace(),
+            ws_policy,
             self.base_policy.rules_path().map(PathBuf::from),
         ));
         let mode = if role.forces_read_only() {
@@ -439,72 +734,24 @@ impl SwarmCoordinator {
             approval_gate: self.approval_gate.clone(),
             audit_log: self.audit_log.clone(),
             read_cache: self.read_cache.clone(),
-            read_tracker: Arc::new(ReadTracker::new()),
+            read_tracker: state.read_tracker.clone(),
             session_store: self.session_store.clone(),
             bundled_bin_dir: self.bundled_bin_dir.clone(),
             brave_api_key: self.brave_api_key.clone(),
             elevated_executor: self.elevated_executor.clone(),
-            checkpoints: self.checkpoints.clone(),
+            // Keep root workspace checkpoints clean when subagent edits an isolated worktree.
+            checkpoints: if state.worktree_path.is_some() {
+                None
+            } else {
+                self.checkpoints.clone()
+            },
             steer_queue: None,
             shared_file_locks: Some(self.shared_file_locks.clone()),
             event_sink: tapped_sink,
         };
 
-        let base_sys = build_system_prompt(&PromptContext {
-            workspace_root: &self.workspace_root,
-            seat_alias: &seat.alias,
-            slot_ctx: seat.slot_ctx,
-            read_only: role.forces_read_only() || self.base_policy.mode() == PolicyMode::ReadOnly,
-            swarm_capacity: None,
-        });
-        let role_sys = format!(
-            "{base_sys}\n\nSubagent role: `{}` (name: `{name}`, physical slot S{slot_id}).\n\
-             Complete ONLY the assigned scoped task thoroughly and return a concise, factual summary of findings, files modified, and test/command results.",
-            role.as_str()
-        );
-
-        let sub_session_id = format!("{}__{}", self.parent_session_id, agent_id);
-        let mut session = if let Some(ref store) = self.session_store {
-            store
-                .create(
-                    sub_session_id.clone(),
-                    format!("[{}] {}", role.as_str(), name),
-                    self.workspace_root.display().to_string(),
-                    seat.seat_id.clone(),
-                    role_sys.clone(),
-                    seat.slot_ctx,
-                )
-                .unwrap_or_else(|_| {
-                    ephemeral_session(
-                        sub_session_id.clone(),
-                        name.clone(),
-                        self.workspace_root.display().to_string(),
-                        seat.seat_id.clone(),
-                        role_sys.clone(),
-                        seat.slot_ctx,
-                    )
-                })
-        } else {
-            ephemeral_session(
-                sub_session_id.clone(),
-                name.clone(),
-                self.workspace_root.display().to_string(),
-                seat.seat_id.clone(),
-                role_sys.clone(),
-                seat.slot_ctx,
-            )
-        };
-
-        let mut prompt = spec.task.clone();
-        if !spec.files.is_empty() {
-            prompt.push_str("\n\nFocus files:\n");
-            for f in &spec.files {
-                prompt.push_str(&format!("- {f}\n"));
-            }
-        }
-
         let effective_effort = resolve_reasoning_effort(
-            spec.reasoning_effort.as_deref(),
+            state.reasoning_effort.as_deref(),
             role,
             self.root_reasoning_effort.as_deref(),
             &seat.reasoning_levels,
@@ -523,9 +770,9 @@ impl SwarmCoordinator {
         let res = runtime
             .run_turn(
                 client.as_ref(),
-                &mut session,
+                &mut state.session,
                 &agent_id,
-                turn_id.clone(),
+                turn_id,
                 prompt,
                 cfg,
                 cancel,
@@ -535,8 +782,18 @@ impl SwarmCoordinator {
         // Release physical slot lease as soon as turn completes!
         drop(lease);
 
+        let diff_stat = if let Some(ref wt) = state.worktree_path {
+            let wt_c = wt.clone();
+            tokio::task::spawn_blocking(move || capture_worktree_diff_stat(&wt_c))
+                .await
+                .ok()
+                .flatten()
+        } else {
+            None
+        };
+
         let elapsed_ms = t0.elapsed().as_millis() as u64;
-        let report = match res {
+        match res {
             Ok(outcome) => {
                 let status = if outcome.cancelled {
                     "cancelled"
@@ -546,17 +803,19 @@ impl SwarmCoordinator {
                 *live_status.lock() = status.to_string();
                 let m = outcome.last_metrics;
                 SubagentReport {
-                    agent_id: agent_id.clone(),
-                    name: name.clone(),
+                    agent_id,
+                    name,
                     role: role.as_str().to_string(),
-                    seat_id: seat.seat_id.clone(),
-                    seat_alias: seat.alias.clone(),
+                    seat_id: seat.seat_id,
+                    seat_alias: seat.alias,
                     slot_id: Some(slot_id),
                     status: status.to_string(),
                     summary: outcome.final_text,
                     files_read: files_read.lock().clone(),
                     files_modified: files_modified.lock().clone(),
                     commands_run: commands_run.lock().clone(),
+                    diff_stat,
+                    worktree_path: wt_str,
                     prompt_tokens: m.as_ref().map(|x| x.prompt_tokens).unwrap_or(0),
                     cached_tokens: m.as_ref().map(|x| x.cached_tokens).unwrap_or(0),
                     completion_tokens: m.as_ref().map(|x| x.completion_tokens).unwrap_or(0),
@@ -567,17 +826,19 @@ impl SwarmCoordinator {
             Err(err) => {
                 *live_status.lock() = "failed".to_string();
                 SubagentReport {
-                    agent_id: agent_id.clone(),
-                    name: name.clone(),
+                    agent_id,
+                    name,
                     role: role.as_str().to_string(),
-                    seat_id: seat.seat_id.clone(),
-                    seat_alias: seat.alias.clone(),
+                    seat_id: seat.seat_id,
+                    seat_alias: seat.alias,
                     slot_id: Some(slot_id),
                     status: "failed".to_string(),
                     summary: String::new(),
                     files_read: files_read.lock().clone(),
                     files_modified: files_modified.lock().clone(),
                     commands_run: commands_run.lock().clone(),
+                    diff_stat,
+                    worktree_path: wt_str,
                     prompt_tokens: 0,
                     cached_tokens: 0,
                     completion_tokens: 0,
@@ -585,10 +846,7 @@ impl SwarmCoordinator {
                     error: Some(err),
                 }
             }
-        };
-
-        self.emit_completed(&turn_id, &report);
-        let _ = done_tx.send(Some(report));
+        }
     }
 
     fn emit_completed(&self, turn_id: &str, report: &SubagentReport) {
@@ -623,13 +881,13 @@ impl SwarmCoordinator {
             let map = self.agents.lock();
             if agent_ids.is_empty() {
                 map.values()
-                    .map(|h| (h.agent_id.clone(), h.done_rx.clone()))
+                    .map(|h| (h.agent_id.clone(), h.done_rx.lock().clone()))
                     .collect()
             } else {
                 let mut out = Vec::new();
                 for id in agent_ids {
                     if let Some(h) = map.get(&id) {
-                        out.push((h.agent_id.clone(), h.done_rx.clone()));
+                        out.push((h.agent_id.clone(), h.done_rx.lock().clone()));
                     } else {
                         return Err(format!("Unknown subagent id: '{id}'"));
                     }
@@ -667,6 +925,8 @@ impl SwarmCoordinator {
                             files_read: vec![],
                             files_modified: vec![],
                             commands_run: vec![],
+                            diff_stat: None,
+                            worktree_path: None,
                             prompt_tokens: 0,
                             cached_tokens: 0,
                             completion_tokens: 0,
@@ -730,13 +990,18 @@ impl SwarmCoordinator {
         let list: Vec<serde_json::Value> = handles
             .into_iter()
             .map(|h| {
-                serde_json::json!({
+                let mut obj = serde_json::json!({
                     "agentId": h.agent_id,
                     "name": h.name,
                     "role": h.role.as_str(),
                     "status": h.live_status.lock().clone(),
-                    "completed": h.done_rx.borrow().is_some(),
-                })
+                    "completed": h.done_rx.lock().borrow().is_some(),
+                    "resumable": h.retained.lock().is_some(),
+                });
+                if let Some(wt) = h.worktree_path.lock().as_ref() {
+                    obj["worktreePath"] = serde_json::Value::String(wt.display().to_string());
+                }
+                obj
             })
             .collect();
         serde_json::json!({
@@ -750,7 +1015,7 @@ impl SwarmCoordinator {
         let Some(handle) = map.get(agent_id) else {
             return Err(format!("Unknown subagent id: '{agent_id}'"));
         };
-        handle.cancel.cancel();
+        handle.cancel.lock().cancel();
         Ok(format!("Cancelled subagent '{agent_id}'"))
     }
 
@@ -758,13 +1023,145 @@ impl SwarmCoordinator {
         let map = self.agents.lock();
         let mut count = 0usize;
         for h in map.values() {
-            if h.done_rx.borrow().is_none() && !h.cancel.is_cancelled() {
-                h.cancel.cancel();
+            let cancel = h.cancel.lock();
+            if h.done_rx.lock().borrow().is_none() && !cancel.is_cancelled() {
+                cancel.cancel();
                 count += 1;
             }
         }
         count
     }
+
+    /// Removes the isolated git worktree owned by `agent_id`, if present and idle.
+    pub fn cleanup_agent_worktree(&self, agent_id: &str) -> Result<String, String> {
+        let wt_opt = {
+            let map = self.agents.lock();
+            let Some(handle) = map.get(agent_id) else {
+                return Err(format!("Unknown subagent id: '{agent_id}'"));
+            };
+            if handle.done_rx.lock().borrow().is_none() {
+                return Err(format!(
+                    "Subagent '{agent_id}' is still running; cancel or wait before cleaning its worktree"
+                ));
+            }
+            let wt = handle.worktree_path.lock().take();
+            if let Some(retained) = handle.retained.lock().as_mut() {
+                retained.worktree_path = None;
+            }
+            wt
+        };
+        let Some(wt) = wt_opt else {
+            return Ok(format!("Subagent '{agent_id}' has no active worktree"));
+        };
+        remove_git_worktree(&self.workspace_root, &wt)?;
+        Ok(format!(
+            "Removed worktree for '{agent_id}': {}",
+            wt.display()
+        ))
+    }
+
+    /// Removes all idle isolated git worktrees created by this coordinator.
+    /// Returns the number of worktrees removed.
+    pub fn cleanup_worktrees(&self) -> usize {
+        let targets: Vec<PathBuf> = {
+            let map = self.agents.lock();
+            let mut out = Vec::new();
+            for handle in map.values() {
+                if handle.done_rx.lock().borrow().is_none() {
+                    continue;
+                }
+                if let Some(wt) = handle.worktree_path.lock().take() {
+                    if let Some(retained) = handle.retained.lock().as_mut() {
+                        retained.worktree_path = None;
+                    }
+                    out.push(wt);
+                }
+            }
+            out
+        };
+
+        let mut removed = 0usize;
+        for wt in targets {
+            if remove_git_worktree(&self.workspace_root, &wt).is_ok() {
+                removed += 1;
+            }
+        }
+        removed
+    }
+}
+
+fn run_git_hidden(cwd: &Path, args: &[&str]) -> Result<String, String> {
+    let mut cmd = std::process::Command::new("git");
+    cmd.args(args)
+        .current_dir(cwd)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let output = cmd
+        .output()
+        .map_err(|e| format!("Failed to spawn git {}: {e}", args.join(" ")))?;
+    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+    if !output.status.success() {
+        let detail = if !stderr.is_empty() {
+            stderr
+        } else if !stdout.is_empty() {
+            stdout
+        } else {
+            format!("exit code {:?}", output.status.code())
+        };
+        return Err(format!("git {} failed: {detail}", args.join(" ")));
+    }
+    Ok(stdout)
+}
+
+fn create_git_worktree(
+    repo_root: &Path,
+    parent_session_id: &str,
+    agent_id: &str,
+) -> Result<PathBuf, String> {
+    let base = std::env::temp_dir().join("bw-agent-worktrees");
+    std::fs::create_dir_all(&base)
+        .map_err(|e| format!("Failed to create worktree temp dir {}: {e}", base.display()))?;
+    let wt_dir = base.join(format!(
+        "{}-{}-{}",
+        sanitize_id(parent_session_id),
+        sanitize_id(agent_id),
+        std::process::id()
+    ));
+    if wt_dir.exists() {
+        let _ = remove_git_worktree(repo_root, &wt_dir);
+    }
+    let wt_arg = wt_dir.to_string_lossy().to_string();
+    run_git_hidden(repo_root, &["worktree", "add", "--detach", &wt_arg, "HEAD"])?;
+    Ok(crate::policy::canonicalize_best_effort(&wt_dir))
+}
+
+fn remove_git_worktree(repo_root: &Path, wt_dir: &Path) -> Result<(), String> {
+    let wt_arg = wt_dir.to_string_lossy().to_string();
+    let res = run_git_hidden(repo_root, &["worktree", "remove", "--force", &wt_arg]);
+    if wt_dir.exists() {
+        let _ = std::fs::remove_dir_all(wt_dir);
+    }
+    res.map(|_| ())
+}
+
+fn capture_worktree_diff_stat(wt_dir: &Path) -> Option<String> {
+    let stat = run_git_hidden(wt_dir, &["diff", "--stat"]).ok()?;
+    if !stat.is_empty() {
+        return Some(stat);
+    }
+    let status = run_git_hidden(wt_dir, &["status", "--short"]).ok()?;
+    if !status.is_empty() {
+        return Some(status);
+    }
+    None
 }
 
 fn sanitize_id(s: &str) -> String {
@@ -806,5 +1203,308 @@ fn ephemeral_session(
             content: sys_prompt,
         }],
         last_metrics: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::llm::{BoxFuture, ChatMessage, LlmEvent, LlmEventStream, LlmRequest};
+    use crate::policy::AutoDenyGate;
+    use crate::swarm::SwarmMode;
+    use serde_json::json;
+
+    fn unique_tmp_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "bw-agent-swarm-coord-{tag}-{}-{}",
+            std::process::id(),
+            chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    struct ScriptedMockClient {
+        caps: ModelCaps,
+        seen_requests: Arc<Mutex<Vec<Vec<ChatMessage>>>>,
+        responses: Arc<Mutex<Vec<Vec<LlmEvent>>>>,
+    }
+
+    impl ModelClient for ScriptedMockClient {
+        fn capabilities(&self) -> ModelCaps {
+            self.caps.clone()
+        }
+
+        fn complete_stream<'a>(
+            &'a self,
+            req: LlmRequest,
+            _cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<LlmEventStream, LlmError>> {
+            self.seen_requests.lock().push(req.messages);
+            let events = {
+                let mut q = self.responses.lock();
+                if q.is_empty() {
+                    vec![
+                        LlmEvent::TextDelta("ok".into()),
+                        LlmEvent::Done {
+                            finish_reason: Some("stop".into()),
+                        },
+                    ]
+                } else {
+                    q.remove(0)
+                }
+            };
+            let stream = futures_util::stream::iter(events.into_iter().map(Ok));
+            Box::pin(async move { Ok(Box::pin(stream) as LlmEventStream) })
+        }
+
+        fn cancel_slot<'a>(&'a self, _slot_id: i32) -> BoxFuture<'a, ()> {
+            Box::pin(async {})
+        }
+    }
+
+    fn make_worker_seat() -> SeatSpec {
+        SeatSpec {
+            seat_id: "seat:1".into(),
+            alias: "WORKER".into(),
+            role: "worker".into(),
+            port: 0,
+            model_name: "mock-worker".into(),
+            parallel: 1,
+            slot_ctx: 32_768,
+            reasoning_levels: vec![],
+            vision: false,
+            video: false,
+            audio: false,
+        }
+    }
+
+    fn make_coordinator(
+        ws: &Path,
+        factory: ModelClientFactory,
+    ) -> (Arc<SwarmCoordinator>, Arc<SlotLeasePool>) {
+        let pool = Arc::new(SlotLeasePool::new(vec![make_worker_seat()], SwarmMode::WorkerPool));
+        let policy = Arc::new(SecurityPolicy::new(WorkspacePolicy::single_root(ws), None));
+        let coord = Arc::new(SwarmCoordinator::new(
+            format!("sess-{}", std::process::id()),
+            ws.to_path_buf(),
+            pool.clone(),
+            factory,
+            Arc::new(ToolRegistry::with_core_coding_tools()),
+            policy,
+            Arc::new(AutoDenyGate),
+            None,
+            Arc::new(FileReadCache::new()),
+            None,
+            None,
+            None,
+            None,
+            None,
+            Arc::new(tokio::sync::Mutex::new(HashMap::new())),
+            Arc::new(|_| {}),
+            CancellationToken::new(),
+        ));
+        (coord, pool)
+    }
+
+    #[tokio::test]
+    async fn send_message_continues_conversation_and_releases_slot_lease_between_calls() {
+        let ws = unique_tmp_dir("resume");
+        let seen = Arc::new(Mutex::new(Vec::<Vec<ChatMessage>>::new()));
+        let responses = Arc::new(Mutex::new(vec![
+            vec![
+                LlmEvent::TextDelta("First reply: remembered blue".into()),
+                LlmEvent::Done {
+                    finish_reason: Some("stop".into()),
+                },
+            ],
+            vec![
+                LlmEvent::TextDelta("Second reply: still blue".into()),
+                LlmEvent::Done {
+                    finish_reason: Some("stop".into()),
+                },
+            ],
+        ]));
+        let seen_c = seen.clone();
+        let resp_c = responses.clone();
+        let factory: ModelClientFactory = Arc::new(move |seat| {
+            Ok(Arc::new(ScriptedMockClient {
+                caps: ModelCaps {
+                    max_ctx: seat.slot_ctx,
+                    supports_slot_pinning: true,
+                    supports_cache_prompt: true,
+                    ..Default::default()
+                },
+                seen_requests: seen_c.clone(),
+                responses: resp_c.clone(),
+            }) as Arc<dyn ModelClient>)
+        });
+
+        let (coord, pool) = make_coordinator(&ws, factory);
+        let spawned = coord.spawn_batch(
+            "t1".into(),
+            vec![SpawnAgentSpec {
+                name: Some("mem".into()),
+                role: Some("worker".into()),
+                task: "Remember the color blue.".into(),
+                files: vec![],
+                reasoning_effort: None,
+                workspace: SubagentWorkspaceMode::Inherit,
+            }],
+        );
+        let agent_id = spawned[0].agent_id.clone();
+
+        let first = coord
+            .wait(vec![agent_id.clone()], false, Duration::from_secs(5), CancellationToken::new())
+            .await
+            .unwrap();
+        assert_eq!(first[0].status, "completed");
+        assert!(first[0].summary.contains("remembered blue"));
+        assert_eq!(pool.capacity_snapshot().active_leases, 0, "slot lease must be released while idle");
+
+        let status = coord.status_of(Some(&agent_id));
+        assert_eq!(status["agents"][0]["resumable"], json!(true));
+
+        let second = coord
+            .send_message(&agent_id, "What color did I ask you to remember?".into(), CancellationToken::new())
+            .await
+            .unwrap();
+        assert_eq!(second.status, "completed");
+        assert!(second.summary.contains("still blue"));
+        assert_eq!(pool.capacity_snapshot().active_leases, 0, "slot lease must be released after send_message");
+
+        let reqs = seen.lock();
+        assert_eq!(reqs.len(), 2);
+        let follow_up_msgs = &reqs[1];
+        assert!(follow_up_msgs.len() >= 4, "follow-up turn must include full prior transcript");
+        let joined = format!("{follow_up_msgs:?}");
+        assert!(joined.contains("Remember the color blue."));
+        assert!(joined.contains("First reply: remembered blue"));
+        assert!(joined.contains("What color did I ask you to remember?"));
+
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[tokio::test]
+    async fn worktree_mode_isolates_edits_captures_diff_stat_and_cleans_up() {
+        let repo = unique_tmp_dir("wt-repo");
+        run_git_hidden(&repo, &["init"]).unwrap();
+        run_git_hidden(&repo, &["config", "core.autocrlf", "false"]).unwrap();
+        run_git_hidden(&repo, &["config", "user.email", "test@example.com"]).unwrap();
+        run_git_hidden(&repo, &["config", "user.name", "Test"]).unwrap();
+        let tracked = repo.join("hello.txt");
+        std::fs::write(&tracked, "base line\n").unwrap();
+        run_git_hidden(&repo, &["add", "hello.txt"]).unwrap();
+        run_git_hidden(&repo, &["commit", "-m", "init"]).unwrap();
+
+        let edit_args = json!({
+            "path": "hello.txt",
+            "edits": [{ "old_text": "base line", "new_text": "worktree line" }]
+        })
+        .to_string();
+        let responses = Arc::new(Mutex::new(vec![
+            vec![
+                LlmEvent::ToolCallDelta {
+                    index: 0,
+                    id: Some("tc1".into()),
+                    name: Some("edit_file".into()),
+                    arguments_chunk: Some(edit_args),
+                },
+                LlmEvent::Done {
+                    finish_reason: Some("tool_calls".into()),
+                },
+            ],
+            vec![
+                LlmEvent::TextDelta("Edited inside isolated worktree.".into()),
+                LlmEvent::Done {
+                    finish_reason: Some("stop".into()),
+                },
+            ],
+        ]));
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let factory: ModelClientFactory = Arc::new(move |seat| {
+            Ok(Arc::new(ScriptedMockClient {
+                caps: ModelCaps {
+                    max_ctx: seat.slot_ctx,
+                    ..Default::default()
+                },
+                seen_requests: seen.clone(),
+                responses: responses.clone(),
+            }) as Arc<dyn ModelClient>)
+        });
+
+        let (coord, _pool) = make_coordinator(&repo, factory);
+        let spawned = coord.spawn_batch(
+            "t-wt".into(),
+            vec![SpawnAgentSpec {
+                name: Some("wt-edit".into()),
+                role: Some("worker".into()),
+                task: "Edit hello.txt in worktree".into(),
+                files: vec!["hello.txt".into()],
+                reasoning_effort: None,
+                workspace: SubagentWorkspaceMode::Worktree,
+            }],
+        );
+        let reports = coord
+            .wait(
+                vec![spawned[0].agent_id.clone()],
+                false,
+                Duration::from_secs(10),
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        let rep = &reports[0];
+        assert_eq!(rep.status, "completed", "error: {:?}", rep.error);
+
+        // Root repo must remain untouched.
+        assert_eq!(std::fs::read_to_string(&tracked).unwrap(), "base line\n");
+
+        let wt_path = PathBuf::from(rep.worktree_path.as_ref().expect("worktree_path set"));
+        assert!(wt_path.exists());
+        assert_eq!(
+            std::fs::read_to_string(wt_path.join("hello.txt")).unwrap(),
+            "worktree line\n"
+        );
+        let diff_stat = rep.diff_stat.as_ref().expect("diff_stat captured");
+        assert!(diff_stat.contains("hello.txt"), "unexpected diff_stat: {diff_stat}");
+
+        assert_eq!(coord.cleanup_worktrees(), 1);
+        assert!(!wt_path.exists(), "worktree directory must be removed on cleanup");
+
+        let _ = std::fs::remove_dir_all(&repo);
+    }
+
+    #[tokio::test]
+    async fn worktree_mode_fails_cleanly_on_non_git_directory() {
+        let non_git = unique_tmp_dir("wt-nongit");
+        let factory: ModelClientFactory = Arc::new(|_| Err(LlmError::new("should not be called")));
+        let (coord, pool) = make_coordinator(&non_git, factory);
+        let spawned = coord.spawn_batch(
+            "t-ng".into(),
+            vec![SpawnAgentSpec {
+                name: Some("ng".into()),
+                role: Some("worker".into()),
+                task: "Try worktree".into(),
+                files: vec![],
+                reasoning_effort: None,
+                workspace: SubagentWorkspaceMode::Worktree,
+            }],
+        );
+        let reports = coord
+            .wait(
+                vec![spawned[0].agent_id.clone()],
+                false,
+                Duration::from_secs(5),
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(reports[0].status, "failed");
+        assert!(reports[0].error.is_some());
+        assert_eq!(pool.capacity_snapshot().active_leases, 0);
+
+        let _ = std::fs::remove_dir_all(&non_git);
     }
 }

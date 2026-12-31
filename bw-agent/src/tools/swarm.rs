@@ -1,7 +1,8 @@
 //! Root-only native swarm orchestration tools:
 //! - `spawn_agents`: fan out 1..N typed subagents in 1 turn on sticky physical slots
 //! - `wait_agents`: await structured `SubagentReport`s (`all` or `any`)
-//! - `control_agent`: inspect status or cancel a running subagent
+//! - `send_message`: continue an idle/finished subagent's conversation with retained state
+//! - `control_agent`: inspect status, cancel, or clean up isolated worktrees
 
 use crate::llm::{BoxFuture, ToolSchema};
 use crate::policy::ToolPack;
@@ -59,7 +60,12 @@ impl Tool for SpawnAgentsTool {
                                     "items": { "type": "string" },
                                     "description": "Optional list of workspace-relative focus file paths"
                                 },
-                                "reasoning_effort": { "type": "string", "description": "Optional reasoning effort level override if supported by target seat" }
+                                "reasoning_effort": { "type": "string", "description": "Optional reasoning effort level override if supported by target seat" },
+                                "workspace": {
+                                    "type": "string",
+                                    "enum": ["inherit", "worktree"],
+                                    "description": "Workspace isolation mode: 'inherit' shares the root workspace (default); 'worktree' runs in an isolated detached git worktree"
+                                }
                             },
                             "required": ["task"]
                         }
@@ -224,6 +230,99 @@ impl Tool for WaitAgentsTool {
     }
 }
 
+pub struct SendMessageTool {
+    coordinator: Arc<SwarmCoordinator>,
+}
+
+impl SendMessageTool {
+    pub fn new(coordinator: Arc<SwarmCoordinator>) -> Self {
+        Self { coordinator }
+    }
+}
+
+impl Tool for SendMessageTool {
+    fn name(&self) -> &str {
+        "send_message"
+    }
+
+    fn pack(&self) -> ToolPack {
+        ToolPack::Swarm
+    }
+
+    fn is_mutating(&self) -> bool {
+        false
+    }
+
+    fn schema(&self) -> ToolSchema {
+        ToolSchema {
+            name: self.name().into(),
+            description: "Send a follow-up message to an idle/finished subagent to continue its retained conversation with full prior context. Re-acquires a slot lease for the turn and releases it on completion.".into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "agent_id": {
+                        "type": "string",
+                        "description": "ID of an idle/finished subagent returned by spawn_agents"
+                    },
+                    "message": {
+                        "type": "string",
+                        "description": "Follow-up prompt or instruction for the subagent"
+                    }
+                },
+                "required": ["agent_id", "message"]
+            }),
+        }
+    }
+
+    fn summarize_call(&self, args: &Value) -> String {
+        let id = args.get("agent_id").and_then(Value::as_str).unwrap_or("?");
+        format!("message {id}")
+    }
+
+    fn execute<'a>(
+        &'a self,
+        args: Value,
+        _ctx: &'a ToolContext,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, ToolOutput> {
+        let coord = self.coordinator.clone();
+        Box::pin(async move {
+            let Some(agent_id) = args
+                .get("agent_id")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            else {
+                return ToolOutput::err("Missing required non-empty parameter 'agent_id'");
+            };
+            let Some(message) = args
+                .get("message")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            else {
+                return ToolOutput::err("Missing required non-empty parameter 'message'");
+            };
+            match coord
+                .send_message(agent_id, message.to_string(), cancel)
+                .await
+            {
+                Ok(report) => {
+                    let payload = json!({
+                        "report": report,
+                        "slotCapacity": coord.capacity(),
+                    });
+                    ToolOutput::ok(
+                        serde_json::to_string_pretty(&payload)
+                            .unwrap_or_else(|_| payload.to_string()),
+                    )
+                }
+                Err(e) => ToolOutput::err(e),
+            }
+        })
+    }
+}
+
 pub struct ControlAgentTool {
     coordinator: Arc<SwarmCoordinator>,
 }
@@ -250,12 +349,12 @@ impl Tool for ControlAgentTool {
     fn schema(&self) -> ToolSchema {
         ToolSchema {
             name: self.name().into(),
-            description: "Inspect live subagent & physical slot pool status ('status'), cancel one subagent ('cancel'), or cancel all running/queued subagents ('cancel_all').".into(),
+            description: "Inspect live subagent & physical slot pool status ('status'), cancel one subagent ('cancel'), cancel all running/queued subagents ('cancel_all'), remove one agent's isolated git worktree ('cleanup'), or remove all idle worktrees ('cleanup_worktrees').".into(),
             parameters: json!({
                 "type": "object",
                 "properties": {
-                    "action": { "type": "string", "enum": ["status", "cancel", "cancel_all"] },
-                    "agent_id": { "type": "string", "description": "Target subagent ID (required for 'cancel', optional for 'status')" }
+                    "action": { "type": "string", "enum": ["status", "cancel", "cancel_all", "cleanup", "cleanup_worktrees"] },
+                    "agent_id": { "type": "string", "description": "Target subagent ID (required for 'cancel'/'cleanup', optional for 'status')" }
                 },
                 "required": ["action"]
             }),
@@ -301,8 +400,181 @@ impl Tool for ControlAgentTool {
                     let n = coord.cancel_all();
                     ToolOutput::ok(format!("Cancelled {n} active/queued subagent(s)"))
                 }
+                "cleanup" => {
+                    let Some(id) = agent_id.filter(|s| !s.trim().is_empty()) else {
+                        return ToolOutput::err("Missing required 'agent_id' for action='cleanup'");
+                    };
+                    match coord.cleanup_agent_worktree(id) {
+                        Ok(msg) => ToolOutput::ok(msg),
+                        Err(e) => ToolOutput::err(e),
+                    }
+                }
+                "cleanup_worktrees" => {
+                    let n = coord.cleanup_worktrees();
+                    ToolOutput::ok(format!("Removed {n} isolated worktree(s)"))
+                }
                 other => ToolOutput::err(format!("Unsupported action '{other}'")),
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::llm::{LlmError, LlmEvent, LlmEventStream, LlmRequest, ModelCaps, ModelClient};
+    use crate::policy::{AutoDenyGate, PolicyMode, SecurityPolicy, WorkspacePolicy};
+    use crate::swarm::{SeatSpec, SlotLeasePool, SwarmMode};
+    use crate::tools::cache::{FileReadCache, ReadTracker};
+    use crate::tools::ToolRegistry;
+    use std::collections::HashMap;
+
+    struct EchoMockClient;
+
+    impl ModelClient for EchoMockClient {
+        fn capabilities(&self) -> ModelCaps {
+            ModelCaps {
+                max_ctx: 32_768,
+                ..Default::default()
+            }
+        }
+
+        fn complete_stream<'a>(
+            &'a self,
+            _req: LlmRequest,
+            _cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<LlmEventStream, LlmError>> {
+            let stream = futures_util::stream::iter([
+                Ok(LlmEvent::TextDelta("pong".into())),
+                Ok(LlmEvent::Done {
+                    finish_reason: Some("stop".into()),
+                }),
+            ]);
+            Box::pin(async move { Ok(Box::pin(stream) as LlmEventStream) })
+        }
+
+        fn cancel_slot<'a>(&'a self, _slot_id: i32) -> BoxFuture<'a, ()> {
+            Box::pin(async {})
+        }
+    }
+
+    fn make_coord_and_ctx() -> (Arc<SwarmCoordinator>, ToolContext) {
+        let ws = std::env::temp_dir().join(format!("bw-agent-swarm-tool-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&ws);
+        let pool = Arc::new(SlotLeasePool::new(
+            vec![SeatSpec {
+                seat_id: "seat:1".into(),
+                alias: "WORKER".into(),
+                role: "worker".into(),
+                port: 0,
+                model_name: "mock".into(),
+                parallel: 1,
+                slot_ctx: 32_768,
+                reasoning_levels: vec![],
+                vision: false,
+                video: false,
+                audio: false,
+            }],
+            SwarmMode::WorkerPool,
+        ));
+        let policy = Arc::new(SecurityPolicy::new(WorkspacePolicy::single_root(&ws), None));
+        let coord = Arc::new(SwarmCoordinator::new(
+            "sess-tool".into(),
+            ws.clone(),
+            pool,
+            Arc::new(|_| Ok(Arc::new(EchoMockClient) as Arc<dyn ModelClient>)),
+            Arc::new(ToolRegistry::new()),
+            policy.clone(),
+            Arc::new(AutoDenyGate),
+            None,
+            Arc::new(FileReadCache::new()),
+            None,
+            None,
+            None,
+            None,
+            None,
+            Arc::new(tokio::sync::Mutex::new(HashMap::new())),
+            Arc::new(|_| {}),
+            CancellationToken::new(),
+        ));
+        let ctx = ToolContext {
+            workspace_root: ws,
+            policy,
+            read_cache: Arc::new(FileReadCache::new()),
+            read_tracker: Arc::new(ReadTracker::new()),
+            symbol_index: crate::tools::symbols::SymbolIndex::shared(),
+            bundled_bin_dir: None,
+            brave_api_key: None,
+            elevated_executor: None,
+            artifacts_dir: None,
+            tasks: None,
+            interaction_gate: None,
+        };
+        (coord, ctx)
+    }
+
+    #[tokio::test]
+    async fn send_message_tool_and_spawn_workspace_schema_work() {
+        let (coord, ctx) = make_coord_and_ctx();
+        let spawn = SpawnAgentsTool::new(coord.clone());
+        let schema = spawn.schema();
+        assert!(schema.parameters["properties"]["agents"]["items"]["properties"]["workspace"].is_object());
+
+        let send = SendMessageTool::new(coord.clone());
+        assert_eq!(send.name(), "send_message");
+        assert_eq!(send.pack(), ToolPack::Swarm);
+        assert!(!send.is_mutating());
+
+        // Policy blocks send_message when swarm pack is disabled.
+        let mut packs = ctx.policy.packs();
+        packs.swarm = false;
+        ctx.policy.set_packs(packs);
+        assert!(matches!(
+            send.check_policy(&json!({}), &ctx.policy),
+            crate::policy::PolicyDecision::Deny { .. }
+        ));
+        let mut packs = ctx.policy.packs();
+        packs.swarm = true;
+        ctx.policy.set_packs(packs);
+        ctx.policy.set_mode(PolicyMode::Ask);
+        assert_eq!(
+            send.check_policy(&json!({}), &ctx.policy),
+            crate::policy::PolicyDecision::Allow
+        );
+
+        // Spawn and wait, then continue via SendMessageTool.
+        let out = spawn
+            .execute(
+                json!({ "agents": [{ "name": "ping", "task": "hello", "workspace": "inherit" }] }),
+                &ctx,
+                CancellationToken::new(),
+            )
+            .await;
+        assert!(out.ok, "{}", out.content);
+        let parsed: Value = serde_json::from_str(&out.content).unwrap();
+        let agent_id = parsed["spawned"][0]["agentId"].as_str().unwrap().to_string();
+
+        let _ = coord
+            .wait(vec![agent_id.clone()], false, Duration::from_secs(5), CancellationToken::new())
+            .await
+            .unwrap();
+
+        let bad = send
+            .execute(json!({ "agent_id": agent_id, "message": "   " }), &ctx, CancellationToken::new())
+            .await;
+        assert!(!bad.ok);
+
+        let reply = send
+            .execute(
+                json!({ "agent_id": agent_id, "message": "ping again" }),
+                &ctx,
+                CancellationToken::new(),
+            )
+            .await;
+        assert!(reply.ok, "{}", reply.content);
+        let rep_json: Value = serde_json::from_str(&reply.content).unwrap();
+        assert_eq!(rep_json["report"]["summary"], "pong");
+
+        let _ = std::fs::remove_dir_all(&ctx.workspace_root);
     }
 }
