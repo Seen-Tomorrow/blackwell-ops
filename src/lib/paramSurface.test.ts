@@ -134,11 +134,13 @@ describe("paramSurface invariants", () => {
     // User additions appear sorted; catalog-hidden values drop out.
     const customized: UserEditedTemplateParam = {
       ...baseParam,
-      userAddedValues: [12, 256],
+      userAddedValues: [12, 512],
       hiddenValues: [2, 24],
     };
     expect(templateParallelOptionsFromParams([customized])).toEqual(
-      [...expectedFactory.filter((n) => n !== 2 && n !== 24), 12, 256].sort((a, b) => a - b),
+      Array.from(
+        new Set([...expectedFactory.filter((n) => n !== 2 && n !== 24), 12, 512]),
+      ).sort((a, b) => a - b),
     );
 
     // Provider resolution picks the running seat's provider template (and returns [] when absent).

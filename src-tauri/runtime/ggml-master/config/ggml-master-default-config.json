@@ -6,7 +6,7 @@
   "git_url": "https://github.com/ggml-org/llama.cpp",
   "branch": "master",
   "template_type": "ggml-llama",
-  "templateVersion": 78,
+  "templateVersion": 79,
   "build_profile": "-DGGML_CUDA=ON\n-DGGML_NATIVE=ON",
   "spawn_profile": {
     "alias_flag": [
@@ -117,8 +117,11 @@
         32,
         48,
         64,
+        80,
         96,
-        128
+        128,
+        160,
+        256
       ],
       "step": null,
       "default": 1,
@@ -127,7 +130,14 @@
       "pattern": "",
       "sub_params": null,
       "dock": "",
-      "hidden_default": false
+      "hidden_default": false,
+      "essentialsHiddenValues": [
+        80,
+        96,
+        128,
+        160,
+        256
+      ]
     },
     {
       "key": "reasoning",
@@ -152,12 +162,6 @@
           "--reasoning",
           "off"
         ],
-        "2000": [
-          "--reasoning-budget",
-          "2000",
-          "--reasoning-budget-message",
-          "Thinking budget exceeded, let's answer now."
-        ],
         "4000": [
           "--reasoning-budget",
           "4000",
@@ -167,6 +171,12 @@
         "8000": [
           "--reasoning-budget",
           "8000",
+          "--reasoning-budget-message",
+          "Thinking budget exceeded, let's answer now."
+        ],
+        "2000": [
+          "--reasoning-budget",
+          "2000",
           "--reasoning-budget-message",
           "Thinking budget exceeded, let's answer now."
         ],
