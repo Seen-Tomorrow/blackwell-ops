@@ -38,6 +38,7 @@
   min-height: 0;
   background: color-mix(in srgb, var(--surface) 78%, var(--bg));
   overflow: hidden;
+  contain: layout style;
 }
 
 .sidebarTop {
@@ -221,6 +222,8 @@
   flex: 1 1 0;
   min-height: 0;
   padding: 2px 6px 8px;
+  contain: layout style;
+  will-change: scroll-position;
 }
 
 .pinnedSection {
@@ -294,7 +297,7 @@
 }
 
 .projectHeaderBtn:hover {
-  background: color-mix(in srgb, var(--surface-raised) 55%, transparent);
+  background: color-mix(in srgb, var(--text) 10%, var(--surface));
 }
 
 .projectFolderIcon {
@@ -321,7 +324,6 @@
   align-items: center;
   gap: 2px;
   opacity: 0;
-  transition: opacity 120ms ease;
 }
 
 .projectHeaderRow:hover .projectHeaderActions,
@@ -386,6 +388,7 @@
   background: transparent;
   color: var(--text);
   cursor: pointer;
+  contain: layout style paint;
 }
 
 .sessionItemIndented {
@@ -393,15 +396,22 @@
 }
 
 .sessionItem:hover {
-  background: color-mix(in srgb, var(--surface-raised) 62%, transparent);
+  background: color-mix(in srgb, var(--text) 12%, var(--surface));
+  border-color: color-mix(in srgb, var(--text) 18%, transparent);
 }
 
 .sessionItemActive {
-  background: color-mix(in srgb, var(--surface-raised) 88%, var(--accent) 8%);
-  border-color: color-mix(in srgb, var(--border-strong) 75%, transparent);
+  background: color-mix(in srgb, var(--accent) 24%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 62%, var(--border-strong));
+}
+
+.sessionItemActive:hover {
+  background: color-mix(in srgb, var(--accent) 28%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 72%, var(--border-strong));
 }
 
 .sessionRowMain {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -451,19 +461,41 @@
 }
 
 .sessionActions {
-  display: none;
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
   align-items: center;
   gap: 1px;
+  padding-left: 16px;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .sessionItem:hover .sessionAge,
 .sessionItem:focus-within .sessionAge {
-  display: none;
+  opacity: 0;
 }
 
 .sessionItem:hover .sessionActions,
 .sessionItem:focus-within .sessionActions {
-  display: inline-flex;
+  opacity: 1;
+  pointer-events: auto;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--text) 12%, var(--surface)) 16px
+  );
+}
+
+.sessionItemActive:hover .sessionActions,
+.sessionItemActive:focus-within .sessionActions {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--accent) 28%, var(--surface)) 16px
+  );
 }
 
 .rowActionBtn {
@@ -485,7 +517,7 @@
 
 .rowActionBtn:hover {
   border-color: var(--border);
-  background: var(--bg);
+  background: color-mix(in srgb, var(--text) 14%, var(--surface));
   color: var(--text);
 }
 
@@ -539,7 +571,7 @@
 }
 
 .agentRow:hover {
-  background: color-mix(in srgb, var(--surface-raised) 70%, transparent);
+  background: color-mix(in srgb, var(--text) 10%, var(--surface));
 }
 
 .agentRowActive {
@@ -711,11 +743,14 @@
 }
 
 .metricsPill {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   font-variant-numeric: tabular-nums;
-  padding: 3px 7px;
-  border-radius: 5px;
+  padding: 0 8px;
+  border-radius: 999px;
   border: 1px solid var(--border-subtle);
   background: color-mix(in srgb, var(--surface-sunken) 70%, transparent);
   color: var(--text-muted);

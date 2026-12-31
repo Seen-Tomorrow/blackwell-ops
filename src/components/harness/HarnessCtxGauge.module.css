@@ -1,38 +1,42 @@
-/* Co-located styles for HarnessCtxGauge (replaces .harness-ctx* from harness-page.css). */
+/* Co-located styles for HarnessCtxGauge. */
 
 .wrap {
   position: relative;
-  margin-left: auto;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
 }
 
 .compactInline {
-  padding: 2px 7px;
-  border-radius: 5px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 999px;
   border: 1px solid var(--warn);
   background: color-mix(in srgb, var(--warn) 14%, transparent);
   color: var(--warn);
-  font-size: 11px;
+  font-size: var(--type-micro);
+  font-weight: 600;
   cursor: pointer;
 }
 
 .pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 2px 8px;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
   border-radius: 9999px;
   border: 1px solid var(--border);
   background: color-mix(in srgb, var(--bg) 70%, transparent);
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--type-micro);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
+  white-space: nowrap;
 }
 
-.pill:hover {
+.pill:hover,
+.pillOpen {
   border-color: var(--accent);
   color: var(--text);
 }
@@ -45,12 +49,12 @@
 .ringTrack {
   fill: none;
   stroke: var(--border);
-  stroke-width: 2.2;
+  stroke-width: 2.1;
 }
 
 .ringArc {
   fill: none;
-  stroke-width: 2.2;
+  stroke-width: 2.1;
   stroke-linecap: round;
   transition: stroke-dashoffset 220ms ease;
 }
@@ -67,67 +71,96 @@
   stroke: var(--danger);
 }
 
-.readout {
-  color: var(--text);
-}
-
 .pct {
   color: var(--text-muted);
 }
 
+.workerTag {
+  color: var(--text-muted);
+  padding-left: 2px;
+}
+
 .kv {
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: 999px;
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   color: var(--accent-bright);
 }
 
 .popover {
-  position: absolute;
-  right: 0;
-  bottom: calc(100% + 8px);
-  width: 272px;
-  padding: 10px 12px;
+  position: fixed;
+  z-index: 1200;
+  width: 292px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
+  padding: 12px 14px;
   border-radius: 10px;
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border-strong);
   background: var(--surface);
-  z-index: 30;
+  box-shadow: 0 14px 36px color-mix(in srgb, var(--bg) 82%, transparent);
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
 .popoverDual {
-  width: 496px;
+  width: 520px;
 }
 
 .dualCols {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 14px;
+  gap: 16px;
 }
 
 .col {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
 }
 
 .compacted {
-  padding: 2px 7px;
-  border-radius: 5px;
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 999px;
   border: 1px solid var(--accent);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   color: var(--accent-bright);
-  font-size: 11px;
+  font-size: var(--type-micro);
 }
 
 .popoverHead {
   display: flex;
   justify-content: space-between;
-  font-size: 11px;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--type-micro);
   font-weight: 600;
   color: var(--text-muted);
+}
+
+.heroRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.heroPct {
+  font-size: var(--type-sm);
+  font-weight: 700;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.heroTokens {
+  font-size: var(--type-micro);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .bar {
@@ -156,42 +189,98 @@
   background: var(--warn);
 }
 
-.grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-
-.cell {
+.breakdownList {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 5px;
 }
 
-.cellLabel {
-  font-size: 10px;
+.breakdownRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--type-micro);
+}
+
+.breakdownLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   color: var(--text-muted);
 }
 
-.cellVal {
-  font-size: 12px;
+.breakdownVal {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+}
+
+.dotCached {
+  background: var(--accent-bright);
+}
+
+.dotFresh {
+  background: var(--info);
+}
+
+.dotOut {
+  background: var(--warn);
+}
+
+.dotFree {
+  border: 1px solid var(--text-muted);
+  background: transparent;
+}
+
+.telemetrySection {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 9px;
+}
+
+.telemetryGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.telemetryCell {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.telemetryLabel {
+  font-size: var(--type-hairline);
+  color: var(--text-muted);
+}
+
+.telemetryVal {
+  font-size: var(--type-micro);
   font-variant-numeric: tabular-nums;
   color: var(--text);
 }
 
 .compactBtn {
   width: 100%;
-  padding: 4px 10px;
+  padding: 5px 10px;
   border-radius: 6px;
   border: 1px solid var(--accent);
   background: color-mix(in srgb, var(--accent) 18%, transparent);
   color: var(--accent-bright);
-  font-size: 12px;
+  font-size: var(--type-body);
+  font-weight: 600;
   cursor: pointer;
 }
 
 .compactBtn:hover:not(:disabled) {
-  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
 }
 
 .compactBtn:disabled {

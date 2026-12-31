@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { formatRelativeAge } from "../../lib/harnessTypes";
 import type { NativeSessionMeta, NativeSubagentView } from "../../lib/nativeHarnessClient";
@@ -88,7 +88,7 @@ type ProjectGroup = {
   latestCreatedMs: number;
 };
 
-export default function HarnessSidebar({
+const HarnessSidebar = memo(function HarnessSidebar({
   sessionMetas,
   activeSessionId,
   pinnedIds,
@@ -726,4 +726,6 @@ export default function HarnessSidebar({
       )}
     </aside>
   );
-}
+});
+
+export default HarnessSidebar;

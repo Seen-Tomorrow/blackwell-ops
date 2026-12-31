@@ -274,6 +274,28 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
   const projectMenuRef = useRef<HTMLDivElement | null>(null);
   const resizingRef = useRef<{ startX: number; startW: number } | null>(null);
+  const stopResizeRef = useRef<(() => void) | null>(null);
+  const sidebarHandlersRef = useRef<{
+    onCreateSession: () => void;
+    onCreateSessionInProject: (cwd: string) => void;
+    onSelectSession: (id: string) => void;
+    onTogglePin: (id: string) => void;
+    onForkSession: (id: string) => void;
+    onDeleteSession: (id: string) => void;
+    onAddProject: () => void;
+    onSync: () => void;
+    onStopSubagent: (id?: string) => void;
+  }>({
+    onCreateSession: () => {},
+    onCreateSessionInProject: () => {},
+    onSelectSession: () => {},
+    onTogglePin: () => {},
+    onForkSession: () => {},
+    onDeleteSession: () => {},
+    onAddProject: () => {},
+    onSync: () => {},
+    onStopSubagent: () => {},
+  });
   const initialPrefsSyncedRef = useRef(false);
 
   const [sessionMetas, setSessionMetas] = useState<NativeSessionMeta[]>([]);
@@ -408,27 +430,46 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
   }, [activeSessionId]);
 
   useEffect(() => {
-    const onMove = (e: MouseEvent) => {
-      const r = resizingRef.current;
-      if (!r) return;
-      const next = Math.min(420, Math.max(180, r.startW + (e.clientX - r.startX)));
-      setSidebarWidth(next);
-    };
-    const onUp = () => {
-      if (!resizingRef.current) return;
-      const finalW = sidebarWidth;
-      resizingRef.current = null;
-      document.body.style.userSelect = "";
-      document.body.style.cursor = "";
-      writeStorage(KEYS.harnessSidebarWidth, String(Math.round(finalW)));
-    };
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
     return () => {
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
+      stopResizeRef.current?.();
     };
-  }, [sidebarWidth]);
+  }, []);
+
+  const startSidebarResize = useCallback(
+    (clientX: number) => {
+      stopResizeRef.current?.();
+      const startW = sidebarWidth;
+      let latestW = startW;
+      resizingRef.current = { startX: clientX, startW };
+      document.body.style.userSelect = "none";
+      document.body.style.cursor = "col-resize";
+
+      const onMove = (e: MouseEvent) => {
+        const r = resizingRef.current;
+        if (!r) return;
+        latestW = Math.min(420, Math.max(180, r.startW + (e.clientX - r.startX)));
+        setSidebarWidth(latestW);
+      };
+      const cleanup = () => {
+        window.removeEventListener("mousemove", onMove);
+        window.removeEventListener("mouseup", onUp);
+        if (stopResizeRef.current === cleanup) stopResizeRef.current = null;
+        if (!resizingRef.current) return;
+        resizingRef.current = null;
+        document.body.style.userSelect = "";
+        document.body.style.cursor = "";
+      };
+      const onUp = () => {
+        cleanup();
+        writeStorage(KEYS.harnessSidebarWidth, String(Math.round(latestW)));
+      };
+
+      stopResizeRef.current = cleanup;
+      window.addEventListener("mousemove", onMove);
+      window.addEventListener("mouseup", onUp);
+    },
+    [sidebarWidth],
+  );
 
   const updateChatFontSize = (next: number) => {
     const clamped = Math.min(20, Math.max(11, Math.round(next)));
@@ -1757,6 +1798,49 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
   );
   const isRunning = activeSession?.status === "active";
 
+  sidebarHandlersRef.current = {
+    onCreateSession: () => void handleCreateSession(),
+    onCreateSessionInProject: (cwd) => void handleCreateSessionInProject(cwd),
+    onSelectSession: (id) => void handleSelectSession(id),
+    onTogglePin: togglePin,
+    onForkSession: (id) => void handleForkSession(id),
+    onDeleteSession: (id) => void handleDeleteSession(id),
+    onAddProject: () => void handleAddProject(),
+    onSync: () => void refreshMetadata(),
+    onStopSubagent: (id) => void handleStopSubagent(id),
+  };
+
+  const sidebarOnCreateSession = useCallback(
+    () => sidebarHandlersRef.current.onCreateSession(),
+    [],
+  );
+  const sidebarOnCreateSessionInProject = useCallback(
+    (cwd: string) => sidebarHandlersRef.current.onCreateSessionInProject(cwd),
+    [],
+  );
+  const sidebarOnSelectSession = useCallback(
+    (id: string) => sidebarHandlersRef.current.onSelectSession(id),
+    [],
+  );
+  const sidebarOnTogglePin = useCallback(
+    (id: string) => sidebarHandlersRef.current.onTogglePin(id),
+    [],
+  );
+  const sidebarOnForkSession = useCallback(
+    (id: string) => sidebarHandlersRef.current.onForkSession(id),
+    [],
+  );
+  const sidebarOnDeleteSession = useCallback(
+    (id: string) => sidebarHandlersRef.current.onDeleteSession(id),
+    [],
+  );
+  const sidebarOnAddProject = useCallback(() => sidebarHandlersRef.current.onAddProject(), []);
+  const sidebarOnSync = useCallback(() => sidebarHandlersRef.current.onSync(), []);
+  const sidebarOnStopSubagent = useCallback(
+    (id?: string) => sidebarHandlersRef.current.onStopSubagent(id),
+    [],
+  );
+
   const policyMode = status?.policyMode ?? "ask";
   const policyBadgeClass =
     policyMode === "readonly"
@@ -1801,19 +1885,19 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
               savedProjects={savedProjects}
               viewPrefs={sidebarView}
               onChangeViewPrefs={updateSidebarView}
-              onCreateSession={() => void handleCreateSession()}
-              onCreateSessionInProject={(cwd) => void handleCreateSessionInProject(cwd)}
-              onSelectSession={(id) => void handleSelectSession(id)}
-              onTogglePin={togglePin}
-              onForkSession={(id) => void handleForkSession(id)}
-              onDeleteSession={(id) => void handleDeleteSession(id)}
-              onAddProject={() => void handleAddProject()}
+              onCreateSession={sidebarOnCreateSession}
+              onCreateSessionInProject={sidebarOnCreateSessionInProject}
+              onSelectSession={sidebarOnSelectSession}
+              onTogglePin={sidebarOnTogglePin}
+              onForkSession={sidebarOnForkSession}
+              onDeleteSession={sidebarOnDeleteSession}
+              onAddProject={sidebarOnAddProject}
               onRemoveProject={handleRemoveSavedProject}
-              onSync={() => void refreshMetadata()}
+              onSync={sidebarOnSync}
               subagentList={subagentList}
               watchedAgentId={watchedAgentId}
               onWatchAgent={setWatchedAgentId}
-              onStopSubagent={(id) => void handleStopSubagent(id)}
+              onStopSubagent={sidebarOnStopSubagent}
               hasActiveSession={Boolean(activeSession)}
             />
             <div
@@ -1823,9 +1907,7 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
               title="Drag to resize sidebar"
               onMouseDown={(e) => {
                 e.preventDefault();
-                resizingRef.current = { startX: e.clientX, startW: sidebarWidth };
-                document.body.style.userSelect = "none";
-                document.body.style.cursor = "col-resize";
+                startSidebarResize(e.clientX);
               }}
             />
           </>
@@ -1869,32 +1951,6 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
             </div>
 
             <div className={styles.topBarRight}>
-              <div data-native-metrics="">
-                <HarnessCtxGauge
-                  seats={harnessSeats}
-                  slotCtxBySeat={slotCtxBySeat}
-                  activeSeat={activeHarnessSeat}
-                  brainUsage={brainUsage}
-                  workerUsage={workerUsage}
-                  busy={isRunning}
-                  onCompact={activeSessionId ? () => void handleCompactNow() : undefined}
-                />
-              </div>
-
-              {activeMetrics && (activeMetrics.decodeTps || activeMetrics.slotId !== null) && (
-                <span className={styles.metricsPill}>
-                  {activeMetrics.decodeTps ? `${activeMetrics.decodeTps.toFixed(0)} t/s` : ""}
-                  {activeMetrics.decodeTps &&
-                  activeMetrics.slotId !== null &&
-                  activeMetrics.slotId !== undefined
-                    ? " · "
-                    : ""}
-                  {activeMetrics.slotId !== null && activeMetrics.slotId !== undefined
-                    ? `S${activeMetrics.slotId}`
-                    : ""}
-                </span>
-              )}
-
               <div
                 className={styles.policyGroup}
                 title={`Security Policy: ${policyMode.toUpperCase()}`}
@@ -2754,13 +2810,47 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
                     </div>
 
                     <div className={styles.composerToolRight}>
-                      <span className={styles.composerHintText}>
-                        {thinkingBudget !== null
-                          ? thinkingBudget === 0
-                            ? "Think off"
-                            : `${thinkingBudget} tok`
-                          : "/ · @"}
-                      </span>
+                      {thinkingBudget !== null && (
+                        <span className={styles.composerHintText}>
+                          {thinkingBudget === 0 ? "Think off" : `${thinkingBudget} tok`}
+                        </span>
+                      )}
+
+                      {activeMetrics &&
+                        (activeMetrics.decodeTps || activeMetrics.slotId !== null) && (
+                          <span
+                            className={styles.metricsPill}
+                            title="Last turn throughput and engine slot"
+                          >
+                            {activeMetrics.decodeTps
+                              ? `${activeMetrics.decodeTps.toFixed(0)} t/s`
+                              : ""}
+                            {activeMetrics.decodeTps &&
+                            activeMetrics.slotId !== null &&
+                            activeMetrics.slotId !== undefined
+                              ? " · "
+                              : ""}
+                            {activeMetrics.slotId !== null && activeMetrics.slotId !== undefined
+                              ? `S${activeMetrics.slotId}`
+                              : ""}
+                          </span>
+                        )}
+
+                      <div data-native-metrics="">
+                        <HarnessCtxGauge
+                          seats={harnessSeats}
+                          slotCtxBySeat={slotCtxBySeat}
+                          activeSeat={activeHarnessSeat}
+                          brainUsage={brainUsage}
+                          workerUsage={workerUsage}
+                          decodeTps={activeMetrics?.decodeTps}
+                          promptTps={activeMetrics?.promptTps}
+                          slotId={activeMetrics?.slotId}
+                          elapsedMs={activeMetrics?.elapsedMs}
+                          busy={isRunning}
+                          onCompact={activeSessionId ? () => void handleCompactNow() : undefined}
+                        />
+                      </div>
 
                       {isRunning ? (
                         <>
