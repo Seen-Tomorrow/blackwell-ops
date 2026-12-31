@@ -8,7 +8,7 @@
 
 use crate::llm::media::{self, MediaAttachment, MediaKind};
 use crate::llm::{BoxFuture, ToolSchema};
-use crate::policy::ToolPack;
+use crate::policy::{PolicyDecision, SecurityPolicy, ToolPack};
 use crate::tools::{Tool, ToolContext, ToolOutput};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -165,6 +165,26 @@ pub fn validate_loopback_port(port: u16, allowed_ports: Option<&[u16]>) -> Resul
         }
     }
     Ok(port)
+}
+
+/// Validates a `Page.navigate` target URL. Allows only `http://`, `https://`,
+/// or exact `about:blank` (case-insensitive) and rejects `file://`, `javascript:`,
+/// `data:`, `chrome://`, `edge://`, `vbscript:`, etc.
+pub fn validate_navigate_url(raw: &str) -> Result<&str, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("Action 'navigate' requires a non-empty 'url'".to_string());
+    }
+    if trimmed.eq_ignore_ascii_case("about:blank") {
+        return Ok(trimmed);
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") {
+        return Ok(trimmed);
+    }
+    Err(format!(
+        "Disallowed navigate URL scheme in '{trimmed}'; only http://, https://, or about:blank are permitted"
+    ))
 }
 
 /// Validates that `raw_url` is a plain `ws://` endpoint strictly bound to
@@ -884,11 +904,18 @@ impl BrowserCdpTool {
 
         let output = match action {
             "navigate" => {
-                let url = match args.get("url").and_then(Value::as_str).map(str::trim) {
-                    Some(u) if !u.is_empty() => u,
+                let raw_url = match args.get("url").and_then(Value::as_str) {
+                    Some(u) if !u.trim().is_empty() => u,
                     _ => {
                         ws.close().await;
                         return ToolOutput::err("Action 'navigate' requires 'url'");
+                    }
+                };
+                let url = match validate_navigate_url(raw_url) {
+                    Ok(u) => u,
+                    Err(e) => {
+                        ws.close().await;
+                        return ToolOutput::err(e);
                     }
                 };
                 match cdp_call(&mut ws, 1, "Page.navigate", json!({ "url": url }), cancel).await {
@@ -1099,6 +1126,44 @@ impl Tool for BrowserCdpTool {
         format!("browser_cdp {action} (:{port})")
     }
 
+    fn check_policy(&self, args: &Value, policy: &SecurityPolicy) -> PolicyDecision {
+        if !policy.is_tool_visible(self.pack(), self.is_mutating()) {
+            return PolicyDecision::Deny {
+                reason: "Tool 'browser_cdp' is disabled by active security policy".into(),
+            };
+        }
+        if policy.is_planning_read_only() {
+            return PolicyDecision::Deny {
+                reason: "Tool 'browser_cdp' is disabled while in read-only Plan Mode".into(),
+            };
+        }
+        let action = args.get("action").and_then(Value::as_str).unwrap_or("");
+        if action == "navigate" {
+            let raw_url = args.get("url").and_then(Value::as_str).unwrap_or("");
+            if let Err(reason) = validate_navigate_url(raw_url) {
+                return PolicyDecision::Deny { reason };
+            }
+        }
+        let is_mutating_action = matches!(action, "navigate" | "eval_js" | "click" | "type_text");
+        if is_mutating_action {
+            match policy.mode() {
+                crate::policy::PolicyMode::ReadOnly => PolicyDecision::Deny {
+                    reason: format!("Browser CDP action '{action}' is disabled in Read-Only mode"),
+                },
+                crate::policy::PolicyMode::Block => PolicyDecision::Deny {
+                    reason: format!("Browser CDP action '{action}' blocked by policy"),
+                },
+                crate::policy::PolicyMode::Ask => PolicyDecision::Ask {
+                    reason: format!("Browser CDP action '{action}'"),
+                    summary: self.summarize_call(args),
+                },
+                crate::policy::PolicyMode::Allow => PolicyDecision::Allow,
+            }
+        } else {
+            PolicyDecision::Allow
+        }
+    }
+
     fn execute<'a>(
         &'a self,
         args: Value,
@@ -1243,6 +1308,68 @@ mod tests {
         );
         assert!(!policy.packs().browser);
         assert!(!policy.is_tool_visible(tool.pack(), tool.is_mutating()));
+    }
+
+    #[test]
+    fn navigate_url_validation_and_policy_gates_work() {
+        for bad in [
+            "file:///C:/Windows/System32/cmd.exe",
+            "javascript:alert(1)",
+            "data:text/html,<h1>x</h1>",
+            "chrome://settings",
+            "edge://flags",
+            "vbscript:msgbox(1)",
+            "",
+        ] {
+            assert!(validate_navigate_url(bad).is_err(), "expected reject for {bad}");
+        }
+        for good in ["http://127.0.0.1:9222", "https://example.com/a", "about:blank", "ABOUT:BLANK"]
+        {
+            assert!(validate_navigate_url(good).is_ok(), "expected allow for {good}");
+        }
+
+        let tool = BrowserCdpTool::new();
+        let policy = SecurityPolicy::new(
+            WorkspacePolicy::single_root(std::env::temp_dir()),
+            None,
+        );
+        let mut packs = policy.packs();
+        packs.browser = true;
+        policy.set_packs(packs);
+        policy.set_mode(crate::policy::PolicyMode::Ask);
+
+        assert!(matches!(
+            tool.check_policy(&json!({ "action": "navigate", "url": "file:///C:/a" }), &policy),
+            PolicyDecision::Deny { .. }
+        ));
+        assert!(matches!(
+            tool.check_policy(&json!({ "action": "navigate", "url": "javascript:alert(1)" }), &policy),
+            PolicyDecision::Deny { .. }
+        ));
+        assert!(matches!(
+            tool.check_policy(&json!({ "action": "navigate", "url": "http://127.0.0.1:9222" }), &policy),
+            PolicyDecision::Ask { .. }
+        ));
+        assert!(matches!(
+            tool.check_policy(&json!({ "action": "eval_js", "script": "1+1" }), &policy),
+            PolicyDecision::Ask { .. }
+        ));
+        assert_eq!(
+            tool.check_policy(&json!({ "action": "snapshot_dom" }), &policy),
+            PolicyDecision::Allow
+        );
+
+        policy.set_mode(crate::policy::PolicyMode::Block);
+        assert!(matches!(
+            tool.check_policy(&json!({ "action": "click", "selector": "#btn" }), &policy),
+            PolicyDecision::Deny { .. }
+        ));
+        policy.set_mode(crate::policy::PolicyMode::Allow);
+        policy.set_planning_read_only(true);
+        assert!(matches!(
+            tool.check_policy(&json!({ "action": "snapshot_dom" }), &policy),
+            PolicyDecision::Deny { .. }
+        ));
     }
 
     #[tokio::test]

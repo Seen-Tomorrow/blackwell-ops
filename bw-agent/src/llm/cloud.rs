@@ -12,11 +12,249 @@ use crate::llm::{
     ModelClient, ModelProviderKind, ToolSchema,
 };
 use futures_util::StreamExt;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::OnceLock;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteModelInfo {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_window: Option<u64>,
+    pub vision: bool,
+    pub audio: bool,
+}
+
+const OPENAI_NON_CHAT_TOKENS: &[&str] = &[
+    "text-embedding",
+    "embedding",
+    "whisper",
+    "tts",
+    "dall-e",
+    "moderation",
+    "babbage",
+    "davinci",
+    "omni-moderation",
+    "sora",
+    "gpt-image",
+    "chatgpt-image",
+    "transcribe",
+    "realtime",
+];
+
+fn is_openai_chat_model(id: &str) -> bool {
+    let lower = id.to_ascii_lowercase();
+    !OPENAI_NON_CHAT_TOKENS.iter().any(|tok| lower.contains(tok))
+}
+
+pub fn parse_openai_models_response(body: &Value) -> Vec<RemoteModelInfo> {
+    let Some(items) = body.get("data").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for item in items {
+        let Some(id) = item
+            .get("id")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            continue;
+        };
+        if !is_openai_chat_model(id) {
+            continue;
+        }
+        if !seen.insert(id.to_string()) {
+            continue;
+        }
+        let lower = id.to_ascii_lowercase();
+        let vision = lower.contains("gpt-4")
+            || lower.contains("gpt-5")
+            || lower.contains("o1")
+            || lower.contains("o3")
+            || lower.contains("o4")
+            || lower.contains("vision");
+        let audio = lower.contains("audio");
+        out.push(RemoteModelInfo {
+            id: id.to_string(),
+            display_name: None,
+            context_window: item.get("context_window").and_then(Value::as_u64),
+            vision,
+            audio,
+        });
+    }
+    out.sort_by(|a, b| a.id.cmp(&b.id));
+    out
+}
+
+pub fn parse_anthropic_models_response(body: &Value) -> Vec<RemoteModelInfo> {
+    let Some(items) = body.get("data").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for item in items {
+        let Some(id) = item
+            .get("id")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            continue;
+        };
+        if !seen.insert(id.to_string()) {
+            continue;
+        }
+        let display_name = item
+            .get("display_name")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        out.push(RemoteModelInfo {
+            id: id.to_string(),
+            display_name,
+            context_window: item.get("max_input_tokens").and_then(Value::as_u64),
+            vision: true,
+            audio: false,
+        });
+    }
+    out
+}
+
+pub fn parse_gemini_models_response(body: &Value) -> Vec<RemoteModelInfo> {
+    let Some(items) = body.get("models").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for item in items {
+        let supports_generate = item
+            .get("supportedGenerationMethods")
+            .and_then(Value::as_array)
+            .is_some_and(|arr| {
+                arr.iter()
+                    .filter_map(Value::as_str)
+                    .any(|m| m == "generateContent")
+            });
+        if !supports_generate {
+            continue;
+        }
+        let Some(raw_name) = item
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            continue;
+        };
+        let id = raw_name.strip_prefix("models/").unwrap_or(raw_name).trim();
+        if id.is_empty() || !seen.insert(id.to_string()) {
+            continue;
+        }
+        let display_name = item
+            .get("displayName")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        out.push(RemoteModelInfo {
+            id: id.to_string(),
+            display_name,
+            context_window: item.get("inputTokenLimit").and_then(Value::as_u64),
+            vision: true,
+            audio: true,
+        });
+    }
+    out
+}
+
+/// Enumerates live models from the remote provider API without hardcoding model IDs.
+/// Never includes `api_key` in returned error strings.
+pub async fn list_remote_models(
+    kind: ModelProviderKind,
+    base_url: &str,
+    api_key: &str,
+) -> Result<Vec<RemoteModelInfo>, LlmError> {
+    if kind == ModelProviderKind::LocalLlama {
+        return Err(LlmError::new(
+            "list_remote_models does not support LocalLlama",
+        ));
+    }
+    let base = base_url.trim().trim_end_matches('/');
+    if base.is_empty() {
+        return Err(LlmError::new("list_remote_models requires a non-empty base URL"));
+    }
+    let key = api_key.trim();
+    if key.is_empty() {
+        return Err(LlmError::new("list_remote_models requires a non-empty API key"));
+    }
+
+    let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(Duration::from_secs(10))
+        .build()
+        .map_err(|e| LlmError::new(format!("Model enumeration HTTP client failed: {e}")))?;
+
+    let req = match kind {
+        ModelProviderKind::CloudOpenAi => client
+            .get(format!("{base}/models"))
+            .bearer_auth(key),
+        ModelProviderKind::CloudAnthropic => client
+            .get(format!("{base}/models?limit=100"))
+            .header("x-api-key", key)
+            .header("anthropic-version", ANTHROPIC_API_VERSION),
+        ModelProviderKind::CloudGemini => client
+            .get(format!("{base}/models?pageSize=100"))
+            .header("x-goog-api-key", key),
+        ModelProviderKind::LocalLlama => unreachable!(),
+    };
+
+    let resp = req.send().await.map_err(|e| {
+        let safe_msg = e.to_string().replace(key, "[REDACTED]");
+        LlmError::new(format!("Failed to list remote models: {safe_msg}"))
+    })?;
+    let status = resp.status();
+    if !status.is_success() {
+        let snippet = resp
+            .text()
+            .await
+            .unwrap_or_default()
+            .replace(key, "[REDACTED]");
+        let short = if snippet.len() > 240 {
+            format!("{}…", &snippet[..crate::tools::digest::floor_char_boundary(&snippet, 240)])
+        } else {
+            snippet
+        };
+        return Err(LlmError {
+            message: format!("Remote models API returned HTTP {status}: {}", short.trim()),
+            cancelled: false,
+            status_code: Some(status.as_u16()),
+        });
+    }
+    let body: Value = resp
+        .json()
+        .await
+        .map_err(|e| LlmError::new(format!("Failed to parse remote models JSON: {e}")))?;
+
+    let models = match kind {
+        ModelProviderKind::CloudOpenAi => parse_openai_models_response(&body),
+        ModelProviderKind::CloudAnthropic => parse_anthropic_models_response(&body),
+        ModelProviderKind::CloudGemini => parse_gemini_models_response(&body),
+        ModelProviderKind::LocalLlama => unreachable!(),
+    };
+    if models.is_empty() {
+        return Err(LlmError::new("Remote provider returned no compatible chat models"));
+    }
+    Ok(models)
+}
 
 const ANTHROPIC_API_VERSION: &str = "2023-06-01";
 const ANTHROPIC_DEFAULT_MAX_TOKENS: u32 = 8192;
@@ -1833,5 +2071,141 @@ mod tests {
         assert!(gem_events
             .iter()
             .any(|e| matches!(e, LlmEvent::TextDelta(s) if s == "gem")));
+    }
+
+    #[test]
+    fn remote_model_parsers_filter_dedup_and_extract_metadata() {
+        let oai = parse_openai_models_response(&json!({
+            "data": [
+                { "id": "text-embedding-3-large" },
+                { "id": "whisper-1" },
+                { "id": "gpt-4o-mini" },
+                { "id": "gpt-4o-mini" },
+                { "id": "o3-mini" },
+                { "id": "dall-e-3" },
+                { "id": "gpt-4o-audio-preview" }
+            ]
+        }));
+        let oai_ids: Vec<&str> = oai.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(oai_ids, vec!["gpt-4o-audio-preview", "gpt-4o-mini", "o3-mini"]);
+        assert!(oai[0].audio);
+        assert!(oai[1].vision);
+
+        let ant = parse_anthropic_models_response(&json!({
+            "data": [
+                { "id": "claude-new-1", "display_name": "Claude New 1" },
+                { "id": "claude-new-1", "display_name": "Duplicate" },
+                { "id": "claude-fast-2", "display_name": "Claude Fast 2" }
+            ]
+        }));
+        assert_eq!(ant.len(), 2);
+        assert_eq!(ant[0].id, "claude-new-1");
+        assert_eq!(ant[0].display_name.as_deref(), Some("Claude New 1"));
+        assert!(ant[0].vision && !ant[0].audio);
+
+        let gem = parse_gemini_models_response(&json!({
+            "models": [
+                {
+                    "name": "models/embedding-001",
+                    "supportedGenerationMethods": ["embedContent"]
+                },
+                {
+                    "name": "models/gemini-next",
+                    "displayName": "Gemini Next",
+                    "inputTokenLimit": 1048576,
+                    "supportedGenerationMethods": ["generateContent", "countTokens"]
+                }
+            ]
+        }));
+        assert_eq!(gem.len(), 1);
+        assert_eq!(gem[0].id, "gemini-next");
+        assert_eq!(gem[0].display_name.as_deref(), Some("Gemini Next"));
+        assert_eq!(gem[0].context_window, Some(1_048_576));
+        assert!(gem[0].vision && gem[0].audio);
+    }
+
+    #[tokio::test]
+    async fn list_remote_models_uses_provider_auth_headers_and_redacts_key_on_error() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            // 1. OpenAI OK
+            {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = vec![0u8; 4096];
+                let n = sock.read(&mut buf).await.unwrap();
+                let req = String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase();
+                assert!(req.contains("get /v1/models "));
+                assert!(req.contains("authorization: bearer sk-oai-secret"));
+                let body = r#"{"data":[{"id":"gpt-next"}]}"#;
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                sock.write_all(resp.as_bytes()).await.unwrap();
+            }
+            // 2. Anthropic OK
+            {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = vec![0u8; 4096];
+                let n = sock.read(&mut buf).await.unwrap();
+                let req = String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase();
+                assert!(req.contains("get /v1/models?limit=100 "));
+                assert!(req.contains("x-api-key: sk-ant-secret"));
+                assert!(req.contains("anthropic-version: 2023-06-01"));
+                let body = r#"{"data":[{"id":"claude-next","display_name":"Claude Next"}]}"#;
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                sock.write_all(resp.as_bytes()).await.unwrap();
+            }
+            // 3. Gemini 401 echoing key must redact key
+            {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = vec![0u8; 4096];
+                let n = sock.read(&mut buf).await.unwrap();
+                let req = String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase();
+                assert!(req.contains("get /v1beta/models?pagesize=100 "));
+                assert!(req.contains("x-goog-api-key: gem-secret-xyz"));
+                let body = r#"{"error":"bad key gem-secret-xyz"}"#;
+                let resp = format!(
+                    "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                sock.write_all(resp.as_bytes()).await.unwrap();
+            }
+        });
+
+        let oai = list_remote_models(
+            ModelProviderKind::CloudOpenAi,
+            &format!("http://{addr}/v1"),
+            "sk-oai-secret",
+        )
+        .await
+        .unwrap();
+        assert_eq!(oai[0].id, "gpt-next");
+
+        let ant = list_remote_models(
+            ModelProviderKind::CloudAnthropic,
+            &format!("http://{addr}/v1"),
+            "sk-ant-secret",
+        )
+        .await
+        .unwrap();
+        assert_eq!(ant[0].id, "claude-next");
+
+        let err = list_remote_models(
+            ModelProviderKind::CloudGemini,
+            &format!("http://{addr}/v1beta"),
+            "gem-secret-xyz",
+        )
+        .await
+        .unwrap_err();
+        assert!(err.message.contains("401"));
+        assert!(!err.message.contains("gem-secret-xyz"));
+        assert!(err.message.contains("[REDACTED]"));
+
+        server.await.unwrap();
     }
 }

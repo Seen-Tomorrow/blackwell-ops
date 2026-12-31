@@ -11,7 +11,7 @@ pub mod media;
 
 use crate::engine::AppContext;
 use bw_agent::events::{AgentEvent, EventEnvelope, EventSink, QuestionAnswer, TurnMetricsPayload};
-use bw_agent::llm::cloud::RemoteApiClient;
+use bw_agent::llm::cloud::{list_remote_models, RemoteApiClient, RemoteModelInfo};
 use bw_agent::llm::llama::LlamaServerClient;
 use bw_agent::llm::{BoxFuture, ChatMessage, MediaAttachment, MediaKind, ModelCaps, ModelClient, ModelProviderKind};
 use bw_agent::policy::audit::{verify_audit_chain, AuditLog};
@@ -43,8 +43,9 @@ use bw_agent::tools::tasks::{TaskManager, TaskSnapshot};
 use bw_agent::tools::ToolRegistry;
 use parking_lot::Mutex as SyncMutex;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -316,6 +317,10 @@ pub struct NativeHarnessManager {
     checkpoints_dir: PathBuf,
     artifacts_root: PathBuf,
     mcp_config_path: PathBuf,
+    cloud_config_path: PathBuf,
+    mcp_bootstrapped: AtomicBool,
+    cloud_models_cache: SyncMutex<HashMap<String, Vec<RemoteModelInfo>>>,
+    cloud_bootstrap_attempted: SyncMutex<HashSet<String>>,
     session_store: Option<SessionStore>,
     registry: SyncMutex<Arc<ToolRegistry>>,
     mcp_manager: Arc<McpManager>,
@@ -347,6 +352,7 @@ impl NativeHarnessManager {
         let checkpoints_dir = base_dir.join("checkpoints");
         let artifacts_root = base_dir.join("artifacts");
         let mcp_config_path = base_dir.join("mcp-servers.json");
+        let cloud_config_path = base_dir.join("cloud-advisers.json");
 
         let ws = WorkspacePolicy {
             allowed_roots: Vec::new(),
@@ -355,6 +361,8 @@ impl NativeHarnessManager {
                 audit_log_path.clone(),
                 guard_rules_path.clone(),
                 automations_path.clone(),
+                mcp_config_path.clone(),
+                cloud_config_path.clone(),
             ],
         };
         let policy = Arc::new(SecurityPolicy::new(ws, Some(guard_rules_path.clone())));
@@ -429,6 +437,10 @@ impl NativeHarnessManager {
             checkpoints_dir,
             artifacts_root,
             mcp_config_path,
+            cloud_config_path,
+            mcp_bootstrapped: AtomicBool::new(false),
+            cloud_models_cache: SyncMutex::new(HashMap::new()),
+            cloud_bootstrap_attempted: SyncMutex::new(HashSet::new()),
             session_store,
             registry: SyncMutex::new(Arc::new(ToolRegistry::with_standard_tools())),
             mcp_manager: Arc::new(McpManager::new()),
@@ -459,6 +471,57 @@ impl NativeHarnessManager {
         if tokio::runtime::Handle::try_current().is_ok() {
             self.scheduler.start();
         }
+    }
+
+    async fn ensure_mcp_loaded(&self) {
+        if self.mcp_bootstrapped.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let path = self.mcp_config_path.clone();
+        if !path.is_file() {
+            return;
+        }
+        let configs = match tokio::task::spawn_blocking(move || McpManager::load_configs(&path)).await {
+            Ok(Ok(c)) => c,
+            Ok(Err(e)) => {
+                log::warn!("[native-harness] startup MCP config load failed: {e}");
+                return;
+            }
+            Err(e) => {
+                log::warn!("[native-harness] startup MCP config load panicked: {e}");
+                return;
+            }
+        };
+        if configs.iter().all(|c| !c.enabled) {
+            return;
+        }
+        let mut next_reg = ToolRegistry::with_standard_tools();
+        let report = self
+            .mcp_manager
+            .reload_into(&configs, &mut next_reg, |secret_key| {
+                crate::secrets::get_secret(secret_key)
+                    .ok()
+                    .flatten()
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+            })
+            .await;
+        if !report.errors.is_empty() {
+            log::warn!(
+                "[native-harness] startup MCP reload had {} error(s): {}",
+                report.errors.len(),
+                report.errors.join("; ")
+            );
+        }
+        *self.registry.lock() = Arc::new(next_reg);
+    }
+
+    fn load_cloud_config(&self) -> CloudAdviserConfig {
+        load_cloud_config_from(&self.cloud_config_path)
+    }
+
+    fn save_cloud_config(&self, cfg: &CloudAdviserConfig) -> Result<(), String> {
+        save_cloud_config_to(&self.cloud_config_path, cfg)
     }
 
     fn active_elevated_executor(
@@ -650,6 +713,7 @@ fn build_scheduled_policy(
     } else {
         ws_roots.to_vec()
     };
+    let cfg_parent = automations_path.parent().unwrap_or(base_dir);
     let ws = WorkspacePolicy {
         allowed_roots,
         allow_external_reads: false,
@@ -657,6 +721,8 @@ fn build_scheduled_policy(
             bw_agent::policy::canonicalize_best_effort(audit_log_path),
             bw_agent::policy::canonicalize_best_effort(guard_rules_path),
             bw_agent::policy::canonicalize_best_effort(automations_path),
+            bw_agent::policy::canonicalize_best_effort(&cfg_parent.join("mcp-servers.json")),
+            bw_agent::policy::canonicalize_best_effort(&cfg_parent.join("cloud-advisers.json")),
         ],
     };
     let policy = Arc::new(SecurityPolicy::new(ws, Some(guard_rules_path.to_path_buf())));
@@ -1008,53 +1074,97 @@ pub async fn native_harness_set_elevated(
 #[tauri::command]
 pub async fn native_harness_list_seats(
     ctx: State<'_, AppContext>,
+    mgr: State<'_, NativeHarnessManager>,
 ) -> Result<Vec<NativeSeatTarget>, String> {
     let mut seats = discover_live_seats(&ctx).await;
-    seats.extend(discover_cloud_adviser_seats());
+    seats.extend(discover_cloud_adviser_seats(&mgr).await);
     Ok(seats)
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CloudAdviserConfig {
+    #[serde(default)]
+    models: BTreeMap<String, String>,
+    #[serde(default)]
+    context_windows: BTreeMap<String, u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudModelsListResult {
+    pub provider: String,
+    pub selected_model: Option<String>,
+    pub models: Vec<RemoteModelInfo>,
+}
+
+fn load_cloud_config_from(path: &Path) -> CloudAdviserConfig {
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return CloudAdviserConfig::default();
+    };
+    serde_json::from_str(&raw).unwrap_or_default()
+}
+
+fn save_cloud_config_to(path: &Path, cfg: &CloudAdviserConfig) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("Failed to create cloud config dir: {e}"))?;
+    }
+    let json = serde_json::to_string_pretty(cfg)
+        .map_err(|e| format!("Failed to serialize cloud adviser config: {e}"))?;
+    std::fs::write(path, format!("{json}\n"))
+        .map_err(|e| format!("Failed to write cloud adviser config: {e}"))
+}
+
 struct CloudProviderSpec {
+    provider_id: &'static str,
     seat_id: &'static str,
     secret_key: &'static str,
     alias: &'static str,
     kind: ModelProviderKind,
     base_url: &'static str,
-    default_model: &'static str,
-    slot_ctx: u64,
+    default_ctx: u64,
     supports_thinking_toggle: bool,
+    video: bool,
+    audio: bool,
 }
 
 const CLOUD_PROVIDER_SPECS: &[CloudProviderSpec] = &[
     CloudProviderSpec {
+        provider_id: "openai",
         seat_id: "cloud:openai",
         secret_key: "openai_api_key",
         alias: "OPENAI ADVISER",
         kind: ModelProviderKind::CloudOpenAi,
         base_url: "https://api.openai.com/v1",
-        default_model: "gpt-4o",
-        slot_ctx: 128_000,
+        default_ctx: 128_000,
         supports_thinking_toggle: false,
+        video: false,
+        audio: false,
     },
     CloudProviderSpec {
+        provider_id: "anthropic",
         seat_id: "cloud:anthropic",
         secret_key: "anthropic_api_key",
         alias: "ANTHROPIC ADVISER",
         kind: ModelProviderKind::CloudAnthropic,
         base_url: "https://api.anthropic.com/v1",
-        default_model: "claude-sonnet-4-20250514",
-        slot_ctx: 200_000,
+        default_ctx: 200_000,
         supports_thinking_toggle: true,
+        video: false,
+        audio: false,
     },
     CloudProviderSpec {
+        provider_id: "gemini",
         seat_id: "cloud:gemini",
         secret_key: "gemini_api_key",
         alias: "GEMINI ADVISER",
         kind: ModelProviderKind::CloudGemini,
         base_url: "https://generativelanguage.googleapis.com/v1beta",
-        default_model: "gemini-2.5-pro",
-        slot_ctx: 1_000_000,
+        default_ctx: 1_000_000,
         supports_thinking_toggle: true,
+        video: true,
+        audio: true,
     },
 ];
 
@@ -1066,19 +1176,32 @@ fn cloud_provider_spec(seat_id: &str) -> Option<(usize, &'static CloudProviderSp
         .find(|(_, spec)| spec.seat_id == trimmed)
 }
 
-fn cloud_seat_target(idx: usize, spec: &CloudProviderSpec) -> NativeSeatTarget {
+fn cloud_provider_spec_by_id(provider: &str) -> Option<(usize, &'static CloudProviderSpec)> {
+    let trimmed = provider.trim().to_ascii_lowercase();
+    CLOUD_PROVIDER_SPECS
+        .iter()
+        .enumerate()
+        .find(|(_, spec)| spec.provider_id == trimmed)
+}
+
+fn cloud_seat_target(
+    idx: usize,
+    spec: &CloudProviderSpec,
+    model_name: &str,
+    slot_ctx: u64,
+) -> NativeSeatTarget {
     NativeSeatTarget {
         seat_id: spec.seat_id.to_string(),
         alias: spec.alias.to_string(),
         port: 0,
-        model_name: spec.default_model.to_string(),
+        model_name: model_name.to_string(),
         role: "adviser".to_string(),
         slot_idx: 1000 + idx,
         vision: true,
-        video: false,
-        audio: false,
+        video: spec.video,
+        audio: spec.audio,
         parallel: 1,
-        slot_ctx: spec.slot_ctx,
+        slot_ctx,
         reasoning_levels: Vec::new(),
     }
 }
@@ -1086,31 +1209,97 @@ fn cloud_seat_target(idx: usize, spec: &CloudProviderSpec) -> NativeSeatTarget {
 fn build_cloud_client_with_key(
     spec: &CloudProviderSpec,
     api_key: String,
+    model_name: &str,
+    slot_ctx: u64,
 ) -> Result<Arc<dyn ModelClient>, String> {
+    let model_trimmed = model_name.trim();
+    if model_trimmed.is_empty() {
+        return Err(format!(
+            "No model selected for {}. Fetch or select a model in SETTINGS -> Cloud Advisers.",
+            spec.alias
+        ));
+    }
     let caps = ModelCaps {
-        max_ctx: spec.slot_ctx,
+        max_ctx: slot_ctx,
         supports_slot_pinning: false,
         supports_cache_prompt: false,
         reasoning_levels: Vec::new(),
         supports_thinking_toggle: spec.supports_thinking_toggle,
         vision: true,
-        video: false,
-        audio: false,
+        video: spec.video,
+        audio: spec.audio,
         kind: spec.kind,
     };
     let client = RemoteApiClient::new(
         spec.kind,
         spec.base_url.to_string(),
         api_key,
-        spec.default_model.to_string(),
-        spec.slot_ctx,
+        model_trimmed.to_string(),
+        slot_ctx,
     )
     .map_err(|e| format!("Failed to initialize {} client: {}", spec.alias, e.message))?
     .with_caps(caps);
     Ok(Arc::new(client) as Arc<dyn ModelClient>)
 }
 
-fn resolve_cloud_seat_and_client(
+async fn ensure_cloud_default_model(
+    mgr: &NativeHarnessManager,
+    spec: &CloudProviderSpec,
+    api_key: &str,
+    allow_remote_fetch: bool,
+) -> Result<(String, u64), String> {
+    let cfg = mgr.load_cloud_config();
+    if let Some(model) = cfg
+        .models
+        .get(spec.provider_id)
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+    {
+        let ctx = cfg
+            .context_windows
+            .get(spec.provider_id)
+            .copied()
+            .filter(|&v| v > 0)
+            .unwrap_or(spec.default_ctx);
+        return Ok((model.to_string(), ctx));
+    }
+    if !allow_remote_fetch {
+        return Err(format!(
+            "No model selected for {}.",
+            spec.alias
+        ));
+    }
+    let models = list_remote_models(spec.kind, spec.base_url, api_key)
+        .await
+        .map_err(|e| {
+            format!(
+                "No model selected for {} and remote enumeration failed ({}). Fetch or select a model in SETTINGS -> Cloud Advisers.",
+                spec.alias, e.message
+            )
+        })?;
+    let first = models
+        .first()
+        .cloned()
+        .ok_or_else(|| format!("{} returned no models.", spec.alias))?;
+    let ctx = first.context_window.filter(|&v| v > 0).unwrap_or(spec.default_ctx);
+    mgr.cloud_models_cache
+        .lock()
+        .insert(spec.provider_id.to_string(), models);
+    let mut updated = mgr.load_cloud_config();
+    updated
+        .models
+        .insert(spec.provider_id.to_string(), first.id.clone());
+    if let Some(cw) = first.context_window.filter(|&v| v > 0) {
+        updated
+            .context_windows
+            .insert(spec.provider_id.to_string(), cw);
+    }
+    let _ = mgr.save_cloud_config(&updated);
+    Ok((first.id, ctx))
+}
+
+async fn resolve_cloud_seat_and_client(
+    mgr: &NativeHarnessManager,
     seat_id: &str,
 ) -> Result<(NativeSeatTarget, Arc<dyn ModelClient>), String> {
     let (idx, spec) = cloud_provider_spec(seat_id)
@@ -1125,23 +1314,137 @@ fn resolve_cloud_seat_and_client(
                 spec.alias, spec.secret_key, spec.seat_id
             )
         })?;
-    let client = build_cloud_client_with_key(spec, api_key)?;
-    Ok((cloud_seat_target(idx, spec), client))
+    let (model_name, slot_ctx) = ensure_cloud_default_model(mgr, spec, &api_key, true).await?;
+    let client = build_cloud_client_with_key(spec, api_key, &model_name, slot_ctx)?;
+    Ok((cloud_seat_target(idx, spec, &model_name, slot_ctx), client))
 }
 
-fn discover_cloud_adviser_seats() -> Vec<NativeSeatTarget> {
+async fn discover_cloud_adviser_seats(mgr: &NativeHarnessManager) -> Vec<NativeSeatTarget> {
     let mut out = Vec::new();
     for (idx, spec) in CLOUD_PROVIDER_SPECS.iter().enumerate() {
-        let configured = crate::secrets::get_secret(spec.secret_key)
+        let Some(api_key) = crate::secrets::get_secret(spec.secret_key)
             .ok()
             .flatten()
-            .is_some_and(|v| !v.trim().is_empty());
-        if !configured {
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+        else {
             continue;
-        }
-        out.push(cloud_seat_target(idx, spec));
+        };
+        let cfg = mgr.load_cloud_config();
+        let saved_model = cfg
+            .models
+            .get(spec.provider_id)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let (model_name, slot_ctx) = if let Some(m) = saved_model {
+            let ctx = cfg
+                .context_windows
+                .get(spec.provider_id)
+                .copied()
+                .filter(|&v| v > 0)
+                .unwrap_or(spec.default_ctx);
+            (m, ctx)
+        } else {
+            let should_try = mgr
+                .cloud_bootstrap_attempted
+                .lock()
+                .insert(spec.provider_id.to_string());
+            match ensure_cloud_default_model(mgr, spec, &api_key, should_try).await {
+                Ok((m, ctx)) => (m, ctx),
+                Err(_) => (String::new(), spec.default_ctx),
+            }
+        };
+        out.push(cloud_seat_target(idx, spec, &model_name, slot_ctx));
     }
     out
+}
+
+#[tauri::command]
+pub async fn native_harness_cloud_models_list(
+    mgr: State<'_, NativeHarnessManager>,
+    provider: String,
+    force_refresh: Option<bool>,
+) -> Result<CloudModelsListResult, String> {
+    let (_idx, spec) = cloud_provider_spec_by_id(&provider)
+        .ok_or_else(|| format!("Unknown cloud provider '{provider}'."))?;
+    let api_key = crate::secrets::get_secret(spec.secret_key)
+        .map_err(|e| format!("Failed to read {} API key: {e}", spec.alias))?
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+        .ok_or_else(|| format!("{} API key is not configured.", spec.alias))?;
+
+    let force = force_refresh.unwrap_or(false);
+    let cached = if !force {
+        mgr.cloud_models_cache
+            .lock()
+            .get(spec.provider_id)
+            .cloned()
+    } else {
+        None
+    };
+    let models = if let Some(c) = cached {
+        c
+    } else {
+        let fetched = list_remote_models(spec.kind, spec.base_url, &api_key)
+            .await
+            .map_err(|e| e.message)?;
+        mgr.cloud_models_cache
+            .lock()
+            .insert(spec.provider_id.to_string(), fetched.clone());
+        fetched
+    };
+
+    let mut cfg = mgr.load_cloud_config();
+    let existing = cfg
+        .models
+        .get(spec.provider_id)
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let selected_model = if let Some(m) = existing {
+        Some(m)
+    } else if let Some(first) = models.first() {
+        cfg.models
+            .insert(spec.provider_id.to_string(), first.id.clone());
+        if let Some(cw) = first.context_window.filter(|&v| v > 0) {
+            cfg.context_windows
+                .insert(spec.provider_id.to_string(), cw);
+        }
+        mgr.save_cloud_config(&cfg)?;
+        Some(first.id.clone())
+    } else {
+        None
+    };
+
+    Ok(CloudModelsListResult {
+        provider: spec.provider_id.to_string(),
+        selected_model,
+        models,
+    })
+}
+
+#[tauri::command]
+pub async fn native_harness_cloud_model_set(
+    mgr: State<'_, NativeHarnessManager>,
+    provider: String,
+    model: String,
+    context_window: Option<u64>,
+) -> Result<(), String> {
+    let (_idx, spec) = cloud_provider_spec_by_id(&provider)
+        .ok_or_else(|| format!("Unknown cloud provider '{provider}'."))?;
+    let trimmed = model.trim();
+    if trimmed.is_empty() {
+        return Err("Model ID cannot be empty.".to_string());
+    }
+    let mut cfg = mgr.load_cloud_config();
+    cfg.models
+        .insert(spec.provider_id.to_string(), trimmed.to_string());
+    if let Some(cw) = context_window.filter(|&v| v > 0) {
+        cfg.context_windows
+            .insert(spec.provider_id.to_string(), cw);
+    } else {
+        cfg.context_windows.remove(spec.provider_id);
+    }
+    mgr.save_cloud_config(&cfg)
 }
 
 #[tauri::command]
@@ -1423,6 +1726,7 @@ pub async fn native_harness_turn_start(
         return Err("Prompt cannot be empty".to_string());
     }
 
+    mgr.ensure_mcp_loaded().await;
     let store = mgr.store()?;
     let mut session = store.load(&session_id)?;
 
@@ -1433,7 +1737,7 @@ pub async fn native_harness_turn_start(
         .unwrap_or(&session.meta.seat_id);
     let (seat, client, is_cloud_seat): (NativeSeatTarget, Arc<dyn ModelClient>, bool) =
         if target_seat_id.starts_with("cloud:") {
-            let (c_seat, c_client) = resolve_cloud_seat_and_client(target_seat_id)?;
+            let (c_seat, c_client) = resolve_cloud_seat_and_client(&mgr, target_seat_id).await?;
             (c_seat, c_client, true)
         } else {
             let local_seat = seats
@@ -1480,7 +1784,9 @@ pub async fn native_harness_turn_start(
     let mut ws = WorkspacePolicy::single_root(&session.meta.cwd)
         .with_protected_path(mgr.audit_log_path.clone())
         .with_protected_path(mgr.guard_rules_path.clone())
-        .with_protected_path(mgr.automations_path.clone());
+        .with_protected_path(mgr.automations_path.clone())
+        .with_protected_path(mgr.mcp_config_path.clone())
+        .with_protected_path(mgr.cloud_config_path.clone());
     for extra_root in mgr.workspace_roots.lock().iter() {
         let canon = bw_agent::policy::canonicalize_best_effort(extra_root);
         if !ws.allowed_roots.contains(&canon) {
@@ -1491,7 +1797,7 @@ pub async fn native_harness_turn_start(
     if !ws.allowed_roots.contains(&canon_artifacts) {
         ws.allowed_roots.push(canon_artifacts);
     }
-    mgr.policy.set_workspace(ws);
+    let turn_policy = Arc::new(mgr.policy.clone_for_turn(ws));
 
     let cancel = CancellationToken::new();
     let steer_queue: SteerQueue = Arc::new(tokio::sync::Mutex::new(VecDeque::new()));
@@ -1510,7 +1816,7 @@ pub async fn native_harness_turn_start(
             .map(str::trim)
             .filter(|s| !s.is_empty());
         if let Some(wid) = requested_worker.filter(|w| w.starts_with("cloud:")) {
-            let (w_seat, w_client) = resolve_cloud_seat_and_client(wid)?;
+            let (w_seat, w_client) = resolve_cloud_seat_and_client(&mgr, wid).await?;
             (Some(w_client), Some(w_seat.seat_id), Some(w_seat.model_name))
         } else {
             let w_seat = requested_worker
@@ -1676,7 +1982,7 @@ pub async fn native_harness_turn_start(
             pool,
             default_llama_client_factory(),
             base_registry.clone(),
-            mgr.policy.clone(),
+            turn_policy.clone(),
             approval_gate.clone(),
             mgr.audit_log.clone(),
             mgr.read_cache.clone(),
@@ -1707,7 +2013,7 @@ pub async fn native_harness_turn_start(
 
     let runtime = AgentRuntime {
         registry: root_registry,
-        policy: mgr.policy.clone(),
+        policy: turn_policy,
         approval_gate,
         audit_log: mgr.audit_log.clone(),
         read_cache: mgr.read_cache.clone(),
@@ -1982,6 +2288,7 @@ pub async fn native_harness_mcp_reload(
         })
         .await;
     *mgr.registry.lock() = Arc::new(next_reg);
+    mgr.mcp_bootstrapped.store(true, Ordering::SeqCst);
     Ok(report)
 }
 
@@ -2320,56 +2627,76 @@ mod tests {
 
     #[test]
     fn cloud_provider_specs_cover_all_supported_advisers_with_https_urls() {
-        for (seat_id, expected_kind, expected_url) in [
+        for (seat_id, provider_id, expected_kind, expected_url, expected_video, expected_audio) in [
             (
                 "cloud:openai",
+                "openai",
                 ModelProviderKind::CloudOpenAi,
                 "https://api.openai.com/v1",
+                false,
+                false,
             ),
             (
                 "cloud:anthropic",
+                "anthropic",
                 ModelProviderKind::CloudAnthropic,
                 "https://api.anthropic.com/v1",
+                false,
+                false,
             ),
             (
                 "cloud:gemini",
+                "gemini",
                 ModelProviderKind::CloudGemini,
                 "https://generativelanguage.googleapis.com/v1beta",
+                true,
+                true,
             ),
         ] {
             let (idx, spec) = cloud_provider_spec(seat_id).expect("spec exists");
+            assert_eq!(spec.provider_id, provider_id);
             assert_eq!(spec.kind, expected_kind);
             assert_eq!(spec.base_url, expected_url);
-            assert!(!spec.default_model.trim().is_empty());
-            let target = cloud_seat_target(idx, spec);
+            assert_eq!(spec.video, expected_video);
+            assert_eq!(spec.audio, expected_audio);
+            let target = cloud_seat_target(idx, spec, "dynamic-model-id", spec.default_ctx);
             assert_eq!(target.seat_id, seat_id);
-            assert_eq!(target.model_name, spec.default_model);
+            assert_eq!(target.model_name, "dynamic-model-id");
             assert_eq!(target.role, "adviser");
             assert!(target.vision);
-            assert!(!target.video);
+            assert_eq!(target.video, expected_video);
+            assert_eq!(target.audio, expected_audio);
         }
         assert!(cloud_provider_spec("cloud:unknown").is_none());
+        assert!(cloud_provider_spec_by_id("unknown").is_none());
     }
 
     #[test]
-    fn build_cloud_client_with_key_enforces_key_and_cloud_caps() {
+    fn build_cloud_client_with_key_enforces_key_model_and_cloud_caps() {
         for (_, spec) in CLOUD_PROVIDER_SPECS.iter().enumerate() {
-            assert!(build_cloud_client_with_key(spec, "   ".to_string()).is_err());
-            let client = build_cloud_client_with_key(spec, "test-dummy-key".to_string())
+            assert!(build_cloud_client_with_key(spec, "   ".to_string(), "m1", spec.default_ctx).is_err());
+            assert!(build_cloud_client_with_key(spec, "test-dummy-key".to_string(), "  ", spec.default_ctx).is_err());
+            let client = build_cloud_client_with_key(spec, "test-dummy-key".to_string(), "live-model", spec.default_ctx)
                 .expect("client builds");
             let caps = client.capabilities();
             assert_eq!(caps.kind, spec.kind);
-            assert_eq!(caps.max_ctx, spec.slot_ctx);
+            assert_eq!(caps.max_ctx, spec.default_ctx);
             assert!(!caps.supports_slot_pinning);
             assert!(!caps.supports_cache_prompt);
             assert!(caps.vision);
-            assert!(!caps.video);
-            assert!(!caps.audio);
+            assert_eq!(caps.video, spec.video);
+            assert_eq!(caps.audio, spec.audio);
         }
-        let err = resolve_cloud_seat_and_client("cloud:nonexistent")
-            .err()
-            .expect("unknown seat must fail");
-        assert!(err.contains("cloud:nonexistent"));
+
+        let tmp = std::env::temp_dir().join(format!("bw-cloud-cfg-{}", std::process::id()));
+        let cfg_path = tmp.join("cloud-advisers.json");
+        let mut cfg = CloudAdviserConfig::default();
+        cfg.models.insert("openai".into(), "enum-model-1".into());
+        cfg.context_windows.insert("openai".into(), 256_000);
+        save_cloud_config_to(&cfg_path, &cfg).expect("save cloud config");
+        let loaded = load_cloud_config_from(&cfg_path);
+        assert_eq!(loaded, cfg);
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]
@@ -2414,6 +2741,14 @@ mod tests {
             assert!(!policy.packs().browser);
             assert!(!policy.packs().swarm);
             assert!(policy.workspace().resolve_and_check(&auto_path.display().to_string(), true).is_err());
+            assert!(policy
+                .workspace()
+                .resolve_and_check(&base_dir.join("mcp-servers.json").display().to_string(), true)
+                .is_err());
+            assert!(policy
+                .workspace()
+                .resolve_and_check(&base_dir.join("cloud-advisers.json").display().to_string(), true)
+                .is_err());
         }
     }
 

@@ -352,7 +352,11 @@ fn has_disk_backed_media(messages: &[ChatMessage], caps: &ModelCaps) -> bool {
         if a.source.starts_with("data:") {
             return false;
         }
-        !(a.kind == MediaKind::Audio && !caps.audio)
+        match a.kind {
+            MediaKind::Image => caps.vision,
+            MediaKind::Video => caps.video,
+            MediaKind::Audio => caps.audio,
+        }
     };
     messages.iter().any(|m| match m {
         ChatMessage::User { attachments, .. } | ChatMessage::Tool { attachments, .. } => {
@@ -406,38 +410,56 @@ fn encode_multimodal_parts(
                     }
                 }
             }
-            MediaKind::Image | MediaKind::Video => match media::attachment_to_data_url(att) {
-                Ok(url) => {
-                    meta_lines.push(media::format_attachment_metadata_line(att));
-                    match att.kind {
-                        MediaKind::Image => {
-                            media_parts.push(json!({
-                                "type": "image_url",
-                                "image_url": { "url": url },
-                            }));
-                        }
-                        MediaKind::Video => {
-                            media_parts.push(json!({
-                                "type": "video_url",
-                                "video_url": { "url": url },
-                            }));
-                        }
-                        MediaKind::Audio => unreachable!(),
-                    }
-                }
-                Err(e) => {
-                    if is_latest {
-                        return Err(LlmError::new(format!(
-                            "Failed to load attachment '{}': {e}",
-                            att.name
-                        )));
-                    }
+            MediaKind::Image | MediaKind::Video => {
+                if att.kind == MediaKind::Image && !caps.vision {
                     meta_lines.push(format!(
-                        "[attachment unavailable on disk: {} ({})]",
-                        att.name, att.source
+                        "[image attachment omitted: {} ({}) — active seat has vision disabled]",
+                        att.name,
+                        media::format_human_bytes(att.size_bytes)
                     ));
+                    continue;
                 }
-            },
+                if att.kind == MediaKind::Video && !caps.video {
+                    meta_lines.push(format!(
+                        "[video attachment omitted: {} ({}) — active seat has video disabled]",
+                        att.name,
+                        media::format_human_bytes(att.size_bytes)
+                    ));
+                    continue;
+                }
+                match media::attachment_to_data_url(att) {
+                    Ok(url) => {
+                        meta_lines.push(media::format_attachment_metadata_line(att));
+                        match att.kind {
+                            MediaKind::Image => {
+                                media_parts.push(json!({
+                                    "type": "image_url",
+                                    "image_url": { "url": url },
+                                }));
+                            }
+                            MediaKind::Video => {
+                                media_parts.push(json!({
+                                    "type": "video_url",
+                                    "video_url": { "url": url },
+                                }));
+                            }
+                            MediaKind::Audio => unreachable!(),
+                        }
+                    }
+                    Err(e) => {
+                        if is_latest {
+                            return Err(LlmError::new(format!(
+                                "Failed to load attachment '{}': {e}",
+                                att.name
+                            )));
+                        }
+                        meta_lines.push(format!(
+                            "[attachment unavailable on disk: {} ({})]",
+                            att.name, att.source
+                        ));
+                    }
+                }
+            }
         }
     }
     let text_block = if !content.is_empty() && !meta_lines.is_empty() {
@@ -1035,7 +1057,12 @@ mod tests {
             ],
         }]);
 
-        let body = build_chat_completions_body(&req, &ModelCaps::default()).unwrap();
+        let mm_caps = ModelCaps {
+            vision: true,
+            video: true,
+            ..Default::default()
+        };
+        let body = build_chat_completions_body(&req, &mm_caps).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
 
         let parts = body["messages"][0]["content"].as_array().unwrap();
@@ -1079,12 +1106,16 @@ mod tests {
             source: "Z:\\definitely-missing\\gone.mp4".into(),
         };
 
+        let vid_caps = ModelCaps {
+            video: true,
+            ..Default::default()
+        };
         let err = build_chat_completions_body(
             &sample_req(vec![ChatMessage::User {
                 content: "Inspect".into(),
                 attachments: vec![missing.clone()],
             }]),
-            &ModelCaps::default(),
+            &vid_caps,
         )
         .unwrap_err();
         assert!(err.message.contains("gone.mp4"));
@@ -1105,7 +1136,7 @@ mod tests {
                     attachments: Vec::new(),
                 },
             ]),
-            &ModelCaps::default(),
+            &vid_caps,
         )
         .unwrap();
         let old_parts = body["messages"][0]["content"].as_array().unwrap();
@@ -1234,6 +1265,7 @@ mod tests {
             ],
         };
         let audio_caps = ModelCaps {
+            vision: true,
             audio: true,
             ..Default::default()
         };
@@ -1257,7 +1289,11 @@ mod tests {
             .unwrap()
             .starts_with("Media file: shot.png"));
 
-        let encoded_no_audio = encode_message(&attached, true, &ModelCaps::default()).unwrap();
+        let vision_only_caps = ModelCaps {
+            vision: true,
+            ..Default::default()
+        };
+        let encoded_no_audio = encode_message(&attached, true, &vision_only_caps).unwrap();
         let no_audio_parts = encoded_no_audio["content"].as_array().unwrap();
         assert_eq!(no_audio_parts.len(), 2);
         assert_eq!(no_audio_parts[0]["type"], "image_url");
@@ -1265,6 +1301,15 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("audio attachment omitted: clip.flac"));
+
+        let encoded_text_only = encode_message(&attached, true, &ModelCaps::default()).unwrap();
+        let text_only_parts = encoded_text_only["content"].as_array().unwrap();
+        assert_eq!(text_only_parts.len(), 1);
+        let text_only = text_only_parts[0]["text"].as_str().unwrap();
+        assert!(text_only.contains("image attachment omitted: shot.png"));
+        assert!(text_only.contains("vision disabled"));
+        assert!(text_only.contains("audio attachment omitted: clip.flac"));
+        assert!(text_only.contains("audio disabled"));
     }
 
     #[test]
@@ -1281,7 +1326,11 @@ mod tests {
                 source: "Z:\\definitely-missing\\old.png".into(),
             }],
         };
-        assert!(encode_messages(&[missing_tool.clone()], &ModelCaps::default()).is_err());
+        let vis_caps = ModelCaps {
+            vision: true,
+            ..Default::default()
+        };
+        assert!(encode_messages(&[missing_tool.clone()], &vis_caps).is_err());
 
         let msgs = vec![
             missing_tool,
@@ -1291,9 +1340,15 @@ mod tests {
                 tool_calls: Vec::new(),
             },
         ];
-        let encoded = encode_messages(&msgs, &ModelCaps::default()).unwrap();
+        let encoded = encode_messages(&msgs, &vis_caps).unwrap();
         let txt = encoded[0]["content"][0]["text"].as_str().unwrap();
         assert!(txt.contains("attachment unavailable on disk: old.png"));
+
+        // When vision is disabled, disk read is skipped even on latest message.
+        let omitted = encode_messages(&msgs[..1], &ModelCaps::default()).unwrap();
+        let omitted_txt = omitted[0]["content"][0]["text"].as_str().unwrap();
+        assert!(omitted_txt.contains("image attachment omitted: old.png"));
+        assert!(omitted_txt.contains("vision disabled"));
     }
 
     #[test]

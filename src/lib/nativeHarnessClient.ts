@@ -620,8 +620,44 @@ export const nativeHarnessMcpList = () =>
 export const nativeHarnessMcpSave = (configs: NativeMcpServerConfig[]) =>
   invoke<void>("native_harness_mcp_save", { configs });
 
+export type NativeCloudProviderId = "openai" | "anthropic" | "gemini";
+
+export type NativeRemoteModelInfo = {
+  id: string;
+  displayName?: string | null;
+  contextWindow?: number | null;
+  vision: boolean;
+  audio: boolean;
+};
+
+export type NativeCloudModelsListResult = {
+  provider: NativeCloudProviderId;
+  selectedModel?: string | null;
+  models: NativeRemoteModelInfo[];
+};
+
 export const nativeHarnessMcpReload = () =>
   invoke<NativeMcpReloadReport>("native_harness_mcp_reload");
+
+export const nativeHarnessCloudModelsList = (
+  provider: NativeCloudProviderId,
+  forceRefresh = false,
+) =>
+  invoke<NativeCloudModelsListResult>("native_harness_cloud_models_list", {
+    provider,
+    forceRefresh,
+  });
+
+export const nativeHarnessCloudModelSet = (args: {
+  provider: NativeCloudProviderId;
+  model: string;
+  contextWindow?: number | null;
+}) =>
+  invoke<void>("native_harness_cloud_model_set", {
+    provider: args.provider,
+    model: args.model,
+    contextWindow: args.contextWindow ?? null,
+  });
 
 export const nativeHarnessListSkills = (cwd?: string | null) =>
   invoke<NativeSkillSummary[]>("native_harness_list_skills", { cwd: cwd ?? null });

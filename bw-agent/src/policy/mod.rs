@@ -189,11 +189,13 @@ pub struct GuardRulesFile {
     pub rules: Vec<GuardRuleEntry>,
 }
 
+#[derive(Clone)]
 struct CompiledRule {
     label: String,
     regex: Regex,
 }
 
+#[derive(Clone)]
 struct CachedRules {
     mtime: Option<SystemTime>,
     compiled: Vec<CompiledRule>,
@@ -503,6 +505,9 @@ impl SecurityPolicy {
             extra_protected_needles: [
                 "native-harness-guard.json",
                 "audit.jsonl",
+                "automations.json",
+                "mcp-servers.json",
+                "cloud-advisers.json",
             ]
             .into_iter()
             .map(str::to_string)
@@ -510,6 +515,32 @@ impl SecurityPolicy {
         };
         policy.reload_rules_if_changed();
         policy
+    }
+
+    /// Creates an isolated per-turn/per-session policy snapshot inheriting current
+    /// mode, packs, compiled guard rules, `allow_external_reads`, and tamper
+    /// guards while keeping `planning_read_only` and `workspace` independent.
+    pub fn clone_for_turn(&self, workspace: WorkspacePolicy) -> Self {
+        self.reload_rules_if_changed();
+        let mut ws = workspace;
+        let inherit_ext = self.workspace.lock().allow_external_reads;
+        ws.allow_external_reads = ws.allow_external_reads || inherit_ext;
+        if let Some(ref p) = self.rules_path {
+            let canon = canonicalize_best_effort(p);
+            if !ws.protected_paths.contains(&canon) {
+                ws.protected_paths.push(canon);
+            }
+        }
+        let cached = self.rules_cache.lock().clone();
+        Self {
+            mode: Mutex::new(*self.mode.lock()),
+            packs: Mutex::new(self.packs.lock().clone()),
+            workspace: Mutex::new(ws),
+            planning_read_only: AtomicBool::new(false),
+            rules_path: self.rules_path.clone(),
+            rules_cache: Mutex::new(cached),
+            extra_protected_needles: self.extra_protected_needles.clone(),
+        }
     }
 
     pub fn mode(&self) -> PolicyMode {
@@ -799,5 +830,60 @@ mod tests {
         assert!(policy.check_file_write("foo.rs").is_ok());
 
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn clone_for_turn_isolates_planning_and_workspace_and_protects_config_needles() {
+        let base = std::env::temp_dir().join(format!("bw-agent-clone-base-{}", std::process::id()));
+        let ws_a = base.join("repo-a");
+        let ws_b = base.join("repo-b");
+        let _ = std::fs::create_dir_all(&ws_a);
+        let _ = std::fs::create_dir_all(&ws_b);
+
+        let parent = SecurityPolicy::new(WorkspacePolicy::single_root(&ws_a), None);
+        parent.set_mode(PolicyMode::Allow);
+        parent.set_allow_external_reads(true);
+
+        let mut packs = parent.packs();
+        packs.browser = true;
+        parent.set_packs(packs);
+
+        let turn_a = parent.clone_for_turn(WorkspacePolicy::single_root(&ws_a));
+        let turn_b = parent.clone_for_turn(WorkspacePolicy::single_root(&ws_b));
+
+        assert_eq!(turn_a.mode(), PolicyMode::Allow);
+        assert!(turn_a.allow_external_reads());
+        assert!(turn_a.packs().browser);
+
+        // Mutating planning_read_only on turn A must NOT affect parent or turn B.
+        turn_a.set_planning_read_only(true);
+        assert!(turn_a.is_planning_read_only());
+        assert!(!parent.is_planning_read_only());
+        assert!(!turn_b.is_planning_read_only());
+        assert!(matches!(
+            turn_a.check_command("git status"),
+            PolicyDecision::Deny { .. }
+        ));
+        assert_eq!(turn_b.check_command("git status"), PolicyDecision::Allow);
+
+        // Workspace jails stay isolated per turn (after leaving planning mode on turn A).
+        turn_a.set_planning_read_only(false);
+        assert!(turn_a.check_file_write(&ws_a.join("ok.txt").display().to_string()).is_ok());
+        assert!(turn_a.check_file_write(&ws_b.join("no.txt").display().to_string()).is_err());
+        assert!(turn_b.check_file_write(&ws_b.join("ok.txt").display().to_string()).is_ok());
+        assert!(turn_b.check_file_write(&ws_a.join("no.txt").display().to_string()).is_err());
+
+        // Tamper guards block config mutations even in Allow mode.
+        for cfg_name in ["mcp-servers.json", "automations.json", "cloud-advisers.json"] {
+            assert!(
+                matches!(
+                    turn_b.check_command(&format!("echo {{}} > {cfg_name}")),
+                    PolicyDecision::Deny { .. }
+                ),
+                "expected tamper deny for {cfg_name}"
+            );
+        }
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

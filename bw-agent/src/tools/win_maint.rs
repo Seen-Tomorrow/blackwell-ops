@@ -77,6 +77,11 @@ impl Tool for WinMaintTool {
                 reason: "Tool 'win_maint' is disabled by active security policy".into(),
             };
         }
+        if policy.is_planning_read_only() {
+            return PolicyDecision::Deny {
+                reason: "Tool 'win_maint' is disabled while in read-only Plan Mode".into(),
+            };
+        }
         let action = args.get("action").and_then(Value::as_str).unwrap_or("");
         if action == "recycle" {
             // Check every target path against tamper protection & workspace jail.
@@ -106,6 +111,21 @@ impl Tool for WinMaintTool {
                 PolicyMode::Ask => PolicyDecision::Ask {
                     reason: "Move file(s) to Windows Recycle Bin".into(),
                     summary: targets.join(", "),
+                },
+                PolicyMode::Allow => PolicyDecision::Allow,
+            };
+        }
+        if action == "reg_snapshot" {
+            return match policy.mode() {
+                PolicyMode::ReadOnly => PolicyDecision::Deny {
+                    reason: "Registry snapshot operations are disabled in Read-Only mode".into(),
+                },
+                PolicyMode::Block => PolicyDecision::Deny {
+                    reason: "Blocked by policy (Registry snapshot)".into(),
+                },
+                PolicyMode::Ask => PolicyDecision::Ask {
+                    reason: "Export Windows Registry key snapshot".into(),
+                    summary: self.summarize_call(args),
                 },
                 PolicyMode::Allow => PolicyDecision::Allow,
             };
@@ -158,5 +178,36 @@ pub(crate) async fn execute_win_maint_local(
     match res {
         Ok(out) => ToolOutput::ok(out),
         Err(e) => ToolOutput::err(e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::policy::WorkspacePolicy;
+
+    #[test]
+    fn reg_snapshot_enforces_planning_readonly_ask_block_and_allow() {
+        let tool = WinMaintTool;
+        let policy = SecurityPolicy::new(
+            WorkspacePolicy::single_root(std::env::temp_dir()),
+            None,
+        );
+        let args = json!({ "action": "reg_snapshot", "key": "HKCU\\Software\\Test" });
+
+        policy.set_mode(PolicyMode::Ask);
+        assert!(matches!(tool.check_policy(&args, &policy), PolicyDecision::Ask { .. }));
+
+        policy.set_mode(PolicyMode::Block);
+        assert!(matches!(tool.check_policy(&args, &policy), PolicyDecision::Deny { .. }));
+
+        policy.set_mode(PolicyMode::ReadOnly);
+        assert!(matches!(tool.check_policy(&args, &policy), PolicyDecision::Deny { .. }));
+
+        policy.set_mode(PolicyMode::Allow);
+        assert_eq!(tool.check_policy(&args, &policy), PolicyDecision::Allow);
+
+        policy.set_planning_read_only(true);
+        assert!(matches!(tool.check_policy(&args, &policy), PolicyDecision::Deny { .. }));
     }
 }

@@ -2,14 +2,18 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openWorkspaceFolderDialog } from "../../lib/harnessTypes";
 import {
+  nativeHarnessCloudModelSet,
+  nativeHarnessCloudModelsList,
   nativeHarnessListSkills,
   nativeHarnessMcpList,
   nativeHarnessMcpReload,
   nativeHarnessMcpSave,
   nativeHarnessWorkspaceRootsSet,
+  type NativeCloudProviderId,
   type NativeHarnessStatus,
   type NativeMcpServerConfig,
   type NativePolicyMode,
+  type NativeRemoteModelInfo,
   type NativeScheduleEntry,
   type NativeSkillSummary,
   type NativeSwarmMode,
@@ -65,10 +69,20 @@ type SecretStatusLite = {
   preview?: string | null;
 };
 
-const SECRET_KEY_ITEMS: Array<{ key: string; label: string; placeholder: string }> = [
-  { key: "openai_api_key", label: "OPENAI", placeholder: "sk-..." },
-  { key: "anthropic_api_key", label: "ANTHROPIC", placeholder: "sk-ant-..." },
-  { key: "gemini_api_key", label: "GEMINI", placeholder: "AIza..." },
+const SECRET_KEY_ITEMS: Array<{
+  key: string;
+  label: string;
+  placeholder: string;
+  provider?: NativeCloudProviderId;
+}> = [
+  { key: "openai_api_key", label: "OPENAI", placeholder: "sk-...", provider: "openai" },
+  {
+    key: "anthropic_api_key",
+    label: "ANTHROPIC",
+    placeholder: "sk-ant-...",
+    provider: "anthropic",
+  },
+  { key: "gemini_api_key", label: "GEMINI", placeholder: "AIza...", provider: "gemini" },
   { key: "brave_api_key", label: "BRAVE", placeholder: "BSA..." },
 ];
 
@@ -139,6 +153,18 @@ export default function NativeSettingsPopover({
   const [secretInputs, setSecretInputs] = useState<Record<string, string>>({});
   const [secretConfigured, setSecretConfigured] = useState<Record<string, boolean>>({});
   const [secretStatus, setSecretStatus] = useState<string | null>(null);
+  const [cloudModels, setCloudModels] = useState<
+    Partial<Record<NativeCloudProviderId, NativeRemoteModelInfo[]>>
+  >({});
+  const [cloudSelectedModel, setCloudSelectedModel] = useState<
+    Partial<Record<NativeCloudProviderId, string>>
+  >({});
+  const [cloudLoading, setCloudLoading] = useState<
+    Partial<Record<NativeCloudProviderId, boolean>>
+  >({});
+  const [cloudErrors, setCloudErrors] = useState<
+    Partial<Record<NativeCloudProviderId, string>>
+  >({});
 
   const [mcpConfigs, setMcpConfigs] = useState<NativeMcpServerConfig[]>([]);
   const [mcpStatus, setMcpStatus] = useState<string | null>(null);
@@ -160,6 +186,33 @@ export default function NativeSettingsPopover({
   const [rootsBusy, setRootsBusy] = useState(false);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const onRefreshSchedulesRef = useRef(onRefreshSchedules);
+  onRefreshSchedulesRef.current = onRefreshSchedules;
+  const cloudFetchAttemptedRef = useRef<Set<NativeCloudProviderId>>(new Set());
+
+  const fetchCloudModels = useCallback(
+    async (provider: NativeCloudProviderId, forceRefresh: boolean) => {
+      setCloudLoading((prev) => ({ ...prev, [provider]: true }));
+      setCloudErrors((prev) => {
+        if (!prev[provider]) return prev;
+        const next = { ...prev };
+        delete next[provider];
+        return next;
+      });
+      try {
+        const res = await nativeHarnessCloudModelsList(provider, forceRefresh);
+        setCloudModels((prev) => ({ ...prev, [provider]: res.models }));
+        if (res.selectedModel) {
+          setCloudSelectedModel((prev) => ({ ...prev, [provider]: res.selectedModel ?? "" }));
+        }
+      } catch (err) {
+        setCloudErrors((prev) => ({ ...prev, [provider]: String(err) }));
+      } finally {
+        setCloudLoading((prev) => ({ ...prev, [provider]: false }));
+      }
+    },
+    [],
+  );
 
   const loadSkills = useCallback(async () => {
     setSkillsLoading(true);
@@ -197,11 +250,22 @@ export default function NativeSettingsPopover({
       })
       .catch(() => {});
     void loadSkills();
-    onRefreshSchedules();
+    onRefreshSchedulesRef.current();
     return () => {
       cancelled = true;
     };
-  }, [open, loadSkills, onRefreshSchedules]);
+  }, [open, loadSkills]);
+
+  useEffect(() => {
+    if (!open || activeTab !== "cloud") return;
+    for (const item of SECRET_KEY_ITEMS) {
+      if (!item.provider) continue;
+      if (!secretConfigured[item.key]) continue;
+      if (cloudFetchAttemptedRef.current.has(item.provider)) continue;
+      cloudFetchAttemptedRef.current.add(item.provider);
+      void fetchCloudModels(item.provider, false);
+    }
+  }, [open, activeTab, secretConfigured, fetchCloudModels]);
 
   useEffect(() => {
     if (!open) return;
@@ -680,12 +744,20 @@ export default function NativeSettingsPopover({
                   <span>API CREDENTIALS</span>
                   <span>OS VAULT</span>
                 </div>
-                {SECRET_KEY_ITEMS.map(({ key, label, placeholder }) => {
+                {SECRET_KEY_ITEMS.map(({ key, label, placeholder, provider }) => {
                   const configured =
                     key === "brave_api_key"
                       ? Boolean(secretConfigured[key] ?? status?.braveKeyConfigured)
                       : Boolean(secretConfigured[key]);
                   const val = secretInputs[key] ?? "";
+                  const pModels = provider ? cloudModels[provider] ?? [] : [];
+                  const pSelected = provider ? cloudSelectedModel[provider] ?? "" : "";
+                  const pLoading = provider ? Boolean(cloudLoading[provider]) : false;
+                  const pError = provider ? cloudErrors[provider] ?? null : null;
+                  const selectOptions =
+                    pSelected && !pModels.some((m) => m.id === pSelected)
+                      ? [{ id: pSelected, displayName: pSelected, vision: true, audio: false }, ...pModels]
+                      : pModels;
                   return (
                     <div key={key} className={styles.keyCard}>
                       <div className={styles.keyHeader}>
@@ -721,6 +793,10 @@ export default function NativeSettingsPopover({
                                 setSecretInputs((prev) => ({ ...prev, [key]: "" }));
                                 setSecretConfigured((prev) => ({ ...prev, [key]: true }));
                                 setSecretStatus(`${label} key saved.`);
+                                if (provider) {
+                                  cloudFetchAttemptedRef.current.add(provider);
+                                  void fetchCloudModels(provider, true);
+                                }
                                 onBraveKeyChanged();
                               })
                               .catch((err) => setSecretStatus(String(err)));
@@ -738,6 +814,19 @@ export default function NativeSettingsPopover({
                                 .then(() => {
                                   setSecretConfigured((prev) => ({ ...prev, [key]: false }));
                                   setSecretStatus(`${label} key cleared.`);
+                                  if (provider) {
+                                    cloudFetchAttemptedRef.current.delete(provider);
+                                    setCloudModels((prev) => {
+                                      const next = { ...prev };
+                                      delete next[provider];
+                                      return next;
+                                    });
+                                    setCloudSelectedModel((prev) => {
+                                      const next = { ...prev };
+                                      delete next[provider];
+                                      return next;
+                                    });
+                                  }
                                   onBraveKeyChanged();
                                 })
                                 .catch((err) => setSecretStatus(String(err)));
@@ -747,6 +836,60 @@ export default function NativeSettingsPopover({
                           </button>
                         )}
                       </div>
+                      {provider && configured && (
+                        <>
+                          <div className={styles.keyRow}>
+                            <select
+                              className={styles.keyInput}
+                              value={pSelected}
+                              disabled={pLoading || selectOptions.length === 0}
+                              onChange={(e) => {
+                                const modelId = e.target.value;
+                                if (!modelId) return;
+                                const info = selectOptions.find((m) => m.id === modelId);
+                                setCloudSelectedModel((prev) => ({ ...prev, [provider]: modelId }));
+                                void nativeHarnessCloudModelSet({
+                                  provider,
+                                  model: modelId,
+                                  contextWindow: info?.contextWindow ?? null,
+                                })
+                                  .then(() => {
+                                    setSecretStatus(`${label} model set to ${modelId}.`);
+                                    onBraveKeyChanged();
+                                  })
+                                  .catch((err) => setSecretStatus(String(err)));
+                              }}
+                            >
+                              {selectOptions.length === 0 ? (
+                                <option value="">
+                                  {pLoading ? "Fetching remote models…" : "No models fetched"}
+                                </option>
+                              ) : (
+                                selectOptions.map((m) => (
+                                  <option key={m.id} value={m.id}>
+                                    {m.displayName && m.displayName !== m.id
+                                      ? `${m.displayName} (${m.id})`
+                                      : m.id}
+                                  </option>
+                                ))
+                              )}
+                            </select>
+                            <button
+                              type="button"
+                              className={styles.keyBtn}
+                              disabled={pLoading}
+                              onClick={() => void fetchCloudModels(provider, true)}
+                            >
+                              {pLoading ? "…" : "FETCH"}
+                            </button>
+                          </div>
+                          {pError && (
+                            <span className={`${styles.statusText} ${styles.statusError}`}>
+                              {pError}
+                            </span>
+                          )}
+                        </>
+                      )}
                     </div>
                   );
                 })}

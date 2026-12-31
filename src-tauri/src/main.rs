@@ -706,6 +706,8 @@ async fn main() {
             native_harness::native_harness_mcp_list,
             native_harness::native_harness_mcp_save,
             native_harness::native_harness_mcp_reload,
+            native_harness::native_harness_cloud_models_list,
+            native_harness::native_harness_cloud_model_set,
             native_harness::native_harness_list_skills,
             native_harness::native_harness_list_commands,
             native_harness::native_harness_workspace_roots_set,

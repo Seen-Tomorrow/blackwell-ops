@@ -2336,7 +2336,7 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
               workspaceCwd={effectiveCwd}
               schedules={schedules}
               schedulesError={schedulesError}
-              onRefreshSchedules={() => void refreshSchedules()}
+              onRefreshSchedules={refreshSchedules}
               onToggleSchedule={(id, enabled) => void handleToggleSchedule(id, enabled)}
               onDeleteSchedule={(id) => void handleDeleteSchedule(id)}
               workspaceRoots={workspaceRoots}
