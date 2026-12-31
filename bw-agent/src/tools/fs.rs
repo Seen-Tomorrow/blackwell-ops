@@ -26,6 +26,35 @@ const MAX_OUTLINE_CAP: usize = 500;
 const MAX_FS_BATCH_OPS: usize = 16;
 const DEFAULT_FS_BATCH_BUDGET: usize = 32_000;
 const MAX_FS_BATCH_BUDGET: usize = 96_000;
+const DEFAULT_NOISE_DIRS: &[&str] = &[
+    ".git",
+    "node_modules",
+    "target",
+    "dist",
+    ".cargo",
+    "tmp",
+    ".zig-cache",
+    "zig-out",
+    ".tmpnvcc",
+    "__pycache__",
+    ".venv",
+    "venv",
+    ".next",
+    ".cache",
+    ".idea",
+    ".vscode",
+];
+
+fn apply_default_rg_ignores(cmd: &mut Command, target: &Path, root: &Path, user_glob: Option<&str>) {
+    let rel_low = display_rel(target, root).to_ascii_lowercase();
+    let glob_low = user_glob.unwrap_or("").to_ascii_lowercase();
+    for dir in DEFAULT_NOISE_DIRS {
+        if rel_low.split('/').any(|seg| seg == *dir) || glob_low.contains(dir) {
+            continue;
+        }
+        cmd.arg("--glob").arg(format!("!**/{dir}/**"));
+    }
+}
 
 #[cfg(windows)]
 fn apply_no_window(cmd: &mut Command) {
@@ -431,6 +460,7 @@ fn run_grep_op(args: &Value, target: &Path, root: &Path, rg_bin: &Path) -> Resul
     if let Some(g) = glob {
         cmd.arg("--iglob").arg(g);
     }
+    apply_default_rg_ignores(&mut cmd, target, root, glob);
     cmd.arg("--").arg(pattern).arg(target);
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -827,6 +857,7 @@ fn run_find_op(args: &Value, target: &Path, root: &Path, rg_bin: &Path) -> Resul
             cmd.arg("--iglob").arg(format!("{g}/**"));
         }
     }
+    apply_default_rg_ignores(&mut cmd, target, root, glob);
     cmd.arg(target)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -1018,25 +1049,7 @@ fn collect_files_walk(
         let path = entry.path();
         if ft.is_dir() {
             let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-            if matches!(
-                name.as_str(),
-                ".git"
-                    | "node_modules"
-                    | "target"
-                    | "dist"
-                    | ".cargo"
-                    | "tmp"
-                    | ".zig-cache"
-                    | "zig-out"
-                    | ".tmpnvcc"
-                    | "__pycache__"
-                    | ".venv"
-                    | "venv"
-                    | ".next"
-                    | ".cache"
-                    | ".idea"
-                    | ".vscode"
-            ) {
+            if DEFAULT_NOISE_DIRS.contains(&name.as_str()) {
                 continue;
             }
             entries.push((path, true));
@@ -1559,6 +1572,69 @@ mod tests {
             "helpful hint missing:\n{}",
             out.content
         );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn find_and_grep_skip_pycache_by_default_unless_explicitly_targeted() {
+        let dir = std::env::temp_dir().join(format!("bw-agent-fs-noise-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("__pycache__")).unwrap();
+        std::fs::write(dir.join("app.py"), "def main():\n    pass\n").unwrap();
+        std::fs::write(
+            dir.join("__pycache__/app.cpython-312.py"),
+            "def main():\n    pass\n",
+        )
+        .unwrap();
+
+        let bogus_rg = PathBuf::from("rg-nonexistent-for-test");
+        let mut rg_candidates = vec![bogus_rg];
+        let real_rg = PathBuf::from("rg");
+        if Command::new(&real_rg)
+            .arg("--version")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+        {
+            rg_candidates.push(real_rg);
+        }
+
+        for rg_bin in rg_candidates {
+            let found = run_find_op(&json!({ "glob": "*.py" }), &dir, &dir, &rg_bin).unwrap();
+            assert!(found.contains("app.py"), "[{rg_bin:?}] missing app.py:\n{found}");
+            assert!(
+                !found.contains("__pycache__"),
+                "[{rg_bin:?}] should skip __pycache__ by default:\n{found}"
+            );
+
+            let grepped = run_grep_op(
+                &json!({ "pattern": "def main", "glob": "*.py" }),
+                &dir,
+                &dir,
+                &rg_bin,
+            )
+            .unwrap();
+            assert!(grepped.contains("app.py"), "[{rg_bin:?}] missing app.py:\n{grepped}");
+            assert!(
+                !grepped.contains("__pycache__"),
+                "[{rg_bin:?}] should skip __pycache__ by default:\n{grepped}"
+            );
+
+            let explicit = run_find_op(
+                &json!({ "glob": "*.py" }),
+                &dir.join("__pycache__"),
+                &dir,
+                &rg_bin,
+            )
+            .unwrap();
+            assert!(
+                explicit.contains("app.cpython-312.py"),
+                "[{rg_bin:?}] explicit __pycache__ target should still list file:\n{explicit}"
+            );
+        }
 
         let _ = std::fs::remove_dir_all(&dir);
     }
