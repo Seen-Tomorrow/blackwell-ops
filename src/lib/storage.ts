@@ -112,6 +112,10 @@ export const KEYS = {
   harnessDeleteGuard: `${STORAGE_PREFIX}harness-delete-guard`,
   /** Native Rust harness: multi-agent routing mode ("worker_pool" | "tiered" | "brain_first"). */
   harnessSwarmMode: `${STORAGE_PREFIX}harness-swarm-mode`,
+  /** Native Rust harness: sidebar grouping/sorting/subtitle/collapsed-projects prefs. */
+  harnessSidebarView: `${STORAGE_PREFIX}harness-sidebar-view`,
+  /** Native Rust harness: saved project folder paths in sidebar & composer picker. */
+  harnessProjects: `${STORAGE_PREFIX}harness-projects`,
 
 
   appTheme: `${STORAGE_PREFIX}app-theme`,

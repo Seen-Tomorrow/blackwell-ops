@@ -94,6 +94,12 @@ import type { StackEntry } from "../../lib/types";
 import HarnessFusionStrip from "../HarnessFusionStrip";
 import HarnessCtxGauge from "../harness/HarnessCtxGauge";
 import HarnessMarkdown from "../harness/HarnessMarkdown";
+import HarnessSidebar, {
+  DEFAULT_SIDEBAR_VIEW,
+  normalizeProjectKey,
+  shortProjectName,
+  type SidebarViewPrefs,
+} from "./HarnessSidebar";
 import {
   ApprovalBanner,
   MediaAttachmentTile,
@@ -226,6 +232,31 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
     const saved = readJsonStorage<string[]>(KEYS.harnessPinnedThreads);
     return Array.isArray(saved) ? saved.filter((id) => typeof id === "string") : [];
   });
+  const [sidebarView, setSidebarView] = useState<SidebarViewPrefs>(() => {
+    const saved = readJsonStorage<Partial<SidebarViewPrefs>>(KEYS.harnessSidebarView);
+    if (!saved || typeof saved !== "object") return DEFAULT_SIDEBAR_VIEW;
+    const groupBy =
+      saved.groupBy === "date" || saved.groupBy === "none" ? saved.groupBy : "project";
+    const sortBy =
+      saved.sortBy === "created" || saved.sortBy === "title" ? saved.sortBy : "updated";
+    const collapsedProjects = Array.isArray(saved.collapsedProjects)
+      ? saved.collapsedProjects.filter((x): x is string => typeof x === "string")
+      : [];
+    return {
+      groupBy,
+      sortBy,
+      showSubtitle: Boolean(saved.showSubtitle),
+      collapsedProjects,
+    };
+  });
+  const [savedProjects, setSavedProjects] = useState<string[]>(() => {
+    const saved = readJsonStorage<string[]>(KEYS.harnessProjects);
+    return Array.isArray(saved)
+      ? saved.filter((p): p is string => typeof p === "string" && p.trim().length > 0)
+      : [];
+  });
+  const [projectMenuOpen, setProjectMenuOpen] = useState(false);
+  const projectMenuRef = useRef<HTMLDivElement | null>(null);
   const resizingRef = useRef<{ startX: number; startW: number } | null>(null);
   const initialPrefsSyncedRef = useRef(false);
 
@@ -293,6 +324,50 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
   useEffect(() => {
     if (!visible) setDragActive(false);
   }, [visible]);
+
+  useEffect(() => {
+    if (!projectMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (projectMenuRef.current && !projectMenuRef.current.contains(e.target as Node)) {
+        setProjectMenuOpen(false);
+      }
+    };
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") setProjectMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [projectMenuOpen]);
+
+  const updateSidebarView = useCallback((next: SidebarViewPrefs) => {
+    setSidebarView(next);
+    writeJsonStorage(KEYS.harnessSidebarView, next);
+  }, []);
+
+  const persistSavedProject = useCallback((cwd: string) => {
+    const trimmed = cwd.trim();
+    if (!trimmed) return;
+    const key = normalizeProjectKey(trimmed);
+    setSavedProjects((prev) => {
+      if (prev.some((p) => normalizeProjectKey(p) === key)) return prev;
+      const next = [...prev, trimmed];
+      writeJsonStorage(KEYS.harnessProjects, next);
+      return next;
+    });
+  }, []);
+
+  const handleRemoveSavedProject = useCallback((cwd: string) => {
+    const key = normalizeProjectKey(cwd);
+    setSavedProjects((prev) => {
+      const next = prev.filter((p) => normalizeProjectKey(p) !== key);
+      writeJsonStorage(KEYS.harnessProjects, next);
+      return next;
+    });
+  }, []);
 
   const stackKey = useMemo(
     () => stack.map((e) => `${e.idx}:${e.status}:${e.port}:${e.parallel ?? 1}`).join("|"),
@@ -791,60 +866,91 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
     [checkpoints],
   );
 
-  const handlePickWorkspace = async () => {
+  const handleAddProject = useCallback(async () => {
     try {
       const picked = await openWorkspaceFolderDialog();
-      if (picked) {
-        setWorkspaceCwd(picked);
-        writeStorage(KEYS.harnessLastWorkspace, picked);
-      }
+      if (!picked) return;
+      persistSavedProject(picked);
+      setWorkspaceCwd(picked);
+      writeStorage(KEYS.harnessLastWorkspace, picked);
+      const key = normalizeProjectKey(picked);
+      setSidebarView((prev) => {
+        if (!prev.collapsedProjects.includes(key)) return prev;
+        const next = {
+          ...prev,
+          collapsedProjects: prev.collapsedProjects.filter((k) => k !== key),
+        };
+        writeJsonStorage(KEYS.harnessSidebarView, next);
+        return next;
+      });
+      setProjectMenuOpen(false);
     } catch (err) {
       setErrorBanner(String(err));
     }
-  };
+  }, [persistSavedProject]);
 
-  const createSessionInWorkspace = useCallback(async (): Promise<string | null> => {
-    let cwd = workspaceCwd.trim();
-    if (!cwd) {
-      const picked = await openWorkspaceFolderDialog();
-      if (!picked) return null;
-      cwd = picked;
-      setWorkspaceCwd(picked);
-      writeStorage(KEYS.harnessLastWorkspace, picked);
-    }
-    const detail = await nativeHarnessSessionCreate({
-      cwd,
-      seatId: activeSeat?.seatId ?? "seat:0",
-    });
-    const view: NativeSessionView = {
-      id: detail.meta.id,
-      title: detail.meta.title,
-      cwd: detail.meta.cwd,
-      seatId: detail.meta.seatId,
-      status: "idle",
-      activeTurnId: null,
-      entries: buildEntriesFromMessages(detail.messages),
-      subagents: {},
-      plan: [],
-      planExplanation: null,
-      lastMetrics: detail.lastMetrics ?? null,
-      slotCtx: detail.meta.slotCtx,
-      updatedAtMs: detail.meta.updatedAtMs,
-    };
-    setSessions((prev) => ({ ...prev, [view.id]: view }));
-    setActiveSessionId(view.id);
-    setWatchedAgentId("root");
-    setCheckpoints(detail.checkpoints ?? []);
-    const metas = await nativeHarnessSessionList();
-    setSessionMetas(metas);
-    return view.id;
-  }, [activeSeat?.seatId, workspaceCwd]);
+  const handleSelectProject = useCallback((cwd: string) => {
+    setWorkspaceCwd(cwd);
+    writeStorage(KEYS.harnessLastWorkspace, cwd);
+    setProjectMenuOpen(false);
+  }, []);
+
+  const createSessionInWorkspace = useCallback(
+    async (explicitCwd?: string): Promise<string | null> => {
+      let cwd = (explicitCwd ?? workspaceCwd).trim();
+      if (!cwd) {
+        const picked = await openWorkspaceFolderDialog();
+        if (!picked) return null;
+        cwd = picked;
+      }
+      persistSavedProject(cwd);
+      setWorkspaceCwd(cwd);
+      writeStorage(KEYS.harnessLastWorkspace, cwd);
+      const detail = await nativeHarnessSessionCreate({
+        cwd,
+        seatId: activeSeat?.seatId ?? "seat:0",
+      });
+      const view: NativeSessionView = {
+        id: detail.meta.id,
+        title: detail.meta.title,
+        cwd: detail.meta.cwd,
+        seatId: detail.meta.seatId,
+        status: "idle",
+        activeTurnId: null,
+        entries: buildEntriesFromMessages(detail.messages),
+        subagents: {},
+        plan: [],
+        planExplanation: null,
+        lastMetrics: detail.lastMetrics ?? null,
+        slotCtx: detail.meta.slotCtx,
+        updatedAtMs: detail.meta.updatedAtMs,
+      };
+      setSessions((prev) => ({ ...prev, [view.id]: view }));
+      setActiveSessionId(view.id);
+      setWatchedAgentId("root");
+      setCheckpoints(detail.checkpoints ?? []);
+      const metas = await nativeHarnessSessionList();
+      setSessionMetas(metas);
+      return view.id;
+    },
+    [activeSeat?.seatId, workspaceCwd, persistSavedProject],
+  );
 
   const handleCreateSession = async () => {
     setErrorBanner(null);
     setInfoBanner(null);
     try {
       await createSessionInWorkspace();
+    } catch (err) {
+      setErrorBanner(String(err));
+    }
+  };
+
+  const handleCreateSessionInProject = async (cwd: string) => {
+    setErrorBanner(null);
+    setInfoBanner(null);
+    try {
+      await createSessionInWorkspace(cwd);
     } catch (err) {
       setErrorBanner(String(err));
     }
@@ -1604,15 +1710,21 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
       totalTokens: m.promptTokens + m.completionTokens,
     };
   }, [subagentList]);
-  const pinnedSet = useMemo(() => new Set(pinnedIds), [pinnedIds]);
-  const pinnedSessionMetas = useMemo(
-    () => sessionMetas.filter((m) => pinnedSet.has(m.id)),
-    [sessionMetas, pinnedSet],
-  );
-  const regularSessionMetas = useMemo(
-    () => sessionMetas.filter((m) => !pinnedSet.has(m.id)),
-    [sessionMetas, pinnedSet],
-  );
+  const allProjects = useMemo(() => {
+    const map = new Map<string, string>();
+    const add = (raw: string) => {
+      const trimmed = raw.trim();
+      if (!trimmed) return;
+      const key = normalizeProjectKey(trimmed);
+      if (!map.has(key)) map.set(key, trimmed);
+    };
+    for (const p of savedProjects) add(p);
+    if (workspaceCwd) add(workspaceCwd);
+    for (const m of sessionMetas) add(m.cwd);
+    return Array.from(map.values()).sort((a, b) =>
+      shortProjectName(a).localeCompare(shortProjectName(b), undefined, { sensitivity: "base" }),
+    );
+  }, [savedProjects, workspaceCwd, sessionMetas]);
   const activeMetrics = watchedSubagent?.lastMetrics ?? activeSession?.lastMetrics ?? null;
   const activeApproval = pendingApprovals.find((a) => a.sessionId === activeSessionId) ?? null;
   const activePlanApproval = activeSession?.pendingPlanApproval ?? null;
@@ -1666,219 +1778,28 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
       >
         {sidebarOpen && (
           <>
-            <aside className={styles.sidebar}>
-              <div className={styles.sidebarTop}>
-                <button
-                  type="button"
-                  className={styles.workspacePickerBtn}
-                  onClick={handlePickWorkspace}
-                  title={workspaceCwd || "Choose workspace root"}
-                >
-                  <svg
-                    width="13"
-                    height="13"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
-                  </svg>
-                  <span className={styles.workspacePickerLabel}>
-                    {workspaceCwd ? shortPath(workspaceCwd) : "Select workspace"}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className={styles.newConvBtn}
-                  data-native-new-session=""
-                  onClick={() => void handleCreateSession()}
-                >
-                  <span>+ New conversation</span>
-                </button>
-              </div>
-
-              <div className={styles.sidebarHeader}>
-                <span className={styles.sidebarTitle}>
-                  CONVERSATIONS ({sessionMetas.length})
-                </span>
-                <button
-                  type="button"
-                  className={styles.miniBtn}
-                  onClick={() => void refreshMetadata()}
-                >
-                  SYNC
-                </button>
-              </div>
-
-              <div className={styles.sessionList}>
-                {pinnedSessionMetas.length > 0 && (
-                  <div className={styles.pinnedLabel}>PINNED</div>
-                )}
-                {[...pinnedSessionMetas, ...regularSessionMetas].map((meta) => {
-                  const isActive = meta.id === activeSessionId;
-                  const isPinned = pinnedSet.has(meta.id);
-                  const age = formatRelativeAge(meta.updatedAtMs);
-                  return (
-                    <div
-                      key={meta.id}
-                      className={`${styles.sessionItem} ${
-                        isActive ? styles.sessionItemActive : ""
-                      }`}
-                      onClick={() => void handleSelectSession(meta.id)}
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          void handleSelectSession(meta.id);
-                        }
-                      }}
-                    >
-                      <span className={styles.sessionTitle}>{meta.title || meta.id}</span>
-                      <div className={styles.sessionMeta}>
-                        <span className={styles.sessionSub}>
-                          {shortPath(meta.cwd)}
-                          {age ? <span className={styles.sessionAge}> · {age}</span> : null}
-                        </span>
-                        <span className={styles.sessionActions}>
-                          <button
-                            type="button"
-                            className={`${styles.miniBtn} ${
-                              isPinned ? styles.sessionPinActive : ""
-                            }`}
-                            title={isPinned ? "Unpin conversation" : "Pin conversation"}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              togglePin(meta.id);
-                            }}
-                          >
-                            {isPinned ? "★" : "☆"}
-                          </button>
-                          <button
-                            type="button"
-                            className={styles.miniBtn}
-                            title="Fork conversation"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void handleForkSession(meta.id);
-                            }}
-                          >
-                            ⑂
-                          </button>
-                          <button
-                            type="button"
-                            className={styles.miniBtn}
-                            title="Delete conversation"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void handleDeleteSession(meta.id);
-                            }}
-                          >
-                            ×
-                          </button>
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {activeSession && subagentList.length > 0 && (
-                <div className={styles.swarmSection}>
-                  <div className={styles.sidebarHeader}>
-                    <span className={styles.sidebarTitle}>
-                      AGENTS ({subagentList.length})
-                    </span>
-                    {subagentList.some(
-                      (s) => s.status === "running" || s.status === "queued",
-                    ) && (
-                      <button
-                        type="button"
-                        className={styles.miniBtn}
-                        data-native-stop-all-subagents=""
-                        title="Stop all running and queued subagents (keeps root turn alive)"
-                        onClick={() => void handleStopSubagent()}
-                      >
-                        STOP ALL
-                      </button>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    className={`${styles.agentRow} ${
-                      watchedAgentId === "root" ? styles.agentRowActive : ""
-                    }`}
-                    onClick={() => setWatchedAgentId("root")}
-                  >
-                    <span className={`${styles.agentDot} ${styles.agentDotOk}`} aria-hidden="true" />
-                    <span className={styles.agentName}>Root (Brain)</span>
-                    <span className={styles.agentBadge}>S0</span>
-                  </button>
-                  {subagentList.map((sub) => {
-                    const dotTone =
-                      sub.status === "running"
-                        ? styles.agentDotRunning
-                        : sub.status === "queued"
-                          ? styles.agentDotQueued
-                          : styles.agentDotDone;
-                    const badgeTone =
-                      sub.status === "running"
-                        ? styles.agentBadgeRunning
-                        : sub.status === "queued"
-                          ? styles.agentBadgeQueued
-                          : "";
-                    const canStop = sub.status === "running" || sub.status === "queued";
-                    return (
-                      <div
-                        key={sub.agentId}
-                        className={`${styles.agentRow} ${
-                          watchedAgentId === sub.agentId ? styles.agentRowActive : ""
-                        }`}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => setWatchedAgentId(sub.agentId)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            setWatchedAgentId(sub.agentId);
-                          }
-                        }}
-                      >
-                        <span className={`${styles.agentDot} ${dotTone}`} aria-hidden="true" />
-                        <span className={styles.agentName}>
-                          {sub.name}
-                        </span>
-                        <span className={`${styles.agentBadge} ${badgeTone}`}>
-                          {sub.slotId !== null
-                            ? `${sub.seatAlias ? sub.seatAlias[0] : "S"}${sub.slotId}`
-                            : sub.status === "queued" && sub.queuePosition
-                              ? `Q#${sub.queuePosition}`
-                              : sub.status.toUpperCase()}
-                        </span>
-                        {canStop && (
-                          <button
-                            type="button"
-                            className={styles.stopAgentBtn}
-                            data-native-stop-subagent={sub.agentId}
-                            title={`Stop ${sub.name} and release its slot`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void handleStopSubagent(sub.agentId);
-                            }}
-                          >
-                            ■
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </aside>
+            <HarnessSidebar
+              sessionMetas={sessionMetas}
+              activeSessionId={activeSessionId}
+              pinnedIds={pinnedIds}
+              savedProjects={savedProjects}
+              viewPrefs={sidebarView}
+              onChangeViewPrefs={updateSidebarView}
+              onCreateSession={() => void handleCreateSession()}
+              onCreateSessionInProject={(cwd) => void handleCreateSessionInProject(cwd)}
+              onSelectSession={(id) => void handleSelectSession(id)}
+              onTogglePin={togglePin}
+              onForkSession={(id) => void handleForkSession(id)}
+              onDeleteSession={(id) => void handleDeleteSession(id)}
+              onAddProject={() => void handleAddProject()}
+              onRemoveProject={handleRemoveSavedProject}
+              onSync={() => void refreshMetadata()}
+              subagentList={subagentList}
+              watchedAgentId={watchedAgentId}
+              onWatchAgent={setWatchedAgentId}
+              onStopSubagent={(id) => void handleStopSubagent(id)}
+              hasActiveSession={Boolean(activeSession)}
+            />
             <div
               className={styles.sidebarResizer}
               role="separator"
@@ -2532,7 +2453,90 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
                   </div>
                 )}
 
-                <div className={styles.composerCard}>
+                <div className={styles.composerShell}>
+                  <div className={styles.composerContextBar}>
+                    <div className={styles.composerContextLeft}>
+                      <span className={styles.composerEnvTag}>
+                        {status?.elevated ? "Admin" : "Local"}
+                      </span>
+                      <div ref={projectMenuRef} className={styles.popoverWrap}>
+                        <button
+                          type="button"
+                          className={`${styles.composerProjectBtn} ${
+                            projectMenuOpen ? styles.composerProjectBtnOpen : ""
+                          }`}
+                          aria-expanded={projectMenuOpen}
+                          title={workspaceCwd || "Choose project folder"}
+                          onClick={() => setProjectMenuOpen((v) => !v)}
+                        >
+                          <svg
+                            width="12"
+                            height="12"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+                          </svg>
+                          <span className={styles.composerProjectName}>
+                            {workspaceCwd ? shortPath(workspaceCwd) : "No Project"}
+                          </span>
+                          <span className={styles.composerProjectCaret} aria-hidden="true">
+                            ▾
+                          </span>
+                        </button>
+                        {projectMenuOpen && (
+                          <div className={styles.projectMenu} role="menu" aria-label="Select project">
+                            <div className={styles.projectMenuList}>
+                              {allProjects.map((proj) => {
+                                const isCurrent =
+                                  workspaceCwd &&
+                                  normalizeProjectKey(proj) === normalizeProjectKey(workspaceCwd);
+                                return (
+                                  <button
+                                    key={proj}
+                                    type="button"
+                                    role="menuitem"
+                                    className={`${styles.projectMenuItem} ${
+                                      isCurrent ? styles.projectMenuItemActive : ""
+                                    }`}
+                                    title={proj}
+                                    onClick={() => handleSelectProject(proj)}
+                                  >
+                                    <span className={styles.projectMenuName}>
+                                      {shortProjectName(proj)}
+                                    </span>
+                                    {isCurrent && (
+                                      <span className={styles.projectMenuCheck} aria-hidden="true">
+                                        ✓
+                                      </span>
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            <button
+                              type="button"
+                              className={styles.projectMenuAdd}
+                              onClick={() => void handleAddProject()}
+                            >
+                              + Open folder…
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <span className={styles.composerContextMeta}>
+                      {workspaceRoots.length > 1
+                        ? `Local Workspace · +${workspaceRoots.length - 1} roots`
+                        : "Local Workspace"}
+                    </span>
+                  </div>
+                  <div className={styles.composerCard}>
                   {attachedMedia.length > 0 && (
                     <div className={styles.composerMediaTray}>
                       <div className={styles.mediaStrip}>
@@ -2754,6 +2758,7 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
                         </button>
                       )}
                     </div>
+                  </div>
                   </div>
                 </div>
               </div>

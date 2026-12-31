@@ -43,39 +43,8 @@
 .sidebarTop {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 10px 10px 8px;
-  border-bottom: 1px solid var(--border-subtle);
+  padding: 10px 8px 6px;
   flex-shrink: 0;
-}
-
-.workspacePickerBtn {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  width: 100%;
-  padding: 6px 9px;
-  border-radius: 6px;
-  border: 1px solid var(--border-subtle);
-  background: color-mix(in srgb, var(--surface-sunken) 70%, transparent);
-  color: var(--text);
-  font-family: var(--font-sans);
-  font-size: var(--type-sm);
-  font-weight: 600;
-  text-align: left;
-  cursor: pointer;
-}
-
-.workspacePickerBtn:hover {
-  border-color: var(--accent);
-  color: var(--accent-bright);
-}
-
-.workspacePickerLabel {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  flex: 1 1 auto;
 }
 
 .newConvBtn {
@@ -84,20 +53,21 @@
   justify-content: center;
   width: 100%;
   padding: 7px 10px;
-  border-radius: 6px;
-  border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
-  background: color-mix(in srgb, var(--accent) 13%, transparent);
-  color: var(--accent-bright);
+  border-radius: 7px;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 80%, transparent);
+  background: color-mix(in srgb, var(--surface-raised) 70%, transparent);
+  color: var(--text);
   font-family: var(--font-sans);
   font-size: var(--type-sm);
   font-weight: 600;
   cursor: pointer;
-  transition: background 120ms ease, border-color 120ms ease;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
 .newConvBtn:hover {
   border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface-raised));
+  color: var(--accent-bright);
 }
 
 .sidebarHeader {
@@ -105,16 +75,144 @@
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding: 9px 10px 4px;
+  padding: 8px 10px 4px;
   flex-shrink: 0;
 }
 
-.sidebarTitle {
-  font-family: var(--font-mono);
-  font-size: var(--type-micro);
-  font-weight: 700;
-  letter-spacing: 0.07em;
+.sidebarHeaderTools {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sidebarIconBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
   color: var(--text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.sidebarIconBtn:hover,
+.sidebarIconBtnActive {
+  border-color: var(--border-subtle);
+  background: color-mix(in srgb, var(--surface-raised) 82%, transparent);
+  color: var(--text);
+}
+
+.sidebarTitle {
+  font-family: var(--font-sans);
+  font-size: var(--type-body);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--text-muted);
+}
+
+.viewMenu {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 0;
+  z-index: 65;
+  width: 236px;
+  padding: 9px;
+  border-radius: 9px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  box-shadow: 0 14px 32px color-mix(in srgb, var(--bg) 82%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.viewSearchRow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.viewSearchInput {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--font-sans);
+  font-size: var(--type-body);
+  padding: 5px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg);
+  color: var(--text);
+}
+
+.viewSearchInput:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.viewMenuSection {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.viewMenuLabel {
+  font-family: var(--font-sans);
+  font-size: var(--type-micro);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.viewSegRow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.viewSegBtn {
+  font-family: var(--font-sans);
+  font-size: var(--type-micro);
+  font-weight: 600;
+  padding: 4px 4px;
+  border-radius: 5px;
+  border: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.viewSegBtn:hover {
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.viewSegBtnActive {
+  border-color: color-mix(in srgb, var(--accent) 65%, transparent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent-bright);
+}
+
+.viewToggleRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--surface-sunken) 70%, transparent);
+  font-family: var(--font-sans);
+  font-size: var(--type-micro);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.viewToggleRow:hover {
+  border-color: var(--border);
 }
 
 .sessionList {
@@ -124,98 +222,274 @@
   overflow-y: auto;
   flex: 1 1 0;
   min-height: 0;
-  padding: 4px 6px 8px;
+  padding: 2px 6px 8px;
 }
 
-.pinnedLabel {
-  font-family: var(--font-mono);
-  font-size: var(--type-hairline);
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: var(--warn);
-  padding: 4px 6px 2px;
-}
-
-.sessionItem {
-  position: relative;
+.pinnedSection {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  text-align: left;
-  padding: 7px 8px 7px 10px;
-  border-radius: 6px;
-  border: 1px solid transparent;
-  border-left: 2px solid transparent;
-  background: transparent;
-  color: var(--text);
-  cursor: pointer;
+  gap: 1px;
+  margin-bottom: 6px;
 }
 
-.sessionItem:hover {
-  background: color-mix(in srgb, var(--surface-raised) 65%, transparent);
-}
-
-.sessionItemActive {
-  background: color-mix(in srgb, var(--accent) 11%, var(--surface-raised));
-  border-color: color-mix(in srgb, var(--accent) 24%, transparent);
-  border-left-color: var(--accent);
-}
-
-.sessionTitle {
-  font-family: var(--font-sans);
-  font-size: var(--type-sm);
-  font-weight: 500;
-  line-height: 1.3;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sessionItemActive .sessionTitle {
-  font-weight: 600;
-}
-
-.sessionMeta {
-  font-family: var(--font-mono);
-  font-size: var(--type-micro);
-  color: var(--text-muted);
+.projectsHeader {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  min-height: 16px;
+  padding: 6px 4px 2px;
 }
 
-.sessionSub {
+.projectsToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  background: transparent;
+  padding: 2px 4px;
+  font-family: var(--font-sans);
+  font-size: var(--type-body);
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.projectsToggle:hover {
+  color: var(--text);
+}
+
+.projectsChevron {
+  font-size: var(--type-micro);
+}
+
+.projectGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-bottom: 4px;
+}
+
+.projectHeaderRow {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 2px;
+}
+
+.projectHeaderBtn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 4px 6px;
+  border-radius: 5px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--type-sm);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.projectHeaderBtn:hover {
+  background: color-mix(in srgb, var(--surface-raised) 55%, transparent);
+}
+
+.projectFolderIcon {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.projectName {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   flex: 1 1 auto;
 }
 
+.projectCount {
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.projectHeaderActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.projectHeaderRow:hover .projectHeaderActions,
+.projectHeaderRow:focus-within .projectHeaderActions {
+  opacity: 1;
+}
+
+.projectSessions {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.projectEmptyHint {
+  padding: 3px 8px 4px 20px;
+  font-family: var(--font-sans);
+  font-size: var(--type-micro);
+  color: var(--text-muted);
+}
+
+.showMoreBtn {
+  align-self: flex-start;
+  margin: 2px 0 2px 16px;
+  padding: 2px 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: var(--type-micro);
+  cursor: pointer;
+}
+
+.showMoreBtn:hover {
+  color: var(--text);
+}
+
+.dateGroupLabel {
+  padding: 6px 8px 2px;
+  font-family: var(--font-sans);
+  font-size: var(--type-micro);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.sidebarEmpty {
+  padding: 12px 10px;
+  font-family: var(--font-sans);
+  font-size: var(--type-body);
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.sessionItem {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  text-align: left;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.sessionItemIndented {
+  padding-left: 18px;
+}
+
+.sessionItem:hover {
+  background: color-mix(in srgb, var(--surface-raised) 62%, transparent);
+}
+
+.sessionItemActive {
+  background: color-mix(in srgb, var(--surface-raised) 88%, var(--accent) 8%);
+  border-color: color-mix(in srgb, var(--border-strong) 75%, transparent);
+}
+
+.sessionRowMain {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.sessionTitle {
+  font-family: var(--font-sans);
+  font-size: var(--type-sm);
+  font-weight: 500;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1 1 auto;
+}
+
+.sessionItemActive .sessionTitle {
+  font-weight: 600;
+}
+
+.sessionSubtitle {
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sessionRightSlot {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-shrink: 0;
+  min-width: 24px;
+}
+
 .sessionAge {
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
 
 .sessionActions {
-  display: inline-flex;
+  display: none;
   align-items: center;
-  gap: 2px;
-  flex-shrink: 0;
-  opacity: 0;
-  transition: opacity 120ms ease;
+  gap: 1px;
+}
+
+.sessionItem:hover .sessionAge,
+.sessionItem:focus-within .sessionAge {
+  display: none;
 }
 
 .sessionItem:hover .sessionActions,
-.sessionItem:focus-within .sessionActions,
-.sessionItemActive .sessionActions {
-  opacity: 1;
+.sessionItem:focus-within .sessionActions {
+  display: inline-flex;
+}
+
+.rowActionBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.rowActionBtn:hover {
+  border-color: var(--border);
+  background: var(--bg);
+  color: var(--text);
 }
 
 .sessionPinActive {
   color: var(--warn);
-  border-color: color-mix(in srgb, var(--warn) 50%, transparent);
 }
 
 .sidebarResizer {
@@ -1442,9 +1716,163 @@
   position: relative;
 }
 
-.composerCard {
-  border-radius: 12px;
+.composerShell {
+  border-radius: 13px;
   border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface-sunken) 85%, var(--surface));
+  padding: 0 3px 3px;
+  display: flex;
+  flex-direction: column;
+}
+
+.composerContextBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+}
+
+.composerContextLeft {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.composerEnvTag {
+  font-family: var(--font-sans);
+  font-size: var(--type-micro);
+  font-weight: 600;
+  color: var(--text-muted);
+  padding: 2px 6px;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+
+.composerProjectBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--type-body);
+  font-weight: 600;
+  cursor: pointer;
+  max-width: 260px;
+}
+
+.composerProjectBtn:hover,
+.composerProjectBtnOpen {
+  border-color: var(--border);
+  background: color-mix(in srgb, var(--surface-raised) 82%, transparent);
+}
+
+.composerProjectName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composerProjectCaret {
+  font-size: var(--type-hairline);
+  color: var(--text-muted);
+}
+
+.composerContextMeta {
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.projectMenu {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 6px);
+  z-index: 65;
+  width: 260px;
+  max-width: calc(100vw - 40px);
+  border-radius: 9px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  box-shadow: 0 -10px 28px color-mix(in srgb, var(--bg) 80%, transparent);
+  padding: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.projectMenuList {
+  max-height: 220px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.projectMenuItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--type-body);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.projectMenuItem:hover,
+.projectMenuItemActive {
+  background: color-mix(in srgb, var(--surface-raised) 88%, var(--accent) 10%);
+  color: var(--accent-bright);
+}
+
+.projectMenuName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1 1 auto;
+}
+
+.projectMenuCheck {
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  color: var(--accent-bright);
+  flex-shrink: 0;
+}
+
+.projectMenuAdd {
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--surface-sunken) 70%, transparent);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--type-body);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.projectMenuAdd:hover {
+  border-color: var(--accent);
+  color: var(--accent-bright);
+}
+
+.composerCard {
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
   background: var(--surface);
   display: flex;
   flex-direction: column;

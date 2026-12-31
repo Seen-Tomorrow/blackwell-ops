@@ -279,6 +279,11 @@ async function createAndSelectSession(cdp, cwd, seatId) {
   })()`);
   await sleep(350);
   await cdp.evalJson(`(() => {
+    const exact = document.querySelector('[data-native-session-row="${sid}"]');
+    if (exact) {
+      exact.click();
+      return;
+    }
     const items = Array.from(document.querySelectorAll('[data-native-workspace] [role="button"]'));
     if (items[0]) items[0].click();
   })()`);
