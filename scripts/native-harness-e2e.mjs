@@ -21,12 +21,14 @@
  *       bg-task         : background daemon task -> TASKS popover -> click KILL
  *       ask-question    : ask_question tool -> Question card -> select option -> SUBMIT
  *       audio-media     : stage WAV audio via IPC -> verify audio chip & capability hint
+ *       parity          : runs plan-handoff, bg-task, ask-question, audio-media, coding (KV >= 85%) + live multimodal role:"tool" probe
  *       all             : runs coding, checkpoint-undo, approval, win-diag, cancel, swarm
  *       custom          : run any --prompt against --workspace
  *
  * Examples:
  *   node scripts/native-harness-e2e.mjs list-sets
  *   node scripts/native-harness-e2e.mjs approval
+ *   node scripts/native-harness-e2e.mjs parity --out tmp/parity-report.json
  *   node scripts/native-harness-e2e.mjs all --launch-active-set --out tmp/e2e.json
  *   node scripts/native-harness-e2e.mjs swarm --launch-set 0 --swarm-mode tiered
  */
@@ -746,6 +748,106 @@ async function runScenario(cdp, seats, name) {
   }
 }
 
+const KV_HIT_TARGET_PCT = 85;
+// Minimal valid 1x1 transparent PNG (68 bytes).
+const TINY_PNG_BASE64 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgAAEAAQABDQottAAAAABJRU5ErkJggg==";
+
+async function probeMultimodalToolAttachment(seats) {
+  const visionSeat = seats.find((s) => s.vision && Number(s.port) > 0);
+  if (!visionSeat) {
+    return {
+      check: "multimodal_role_tool_probe",
+      status: "SKIPPED",
+      seatId: null,
+      httpStatus: null,
+      detail: "No running local vision seat found",
+    };
+  }
+
+  const url = `http://127.0.0.1:${visionSeat.port}/v1/chat/completions`;
+  const payload = {
+    model: visionSeat.modelName || "local",
+    stream: false,
+    max_tokens: 1,
+    messages: [
+      { role: "system", content: "Reply briefly." },
+      { role: "user", content: "Inspect the tool image." },
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          {
+            id: "probe_call_1",
+            type: "function",
+            function: { name: "read_file", arguments: "{\"path\":\"probe.png\"}" },
+          },
+        ],
+      },
+      {
+        role: "tool",
+        tool_call_id: "probe_call_1",
+        name: "read_file",
+        content: [
+          {
+            type: "image_url",
+            image_url: { url: `data:image/png;base64,${TINY_PNG_BASE64}` },
+          },
+          { type: "text", text: "1x1 PNG probe attachment." },
+        ],
+      },
+    ],
+  };
+
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(15_000),
+    });
+    const text = (await res.text()).replace(/\s+/g, " ").trim().slice(0, 240);
+    if (res.ok) {
+      return {
+        check: "multimodal_role_tool_probe",
+        status: "PASS",
+        seatId: visionSeat.seatId,
+        port: visionSeat.port,
+        httpStatus: res.status,
+        detail: "llama-server accepted role:'tool' multimodal content array",
+      };
+    }
+    return {
+      check: "multimodal_role_tool_probe",
+      status: "FALLBACK_NEEDED",
+      seatId: visionSeat.seatId,
+      port: visionSeat.port,
+      httpStatus: res.status,
+      detail: text || `HTTP ${res.status}`,
+    };
+  } catch (err) {
+    return {
+      check: "multimodal_role_tool_probe",
+      status: "SKIPPED",
+      seatId: visionSeat.seatId,
+      port: visionSeat.port,
+      httpStatus: null,
+      detail: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+function printSummaryTable(rows) {
+  const wCheck = Math.max(12, ...rows.map((r) => r.name.length));
+  const wStatus = Math.max(6, ...rows.map((r) => r.status.length));
+  const pad = (s, n) => String(s).padEnd(n, " ");
+  console.log(`\n${pad("CHECK", wCheck)}  ${pad("STATUS", wStatus)}  DETAIL`);
+  console.log(`${"-".repeat(wCheck)}  ${"-".repeat(wStatus)}  ${"-".repeat(36)}`);
+  for (const r of rows) {
+    console.log(`${pad(r.name, wCheck)}  ${pad(r.status, wStatus)}  ${r.detail}`);
+  }
+}
+
 async function main() {
   const cdp = await CdpClient.connect(cdpPort);
   try {
@@ -777,9 +879,11 @@ async function main() {
     await openNativeTab(cdp);
 
     const plan =
-      suite === "all"
-        ? ["coding", "checkpoint-undo", "approval", "win-diag", "cancel", "steer", "swarm"]
-        : [suite];
+      suite === "parity"
+        ? ["plan-handoff", "bg-task", "ask-question", "audio-media", "coding"]
+        : suite === "all"
+          ? ["coding", "checkpoint-undo", "approval", "win-diag", "cancel", "steer", "swarm"]
+          : [suite];
     const results = [];
 
     for (const sc of plan) {
@@ -800,6 +904,45 @@ async function main() {
       }
     }
 
+    let kvGate = null;
+    let multimodalProbe = null;
+    if (suite === "parity") {
+      const codingRes = results.find((r) => r.scenario === "coding");
+      const kvPct =
+        codingRes?.ok && typeof codingRes.metrics?.avgCacheHitPct === "number"
+          ? codingRes.metrics.avgCacheHitPct
+          : null;
+      const kvPass = kvPct !== null && kvPct >= KV_HIT_TARGET_PCT;
+      kvGate = {
+        check: "kv_cache_hit_rate",
+        targetPct: KV_HIT_TARGET_PCT,
+        measuredPct: kvPct,
+        status: kvPass ? "PASS" : "FAIL",
+        detail:
+          kvPct === null
+            ? "No coding scenario KV metric recorded"
+            : `${kvPct.toFixed(1)}% (target >= ${KV_HIT_TARGET_PCT}%)`,
+      };
+      multimodalProbe = await probeMultimodalToolAttachment(seats);
+
+      const tableRows = results.map((r) => ({
+        name: r.scenario,
+        status: r.ok ? "PASS" : "FAIL",
+        detail: r.ok
+          ? `${r.elapsedMs}ms${typeof r.metrics?.avgCacheHitPct === "number" ? ` · ${r.metrics.avgCacheHitPct.toFixed(1)}% KV` : ""}`
+          : r.error ?? "failed",
+      }));
+      tableRows.push({ name: kvGate.check, status: kvGate.status, detail: kvGate.detail });
+      tableRows.push({
+        name: multimodalProbe.check,
+        status: multimodalProbe.status,
+        detail: multimodalProbe.httpStatus
+          ? `HTTP ${multimodalProbe.httpStatus} · ${multimodalProbe.detail}`
+          : multimodalProbe.detail,
+      });
+      printSummaryTable(tableRows);
+    }
+
     if (values["shot-popover"]) {
       await cdp.evalJson(`document.querySelector('[data-native-settings-trigger]')?.click()`);
       await sleep(250);
@@ -814,18 +957,29 @@ async function main() {
       console.log(`[e2e] Saved screenshot -> ${values.shot}`);
     }
 
+    const failed = results.filter((r) => !r.ok);
+    const kvFailed = kvGate !== null && kvGate.status === "FAIL";
+    const overallPass = failed.length === 0 && !kvFailed;
+
     const reportPath =
       values.out ?? path.resolve("tmp", `native-harness-e2e-${Date.now()}.json`);
-    fs.mkdirSync(path.dirname(reportPath), { recursive: true });
-    fs.writeFileSync(
-      reportPath,
-      JSON.stringify({ timestamp: new Date().toISOString(), seats, results }, null, 2) + "\n",
-      "utf8",
-    );
+    fs.mkdirSync(path.dirname(path.resolve(reportPath)), { recursive: true });
+    const report =
+      suite === "parity"
+        ? {
+            timestamp: new Date().toISOString(),
+            suite,
+            overallStatus: overallPass ? "PASS" : "FAIL",
+            kvCacheGate: kvGate,
+            multimodalToolProbe: multimodalProbe,
+            seats,
+            results,
+          }
+        : { timestamp: new Date().toISOString(), seats, results };
+    fs.writeFileSync(reportPath, JSON.stringify(report, null, 2) + "\n", "utf8");
     console.log(`\nReport written to ${reportPath}`);
 
-    const failed = results.filter((r) => !r.ok);
-    if (failed.length > 0) {
+    if (!overallPass) {
       process.exitCode = 1;
     }
   } finally {
