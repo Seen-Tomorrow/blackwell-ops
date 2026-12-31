@@ -151,6 +151,11 @@ All kernel work follows the **isolated sidecar** rule (`ggml/src/ggml-cuda/bw-*.
     - `4K60 AV1 (15 Mbps)`: `9,474 →` **`5,641 ms` (PRO 6000) / `6,061 ms` (5090)** (`1.68×`, `-3.83 s` saved)
     - `4K60 HEVC (73 Mbps)`: `11,268 →` **`6,517 ms` (PRO 6000) / `6,868 ms` (5090)** (`1.73×`, `-4.75 s` saved)
     - HTTP base64 `llama-server` 30s 4K60 H.264 upload: **`4,931 ms`**, `/vitals` reports `bw_nvdec_calls=1, bw_nvdec_frames=60`; sub-720p `test-3.mp4` (`854×352`) auto-skips NVDEC spawn tax (`2,408 ms`).
+  - **Multi-Turn Tokenized-Media LRU Cache & Explicit FPS Control (`server-common.cpp`, `mtmd.cpp`):**
+    - Thread-safe SHA-256 LRU cache (`LLAMA_BW_MEDIA_CACHE_MIB`, auto-sized `clamp(RAM/16, 512 MiB, 2048 MiB)`, `0` disables) intercepts before `load_mtmd_bitmaps()` so stateless OpenAI multi-turn follow-ups skip redundant `ffprobe` / `NVDEC` / Lanczos decode and go straight to KV prefix match — **100% bit-exact**:
+      - `Qwen3.5-0.8B` (21.4 MB 20s 4K60): Turn 2 follow-up `3,547.7 →` **`557.2 ms` (`6.37×`)**; Turn 3 adding a 2nd clip `4,662.6 →` **`2,760.4 ms`** (`HIT 1/2`).
+      - `Muse-Glimmer-1.5-30B-NVFP4` (same 21.4 MB 20s 4K60): Turn 2 follow-up `11,827.3 →` **`975.6 ms` (`12.12×`)** @ 2 fps, and `43,016.9 →` **`1,067.0 ms` (`40.3×`)** @ `--video-fps 4` (`80` frames); Turn 3 adding a 2nd clip `13,035.3 →` **`3,364.9 ms`** (`3.87×`).
+    - Explicit `--video-fps N` (or `MTMD_BW_VIDEO_FPS=N`) now overrides the hardcoded `2.0` fps default on native video models (`Qwen3VL`, `Muse-Glimmer`, `LFM3`) while preserving `2.0` fps when unset and honoring each model's `max_frames` safety cap.
 - **Track #5B — CUDA GPU Vision Preprocessing & Parallel Multi-Image Decode (`bw-vision.{cuh,cu}`, `mtmd-image.cpp`, `server-common.cpp`, badge `VIS`):** **SHIPPED**
   - **Design:** Isolated `ggml-cuda` sidecar (`GGML_CUDA_BW_VISION`, follows `FAST`) resolved dynamically via `ggml_backend_reg_get_proc_address` (zero `mtmd -> ggml-cuda` link dependency). Persistent reusable pinned host + VRAM scratch pool on non-blocking stream.
   - **Direct Silicon Kernel Parity & Speed (`3840×2160 → 1952×1120`):**
