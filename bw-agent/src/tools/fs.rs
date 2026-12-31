@@ -3,6 +3,7 @@
 //! Uses `std::process::Command` + `CREATE_NO_WINDOW` for bundled `rg.exe`
 //! (release-safe on Windows) and shares the mtime-verified `FileReadCache`.
 
+use crate::llm::media::{self, MediaAttachment, MediaKind};
 use crate::llm::{BoxFuture, ToolSchema};
 use crate::policy::{PolicyDecision, SecurityPolicy, ToolPack};
 use crate::tools::digest::{self, BatchEntry};
@@ -75,7 +76,7 @@ impl Tool for ReadFileTool {
     fn schema(&self) -> ToolSchema {
         ToolSchema {
             name: self.name().into(),
-            description: "Read a text file with 1-based line numbers (mtime-verified RAM cache). Supports UTF-8/UTF-16 and LF/CRLF. Prefer fs_batch when reading multiple files.".into(),
+            description: "Read a text file with 1-based line numbers (mtime-verified RAM cache), or inspect a supported image/video/audio media file as an attachment. Supports UTF-8/UTF-16 and LF/CRLF. Prefer fs_batch when reading multiple text files.".into(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -108,17 +109,74 @@ impl Tool for ReadFileTool {
         _cancel: CancellationToken,
     ) -> BoxFuture<'a, ToolOutput> {
         Box::pin(async move {
-            match run_read_op(&args, ctx) {
-                Ok((text, resolved)) => ToolOutput {
-                    ok: true,
-                    content: text,
-                    file_path: Some(resolved.display().to_string()),
-                    ..Default::default()
-                },
+            match run_read_file_op(&args, ctx) {
+                Ok(out) => out,
                 Err(e) => ToolOutput::err(e),
             }
         })
     }
+}
+
+fn build_media_read_output(
+    resolved: &Path,
+    kind: MediaKind,
+    mime: &'static str,
+) -> Result<ToolOutput, String> {
+    let meta = std::fs::metadata(resolved)
+        .map_err(|e| format!("Cannot stat '{}': {e}", resolved.display()))?;
+    if !meta.is_file() {
+        return Err(format!("Not a regular file: '{}'", resolved.display()));
+    }
+    let size_bytes = meta.len();
+    media::validate_media_size(size_bytes)?;
+
+    let name = resolved
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "media".to_string());
+    let abs_path = resolved.display().to_string();
+    let kind_label = match kind {
+        MediaKind::Image => "image",
+        MediaKind::Video => "video",
+        MediaKind::Audio => "audio",
+    };
+    let text = format!(
+        "Media file: {abs_path} (kind={kind_label}, mime={mime}, size={} ({size_bytes} bytes))",
+        media::format_human_bytes(size_bytes)
+    );
+    Ok(ToolOutput {
+        ok: true,
+        content: text,
+        file_path: Some(abs_path.clone()),
+        attachments: vec![MediaAttachment {
+            kind,
+            mime: mime.to_string(),
+            name,
+            size_bytes,
+            source: abs_path,
+        }],
+        ..Default::default()
+    })
+}
+
+fn run_read_file_op(args: &Value, ctx: &ToolContext) -> Result<ToolOutput, String> {
+    let raw_path = args
+        .get("path")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "Missing required string parameter 'path'".to_string())?;
+    let resolved = ctx.policy.resolve_file_read(raw_path)?;
+    if let Some((kind, mime)) = media::classify_media_path(&resolved) {
+        return build_media_read_output(&resolved, kind, mime);
+    }
+    let (text, resolved) = run_read_text_resolved(args, resolved, ctx)?;
+    Ok(ToolOutput {
+        ok: true,
+        content: text,
+        file_path: Some(resolved.display().to_string()),
+        ..Default::default()
+    })
 }
 
 pub(crate) fn run_read_op(args: &Value, ctx: &ToolContext) -> Result<(String, PathBuf), String> {
@@ -129,6 +187,14 @@ pub(crate) fn run_read_op(args: &Value, ctx: &ToolContext) -> Result<(String, Pa
         .filter(|s| !s.is_empty())
         .ok_or_else(|| "Missing required string parameter 'path'".to_string())?;
     let resolved = ctx.policy.resolve_file_read(raw_path)?;
+    run_read_text_resolved(args, resolved, ctx)
+}
+
+fn run_read_text_resolved(
+    args: &Value,
+    resolved: PathBuf,
+    ctx: &ToolContext,
+) -> Result<(String, PathBuf), String> {
     let (text_arc, stamp, enc_note) = ctx.read_cache.read_text(&resolved)?;
     ctx.read_tracker.record(resolved.clone(), stamp);
 
@@ -1158,5 +1224,89 @@ mod tests {
         assert!(summary.starts_with("total: 25 match(es) across 3 file(s)"), "{summary}");
         assert!(summary.contains("b.rs:15\nc.rs:7"), "{summary}");
         assert!(summary.contains("showing top 2 of 3"), "{summary}");
+    }
+
+    fn make_test_ctx(root: &Path) -> ToolContext {
+        ToolContext {
+            workspace_root: root.to_path_buf(),
+            policy: std::sync::Arc::new(SecurityPolicy::new(
+                crate::policy::WorkspacePolicy::single_root(root),
+                None,
+            )),
+            read_cache: std::sync::Arc::new(crate::tools::cache::FileReadCache::new()),
+            read_tracker: std::sync::Arc::new(crate::tools::cache::ReadTracker::new()),
+            symbol_index: std::sync::Arc::new(crate::tools::symbols::SymbolIndex::new()),
+            bundled_bin_dir: None,
+            brave_api_key: None,
+            elevated_executor: None,
+            artifacts_dir: None,
+            tasks: None,
+            interaction_gate: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn read_file_returns_media_attachments_for_png_and_wav_and_preserves_text() {
+        let dir = std::env::temp_dir().join(format!("bw-agent-fs-media-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let png = dir.join("shot.png");
+        let wav = dir.join("clip.wav");
+        let empty = dir.join("empty.wav");
+        let txt = dir.join("notes.txt");
+        std::fs::write(&png, b"\x89PNG\r\n\x1a\npayload").unwrap();
+        std::fs::write(&wav, b"RIFFdemoWAVE").unwrap();
+        std::fs::write(&empty, b"").unwrap();
+        std::fs::write(&txt, "line1\nline2\n").unwrap();
+
+        let ctx = make_test_ctx(&dir);
+        let tool = ReadFileTool;
+
+        let png_out = tool
+            .execute(json!({ "path": "shot.png" }), &ctx, CancellationToken::new())
+            .await;
+        assert!(png_out.ok, "png failed: {}", png_out.content);
+        assert_eq!(png_out.attachments.len(), 1);
+        assert_eq!(png_out.attachments[0].kind, MediaKind::Image);
+        assert_eq!(png_out.attachments[0].mime, "image/png");
+        assert_eq!(png_out.attachments[0].name, "shot.png");
+        assert_eq!(png_out.attachments[0].size_bytes, 15);
+        assert!(png_out.content.contains("kind=image"));
+        assert!(png_out.content.contains("image/png"));
+
+        let wav_out = tool
+            .execute(json!({ "path": "clip.wav" }), &ctx, CancellationToken::new())
+            .await;
+        assert!(wav_out.ok, "wav failed: {}", wav_out.content);
+        assert_eq!(wav_out.attachments.len(), 1);
+        assert_eq!(wav_out.attachments[0].kind, MediaKind::Audio);
+        assert_eq!(wav_out.attachments[0].mime, "audio/wav");
+        assert_eq!(wav_out.attachments[0].name, "clip.wav");
+        assert_eq!(wav_out.attachments[0].size_bytes, 12);
+        assert!(wav_out.content.contains("kind=audio"));
+        assert!(wav_out.content.contains("audio/wav"));
+
+        let empty_out = tool
+            .execute(
+                json!({ "path": "empty.wav" }),
+                &ctx,
+                CancellationToken::new(),
+            )
+            .await;
+        assert!(!empty_out.ok);
+        assert!(empty_out.content.contains("empty"), "got: {}", empty_out.content);
+        assert!(empty_out.attachments.is_empty());
+
+        assert!(media::validate_media_size(media::MAX_MEDIA_BYTES + 1).is_err());
+
+        let txt_out = tool
+            .execute(json!({ "path": "notes.txt" }), &ctx, CancellationToken::new())
+            .await;
+        assert!(txt_out.ok, "txt failed: {}", txt_out.content);
+        assert!(txt_out.attachments.is_empty());
+        assert!(txt_out.content.contains("1: line1"));
+        assert!(txt_out.content.contains("2: line2"));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

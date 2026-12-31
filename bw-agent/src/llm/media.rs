@@ -46,6 +46,13 @@ pub fn classify_media_path(path: &Path) -> Option<(MediaKind, &'static str)> {
         "mov" => Some((MediaKind::Video, "video/quicktime")),
         "avi" => Some((MediaKind::Video, "video/x-msvideo")),
         "ts" | "mts" => Some((MediaKind::Video, "video/mp2t")),
+        "wav" => Some((MediaKind::Audio, "audio/wav")),
+        "mp3" => Some((MediaKind::Audio, "audio/mpeg")),
+        "flac" => Some((MediaKind::Audio, "audio/flac")),
+        "ogg" => Some((MediaKind::Audio, "audio/ogg")),
+        "m4a" => Some((MediaKind::Audio, "audio/mp4")),
+        "aac" => Some((MediaKind::Audio, "audio/aac")),
+        "opus" => Some((MediaKind::Audio, "audio/opus")),
         _ => None,
     }
 }
@@ -69,6 +76,17 @@ pub fn classify_media_mime(mime: &str) -> Option<(MediaKind, String)> {
         "video/quicktime" => Some((MediaKind::Video, "video/quicktime".to_string())),
         "video/x-msvideo" | "video/avi" => Some((MediaKind::Video, "video/x-msvideo".to_string())),
         "video/mp2t" => Some((MediaKind::Video, "video/mp2t".to_string())),
+        "audio/wav" | "audio/x-wav" | "audio/wave" => {
+            Some((MediaKind::Audio, "audio/wav".to_string()))
+        }
+        "audio/mpeg" | "audio/mp3" => Some((MediaKind::Audio, "audio/mpeg".to_string())),
+        "audio/flac" => Some((MediaKind::Audio, "audio/flac".to_string())),
+        "audio/ogg" => Some((MediaKind::Audio, "audio/ogg".to_string())),
+        "audio/mp4" | "audio/x-m4a" | "audio/m4a" => {
+            Some((MediaKind::Audio, "audio/mp4".to_string()))
+        }
+        "audio/aac" => Some((MediaKind::Audio, "audio/aac".to_string())),
+        "audio/opus" => Some((MediaKind::Audio, "audio/opus".to_string())),
         _ => None,
     }
 }
@@ -92,8 +110,50 @@ pub fn extension_for_mime(mime: &str) -> &'static str {
         "video/quicktime" => "mov",
         "video/x-msvideo" | "video/avi" => "avi",
         "video/mp2t" => "ts",
+        "audio/wav" | "audio/x-wav" | "audio/wave" => "wav",
+        "audio/mpeg" | "audio/mp3" => "mp3",
+        "audio/flac" => "flac",
+        "audio/ogg" => "ogg",
+        "audio/mp4" | "audio/x-m4a" | "audio/m4a" => "m4a",
+        "audio/aac" => "aac",
+        "audio/opus" => "opus",
         _ => "bin",
     }
+}
+
+/// Maps an audio MIME type to the short `input_audio.format` token expected by
+/// OpenAI-compatible `llama-server /v1/chat/completions`. Defaults to `"wav"`.
+pub fn audio_format_for_mime(mime: &str) -> &'static str {
+    let base = mime
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    match base.as_str() {
+        "audio/wav" | "audio/x-wav" | "audio/wave" => "wav",
+        "audio/mpeg" | "audio/mp3" => "mp3",
+        "audio/flac" => "flac",
+        "audio/ogg" => "ogg",
+        "audio/mp4" | "audio/x-m4a" | "audio/m4a" => "m4a",
+        "audio/aac" => "aac",
+        "audio/opus" => "opus",
+        _ => "wav",
+    }
+}
+
+/// Validates that a media file size is non-empty and within `MAX_MEDIA_BYTES`.
+pub fn validate_media_size(size: u64) -> Result<(), String> {
+    if size == 0 {
+        return Err("file is empty".to_string());
+    }
+    if size > MAX_MEDIA_BYTES {
+        return Err(format!(
+            "file exceeds {} MB limit ({size} bytes)",
+            MAX_MEDIA_BYTES / (1024 * 1024)
+        ));
+    }
+    Ok(())
 }
 
 const B64_TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -174,6 +234,31 @@ pub fn format_attachment_metadata_line(att: &MediaAttachment) -> String {
     )
 }
 
+fn read_validated_media_bytes(source: &str) -> Result<Vec<u8>, String> {
+    let path = Path::new(source);
+    let meta = std::fs::metadata(path).map_err(|e| format!("cannot stat '{source}': {e}"))?;
+    if !meta.is_file() {
+        return Err(format!("not a file: '{source}'"));
+    }
+    validate_media_size(meta.len())?;
+    std::fs::read(path).map_err(|e| format!("cannot read '{source}': {e}"))
+}
+
+/// Converts a `MediaAttachment` into raw RFC 4648 base64 (without a `data:` prefix).
+/// Strips `data:<mime>;base64,` on inline data URLs; otherwise validates size and
+/// reads raw bytes from disk without transcoding.
+pub fn attachment_to_base64(att: &MediaAttachment) -> Result<String, String> {
+    if att.source.starts_with("data:") {
+        return att
+            .source
+            .split_once(";base64,")
+            .map(|(_, b64)| b64.to_string())
+            .ok_or_else(|| "inline data URL is missing ';base64,' payload".to_string());
+    }
+    let bytes = read_validated_media_bytes(&att.source)?;
+    Ok(encode_base64(&bytes))
+}
+
 /// Converts a `MediaAttachment` into a raw `data:<mime>;base64,...` URL.
 /// Returns inline `data:` URLs as-is; otherwise validates size, reads raw
 /// bytes from disk without transcoding/resizing, and encodes in one pass.
@@ -181,24 +266,7 @@ pub fn attachment_to_data_url(att: &MediaAttachment) -> Result<String, String> {
     if att.source.starts_with("data:") {
         return Ok(att.source.clone());
     }
-    let path = Path::new(&att.source);
-    let meta = std::fs::metadata(path)
-        .map_err(|e| format!("cannot stat '{}': {e}", att.source))?;
-    if !meta.is_file() {
-        return Err(format!("not a file: '{}'", att.source));
-    }
-    let size = meta.len();
-    if size == 0 {
-        return Err("file is empty".to_string());
-    }
-    if size > MAX_MEDIA_BYTES {
-        return Err(format!(
-            "file exceeds {} MB limit ({size} bytes)",
-            MAX_MEDIA_BYTES / (1024 * 1024)
-        ));
-    }
-    let bytes = std::fs::read(path)
-        .map_err(|e| format!("cannot read '{}': {e}", att.source))?;
+    let bytes = read_validated_media_bytes(&att.source)?;
     let mime = att.mime.trim();
     let prefix_len = 5 + mime.len() + 8; // "data:" + mime + ";base64,"
     let encoded_len = bytes.len().div_ceil(3) * 4;
@@ -338,5 +406,104 @@ mod tests {
             format_attachment_metadata_line(&inline),
             "[Attached image: inline.png (3 B)]"
         );
+
+        let audio = MediaAttachment {
+            kind: MediaKind::Audio,
+            mime: "audio/wav".into(),
+            name: "clip.wav".into(),
+            size_bytes: 4096,
+            source: r"C:\Users\demo\audio\clip.wav".into(),
+        };
+        assert_eq!(
+            format_attachment_metadata_line(&audio),
+            r"[Attached audio: C:\Users\demo\audio\clip.wav (4.0 KB)]"
+        );
+    }
+
+    #[test]
+    fn classifies_supported_audio_paths_mimes_extensions_and_formats() {
+        let path_cases = [
+            ("voice.wav", "audio/wav", "wav"),
+            ("song.MP3", "audio/mpeg", "mp3"),
+            ("master.flac", "audio/flac", "flac"),
+            ("memo.ogg", "audio/ogg", "ogg"),
+            ("podcast.m4a", "audio/mp4", "m4a"),
+            ("tone.aac", "audio/aac", "aac"),
+            ("call.opus", "audio/opus", "opus"),
+        ];
+        for (file, mime, fmt) in path_cases {
+            assert_eq!(
+                classify_media_path(Path::new(file)),
+                Some((MediaKind::Audio, mime)),
+                "file={file}"
+            );
+            assert_eq!(extension_for_mime(mime), fmt, "mime={mime}");
+            assert_eq!(audio_format_for_mime(mime), fmt, "mime={mime}");
+        }
+
+        let mime_cases = [
+            ("audio/wav", "audio/wav", "wav"),
+            ("audio/x-wav; charset=binary", "audio/wav", "wav"),
+            ("audio/wave", "audio/wav", "wav"),
+            ("audio/mpeg", "audio/mpeg", "mp3"),
+            ("audio/mp3", "audio/mpeg", "mp3"),
+            ("audio/flac", "audio/flac", "flac"),
+            ("audio/ogg", "audio/ogg", "ogg"),
+            ("audio/mp4", "audio/mp4", "m4a"),
+            ("audio/x-m4a", "audio/mp4", "m4a"),
+            ("audio/m4a", "audio/mp4", "m4a"),
+            ("audio/aac", "audio/aac", "aac"),
+            ("audio/opus", "audio/opus", "opus"),
+        ];
+        for (input, canonical, fmt) in mime_cases {
+            assert_eq!(
+                classify_media_mime(input),
+                Some((MediaKind::Audio, canonical.to_string())),
+                "input={input}"
+            );
+            assert_eq!(extension_for_mime(input), fmt, "input={input}");
+            assert_eq!(audio_format_for_mime(input), fmt, "input={input}");
+        }
+
+        assert_eq!(audio_format_for_mime("application/octet-stream"), "wav");
+    }
+
+    #[test]
+    fn attachment_to_base64_and_size_validation() {
+        let inline = MediaAttachment {
+            kind: MediaKind::Audio,
+            mime: "audio/wav".into(),
+            name: "inline.wav".into(),
+            size_bytes: 3,
+            source: "data:audio/wav;base64,Zm9v".into(),
+        };
+        assert_eq!(attachment_to_base64(&inline).unwrap(), "Zm9v");
+
+        let bad_inline = MediaAttachment {
+            kind: MediaKind::Audio,
+            mime: "audio/wav".into(),
+            name: "bad.wav".into(),
+            size_bytes: 3,
+            source: "data:audio/wav,raw".into(),
+        };
+        assert!(attachment_to_base64(&bad_inline).is_err());
+
+        let tmp = std::env::temp_dir().join(format!("bw-media-audio-{}.wav", std::process::id()));
+        std::fs::write(&tmp, b"foobar").unwrap();
+        let disk = MediaAttachment {
+            kind: MediaKind::Audio,
+            mime: "audio/wav".into(),
+            name: "clip.wav".into(),
+            size_bytes: 6,
+            source: tmp.display().to_string(),
+        };
+        let b64 = attachment_to_base64(&disk).unwrap();
+        let _ = std::fs::remove_file(&tmp);
+        assert_eq!(b64, "Zm9vYmFy");
+
+        assert!(validate_media_size(0).is_err());
+        assert!(validate_media_size(1).is_ok());
+        assert!(validate_media_size(MAX_MEDIA_BYTES).is_ok());
+        assert!(validate_media_size(MAX_MEDIA_BYTES + 1).is_err());
     }
 }

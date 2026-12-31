@@ -7,7 +7,7 @@
 //! - Exact `usage` + `timings` parsing from SSE stream
 //! - Instant hard cancel via `CancellationToken` socket drop + optional slot release
 
-use crate::llm::media::{self, MediaKind};
+use crate::llm::media::{self, MediaAttachment, MediaKind};
 use crate::llm::{
     BoxFuture, ChatMessage, LlamaTimings, LlmError, LlmEvent, LlmEventStream, LlmRequest,
     LlmUsage, ModelCaps, ModelClient, ModelProviderKind, ToolSchema,
@@ -307,15 +307,10 @@ pub fn build_chat_completions_body(req: &LlmRequest, caps: &ModelCaps) -> Result
         body.insert("max_tokens".into(), json!(max_tokens));
     }
 
-    let last_user_idx = req
-        .messages
-        .iter()
-        .rposition(|m| matches!(m, ChatMessage::User { .. }));
-    let mut messages = Vec::with_capacity(req.messages.len());
-    for (idx, msg) in req.messages.iter().enumerate() {
-        messages.push(encode_message(msg, last_user_idx == Some(idx))?);
-    }
-    body.insert("messages".into(), Value::Array(messages));
+    body.insert(
+        "messages".into(),
+        Value::Array(encode_messages(&req.messages, caps)?),
+    );
 
     if !req.tools.is_empty() {
         let tools: Vec<Value> = req.tools.iter().map(encode_tool).collect();
@@ -326,16 +321,145 @@ pub fn build_chat_completions_body(req: &LlmRequest, caps: &ModelCaps) -> Result
     Ok(Value::Object(body))
 }
 
-fn has_disk_backed_media(messages: &[ChatMessage]) -> bool {
+/// Bounded exponential backoff delays for pre-stream transient errors (503, 429,
+/// slot-busy, or connection reset before the first SSE chunk).
+pub(crate) const PRE_STREAM_RETRY_DELAYS_MS: [u64; 3] = [250, 750, 2000];
+
+pub(crate) fn encode_messages(
+    messages: &[ChatMessage],
+    caps: &ModelCaps,
+) -> Result<Vec<Value>, LlmError> {
+    let last_user_idx = messages
+        .iter()
+        .rposition(|m| matches!(m, ChatMessage::User { .. }));
+    let last_non_tool_idx = messages
+        .iter()
+        .rposition(|m| !matches!(m, ChatMessage::Tool { .. }));
+    let mut encoded = Vec::with_capacity(messages.len());
+    for (idx, msg) in messages.iter().enumerate() {
+        let is_latest = match msg {
+            ChatMessage::User { .. } => last_user_idx == Some(idx),
+            ChatMessage::Tool { .. } => last_non_tool_idx.map_or(true, |i| idx > i),
+            _ => false,
+        };
+        encoded.push(encode_message(msg, is_latest, caps)?);
+    }
+    Ok(encoded)
+}
+
+fn has_disk_backed_media(messages: &[ChatMessage], caps: &ModelCaps) -> bool {
+    let needs_disk_read = |a: &MediaAttachment| {
+        if a.source.starts_with("data:") {
+            return false;
+        }
+        !(a.kind == MediaKind::Audio && !caps.audio)
+    };
     messages.iter().any(|m| match m {
-        ChatMessage::User { attachments, .. } => {
-            attachments.iter().any(|a| !a.source.starts_with("data:"))
+        ChatMessage::User { attachments, .. } | ChatMessage::Tool { attachments, .. } => {
+            attachments.iter().any(needs_disk_read)
         }
         _ => false,
     })
 }
 
-fn encode_message(msg: &ChatMessage, is_latest_user: bool) -> Result<Value, LlmError> {
+fn encode_multimodal_parts(
+    content: &str,
+    attachments: &[MediaAttachment],
+    is_latest: bool,
+    caps: &ModelCaps,
+) -> Result<Vec<Value>, LlmError> {
+    let mut meta_lines = Vec::with_capacity(attachments.len());
+    let mut media_parts = Vec::with_capacity(attachments.len());
+    for att in attachments {
+        match att.kind {
+            MediaKind::Audio => {
+                if !caps.audio {
+                    meta_lines.push(format!(
+                        "[audio attachment omitted: {} ({}) — active seat has audio disabled]",
+                        att.name,
+                        media::format_human_bytes(att.size_bytes)
+                    ));
+                    continue;
+                }
+                match media::attachment_to_base64(att) {
+                    Ok(b64) => {
+                        meta_lines.push(media::format_attachment_metadata_line(att));
+                        media_parts.push(json!({
+                            "type": "input_audio",
+                            "input_audio": {
+                                "data": b64,
+                                "format": media::audio_format_for_mime(&att.mime),
+                            },
+                        }));
+                    }
+                    Err(e) => {
+                        if is_latest {
+                            return Err(LlmError::new(format!(
+                                "Failed to load attachment '{}': {e}",
+                                att.name
+                            )));
+                        }
+                        meta_lines.push(format!(
+                            "[attachment unavailable on disk: {} ({})]",
+                            att.name, att.source
+                        ));
+                    }
+                }
+            }
+            MediaKind::Image | MediaKind::Video => match media::attachment_to_data_url(att) {
+                Ok(url) => {
+                    meta_lines.push(media::format_attachment_metadata_line(att));
+                    match att.kind {
+                        MediaKind::Image => {
+                            media_parts.push(json!({
+                                "type": "image_url",
+                                "image_url": { "url": url },
+                            }));
+                        }
+                        MediaKind::Video => {
+                            media_parts.push(json!({
+                                "type": "video_url",
+                                "video_url": { "url": url },
+                            }));
+                        }
+                        MediaKind::Audio => unreachable!(),
+                    }
+                }
+                Err(e) => {
+                    if is_latest {
+                        return Err(LlmError::new(format!(
+                            "Failed to load attachment '{}': {e}",
+                            att.name
+                        )));
+                    }
+                    meta_lines.push(format!(
+                        "[attachment unavailable on disk: {} ({})]",
+                        att.name, att.source
+                    ));
+                }
+            },
+        }
+    }
+    let text_block = if !content.is_empty() && !meta_lines.is_empty() {
+        format!("{content}\n\n{}", meta_lines.join("\n"))
+    } else if !meta_lines.is_empty() {
+        meta_lines.join("\n")
+    } else {
+        content.to_string()
+    };
+    let mut parts = Vec::with_capacity(media_parts.len() + 1);
+    parts.extend(media_parts);
+    if !text_block.is_empty() {
+        parts.push(json!({ "type": "text", "text": text_block }));
+    }
+    Ok(parts)
+}
+
+pub(crate) fn encode_message(
+    msg: &ChatMessage,
+    is_latest: bool,
+    caps: &ModelCaps,
+) -> Result<Value, LlmError> {
     match msg {
         ChatMessage::System { content } => Ok(json!({
             "role": "system",
@@ -351,59 +475,7 @@ fn encode_message(msg: &ChatMessage, is_latest_user: bool) -> Result<Value, LlmE
                     "content": content,
                 }))
             } else {
-                let mut meta_lines = Vec::with_capacity(attachments.len());
-                let mut media_parts = Vec::with_capacity(attachments.len());
-                for att in attachments {
-                    match media::attachment_to_data_url(att) {
-                        Ok(url) => {
-                            meta_lines.push(media::format_attachment_metadata_line(att));
-                            match att.kind {
-                                MediaKind::Image => {
-                                    media_parts.push(json!({
-                                        "type": "image_url",
-                                        "image_url": { "url": url },
-                                    }));
-                                }
-                                MediaKind::Video => {
-                                    media_parts.push(json!({
-                                        "type": "video_url",
-                                        "video_url": { "url": url },
-                                    }));
-                                }
-                                MediaKind::Audio => {
-                                    meta_lines.push(format!(
-                                        "[audio input encoding pending: {}]",
-                                        att.name
-                                    ));
-                                }
-                            }
-                        }
-                        Err(e) => {
-                            if is_latest_user {
-                                return Err(LlmError::new(format!(
-                                    "Failed to load attachment '{}': {e}",
-                                    att.name
-                                )));
-                            }
-                            meta_lines.push(format!(
-                                "[attachment unavailable on disk: {} ({})]",
-                                att.name, att.source
-                            ));
-                        }
-                    }
-                }
-                let text_block = if !content.is_empty() && !meta_lines.is_empty() {
-                    format!("{content}\n\n{}", meta_lines.join("\n"))
-                } else if !meta_lines.is_empty() {
-                    meta_lines.join("\n")
-                } else {
-                    content.clone()
-                };
-                let mut parts = Vec::with_capacity(media_parts.len() + 1);
-                parts.extend(media_parts);
-                if !text_block.is_empty() {
-                    parts.push(json!({ "type": "text", "text": text_block }));
-                }
+                let parts = encode_multimodal_parts(content, attachments, is_latest, caps)?;
                 Ok(json!({
                     "role": "user",
                     "content": parts,
@@ -451,13 +523,25 @@ fn encode_message(msg: &ChatMessage, is_latest_user: bool) -> Result<Value, LlmE
             tool_call_id,
             name,
             content,
-            ..
-        } => Ok(json!({
-            "role": "tool",
-            "tool_call_id": tool_call_id,
-            "name": name,
-            "content": content,
-        })),
+            attachments,
+        } => {
+            if attachments.is_empty() {
+                Ok(json!({
+                    "role": "tool",
+                    "tool_call_id": tool_call_id,
+                    "name": name,
+                    "content": content,
+                }))
+            } else {
+                let parts = encode_multimodal_parts(content, attachments, is_latest, caps)?;
+                Ok(json!({
+                    "role": "tool",
+                    "tool_call_id": tool_call_id,
+                    "name": name,
+                    "content": parts,
+                }))
+            }
+        }
     }
 }
 
@@ -618,6 +702,88 @@ pub fn parse_sse_data_payload(data: &str) -> Result<Vec<LlmEvent>, LlmError> {
     Ok(events)
 }
 
+/// Returns true when an error before the first SSE chunk is eligible for bounded
+/// exponential backoff retry (`503`, `429`, slot-busy JSON body, or pre-stream
+/// transport/connection reset).
+pub(crate) fn is_transient_pre_stream_error(status_code: Option<u16>, body_or_message: &str) -> bool {
+    if matches!(status_code, Some(503 | 429)) {
+        return true;
+    }
+    let lower = body_or_message.to_ascii_lowercase();
+    let slot_busy = lower.contains("no slot")
+        || lower.contains("no available slot")
+        || lower.contains("all slots")
+        || lower.contains("slot is busy")
+        || lower.contains("slot busy")
+        || lower.contains("slot unavailable")
+        || lower.contains("slots are busy")
+        || lower.contains("server is busy")
+        || lower.contains("server busy")
+        || lower.contains("loading model")
+        || lower.contains("too many requests")
+        || lower.contains("rate limit")
+        || lower.contains("overloaded");
+    if slot_busy {
+        return true;
+    }
+    if status_code.is_none() {
+        return is_transient_transport_message(&lower);
+    }
+    false
+}
+
+fn is_transient_transport_message(lower: &str) -> bool {
+    lower.contains("connection reset")
+        || lower.contains("reset by peer")
+        || lower.contains("forcibly closed")
+        || lower.contains("broken pipe")
+        || lower.contains("unexpected eof")
+        || lower.contains("connection closed")
+        || lower.contains("connection aborted")
+        || lower.contains("connection refused")
+        || lower.contains("os error 10054")
+        || lower.contains("os error 10053")
+        || lower.contains("os error 10061")
+        || lower.contains("error sending request")
+        || lower.contains("incomplete message")
+}
+
+async fn sleep_before_retry(delay: Duration, cancel: &CancellationToken) -> Result<(), LlmError> {
+    tokio::select! {
+        _ = cancel.cancelled() => Err(LlmError::cancelled()),
+        _ = tokio::time::sleep(delay) => Ok(()),
+    }
+}
+
+fn drain_sse_lines(
+    buf: &mut String,
+    pending: &mut VecDeque<Result<LlmEvent, LlmError>>,
+    finished: &mut bool,
+) {
+    while let Some(nl_pos) = buf.find('\n') {
+        let line = buf[..nl_pos].trim_end_matches('\r').to_string();
+        buf.drain(..=nl_pos);
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with(':') {
+            continue;
+        }
+        if let Some(payload) = trimmed.strip_prefix("data:") {
+            match parse_sse_data_payload(payload) {
+                Ok(evts) => {
+                    for e in evts {
+                        pending.push_back(Ok(e));
+                    }
+                }
+                Err(e) => {
+                    *finished = true;
+                    pending.push_back(Err(e));
+                    break;
+                }
+            }
+        }
+    }
+}
+
 impl ModelClient for LlamaServerClient {
     fn capabilities(&self) -> ModelCaps {
         self.caps.clone()
@@ -633,7 +799,7 @@ impl ModelClient for LlamaServerClient {
         let http = self.http.clone();
 
         Box::pin(async move {
-            let body = if has_disk_backed_media(&req.messages) {
+            let body = if has_disk_backed_media(&req.messages, &caps) {
                 tokio::task::spawn_blocking(move || build_chat_completions_body(&req, &caps))
                     .await
                     .map_err(|e| LlmError::new(format!("Media encoding task failed: {e}")))??
@@ -641,22 +807,92 @@ impl ModelClient for LlamaServerClient {
                 build_chat_completions_body(&req, &caps)?
             };
 
-            let resp = tokio::select! {
-                _ = cancel.cancelled() => return Err(LlmError::cancelled()),
-                r = http.post(&url).json(&body).send() => r.map_err(|e| LlmError::new(format!("POST {url} failed: {e}")))?,
+            let mut attempt: usize = 0;
+            let (byte_stream, initial_buf, initial_pending, initial_finished) = loop {
+                if cancel.is_cancelled() {
+                    return Err(LlmError::cancelled());
+                }
+
+                let send_res = tokio::select! {
+                    _ = cancel.cancelled() => return Err(LlmError::cancelled()),
+                    r = http.post(&url).json(&body).send() => r,
+                };
+
+                let resp = match send_res {
+                    Ok(r) => r,
+                    Err(e) => {
+                        let msg = format!("POST {url} failed: {e}");
+                        let retryable = e.is_connect()
+                            || e.is_timeout()
+                            || is_transient_pre_stream_error(None, &e.to_string());
+                        if retryable && attempt < PRE_STREAM_RETRY_DELAYS_MS.len() {
+                            let delay = Duration::from_millis(PRE_STREAM_RETRY_DELAYS_MS[attempt]);
+                            attempt += 1;
+                            sleep_before_retry(delay, &cancel).await?;
+                            continue;
+                        }
+                        return Err(LlmError::new(msg));
+                    }
+                };
+
+                let status = resp.status();
+                if !status.is_success() {
+                    let code = status.as_u16();
+                    let err_body = tokio::select! {
+                        _ = cancel.cancelled() => return Err(LlmError::cancelled()),
+                        t = resp.text() => t.unwrap_or_default(),
+                    };
+                    if is_transient_pre_stream_error(Some(code), &err_body)
+                        && attempt < PRE_STREAM_RETRY_DELAYS_MS.len()
+                    {
+                        let delay = Duration::from_millis(PRE_STREAM_RETRY_DELAYS_MS[attempt]);
+                        attempt += 1;
+                        sleep_before_retry(delay, &cancel).await?;
+                        continue;
+                    }
+                    return Err(LlmError {
+                        message: format!("llama-server HTTP {status}: {}", err_body.trim()),
+                        cancelled: false,
+                        status_code: Some(code),
+                    });
+                }
+
+                // Wait for the first chunk inside the retry loop so connection resets
+                // before streaming starts can be retried cleanly. Once bytes arrive,
+                // never retry.
+                let mut byte_stream = resp.bytes_stream();
+                let first_chunk = tokio::select! {
+                    _ = cancel.cancelled() => return Err(LlmError::cancelled()),
+                    chunk = byte_stream.next() => chunk,
+                };
+
+                match first_chunk {
+                    Some(Ok(bytes)) => {
+                        let mut buf = String::new();
+                        let mut pending = VecDeque::new();
+                        let mut finished = false;
+                        buf.push_str(&String::from_utf8_lossy(&bytes));
+                        drain_sse_lines(&mut buf, &mut pending, &mut finished);
+                        break (byte_stream, buf, pending, finished);
+                    }
+                    Some(Err(e)) => {
+                        let msg = format!("SSE stream read error: {e}");
+                        if is_transient_pre_stream_error(None, &e.to_string())
+                            && attempt < PRE_STREAM_RETRY_DELAYS_MS.len()
+                        {
+                            let delay = Duration::from_millis(PRE_STREAM_RETRY_DELAYS_MS[attempt]);
+                            attempt += 1;
+                            sleep_before_retry(delay, &cancel).await?;
+                            continue;
+                        }
+                        return Err(LlmError::new(msg));
+                    }
+                    None => {
+                        break (byte_stream, String::new(), VecDeque::new(), true);
+                    }
+                }
             };
 
-            let status = resp.status();
-            if !status.is_success() {
-                let err_body = resp.text().await.unwrap_or_default();
-                return Err(LlmError {
-                    message: format!("llama-server HTTP {status}: {}", err_body.trim()),
-                    cancelled: false,
-                    status_code: Some(status.as_u16()),
-                });
-            }
-
-            let byte_stream = resp.bytes_stream();
             struct SseState<S> {
                 inner: S,
                 buf: String,
@@ -667,10 +903,10 @@ impl ModelClient for LlamaServerClient {
 
             let state = SseState {
                 inner: byte_stream,
-                buf: String::new(),
-                pending: VecDeque::new(),
+                buf: initial_buf,
+                pending: initial_pending,
                 cancel,
-                finished: false,
+                finished: initial_finished,
             };
 
             let stream = futures_util::stream::unfold(state, |mut st| async move {
@@ -692,28 +928,7 @@ impl ModelClient for LlamaServerClient {
                         Some(Ok(bytes)) => {
                             let s = String::from_utf8_lossy(&bytes);
                             st.buf.push_str(&s);
-                            while let Some(nl_pos) = st.buf.find('\n') {
-                                let line = st.buf[..nl_pos].trim_end_matches('\r').to_string();
-                                st.buf.drain(..=nl_pos);
-                                let trimmed = line.trim();
-                                if trimmed.is_empty() || trimmed.starts_with(':') {
-                                    continue;
-                                }
-                                if let Some(payload) = trimmed.strip_prefix("data:") {
-                                    match parse_sse_data_payload(payload) {
-                                        Ok(evts) => {
-                                            for e in evts {
-                                                st.pending.push_back(Ok(e));
-                                            }
-                                        }
-                                        Err(e) => {
-                                            st.finished = true;
-                                            st.pending.push_back(Err(e));
-                                            break;
-                                        }
-                                    }
-                                }
-                            }
+                            drain_sse_lines(&mut st.buf, &mut st.pending, &mut st.finished);
                         }
                         Some(Err(e)) => {
                             st.finished = true;
@@ -900,5 +1115,293 @@ mod tests {
             old_text.contains("[attachment unavailable on disk: gone.mp4 (Z:\\definitely-missing\\gone.mp4)]"),
             "got: {old_text}"
         );
+    }
+
+    #[test]
+    fn encodes_input_audio_when_enabled_and_omits_payload_when_disabled() {
+        let dir = std::env::temp_dir().join(format!("bw-llama-audio-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let wav = dir.join("clip.wav");
+        std::fs::write(&wav, b"foobar").unwrap();
+
+        let disk_att = MediaAttachment {
+            kind: MediaKind::Audio,
+            mime: "audio/wav".into(),
+            name: "clip.wav".into(),
+            size_bytes: 6,
+            source: wav.display().to_string(),
+        };
+        let inline_att = MediaAttachment {
+            kind: MediaKind::Audio,
+            mime: "audio/mpeg".into(),
+            name: "tone.mp3".into(),
+            size_bytes: 3,
+            source: "data:audio/mpeg;base64,Zm9v".into(),
+        };
+        let user_msg = ChatMessage::User {
+            content: "Transcribe both".into(),
+            attachments: vec![disk_att.clone(), inline_att],
+        };
+
+        let audio_caps = ModelCaps {
+            audio: true,
+            ..Default::default()
+        };
+        let encoded_on = encode_message(&user_msg, true, &audio_caps).unwrap();
+        let parts = encoded_on["content"].as_array().unwrap();
+        assert_eq!(parts.len(), 3);
+        assert_eq!(
+            parts[0],
+            json!({
+                "type": "input_audio",
+                "input_audio": { "data": "Zm9vYmFy", "format": "wav" }
+            })
+        );
+        assert_eq!(
+            parts[1],
+            json!({
+                "type": "input_audio",
+                "input_audio": { "data": "Zm9v", "format": "mp3" }
+            })
+        );
+        let text_on = parts[2]["text"].as_str().unwrap();
+        assert!(text_on.contains("[Attached audio:"), "got: {text_on}");
+        assert!(text_on.contains("tone.mp3"), "got: {text_on}");
+
+        let missing_audio = ChatMessage::User {
+            content: "Listen".into(),
+            attachments: vec![MediaAttachment {
+                kind: MediaKind::Audio,
+                mime: "audio/wav".into(),
+                name: "secret.wav".into(),
+                size_bytes: 2048,
+                source: "Z:\\never-read-when-disabled\\secret.wav".into(),
+            }],
+        };
+        let encoded_off = encode_message(&missing_audio, true, &ModelCaps::default()).unwrap();
+        let off_parts = encoded_off["content"].as_array().unwrap();
+        assert_eq!(off_parts.len(), 1);
+        assert_eq!(off_parts[0]["type"], "text");
+        let text_off = off_parts[0]["text"].as_str().unwrap();
+        assert!(
+            text_off.contains("[audio attachment omitted: secret.wav (2.0 KB)"),
+            "got: {text_off}"
+        );
+        assert!(text_off.contains("audio disabled"), "got: {text_off}");
+        assert!(!text_off.contains("input_audio"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn encodes_tool_messages_plain_when_empty_and_multimodal_when_attached() {
+        let plain = ChatMessage::Tool {
+            tool_call_id: "call_1".into(),
+            name: "read_file".into(),
+            content: "hello".into(),
+            attachments: Vec::new(),
+        };
+        let encoded_plain = encode_message(&plain, true, &ModelCaps::default()).unwrap();
+        assert_eq!(
+            encoded_plain,
+            json!({
+                "role": "tool",
+                "tool_call_id": "call_1",
+                "name": "read_file",
+                "content": "hello",
+            })
+        );
+
+        let attached = ChatMessage::Tool {
+            tool_call_id: "call_2".into(),
+            name: "read_file".into(),
+            content: "Media file: shot.png".into(),
+            attachments: vec![
+                MediaAttachment {
+                    kind: MediaKind::Image,
+                    mime: "image/png".into(),
+                    name: "shot.png".into(),
+                    size_bytes: 3,
+                    source: "data:image/png;base64,Zm9v".into(),
+                },
+                MediaAttachment {
+                    kind: MediaKind::Audio,
+                    mime: "audio/flac".into(),
+                    name: "clip.flac".into(),
+                    size_bytes: 3,
+                    source: "data:audio/flac;base64,YmFy".into(),
+                },
+            ],
+        };
+        let audio_caps = ModelCaps {
+            audio: true,
+            ..Default::default()
+        };
+        let encoded_mm = encode_message(&attached, true, &audio_caps).unwrap();
+        assert_eq!(encoded_mm["role"], "tool");
+        assert_eq!(encoded_mm["tool_call_id"], "call_2");
+        assert_eq!(encoded_mm["name"], "read_file");
+        let parts = encoded_mm["content"].as_array().unwrap();
+        assert_eq!(parts.len(), 3);
+        assert_eq!(
+            parts[0],
+            json!({ "type": "image_url", "image_url": { "url": "data:image/png;base64,Zm9v" } })
+        );
+        assert_eq!(
+            parts[1],
+            json!({ "type": "input_audio", "input_audio": { "data": "YmFy", "format": "flac" } })
+        );
+        assert_eq!(parts[2]["type"], "text");
+        assert!(parts[2]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("Media file: shot.png"));
+
+        let encoded_no_audio = encode_message(&attached, true, &ModelCaps::default()).unwrap();
+        let no_audio_parts = encoded_no_audio["content"].as_array().unwrap();
+        assert_eq!(no_audio_parts.len(), 2);
+        assert_eq!(no_audio_parts[0]["type"], "image_url");
+        assert!(no_audio_parts[1]["text"]
+            .as_str()
+            .unwrap()
+            .contains("audio attachment omitted: clip.flac"));
+    }
+
+    #[test]
+    fn encodes_tool_attachment_missing_degrades_only_after_subsequent_message() {
+        let missing_tool = ChatMessage::Tool {
+            tool_call_id: "call_old".into(),
+            name: "read_file".into(),
+            content: "Media file".into(),
+            attachments: vec![MediaAttachment {
+                kind: MediaKind::Image,
+                mime: "image/png".into(),
+                name: "old.png".into(),
+                size_bytes: 5,
+                source: "Z:\\definitely-missing\\old.png".into(),
+            }],
+        };
+        assert!(encode_messages(&[missing_tool.clone()], &ModelCaps::default()).is_err());
+
+        let msgs = vec![
+            missing_tool,
+            ChatMessage::Assistant {
+                content: Some("Saw it".into()),
+                reasoning_content: None,
+                tool_calls: Vec::new(),
+            },
+        ];
+        let encoded = encode_messages(&msgs, &ModelCaps::default()).unwrap();
+        let txt = encoded[0]["content"][0]["text"].as_str().unwrap();
+        assert!(txt.contains("attachment unavailable on disk: old.png"));
+    }
+
+    #[test]
+    fn retry_eligibility_helper_matches_only_transient_pre_stream_errors() {
+        assert!(is_transient_pre_stream_error(Some(503), "service unavailable"));
+        assert!(is_transient_pre_stream_error(Some(429), "rate limited"));
+        assert!(is_transient_pre_stream_error(
+            Some(500),
+            r#"{"error":{"message":"no available slot"}}"#
+        ));
+        assert!(is_transient_pre_stream_error(
+            Some(503),
+            r#"{"error":{"message":"Loading model"}}"#
+        ));
+        assert!(is_transient_pre_stream_error(
+            None,
+            "connection reset by peer"
+        ));
+        assert!(is_transient_pre_stream_error(
+            None,
+            "tcp connect error: os error 10054"
+        ));
+
+        assert!(!is_transient_pre_stream_error(Some(400), "bad request"));
+        assert!(!is_transient_pre_stream_error(Some(401), "unauthorized"));
+        assert!(!is_transient_pre_stream_error(Some(404), "not found"));
+        assert!(!is_transient_pre_stream_error(
+            Some(400),
+            "invalid id_slot 99"
+        ));
+        assert!(!is_transient_pre_stream_error(None, "invalid JSON payload"));
+    }
+
+    #[tokio::test]
+    async fn complete_stream_retries_transient_503_and_respects_cancel_during_backoff() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let mut req_count = 0usize;
+            while req_count < 2 {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 4096];
+                let _ = sock.read(&mut buf).await;
+                req_count += 1;
+                if req_count == 1 {
+                    let err_body = r#"{"error":{"message":"server is busy"}}"#;
+                    let resp = format!(
+                        "HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{err_body}",
+                        err_body.len()
+                    );
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                } else {
+                    let body = "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n";
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                }
+            }
+            req_count
+        });
+
+        let client = LlamaServerClient::new(format!("http://{addr}"), ModelCaps::default()).unwrap();
+        let req = sample_req(vec![ChatMessage::User {
+            content: "ping".into(),
+            attachments: Vec::new(),
+        }]);
+        let mut stream = client
+            .complete_stream(req.clone(), CancellationToken::new())
+            .await
+            .unwrap();
+        let mut got_text = String::new();
+        while let Some(item) = stream.next().await {
+            if let Ok(LlmEvent::TextDelta(t)) = item {
+                got_text.push_str(&t);
+            }
+        }
+        assert_eq!(got_text, "ok");
+        assert_eq!(server.await.unwrap(), 2);
+
+        // Cancel during backoff sleep returns cancelled promptly.
+        let listener2 = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr2 = listener2.local_addr().unwrap();
+        let server2 = tokio::spawn(async move {
+            if let Ok((mut sock, _)) = listener2.accept().await {
+                let mut buf = [0u8; 4096];
+                let _ = sock.read(&mut buf).await;
+                let resp = "HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                let _ = sock.write_all(resp.as_bytes()).await;
+            }
+        });
+        let client2 =
+            LlamaServerClient::new(format!("http://{addr2}"), ModelCaps::default()).unwrap();
+        let cancel = CancellationToken::new();
+        let cancel_clone = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(40)).await;
+            cancel_clone.cancel();
+        });
+        let err = match client2.complete_stream(req, cancel).await {
+            Ok(_) => panic!("expected cancelled error"),
+            Err(e) => e,
+        };
+        assert!(err.cancelled, "expected cancelled error, got: {err}");
+        let _ = server2.await;
     }
 }
