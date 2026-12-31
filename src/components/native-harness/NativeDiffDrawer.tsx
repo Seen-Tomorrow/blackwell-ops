@@ -68,14 +68,14 @@ const DiffFileCard = memo(function DiffFileCard({
           className={`${styles.filePath} ${file.reverted ? styles.fileReverted : ""}`}
           title={file.relPath}
         >
-          {file.existedBefore ? "" : "[NEW] "}
+          {!file.existedBefore && <span className={styles.fileNewTag}>NEW</span>}
           {file.relPath}
         </span>
         <span className={styles.statAdd}>+{file.additions}</span>
         <span className={styles.statDel}>-{file.deletions}</span>
         <button
           type="button"
-          className={styles.btn}
+          className={`${styles.btn} ${!file.reverted ? styles.btnUndo : ""}`}
           disabled={file.reverted}
           onClick={(e) => {
             e.preventDefault();
@@ -97,11 +97,34 @@ export default memo(function NativeDiffDrawer({
   onRevertFile,
   onClose,
 }: Props) {
+  const activeFiles = useMemo(
+    () =>
+      checkpoints.reduce(
+        (acc, turn) => acc + turn.files.filter((f) => !f.reverted).length,
+        0,
+      ),
+    [checkpoints],
+  );
+
   return (
     <aside className={styles.drawer} data-native-diff-drawer="">
       <div className={styles.header}>
-        <span>CHECKPOINTS & DIFFS</span>
-        <button type="button" className={styles.btn} onClick={onClose}>
+        <div className={styles.headerTitleGroup}>
+          <span className={styles.headerTitle}>CHECKPOINTS &amp; DIFFS</span>
+          <span
+            className={`${styles.headerCount} ${
+              activeFiles > 0 ? styles.headerCountActive : ""
+            }`}
+          >
+            {activeFiles} ACTIVE
+          </span>
+        </div>
+        <button
+          type="button"
+          className={styles.btn}
+          aria-label="Close checkpoints drawer"
+          onClick={onClose}
+        >
           ✕
         </button>
       </div>
@@ -116,16 +139,29 @@ export default memo(function NativeDiffDrawer({
           checkpoints.map((turn, turnIdx) => {
             const anyActive = turn.files.some((f) => !f.reverted);
             const autoOpenDiff = turnIdx === 0 && turn.files.length <= 3;
+            const totalAdd = turn.files.reduce((sum, f) => sum + f.additions, 0);
+            const totalDel = turn.files.reduce((sum, f) => sum + f.deletions, 0);
             return (
-              <div key={turn.turnId} className={styles.turnCard}>
+              <div
+                key={turn.turnId}
+                className={`${styles.turnCard} ${!anyActive ? styles.turnCardReverted : ""}`}
+              >
                 <div className={styles.turnHeader}>
-                  <span>
-                    {turn.turnId.slice(0, 14)} · {turn.files.length} file
-                    {turn.files.length === 1 ? "" : "s"}
-                  </span>
+                  <div className={styles.turnMeta}>
+                    <span className={styles.turnId} title={turn.turnId}>
+                      {turn.turnId.slice(0, 12)}
+                    </span>
+                    <span className={styles.turnStats}>
+                      <span>
+                        {turn.files.length}f
+                      </span>
+                      <span className={styles.statAdd}>+{totalAdd}</span>
+                      <span className={styles.statDel}>-{totalDel}</span>
+                    </span>
+                  </div>
                   <button
                     type="button"
-                    className={styles.btn}
+                    className={`${styles.btn} ${anyActive ? styles.btnUndo : ""}`}
                     data-native-undo-turn={turn.turnId}
                     disabled={!anyActive}
                     onClick={() => onRevertTurn(turn.turnId)}

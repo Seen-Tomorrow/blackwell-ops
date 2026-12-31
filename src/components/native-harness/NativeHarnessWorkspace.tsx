@@ -41,6 +41,9 @@ import {
   nativeHarnessRespondApproval,
   nativeHarnessRespondPlanApproval,
   nativeHarnessRespondQuestion,
+  nativeHarnessScheduleDelete,
+  nativeHarnessSchedulesList,
+  nativeHarnessScheduleToggle,
   nativeHarnessSessionCompact,
   nativeHarnessSessionCreate,
   nativeHarnessSessionDelete,
@@ -70,6 +73,7 @@ import {
   type NativePolicyMode,
   type NativeQuestionAnswer,
   type NativeQuestionPrompt,
+  type NativeScheduleEntry,
   type NativeSeatTarget,
   type NativeSessionMeta,
   type NativeSessionView,
@@ -220,36 +224,45 @@ const ApprovalBanner = memo(function ApprovalBanner({
   const info = useMemo(() => formatApprovalHuman(req), [req]);
 
   return (
-    <div className={styles.approvalBanner} data-native-approval-banner="">
-      <div className={styles.approvalInfo}>
-        <span className={styles.approvalBadge}>{info.badge}</span>
-        <span className={styles.approvalHeadline}>{info.headline}</span>
-        {info.targets.length > 0 && (
-          <div className={styles.approvalTargets}>
-            {info.targets.slice(0, 6).map((t, i) => (
-              <span key={i} className={styles.approvalTarget} title={t}>
-                {t}
-              </span>
-            ))}
-            {info.targets.length > 6 && (
-              <span className={styles.approvalMore}>+{info.targets.length - 6} more</span>
-            )}
-          </div>
-        )}
-        {info.rawCmd && (
-          <>
-            <button
-              type="button"
-              className={styles.approvalRawToggle}
-              onClick={() => setShowRaw((v) => !v)}
-            >
-              {showRaw ? "▾ Hide command" : "▸ Show command"}
-            </button>
-            {showRaw && <pre className={styles.approvalRaw}>{info.rawCmd}</pre>}
-          </>
-        )}
+    <div
+      className={`${styles.interactiveCard} ${styles.interactiveCardWarn}`}
+      data-native-approval-banner=""
+    >
+      <div className={styles.interactiveCardHeader}>
+        <span className={`${styles.interactiveCardBadge} ${styles.interactiveCardBadgeWarn}`}>
+          {info.badge}
+        </span>
+        <span className={styles.interactiveCardTitle}>{info.headline}</span>
       </div>
-      <div className={styles.headerCluster}>
+      {(info.targets.length > 0 || info.rawCmd) && (
+        <div className={styles.interactiveCardBody}>
+          {info.targets.length > 0 && (
+            <div className={styles.approvalTargets}>
+              {info.targets.slice(0, 6).map((t, i) => (
+                <span key={i} className={styles.approvalTarget} title={t}>
+                  {t}
+                </span>
+              ))}
+              {info.targets.length > 6 && (
+                <span className={styles.approvalMore}>+{info.targets.length - 6} more</span>
+              )}
+            </div>
+          )}
+          {info.rawCmd && (
+            <>
+              <button
+                type="button"
+                className={styles.approvalRawToggle}
+                onClick={() => setShowRaw((v) => !v)}
+              >
+                {showRaw ? "▾ Hide command" : "▸ Show command"}
+              </button>
+              {showRaw && <pre className={styles.approvalRaw}>{info.rawCmd}</pre>}
+            </>
+          )}
+        </div>
+      )}
+      <div className={styles.interactiveCardActions}>
         <button
           type="button"
           className={`${styles.actionBtn} ${styles.primaryBtn}`}
@@ -288,12 +301,19 @@ const PlanReviewCard = memo(function PlanReviewCard({
 }) {
   const [feedback, setFeedback] = useState("");
   return (
-    <div className={styles.reviewCard} data-native-plan-review="">
-      <div className={styles.approvalInfo}>
-        <div className={styles.reviewHeader}>
-          <span className={styles.reviewBadge}>PLAN REVIEW · {req.targetSeatId}</span>
-          <span className={styles.approvalHeadline}>{req.summary || "Plan ready for execution"}</span>
-        </div>
+    <div
+      className={`${styles.interactiveCard} ${styles.interactiveCardInfo}`}
+      data-native-plan-review=""
+    >
+      <div className={styles.interactiveCardHeader}>
+        <span className={styles.interactiveCardBadge}>
+          PLAN REVIEW · {req.targetSeatId}
+        </span>
+        <span className={styles.interactiveCardTitle}>
+          {req.summary || "Plan ready for execution"}
+        </span>
+      </div>
+      <div className={styles.interactiveCardBody}>
         {req.plan && <pre className={styles.reviewPlanBody}>{req.plan}</pre>}
         <input
           type="text"
@@ -303,7 +323,7 @@ const PlanReviewCard = memo(function PlanReviewCard({
           onChange={(e) => setFeedback(e.target.value)}
         />
       </div>
-      <div className={styles.headerCluster}>
+      <div className={styles.interactiveCardActions}>
         <button
           type="button"
           className={`${styles.actionBtn} ${styles.primaryBtn}`}
@@ -377,16 +397,28 @@ const QuestionPromptCard = memo(function QuestionPromptCard({
   };
 
   return (
-    <div className={styles.questionCard} data-native-question-card="">
-      <div className={styles.approvalInfo}>
-        <span className={styles.questionBadge}>QUESTION</span>
+    <div
+      className={`${styles.interactiveCard} ${styles.interactiveCardAccent}`}
+      data-native-question-card=""
+    >
+      <div className={styles.interactiveCardHeader}>
+        <span className={`${styles.interactiveCardBadge} ${styles.interactiveCardBadgeAccent}`}>
+          QUESTION
+        </span>
+        <span className={styles.interactiveCardTitle}>
+          {req.questions.length === 1
+            ? "Clarification requested"
+            : `${req.questions.length} clarifications requested`}
+        </span>
+      </div>
+      <div className={styles.interactiveCardBody}>
         <div className={styles.questionList}>
           {req.questions.map((q, qIdx) => {
             const chosen = selections[qIdx] ?? [];
             const multi = Boolean(q.multiSelect);
             return (
               <div key={`${req.requestId}-${qIdx}`} className={styles.questionItem}>
-                <span className={styles.approvalHeadline}>{q.question}</span>
+                <span className={styles.interactiveCardTitle}>{q.question}</span>
                 <div className={styles.questionOptions}>
                   {q.options.map((opt) => (
                     <label key={opt} className={styles.questionOption}>
@@ -414,7 +446,7 @@ const QuestionPromptCard = memo(function QuestionPromptCard({
           })}
         </div>
       </div>
-      <div className={styles.headerCluster}>
+      <div className={styles.interactiveCardActions}>
         <button
           type="button"
           className={`${styles.actionBtn} ${styles.primaryBtn}`}
@@ -435,6 +467,16 @@ const QuestionPromptCard = memo(function QuestionPromptCard({
     </div>
   );
 });
+
+function formatScheduleSummary(entry: NativeScheduleEntry): string {
+  if (entry.kind === "cron") {
+    return entry.cronExpression ? `CRON · ${entry.cronExpression}` : "CRON";
+  }
+  const secs = entry.durationSeconds ?? 0;
+  if (secs >= 3600) return `TIMER · ${(secs / 3600).toFixed(secs % 3600 === 0 ? 0 : 1)}h`;
+  if (secs >= 60) return `TIMER · ${Math.round(secs / 60)}m`;
+  return `TIMER · ${secs}s`;
+}
 
 function formatElapsedMs(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -740,6 +782,11 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
   const [tasksOpen, setTasksOpen] = useState(false);
   const [liveTasks, setLiveTasks] = useState<NativeTaskSnapshot[]>([]);
   const tasksRef = useRef<HTMLDivElement | null>(null);
+  const [schedulesOpen, setSchedulesOpen] = useState(false);
+  const [schedules, setSchedules] = useState<NativeScheduleEntry[]>([]);
+  const [schedulesError, setSchedulesError] = useState<string | null>(null);
+  const schedulesRef = useRef<HTMLDivElement | null>(null);
+  const [workspaceRoots, setWorkspaceRoots] = useState<string[]>([]);
 
   const [draft, setDraft] = useState("");
   const [attachedMedia, setAttachedMedia] = useState<NativeStagedMediaItem[]>([]);
@@ -1147,6 +1194,63 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
       document.removeEventListener("keydown", onKey);
     };
   }, [tasksOpen, activeSessionId, refreshTasks]);
+
+  const refreshSchedules = useCallback(async () => {
+    try {
+      const list = await nativeHarnessSchedulesList();
+      setSchedules(list);
+      setSchedulesError(null);
+    } catch (err) {
+      setSchedulesError(String(err));
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshSchedules();
+  }, [refreshSchedules]);
+
+  useEffect(() => {
+    if (!schedulesOpen) return;
+    void refreshSchedules();
+    const onDown = (e: MouseEvent) => {
+      if (schedulesRef.current && !schedulesRef.current.contains(e.target as Node)) {
+        setSchedulesOpen(false);
+      }
+    };
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") setSchedulesOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [schedulesOpen, refreshSchedules]);
+
+  const handleToggleSchedule = useCallback(async (id: string, enabled: boolean) => {
+    try {
+      const updated = await nativeHarnessScheduleToggle({ id, enabled });
+      setSchedules((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+      setSchedulesError(null);
+    } catch (err) {
+      setSchedulesError(String(err));
+    }
+  }, []);
+
+  const handleDeleteSchedule = useCallback(async (id: string) => {
+    try {
+      const deleted = await nativeHarnessScheduleDelete(id);
+      if (deleted) {
+        setSchedules((prev) => prev.filter((s) => s.id !== id));
+      } else {
+        await refreshSchedules();
+      }
+      setSchedulesError(null);
+    } catch (err) {
+      setSchedulesError(String(err));
+    }
+  }, [refreshSchedules]);
 
   useEffect(() => {
     let cancelled = false;
@@ -2051,6 +2155,10 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
     () => liveTasks.filter((t) => t.status === "running").length,
     [liveTasks],
   );
+  const enabledScheduleCount = useMemo(
+    () => schedules.filter((s) => s.enabled).length,
+    [schedules],
+  );
   const isRunning = activeSession?.status === "active";
 
   const policyMode = status?.policyMode ?? "ask";
@@ -2091,267 +2199,421 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
       />
 
       <div className={styles.headerBar}>
-        <div className={styles.headerCluster}>
-          <button
-            type="button"
-            className={styles.actionBtn}
-            title={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
-            onClick={() => setSidebarOpen((v) => !v)}
-          >
-            ◧
-          </button>
-          <span className={styles.brandBadge}>HARNESS</span>
-          <button
-            type="button"
-            className={styles.actionBtn}
-            onClick={handlePickWorkspace}
-            title={workspaceCwd || "Choose workspace root"}
-          >
-            {workspaceCwd ? `DIR: ${shortPath(workspaceCwd)}` : "SELECT WORKSPACE"}
-          </button>
+        <div className={styles.headerTier}>
+          <div className={styles.headerCluster}>
+            <button
+              type="button"
+              className={styles.actionBtn}
+              title={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+              onClick={() => setSidebarOpen((v) => !v)}
+            >
+              ◧
+            </button>
+            <span className={styles.brandBadge}>HARNESS</span>
+            <button
+              type="button"
+              className={styles.actionBtn}
+              onClick={handlePickWorkspace}
+              title={workspaceCwd || "Choose workspace root"}
+            >
+              {workspaceCwd ? `DIR: ${shortPath(workspaceCwd)}` : "SELECT WORKSPACE"}
+            </button>
 
-          <select
-            className={styles.controlSelect}
-            aria-label="Target Engine Seat"
-            data-native-seat=""
-            value={selectedSeatId}
-            onChange={(e) => setSelectedSeatId(e.target.value)}
-          >
-            {seats.length === 0 ? (
-              <option value="">No RUNNING engine</option>
-            ) : (
-              seats.map((s) => (
-                <option key={s.seatId} value={s.seatId}>
-                  ROOT: {s.alias} ({s.role.toUpperCase()} · P={s.parallel} · {Math.round(s.slotCtx / 1024)}k{seatCapsLabel(s)})
-                </option>
-              ))
-            )}
-          </select>
-
-          {activeSeat && activeSeat.reasoningLevels.length > 0 && (
             <select
               className={styles.controlSelect}
-              aria-label="Reasoning Effort"
-              value={reasoningEffort}
-              onChange={(e) => setReasoningEffort(e.target.value)}
+              aria-label="Target Engine Seat"
+              data-native-seat=""
+              value={selectedSeatId}
+              onChange={(e) => setSelectedSeatId(e.target.value)}
             >
-              {activeSeat.reasoningLevels.map((lvl) => (
-                <option key={lvl} value={lvl}>
-                  REASON: {lvl.toUpperCase()}
-                </option>
-              ))}
+              {seats.length === 0 ? (
+                <option value="">No RUNNING engine</option>
+              ) : (
+                seats.map((s) => (
+                  <option key={s.seatId} value={s.seatId}>
+                    ROOT: {s.alias} ({s.role.toUpperCase()} · P={s.parallel} · {Math.round(s.slotCtx / 1024)}k{seatCapsLabel(s)})
+                  </option>
+                ))
+              )}
             </select>
-          )}
 
-          <span
-            className={`${styles.policyBadge} ${policyBadgeClass}`}
-            data-native-policy-badge={policyMode}
-            title={`Security Policy: ${policyMode.toUpperCase()} (change in SETTINGS)`}
-          >
-            {policyShortLabel}
-          </span>
+            {activeSeat && activeSeat.reasoningLevels.length > 0 && (
+              <select
+                className={styles.controlSelect}
+                aria-label="Reasoning Effort"
+                value={reasoningEffort}
+                onChange={(e) => setReasoningEffort(e.target.value)}
+              >
+                {activeSeat.reasoningLevels.map((lvl) => (
+                  <option key={lvl} value={lvl}>
+                    REASON: {lvl.toUpperCase()}
+                  </option>
+                ))}
+              </select>
+            )}
 
-          {planPhase !== "normal" && (
-            <span
-              className={`${styles.phaseBadge} ${
-                planPhase === "planning" ? styles.phasePlanning : styles.phaseExecuting
+            {planPhase !== "normal" && (
+              <span
+                className={`${styles.phaseBadge} ${
+                  planPhase === "planning" ? styles.phasePlanning : styles.phaseExecuting
+                }`}
+                data-native-plan-phase={planPhase}
+                title={
+                  activeSession?.activeSeatId
+                    ? `Active seat: ${activeSession.activeSeatId}`
+                    : undefined
+                }
+              >
+                {planPhase === "planning" ? "BRAIN·PLAN" : "WORKER·EXEC"}
+              </span>
+            )}
+          </div>
+
+          <div className={styles.headerCluster}>
+            <div data-native-metrics="">
+              <HarnessCtxGauge
+                seats={harnessSeats}
+                slotCtxBySeat={slotCtxBySeat}
+                activeSeat={activeHarnessSeat}
+                brainUsage={brainUsage}
+                workerUsage={workerUsage}
+                busy={isRunning}
+                onCompact={activeSessionId ? () => void handleCompactNow() : undefined}
+              />
+            </div>
+
+            {activeMetrics && (activeMetrics.decodeTps || activeMetrics.slotId !== null) && (
+              <span className={styles.metricsPill}>
+                {activeMetrics.decodeTps ? `${activeMetrics.decodeTps.toFixed(0)} t/s` : ""}
+                {activeMetrics.decodeTps &&
+                activeMetrics.slotId !== null &&
+                activeMetrics.slotId !== undefined
+                  ? " · "
+                  : ""}
+                {activeMetrics.slotId !== null && activeMetrics.slotId !== undefined
+                  ? `S${activeMetrics.slotId}`
+                  : ""}
+              </span>
+            )}
+
+            <button
+              type="button"
+              className={`${styles.actionBtn} ${
+                diffOpen || activeCheckpointFileCount > 0 ? styles.diffBtnActive : ""
               }`}
-              data-native-plan-phase={planPhase}
-              title={
-                activeSession?.activeSeatId
-                  ? `Active seat: ${activeSession.activeSeatId}`
-                  : undefined
-              }
+              data-native-diff-toggle=""
+              onClick={() => setDiffOpen((v) => !v)}
+              title="Toggle zero-git Checkpoints & Diffs drawer (/diff)"
             >
-              {planPhase === "planning" ? "BRAIN·PLAN" : "WORKER·EXEC"}
-            </span>
-          )}
+              Δ {activeCheckpointFileCount} {activeCheckpointFileCount === 1 ? "FILE" : "FILES"}
+            </button>
 
-          {liveTasks.length > 0 && (
-            <div ref={tasksRef} className={styles.tasksWrap}>
+            <NativeSettingsPopover
+              status={status}
+              thinkingBudget={thinkingBudget}
+              onThinkingBudgetChange={setThinkingBudget}
+              showThinking={showThinking}
+              onToggleShowThinking={toggleShowThinking}
+              onPolicyChange={(m) => void handlePolicyChange(m)}
+              onSwarmModeChange={(m) => void handleSwarmModeChange(m)}
+              onTogglePack={(k) => void handleTogglePack(k)}
+              onToggleExternalReads={() => void handleToggleExternalReads()}
+              onBraveKeyChanged={() => void refreshMetadata()}
+              onCompactNow={() => void handleCompactNow()}
+              onVerifyAudit={() => void handleVerifyAudit()}
+              onShowBenchmark={() => void handleShowBenchmark()}
+              hasActiveSession={Boolean(activeSessionId)}
+              isRunning={isRunning}
+              workspaceCwd={effectiveCwd}
+              schedules={schedules}
+              schedulesError={schedulesError}
+              onRefreshSchedules={() => void refreshSchedules()}
+              onToggleSchedule={(id, enabled) => void handleToggleSchedule(id, enabled)}
+              onDeleteSchedule={(id) => void handleDeleteSchedule(id)}
+              workspaceRoots={workspaceRoots}
+              onWorkspaceRootsApplied={setWorkspaceRoots}
+            />
+
+            <button
+              type="button"
+              className={`${styles.actionBtn} ${styles.primaryBtn}`}
+              data-native-new-session=""
+              onClick={() => void handleCreateSession()}
+            >
+              + NEW
+            </button>
+          </div>
+        </div>
+
+        <div className={`${styles.headerTier} ${styles.headerTierControls}`}>
+          <div className={styles.headerCluster}>
+            <div className={styles.policyGroup} title={`Security Policy: ${policyMode.toUpperCase()}`}>
+              <span
+                className={`${styles.policyBadge} ${policyBadgeClass}`}
+                data-native-policy-badge={policyMode}
+              >
+                {policyShortLabel}
+              </span>
+              <select
+                className={styles.policySelect}
+                aria-label="Security Policy"
+                data-native-policy-select=""
+                value={policyMode}
+                onChange={(e) => void handlePolicyChange(e.target.value as NativePolicyMode)}
+              >
+                <option value="readonly">Read-Only</option>
+                <option value="ask">Ask</option>
+                <option value="block">Block</option>
+                <option value="allow">Allow</option>
+              </select>
+            </div>
+
+            <button
+              type="button"
+              className={`${styles.elevatedBtn} ${status?.elevated ? styles.elevatedBtnActive : ""}`}
+              data-native-elevated-toggle=""
+              disabled={elevating || Boolean(status?.elevatedInherited)}
+              title={
+                status?.elevatedInherited
+                  ? "Blackwell Ops itself is running as Administrator"
+                  : status?.elevated
+                    ? "Admin worker active — click to drop back to Standard privileges"
+                    : "Elevate win_diag_batch, win_maint, and exec_batch via gsudo (UAC)"
+              }
+              onClick={() => void handleToggleElevated()}
+            >
+              <svg
+                width="12"
+                height="12"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              </svg>
+              <span>{elevating ? "UAC…" : status?.elevated ? "ADMIN" : "STD"}</span>
+            </button>
+
+            {liveTasks.length > 0 && (
+              <div ref={tasksRef} className={styles.popoverWrap}>
+                <button
+                  type="button"
+                  className={`${styles.actionBtn} ${
+                    runningTaskCount > 0 ? styles.pillBtnActive : ""
+                  }`}
+                  data-native-tasks-trigger=""
+                  aria-expanded={tasksOpen}
+                  onClick={() => setTasksOpen((v) => !v)}
+                >
+                  TASKS {runningTaskCount}
+                </button>
+                {tasksOpen && (
+                  <div
+                    className={styles.headerPopover}
+                    data-native-tasks-popover=""
+                    role="dialog"
+                    aria-label="Background tasks"
+                  >
+                    <div className={styles.sidebarHeader}>
+                      <span className={styles.sidebarTitle}>
+                        BACKGROUND TASKS ({liveTasks.length})
+                      </span>
+                      <button
+                        type="button"
+                        className={styles.miniBtn}
+                        onClick={() => void refreshTasks(activeSessionId)}
+                      >
+                        REFRESH
+                      </button>
+                    </div>
+                    <div className={styles.popoverList}>
+                      {liveTasks.map((t) => (
+                        <div key={t.taskId} className={styles.popoverRow}>
+                          <div className={styles.popoverRowInfo}>
+                            <span className={styles.popoverRowTitle} title={t.cmd}>
+                              {t.cmd}
+                            </span>
+                            <span className={styles.popoverRowMeta}>
+                              <span>{t.status.toUpperCase()}</span>
+                              {t.isDaemon && <span className={styles.daemonTag}>DAEMON</span>}
+                              <span>· {formatElapsedMs(t.elapsedMs)}</span>
+                              {t.exitCode !== null && t.exitCode !== undefined && (
+                                <span>· exit {t.exitCode}</span>
+                              )}
+                            </span>
+                          </div>
+                          {t.status === "running" && (
+                            <div className={styles.popoverRowActions}>
+                              <button
+                                type="button"
+                                className={styles.stopAgentBtn}
+                                data-native-task-kill={t.taskId}
+                                onClick={() => void handleTaskKill(t.taskId)}
+                              >
+                                KILL
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div ref={schedulesRef} className={styles.popoverWrap}>
               <button
                 type="button"
                 className={`${styles.actionBtn} ${
-                  runningTaskCount > 0 ? styles.tasksBtnActive : ""
+                  enabledScheduleCount > 0 ? styles.pillBtnAccent : ""
                 }`}
-                data-native-tasks-trigger=""
-                aria-expanded={tasksOpen}
-                onClick={() => setTasksOpen((v) => !v)}
+                data-native-schedules-trigger=""
+                aria-expanded={schedulesOpen}
+                onClick={() => setSchedulesOpen((v) => !v)}
               >
-                TASKS {runningTaskCount}
+                SCHED {enabledScheduleCount}
               </button>
-              {tasksOpen && (
-                <div className={styles.tasksPopover} data-native-tasks-popover="" role="dialog" aria-label="Background tasks">
+              {schedulesOpen && (
+                <div
+                  className={styles.headerPopover}
+                  data-native-schedules-popover=""
+                  role="dialog"
+                  aria-label="Scheduled automations"
+                >
                   <div className={styles.sidebarHeader}>
-                    <span className={styles.sidebarTitle}>BACKGROUND TASKS ({liveTasks.length})</span>
+                    <span className={styles.sidebarTitle}>
+                      SCHEDULES ({enabledScheduleCount}/{schedules.length} ON)
+                    </span>
                     <button
                       type="button"
                       className={styles.miniBtn}
-                      onClick={() => void refreshTasks(activeSessionId)}
+                      onClick={() => void refreshSchedules()}
                     >
-                      SYNC
+                      REFRESH
                     </button>
                   </div>
-                  <div className={styles.tasksList}>
-                    {liveTasks.map((t) => (
-                      <div key={t.taskId} className={styles.taskRow}>
-                        <div className={styles.taskInfo}>
-                          <span className={styles.taskCmd} title={t.cmd}>
-                            {t.cmd}
-                          </span>
-                          <span className={styles.taskMeta}>
-                            {t.status.toUpperCase()}
-                            {t.isDaemon ? " · DAEMON" : ""}
-                            {" · "}
-                            {formatElapsedMs(t.elapsedMs)}
-                            {t.exitCode !== null && t.exitCode !== undefined
-                              ? ` · exit ${t.exitCode}`
-                              : ""}
-                          </span>
+                  {schedulesError && (
+                    <span className={styles.popoverError}>{schedulesError}</span>
+                  )}
+                  {schedules.length === 0 ? (
+                    <div className={styles.popoverEmpty}>
+                      No scheduled automations yet.
+                    </div>
+                  ) : (
+                    <div className={styles.popoverList}>
+                      {schedules.map((entry) => (
+                        <div key={entry.id} className={styles.popoverRow}>
+                          <div className={styles.popoverRowInfo}>
+                            <span className={styles.popoverRowTitle} title={entry.prompt}>
+                              {entry.name || entry.id}
+                            </span>
+                            <span className={styles.popoverRowMeta}>
+                              <span>{formatScheduleSummary(entry)}</span>
+                              <span>· {entry.policyMode.toUpperCase()}</span>
+                              <span>
+                                · {entry.iterationsRun}
+                                {entry.maxIterations ? `/${entry.maxIterations}` : ""}
+                              </span>
+                            </span>
+                            {entry.lastError && (
+                              <span className={styles.popoverError}>{entry.lastError}</span>
+                            )}
+                          </div>
+                          <div className={styles.popoverRowActions}>
+                            <button
+                              type="button"
+                              className={`${styles.miniBtn} ${
+                                entry.enabled ? styles.toggleMiniActive : ""
+                              }`}
+                              data-native-schedule-toggle={entry.id}
+                              onClick={() =>
+                                void handleToggleSchedule(entry.id, !entry.enabled)
+                              }
+                            >
+                              {entry.enabled ? "ON" : "OFF"}
+                            </button>
+                            <button
+                              type="button"
+                              className={styles.stopAgentBtn}
+                              data-native-schedule-delete={entry.id}
+                              onClick={() => void handleDeleteSchedule(entry.id)}
+                            >
+                              DELETE
+                            </button>
+                          </div>
                         </div>
-                        {t.status === "running" && (
-                          <button
-                            type="button"
-                            className={styles.stopAgentBtn}
-                            data-native-task-kill={t.taskId}
-                            onClick={() => void handleTaskKill(t.taskId)}
-                          >
-                            KILL
-                          </button>
-                        )}
-                      </div>
-                    ))}
-                  </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
-          )}
-
-          <button
-            type="button"
-            className={`${styles.elevatedBtn} ${status?.elevated ? styles.elevatedBtnActive : ""}`}
-            data-native-elevated-toggle=""
-            disabled={elevating || Boolean(status?.elevatedInherited)}
-            title={
-              status?.elevatedInherited
-                ? "Blackwell Ops itself is running as Administrator"
-                : status?.elevated
-                  ? "Admin worker active — click to drop back to Standard privileges"
-                  : "Elevate win_diag_batch, win_maint, and exec_batch via gsudo (UAC)"
-            }
-            onClick={() => void handleToggleElevated()}
-          >
-            <svg
-              width="12"
-              height="12"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-            </svg>
-            <span>{elevating ? "UAC…" : status?.elevated ? "ADMIN" : "STD"}</span>
-          </button>
-        </div>
-
-        <div className={styles.headerCluster}>
-          <div data-native-metrics="">
-            <HarnessCtxGauge
-              seats={harnessSeats}
-              slotCtxBySeat={slotCtxBySeat}
-              activeSeat={activeHarnessSeat}
-              brainUsage={brainUsage}
-              workerUsage={workerUsage}
-              busy={isRunning}
-              onCompact={activeSessionId ? () => void handleCompactNow() : undefined}
-            />
           </div>
 
-          {activeMetrics && (activeMetrics.decodeTps || activeMetrics.slotId !== null) && (
-            <span className={styles.metricsPill}>
-              {activeMetrics.decodeTps ? `${activeMetrics.decodeTps.toFixed(0)} t/s` : ""}
-              {activeMetrics.decodeTps &&
-              activeMetrics.slotId !== null &&
-              activeMetrics.slotId !== undefined
-                ? " · "
-                : ""}
-              {activeMetrics.slotId !== null && activeMetrics.slotId !== undefined
-                ? `S${activeMetrics.slotId}`
-                : ""}
-            </span>
-          )}
+          <div className={styles.headerCluster}>
+            {activeSeat && (
+              <div
+                className={styles.capStrip}
+                title={`Active seat capabilities (${activeSeat.alias})`}
+              >
+                <span
+                  className={`${styles.capBadge} ${
+                    activeSeat.vision ? styles.capBadgeOn : ""
+                  }`}
+                >
+                  VIS
+                </span>
+                <span
+                  className={`${styles.capBadge} ${
+                    activeSeat.video ? styles.capBadgeVideoOn : ""
+                  }`}
+                >
+                  VID
+                </span>
+                <span
+                  className={`${styles.capBadge} ${
+                    activeSeat.audio ? styles.capBadgeAudioOn : ""
+                  }`}
+                >
+                  AUD
+                </span>
+              </div>
+            )}
 
-          <div className={styles.fontCtrl} title="Chat text size (independent of app zoom)">
-            <button
-              type="button"
-              className={styles.fontCtrlBtn}
-              disabled={chatFontSize <= 11}
-              title="Smaller chat text"
-              onClick={() => updateChatFontSize(chatFontSize - 1)}
-            >
-              A−
-            </button>
-            <button
-              type="button"
-              className={styles.fontCtrlVal}
-              title="Reset chat text size to 14px"
-              onClick={() => updateChatFontSize(14)}
-            >
-              {chatFontSize}
-            </button>
-            <button
-              type="button"
-              className={styles.fontCtrlBtn}
-              disabled={chatFontSize >= 20}
-              title="Larger chat text"
-              onClick={() => updateChatFontSize(chatFontSize + 1)}
-            >
-              A+
-            </button>
+            <div className={styles.fontCtrl} title="Chat text size (independent of app zoom)">
+              <button
+                type="button"
+                className={styles.fontCtrlBtn}
+                disabled={chatFontSize <= 11}
+                title="Smaller chat text"
+                onClick={() => updateChatFontSize(chatFontSize - 1)}
+              >
+                A−
+              </button>
+              <button
+                type="button"
+                className={styles.fontCtrlVal}
+                title="Reset chat text size to 14px"
+                onClick={() => updateChatFontSize(14)}
+              >
+                {chatFontSize}
+              </button>
+              <button
+                type="button"
+                className={styles.fontCtrlBtn}
+                disabled={chatFontSize >= 20}
+                title="Larger chat text"
+                onClick={() => updateChatFontSize(chatFontSize + 1)}
+              >
+                A+
+              </button>
+            </div>
           </div>
-
-          <button
-            type="button"
-            className={`${styles.actionBtn} ${
-              diffOpen || activeCheckpointFileCount > 0 ? styles.diffBtnActive : ""
-            }`}
-            data-native-diff-toggle=""
-            onClick={() => setDiffOpen((v) => !v)}
-            title="Toggle zero-git Checkpoints & Diffs drawer (/diff)"
-          >
-            Δ {activeCheckpointFileCount} {activeCheckpointFileCount === 1 ? "FILE" : "FILES"}
-          </button>
-
-          <NativeSettingsPopover
-            status={status}
-            thinkingBudget={thinkingBudget}
-            onThinkingBudgetChange={setThinkingBudget}
-            showThinking={showThinking}
-            onToggleShowThinking={toggleShowThinking}
-            onPolicyChange={(m) => void handlePolicyChange(m)}
-            onSwarmModeChange={(m) => void handleSwarmModeChange(m)}
-            onTogglePack={(k) => void handleTogglePack(k)}
-            onToggleExternalReads={() => void handleToggleExternalReads()}
-            onBraveKeyChanged={() => void refreshMetadata()}
-            onCompactNow={() => void handleCompactNow()}
-            onVerifyAudit={() => void handleVerifyAudit()}
-            onShowBenchmark={() => void handleShowBenchmark()}
-            hasActiveSession={Boolean(activeSessionId)}
-            isRunning={isRunning}
-          />
-
-          <button
-            type="button"
-            className={`${styles.actionBtn} ${styles.primaryBtn}`}
-            data-native-new-session=""
-            onClick={() => void handleCreateSession()}
-          >
-            + NEW
-          </button>
         </div>
       </div>
 
@@ -2767,10 +3029,18 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
           )}
 
           {!isRunning && activeStepLimit && (
-            <div className={styles.stepLimitBar} data-native-step-limit="">
-              <span>
-                Step limit reached ({activeStepLimit.steps}/{activeStepLimit.maxSteps}).
-              </span>
+            <div
+              className={`${styles.interactiveCard} ${styles.interactiveCardWarn} ${styles.interactiveCardInline}`}
+              data-native-step-limit=""
+            >
+              <div className={styles.interactiveCardHeader}>
+                <span className={`${styles.interactiveCardBadge} ${styles.interactiveCardBadgeWarn}`}>
+                  STEP LIMIT
+                </span>
+                <span className={styles.interactiveCardTitle}>
+                  Reached {activeStepLimit.steps}/{activeStepLimit.maxSteps} steps.
+                </span>
+              </div>
               <button
                 type="button"
                 className={`${styles.actionBtn} ${styles.primaryBtn}`}

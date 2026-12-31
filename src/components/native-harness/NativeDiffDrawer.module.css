@@ -4,7 +4,7 @@
   min-height: 0;
   border-radius: 6px;
   border: 1px solid var(--border);
-  background: color-mix(in srgb, var(--surface) 84%, transparent);
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
   overflow: hidden;
 }
 
@@ -13,13 +13,42 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 7px 10px;
-  border-bottom: 1px solid var(--border);
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--surface-raised) 82%, transparent);
+}
+
+.headerTitleGroup {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.headerTitle {
+  font-family: var(--font-mono);
+  font-size: var(--type-tiny);
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.headerCount {
   font-family: var(--font-mono);
   font-size: var(--type-micro);
-  font-weight: 700;
-  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--surface-sunken) 75%, transparent);
   color: var(--text-muted);
+}
+
+.headerCountActive {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent-bright);
 }
 
 .body {
@@ -36,19 +65,24 @@
   margin: auto;
   text-align: center;
   font-family: var(--font-mono);
-  font-size: var(--type-micro);
+  font-size: var(--type-tiny);
+  line-height: 1.5;
   color: var(--text-muted);
-  padding: 16px;
+  padding: 20px 14px;
 }
 
 .turnCard {
-  border-radius: 5px;
-  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
-  background: color-mix(in srgb, var(--bg) 75%, transparent);
-  padding: 7px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--surface-sunken) 78%, transparent);
+  padding: 8px;
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.turnCardReverted {
+  opacity: 0.72;
 }
 
 .turnHeader {
@@ -57,16 +91,41 @@
   justify-content: space-between;
   gap: 6px;
   font-family: var(--font-mono);
-  font-size: var(--type-hairline);
+  font-size: var(--type-micro);
   color: var(--text-muted);
 }
 
+.turnMeta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.turnId {
+  color: var(--text);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.turnStats {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
 .fileCard {
-  border-radius: 4px;
-  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-  background: color-mix(in srgb, var(--surface) 60%, transparent);
+  border-radius: 5px;
+  border: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--surface) 76%, transparent);
   font-family: var(--font-mono);
-  font-size: var(--type-hairline);
+  font-size: var(--type-micro);
+  overflow: hidden;
 }
 
 .fileSummary {
@@ -78,12 +137,28 @@
   cursor: pointer;
 }
 
+.fileSummary:hover {
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+
 .filePath {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   flex: 1 1 auto;
   color: var(--text);
+}
+
+.fileNewTag {
+  font-size: var(--type-hairline);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 1px 4px;
+  border-radius: 3px;
+  border: 1px solid color-mix(in srgb, var(--accent) 50%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent-bright);
+  margin-right: 5px;
 }
 
 .fileReverted {
@@ -93,20 +168,24 @@
 
 .statAdd {
   color: var(--accent-bright);
+  font-variant-numeric: tabular-nums;
 }
 
 .statDel {
   color: var(--danger);
+  font-variant-numeric: tabular-nums;
 }
 
 .diffPre {
   margin: 0;
   padding: 6px 8px;
-  border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  border-top: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
   max-height: 220px;
   overflow: auto;
   white-space: pre;
-  font-size: var(--type-hairline);
+  font-size: var(--type-micro);
+  line-height: 1.45;
 }
 
 .diffLineAdd {
@@ -128,14 +207,16 @@
 
 .btn {
   font-family: var(--font-mono);
-  font-size: var(--type-hairline);
+  font-size: var(--type-micro);
   font-weight: 600;
-  padding: 2px 7px;
+  letter-spacing: 0.04em;
+  padding: 3px 7px;
   border-radius: 4px;
   border: 1px solid var(--border);
-  background: var(--bg);
+  background: color-mix(in srgb, var(--surface-raised) 85%, transparent);
   color: var(--text);
   cursor: pointer;
+  flex-shrink: 0;
 }
 
 .btn:hover:not(:disabled) {
@@ -144,6 +225,17 @@
 }
 
 .btn:disabled {
-  opacity: 0.4;
+  opacity: 0.45;
   cursor: not-allowed;
+}
+
+.btnUndo {
+  border-color: color-mix(in srgb, var(--warn) 48%, transparent);
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
+  color: var(--warn);
+}
+
+.btnUndo:hover:not(:disabled) {
+  border-color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 18%, transparent);
 }

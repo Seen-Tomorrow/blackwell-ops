@@ -11,21 +11,34 @@
 
 .headerBar {
   display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+}
+
+.headerTier {
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 6px 10px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  gap: 6px 10px;
+  min-width: 0;
+}
+
+.headerTierControls {
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
 }
 
 .headerCluster {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
+  min-width: 0;
 }
 
 .brandBadge {
@@ -38,6 +51,17 @@
   border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent);
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   color: var(--accent-bright);
+  flex-shrink: 0;
+}
+
+.policyGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 3px 2px 4px;
+  border-radius: 5px;
+  border: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--surface-sunken) 75%, transparent);
 }
 
 .policyBadge {
@@ -50,6 +74,7 @@
   border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
   background: color-mix(in srgb, var(--surface) 70%, transparent);
   color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .policyRo {
@@ -76,20 +101,38 @@
   color: var(--accent-bright);
 }
 
+.policySelect {
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  font-weight: 600;
+  padding: 2px 5px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.policySelect:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
 .elevatedBtn {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   font-family: var(--font-mono);
-  font-size: var(--type-hairline);
+  font-size: var(--type-micro);
   font-weight: 700;
   letter-spacing: 0.05em;
-  padding: 3px 7px;
-  border-radius: 4px;
+  padding: 3px 8px;
+  border-radius: 5px;
   border: 1px solid var(--border);
-  background: color-mix(in srgb, var(--surface) 75%, transparent);
+  background: color-mix(in srgb, var(--surface-raised) 80%, transparent);
   color: var(--text-muted);
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .elevatedBtn:hover:not(:disabled) {
@@ -116,19 +159,27 @@
   border: 1px solid var(--border);
   background: var(--bg);
   color: var(--text);
-  max-width: 260px;
+  max-width: 240px;
+  min-width: 0;
+}
+
+.controlSelect:focus {
+  outline: none;
+  border-color: var(--accent);
 }
 
 .actionBtn {
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   font-weight: 600;
+  letter-spacing: 0.03em;
   padding: 4px 9px;
   border-radius: 5px;
   border: 1px solid var(--border);
-  background: color-mix(in srgb, var(--surface) 75%, transparent);
+  background: color-mix(in srgb, var(--surface-raised) 82%, transparent);
   color: var(--text);
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .actionBtn:hover:not(:disabled) {
@@ -174,6 +225,47 @@
   border: 1px solid color-mix(in srgb, var(--info) 45%, transparent);
   background: color-mix(in srgb, var(--info) 10%, transparent);
   color: var(--text);
+  white-space: nowrap;
+}
+
+.capStrip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.capBadge {
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  padding: 2px 5px;
+  border-radius: 3px;
+  border: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--surface-sunken) 70%, transparent);
+  color: var(--text-muted);
+  opacity: 0.58;
+}
+
+.capBadgeOn {
+  opacity: 1;
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent-bright);
+}
+
+.capBadgeVideoOn {
+  opacity: 1;
+  border-color: color-mix(in srgb, var(--info) 55%, transparent);
+  background: color-mix(in srgb, var(--info) 12%, transparent);
+  color: var(--info);
+}
+
+.capBadgeAudioOn {
+  opacity: 1;
+  border-color: color-mix(in srgb, var(--warn) 55%, transparent);
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+  color: var(--warn);
 }
 
 .workspaceBody {
@@ -215,12 +307,12 @@
   border: 1px solid var(--border);
   border-radius: 5px;
   overflow: hidden;
-  background: color-mix(in srgb, var(--surface) 75%, transparent);
+  background: color-mix(in srgb, var(--surface-raised) 80%, transparent);
 }
 
 .fontCtrlBtn {
   font-family: var(--font-mono);
-  font-size: var(--type-hairline);
+  font-size: var(--type-micro);
   font-weight: 600;
   padding: 3px 6px;
   border: none;
@@ -241,12 +333,12 @@
 
 .fontCtrlVal {
   font-family: var(--font-mono);
-  font-size: var(--type-hairline);
+  font-size: var(--type-micro);
   font-variant-numeric: tabular-nums;
   padding: 3px 5px;
   border: none;
-  border-left: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-  border-right: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  border-left: 1px solid var(--border-subtle);
+  border-right: 1px solid var(--border-subtle);
   background: transparent;
   color: var(--text);
   cursor: pointer;
@@ -286,7 +378,7 @@
   padding: 8px;
   border-radius: 6px;
   border: 1px solid var(--border);
-  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  background: color-mix(in srgb, var(--surface) 84%, transparent);
 }
 
 .sidebarHeader {
@@ -300,7 +392,7 @@
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.07em;
   color: var(--text-muted);
 }
 
@@ -319,7 +411,7 @@
   gap: 2px;
   text-align: left;
   padding: 6px 8px;
-  border-radius: 4px;
+  border-radius: 5px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--text);
@@ -328,7 +420,7 @@
 
 .sessionItem:hover {
   background: color-mix(in srgb, var(--accent) 8%, transparent);
-  border-color: color-mix(in srgb, var(--border) 80%, transparent);
+  border-color: var(--border-subtle);
 }
 
 .sessionItemActive {
@@ -358,17 +450,17 @@
   font-family: var(--font-mono);
   font-size: var(--type-hairline);
   font-weight: 600;
-  padding: 1px 5px;
+  padding: 2px 5px;
   border-radius: 3px;
-  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  border: 1px solid var(--border-subtle);
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
 }
 
 .miniBtn:hover {
-  border-color: var(--danger);
-  color: var(--danger);
+  border-color: var(--accent);
+  color: var(--accent-bright);
 }
 
 .mainPane {
@@ -378,7 +470,7 @@
   min-height: 0;
   border-radius: 6px;
   border: 1px solid var(--border);
-  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  background: color-mix(in srgb, var(--bg) 86%, transparent);
   overflow: hidden;
 }
 
@@ -391,7 +483,7 @@
   justify-content: center;
   border-radius: 6px;
   border: 2px dashed var(--accent);
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  background: color-mix(in srgb, var(--bg) 90%, transparent);
   color: var(--accent-bright);
   font-family: var(--font-mono);
   font-size: var(--type-label);
@@ -464,15 +556,17 @@
 .mediaStrip {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
 }
 
 .thumbWrap {
   position: relative;
   display: inline-flex;
-  border-radius: 4px;
+  border-radius: 5px;
   overflow: hidden;
   border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface-sunken) 80%, transparent);
 }
 
 .thumbImg {
@@ -500,14 +594,14 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  max-width: 280px;
-  padding: 5px 8px;
+  max-width: 290px;
+  padding: 4px 8px;
   border-radius: 5px;
   border: 1px solid var(--border);
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  background: color-mix(in srgb, var(--surface-raised) 86%, transparent);
   color: var(--text);
   font-family: var(--font-mono);
-  font-size: var(--type-hairline);
+  font-size: var(--type-micro);
 }
 
 .mediaKindBadge {
@@ -516,6 +610,7 @@
   border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   color: var(--accent-bright);
+  font-size: var(--type-hairline);
   font-weight: 700;
   letter-spacing: 0.05em;
   white-space: nowrap;
@@ -545,17 +640,19 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text);
+  font-size: var(--type-micro);
 }
 
 .mediaChipSize {
   color: var(--text-muted);
+  font-size: var(--type-hairline);
   font-variant-numeric: tabular-nums;
 }
 
 .mediaChipRemove {
   padding: 1px 5px;
   border-radius: 3px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-subtle);
   background: var(--bg);
   color: var(--text-muted);
   font-family: var(--font-mono);
@@ -574,10 +671,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 5px 9px;
+  padding: 6px 9px;
   border-radius: 5px;
-  border: 1px solid color-mix(in srgb, var(--warn) 65%, transparent);
-  background: color-mix(in srgb, var(--warn) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--warn) 60%, transparent);
+  background: color-mix(in srgb, var(--warn) 11%, transparent);
   color: var(--warn);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
@@ -588,7 +685,7 @@
   align-items: center;
   gap: 6px;
   font-family: var(--font-mono);
-  font-size: var(--type-hairline);
+  font-size: var(--type-micro);
   color: var(--text-muted);
 }
 
@@ -598,8 +695,8 @@
   gap: 6px;
   padding: 8px 12px;
   border-radius: 6px;
-  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
-  background: color-mix(in srgb, var(--surface) 55%, transparent);
+  border: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--surface) 64%, transparent);
   font-size: var(--harness-chat-size, var(--type-body));
   content-visibility: auto;
   contain-intrinsic-size: auto 84px;
@@ -615,13 +712,14 @@
 }
 
 .toolCard {
-  border-radius: 5px;
-  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
-  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--surface) 80%, transparent);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
   content-visibility: auto;
   contain-intrinsic-size: auto 36px;
+  overflow: hidden;
 }
 
 .toolCardError {
@@ -657,7 +755,7 @@
 .toolBody {
   margin: 0;
   padding: 6px 9px 8px;
-  border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  border-top: 1px solid var(--border-subtle);
   max-height: 280px;
   overflow: auto;
   white-space: pre-wrap;
@@ -719,43 +817,100 @@
   flex-shrink: 0;
 }
 
-.approvalBanner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 9px 12px;
-  border-top: 1px solid color-mix(in srgb, var(--warn) 65%, transparent);
-  background: color-mix(in srgb, var(--warn) 14%, transparent);
+.interactiveCard {
+  margin: 0 10px 8px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--info);
+  background: color-mix(in srgb, var(--surface-raised) 92%, transparent);
   font-family: var(--font-mono);
-  font-size: var(--type-micro);
-}
-
-.approvalInfo {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-  flex: 1 1 320px;
+  gap: 8px;
 }
 
-.approvalBadge {
+.interactiveCardWarn {
+  border-color: color-mix(in srgb, var(--warn) 48%, transparent);
+  border-left-color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 8%, var(--surface-raised) 92%);
+}
+
+.interactiveCardInfo {
+  border-color: color-mix(in srgb, var(--info) 48%, transparent);
+  border-left-color: var(--info);
+  background: color-mix(in srgb, var(--info) 8%, var(--surface-raised) 92%);
+}
+
+.interactiveCardAccent {
+  border-color: color-mix(in srgb, var(--accent) 48%, transparent);
+  border-left-color: var(--accent-bright);
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface-raised) 92%);
+}
+
+.interactiveCardInline {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.interactiveCardHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.interactiveCardBadge {
   display: inline-flex;
-  align-self: flex-start;
-  padding: 1px 6px;
-  border-radius: 3px;
-  border: 1px solid color-mix(in srgb, var(--warn) 70%, transparent);
-  background: color-mix(in srgb, var(--warn) 18%, transparent);
-  color: var(--warn);
-  font-size: var(--type-hairline);
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--info) 60%, transparent);
+  background: color-mix(in srgb, var(--info) 16%, transparent);
+  color: var(--info);
+  font-size: var(--type-micro);
   font-weight: 700;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
 }
 
-.approvalHeadline {
+.interactiveCardBadgeWarn {
+  border-color: color-mix(in srgb, var(--warn) 65%, transparent);
+  background: color-mix(in srgb, var(--warn) 16%, transparent);
+  color: var(--warn);
+}
+
+.interactiveCardBadgeAccent {
+  border-color: color-mix(in srgb, var(--accent) 65%, transparent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent-bright);
+}
+
+.interactiveCardTitle {
   color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--type-body);
   font-weight: 600;
+  line-height: 1.35;
+}
+
+.interactiveCardBody {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.interactiveCardActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-top: 2px;
 }
 
 .approvalTargets {
@@ -765,12 +920,12 @@
 }
 
 .approvalTarget {
-  padding: 1px 6px;
-  border-radius: 3px;
-  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--border-subtle);
   background: var(--bg);
   color: var(--text);
-  font-size: var(--type-hairline);
+  font-size: var(--type-micro);
   max-width: 340px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -779,7 +934,7 @@
 
 .approvalMore {
   color: var(--text-muted);
-  font-size: var(--type-hairline);
+  font-size: var(--type-micro);
   align-self: center;
 }
 
@@ -789,7 +944,7 @@
   background: transparent;
   color: var(--text-muted);
   font-family: var(--font-mono);
-  font-size: var(--type-hairline);
+  font-size: var(--type-micro);
   padding: 1px 0;
   cursor: pointer;
 }
@@ -799,13 +954,13 @@
 }
 
 .approvalRaw {
-  margin: 2px 0 0;
-  padding: 6px 8px;
-  border-radius: 4px;
-  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
-  background: var(--bg);
+  margin: 0;
+  padding: 7px 9px;
+  border-radius: 5px;
+  border: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
   color: var(--text);
-  font-size: var(--type-hairline);
+  font-size: var(--type-micro);
   max-height: 140px;
   overflow: auto;
   white-space: pre-wrap;
@@ -815,7 +970,7 @@
 .composerWrap {
   position: relative;
   border-top: 1px solid var(--border);
-  background: color-mix(in srgb, var(--surface) 84%, transparent);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
   padding: 8px 10px;
   display: flex;
   flex-direction: column;
@@ -856,11 +1011,12 @@
 
 .composerHint {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px 10px;
   font-family: var(--font-mono);
-  font-size: var(--type-hairline);
+  font-size: var(--type-micro);
   color: var(--text-muted);
 }
 
@@ -873,9 +1029,9 @@
   max-height: 220px;
   overflow-y: auto;
   border-radius: 6px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   background: var(--surface);
-  box-shadow: 0 -8px 24px color-mix(in srgb, var(--bg) 72%, transparent);
+  box-shadow: 0 -8px 24px color-mix(in srgb, var(--bg) 76%, transparent);
   padding: 4px;
   display: flex;
   flex-direction: column;
@@ -917,7 +1073,7 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  border-top: 1px solid var(--border-subtle);
   padding-top: 8px;
   max-height: 42%;
   overflow-y: auto;
@@ -941,7 +1097,7 @@
 
 .agentRow:hover {
   background: color-mix(in srgb, var(--accent) 8%, transparent);
-  border-color: color-mix(in srgb, var(--border) 80%, transparent);
+  border-color: var(--border-subtle);
 }
 
 .agentRowActive {
@@ -960,7 +1116,7 @@
   font-size: var(--type-hairline);
   padding: 1px 4px;
   border-radius: 3px;
-  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  border: 1px solid var(--border-subtle);
   color: var(--text-muted);
 }
 
@@ -977,13 +1133,15 @@
 .stopAgentBtn {
   font-family: var(--font-mono);
   font-size: var(--type-hairline);
+  font-weight: 600;
   line-height: 1;
-  padding: 2px 5px;
-  border-radius: 3px;
+  padding: 3px 6px;
+  border-radius: 4px;
   border: 1px solid color-mix(in srgb, var(--danger) 60%, transparent);
   background: color-mix(in srgb, var(--danger) 12%, transparent);
   color: var(--danger);
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .stopAgentBtn:hover {
@@ -993,6 +1151,7 @@
 
 .watchBanner {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -1004,8 +1163,8 @@
 }
 
 .planStrip {
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
-  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  border-bottom: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--surface) 84%, transparent);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
 }
@@ -1067,14 +1226,15 @@
 
 .phaseBadge {
   font-family: var(--font-mono);
-  font-size: var(--type-hairline);
+  font-size: var(--type-micro);
   font-weight: 700;
   letter-spacing: 0.06em;
-  padding: 2px 6px;
+  padding: 3px 7px;
   border-radius: 4px;
   border: 1px solid var(--border);
-  background: color-mix(in srgb, var(--surface) 75%, transparent);
+  background: color-mix(in srgb, var(--surface-raised) 80%, transparent);
   color: var(--text);
+  white-space: nowrap;
 }
 
 .phasePlanning {
@@ -1089,53 +1249,60 @@
   color: var(--accent-bright);
 }
 
-.tasksWrap {
+.popoverWrap {
   position: relative;
   display: inline-flex;
 }
 
-.tasksBtnActive {
+.pillBtnActive {
   border-color: color-mix(in srgb, var(--info) 65%, transparent);
   background: color-mix(in srgb, var(--info) 14%, transparent);
   color: var(--info);
 }
 
-.tasksPopover {
+.pillBtnAccent {
+  border-color: color-mix(in srgb, var(--accent) 65%, transparent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent-bright);
+}
+
+.headerPopover {
   position: absolute;
   top: calc(100% + 6px);
   left: 0;
   z-index: 60;
-  width: 340px;
-  max-height: 280px;
+  width: 360px;
+  max-width: calc(100vw - 32px);
+  max-height: 320px;
   overflow-y: auto;
-  padding: 8px 10px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
+  padding: 9px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border-strong);
   background: var(--surface);
-  box-shadow: 0 12px 28px color-mix(in srgb, var(--bg) 72%, transparent);
+  box-shadow: 0 12px 30px color-mix(in srgb, var(--bg) 78%, transparent);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
 }
 
-.tasksList {
+.popoverList {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
 }
 
-.taskRow {
+.popoverRow {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 5px 7px;
-  border-radius: 4px;
-  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
-  background: color-mix(in srgb, var(--bg) 75%, transparent);
+  padding: 6px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--surface-sunken) 80%, transparent);
 }
 
-.taskInfo {
+.popoverRowInfo {
   min-width: 0;
   flex: 1 1 auto;
   display: flex;
@@ -1143,65 +1310,71 @@
   gap: 2px;
 }
 
-.taskCmd {
+.popoverRowTitle {
   font-family: var(--font-mono);
   font-size: var(--type-micro);
+  font-weight: 600;
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.taskMeta {
+.popoverRowMeta {
   font-family: var(--font-mono);
   font-size: var(--type-hairline);
   color: var(--text-muted);
-}
-
-.reviewCard,
-.questionCard {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 9px 12px;
-  border-top: 1px solid color-mix(in srgb, var(--info) 65%, transparent);
-  background: color-mix(in srgb, var(--info) 11%, transparent);
-  font-family: var(--font-mono);
-  font-size: var(--type-micro);
-}
-
-.reviewHeader {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 
-.reviewBadge,
-.questionBadge {
+.popoverRowActions {
   display: inline-flex;
-  align-self: flex-start;
-  padding: 1px 6px;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.daemonTag {
+  padding: 0 4px;
   border-radius: 3px;
-  border: 1px solid color-mix(in srgb, var(--info) 70%, transparent);
-  background: color-mix(in srgb, var(--info) 18%, transparent);
+  border: 1px solid color-mix(in srgb, var(--info) 55%, transparent);
+  background: color-mix(in srgb, var(--info) 12%, transparent);
   color: var(--info);
-  font-size: var(--type-hairline);
   font-weight: 700;
-  letter-spacing: 0.05em;
+}
+
+.popoverEmpty {
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  color: var(--text-muted);
+  text-align: center;
+  padding: 10px 6px;
+}
+
+.popoverError {
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  color: var(--danger);
+}
+
+.toggleMiniActive {
+  border-color: color-mix(in srgb, var(--accent) 65%, transparent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent-bright);
 }
 
 .reviewPlanBody {
-  margin: 2px 0 0;
-  padding: 6px 8px;
-  border-radius: 4px;
-  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
-  background: var(--bg);
+  margin: 0;
+  padding: 7px 9px;
+  border-radius: 5px;
+  border: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
   color: var(--text);
-  font-size: var(--type-hairline);
-  max-height: 150px;
+  font-size: var(--type-micro);
+  max-height: 160px;
   overflow: auto;
   white-space: pre-wrap;
   word-break: break-word;
@@ -1209,10 +1382,10 @@
 
 .reviewFeedbackInput {
   font-family: var(--font-mono);
-  font-size: var(--type-hairline);
-  padding: 4px 7px;
+  font-size: var(--type-micro);
+  padding: 5px 8px;
   border-radius: 4px;
-  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
+  border: 1px solid var(--border-subtle);
   background: var(--bg);
   color: var(--text);
 }
@@ -1231,35 +1404,27 @@
 .questionItem {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
+  padding: 7px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--surface-sunken) 70%, transparent);
 }
 
 .questionOptions {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 12px;
+  gap: 6px 14px;
 }
 
 .questionOption {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: var(--type-micro);
+  font-family: var(--font-sans);
+  font-size: var(--type-body);
   color: var(--text);
   cursor: pointer;
-}
-
-.stepLimitBar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 7px 12px;
-  border-top: 1px solid color-mix(in srgb, var(--warn) 65%, transparent);
-  background: color-mix(in srgb, var(--warn) 12%, transparent);
-  color: var(--warn);
-  font-family: var(--font-mono);
-  font-size: var(--type-micro);
 }
 
 .planArmedPill {
