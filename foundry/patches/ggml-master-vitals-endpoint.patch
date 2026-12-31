@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index b1720c20e..5bfb959d8 100644
+index f21550760..b63b5493d 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
-@@ -169,6 +169,27 @@ static bool ggml_cuda_pinned_memory_disabled() {
+@@ -168,6 +168,27 @@ static bool ggml_cuda_pinned_memory_disabled() {
      return disabled;
  }
  
@@ -30,7 +30,7 @@ index b1720c20e..5bfb959d8 100644
  static void * ggml_cuda_host_malloc(size_t size) {
      if (ggml_cuda_pinned_memory_disabled()) {
          return nullptr;
-@@ -531,20 +552,29 @@ static ggml_cuda_device_info ggml_cuda_init() {
+@@ -532,20 +553,29 @@ static ggml_cuda_device_info ggml_cuda_init() {
      // configure logging to stdout
      // CUBLAS_CHECK(cublasLoggerConfigure(1, 1, 0, nullptr));
  
@@ -63,7 +63,7 @@ index b1720c20e..5bfb959d8 100644
      }
  
      return info;
-@@ -2740,8 +2770,14 @@ static bool ggml_cuda_graph_check_compability(ggml_cgraph * cgraph) {
+@@ -2523,8 +2553,14 @@ static bool ggml_cuda_graph_check_compability(ggml_cgraph * cgraph) {
                  // the mul_mat_id fallback path synchronizes the stream, so we cannot use CUDA graphs
                  // ref: https://github.com/ggml-org/llama.cpp/pull/18958
                  use_cuda_graph = false;
@@ -79,7 +79,7 @@ index b1720c20e..5bfb959d8 100644
                  }
              }
          }
-@@ -3159,6 +3195,7 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
+@@ -2909,6 +2945,7 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
                  CUDA_CHECK(cudaGraphExecDestroy(graph->instances[i]));
              }
              graph->instances.resize(n_chunks);
@@ -87,7 +87,7 @@ index b1720c20e..5bfb959d8 100644
              graph_evaluated_or_captured = true; // CUDA graph has been captured
  
              std::lock_guard<std::mutex> lock(ggml_cuda_lock);
-@@ -3175,6 +3212,7 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
+@@ -2925,6 +2962,7 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
          for (cudaGraphExec_t instance : graph->instances) {
              CUDA_CHECK(cudaGraphLaunch(instance, cuda_ctx->stream()));
          }
@@ -95,8 +95,8 @@ index b1720c20e..5bfb959d8 100644
  #else
          GGML_UNUSED(graph_key);
          graph_evaluated_or_captured = true;
-@@ -4576,6 +4614,165 @@ static ggml_backend_feature * ggml_backend_cuda_get_features(ggml_backend_reg_t
-     GGML_UNUSED(reg);
+@@ -4344,6 +4382,165 @@ static void ggml_backend_cuda_fusion_set_enabled(void * finfo, bool enabled) {
+     ggml_cuda_fusion_info_set_enabled((struct ggml_cuda_fusion_info *) finfo, enabled);
  }
  
 +static int ggml_backend_cuda_get_vitals(char * buf, size_t cap) {
@@ -260,8 +260,8 @@ index b1720c20e..5bfb959d8 100644
 +
  static void * ggml_backend_cuda_reg_get_proc_address(ggml_backend_reg_t reg, const char * name) {
      GGML_UNUSED(reg);
-     if (strcmp(name, "ggml_backend_comm_init") == 0) {
-@@ -4601,6 +4798,9 @@ static void * ggml_backend_cuda_reg_get_proc_address(ggml_backend_reg_t reg, con
+     if (strcmp(name, "ggml_backend_fusion_get") == 0) {
+@@ -4384,6 +4581,9 @@ static void * ggml_backend_cuda_reg_get_proc_address(ggml_backend_reg_t reg, con
      if (strcmp(name, "ggml_backend_get_features") == 0) {
          return (void *)ggml_backend_cuda_get_features;
      }
@@ -272,10 +272,10 @@ index b1720c20e..5bfb959d8 100644
  }
  
 diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
-index 40aa64279..a557e9794 100644
+index d47ade850..d36fed9aa 100644
 --- a/tools/server/server-context.cpp
 +++ b/tools/server/server-context.cpp
-@@ -405,6 +405,194 @@ struct server_batch {
+@@ -336,6 +336,194 @@ struct server_batch {
      }
  };
  
@@ -470,7 +470,7 @@ index 40aa64279..a557e9794 100644
  struct server_slot {
      int id;
  
-@@ -536,7 +724,9 @@ struct server_slot {
+@@ -467,7 +655,9 @@ struct server_slot {
              return false;
          }
  
@@ -481,7 +481,7 @@ index 40aa64279..a557e9794 100644
  
          return true;
      }
-@@ -1751,6 +1941,7 @@ private:
+@@ -1634,6 +1824,7 @@ private:
          }
  
          // setup slots
@@ -489,7 +489,7 @@ index 40aa64279..a557e9794 100644
          SRV_INF("initializing, n_slots = %d, n_ctx_slot = %d, kv_unified = '%s'\n",
                  params_base.n_parallel, n_ctx_slot(), params_base.kv_unified ? "true" : "false");
  
-@@ -2534,6 +2725,7 @@ private:
+@@ -2415,6 +2606,7 @@ private:
  
          // reset server kill-switch counter
          n_empty_consecutive = 0;
@@ -497,7 +497,7 @@ index 40aa64279..a557e9794 100644
  
          SLT_INF(slot, "processing task, is_child = %d\n", slot.task->is_child());
          return true;
-@@ -2855,6 +3047,31 @@ private:
+@@ -2736,6 +2928,31 @@ private:
          res->stopping_word         = slot.stopping_word;
          res->stop                  = slot.stop;
          res->post_sampling_probs   = slot.task->params.post_sampling_probs;
@@ -529,7 +529,7 @@ index 40aa64279..a557e9794 100644
  
          res->verbose           = slot.task->params.verbose;
          res->stream            = slot.task->params.stream;
-@@ -3134,6 +3351,7 @@ private:
+@@ -3054,6 +3271,7 @@ private:
  
      // n_tokens_cur: the number of tokens added to the batch for the current slot
      void create_checkpoint(server_slot & slot, const int64_t n_tokens_cur, llama_pos pos_min, llama_pos pos_max) {
@@ -537,7 +537,7 @@ index 40aa64279..a557e9794 100644
          const int id_task = slot.task->id;
  
          // the checkpoints of the current task, of the last min-step tokens and the oldest one are kept
-@@ -3202,6 +3420,9 @@ private:
+@@ -3122,6 +3340,9 @@ private:
          // stash the draft's speculative state with the checkpoint
          common_speculative_get_state(spec.get(), slot.id, cur.data_spec);
  
@@ -547,7 +547,7 @@ index 40aa64279..a557e9794 100644
          slot.prompt.checkpoints.push_back(std::move(ckpt));
  
          SLT_TRC(slot,
-@@ -5665,6 +5886,10 @@ private:
+@@ -5419,6 +5640,10 @@ private:
  
              if (slot.stats.n_gen == 1) {
                  slot.stats.update_prompt_last();
@@ -558,7 +558,7 @@ index 40aa64279..a557e9794 100644
                  slot.t_print_last = t_now;
                  slot.n_gen_last = 0;
              }
-@@ -5915,6 +6140,20 @@ private:
+@@ -5689,6 +5914,20 @@ private:
                  slot.stats.set_prompt_last(t_now);
              }
          }
@@ -579,7 +579,7 @@ index 40aa64279..a557e9794 100644
      }
  
      // flush any queued prompt metrics if all slots are now idle
-@@ -6875,6 +7114,106 @@ void server_routes::init_routes() {
+@@ -6670,6 +6909,106 @@ void server_routes::init_routes() {
          return res;
      };
  
@@ -687,7 +687,7 @@ index 40aa64279..a557e9794 100644
          auto res = create_response();
          if (!params.endpoint_props) {
 diff --git a/tools/server/server-context.h b/tools/server/server-context.h
-index cc941905d..8e68a5fdf 100644
+index 6c3a79091..b6681bdb4 100644
 --- a/tools/server/server-context.h
 +++ b/tools/server/server-context.h
 @@ -120,6 +120,7 @@ struct server_routes {
@@ -699,10 +699,10 @@ index cc941905d..8e68a5fdf 100644
      server_http_context::handler_t post_infill;
      server_http_context::handler_t post_completions;
 diff --git a/tools/server/server.cpp b/tools/server/server.cpp
-index 5fe72c041..1adf3a78e 100644
+index 16fd34908..e2851c169 100644
 --- a/tools/server/server.cpp
 +++ b/tools/server/server.cpp
-@@ -463,6 +463,7 @@ static void server_register_routes(server_http_context & ctx_http, server_routes
+@@ -487,6 +487,7 @@ static void server_register_routes(server_http_context & ctx_http, server_routes
      ctx_http.post("/v1/messages/count_tokens",         ex_wrapper(routes.post_anthropic_count_tokens)); // anthropic token counting
      // LoRA adapters hotswap
      ctx_http.get ("/lora-adapters",            ex_wrapper(routes.get_lora_adapters));

@@ -668,7 +668,7 @@ index 000000000..d3dfe67ed
 +    }
 +};
 diff --git a/src/llama-context.cpp b/src/llama-context.cpp
-index 7a2918a0e..1af5f55b3 100644
+index 877947c83..1bd5ace7a 100644
 --- a/src/llama-context.cpp
 +++ b/src/llama-context.cpp
 @@ -179,6 +179,22 @@ static const llm_fused_op_probe llm_fused_op_out_prod_probe = {
@@ -694,7 +694,7 @@ index 7a2918a0e..1af5f55b3 100644
  llama_context::llama_context(
          const llama_model & model,
                llama_context_params params) :
-@@ -268,6 +284,22 @@ llama_context::llama_context(
+@@ -259,6 +275,22 @@ llama_context::llama_context(
      // kept for every architecture, cparams.ctx_other only for the ones that read the parent's state
      ctx_parent = params.ctx_other;
  
@@ -715,9 +715,9 @@ index 7a2918a0e..1af5f55b3 100644
 +    }
 +
      // TODO: more generic
-     if (model.arch == LLM_ARCH_GEMMA4_ASSISTANT) {
-         if (params.ctx_other == nullptr) {
-@@ -720,6 +752,15 @@ llama_context::llama_context(
+     if (model.arch == LLM_ARCH_HY_V4_NEXT_DFLY) {
+         dfly_init(params.ctx_other);
+@@ -723,6 +755,15 @@ llama_context::llama_context(
  }
  
  llama_context::~llama_context() {
@@ -733,7 +733,7 @@ index 7a2918a0e..1af5f55b3 100644
      // wait for any pending asynchronous copies into the output buffers before they are freed
      synchronize();
  
-@@ -2362,6 +2403,10 @@ bool llama_context::set_adapter_cvec(
+@@ -2380,6 +2421,10 @@ bool llama_context::set_adapter_cvec(
  }
  
  llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, llm_graph_type gtype, llama_memory_context_i * mctx, ggml_status & ret) {
@@ -744,7 +744,7 @@ index 7a2918a0e..1af5f55b3 100644
      if (mctx && !mctx->apply()) {
          LLAMA_LOG_ERROR("%s: failed to apply memory context\n", __func__);
          ret = GGML_STATUS_FAILED;
-@@ -2375,8 +2420,11 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
+@@ -2393,8 +2438,11 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
      // in order to correctly reuse a graph, it's full topology has to be uniquely determined by these parameters
      const auto gparams = graph_params(res, ubatch, mctx, gtype);
  
@@ -757,7 +757,7 @@ index 7a2918a0e..1af5f55b3 100644
          //LLAMA_LOG_DEBUG("%s: reusing previous graph\n", __func__);
  
          n_reused++;
-@@ -2385,7 +2433,11 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
+@@ -2403,7 +2451,11 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
          res->reset();
  
          ggml_backend_sched_reset(sched.get());
@@ -770,7 +770,7 @@ index 7a2918a0e..1af5f55b3 100644
  
          //const auto t_start_us = ggml_time_us();
  
-@@ -3566,6 +3618,7 @@ void llama_context::output_reorder() {
+@@ -3789,6 +3841,7 @@ void llama_context::output_reorder() {
  
  uint32_t llama_context::graph_max_nodes() const {
      uint32_t res = std::max<uint32_t>(1024u, model.graph_nodes_per_tensor()*model.n_tensors());
@@ -778,7 +778,7 @@ index 7a2918a0e..1af5f55b3 100644
      for (const auto & lora : model.loras) {
          res += lora->get_n_nodes();
      }
-@@ -3757,6 +3810,9 @@ llm_graph_params llama_context::graph_params(
+@@ -3981,6 +4034,9 @@ llm_graph_params llama_context::graph_params(
          /*.sched       =*/ sched.get(),
          /*.backend_cpu =*/ backend_cpu,
          /*.cvec        =*/ cvec.get(),
@@ -788,7 +788,7 @@ index 7a2918a0e..1af5f55b3 100644
          /*.loras       =*/ loras.get(),
          /*.mctx        =*/ mctx,
          /*.cross       =*/ &cross,
-@@ -6286,6 +6342,71 @@ int32_t llama_process(llama_context * ctx, llama_process_type type, llama_batch_
+@@ -6192,6 +6248,71 @@ int32_t llama_process(llama_context * ctx, llama_process_type type, llama_batch_
      return -1;
  }
  
@@ -861,10 +861,10 @@ index 7a2918a0e..1af5f55b3 100644
  // ext
  //
 diff --git a/src/llama-context.h b/src/llama-context.h
-index 7d04ea0e6..550dc4a6f 100644
+index 28e2f7817..eb7fa5d6e 100644
 --- a/src/llama-context.h
 +++ b/src/llama-context.h
-@@ -12,6 +12,7 @@
+@@ -11,6 +11,7 @@
  
  #include "ggml-cpp.h"
  #include "ggml-opt.h"
@@ -872,7 +872,7 @@ index 7d04ea0e6..550dc4a6f 100644
  
  #include <array>
  #include <map>
-@@ -555,6 +556,9 @@ private:
+@@ -578,6 +579,9 @@ private:
      // true after the prism.hadamard coverage check passes on a reserved graph
      bool hadamard_verified = false;
  
@@ -883,10 +883,10 @@ index 7d04ea0e6..550dc4a6f 100644
      mutable int64_t t_start_us  = 0;
      mutable int64_t t_load_us   = 0;
 diff --git a/src/llama-ext.h b/src/llama-ext.h
-index 8b5e97dea..ee7eec113 100644
+index 172774b22..190fe5c6b 100644
 --- a/src/llama-ext.h
 +++ b/src/llama-ext.h
-@@ -259,3 +259,9 @@ LLAMA_API uint32_t llama_model_n_tokens_delay(const struct llama_model * model);
+@@ -278,3 +278,9 @@ LLAMA_API uint32_t llama_model_n_tokens_delay(const struct llama_model * model);
  
  // each sequence is paired with an unconditional one at n_seq_max / 2 + seq_id, in a unified KV cache
  LLAMA_API bool llama_model_classifier_free_guidance(const struct llama_model * model);
@@ -897,7 +897,7 @@ index 8b5e97dea..ee7eec113 100644
 +LLAMA_API bool llama_ablate_configure(const char * profile_path, float strength, bool gated, bool norm_preserve, bool mid_layer, uint32_t max_rank, int32_t layer_start, int32_t layer_end);
 +LLAMA_API int  llama_ablate_get_status(char * buf, size_t buf_size);
 diff --git a/src/llama-graph.cpp b/src/llama-graph.cpp
-index 9deac42fc..e01a344c9 100644
+index 709bdd7f8..53fdef6e5 100644
 --- a/src/llama-graph.cpp
 +++ b/src/llama-graph.cpp
 @@ -1,4 +1,5 @@
@@ -906,7 +906,7 @@ index 9deac42fc..e01a344c9 100644
  
  #include "llama-impl.h"
  #include "llama-model.h"
-@@ -1920,6 +1921,7 @@ llm_graph_context::llm_graph_context(const llm_graph_params & params) :
+@@ -1811,6 +1812,7 @@ llm_graph_context::llm_graph_context(const llm_graph_params & params) :
      sched            (params.sched),
      backend_cpu      (params.backend_cpu),
      cvec             (params.cvec),
@@ -914,7 +914,7 @@ index 9deac42fc..e01a344c9 100644
      loras            (params.loras),
      mctx             (params.mctx),
      cross            (params.cross),
-@@ -1955,7 +1957,20 @@ void llm_graph_context::cb(ggml_tensor * cur, const char * name, int il) const {
+@@ -1846,7 +1848,20 @@ void llm_graph_context::cb(ggml_tensor * cur, const char * name, int il) const {
  ggml_tensor * llm_graph_context::build_cvec(
           ggml_tensor * cur,
                   int   il) const {
@@ -936,7 +936,7 @@ index 9deac42fc..e01a344c9 100644
  }
  
  ggml_tensor * llm_graph_context::build_hadamard_input(
-@@ -2233,6 +2248,10 @@ ggml_tensor * llm_graph_context::build_norm(
+@@ -2124,6 +2139,10 @@ ggml_tensor * llm_graph_context::build_norm(
           ggml_tensor * mb,
         llm_norm_type   type,
                   int   il) const {
@@ -948,7 +948,7 @@ index 9deac42fc..e01a344c9 100644
          case LLM_NORM:       cur = ggml_norm    (ctx0, cur, hparams.f_norm_eps);     break;
          case LLM_NORM_RMS:   cur = ggml_rms_norm(ctx0, cur, hparams.f_norm_rms_eps); break;
 diff --git a/src/llama-graph.h b/src/llama-graph.h
-index 4fa75ba45..ef4b47464 100644
+index 91f806d51..658ea58b2 100644
 --- a/src/llama-graph.h
 +++ b/src/llama-graph.h
 @@ -102,6 +102,8 @@ struct llama_cross {
@@ -960,7 +960,7 @@ index 4fa75ba45..ef4b47464 100644
  struct llm_graph_params;
  
  //
-@@ -934,6 +936,8 @@ struct llm_graph_params {
+@@ -903,6 +905,8 @@ struct llm_graph_params {
      ggml_backend_t backend_cpu;
  
      const llama_adapter_cvec     * cvec;
@@ -969,7 +969,7 @@ index 4fa75ba45..ef4b47464 100644
      const llama_adapter_loras    * loras;
      const llama_memory_context_i * mctx;
      const llama_cross            * cross;
-@@ -1063,6 +1067,8 @@ struct llm_graph_params {
+@@ -1016,6 +1020,8 @@ struct llm_graph_params {
              model == other.model &&
              gtype == other.gtype &&
              cvec  == other.cvec  &&
@@ -978,7 +978,7 @@ index 4fa75ba45..ef4b47464 100644
              loras == other.loras &&
              cross == other.cross;
      }
-@@ -1233,6 +1239,7 @@ struct llm_graph_context {
+@@ -1193,6 +1199,7 @@ struct llm_graph_context {
      ggml_backend_t backend_cpu; // TODO: needed by build_attn_mha, figure out a way to remove?
  
      const llama_adapter_cvec     * cvec;
@@ -986,7 +986,7 @@ index 4fa75ba45..ef4b47464 100644
      const llama_adapter_loras    * loras;
      const llama_memory_context_i * mctx;
      const llama_cross            * cross;
-@@ -1278,6 +1285,10 @@ struct llm_graph_context {
+@@ -1238,6 +1245,10 @@ struct llm_graph_context {
               ggml_tensor * cur,
                       int   il) const;
  
@@ -998,10 +998,10 @@ index 4fa75ba45..ef4b47464 100644
      ggml_tensor * build_hadamard_input(
                ggml_tensor * w,
 diff --git a/src/models/deepseek41.cpp b/src/models/deepseek41.cpp
-index 5e4cc98f4..0f6a1d466 100644
+index 158f957b5..ca2580abc 100644
 --- a/src/models/deepseek41.cpp
 +++ b/src/models/deepseek41.cpp
-@@ -1197,6 +1197,7 @@ llama_model_deepseek41::graph::graph(const llm_graph_params & params) :
+@@ -1171,6 +1171,7 @@ llama_model_deepseek41::graph::graph(const llm_graph_params & params) :
          cur = build_attention41(model, inp_dsv4, cur, inp_pos, cand_pin, il);
  
          inpL = build_hc_post(cur, residual, attn_mix.post, attn_mix.comb, il);
@@ -1022,10 +1022,10 @@ index 847174643..9149faa10 100644
          hc_mix ffn_mix = build_hc_mix(res_hc,
                  model.layers[il].hc_ffn_norm,
 diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
-index 3bae46d34..148325553 100644
+index 4cdc5b11e..d47ade850 100644
 --- a/tools/server/server-context.cpp
 +++ b/tools/server/server-context.cpp
-@@ -8066,6 +8066,83 @@ void server_routes::init_routes() {
+@@ -7397,6 +7397,83 @@ void server_routes::init_routes() {
          return res;
      };
  
@@ -1110,10 +1110,10 @@ index 3bae46d34..148325553 100644
          auto res = create_response();
  
 diff --git a/tools/server/server-context.h b/tools/server/server-context.h
-index 8e68a5fdf..b6681bdb4 100644
+index cc941905d..6c3a79091 100644
 --- a/tools/server/server-context.h
 +++ b/tools/server/server-context.h
-@@ -146,6 +146,10 @@ struct server_routes {
+@@ -145,6 +145,10 @@ struct server_routes {
      server_http_context::handler_t post_systemone;
      server_http_context::handler_t get_lora_adapters;
      server_http_context::handler_t post_lora_adapters;
@@ -1125,10 +1125,10 @@ index 8e68a5fdf..b6681bdb4 100644
      // to be used in router mode
      json get_model_info() const;
 diff --git a/tools/server/server.cpp b/tools/server/server.cpp
-index 7bef00e99..9dccfdc48 100644
+index 3e2cc1484..16fd34908 100644
 --- a/tools/server/server.cpp
 +++ b/tools/server/server.cpp
-@@ -497,6 +497,11 @@ static void server_register_routes(server_http_context & ctx_http, server_routes
+@@ -496,6 +496,11 @@ static void server_register_routes(server_http_context & ctx_http, server_routes
      // observer that does not own the request can meter PP and TG directly
      ctx_http.get("/events/sse", ex_wrapper(handle_engine_events_sse));
      ctx_http.post("/shutdown",  ex_wrapper(handle_shutdown));

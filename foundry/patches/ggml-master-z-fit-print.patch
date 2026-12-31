@@ -1,8 +1,8 @@
 diff --git a/common/arg.cpp b/common/arg.cpp
-index 2492d23b8..4e9f10df0 100644
+index 29fabd1db..c061e21b5 100644
 --- a/common/arg.cpp
 +++ b/common/arg.cpp
-@@ -1804,7 +1804,7 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
+@@ -1823,7 +1823,7 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
          [](common_params & params, bool value) {
              params.kv_unified = value;
          }
@@ -11,7 +11,7 @@ index 2492d23b8..4e9f10df0 100644
      add_opt(common_arg(
          {"--kv-offload-dir"}, "DIR",
          "keep the K/V of sparse attention layers in a file in DIR, mapped to host memory (errors on unsupported models; Linux and macOS only, default: off)",
-@@ -3025,13 +3025,18 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
+@@ -3044,13 +3044,18 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
          }
      ).set_env("LLAMA_ARG_FIT"));
      add_opt(common_arg(
@@ -35,7 +35,7 @@ index 2492d23b8..4e9f10df0 100644
              } else {
                  throw std::runtime_error(
                      string_format("error: unknown value for --fit-print: '%s'\n", value.c_str()));
-@@ -4384,14 +4389,14 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
+@@ -4403,14 +4408,14 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
          "override tensor buffer type for draft model", [](common_params & params, const std::string & value) {
              parse_tensor_buffer_overrides(value, params.speculative.draft.tensor_buft_overrides);
          }
@@ -52,7 +52,7 @@ index 2492d23b8..4e9f10df0 100644
      add_opt(common_arg(
          {"--spec-draft-n-cpu-moe", "--spec-draft-ncmoe", "-ncmoed", "--n-cpu-moe-draft"}, "N",
          "keep the Mixture of Experts (MoE) weights of the first N layers in the CPU for the draft model",
-@@ -4401,7 +4406,7 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
+@@ -4420,7 +4425,7 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
              }
              llm_add_n_cpu_ffn_overrides(value, LLM_FFN_EXPS_REGEX, params.speculative.draft.tensor_buft_overrides);
          }
@@ -61,9 +61,9 @@ index 2492d23b8..4e9f10df0 100644
  
      add_opt(common_arg(
          {"--spec-draft-n-max"}, "N",
-@@ -4412,14 +4417,14 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
-             }
+@@ -4432,14 +4437,14 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
              params.speculative.draft.n_max = value;
+             params.speculative.draft.n_max_explicit = true;
          }
 -    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_LOOKUP, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}).set_env("LLAMA_ARG_SPEC_DRAFT_N_MAX"));
 +    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_LOOKUP, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI, LLAMA_EXAMPLE_FIT_PARAMS}).set_env("LLAMA_ARG_SPEC_DRAFT_N_MAX"));
@@ -78,7 +78,7 @@ index 2492d23b8..4e9f10df0 100644
      add_opt(common_arg(
          {"--spec-draft-n-ubatch"}, "N",
          string_format("physical maximum batch size of the draft context, use a smaller value to spare VRAM (default: %d - same as --n-ubatch)", params.speculative.draft.n_ubatch),
-@@ -4429,7 +4434,7 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
+@@ -4449,7 +4454,7 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
              }
              params.speculative.draft.n_ubatch = value;
          }
@@ -87,7 +87,7 @@ index 2492d23b8..4e9f10df0 100644
      add_opt(common_arg(
          {"--spec-synth-len"}, "L",
          "target mean synthetic acceptance length, including the target token (benchmarking only)",
-@@ -4469,14 +4474,14 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
+@@ -4489,14 +4494,14 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
          [](common_params & params, const std::string & value) {
              params.speculative.draft.p_split = std::stof(value);
          }
@@ -104,7 +104,7 @@ index 2492d23b8..4e9f10df0 100644
      add_opt(common_arg(
          {"--spec-draft-backend-sampling"},
          {"--no-spec-draft-backend-sampling"},
-@@ -4485,7 +4490,7 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
+@@ -4505,7 +4510,7 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
          [](common_params & params, bool value) {
              params.speculative.draft.backend_sampling = value;
          }
@@ -113,7 +113,7 @@ index 2492d23b8..4e9f10df0 100644
      add_opt(common_arg(
          {"--spec-draft-sampling"}, "{greedy,probabilistic}",
          string_format("how the draft is sampled: greedy takes its argmax, probabilistic samples it and has "
-@@ -4500,7 +4505,7 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
+@@ -4520,7 +4525,7 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
                  throw std::invalid_argument("invalid value, must be one of: greedy, probabilistic");
              }
          }
@@ -122,7 +122,7 @@ index 2492d23b8..4e9f10df0 100644
      add_opt(common_arg(
          {"--spec-draft-device", "-devd", "--device-draft"}, "<dev1,dev2,..>",
          "comma-separated list of devices to use for offloading the draft model (none = don't offload, default: follows --device)\n"
-@@ -4508,7 +4513,7 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
+@@ -4528,7 +4533,7 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
          [](common_params & params, const std::string & value) {
              params.speculative.draft.devices = parse_device_list(value);
          }
@@ -131,7 +131,7 @@ index 2492d23b8..4e9f10df0 100644
      GGML_ASSERT(params.speculative.draft.n_gpu_layers < 0); // string_format would need to be extended for a default >= 0
      add_opt(common_arg(
          {"--spec-draft-ngl", "-ngld", "--gpu-layers-draft", "--n-gpu-layers-draft"}, "N",
-@@ -4528,7 +4533,7 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
+@@ -4548,7 +4553,7 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
                  fprintf(stderr, "warning: consult docs/build.md for compilation instructions\n");
              }
          }
@@ -140,7 +140,7 @@ index 2492d23b8..4e9f10df0 100644
      add_opt(common_arg(
          {"--spec-draft-model", "-md", "--model-draft"}, "FNAME",
          "draft model for speculative decoding (default: unused)",
-@@ -4536,7 +4541,7 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
+@@ -4556,7 +4561,7 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
              params.speculative.draft.mparams.path = value;
              params.speculative.draft.mparams.hf_file = value; // will be used if --spec-draft-hf is set
          }
@@ -149,7 +149,7 @@ index 2492d23b8..4e9f10df0 100644
      add_opt(common_arg(
          {"--spec-type"}, common_speculative_all_types_str(),
          string_format("comma-separated list of types of speculative decoding to use (default: %s)\n",
-@@ -4546,7 +4551,7 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
+@@ -4566,7 +4571,7 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
              auto types = common_speculative_types_from_names(types_str);
              params.speculative.types.insert(params.speculative.types.end(), types.begin(), types.end());
          }
@@ -159,10 +159,10 @@ index 2492d23b8..4e9f10df0 100644
          {"--spec-ngram-mod-n-min"}, "N",
          string_format("minimum number of ngram tokens to use for ngram-based speculative decoding (default: %d)", params.speculative.ngram_mod.n_min),
 diff --git a/common/common.h b/common/common.h
-index 8eded7ed8..dcb8311e6 100644
+index 274c3a8f5..865d52892 100644
 --- a/common/common.h
 +++ b/common/common.h
-@@ -513,6 +513,7 @@ struct common_params {
+@@ -515,6 +515,7 @@ struct common_params {
      float   tensor_split[128]  = {0};   // how split tensors should be distributed across GPUs
      bool    fit_params         = true;  // whether to fit unset model/context parameters to free device memory
      bool    fit_params_print   = false; // print the estimated required memory to run the model
@@ -798,10 +798,10 @@ index 71e80aa61..fae1e49bf 100644
      GGML_ASSERT(ggml_backend_buffer_is_meta(tensor->buffer));
      ggml_backend_meta_buffer_context * buf_ctx = (ggml_backend_meta_buffer_context *) tensor->buffer->context;
 diff --git a/src/llama-context.cpp b/src/llama-context.cpp
-index 16893a487..928d9bc4d 100644
+index f23cc68b8..3357595d3 100644
 --- a/src/llama-context.cpp
 +++ b/src/llama-context.cpp
-@@ -16,14 +16,17 @@
+@@ -19,14 +19,17 @@
  #include "llama.h"
  
  #include <algorithm>
@@ -819,7 +819,7 @@ index 16893a487..928d9bc4d 100644
  
  //
  // llama_context
-@@ -1363,6 +1366,9 @@ void llama_context::sched_reserve() {
+@@ -1447,6 +1450,9 @@ void llama_context::sched_reserve() {
          if (!gf) {
              throw std::runtime_error("failed to allocate compute pp buffers");
          }
@@ -829,7 +829,7 @@ index 16893a487..928d9bc4d 100644
      }
  
      for (size_t i = 0; i < backend_ptrs.size(); ++i) {
-@@ -4836,19 +4842,343 @@ llama_memory_breakdown llama_context::memory_breakdown() const {
+@@ -5197,19 +5203,343 @@ llama_memory_breakdown llama_context::memory_breakdown() const {
          for (size_t i = 0; i < backends.size(); ++i) {
              ggml_backend_t             backend = backends[i].get();
              ggml_backend_buffer_type_t buft    = ggml_backend_sched_get_buffer_type(sched.get(), backend);
@@ -1175,7 +1175,7 @@ index 16893a487..928d9bc4d 100644
  llama_test_moe_cache_borrow_info llama_context::moe_cache_borrow_info(ggml_backend_dev_t dev) const {
      return moe_cache ? moe_cache->borrow_info(dev) : llama_test_moe_cache_borrow_info{};
  }
-@@ -5904,6 +6234,22 @@ llama_memory_breakdown llama_get_memory_breakdown(const struct llama_context * c
+@@ -6330,6 +6660,22 @@ llama_memory_breakdown llama_get_memory_breakdown(const struct llama_context * c
      return ctx->memory_breakdown();
  }
  
@@ -1199,10 +1199,10 @@ index 16893a487..928d9bc4d 100644
      return ctx->moe_cache_borrow_info(dev);
  }
 diff --git a/src/llama-context.h b/src/llama-context.h
-index 842069cfc..c26a861d8 100644
+index 7c3ac2a7d..e521d217c 100644
 --- a/src/llama-context.h
 +++ b/src/llama-context.h
-@@ -59,6 +59,8 @@ struct llama_context {
+@@ -60,6 +60,8 @@ struct llama_context {
      //   - etc.
      void sched_reserve();
  
@@ -1211,7 +1211,7 @@ index 842069cfc..c26a861d8 100644
      void synchronize();
  
      const llama_model   & get_model()   const;
-@@ -226,6 +228,12 @@ struct llama_context {
+@@ -230,6 +232,12 @@ struct llama_context {
      // whether this context allows sched_shared_parent, as the parent or as the child
      bool sched_shareable() const;
  
@@ -1224,7 +1224,7 @@ index 842069cfc..c26a861d8 100644
      //
      // training
      //
-@@ -560,4 +568,9 @@ private:
+@@ -598,4 +606,9 @@ private:
      mutable int32_t n_reused = 0; // number of times the previous graph was reused
  
      std::unique_ptr<llama_reap_collector> reap_collector;
@@ -1235,10 +1235,10 @@ index 842069cfc..c26a861d8 100644
 +    uint32_t bw_repack_floor_gib = 12;
  };
 diff --git a/src/llama-ext.h b/src/llama-ext.h
-index 1f4e13c11..9d259cacf 100644
+index 190fe5c6b..28bb371d6 100644
 --- a/src/llama-ext.h
 +++ b/src/llama-ext.h
-@@ -146,8 +146,17 @@ LLAMA_API size_t llama_model_lazy_size(const struct llama_model * model);
+@@ -157,8 +157,17 @@ LLAMA_API size_t llama_model_lazy_size(const struct llama_model * model);
  
  LLAMA_API ggml_backend_dev_t llama_model_get_device(const struct llama_model * model, int i);
  
@@ -1290,10 +1290,10 @@ index 80099e76a..8f7c17458 100644
      }
      return ret;
 diff --git a/src/llama-model.cpp b/src/llama-model.cpp
-index 0b2505554..62d08cc54 100644
+index cf495a936..bdcb25386 100644
 --- a/src/llama-model.cpp
 +++ b/src/llama-model.cpp
-@@ -2735,11 +2735,28 @@ std::map<ggml_backend_buffer_type_t, size_t> llama_model::memory_breakdown() con
+@@ -2737,11 +2737,28 @@ std::map<ggml_backend_buffer_type_t, size_t> llama_model::memory_breakdown() con
              ggml_backend_buffer_t buf = bufs[0].get();
              GGML_ASSERT(ggml_backend_buffer_get_base(buf) == nullptr);
              ggml_backend_buffer_type_t buft = ggml_backend_buffer_get_type(buf);
@@ -1324,7 +1324,7 @@ index 0b2505554..62d08cc54 100644
              }
          }
      }
-@@ -3872,6 +3889,10 @@ ggml_backend_dev_t llama_model_get_device(const struct llama_model * model, int
+@@ -3874,6 +3891,10 @@ ggml_backend_dev_t llama_model_get_device(const struct llama_model * model, int
      return model->devices[i].dev;
  }
  
