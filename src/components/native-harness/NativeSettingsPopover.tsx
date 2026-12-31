@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import type {
-  NativeHarnessStatus,
-  NativePolicyMode,
-  NativeSwarmMode,
-  NativeToolPackPolicy,
+import {
+  nativeHarnessMcpList,
+  nativeHarnessMcpReload,
+  nativeHarnessMcpSave,
+  type NativeHarnessStatus,
+  type NativeMcpServerConfig,
+  type NativePolicyMode,
+  type NativeSwarmMode,
+  type NativeToolPackPolicy,
 } from "../../lib/nativeHarnessClient";
 import styles from "./NativeSettingsPopover.module.css";
 
@@ -36,7 +40,21 @@ const PACK_ITEMS: Array<{ key: keyof NativeToolPackPolicy; label: string }> = [
   { key: "winDiag", label: "WIN-DIAG" },
   { key: "winAdmin", label: "WIN-MAINT" },
   { key: "web", label: "WEB" },
+  { key: "mcp", label: "MCP" },
+  { key: "browser", label: "BROWSER" },
   { key: "swarm", label: "FLUX" },
+];
+
+type SecretStatusLite = {
+  key: string;
+  configured: boolean;
+  preview?: string | null;
+};
+
+const CLOUD_KEY_ITEMS: Array<{ key: string; label: string; placeholder: string }> = [
+  { key: "openai_api_key", label: "OPENAI", placeholder: "sk-..." },
+  { key: "anthropic_api_key", label: "ANTHROPIC", placeholder: "sk-ant-..." },
+  { key: "gemini_api_key", label: "GEMINI", placeholder: "AIza..." },
 ];
 
 type Props = {
@@ -76,7 +94,99 @@ export default function NativeSettingsPopover({
 }: Props) {
   const [open, setOpen] = useState(false);
   const [braveKeyInput, setBraveKeyInput] = useState("");
+  const [cloudKeyInputs, setCloudKeyInputs] = useState<Record<string, string>>({});
+  const [cloudKeyConfigured, setCloudKeyConfigured] = useState<Record<string, boolean>>({});
+  const [mcpConfigs, setMcpConfigs] = useState<NativeMcpServerConfig[]>([]);
+  const [mcpStatus, setMcpStatus] = useState<string | null>(null);
+  const [mcpBusy, setMcpBusy] = useState(false);
+  const [newMcpId, setNewMcpId] = useState("");
+  const [newMcpType, setNewMcpType] = useState<"http" | "stdio">("http");
+  const [newMcpUrl, setNewMcpUrl] = useState("");
+  const [newMcpCmd, setNewMcpCmd] = useState("");
+  const [newMcpArgs, setNewMcpArgs] = useState("");
   const rootRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    void nativeHarnessMcpList()
+      .then((list) => {
+        if (!cancelled) setMcpConfigs(list);
+      })
+      .catch(() => {});
+    void invoke<SecretStatusLite[]>("list_app_secrets")
+      .then((list) => {
+        if (cancelled) return;
+        const map: Record<string, boolean> = {};
+        for (const item of list) {
+          map[item.key] = item.configured;
+        }
+        setCloudKeyConfigured(map);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  const handleAddMcp = () => {
+    const id = newMcpId.trim();
+    if (!id) return;
+    if (mcpConfigs.some((s) => s.id === id)) {
+      setMcpStatus(`Server '${id}' already exists.`);
+      return;
+    }
+    let transport: NativeMcpServerConfig["transport"];
+    if (newMcpType === "http") {
+      const endpoint_url = newMcpUrl.trim();
+      if (!endpoint_url) return;
+      transport = { type: "http", endpoint_url };
+    } else {
+      const command = newMcpCmd.trim();
+      if (!command) return;
+      const args = newMcpArgs
+        .trim()
+        .split(/\s+/)
+        .filter((a) => a.length > 0);
+      transport = { type: "stdio", command, args };
+    }
+    setMcpConfigs((prev) => [...prev, { id, enabled: true, requireApproval: false, transport }]);
+    setNewMcpId("");
+    setNewMcpUrl("");
+    setNewMcpCmd("");
+    setNewMcpArgs("");
+    setMcpStatus("Unsaved changes.");
+  };
+
+  const handleSaveMcp = async () => {
+    setMcpBusy(true);
+    setMcpStatus(null);
+    try {
+      await nativeHarnessMcpSave(mcpConfigs);
+      setMcpStatus("Saved.");
+    } catch (err) {
+      setMcpStatus(String(err));
+    } finally {
+      setMcpBusy(false);
+    }
+  };
+
+  const handleReloadMcp = async () => {
+    setMcpBusy(true);
+    setMcpStatus(null);
+    try {
+      const report = await nativeHarnessMcpReload();
+      setMcpStatus(
+        report.errors.length > 0
+          ? `Reloaded (${report.registeredTools} tools, ${report.errors.length} err)`
+          : `Reloaded (${report.registeredTools} tools).`,
+      );
+    } catch (err) {
+      setMcpStatus(String(err));
+    } finally {
+      setMcpBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -261,6 +371,197 @@ export default function NativeSettingsPopover({
               )}
             </div>
           )}
+
+          <div className={styles.section}>
+            <div className={styles.sectionLabel}>
+              <span>MCP SERVERS</span>
+              <span>{mcpConfigs.length}</span>
+            </div>
+            {mcpConfigs.length > 0 && (
+              <div className={styles.mcpList}>
+                {mcpConfigs.map((srv) => (
+                  <div key={srv.id} className={styles.mcpItem}>
+                    <div className={styles.mcpMeta}>
+                      <span className={styles.mcpId}>{srv.id}</span>
+                      <span className={styles.mcpType}>
+                        {srv.transport.type.toUpperCase()} ·{" "}
+                        {srv.transport.type === "http"
+                          ? srv.transport.endpoint_url
+                          : srv.transport.command}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className={`${styles.keyBtn} ${srv.enabled ? styles.segBtnActive : ""}`}
+                      onClick={() => {
+                        setMcpConfigs((prev) =>
+                          prev.map((item) =>
+                            item.id === srv.id ? { ...item, enabled: !item.enabled } : item,
+                          ),
+                        );
+                        setMcpStatus("Unsaved changes.");
+                      }}
+                    >
+                      {srv.enabled ? "ON" : "OFF"}
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.keyBtn}
+                      title={`Remove ${srv.id}`}
+                      onClick={() => {
+                        setMcpConfigs((prev) => prev.filter((item) => item.id !== srv.id));
+                        setMcpStatus("Unsaved changes.");
+                      }}
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className={styles.mcpAddRow}>
+              <input
+                type="text"
+                className={styles.keyInput}
+                placeholder="Server id"
+                value={newMcpId}
+                onChange={(e) => setNewMcpId(e.target.value)}
+              />
+              <select
+                className={styles.mcpSelect}
+                aria-label="MCP transport type"
+                value={newMcpType}
+                onChange={(e) => setNewMcpType(e.target.value === "stdio" ? "stdio" : "http")}
+              >
+                <option value="http">HTTP</option>
+                <option value="stdio">STDIO</option>
+              </select>
+            </div>
+            {newMcpType === "http" ? (
+              <div className={styles.keyRow}>
+                <input
+                  type="text"
+                  className={styles.keyInput}
+                  placeholder="http://127.0.0.1:8000/mcp"
+                  value={newMcpUrl}
+                  onChange={(e) => setNewMcpUrl(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className={styles.keyBtn}
+                  disabled={!newMcpId.trim() || !newMcpUrl.trim()}
+                  onClick={handleAddMcp}
+                >
+                  ADD
+                </button>
+              </div>
+            ) : (
+              <div className={styles.mcpStdioStack}>
+                <input
+                  type="text"
+                  className={styles.keyInput}
+                  placeholder="Command (e.g. npx)"
+                  value={newMcpCmd}
+                  onChange={(e) => setNewMcpCmd(e.target.value)}
+                />
+                <div className={styles.keyRow}>
+                  <input
+                    type="text"
+                    className={styles.keyInput}
+                    placeholder="Args (space-separated)"
+                    value={newMcpArgs}
+                    onChange={(e) => setNewMcpArgs(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className={styles.keyBtn}
+                    disabled={!newMcpId.trim() || !newMcpCmd.trim()}
+                    onClick={handleAddMcp}
+                  >
+                    ADD
+                  </button>
+                </div>
+              </div>
+            )}
+            <div className={styles.mcpActions}>
+              <button
+                type="button"
+                className={styles.keyBtn}
+                disabled={mcpBusy}
+                onClick={() => void handleSaveMcp()}
+              >
+                SAVE
+              </button>
+              <button
+                type="button"
+                className={styles.keyBtn}
+                disabled={mcpBusy}
+                onClick={() => void handleReloadMcp()}
+              >
+                RELOAD
+              </button>
+              {mcpStatus && <span className={styles.mcpStatus}>{mcpStatus}</span>}
+            </div>
+          </div>
+
+          <div className={styles.section}>
+            <div className={styles.sectionLabel}>
+              <span>CLOUD ADVISER KEYS</span>
+              <span>OS VAULT</span>
+            </div>
+            {CLOUD_KEY_ITEMS.map(({ key, label, placeholder }) => {
+              const configured = Boolean(cloudKeyConfigured[key]);
+              const val = cloudKeyInputs[key] ?? "";
+              return (
+                <div key={key} className={styles.keyRow}>
+                  <span className={styles.keyLabel}>{label}</span>
+                  <input
+                    type="password"
+                    className={styles.keyInput}
+                    placeholder={configured ? "Saved" : placeholder}
+                    value={val}
+                    onChange={(e) =>
+                      setCloudKeyInputs((prev) => ({ ...prev, [key]: e.target.value }))
+                    }
+                  />
+                  <button
+                    type="button"
+                    className={styles.keyBtn}
+                    disabled={!val.trim()}
+                    onClick={() => {
+                      const trimmed = val.trim();
+                      if (!trimmed) return;
+                      void invoke("set_app_secret", { key, value: trimmed })
+                        .then(() => {
+                          setCloudKeyInputs((prev) => ({ ...prev, [key]: "" }));
+                          setCloudKeyConfigured((prev) => ({ ...prev, [key]: true }));
+                          onBraveKeyChanged();
+                        })
+                        .catch(() => {});
+                    }}
+                  >
+                    SAVE
+                  </button>
+                  {configured && (
+                    <button
+                      type="button"
+                      className={styles.keyBtn}
+                      onClick={() => {
+                        void invoke("delete_app_secret", { key })
+                          .then(() => {
+                            setCloudKeyConfigured((prev) => ({ ...prev, [key]: false }));
+                            onBraveKeyChanged();
+                          })
+                          .catch(() => {});
+                      }}
+                    >
+                      CLR
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
 
           <div className={styles.actionRow}>
             <button

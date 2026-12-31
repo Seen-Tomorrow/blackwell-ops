@@ -17,6 +17,10 @@
  *       cancel          : long turn -> click CANCEL -> verify slot idle
  *       steer           : active turn -> send mid-turn STEER -> verify steer injected
  *       swarm           : multi-file parallel spawn_agents -> wait_agents -> metrics
+ *       plan-handoff    : /plan -> Plan Review card -> click PROCEED -> verify edit
+ *       bg-task         : background daemon task -> TASKS popover -> click KILL
+ *       ask-question    : ask_question tool -> Question card -> select option -> SUBMIT
+ *       audio-media     : stage WAV audio via IPC -> verify audio chip & capability hint
  *       all             : runs coding, checkpoint-undo, approval, win-diag, cancel, swarm
  *       custom          : run any --prompt against --workspace
  *
@@ -307,8 +311,30 @@ async function sendPromptViaUi(cdp, promptText) {
   })()`);
 }
 
-async function waitForTurnCompletion(cdp, { autoApprove = null, maxMs = timeoutMs } = {}) {
+function makeTinyWav(durationMs = 200, sampleRate = 8000) {
+  const numSamples = Math.max(16, Math.floor((sampleRate * durationMs) / 1000));
+  const dataBytes = numSamples * 2;
+  const buf = Buffer.alloc(44 + dataBytes);
+  buf.write("RIFF", 0);
+  buf.writeUInt32LE(36 + dataBytes, 4);
+  buf.write("WAVE", 8);
+  buf.write("fmt ", 12);
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20); // PCM
+  buf.writeUInt16LE(1, 22); // mono
+  buf.writeUInt32LE(sampleRate, 24);
+  buf.writeUInt32LE(sampleRate * 2, 28);
+  buf.writeUInt16LE(2, 32);
+  buf.writeUInt16LE(16, 34);
+  buf.write("data", 36);
+  buf.writeUInt32LE(dataBytes, 40);
+  return buf;
+}
+
+async function waitForTurnCompletion(cdp, { autoApprove = null, autoProceedPlan = false, autoAnswerQuestion = false, maxMs = timeoutMs } = {}) {
   let approvalsHandled = 0;
+  let planReviewsHandled = 0;
+  let questionsHandled = 0;
   // Wait briefly for status to enter active (or finish fast).
   await sleep(300);
 
@@ -317,12 +343,16 @@ async function waitForTurnCompletion(cdp, { autoApprove = null, maxMs = timeoutM
       const state = await cdp.evalJson(`(() => {
         const ws = document.querySelector('[data-native-workspace]');
         const banner = document.querySelector('[data-native-approval-banner]');
+        const planCard = document.querySelector('[data-native-plan-review]');
+        const qCard = document.querySelector('[data-native-question-card]');
         const err = ws?.querySelector('[class*="noticeError"]')?.textContent ?? null;
         return {
           status: ws?.getAttribute('data-native-status') ?? 'idle',
           subagents: Number(ws?.getAttribute('data-native-subagent-count') ?? '0'),
           hasApproval: Boolean(banner),
           approvalText: banner?.textContent?.trim() ?? null,
+          hasPlanReview: Boolean(planCard),
+          hasQuestion: Boolean(qCard),
           errorBanner: err,
         };
       })()`);
@@ -338,8 +368,29 @@ async function waitForTurnCompletion(cdp, { autoApprove = null, maxMs = timeoutM
         return false;
       }
 
+      if (state.hasPlanReview && autoProceedPlan) {
+        planReviewsHandled += 1;
+        console.log("[e2e] Plan Review card detected -> clicking PROCEED");
+        await cdp.evalJson(`document.querySelector('[data-native-plan-proceed]')?.click()`);
+        await sleep(300);
+        return false;
+      }
+
+      if (state.hasQuestion && autoAnswerQuestion) {
+        questionsHandled += 1;
+        console.log("[e2e] Question card detected -> selecting first option and clicking SUBMIT");
+        await cdp.evalJson(`(() => {
+          const card = document.querySelector('[data-native-question-card]');
+          const firstInput = card?.querySelector('input[type="radio"], input[type="checkbox"]');
+          if (firstInput) firstInput.click();
+          card?.querySelector('[data-native-question-submit]')?.click();
+        })()`);
+        await sleep(300);
+        return false;
+      }
+
       if (state.status === "idle") {
-        return { ...state, approvalsHandled };
+        return { ...state, approvalsHandled, planReviewsHandled, questionsHandled };
       }
       return false;
     },
@@ -351,7 +402,7 @@ async function waitForTurnCompletion(cdp, { autoApprove = null, maxMs = timeoutM
   const errorBanner = await cdp.evalJson(
     `document.querySelector('[data-native-workspace] [class*="noticeError"]')?.textContent ?? null`,
   );
-  return { approvalsHandled, errorBanner };
+  return { approvalsHandled, planReviewsHandled, questionsHandled, errorBanner };
 }
 
 function makeSandbox(name) {
@@ -541,6 +592,112 @@ async function runScenario(cdp, seats, name) {
       if (!a.includes("ALPHA=42") || !b.includes("BETA=84")) {
         throw new Error(`Expected ALPHA=42 and BETA=84; got alpha=${a.trim()} beta=${b.trim()}`);
       }
+    } else if (name === "plan-handoff") {
+      sandbox = makeSandbox("plan-handoff");
+      const target = path.join(sandbox, "plan_target.txt");
+      fs.writeFileSync(target, "STATE=before\n", "utf8");
+      await setUiControls(cdp, { policy: "allow", swarmMode: values["swarm-mode"] });
+      sessionId = await createAndSelectSession(cdp, sandbox, brainSeat.seatId);
+      await sendPromptViaUi(
+        cdp,
+        "/plan Inspect plan_target.txt, call exit_plan_mode with a 2-step plan to change STATE=before to STATE=after, then after approval edit plan_target.txt and report done.",
+      );
+      const { planReviewsHandled, errorBanner } = await waitForTurnCompletion(cdp, {
+        autoProceedPlan: true,
+        maxMs: Math.max(timeoutMs, 240_000),
+      });
+      if (errorBanner) throw new Error(`UI error banner: ${errorBanner}`);
+      if (planReviewsHandled < 1) {
+        throw new Error("Expected Plan Review card ([data-native-plan-review]) to appear and proceed");
+      }
+      const updated = fs.readFileSync(target, "utf8");
+      if (!updated.includes("STATE=after")) {
+        throw new Error(`Expected plan_target.txt to contain STATE=after, got:\n${updated}`);
+      }
+    } else if (name === "bg-task") {
+      sandbox = makeSandbox("bg-task");
+      await setUiControls(cdp, { policy: "allow", swarmMode: values["swarm-mode"] });
+      sessionId = await createAndSelectSession(cdp, sandbox, brainSeat.seatId);
+      await sendPromptViaUi(
+        cdp,
+        "Run exec_batch with cmds=['ping -n 30 127.0.0.1'], wait_ms_before_async=600, is_daemon=true, then immediately reply with the task id.",
+      );
+      await pollUntil(
+        () => cdp.evalJson(`Boolean(document.querySelector('[data-native-tasks-trigger]'))`),
+        Math.max(timeoutMs, 60_000),
+        400,
+        "TASKS indicator pill ([data-native-tasks-trigger])",
+      );
+      await cdp.evalJson(`document.querySelector('[data-native-tasks-trigger]')?.click()`);
+      await pollUntil(
+        () => cdp.evalJson(`Boolean(document.querySelector('[data-native-task-kill]'))`),
+        10_000,
+        250,
+        "KILL button in background tasks popover",
+      );
+      await cdp.evalJson(`document.querySelector('[data-native-task-kill]')?.click()`);
+      await pollUntil(
+        async () => {
+          const tasks = await cdp.invokeTauri("native_harness_tasks_list", { sessionId });
+          return Array.isArray(tasks) && tasks.every((t) => t.status !== "running");
+        },
+        10_000,
+        300,
+        "background task termination after KILL",
+      );
+      await waitForTurnCompletion(cdp, { maxMs: 60_000 });
+    } else if (name === "ask-question") {
+      sandbox = makeSandbox("ask-question");
+      await setUiControls(cdp, { policy: "readonly", swarmMode: values["swarm-mode"] });
+      sessionId = await createAndSelectSession(cdp, sandbox, brainSeat.seatId);
+      await sendPromptViaUi(
+        cdp,
+        "Call ask_question with one single-select question asking which build profile to use (options: ['debug', 'release']), then echo the chosen option.",
+      );
+      const { questionsHandled, errorBanner } = await waitForTurnCompletion(cdp, {
+        autoAnswerQuestion: true,
+        maxMs: Math.max(timeoutMs, 180_000),
+      });
+      if (errorBanner) throw new Error(`UI error banner: ${errorBanner}`);
+      if (questionsHandled < 1) {
+        throw new Error("Expected ask_question card ([data-native-question-card]) to appear and submit");
+      }
+    } else if (name === "audio-media") {
+      sandbox = makeSandbox("audio-media");
+      const wavPath = path.join(sandbox, "tone.wav");
+      fs.writeFileSync(wavPath, makeTinyWav(200, 8000));
+      const staged = await cdp.invokeTauri("native_harness_stage_media_paths", {
+        paths: [wavPath],
+      });
+      if (!staged?.items?.length || staged.items[0].kind !== "audio") {
+        throw new Error(`Expected staged audio item for tone.wav, got: ${JSON.stringify(staged)}`);
+      }
+      await setUiControls(cdp, { policy: "readonly", swarmMode: values["swarm-mode"] });
+      sessionId = await createAndSelectSession(cdp, sandbox, brainSeat.seatId);
+      const audioSeat = seats.find((s) => s.audio) ?? brainSeat;
+      await cdp.invokeTauri("native_harness_turn_start", {
+        sessionId,
+        userText: "Acknowledge the attached audio file briefly.",
+        seatId: audioSeat.seatId,
+        attachments: [
+          {
+            kind: staged.items[0].kind,
+            mime: staged.items[0].mime,
+            name: staged.items[0].name,
+            sizeBytes: staged.items[0].sizeBytes,
+            source: staged.items[0].source,
+          },
+        ],
+      });
+      await pollUntil(
+        () =>
+          cdp.evalJson(`Boolean(document.querySelector('[data-native-media-kind="audio"]'))`),
+        10_000,
+        250,
+        "rendered audio attachment chip in timeline",
+      );
+      const { errorBanner } = await waitForTurnCompletion(cdp, { maxMs: 90_000 });
+      if (errorBanner) throw new Error(`UI error banner: ${errorBanner}`);
     } else if (name === "custom") {
       const ws = values.workspace ? path.resolve(values.workspace) : makeSandbox("custom");
       const prompt = values.prompt;

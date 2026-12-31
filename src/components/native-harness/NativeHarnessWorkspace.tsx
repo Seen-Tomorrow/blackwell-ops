@@ -26,16 +26,21 @@ import {
   applyNativeAgentEvent,
   buildEntriesFromMessages,
   extractLatestPlanFromMessages,
+  hydrateSubagentsFromTranscripts,
+  isAudioAttachment,
   nativeHarnessCheckpointRevertFile,
   nativeHarnessCheckpointRevertTurn,
   nativeHarnessCheckpointsList,
   nativeHarnessExportMetrics,
+  nativeHarnessListCommands,
   nativeHarnessListFiles,
   nativeHarnessListSeats,
   nativeHarnessMediaPreview,
   nativeHarnessPickMediaFiles,
   nativeHarnessReadClipboardFiles,
   nativeHarnessRespondApproval,
+  nativeHarnessRespondPlanApproval,
+  nativeHarnessRespondQuestion,
   nativeHarnessSessionCompact,
   nativeHarnessSessionCreate,
   nativeHarnessSessionDelete,
@@ -49,21 +54,28 @@ import {
   nativeHarnessStageMediaPaths,
   nativeHarnessStatus,
   nativeHarnessSubagentCancel,
+  nativeHarnessTaskKill,
+  nativeHarnessTasksList,
   nativeHarnessTurnCancel,
   nativeHarnessTurnStart,
   nativeHarnessTurnSteer,
   nativeHarnessVerifyAudit,
   toHarnessThreadStates,
   type NativeApprovalPrompt,
+  type NativeCustomCommandSpec,
   type NativeEventEnvelope,
   type NativeHarnessStatus,
   type NativeMediaAttachment,
+  type NativePlanApprovalPrompt,
   type NativePolicyMode,
+  type NativeQuestionAnswer,
+  type NativeQuestionPrompt,
   type NativeSeatTarget,
   type NativeSessionMeta,
   type NativeSessionView,
   type NativeStagedMediaItem,
   type NativeSwarmMode,
+  type NativeTaskSnapshot,
   type NativeTimelineEntry,
   type NativeToolPackPolicy,
   type NativeTurnCheckpoint,
@@ -93,6 +105,7 @@ type Props = {
 type SlashCommand = {
   cmd: string;
   desc: string;
+  customBody?: string;
 };
 
 const SLASH_COMMANDS: SlashCommand[] = [
@@ -266,6 +279,171 @@ const ApprovalBanner = memo(function ApprovalBanner({
   );
 });
 
+const PlanReviewCard = memo(function PlanReviewCard({
+  req,
+  onRespond,
+}: {
+  req: NativePlanApprovalPrompt;
+  onRespond: (action: "proceed" | "revise" | "cancel", feedback?: string) => void;
+}) {
+  const [feedback, setFeedback] = useState("");
+  return (
+    <div className={styles.reviewCard} data-native-plan-review="">
+      <div className={styles.approvalInfo}>
+        <div className={styles.reviewHeader}>
+          <span className={styles.reviewBadge}>PLAN REVIEW · {req.targetSeatId}</span>
+          <span className={styles.approvalHeadline}>{req.summary || "Plan ready for execution"}</span>
+        </div>
+        {req.plan && <pre className={styles.reviewPlanBody}>{req.plan}</pre>}
+        <input
+          type="text"
+          className={styles.reviewFeedbackInput}
+          placeholder="Optional revision feedback for BRAIN…"
+          value={feedback}
+          onChange={(e) => setFeedback(e.target.value)}
+        />
+      </div>
+      <div className={styles.headerCluster}>
+        <button
+          type="button"
+          className={`${styles.actionBtn} ${styles.primaryBtn}`}
+          data-native-plan-proceed=""
+          onClick={() => onRespond("proceed")}
+        >
+          PROCEED
+        </button>
+        <button
+          type="button"
+          className={styles.actionBtn}
+          data-native-plan-revise=""
+          onClick={() => onRespond("revise", feedback.trim() || undefined)}
+        >
+          REVISE
+        </button>
+        <button
+          type="button"
+          className={`${styles.actionBtn} ${styles.dangerBtn}`}
+          data-native-plan-cancel=""
+          onClick={() => onRespond("cancel", feedback.trim() || undefined)}
+        >
+          CANCEL
+        </button>
+      </div>
+    </div>
+  );
+});
+
+const QuestionPromptCard = memo(function QuestionPromptCard({
+  req,
+  onSubmit,
+  onCancel,
+}: {
+  req: NativeQuestionPrompt;
+  onSubmit: (answers: NativeQuestionAnswer[]) => void;
+  onCancel: () => void;
+}) {
+  const [selections, setSelections] = useState<Record<number, string[]>>({});
+  const [others, setOthers] = useState<Record<number, string>>({});
+
+  useEffect(() => {
+    setSelections({});
+    setOthers({});
+  }, [req.requestId]);
+
+  const toggleOption = (qIdx: number, opt: string, multi: boolean) => {
+    setSelections((prev) => {
+      const cur = prev[qIdx] ?? [];
+      if (!multi) {
+        return { ...prev, [qIdx]: [opt] };
+      }
+      return {
+        ...prev,
+        [qIdx]: cur.includes(opt) ? cur.filter((x) => x !== opt) : [...cur, opt],
+      };
+    });
+  };
+
+  const handleSendAnswers = () => {
+    const answers: NativeQuestionAnswer[] = req.questions.map((q, qIdx) => {
+      const selected = selections[qIdx] ?? [];
+      const otherText = (others[qIdx] ?? "").trim();
+      return {
+        question: q.question,
+        selected,
+        otherText: otherText || undefined,
+      };
+    });
+    onSubmit(answers);
+  };
+
+  return (
+    <div className={styles.questionCard} data-native-question-card="">
+      <div className={styles.approvalInfo}>
+        <span className={styles.questionBadge}>QUESTION</span>
+        <div className={styles.questionList}>
+          {req.questions.map((q, qIdx) => {
+            const chosen = selections[qIdx] ?? [];
+            const multi = Boolean(q.multiSelect);
+            return (
+              <div key={`${req.requestId}-${qIdx}`} className={styles.questionItem}>
+                <span className={styles.approvalHeadline}>{q.question}</span>
+                <div className={styles.questionOptions}>
+                  {q.options.map((opt) => (
+                    <label key={opt} className={styles.questionOption}>
+                      <input
+                        type={multi ? "checkbox" : "radio"}
+                        name={`q-${req.requestId}-${qIdx}`}
+                        checked={chosen.includes(opt)}
+                        onChange={() => toggleOption(qIdx, opt, multi)}
+                      />
+                      <span>{opt}</span>
+                    </label>
+                  ))}
+                </div>
+                <input
+                  type="text"
+                  className={styles.reviewFeedbackInput}
+                  placeholder="Other (optional)…"
+                  value={others[qIdx] ?? ""}
+                  onChange={(e) =>
+                    setOthers((prev) => ({ ...prev, [qIdx]: e.target.value }))
+                  }
+                />
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      <div className={styles.headerCluster}>
+        <button
+          type="button"
+          className={`${styles.actionBtn} ${styles.primaryBtn}`}
+          data-native-question-submit=""
+          onClick={handleSendAnswers}
+        >
+          SUBMIT
+        </button>
+        <button
+          type="button"
+          className={`${styles.actionBtn} ${styles.dangerBtn}`}
+          data-native-question-cancel=""
+          onClick={onCancel}
+        >
+          CANCEL
+        </button>
+      </div>
+    </div>
+  );
+});
+
+function formatElapsedMs(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${m}m${rem > 0 ? ` ${rem}s` : ""}`;
+}
+
 function shortPath(p: string): string {
   const clean = p.replace(/[\\/]+$/, "");
   const parts = clean.split(/[\\/]/);
@@ -422,10 +600,17 @@ const MediaAttachmentTile = memo(function MediaAttachmentTile({
 
   const ext = fileExtLabel(attachment.name, attachment.mime);
   const isVideo = attachment.kind === "video";
+  const isAudio = isAudioAttachment(attachment);
+  const badgeClass = isVideo
+    ? styles.mediaKindVideo
+    : isAudio
+      ? styles.mediaKindAudio
+      : "";
+  const kindLabel = isVideo ? "VID" : isAudio ? "AUD" : "IMG";
   return (
-    <span className={styles.mediaChip} title={title}>
-      <span className={`${styles.mediaKindBadge} ${isVideo ? styles.mediaKindVideo : ""}`}>
-        {isVideo ? "VID" : "IMG"} · {ext}
+    <span className={styles.mediaChip} data-native-media-kind={attachment.kind} title={title}>
+      <span className={`${styles.mediaKindBadge} ${badgeClass}`}>
+        {kindLabel} · {ext}
       </span>
       <span className={styles.mediaChipMeta}>
         <span className={styles.mediaChipName}>{attachment.name}</span>
@@ -550,6 +735,11 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
   const [pendingApprovals, setPendingApprovals] = useState<NativeApprovalPrompt[]>([]);
   const [checkpoints, setCheckpoints] = useState<NativeTurnCheckpoint[]>([]);
   const [diffOpen, setDiffOpen] = useState(false);
+  const [planModeArmed, setPlanModeArmed] = useState(false);
+  const [customCommands, setCustomCommands] = useState<NativeCustomCommandSpec[]>([]);
+  const [tasksOpen, setTasksOpen] = useState(false);
+  const [liveTasks, setLiveTasks] = useState<NativeTaskSnapshot[]>([]);
+  const tasksRef = useRef<HTMLDivElement | null>(null);
 
   const [draft, setDraft] = useState("");
   const [attachedMedia, setAttachedMedia] = useState<NativeStagedMediaItem[]>([]);
@@ -735,6 +925,10 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
     () => attachedMedia.some((m) => m.kind === "image"),
     [attachedMedia],
   );
+  const hasAttachedAudio = useMemo(
+    () => attachedMedia.some((m) => isAudioAttachment(m)),
+    [attachedMedia],
+  );
   const capableMediaSeats = useMemo(
     () => (hasAttachedVideo ? videoSeats : hasAttachedImage ? visionSeats : seats),
     [hasAttachedVideo, hasAttachedImage, videoSeats, visionSeats, seats],
@@ -836,6 +1030,12 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
       if (env.sessionId === activeSessionId) {
         void refreshCheckpoints(env.sessionId);
       }
+    } else if (env.event.type === "backgroundTaskUpdated") {
+      if (env.sessionId === activeSessionId) {
+        void nativeHarnessTasksList(env.sessionId)
+          .then(setLiveTasks)
+          .catch(() => {});
+      }
     }
 
     setSessions((prev) => {
@@ -851,6 +1051,7 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
       env.agentId === "root" &&
       (env.event.type === "turnCompleted" ||
         env.event.type === "turnCancelled" ||
+        env.event.type === "stepLimitReached" ||
         env.event.type === "error")
     ) {
       setPendingApprovals((prev) =>
@@ -911,12 +1112,77 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
 
   const effectiveCwd = activeSession?.cwd || workspaceCwd;
 
+  const refreshTasks = useCallback(async (sessionId: string | null) => {
+    if (!sessionId) {
+      setLiveTasks([]);
+      return;
+    }
+    try {
+      const list = await nativeHarnessTasksList(sessionId);
+      setLiveTasks(list);
+    } catch {
+      // ignore transient task poll failures
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshTasks(activeSessionId);
+  }, [activeSessionId, refreshTasks]);
+
+  useEffect(() => {
+    if (!tasksOpen) return;
+    void refreshTasks(activeSessionId);
+    const onDown = (e: MouseEvent) => {
+      if (tasksRef.current && !tasksRef.current.contains(e.target as Node)) {
+        setTasksOpen(false);
+      }
+    };
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") setTasksOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [tasksOpen, activeSessionId, refreshTasks]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void nativeHarnessListCommands(effectiveCwd || null)
+      .then((cmds) => {
+        if (!cancelled) setCustomCommands(cmds);
+      })
+      .catch(() => {
+        if (!cancelled) setCustomCommands([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [effectiveCwd, activeSessionId]);
+
+  const allSlashCommands = useMemo<SlashCommand[]>(() => {
+    const builtInSet = new Set(SLASH_COMMANDS.map((c) => c.cmd.toLowerCase()));
+    const merged: SlashCommand[] = [...SLASH_COMMANDS];
+    for (const spec of customCommands) {
+      const cmd = spec.name.startsWith("/") ? spec.name : `/${spec.name}`;
+      if (builtInSet.has(cmd.toLowerCase())) continue;
+      merged.push({
+        cmd,
+        desc: spec.description || `Custom command (${spec.scope})`,
+        customBody: spec.body,
+      });
+    }
+    return merged;
+  }, [customCommands]);
+
   // Slash palette matching
   const slashMatches = useMemo(() => {
     if (!draft.startsWith("/") || /\s/.test(draft)) return [];
     const q = draft.toLowerCase();
-    return SLASH_COMMANDS.filter((c) => c.cmd.startsWith(q));
-  }, [draft]);
+    return allSlashCommands.filter((c) => c.cmd.toLowerCase().startsWith(q));
+  }, [draft, allSlashCommands]);
 
   // @file mention matching
   const atToken = useMemo(() => {
@@ -1030,9 +1296,15 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
         status: "idle",
         activeTurnId: null,
         entries: buildEntriesFromMessages(detail.messages),
-        subagents: {},
+        subagents: hydrateSubagentsFromTranscripts(detail.subagents, detail.meta.updatedAtMs),
         plan: restoredPlan.steps,
         planExplanation: restoredPlan.explanation,
+        planPhase: "normal",
+        activeSeatId: null,
+        pendingPlanApproval: null,
+        pendingQuestion: null,
+        stepLimitReached: null,
+        tasks: {},
         lastMetrics: detail.lastMetrics ?? null,
         slotCtx: detail.meta.slotCtx,
         updatedAtMs: detail.meta.updatedAtMs,
@@ -1059,9 +1331,15 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
         status: "idle",
         activeTurnId: null,
         entries: buildEntriesFromMessages(detail.messages),
-        subagents: {},
+        subagents: hydrateSubagentsFromTranscripts(detail.subagents, detail.meta.updatedAtMs),
         plan: restoredPlan.steps,
         planExplanation: restoredPlan.explanation,
+        planPhase: "normal",
+        activeSeatId: null,
+        pendingPlanApproval: null,
+        pendingQuestion: null,
+        stepLimitReached: null,
+        tasks: {},
         lastMetrics: detail.lastMetrics ?? null,
         slotCtx: detail.meta.slotCtx,
         updatedAtMs: detail.meta.updatedAtMs,
@@ -1189,6 +1467,7 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
     prompt: string,
     attachments: NativeMediaAttachment[],
     targetSeatId?: string,
+    opts?: { planMode?: boolean; autoApprovePlan?: boolean; maxSteps?: number },
   ) => {
     setErrorBanner(null);
     setInfoBanner(null);
@@ -1205,6 +1484,9 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
       }
     }
 
+    const usePlanMode = Boolean(opts?.planMode);
+    const workerSeat = seats.find((s) => s.role === "worker") ?? null;
+
     try {
       await nativeHarnessTurnStart({
         sessionId: targetId,
@@ -1214,7 +1496,12 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
         reasoningBudgetTokens: thinkingBudget,
         enableThinking: thinkingBudget === 0 ? false : null,
         attachments: attachments.length > 0 ? attachments : undefined,
+        planMode: usePlanMode || undefined,
+        autoApprovePlan: opts?.autoApprovePlan,
+        workerSeatId: usePlanMode ? workerSeat?.seatId ?? null : undefined,
+        maxSteps: opts?.maxSteps,
       });
+      if (usePlanMode) setPlanModeArmed(false);
     } catch (err) {
       setErrorBanner(String(err));
     }
@@ -1248,33 +1535,37 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
   };
 
   const executeSlashCommand = async (cmd: string): Promise<boolean> => {
-    const clean = cmd.trim().toLowerCase();
-    if (clean === "/admin") {
+    const trimmed = cmd.trim();
+    const firstSpace = trimmed.indexOf(" ");
+    const token = (firstSpace >= 0 ? trimmed.slice(0, firstSpace) : trimmed).toLowerCase();
+    const argText = firstSpace >= 0 ? trimmed.slice(firstSpace + 1).trim() : "";
+
+    if (token === "/admin") {
       setDraft("");
       await handleToggleElevated();
       return true;
     }
-    if (clean === "/diag") {
+    if (token === "/diag") {
       setDraft("");
       await startTurnWithText(WIN_DIAG_PROMPT, []);
       return true;
     }
-    if (clean === "/gpu-triage") {
+    if (token === "/gpu-triage") {
       setDraft("");
       await startTurnWithText(GPU_TRIAGE_PROMPT, []);
       return true;
     }
-    if (clean === "/storage-triage") {
+    if (token === "/storage-triage") {
       setDraft("");
       await startTurnWithText(STORAGE_TRIAGE_PROMPT, []);
       return true;
     }
-    if (clean === "/net-triage") {
+    if (token === "/net-triage") {
       setDraft("");
       await startTurnWithText(NET_TRIAGE_PROMPT, []);
       return true;
     }
-    if (clean === "/fork") {
+    if (token === "/fork") {
       setDraft("");
       if (activeSessionId) {
         await handleForkSession(activeSessionId);
@@ -1283,27 +1574,33 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
       }
       return true;
     }
-    if (clean === "/plan") {
-      setDraft("Create a concise step-by-step plan using update_plan before making any edits: ");
+    if (token === "/plan") {
+      if (argText) {
+        setDraft("");
+        await startTurnWithText(argText, [], undefined, { planMode: true });
+      } else {
+        setDraft("");
+        setPlanModeArmed((v) => !v);
+      }
       return true;
     }
-    if (clean === "/flux") {
+    if (token === "/flux") {
       setDraft(
         "Fan out independent subtasks in parallel using spawn_agents (explorer for read-only recon, worker for scoped edits/tests), then call wait_agents: ",
       );
       return true;
     }
-    if (clean === "/compact") {
+    if (token === "/compact") {
       setDraft("");
       await handleCompactNow();
       return true;
     }
-    if (clean === "/diff") {
+    if (token === "/diff") {
       setDraft("");
       setDiffOpen((v) => !v);
       return true;
     }
-    if (clean === "/undo") {
+    if (token === "/undo") {
       setDraft("");
       const latest = checkpoints.find((t) => t.files.some((f) => !f.reverted));
       if (!latest) {
@@ -1313,14 +1610,23 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
       }
       return true;
     }
-    if (clean === "/bench") {
+    if (token === "/bench") {
       setDraft("");
       await handleShowBenchmark();
       return true;
     }
-    if (clean === "/new") {
+    if (token === "/new") {
       setDraft("");
       await handleCreateSession();
+      return true;
+    }
+    const custom = allSlashCommands.find(
+      (c) => c.customBody && c.cmd.toLowerCase() === token,
+    );
+    if (custom?.customBody) {
+      setDraft("");
+      const prompt = argText ? `${custom.customBody}\n\n${argText}` : custom.customBody;
+      await startTurnWithText(prompt, []);
       return true;
     }
     return false;
@@ -1376,7 +1682,12 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
     const targetSeatId = effectiveSendSeat?.seatId ?? activeSeat?.seatId;
     setDraft("");
     setAttachedMedia([]);
-    await startTurnWithText(prompt || "Inspect the attached media.", mediaToSend, targetSeatId);
+    await startTurnWithText(
+      prompt || "Inspect the attached media.",
+      mediaToSend,
+      targetSeatId,
+      planModeArmed ? { planMode: true } : undefined,
+    );
   };
 
   const handleHardCancel = async () => {
@@ -1471,19 +1782,87 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
     }
   };
 
+  const handlePlanApproval = async (
+    req: NativePlanApprovalPrompt,
+    action: "proceed" | "revise" | "cancel",
+    feedback?: string,
+  ) => {
+    try {
+      await nativeHarnessRespondPlanApproval({
+        requestId: req.requestId,
+        action,
+        feedback: feedback ?? null,
+      });
+    } catch (err) {
+      setErrorBanner(String(err));
+    }
+  };
+
+  const handleQuestionSubmit = async (
+    req: NativeQuestionPrompt,
+    answers: NativeQuestionAnswer[],
+  ) => {
+    try {
+      await nativeHarnessRespondQuestion({
+        requestId: req.requestId,
+        answers,
+        cancelled: false,
+      });
+    } catch (err) {
+      setErrorBanner(String(err));
+    }
+  };
+
+  const handleQuestionCancel = async (req: NativeQuestionPrompt) => {
+    try {
+      await nativeHarnessRespondQuestion({
+        requestId: req.requestId,
+        answers: [],
+        cancelled: true,
+      });
+    } catch (err) {
+      setErrorBanner(String(err));
+    }
+  };
+
+  const handleTaskKill = async (taskId: string) => {
+    if (!activeSessionId) return;
+    try {
+      await nativeHarnessTaskKill({ sessionId: activeSessionId, taskId });
+      await refreshTasks(activeSessionId);
+    } catch (err) {
+      setErrorBanner(String(err));
+    }
+  };
+
+  const handleContinueStepLimit = async () => {
+    if (isRunning) return;
+    await startTurnWithText("Continue from where you stopped and complete the task.", []);
+  };
+
   const handlePaste = async (e: ClipboardEvent<HTMLTextAreaElement>) => {
     // Synchronously extract clipboard File objects before any await (WebView clears
     // DataTransferItemList once the paste handler yields).
     const directFiles: File[] = [];
     for (const item of Array.from(e.clipboardData.items ?? [])) {
       if (item.kind !== "file") continue;
-      if (!item.type.startsWith("image/") && !item.type.startsWith("video/")) continue;
+      if (
+        !item.type.startsWith("image/") &&
+        !item.type.startsWith("video/") &&
+        !item.type.startsWith("audio/")
+      ) {
+        continue;
+      }
       const blob = item.getAsFile();
       if (blob) directFiles.push(blob);
     }
     if (directFiles.length === 0) {
       for (const file of Array.from(e.clipboardData.files ?? [])) {
-        if (file.type.startsWith("image/") || file.type.startsWith("video/")) {
+        if (
+          file.type.startsWith("image/") ||
+          file.type.startsWith("video/") ||
+          file.type.startsWith("audio/")
+        ) {
           directFiles.push(file);
         }
       }
@@ -1664,6 +2043,14 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
   );
   const activeMetrics = watchedSubagent?.lastMetrics ?? activeSession?.lastMetrics ?? null;
   const activeApproval = pendingApprovals.find((a) => a.sessionId === activeSessionId) ?? null;
+  const activePlanApproval = activeSession?.pendingPlanApproval ?? null;
+  const activeQuestion = activeSession?.pendingQuestion ?? null;
+  const activeStepLimit = activeSession?.stepLimitReached ?? null;
+  const planPhase = activeSession?.planPhase ?? "normal";
+  const runningTaskCount = useMemo(
+    () => liveTasks.filter((t) => t.status === "running").length,
+    [liveTasks],
+  );
   const isRunning = activeSession?.status === "active";
 
   const policyMode = status?.policyMode ?? "ask";
@@ -1763,6 +2150,82 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
           >
             {policyShortLabel}
           </span>
+
+          {planPhase !== "normal" && (
+            <span
+              className={`${styles.phaseBadge} ${
+                planPhase === "planning" ? styles.phasePlanning : styles.phaseExecuting
+              }`}
+              data-native-plan-phase={planPhase}
+              title={
+                activeSession?.activeSeatId
+                  ? `Active seat: ${activeSession.activeSeatId}`
+                  : undefined
+              }
+            >
+              {planPhase === "planning" ? "BRAIN·PLAN" : "WORKER·EXEC"}
+            </span>
+          )}
+
+          {liveTasks.length > 0 && (
+            <div ref={tasksRef} className={styles.tasksWrap}>
+              <button
+                type="button"
+                className={`${styles.actionBtn} ${
+                  runningTaskCount > 0 ? styles.tasksBtnActive : ""
+                }`}
+                data-native-tasks-trigger=""
+                aria-expanded={tasksOpen}
+                onClick={() => setTasksOpen((v) => !v)}
+              >
+                TASKS {runningTaskCount}
+              </button>
+              {tasksOpen && (
+                <div className={styles.tasksPopover} data-native-tasks-popover="" role="dialog" aria-label="Background tasks">
+                  <div className={styles.sidebarHeader}>
+                    <span className={styles.sidebarTitle}>BACKGROUND TASKS ({liveTasks.length})</span>
+                    <button
+                      type="button"
+                      className={styles.miniBtn}
+                      onClick={() => void refreshTasks(activeSessionId)}
+                    >
+                      SYNC
+                    </button>
+                  </div>
+                  <div className={styles.tasksList}>
+                    {liveTasks.map((t) => (
+                      <div key={t.taskId} className={styles.taskRow}>
+                        <div className={styles.taskInfo}>
+                          <span className={styles.taskCmd} title={t.cmd}>
+                            {t.cmd}
+                          </span>
+                          <span className={styles.taskMeta}>
+                            {t.status.toUpperCase()}
+                            {t.isDaemon ? " · DAEMON" : ""}
+                            {" · "}
+                            {formatElapsedMs(t.elapsedMs)}
+                            {t.exitCode !== null && t.exitCode !== undefined
+                              ? ` · exit ${t.exitCode}`
+                              : ""}
+                          </span>
+                        </div>
+                        {t.status === "running" && (
+                          <button
+                            type="button"
+                            className={styles.stopAgentBtn}
+                            data-native-task-kill={t.taskId}
+                            onClick={() => void handleTaskKill(t.taskId)}
+                          >
+                            KILL
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           <button
             type="button"
@@ -2109,7 +2572,7 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
         >
           {dragActive && (
             <div className={styles.dropOverlay}>
-              DROP IMAGES OR VIDEOS TO ATTACH (RAW TO BLACKWELL ENGINE)
+              DROP IMAGES, VIDEOS, OR AUDIO TO ATTACH (RAW TO BLACKWELL ENGINE)
             </div>
           )}
 
@@ -2286,6 +2749,39 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
             />
           )}
 
+          {activePlanApproval && (
+            <PlanReviewCard
+              req={activePlanApproval}
+              onRespond={(action, feedback) =>
+                void handlePlanApproval(activePlanApproval, action, feedback)
+              }
+            />
+          )}
+
+          {activeQuestion && (
+            <QuestionPromptCard
+              req={activeQuestion}
+              onSubmit={(answers) => void handleQuestionSubmit(activeQuestion, answers)}
+              onCancel={() => void handleQuestionCancel(activeQuestion)}
+            />
+          )}
+
+          {!isRunning && activeStepLimit && (
+            <div className={styles.stepLimitBar} data-native-step-limit="">
+              <span>
+                Step limit reached ({activeStepLimit.steps}/{activeStepLimit.maxSteps}).
+              </span>
+              <button
+                type="button"
+                className={`${styles.actionBtn} ${styles.primaryBtn}`}
+                data-native-continue=""
+                onClick={() => void handleContinueStepLimit()}
+              >
+                CONTINUE
+              </button>
+            </div>
+          )}
+
           <div className={styles.composerWrap}>
             {slashMatches.length > 0 && (
               <div className={styles.popupMenu} data-native-slash-menu="">
@@ -2390,6 +2886,14 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
               </div>
             )}
 
+            {attachedMedia.length > 0 && hasAttachedAudio && effectiveSendSeat && !effectiveSendSeat.audio && (
+              <div className={styles.mediaWarn} data-native-audio-warn="">
+                <span>
+                  Selected seat ({effectiveSendSeat.alias}) has audio input disabled — audio will be sent as metadata only.
+                </span>
+              </div>
+            )}
+
             <div className={styles.composer}>
               <textarea
                 className={styles.composerInput}
@@ -2399,7 +2903,7 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
                     ? "Launch a llama-server engine first…"
                     : isRunning
                       ? "Steer mid-turn (injected at next tool boundary)… Enter to steer"
-                      : "Send a task… (/diag /compact /diff /undo /bench, @file, paste or drop images/videos)"
+                      : "Send a task… (/diag /plan /compact /diff /undo /bench, @file, paste or drop images/videos/audio)"
                 }
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
@@ -2413,7 +2917,7 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
                     type="button"
                     className={styles.actionBtn}
                     onClick={() => void handlePickMedia()}
-                    title="Attach raw images or videos"
+                    title="Attach raw images, videos, or audio"
                   >
                     + MEDIA
                   </button>
@@ -2458,7 +2962,20 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
             </div>
 
             <div className={styles.composerHint}>
-              <span>/ commands · @ file mention · Shift+Enter newline</span>
+              <span>
+                / commands · @ file mention · Shift+Enter newline
+                {planModeArmed && (
+                  <button
+                    type="button"
+                    className={styles.planArmedPill}
+                    data-native-plan-armed=""
+                    title="Click to disable Plan Mode for the next turn"
+                    onClick={() => setPlanModeArmed(false)}
+                  >
+                    PLAN MODE ×
+                  </button>
+                )}
+              </span>
               <span>
                 {thinkingBudget !== null
                   ? thinkingBudget === 0

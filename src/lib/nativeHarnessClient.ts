@@ -173,11 +173,105 @@ export type NativeChatMessage =
       attachments?: NativeMediaAttachment[];
     };
 
+export type NativeSubagentTranscript = {
+  id: string;
+  title: string;
+  messages: NativeChatMessage[];
+  lastMetrics?: NativeTurnMetrics | null;
+};
+
 export type NativeSessionDetail = {
   meta: NativeSessionMeta;
   messages: NativeChatMessage[];
   lastMetrics?: NativeTurnMetrics | null;
   checkpoints?: NativeTurnCheckpoint[];
+  subagents?: NativeSubagentTranscript[];
+};
+
+export type NativePlanPhase = "normal" | "planning" | "executing";
+
+export type NativePlanApprovalPrompt = {
+  requestId: string;
+  turnId: string;
+  plan: string;
+  summary: string;
+  targetSeatId: string;
+  requiresApproval: boolean;
+};
+
+export type NativeTaskStatus = "running" | "exited" | "killed";
+
+export type NativeTaskSnapshot = {
+  taskId: string;
+  cmd: string;
+  cwd?: string;
+  isDaemon: boolean;
+  status: NativeTaskStatus;
+  exitCode?: number | null;
+  elapsedMs: number;
+  outputTail?: string;
+  truncated?: boolean;
+};
+
+export type NativeQuestionPrompt = {
+  requestId: string;
+  turnId: string;
+  questions: NativeQuestionSpec[];
+};
+
+export type NativeStepLimitState = {
+  turnId: string;
+  steps: number;
+  maxSteps: number;
+};
+
+export type NativeMcpTransport =
+  | {
+      type: "http";
+      endpoint_url: string;
+      bearer_token_secret_key?: string | null;
+    }
+  | {
+      type: "stdio";
+      command: string;
+      args?: string[];
+      env?: Record<string, string>;
+    };
+
+export type NativeMcpServerConfig = {
+  id: string;
+  enabled: boolean;
+  requireApproval?: boolean;
+  transport: NativeMcpTransport;
+};
+
+export type NativeMcpServerReloadStatus = {
+  id: string;
+  ok: boolean;
+  toolCount: number;
+  error?: string | null;
+};
+
+export type NativeMcpReloadReport = {
+  removedTools: number;
+  registeredTools: number;
+  servers: NativeMcpServerReloadStatus[];
+  errors: string[];
+};
+
+export type NativeSkillSummary = {
+  name: string;
+  description: string;
+  path: string;
+  scope: string;
+};
+
+export type NativeCustomCommandSpec = {
+  name: string;
+  description: string;
+  body: string;
+  path: string;
+  scope: string;
 };
 
 export type NativePlanStepStatus = "pending" | "in_progress" | "completed" | "blocked";
@@ -414,6 +508,12 @@ export type NativeSessionView = {
   subagents: Record<string, NativeSubagentView>;
   plan: NativePlanStep[];
   planExplanation?: string | null;
+  planPhase?: NativePlanPhase;
+  activeSeatId?: string | null;
+  pendingPlanApproval?: NativePlanApprovalPrompt | null;
+  pendingQuestion?: NativeQuestionPrompt | null;
+  stepLimitReached?: NativeStepLimitState | null;
+  tasks?: Record<string, NativeTaskSnapshot>;
   lastMetrics: NativeTurnMetrics | null;
   slotCtx: number;
   updatedAtMs: number;
@@ -460,7 +560,47 @@ export const nativeHarnessTurnStart = (args: {
   reasoningBudgetTokens?: number | null;
   enableThinking?: boolean | null;
   attachments?: NativeMediaAttachment[];
+  planMode?: boolean;
+  autoApprovePlan?: boolean;
+  workerSeatId?: string | null;
+  maxSteps?: number | null;
 }) => invoke<string>("native_harness_turn_start", args);
+
+export const nativeHarnessRespondPlanApproval = (args: {
+  requestId: string;
+  action: "proceed" | "revise" | "cancel";
+  feedback?: string | null;
+}) => invoke<boolean>("native_harness_respond_plan_approval", args);
+
+export const nativeHarnessRespondQuestion = (args: {
+  requestId: string;
+  answers: NativeQuestionAnswer[];
+  cancelled?: boolean;
+}) => invoke<boolean>("native_harness_respond_question", args);
+
+export const nativeHarnessTasksList = (sessionId: string) =>
+  invoke<NativeTaskSnapshot[]>("native_harness_tasks_list", { sessionId });
+
+export const nativeHarnessTaskKill = (args: { sessionId: string; taskId: string }) =>
+  invoke<NativeTaskSnapshot>("native_harness_task_kill", args);
+
+export const nativeHarnessMcpList = () =>
+  invoke<NativeMcpServerConfig[]>("native_harness_mcp_list");
+
+export const nativeHarnessMcpSave = (configs: NativeMcpServerConfig[]) =>
+  invoke<void>("native_harness_mcp_save", { configs });
+
+export const nativeHarnessMcpReload = () =>
+  invoke<NativeMcpReloadReport>("native_harness_mcp_reload");
+
+export const nativeHarnessListSkills = (cwd?: string | null) =>
+  invoke<NativeSkillSummary[]>("native_harness_list_skills", { cwd: cwd ?? null });
+
+export const nativeHarnessListCommands = (cwd?: string | null) =>
+  invoke<NativeCustomCommandSpec[]>("native_harness_list_commands", { cwd: cwd ?? null });
+
+export const nativeHarnessWorkspaceRootsSet = (roots: string[]) =>
+  invoke<string[]>("native_harness_workspace_roots_set", { roots });
 
 export const nativeHarnessTurnSteer = (args: { sessionId: string; text: string }) =>
   invoke<boolean>("native_harness_turn_steer", args);
@@ -569,6 +709,52 @@ export function extractLatestPlanFromMessages(
     }
   }
   return { steps, explanation };
+}
+
+export function isAudioAttachment(
+  att: Pick<NativeMediaAttachment, "kind" | "mime">,
+): boolean {
+  return att.kind === "audio" || att.mime.toLowerCase().startsWith("audio/");
+}
+
+function normalizePlanPhase(raw: string): NativePlanPhase {
+  const low = raw.trim().toLowerCase();
+  if (low === "planning") return "planning";
+  if (low === "executing") return "executing";
+  return "normal";
+}
+
+function normalizeTaskStatus(raw: string): NativeTaskStatus {
+  const low = raw.trim().toLowerCase();
+  if (low === "exited") return "exited";
+  if (low === "killed") return "killed";
+  return "running";
+}
+
+export function hydrateSubagentsFromTranscripts(
+  transcripts: NativeSubagentTranscript[] | undefined,
+  updatedAtMs = Date.now(),
+): Record<string, NativeSubagentView> {
+  const out: Record<string, NativeSubagentView> = {};
+  if (!transcripts || transcripts.length === 0) return out;
+  for (const sub of transcripts) {
+    const agentId = sub.id.includes("__") ? sub.id.split("__").slice(1).join("__") : sub.id;
+    out[agentId] = {
+      agentId,
+      name: sub.title || agentId,
+      role: "worker",
+      seatId: "",
+      seatAlias: "",
+      slotId: null,
+      status: "completed",
+      taskPreview: "",
+      entries: buildEntriesFromMessages(sub.messages),
+      filesModified: [],
+      lastMetrics: sub.lastMetrics ?? null,
+      updatedAtMs,
+    };
+  }
+  return out;
 }
 
 export function buildEntriesFromMessages(messages: NativeChatMessage[]): NativeTimelineEntry[] {
@@ -750,6 +936,97 @@ function applyEventToEntries(
           kind: "notice",
           tone: "info",
           text: `KV-aware Tier ${ev.tier} compaction: ${ev.prunedEntries} entries (${ev.beforeTokens.toLocaleString()} → ~${ev.afterTokens.toLocaleString()} tok).`,
+        },
+      ];
+    case "planPhaseChanged": {
+      const phase = normalizePlanPhase(ev.phase);
+      const label =
+        phase === "planning"
+          ? `Plan mode active on ${ev.seatId} (read-only).`
+          : phase === "executing"
+            ? `Executing approved plan on ${ev.seatId}.`
+            : `Returned to normal mode (${ev.seatId}).`;
+      return [
+        ...entries,
+        {
+          id: `plan-phase-${ev.turnId}-${tsMs}-${entries.length}`,
+          kind: "notice",
+          tone: "info",
+          text: label,
+        },
+      ];
+    }
+    case "planReadyForExecution":
+      return [
+        ...entries,
+        {
+          id: `plan-ready-${ev.requestId}`,
+          kind: "notice",
+          tone: "info",
+          text: ev.requiresApproval
+            ? `Plan ready for review (${ev.targetSeatId}): ${ev.summary}`
+            : `Plan auto-approved for execution on ${ev.targetSeatId}: ${ev.summary}`,
+        },
+      ];
+    case "planApprovalResolved":
+      return [
+        ...entries,
+        {
+          id: `plan-resolved-${ev.requestId}-${tsMs}`,
+          kind: "notice",
+          tone: ev.action === "cancel" ? "warn" : "info",
+          text: ev.feedback
+            ? `Plan ${ev.action.toUpperCase()}: ${ev.feedback}`
+            : `Plan ${ev.action.toUpperCase()}.`,
+        },
+      ];
+    case "backgroundTaskUpdated": {
+      const st = normalizeTaskStatus(ev.status);
+      if (st === "running") return entries;
+      const code = ev.exitCode !== null && ev.exitCode !== undefined ? ` (exit ${ev.exitCode})` : "";
+      return [
+        ...entries,
+        {
+          id: `task-${ev.taskId}-${st}-${tsMs}`,
+          kind: "notice",
+          tone: st === "killed" ? "warn" : "info",
+          text: `Background task ${st.toUpperCase()}${code}: ${ev.cmd}`,
+        },
+      ];
+    }
+    case "questionRequested":
+      return [
+        ...entries,
+        {
+          id: `q-req-${ev.requestId}`,
+          kind: "notice",
+          tone: "info",
+          text: `Awaiting answer (${ev.questions.length} question${ev.questions.length === 1 ? "" : "s"}).`,
+        },
+      ];
+    case "questionResolved":
+      return [
+        ...entries,
+        {
+          id: `q-res-${ev.requestId}-${tsMs}`,
+          kind: "notice",
+          tone: ev.answers.length === 0 ? "warn" : "info",
+          text:
+            ev.answers.length === 0
+              ? "Question cancelled."
+              : `Answered ${ev.answers.length} question${ev.answers.length === 1 ? "" : "s"}.`,
+        },
+      ];
+    case "stepLimitReached":
+      return [
+        ...entries.map((e) =>
+          e.kind === "assistant" && e.streaming ? { ...e, streaming: false } : e,
+        ),
+        {
+          id: `step-limit-${ev.turnId}-${tsMs}`,
+          kind: "notice",
+          tone: "warn",
+          text: `Reached step limit (${ev.steps}/${ev.maxSteps}). Click CONTINUE to resume.`,
         },
       ];
     case "turnCompleted":
@@ -934,6 +1211,11 @@ export function applyNativeAgentEvent(
       seatId: ev.seatId || prev.seatId,
       status: "active",
       activeTurnId: ev.turnId,
+      planPhase: "normal",
+      activeSeatId: ev.seatId || prev.seatId,
+      pendingPlanApproval: null,
+      pendingQuestion: null,
+      stepLimitReached: null,
       entries: nextEntries,
       updatedAtMs,
     };
@@ -943,6 +1225,108 @@ export function applyNativeAgentEvent(
       ...prev,
       plan: ev.steps,
       planExplanation: ev.explanation ?? null,
+      updatedAtMs,
+    };
+  }
+  if (ev.type === "planPhaseChanged") {
+    return {
+      ...prev,
+      planPhase: normalizePlanPhase(ev.phase),
+      activeSeatId: ev.seatId || prev.activeSeatId || prev.seatId,
+      entries: nextEntries,
+      updatedAtMs,
+    };
+  }
+  if (ev.type === "planReadyForExecution") {
+    return {
+      ...prev,
+      pendingPlanApproval: ev.requiresApproval
+        ? {
+            requestId: ev.requestId,
+            turnId: ev.turnId,
+            plan: ev.plan,
+            summary: ev.summary,
+            targetSeatId: ev.targetSeatId,
+            requiresApproval: ev.requiresApproval,
+          }
+        : null,
+      entries: nextEntries,
+      updatedAtMs,
+    };
+  }
+  if (ev.type === "planApprovalResolved") {
+    const keep =
+      prev.pendingPlanApproval && prev.pendingPlanApproval.requestId !== ev.requestId
+        ? prev.pendingPlanApproval
+        : null;
+    return {
+      ...prev,
+      pendingPlanApproval: keep,
+      entries: nextEntries,
+      updatedAtMs,
+    };
+  }
+  if (ev.type === "backgroundTaskUpdated") {
+    const prevTasks = prev.tasks ?? {};
+    const existing = prevTasks[ev.taskId];
+    return {
+      ...prev,
+      tasks: {
+        ...prevTasks,
+        [ev.taskId]: {
+          taskId: ev.taskId,
+          cmd: ev.cmd,
+          cwd: existing?.cwd,
+          isDaemon: ev.isDaemon,
+          status: normalizeTaskStatus(ev.status),
+          exitCode: ev.exitCode ?? null,
+          elapsedMs: ev.elapsedMs,
+          outputTail: existing?.outputTail,
+          truncated: existing?.truncated,
+        },
+      },
+      entries: nextEntries,
+      updatedAtMs,
+    };
+  }
+  if (ev.type === "questionRequested") {
+    return {
+      ...prev,
+      pendingQuestion: {
+        requestId: ev.requestId,
+        turnId: ev.turnId,
+        questions: ev.questions,
+      },
+      entries: nextEntries,
+      updatedAtMs,
+    };
+  }
+  if (ev.type === "questionResolved") {
+    const keep =
+      prev.pendingQuestion && prev.pendingQuestion.requestId !== ev.requestId
+        ? prev.pendingQuestion
+        : null;
+    return {
+      ...prev,
+      pendingQuestion: keep,
+      entries: nextEntries,
+      updatedAtMs,
+    };
+  }
+  if (ev.type === "stepLimitReached") {
+    return {
+      ...prev,
+      status: "idle",
+      activeTurnId: null,
+      pendingPlanApproval: null,
+      pendingQuestion: null,
+      planPhase: "normal",
+      stepLimitReached: {
+        turnId: ev.turnId,
+        steps: ev.steps,
+        maxSteps: ev.maxSteps,
+      },
+      entries: nextEntries,
       updatedAtMs,
     };
   }
@@ -959,6 +1343,10 @@ export function applyNativeAgentEvent(
       ...prev,
       status: "idle",
       activeTurnId: null,
+      pendingPlanApproval: null,
+      pendingQuestion: null,
+      planPhase: "normal",
+      activeSeatId: null,
       entries: nextEntries,
       updatedAtMs,
     };

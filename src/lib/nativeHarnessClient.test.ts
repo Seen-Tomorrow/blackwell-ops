@@ -3,6 +3,8 @@ import {
   applyNativeAgentEvent,
   buildEntriesFromMessages,
   extractLatestPlanFromMessages,
+  hydrateSubagentsFromTranscripts,
+  isAudioAttachment,
   toHarnessThreadStates,
   type NativeEventEnvelope,
   type NativeSessionView,
@@ -300,5 +302,187 @@ describe("nativeHarnessClient reducer & adapters", () => {
     ]);
     expect(extracted.steps).toEqual([{ title: "Ship feature", status: "completed" }]);
     expect(extracted.explanation).toBe("Done");
+  });
+
+  it("tracks planPhaseChanged transitions across planning and executing phases", () => {
+    let s = baseSession();
+    s = applyNativeAgentEvent(
+      s,
+      wrap({ type: "turnStarted", turnId: "t-plan", userText: "Refactor", seatId: "seat:0" }),
+    );
+    expect(s.planPhase).toBe("normal");
+    expect(s.activeSeatId).toBe("seat:0");
+
+    s = applyNativeAgentEvent(
+      s,
+      wrap({ type: "planPhaseChanged", turnId: "t-plan", phase: "planning", seatId: "seat:0" }),
+    );
+    expect(s.planPhase).toBe("planning");
+    expect(s.activeSeatId).toBe("seat:0");
+
+    s = applyNativeAgentEvent(
+      s,
+      wrap({ type: "planPhaseChanged", turnId: "t-plan", phase: "executing", seatId: "seat:1" }),
+    );
+    expect(s.planPhase).toBe("executing");
+    expect(s.activeSeatId).toBe("seat:1");
+
+    s = applyNativeAgentEvent(
+      s,
+      wrap({ type: "planPhaseChanged", turnId: "t-plan", phase: "planning", seatId: "seat:0" }),
+    );
+    expect(s.planPhase).toBe("planning");
+    expect(s.activeSeatId).toBe("seat:0");
+
+    s = applyNativeAgentEvent(
+      s,
+      wrap({ type: "turnCompleted", turnId: "t-plan", finalText: "Done", steps: 4 }),
+    );
+    expect(s.planPhase).toBe("normal");
+    expect(s.activeSeatId).toBeNull();
+  });
+
+  it("upserts backgroundTaskUpdated and records terminal status", () => {
+    let s = baseSession();
+    s = applyNativeAgentEvent(
+      s,
+      wrap({
+        type: "backgroundTaskUpdated",
+        taskId: "task-1",
+        cmd: "npm run dev",
+        status: "running",
+        isDaemon: true,
+        exitCode: null,
+        elapsedMs: 1200,
+      }),
+    );
+    expect(s.tasks?.["task-1"]?.status).toBe("running");
+    expect(s.tasks?.["task-1"]?.isDaemon).toBe(true);
+    expect(s.tasks?.["task-1"]?.elapsedMs).toBe(1200);
+    expect(s.entries).toHaveLength(0);
+
+    s = applyNativeAgentEvent(
+      s,
+      wrap({
+        type: "backgroundTaskUpdated",
+        taskId: "task-1",
+        cmd: "npm run dev",
+        status: "killed",
+        isDaemon: true,
+        exitCode: 1,
+        elapsedMs: 5400,
+      }),
+    );
+    expect(s.tasks?.["task-1"]?.status).toBe("killed");
+    expect(s.tasks?.["task-1"]?.exitCode).toBe(1);
+    expect(s.tasks?.["task-1"]?.elapsedMs).toBe(5400);
+    expect(s.entries.some((e) => e.kind === "notice")).toBe(true);
+  });
+
+  it("sets stepLimitReached to idle and clears it on next turnStarted", () => {
+    let s = baseSession();
+    s = applyNativeAgentEvent(
+      s,
+      wrap({ type: "turnStarted", turnId: "t-lim", userText: "Long task", seatId: "seat:0" }),
+    );
+    s = applyNativeAgentEvent(
+      s,
+      wrap({ type: "stepLimitReached", turnId: "t-lim", steps: 64, maxSteps: 64 }),
+    );
+    expect(s.status).toBe("idle");
+    expect(s.activeTurnId).toBeNull();
+    expect(s.stepLimitReached).toEqual({ turnId: "t-lim", steps: 64, maxSteps: 64 });
+
+    s = applyNativeAgentEvent(
+      s,
+      wrap({ type: "turnStarted", turnId: "t-lim-2", userText: "Continue", seatId: "seat:0" }),
+    );
+    expect(s.status).toBe("active");
+    expect(s.stepLimitReached).toBeNull();
+  });
+
+  it("handles planReadyForExecution / planApprovalResolved and questionRequested / questionResolved", () => {
+    let s = baseSession();
+    s = applyNativeAgentEvent(
+      s,
+      wrap({
+        type: "planReadyForExecution",
+        turnId: "t-p",
+        requestId: "req-plan-1",
+        plan: "1. Edit\n2. Test",
+        summary: "Two steps",
+        targetSeatId: "seat:1",
+        requiresApproval: true,
+      }),
+    );
+    expect(s.pendingPlanApproval?.requestId).toBe("req-plan-1");
+    expect(s.pendingPlanApproval?.targetSeatId).toBe("seat:1");
+
+    s = applyNativeAgentEvent(
+      s,
+      wrap({
+        type: "planApprovalResolved",
+        requestId: "req-plan-1",
+        action: "proceed",
+        feedback: null,
+      }),
+    );
+    expect(s.pendingPlanApproval).toBeNull();
+
+    // Auto-approved plans should not leave a pending approval prompt
+    s = applyNativeAgentEvent(
+      s,
+      wrap({
+        type: "planReadyForExecution",
+        turnId: "t-p",
+        requestId: "req-plan-2",
+        plan: "1. Fast",
+        summary: "Auto",
+        targetSeatId: "seat:1",
+        requiresApproval: false,
+      }),
+    );
+    expect(s.pendingPlanApproval).toBeNull();
+
+    s = applyNativeAgentEvent(
+      s,
+      wrap({
+        type: "questionRequested",
+        requestId: "req-q-1",
+        turnId: "t-p",
+        questions: [{ question: "Which target?", options: ["debug", "release"], multiSelect: false }],
+      }),
+    );
+    expect(s.pendingQuestion?.requestId).toBe("req-q-1");
+    expect(s.pendingQuestion?.questions).toHaveLength(1);
+
+    s = applyNativeAgentEvent(
+      s,
+      wrap({
+        type: "questionResolved",
+        requestId: "req-q-1",
+        answers: [{ question: "Which target?", selected: ["release"] }],
+      }),
+    );
+    expect(s.pendingQuestion).toBeNull();
+  });
+
+  it("hydrates persisted subagent transcripts and identifies audio attachments", () => {
+    const subs = hydrateSubagentsFromTranscripts([
+      {
+        id: "nat-1__sub-1",
+        title: "explorer-1",
+        messages: [
+          { role: "user", content: "Scan repo" },
+          { role: "assistant", content: "Found 3 files." },
+        ],
+        lastMetrics: null,
+      },
+    ]);
+    expect(subs["sub-1"]).toBeDefined();
+    expect(subs["sub-1"].name).toBe("explorer-1");
+    expect(subs["sub-1"].entries).toHaveLength(2);
+    expect(isAudioAttachment({ kind: "audio", mime: "audio/wav" })).toBe(true);
+    expect(isAudioAttachment({ kind: "image", mime: "image/png" })).toBe(false);
   });
 });
