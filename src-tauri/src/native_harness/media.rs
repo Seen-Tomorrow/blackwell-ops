@@ -278,16 +278,17 @@ pub async fn native_harness_stage_media_paths(
 pub async fn native_harness_pick_media_files() -> Result<StageMediaResult, String> {
     tokio::task::spawn_blocking(|| {
         let picked = rfd::FileDialog::new()
-            .set_title("Attach Images or Videos")
+            .set_title("Attach Images, Videos, or Audio")
             .add_filter(
-                "Images & Videos",
+                "Images, Videos & Audio",
                 &[
                     "png", "jpg", "jpeg", "webp", "gif", "bmp", "mp4", "m4v", "mkv", "webm",
-                    "mov", "avi", "ts", "mts",
+                    "mov", "avi", "ts", "mts", "wav", "mp3", "flac", "ogg", "m4a", "aac", "opus",
                 ],
             )
             .add_filter("Images", &["png", "jpg", "jpeg", "webp", "gif", "bmp"])
             .add_filter("Videos", &["mp4", "m4v", "mkv", "webm", "mov", "avi", "ts", "mts"])
+            .add_filter("Audio", &["wav", "mp3", "flac", "ogg", "m4a", "aac", "opus"])
             .pick_files();
         let Some(files) = picked else {
             return StageMediaResult::default();
@@ -424,5 +425,28 @@ mod tests {
             item.preview_data_url.as_deref(),
             Some(format!("data:image/png;base64,{b64}").as_str())
         );
+    }
+
+    #[test]
+    fn stage_paths_accepts_all_audio_extensions_without_preview() {
+        let dir = temp_dir("audio");
+        let exts = ["wav", "mp3", "flac", "ogg", "m4a", "aac", "opus"];
+        let mut paths = Vec::new();
+        for ext in exts {
+            let p = dir.join(format!("sample.{ext}"));
+            std::fs::write(&p, b"audio-raw-bytes").unwrap();
+            paths.push(p.display().to_string());
+        }
+
+        let res = stage_paths(paths);
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert!(res.rejected.is_empty(), "rejected: {:?}", res.rejected);
+        assert_eq!(res.items.len(), exts.len());
+        for item in &res.items {
+            assert_eq!(item.kind, MediaKind::Audio);
+            assert!(item.mime.starts_with("audio/"), "unexpected mime: {}", item.mime);
+            assert!(item.preview_data_url.is_none());
+        }
     }
 }

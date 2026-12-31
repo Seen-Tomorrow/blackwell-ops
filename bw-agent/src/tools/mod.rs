@@ -203,19 +203,39 @@ impl ToolRegistry {
     }
 
     /// Returns a copy of this registry augmented with the root-only swarm tools
-    /// (`spawn_agents`, `wait_agents`, `control_agent`).
+    /// (`spawn_agents`, `wait_agents`, `send_message`, `control_agent`).
     pub fn with_swarm_tools(&self, coordinator: Arc<crate::swarm::SwarmCoordinator>) -> Self {
         let mut next = self.clone();
         next.register(Arc::new(swarm::SpawnAgentsTool::new(coordinator.clone())));
         next.register(Arc::new(swarm::WaitAgentsTool::new(coordinator.clone())));
+        next.register(Arc::new(swarm::SendMessageTool::new(coordinator.clone())));
         next.register(Arc::new(swarm::ControlAgentTool::new(coordinator)));
         next
     }
 
-    /// Returns a copy of this registry augmented with the root-only `update_plan` tool.
+    /// Returns a copy of this registry augmented with the root-only planning and
+    /// dual-model hand-off tools (`update_plan`, `exit_plan_mode`, `request_plan_review`).
     pub fn with_plan_tool(&self) -> Self {
         let mut next = self.clone();
         next.register(Arc::new(plan::UpdatePlanTool));
+        next.register(Arc::new(plan::ExitPlanModeTool));
+        next.register(Arc::new(plan::RequestPlanReviewTool));
+        next
+    }
+
+    /// Returns a copy of this registry augmented with `manage_task` for
+    /// inspecting, sending input to, and terminating background tasks/daemons.
+    pub fn with_task_tool(&self) -> Self {
+        let mut next = self.clone();
+        next.register(Arc::new(tasks::ManageTaskTool));
+        next
+    }
+
+    /// Returns a copy of this registry augmented with `ask_question` for
+    /// structured mid-turn user clarification.
+    pub fn with_interaction_tool(&self) -> Self {
+        let mut next = self.clone();
+        next.register(Arc::new(interaction::AskQuestionTool));
         next
     }
 

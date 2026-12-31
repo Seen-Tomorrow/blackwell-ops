@@ -29,6 +29,21 @@ pub const SECRET_DEFINITIONS: &[SecretDefinition] = &[
         label: "Brave Search",
         description: "BSA… API key — Harness web_search MCP tool",
     },
+    SecretDefinition {
+        key: "openai_api_key",
+        label: "OpenAI",
+        description: "sk-… API key — Harness Cloud Adviser seat (backend-only)",
+    },
+    SecretDefinition {
+        key: "anthropic_api_key",
+        label: "Anthropic",
+        description: "sk-ant-… API key — Harness Cloud Adviser seat (backend-only)",
+    },
+    SecretDefinition {
+        key: "gemini_api_key",
+        label: "Google Gemini",
+        description: "AIza… API key — Harness Cloud Adviser seat (backend-only)",
+    },
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -19,26 +19,42 @@ use crate::policy::audit::{AuditInput, AuditLog};
 use crate::policy::{ApprovalGate, ApprovalRequest, PolicyDecision, SecurityPolicy};
 use crate::runtime::checkpoint::CheckpointManager;
 use crate::runtime::context::{maybe_compact_tier2, maybe_prune_tier1};
+use crate::runtime::plan_mode::{
+    AutoCancelPlanGate, PlanApprovalAction, PlanApprovalGate, PlanApprovalRequest,
+    PlanModeController, TurnPhase,
+};
 use crate::runtime::session::{SessionRecord, SessionState, SessionStore};
+use crate::runtime::skills::discover_nested_agents_md;
 use crate::tools::cache::{FileReadCache, ReadTracker};
-use crate::tools::{ToolContext, ToolOutput, ToolRegistry};
+use crate::tools::digest::floor_char_boundary;
+use crate::tools::interaction::InteractionGate;
+use crate::tools::tasks::TaskManager;
+use crate::tools::{
+    PlanHandoffPayload, PlanReviewRequestPayload, ToolContext, ToolOutput, ToolRegistry,
+};
 use futures_util::StreamExt;
 use serde_json::Value;
-use std::collections::{HashMap, VecDeque};
+use sha2::{Digest, Sha256};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 use tokio::sync::Mutex as AsyncMutex;
 use tokio_util::sync::CancellationToken;
 
-const DEFAULT_MAX_STEPS: u32 = 32;
+pub const DEFAULT_MAX_STEPS: u32 = 64;
+pub const MIN_MAX_STEPS: u32 = 16;
+pub const MAX_MAX_STEPS: u32 = 256;
+const STALL_FAILURE_THRESHOLD: u32 = 3;
+const STALL_ERROR_PREFIX_BYTES: usize = 120;
 const DEFAULT_BUDGET_MSG: &str =
     "\n[Thinking budget reached — stop deliberating and emit the tool call or final answer now.]";
 
 pub type FileLockMap = Arc<AsyncMutex<HashMap<PathBuf, Arc<AsyncMutex<()>>>>>;
 pub type SteerQueue = Arc<AsyncMutex<VecDeque<String>>>;
+pub type SeenInstructionDirs = Arc<parking_lot::Mutex<HashSet<PathBuf>>>;
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct RunTurnConfig {
     pub model_name: String,
     pub seat_id: String,
@@ -51,6 +67,44 @@ pub struct RunTurnConfig {
     pub top_p: Option<f32>,
     pub max_tokens: Option<u32>,
     pub max_steps: u32,
+    pub plan_mode: bool,
+    pub auto_approve_plan: bool,
+    pub worker_client: Option<Arc<dyn ModelClient>>,
+    pub worker_seat_id: Option<String>,
+    pub worker_model: Option<String>,
+    pub plan_approval_gate: Option<Arc<dyn PlanApprovalGate>>,
+    pub tasks: Option<Arc<TaskManager>>,
+    pub artifacts_dir: Option<PathBuf>,
+    pub interaction_gate: Option<Arc<dyn InteractionGate>>,
+    pub seen_instruction_dirs: Option<SeenInstructionDirs>,
+}
+
+impl std::fmt::Debug for RunTurnConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RunTurnConfig")
+            .field("model_name", &self.model_name)
+            .field("seat_id", &self.seat_id)
+            .field("id_slot", &self.id_slot)
+            .field("reasoning_effort", &self.reasoning_effort)
+            .field("reasoning_budget_tokens", &self.reasoning_budget_tokens)
+            .field("enable_thinking", &self.enable_thinking)
+            .field("attachments_len", &self.attachments.len())
+            .field("temperature", &self.temperature)
+            .field("top_p", &self.top_p)
+            .field("max_tokens", &self.max_tokens)
+            .field("max_steps", &self.max_steps)
+            .field("plan_mode", &self.plan_mode)
+            .field("auto_approve_plan", &self.auto_approve_plan)
+            .field("worker_client", &self.worker_client.is_some())
+            .field("worker_seat_id", &self.worker_seat_id)
+            .field("worker_model", &self.worker_model)
+            .field("plan_approval_gate", &self.plan_approval_gate.is_some())
+            .field("tasks", &self.tasks.is_some())
+            .field("artifacts_dir", &self.artifacts_dir)
+            .field("interaction_gate", &self.interaction_gate.is_some())
+            .field("seen_instruction_dirs", &self.seen_instruction_dirs.is_some())
+            .finish()
+    }
 }
 
 impl Default for RunTurnConfig {
@@ -67,8 +121,41 @@ impl Default for RunTurnConfig {
             top_p: None,
             max_tokens: None,
             max_steps: DEFAULT_MAX_STEPS,
+            plan_mode: false,
+            auto_approve_plan: false,
+            worker_client: None,
+            worker_seat_id: None,
+            worker_model: None,
+            plan_approval_gate: None,
+            tasks: None,
+            artifacts_dir: None,
+            interaction_gate: None,
+            seen_instruction_dirs: None,
         }
     }
+}
+
+struct PlanningReadOnlyGuard<'a> {
+    policy: &'a SecurityPolicy,
+    active: bool,
+}
+
+impl Drop for PlanningReadOnlyGuard<'_> {
+    fn drop(&mut self) {
+        if self.active {
+            self.policy.set_planning_read_only(false);
+        }
+    }
+}
+
+struct ExecutedToolResult {
+    message: ChatMessage,
+    tool_name: String,
+    args_hash: String,
+    ok: bool,
+    error_prefix: String,
+    plan_handoff: Option<PlanHandoffPayload>,
+    plan_review_request: Option<PlanReviewRequestPayload>,
 }
 
 #[derive(Debug, Clone)]
@@ -176,8 +263,46 @@ impl AgentRuntime {
             }
         }
 
+        let brain_seat_id = cfg.seat_id.clone();
+        let brain_model = cfg.model_name.clone();
+        let worker_seat_id = cfg
+            .worker_seat_id
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| brain_seat_id.clone());
+        let worker_model = cfg
+            .worker_model
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| brain_model.clone());
+        let mut plan_ctrl = PlanModeController::new(
+            if cfg.plan_mode {
+                TurnPhase::Planning
+            } else {
+                TurnPhase::Normal
+            },
+            brain_seat_id.clone(),
+            worker_seat_id.clone(),
+        );
+        let _plan_ro_guard = PlanningReadOnlyGuard {
+            policy: &self.policy,
+            active: cfg.plan_mode,
+        };
+        if cfg.plan_mode {
+            self.policy.set_planning_read_only(true);
+            self.emit(
+                &session_id,
+                agent_id,
+                AgentEvent::PlanPhaseChanged {
+                    turn_id: turn_id.clone(),
+                    phase: "planning".to_string(),
+                    seat_id: brain_seat_id.clone(),
+                },
+            );
+        }
+
         let visible_tools = self.registry.visible_schemas(&self.policy);
-        let max_steps = cfg.max_steps.max(1);
+        let max_steps = cfg.max_steps.clamp(MIN_MAX_STEPS, MAX_MAX_STEPS);
         let mut last_metrics: Option<TurnMetricsPayload> = None;
         let mut final_text = String::new();
         let mut steps_completed = 0u32;
@@ -188,6 +313,11 @@ impl AgentRuntime {
             .clone()
             .unwrap_or_else(|| Arc::new(AsyncMutex::new(HashMap::new())));
 
+        let seen_instruction_dirs: SeenInstructionDirs = cfg
+            .seen_instruction_dirs
+            .clone()
+            .unwrap_or_else(|| Arc::new(parking_lot::Mutex::new(HashSet::new())));
+
         // Turn-local, tool-scoped approval cache:
         // - `turn_approved_tools`: populated only when the user chooses "Allow for turn"
         // - `turn_denied_tools`: populated whenever the user declines (decline is terminal for the turn)
@@ -196,10 +326,23 @@ impl AgentRuntime {
         let turn_denied_tools: Arc<parking_lot::Mutex<std::collections::HashSet<String>>> =
             Arc::new(parking_lot::Mutex::new(std::collections::HashSet::new()));
 
+        let mut last_failure_sig: Option<(String, String, String)> = None;
+        let mut consecutive_same_failure: u32 = 0;
+
         for step_idx in 0..max_steps {
+            let (active_client, active_model): (&dyn ModelClient, &str) =
+                if plan_ctrl.phase() == TurnPhase::Executing {
+                    (
+                        cfg.worker_client.as_deref().unwrap_or(client),
+                        worker_model.as_str(),
+                    )
+                } else {
+                    (client, brain_model.as_str())
+                };
+
             if cancel.is_cancelled() {
                 if let Some(slot_id) = cfg.id_slot {
-                    client.cancel_slot(slot_id).await;
+                    active_client.cancel_slot(slot_id).await;
                 }
                 self.emit(
                     &session_id,
@@ -216,6 +359,11 @@ impl AgentRuntime {
                     cancelled: true,
                     last_metrics,
                 });
+            }
+
+            // Drain completed non-daemon background task notifications between steps.
+            if let Some(ref tasks) = cfg.tasks {
+                self.drain_task_notifications(&session_id, agent_id, session, tasks.as_ref());
             }
 
             // Tier-1 KV-aware hysteresis pruning before sending the next step.
@@ -253,8 +401,8 @@ impl AgentRuntime {
 
             // Tier-2 structured LLM compaction if still >= 88% of slot_ctx after Tier 1.
             if let Some(comp) = maybe_compact_tier2(
-                client,
-                &cfg.model_name,
+                active_client,
+                active_model,
                 cfg.id_slot,
                 &mut session.messages,
                 session.meta.last_prompt_tokens,
@@ -291,7 +439,7 @@ impl AgentRuntime {
             }
 
             let req = LlmRequest {
-                model: cfg.model_name.clone(),
+                model: active_model.to_string(),
                 messages: session.messages.clone(),
                 tools: visible_tools.clone(),
                 id_slot: cfg.id_slot,
@@ -309,11 +457,11 @@ impl AgentRuntime {
             };
 
             let step_t0 = Instant::now();
-            let mut stream = match client.complete_stream(req, cancel.clone()).await {
+            let mut stream = match active_client.complete_stream(req, cancel.clone()).await {
                 Ok(s) => s,
                 Err(e) if e.cancelled => {
                     if let Some(slot_id) = cfg.id_slot {
-                        client.cancel_slot(slot_id).await;
+                        active_client.cancel_slot(slot_id).await;
                     }
                     self.emit(
                         &session_id,
@@ -402,7 +550,7 @@ impl AgentRuntime {
                     Err(e) if e.cancelled => {
                         drop(stream);
                         if let Some(slot_id) = cfg.id_slot {
-                            client.cancel_slot(slot_id).await;
+                            active_client.cancel_slot(slot_id).await;
                         }
                         self.emit(
                             &session_id,
@@ -549,17 +697,91 @@ impl AgentRuntime {
                     &file_locks,
                     &turn_approved_tools,
                     &turn_denied_tools,
+                    &cfg,
+                    &seen_instruction_dirs,
                     cancel.clone(),
                 )
                 .await;
 
-            for (tc, tool_msg) in tool_calls.iter().zip(tool_results.into_iter()) {
-                let _ = tc;
-                session.messages.push(tool_msg.clone());
-                self.persist_message(&session_id, &tool_msg);
+            let mut pending_handoff: Option<PlanHandoffPayload> = None;
+            let mut hand_back_reason: Option<(String, Option<String>)> = None;
+            let mut loop_guard_triggered = false;
+
+            for exec_res in tool_results {
+                session.messages.push(exec_res.message.clone());
+                self.persist_message(&session_id, &exec_res.message);
+
+                if let Some(handoff) = exec_res.plan_handoff {
+                    pending_handoff = Some(handoff);
+                }
+                if let Some(review_req) = exec_res.plan_review_request {
+                    if plan_ctrl.phase() == TurnPhase::Executing {
+                        hand_back_reason = Some((review_req.reason, Some(review_req.status_report)));
+                    }
+                }
+
+                // Track consecutive failures for Plan -> Execute auto hand-back.
+                if plan_ctrl.record_tool_result(exec_res.ok) && hand_back_reason.is_none() {
+                    hand_back_reason = Some((
+                        format!(
+                            "{} consecutive tool failures during execution",
+                            plan_ctrl.consecutive_failures()
+                        ),
+                        Some(format!(
+                            "Last failing tool: {} — {}",
+                            exec_res.tool_name, exec_res.error_prefix
+                        )),
+                    ));
+                }
+
+                // Track 3-strike identical-failure stall guard.
+                if exec_res.ok {
+                    last_failure_sig = None;
+                    consecutive_same_failure = 0;
+                } else {
+                    let sig = (
+                        exec_res.tool_name.clone(),
+                        exec_res.args_hash.clone(),
+                        exec_res.error_prefix.clone(),
+                    );
+                    if last_failure_sig.as_ref() == Some(&sig) {
+                        consecutive_same_failure = consecutive_same_failure.saturating_add(1);
+                    } else {
+                        last_failure_sig = Some(sig);
+                        consecutive_same_failure = 1;
+                    }
+                    if consecutive_same_failure >= STALL_FAILURE_THRESHOLD {
+                        last_failure_sig = None;
+                        consecutive_same_failure = 0;
+                        match plan_ctrl.phase() {
+                            TurnPhase::Executing => {
+                                hand_back_reason = Some((
+                                    "Stall guard: identical tool failure repeated 3 times".to_string(),
+                                    Some(format!(
+                                        "Tool '{}' failed identically 3 times: {}",
+                                        exec_res.tool_name, exec_res.error_prefix
+                                    )),
+                                ));
+                            }
+                            TurnPhase::Normal | TurnPhase::Planning => {
+                                loop_guard_triggered = true;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if loop_guard_triggered {
+                let guard_msg = ChatMessage::User {
+                    content: "[LOOP GUARD] The exact same tool call and error occurred 3 times consecutively. Stop repeating this call, change your approach, or use ask_question to clarify with the user.".to_string(),
+                    attachments: Vec::new(),
+                };
+                session.messages.push(guard_msg.clone());
+                self.persist_message(&session_id, &guard_msg);
             }
 
             // Inject any user mid-turn steering messages at the tool boundary (100% KV-preserving!).
+            let mut steer_messages = Vec::new();
             if let Some(ref sq) = self.steer_queue {
                 let mut q = sq.lock().await;
                 while let Some(steer_text) = q.pop_front() {
@@ -567,6 +789,7 @@ impl AgentRuntime {
                     if trimmed.is_empty() {
                         continue;
                     }
+                    steer_messages.push(trimmed.clone());
                     let steer_msg = ChatMessage::User {
                         content: format!("[USER STEER] {trimmed}"),
                         attachments: Vec::new(),
@@ -583,16 +806,202 @@ impl AgentRuntime {
                     );
                 }
             }
+            if !steer_messages.is_empty()
+                && plan_ctrl.phase() == TurnPhase::Executing
+                && hand_back_reason.is_none()
+            {
+                hand_back_reason = Some((
+                    "User steered execution mid-turn".to_string(),
+                    Some(steer_messages.join("\n")),
+                ));
+            }
+
+            // Process exit_plan_mode hand-off (Planning -> Executing).
+            if let Some(handoff) = pending_handoff {
+                if plan_ctrl.phase() == TurnPhase::Planning {
+                    plan_ctrl.record_plan_handoff(
+                        handoff.plan.clone(),
+                        handoff.summary.clone(),
+                        handoff.target_role.clone(),
+                    );
+                    if cfg.auto_approve_plan {
+                        self.policy.set_planning_read_only(false);
+                        plan_ctrl.begin_execution();
+                        self.emit(
+                            &session_id,
+                            agent_id,
+                            AgentEvent::PlanPhaseChanged {
+                                turn_id: turn_id.clone(),
+                                phase: "executing".to_string(),
+                                seat_id: worker_seat_id.clone(),
+                            },
+                        );
+                        let msg = ChatMessage::User {
+                            content: plan_ctrl.build_handoff_message(),
+                            attachments: Vec::new(),
+                        };
+                        session.messages.push(msg.clone());
+                        self.persist_message(&session_id, &msg);
+                    } else {
+                        let req_id = format!("plan-{}-{}", turn_id, step_idx);
+                        self.emit(
+                            &session_id,
+                            agent_id,
+                            AgentEvent::PlanReadyForExecution {
+                                turn_id: turn_id.clone(),
+                                request_id: req_id.clone(),
+                                plan: handoff.plan.clone(),
+                                summary: handoff.summary.clone(),
+                                target_seat_id: worker_seat_id.clone(),
+                                requires_approval: true,
+                            },
+                        );
+                        let gate: &dyn PlanApprovalGate = cfg
+                            .plan_approval_gate
+                            .as_deref()
+                            .unwrap_or(&AutoCancelPlanGate);
+                        let req = PlanApprovalRequest {
+                            request_id: req_id.clone(),
+                            session_id: session_id.clone(),
+                            turn_id: turn_id.clone(),
+                            plan: handoff.plan,
+                            summary: handoff.summary,
+                            target_seat_id: worker_seat_id.clone(),
+                        };
+                        let outcome = tokio::select! {
+                            _ = cancel.cancelled() => {
+                                self.emit(
+                                    &session_id,
+                                    agent_id,
+                                    AgentEvent::PlanApprovalResolved {
+                                        request_id: req_id,
+                                        action: PlanApprovalAction::Cancel.as_str().to_string(),
+                                        feedback: Some("Cancelled by user".to_string()),
+                                    },
+                                );
+                                self.policy.set_planning_read_only(false);
+                                self.emit(
+                                    &session_id,
+                                    agent_id,
+                                    AgentEvent::TurnCancelled {
+                                        turn_id: turn_id.clone(),
+                                        reason: "Cancelled by user".into(),
+                                    },
+                                );
+                                return Ok(TurnOutcome {
+                                    turn_id,
+                                    final_text,
+                                    steps: steps_completed,
+                                    cancelled: true,
+                                    last_metrics,
+                                });
+                            }
+                            o = gate.request_plan_approval(req) => o,
+                        };
+                        self.emit(
+                            &session_id,
+                            agent_id,
+                            AgentEvent::PlanApprovalResolved {
+                                request_id: req_id,
+                                action: outcome.action.as_str().to_string(),
+                                feedback: outcome.feedback.clone(),
+                            },
+                        );
+                        match outcome.action {
+                            PlanApprovalAction::Proceed => {
+                                self.policy.set_planning_read_only(false);
+                                plan_ctrl.begin_execution();
+                                self.emit(
+                                    &session_id,
+                                    agent_id,
+                                    AgentEvent::PlanPhaseChanged {
+                                        turn_id: turn_id.clone(),
+                                        phase: "executing".to_string(),
+                                        seat_id: worker_seat_id.clone(),
+                                    },
+                                );
+                                let mut content = plan_ctrl.build_handoff_message();
+                                if let Some(fb) =
+                                    outcome.feedback.as_deref().map(str::trim).filter(|s| !s.is_empty())
+                                {
+                                    content.push_str(&format!("\n\nUser note: {fb}"));
+                                }
+                                let msg = ChatMessage::User {
+                                    content,
+                                    attachments: Vec::new(),
+                                };
+                                session.messages.push(msg.clone());
+                                self.persist_message(&session_id, &msg);
+                            }
+                            PlanApprovalAction::Revise => {
+                                let fb = outcome
+                                    .feedback
+                                    .as_deref()
+                                    .map(str::trim)
+                                    .filter(|s| !s.is_empty())
+                                    .unwrap_or("Revise the plan and resubmit with exit_plan_mode.");
+                                let msg = ChatMessage::User {
+                                    content: format!("[PLAN REVISION REQUESTED]\n{fb}"),
+                                    attachments: Vec::new(),
+                                };
+                                session.messages.push(msg.clone());
+                                self.persist_message(&session_id, &msg);
+                            }
+                            PlanApprovalAction::Cancel => {
+                                self.policy.set_planning_read_only(false);
+                                let reason = outcome
+                                    .feedback
+                                    .unwrap_or_else(|| "Plan cancelled by user".to_string());
+                                self.emit(
+                                    &session_id,
+                                    agent_id,
+                                    AgentEvent::TurnCancelled {
+                                        turn_id: turn_id.clone(),
+                                        reason,
+                                    },
+                                );
+                                return Ok(TurnOutcome {
+                                    turn_id,
+                                    final_text,
+                                    steps: steps_completed,
+                                    cancelled: true,
+                                    last_metrics,
+                                });
+                            }
+                        }
+                    }
+                }
+            } else if let Some((reason, report)) = hand_back_reason {
+                if plan_ctrl.phase() == TurnPhase::Executing {
+                    self.policy.set_planning_read_only(true);
+                    plan_ctrl.hand_back_to_planning(reason.clone());
+                    self.emit(
+                        &session_id,
+                        agent_id,
+                        AgentEvent::PlanPhaseChanged {
+                            turn_id: turn_id.clone(),
+                            phase: "planning".to_string(),
+                            seat_id: brain_seat_id.clone(),
+                        },
+                    );
+                    let msg = ChatMessage::User {
+                        content: plan_ctrl.build_review_due_message(&reason, report.as_deref()),
+                        attachments: Vec::new(),
+                    };
+                    session.messages.push(msg.clone());
+                    self.persist_message(&session_id, &msg);
+                }
+            }
         }
 
         let limit_msg = format!("Reached maximum tool steps ({max_steps}) without final answer.");
         self.emit(
             &session_id,
             agent_id,
-            AgentEvent::TurnCompleted {
+            AgentEvent::StepLimitReached {
                 turn_id: turn_id.clone(),
-                final_text: limit_msg.clone(),
                 steps: steps_completed,
+                max_steps,
             },
         );
         Ok(TurnOutcome {
@@ -602,6 +1011,49 @@ impl AgentRuntime {
             cancelled: false,
             last_metrics,
         })
+    }
+
+    fn drain_task_notifications(
+        &self,
+        session_id: &str,
+        agent_id: &str,
+        session: &mut SessionState,
+        tasks: &TaskManager,
+    ) {
+        for notif in tasks.drain_notifications() {
+            let status_str = notif.status.as_str().to_string();
+            self.emit(
+                session_id,
+                agent_id,
+                AgentEvent::BackgroundTaskUpdated {
+                    task_id: notif.task_id.clone(),
+                    cmd: notif.cmd.clone(),
+                    status: status_str.clone(),
+                    is_daemon: notif.is_daemon,
+                    exit_code: notif.exit_code,
+                    elapsed_ms: notif.elapsed_ms,
+                },
+            );
+            let exit_label = notif
+                .exit_code
+                .map(|c| c.to_string())
+                .unwrap_or_else(|| "none".to_string());
+            let mut body = format!(
+                "[BACKGROUND TASK COMPLETED]\ntask_id={} status={} exit_code={} elapsed_ms={} cmd={}",
+                notif.task_id, status_str, exit_label, notif.elapsed_ms, notif.cmd
+            );
+            let tail = notif.output_tail.trim();
+            if !tail.is_empty() {
+                body.push_str("\nOutput tail:\n");
+                body.push_str(tail);
+            }
+            let msg = ChatMessage::User {
+                content: body,
+                attachments: Vec::new(),
+            };
+            session.messages.push(msg.clone());
+            self.persist_message(session_id, &msg);
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -615,8 +1067,10 @@ impl AgentRuntime {
         file_locks: &Arc<AsyncMutex<HashMap<PathBuf, Arc<AsyncMutex<()>>>>>,
         turn_approved_tools: &Arc<parking_lot::Mutex<std::collections::HashSet<String>>>,
         turn_denied_tools: &Arc<parking_lot::Mutex<std::collections::HashSet<String>>>,
+        cfg: &RunTurnConfig,
+        seen_instruction_dirs: &SeenInstructionDirs,
         cancel: CancellationToken,
-    ) -> Vec<ChatMessage> {
+    ) -> Vec<ExecutedToolResult> {
         let mut futures = Vec::with_capacity(calls.len());
 
         for tc in calls {
@@ -628,6 +1082,10 @@ impl AgentRuntime {
             let file_locks = file_locks.clone();
             let turn_approved_tools = turn_approved_tools.clone();
             let turn_denied_tools = turn_denied_tools.clone();
+            let artifacts_dir = cfg.artifacts_dir.clone();
+            let tasks = cfg.tasks.clone();
+            let interaction_gate = cfg.interaction_gate.clone();
+            let seen_instruction_dirs = seen_instruction_dirs.clone();
             let cancel = cancel.clone();
 
             futures.push(async move {
@@ -653,11 +1111,19 @@ impl AgentRuntime {
                             guard_reason: None,
                         },
                     );
-                    return ChatMessage::Tool {
-                        tool_call_id: tc.id,
-                        name: tc.name,
-                        content: msg,
-                        attachments: Vec::new(),
+                    return ExecutedToolResult {
+                        tool_name: tc.name.clone(),
+                        args_hash: hash_args_str(&tc.arguments),
+                        ok: false,
+                        error_prefix: error_prefix(&msg),
+                        plan_handoff: None,
+                        plan_review_request: None,
+                        message: ChatMessage::Tool {
+                            tool_call_id: tc.id,
+                            name: tc.name,
+                            content: msg,
+                            attachments: Vec::new(),
+                        },
                     };
                 };
 
@@ -684,15 +1150,24 @@ impl AgentRuntime {
                                 guard_reason: None,
                             },
                         );
-                        return ChatMessage::Tool {
-                            tool_call_id: tc.id,
-                            name: tc.name,
-                            content: msg,
-                            attachments: Vec::new(),
+                        return ExecutedToolResult {
+                            tool_name: tc.name.clone(),
+                            args_hash: hash_args_str(&tc.arguments),
+                            ok: false,
+                            error_prefix: error_prefix(&msg),
+                            plan_handoff: None,
+                            plan_review_request: None,
+                            message: ChatMessage::Tool {
+                                tool_call_id: tc.id,
+                                name: tc.name,
+                                content: msg,
+                                attachments: Vec::new(),
+                            },
                         };
                     }
                 };
 
+                let args_hash = hash_canonical_json(&args);
                 let summary = tool.summarize_call(&args);
 
                 // Policy & approval check.
@@ -733,11 +1208,19 @@ impl AgentRuntime {
                                 guard_reason: Some(reason),
                             },
                         );
-                        return ChatMessage::Tool {
-                            tool_call_id: tc.id,
-                            name: tc.name,
-                            content,
-                            attachments: Vec::new(),
+                        return ExecutedToolResult {
+                            tool_name: tc.name.clone(),
+                            args_hash,
+                            ok: false,
+                            error_prefix: error_prefix(&content),
+                            plan_handoff: None,
+                            plan_review_request: None,
+                            message: ChatMessage::Tool {
+                                tool_call_id: tc.id,
+                                name: tc.name,
+                                content,
+                                attachments: Vec::new(),
+                            },
                         };
                     }
                     PolicyDecision::Ask {
@@ -773,11 +1256,19 @@ impl AgentRuntime {
                                     guard_reason: Some("Declined earlier in this turn".into()),
                                 },
                             );
-                            return ChatMessage::Tool {
-                                tool_call_id: tc.id,
-                                name: tc.name,
-                                content,
-                                attachments: Vec::new(),
+                            return ExecutedToolResult {
+                                tool_name: tc.name.clone(),
+                                args_hash,
+                                ok: false,
+                                error_prefix: error_prefix(&content),
+                                plan_handoff: None,
+                                plan_review_request: None,
+                                message: ChatMessage::Tool {
+                                    tool_call_id: tc.id,
+                                    name: tc.name,
+                                    content,
+                                    attachments: Vec::new(),
+                                },
                             };
                         } else if turn_approved_tools.lock().contains(&tc.name) {
                             verdict_label = "turn_approved".to_string();
@@ -856,11 +1347,19 @@ impl AgentRuntime {
                                         guard_reason: Some(deny_why),
                                     },
                                 );
-                                return ChatMessage::Tool {
-                                    tool_call_id: tc.id,
-                                    name: tc.name,
-                                    content,
-                                    attachments: Vec::new(),
+                                return ExecutedToolResult {
+                                    tool_name: tc.name.clone(),
+                                    args_hash,
+                                    ok: false,
+                                    error_prefix: error_prefix(&content),
+                                    plan_handoff: None,
+                                    plan_review_request: None,
+                                    message: ChatMessage::Tool {
+                                        tool_call_id: tc.id,
+                                        name: tc.name,
+                                        content,
+                                        attachments: Vec::new(),
+                                    },
                                 };
                             }
                             if outcome.apply_to_turn {
@@ -913,7 +1412,7 @@ impl AgentRuntime {
                 };
 
                 let ctx = ToolContext {
-                    workspace_root,
+                    workspace_root: workspace_root.clone(),
                     policy: self.policy.clone(),
                     read_cache: self.read_cache.clone(),
                     read_tracker: self.read_tracker.clone(),
@@ -921,12 +1420,13 @@ impl AgentRuntime {
                     bundled_bin_dir: self.bundled_bin_dir.clone(),
                     brave_api_key: self.brave_api_key.clone(),
                     elevated_executor: self.elevated_executor.clone(),
-                    artifacts_dir: None,
-                    tasks: None,
-                    interaction_gate: None,
+                    artifacts_dir,
+                    tasks,
+                    interaction_gate,
                 };
 
-                let output: ToolOutput = tool.execute(args, &ctx, cancel).await;
+                let output: ToolOutput = tool.execute(args.clone(), &ctx, cancel).await;
+                let mut tool_content = output.content;
                 if output.ok {
                     if let Some(ref plan_upd) = output.plan_update {
                         self.emit(
@@ -961,6 +1461,35 @@ impl AgentRuntime {
                             }
                         }
                     }
+
+                    // Track 3B: one-shot nested AGENTS.md / CLAUDE.md injection per subdirectory.
+                    if matches!(tc.name.as_str(), "read_file" | "edit_file" | "write_file") {
+                        if let Some(raw_p) = output
+                            .file_path
+                            .as_deref()
+                            .or_else(|| args.get("path").and_then(Value::as_str))
+                        {
+                            let resolved = self.policy.resolve_file_read(raw_p).unwrap_or_else(|_| {
+                                let pb = PathBuf::from(raw_p);
+                                if pb.is_absolute() {
+                                    pb
+                                } else {
+                                    workspace_root.join(pb)
+                                }
+                            });
+                            let nested = {
+                                let mut seen = seen_instruction_dirs.lock();
+                                discover_nested_agents_md(&workspace_root, &resolved, &mut seen)
+                            };
+                            if !nested.is_empty() {
+                                let mut note = String::from("\n\n[DIRECTORY INSTRUCTIONS]");
+                                for (dir_file, body) in nested {
+                                    note.push_str(&format!("\n({}):\n{}", dir_file.display(), body));
+                                }
+                                tool_content.push_str(&note);
+                            }
+                        }
+                    }
                 }
                 drop(file_lock_guard);
 
@@ -988,7 +1517,7 @@ impl AgentRuntime {
                         tool_name: tc.name.clone(),
                         ok: output.ok,
                         duration_ms,
-                        output: output.content.clone(),
+                        output: tool_content.clone(),
                         diff: output.diff,
                         file_path: output.file_path,
                         guard_action,
@@ -996,11 +1525,27 @@ impl AgentRuntime {
                     },
                 );
 
-                ChatMessage::Tool {
-                    tool_call_id: tc.id,
-                    name: tc.name,
-                    content: output.content,
-                    attachments: output.attachments,
+                ExecutedToolResult {
+                    tool_name: tc.name.clone(),
+                    args_hash,
+                    ok: output.ok,
+                    error_prefix: if output.ok {
+                        String::new()
+                    } else {
+                        error_prefix(&tool_content)
+                    },
+                    plan_handoff: if output.ok { output.plan_handoff } else { None },
+                    plan_review_request: if output.ok {
+                        output.plan_review_request
+                    } else {
+                        None
+                    },
+                    message: ChatMessage::Tool {
+                        tool_call_id: tc.id,
+                        name: tc.name,
+                        content: tool_content,
+                        attachments: output.attachments,
+                    },
                 }
             });
         }
@@ -1014,6 +1559,40 @@ impl AgentRuntime {
                 log::warn!("[bw-agent/audit] append failed: {e}");
             }
         }
+    }
+}
+
+fn error_prefix(content: &str) -> String {
+    let trimmed = content.trim();
+    let end = floor_char_boundary(trimmed, STALL_ERROR_PREFIX_BYTES);
+    trimmed[..end].to_string()
+}
+
+fn hash_args_str(raw: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(raw.trim().as_bytes());
+    hex::encode(hasher.finalize())
+}
+
+fn hash_canonical_json(value: &Value) -> String {
+    let canonical = canonicalize_json(value);
+    let raw = serde_json::to_string(&canonical).unwrap_or_default();
+    hash_args_str(&raw)
+}
+
+fn canonicalize_json(value: &Value) -> Value {
+    match value {
+        Value::Object(map) => {
+            let mut keys: Vec<&String> = map.keys().collect();
+            keys.sort();
+            let mut out = serde_json::Map::with_capacity(map.len());
+            for k in keys {
+                out.insert(k.clone(), canonicalize_json(&map[k]));
+            }
+            Value::Object(out)
+        }
+        Value::Array(arr) => Value::Array(arr.iter().map(canonicalize_json).collect()),
+        other => other.clone(),
     }
 }
 
