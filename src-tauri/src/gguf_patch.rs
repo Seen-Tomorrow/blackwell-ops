@@ -223,6 +223,9 @@ pub(crate) struct HeaderFacts {
     pub(crate) sampling_top_p: Option<f64>,
     pub(crate) sampling_top_k: Option<f64>,
     pub(crate) sampling_min_p: Option<f64>,
+    pub(crate) sampling_repeat_penalty: Option<f64>,
+    pub(crate) sampling_presence_penalty: Option<f64>,
+    pub(crate) sampling_frequency_penalty: Option<f64>,
     /// Architecture integer KVs (`block_count` and attention geometry).
     pub(crate) kv_ints: HashMap<String, i64>,
     /// `general.architecture` plus every `<arch>.block_count` key seen. `gguf_shape`
@@ -313,6 +316,13 @@ pub(crate) fn parse_header<R: Read>(reader: R) -> Result<HeaderFacts, String> {
                         "general.sampling.top_p" => facts.sampling_top_p = Some(v),
                         "general.sampling.top_k" => facts.sampling_top_k = Some(v),
                         "general.sampling.min_p" => facts.sampling_min_p = Some(v),
+                        "general.sampling.penalty_repeat" => facts.sampling_repeat_penalty = Some(v),
+                        "general.sampling.penalty_present" => {
+                            facts.sampling_presence_penalty = Some(v)
+                        }
+                        "general.sampling.penalty_freq" => {
+                            facts.sampling_frequency_penalty = Some(v)
+                        }
                         _ => {}
                     }
                 }
@@ -563,5 +573,46 @@ mod tests {
         let expected = align_offset(buf.len() as u64, 64);
         assert_eq!(header_end_from_bytes(&buf).unwrap(), expected);
         assert_eq!(expected % 64, 0);
+    }
+
+    #[test]
+    fn parses_all_canonical_sampling_keys() {
+        let mut buf = Vec::new();
+        buf.extend_from_slice(b"GGUF");
+        push_u32(&mut buf, 3);
+        push_u64(&mut buf, 0); // no tensors
+        push_u64(&mut buf, 7); // 7 sampling KVs
+
+        let push_f32_kv = |out: &mut Vec<u8>, key: &str, val: f32| {
+            push_str(out, key);
+            push_u32(out, 6); // FLOAT32
+            out.extend_from_slice(&val.to_le_bytes());
+        };
+        let push_i32_kv = |out: &mut Vec<u8>, key: &str, val: i32| {
+            push_str(out, key);
+            push_u32(out, 5); // INT32
+            out.extend_from_slice(&val.to_le_bytes());
+        };
+
+        push_f32_kv(&mut buf, "general.sampling.temp", 0.6);
+        push_f32_kv(&mut buf, "general.sampling.top_p", 0.95);
+        push_i32_kv(&mut buf, "general.sampling.top_k", 40);
+        push_f32_kv(&mut buf, "general.sampling.min_p", 0.05);
+        push_f32_kv(&mut buf, "general.sampling.penalty_repeat", 1.1);
+        push_f32_kv(&mut buf, "general.sampling.penalty_present", 0.5);
+        push_f32_kv(&mut buf, "general.sampling.penalty_freq", 0.25);
+
+        let facts = parse_header(Cursor::new(&buf)).expect("parse");
+        let approx = |actual: Option<f64>, expected: f64| {
+            let v = actual.expect("present");
+            assert!((v - expected).abs() < 1e-6, "got {v}, expected {expected}");
+        };
+        approx(facts.sampling_temp, 0.6);
+        approx(facts.sampling_top_p, 0.95);
+        approx(facts.sampling_top_k, 40.0);
+        approx(facts.sampling_min_p, 0.05);
+        approx(facts.sampling_repeat_penalty, 1.1);
+        approx(facts.sampling_presence_penalty, 0.5);
+        approx(facts.sampling_frequency_penalty, 0.25);
     }
 }

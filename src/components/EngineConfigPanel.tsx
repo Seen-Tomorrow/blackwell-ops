@@ -86,8 +86,8 @@ import {
   FULL_AUTO_WORKLOADS,
   canFitSingleGpuForFastest,
   detectSamplerTask,
-  modelSamplerFrom,
-  modelSamplerFromShape,
+  resolveModelHeaderSampler,
+  resolveModelSampler,
   pickAgentsModeForVram,
   pickSafeAutopilotCtx,
   type FullAutoGoal,
@@ -1402,21 +1402,19 @@ export default function EngineConfigPanel(props: EngineConfigPanelProps) {
     reevaluateVram();
   }, [planSplitKey, reevaluateVram]);
 
-  /** Author sampler: in-process header read first, catalog `rawKvs` as fallback. */
+  /** Author sampler: in-process header read (`GgufShape`) over catalog `rawKvs` fallback. */
   const modelSampler = useMemo(
-    () =>
-      modelSamplerFromShape(model?.ggufShape) ??
-      modelSamplerFrom(model?.metadata?.rawKvs),
+    () => resolveModelHeaderSampler(model?.ggufShape, model?.metadata?.rawKvs),
     [model],
   );
 
   const [autoModelDefaultsActive, setAutoModelDefaultsActive] = useState(false);
 
-  /** M DEFAULTS: apply only what the model declares, leaving the rest of the profile. */
+  /** M DEFAULTS: reset undeclared sampler keys to baseline and apply declared header values. */
   const applyModelDefaults = useCallback(() => {
     if (!modelSampler) return;
     setAutoModelDefaultsActive(true);
-    for (const [key, value] of Object.entries(modelSampler)) {
+    for (const [key, value] of Object.entries(resolveModelSampler(modelSampler))) {
       if (!allParamsResolved.some((param) => param.key === key)) continue;
       updateParam(key, value);
     }

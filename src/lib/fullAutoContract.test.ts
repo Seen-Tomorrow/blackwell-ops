@@ -4,9 +4,16 @@ import {
   resolveFullAutoDecision,
 } from "./fullAutoContract";
 import {
+  FULL_AUTO_WORKLOADS,
+  MODEL_SAMPLER_BASELINE,
   canFitSingleGpuForFastest,
+  matchesModelSampler,
+  modelSamplerFrom,
+  modelSamplerFromShape,
   pickAgentsModeForVram,
   pickSafeAutopilotCtx,
+  resolveModelHeaderSampler,
+  resolveModelSampler,
 } from "./fullAutoGoals";
 
 function input(overrides: Partial<Parameters<typeof resolveFullAutoDecision>[0]> = {}) {
@@ -143,5 +150,88 @@ describe("AUTOPILOT VRAM & metadata sizing", () => {
   it("scales MAX AGENTS concurrency from free VRAM", () => {
     expect(pickAgentsModeForVram(24)).toBe("quad");
     expect(pickAgentsModeForVram(96)).toBe("octa");
+  });
+});
+
+describe("sampler presets & M DEFAULTS", () => {
+  it("drops the BATCH preset and keeps CHAT / CODING / LONG-DOC", () => {
+    expect(FULL_AUTO_WORKLOADS.map((w) => w.id)).toEqual(["chat", "coding", "longdoc"]);
+  });
+
+  it("reads canonical general.sampling.penalty_* keys and ignores old wrong names", () => {
+    const parsed = modelSamplerFrom({
+      "general.sampling.temp": "0.6",
+      "general.sampling.penalty_repeat": "1.1",
+      "general.sampling.penalty_present": "0.5",
+      "general.sampling.penalty_freq": "0.25",
+      "general.sampling.repeat_penalty": "1.9",
+      "general.sampling.presence_penalty": "1.9",
+      "general.sampling.frequency_penalty": "1.9",
+    });
+    expect(parsed).toEqual({
+      temp: 0.6,
+      repeat_penalty: 1.1,
+      presence_penalty: 0.5,
+      frequency_penalty: 0.25,
+    });
+  });
+
+  it("reads penalty fields from GgufShape with f32 tidying", () => {
+    expect(
+      modelSamplerFromShape({
+        samplingTemp: 0.6000000238,
+        samplingRepeatPenalty: 1.1000000238,
+        samplingPresencePenalty: 0.5,
+        samplingFrequencyPenalty: 0.25,
+      }),
+    ).toEqual({
+      temp: 0.6,
+      repeat_penalty: 1.1,
+      presence_penalty: 0.5,
+      frequency_penalty: 0.25,
+    });
+  });
+
+  it("overlays GgufShape over rawKvs per key", () => {
+    expect(
+      resolveModelHeaderSampler(
+        { samplingTemp: 0.5, samplingRepeatPenalty: 1.15 },
+        {
+          "general.sampling.temp": "0.9",
+          "general.sampling.top_p": "0.92",
+          "general.sampling.penalty_present": "0.4",
+        },
+      ),
+    ).toEqual({
+      temp: 0.5,
+      top_p: 0.92,
+      presence_penalty: 0.4,
+      repeat_penalty: 1.15,
+    });
+    expect(resolveModelHeaderSampler(null, undefined)).toBeNull();
+  });
+
+  it("resets undeclared sampler keys to baseline and detects drift on any key", () => {
+    const header = { temp: 0.5, repeat_penalty: 1.1 };
+    const resolved = resolveModelSampler(header);
+    expect(resolved).toEqual({
+      ...MODEL_SAMPLER_BASELINE,
+      temp: 0.5,
+      repeat_penalty: 1.1,
+    });
+
+    expect(matchesModelSampler(resolved, header)).toBe(true);
+    expect(matchesModelSampler({ ...resolved, presence_penalty: 1.5 }, header)).toBe(false);
+    expect(matchesModelSampler({ ...resolved, top_k: 1 }, header)).toBe(false);
+    expect(matchesModelSampler(resolved, null)).toBe(false);
+    expect(matchesModelSampler(resolved, {})).toBe(false);
+
+    const omittedPenalties = {
+      temp: 0.5,
+      top_p: MODEL_SAMPLER_BASELINE.top_p,
+      top_k: MODEL_SAMPLER_BASELINE.top_k,
+      min_p: MODEL_SAMPLER_BASELINE.min_p,
+    };
+    expect(matchesModelSampler(omittedPenalties, { temp: 0.5 })).toBe(true);
   });
 });

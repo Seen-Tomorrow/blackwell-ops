@@ -106,6 +106,12 @@ pub struct GgufShape {
     pub sampling_top_k: Option<f64>,
     #[serde(default, rename = "samplingMinP")]
     pub sampling_min_p: Option<f64>,
+    #[serde(default, rename = "samplingRepeatPenalty")]
+    pub sampling_repeat_penalty: Option<f64>,
+    #[serde(default, rename = "samplingPresencePenalty")]
+    pub sampling_presence_penalty: Option<f64>,
+    #[serde(default, rename = "samplingFrequencyPenalty")]
+    pub sampling_frequency_penalty: Option<f64>,
 }
 
 /// Tensor names that mean an embedding/output head is present.
@@ -322,6 +328,9 @@ fn shape_from_facts(facts: &gguf_patch::HeaderFacts, shard_count: u32) -> GgufSh
         sampling_top_p: facts.sampling_top_p,
         sampling_top_k: facts.sampling_top_k,
         sampling_min_p: facts.sampling_min_p,
+        sampling_repeat_penalty: facts.sampling_repeat_penalty,
+        sampling_presence_penalty: facts.sampling_presence_penalty,
+        sampling_frequency_penalty: facts.sampling_frequency_penalty,
     }
 }
 
@@ -382,6 +391,15 @@ fn merge_into(base: &mut GgufShape, split: GgufShape) {
     base.sampling_top_p = base.sampling_top_p.or(split.sampling_top_p);
     base.sampling_top_k = base.sampling_top_k.or(split.sampling_top_k);
     base.sampling_min_p = base.sampling_min_p.or(split.sampling_min_p);
+    base.sampling_repeat_penalty = base
+        .sampling_repeat_penalty
+        .or(split.sampling_repeat_penalty);
+    base.sampling_presence_penalty = base
+        .sampling_presence_penalty
+        .or(split.sampling_presence_penalty);
+    base.sampling_frequency_penalty = base
+        .sampling_frequency_penalty
+        .or(split.sampling_frequency_penalty);
 }
 
 /// Parse the `N` out of a `blk.N.` tensor-name prefix.
@@ -931,6 +949,9 @@ pub(crate) mod tests {
             sampling_top_p: None,
             sampling_top_k: None,
             sampling_min_p: None,
+            sampling_repeat_penalty: Some(1.1),
+            sampling_presence_penalty: Some(0.5),
+            sampling_frequency_penalty: Some(0.2),
             ..Default::default()
         };
         let json = serde_json::to_string(&shape).expect("serialize");
@@ -940,6 +961,9 @@ pub(crate) mod tests {
             "\"dflashVariant\":\"dflash2\"",
             "\"hasTrunk\":true",
             "\"hasVocab\":true",
+            "\"samplingRepeatPenalty\":1.1",
+            "\"samplingPresencePenalty\":0.5",
+            "\"samplingFrequencyPenalty\":0.2",
             "\"block_count\":48",
             "\"tensor_count\":7",
             "\"shard_count\":1",
@@ -955,5 +979,37 @@ pub(crate) mod tests {
         assert_eq!(partial.block_count, 0);
         assert_eq!(partial.nextn_layers, 0);
         assert!(!partial.has_trunk);
+    }
+
+    #[test]
+    fn read_shape_extracts_canonical_sampling_penalties() {
+        let dir = scratch_dir("sampling-penalties");
+        let mut buf = Vec::new();
+        buf.extend_from_slice(b"GGUF");
+        push_u32(&mut buf, 3);
+        push_u64(&mut buf, 0);
+        push_u64(&mut buf, 4);
+        kv_str(&mut buf, "general.architecture", "llama");
+        for (key, val) in [
+            ("general.sampling.penalty_repeat", 1.15f32),
+            ("general.sampling.penalty_present", 0.5f32),
+            ("general.sampling.penalty_freq", 0.25f32),
+        ] {
+            push_str(&mut buf, key);
+            push_u32(&mut buf, 6); // FLOAT32
+            buf.extend_from_slice(&val.to_le_bytes());
+        }
+
+        let path = write_gguf(&dir, "penalties.gguf", &buf);
+        let shape = read_shape(&path).expect("shape");
+        let approx = |actual: Option<f64>, expected: f64| {
+            let v = actual.expect("present");
+            assert!((v - expected).abs() < 1e-6, "got {v}, expected {expected}");
+        };
+        approx(shape.sampling_repeat_penalty, 1.15);
+        approx(shape.sampling_presence_penalty, 0.5);
+        approx(shape.sampling_frequency_penalty, 0.25);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

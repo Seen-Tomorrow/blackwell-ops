@@ -1,7 +1,7 @@
 /**
  * TASK — one task preset switch plus the resolved sampler badges.
  *
- * The same CHAT / CODING / LONG-DOC / BATCH names are used by AUTOPILOT and by
+ * The same CHAT / CODING / LONG-DOC names are used by AUTOPILOT and by
  * the ASSISTED cockpit. The preset switch reuses the AUTOPILOT rail segment
  * (primary scale); CUSTOM opens the exact-value drawer, and editing any value
  * flips the derived task to CUSTOM automatically.
@@ -23,6 +23,7 @@ import {
 import {
   detectSamplerTask,
   FULL_AUTO_WORKLOADS,
+  matchesModelSampler,
   type FullAutoWorkload,
 } from "../lib/fullAutoGoals";
 import BatchRangeSlider from "./BatchRangeSlider";
@@ -113,12 +114,7 @@ function SamplerTask({
   if (sampler.length === 0) return null;
 
   const parallelSlots = parallel ?? (Number(config.parallel ?? 1) || 1);
-  const modelActive =
-    modelSampler != null &&
-    Object.keys(modelSampler).length > 0 &&
-    Object.entries(modelSampler).every(([key, value]) =>
-      sameParamValue(config[key], value),
-    );
+  const modelActive = matchesModelSampler(config, modelSampler);
   const active = modelActive ? "model" : detectSamplerTask(config);
   const fingerprint = samplerFingerprint(sampler, config);
   const presence = Number(config.presence_penalty ?? 0);

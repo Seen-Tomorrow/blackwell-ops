@@ -254,6 +254,9 @@ export interface GgufShape {
   samplingTopP?: number | null;
   samplingTopK?: number | null;
   samplingMinP?: number | null;
+  samplingRepeatPenalty?: number | null;
+  samplingPresencePenalty?: number | null;
+  samplingFrequencyPenalty?: number | null;
   header_end?: number;
 }
 

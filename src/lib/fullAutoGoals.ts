@@ -1,5 +1,6 @@
 import type { BrainsId, CodingModeId, SpeedBoostId, ThinkId } from "./multiAgentBooster";
 import {
+  SAMPLER_KEYS,
   THROUGHPUT_STOPS,
   sameParamValue,
   type ParamValue,
@@ -162,7 +163,7 @@ export type FullAutoFitState = "ready" | "tight" | "estimating";
 
 // ── Workload layer ─────────────────────────────────────────────────────────
 
-export type FullAutoWorkload = "chat" | "coding" | "longdoc" | "batch";
+export type FullAutoWorkload = "chat" | "coding" | "longdoc";
 
 export interface FullAutoWorkloadOption {
   id: FullAutoWorkload;
@@ -238,41 +239,34 @@ export const FULL_AUTO_WORKLOADS: FullAutoWorkloadOption[] = [
       reasoning_preserve: "on",
     },
   },
-  {
-    id: "batch",
-    label: "BATCH",
-    note: "greedy · top-k 1 · zero penalties · max TPS",
-    sampler: {
-      temp: 0,
-      top_p: 1,
-      top_k: 1,
-      min_p: 0,
-      presence_penalty: 0,
-      repeat_penalty: 1,
-      frequency_penalty: 0,
-    },
-    tweaks: {
-      jinja: "off",
-      swa_full: "off",
-      spm_infill: "off",
-      cache_ram: 8192,
-      reasoning_preserve: "off",
-    },
-  },
 ];
+
+/** Neutral baseline applied to any sampler key a GGUF header leaves undeclared. */
+export const MODEL_SAMPLER_BASELINE: Readonly<Record<SamplerKey, number>> = {
+  temp: 0.7,
+  top_p: 0.95,
+  top_k: 20,
+  min_p: 0.05,
+  presence_penalty: 0,
+  repeat_penalty: 1,
+  frequency_penalty: 0,
+};
+
+function normalizeSamplerActual(key: string, actual: unknown): unknown {
+  if (actual !== undefined) return actual;
+  if (key === "frequency_penalty" || key === "presence_penalty") return 0;
+  if (key === "repeat_penalty") return 1;
+  return actual;
+}
 
 /** Which task the current sampler bag represents, or CUSTOM after any edit. */
 export function detectSamplerTask(
   config: Record<string, unknown>,
 ): FullAutoWorkload | "custom" {
   for (const option of FULL_AUTO_WORKLOADS) {
-    const match = Object.entries(option.sampler).every(([key, value]) => {
-      const actual =
-        config[key] === undefined && (key === "frequency_penalty" || key === "presence_penalty")
-          ? 0
-          : config[key];
-      return sameParamValue(actual, value);
-    });
+    const match = Object.entries(option.sampler).every(([key, value]) =>
+      sameParamValue(normalizeSamplerActual(key, config[key]), value),
+    );
     if (match) return option.id;
   }
   return "custom";
@@ -289,17 +283,17 @@ const MODEL_SAMPLING_KEYS: readonly [string, string][] = [
   ["general.sampling.top_p", "top_p"],
   ["general.sampling.top_k", "top_k"],
   ["general.sampling.min_p", "min_p"],
-  ["general.sampling.presence_penalty", "presence_penalty"],
-  ["general.sampling.frequency_penalty", "frequency_penalty"],
-  ["general.sampling.repeat_penalty", "repeat_penalty"],
+  ["general.sampling.penalty_present", "presence_penalty"],
+  ["general.sampling.penalty_freq", "frequency_penalty"],
+  ["general.sampling.penalty_repeat", "repeat_penalty"],
 ];
 
 /**
- * Author sampler values read from the model header, or null when the file has none.
+ * Raw author sampler values read from the model header, or null when the file has none.
  *
- * Only keys the file actually declares come back. An absent `top_k` is not the same
- * statement as `top_k 0`, so nothing is zeroed on the model's behalf — a model that
- * publishes no recommendation leaves the profile's sampler untouched.
+ * Only keys the file actually declares come back so tooltips and detection know what
+ * came from the GGUF. Use `resolveModelSampler` when applying `M DEFAULTS` so any
+ * undeclared keys are reset to `MODEL_SAMPLER_BASELINE` instead of keeping stale values.
  */
 export function modelSamplerFrom(
   rawKvs: Record<string, string> | undefined | null,
@@ -332,6 +326,9 @@ export function modelSamplerFromShape(
         samplingTopP?: number | null;
         samplingTopK?: number | null;
         samplingMinP?: number | null;
+        samplingRepeatPenalty?: number | null;
+        samplingPresencePenalty?: number | null;
+        samplingFrequencyPenalty?: number | null;
       }
     | null
     | undefined,
@@ -342,5 +339,54 @@ export function modelSamplerFromShape(
   if (shape.samplingTopP != null) out.top_p = tidy(shape.samplingTopP);
   if (shape.samplingTopK != null) out.top_k = tidy(shape.samplingTopK);
   if (shape.samplingMinP != null) out.min_p = tidy(shape.samplingMinP);
+  if (shape.samplingRepeatPenalty != null) {
+    out.repeat_penalty = tidy(shape.samplingRepeatPenalty);
+  }
+  if (shape.samplingPresencePenalty != null) {
+    out.presence_penalty = tidy(shape.samplingPresencePenalty);
+  }
+  if (shape.samplingFrequencyPenalty != null) {
+    out.frequency_penalty = tidy(shape.samplingFrequencyPenalty);
+  }
   return Object.keys(out).length > 0 ? out : null;
+}
+
+/**
+ * Combine `GgufShape` (authoritative) over `rawKvs` fallback per key.
+ * Returns null when neither source publishes any `general.sampling.*` value.
+ */
+export function resolveModelHeaderSampler(
+  shape: Parameters<typeof modelSamplerFromShape>[0],
+  rawKvs: Record<string, string> | undefined | null,
+): Record<string, number> | null {
+  const fromKvs = modelSamplerFrom(rawKvs);
+  const fromShape = modelSamplerFromShape(shape);
+  if (!fromKvs && !fromShape) return null;
+  return { ...(fromKvs ?? {}), ...(fromShape ?? {}) };
+}
+
+/** Full sampler bag for `M DEFAULTS`: clean baseline overridden by declared header keys. */
+export function resolveModelSampler(
+  modelSampler: Record<string, number>,
+): Record<SamplerKey, number> {
+  const resolved: Record<SamplerKey, number> = { ...MODEL_SAMPLER_BASELINE };
+  for (const key of SAMPLER_KEYS) {
+    const value = modelSampler[key];
+    if (typeof value === "number" && Number.isFinite(value)) {
+      resolved[key] = value;
+    }
+  }
+  return resolved;
+}
+
+/** True iff `modelSampler` is non-empty and every key in the resolved bag matches `config`. */
+export function matchesModelSampler(
+  config: Record<string, unknown>,
+  modelSampler: Record<string, number> | null | undefined,
+): boolean {
+  if (!modelSampler || Object.keys(modelSampler).length === 0) return false;
+  const resolved = resolveModelSampler(modelSampler);
+  return SAMPLER_KEYS.every((key) =>
+    sameParamValue(normalizeSamplerActual(key, config[key]), resolved[key]),
+  );
 }
