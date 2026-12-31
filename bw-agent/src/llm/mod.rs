@@ -88,6 +88,8 @@ pub enum ChatMessage {
         tool_call_id: String,
         name: String,
         content: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<MediaAttachment>,
     },
 }
 

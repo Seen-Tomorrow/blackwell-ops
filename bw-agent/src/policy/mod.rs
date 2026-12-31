@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -56,6 +57,8 @@ pub enum ToolPack {
     WinDiag,
     WinAdmin,
     Web,
+    Mcp,
+    Browser,
     Swarm,
 }
 
@@ -68,6 +71,8 @@ pub struct ToolPackPolicy {
     pub win_diag: bool,
     pub win_admin: bool,
     pub web: bool,
+    pub mcp: bool,
+    pub browser: bool,
     pub swarm: bool,
 }
 
@@ -80,6 +85,8 @@ impl Default for ToolPackPolicy {
             win_diag: true,
             win_admin: true,
             web: true,
+            mcp: true,
+            browser: false,
             swarm: true,
         }
     }
@@ -94,6 +101,8 @@ impl ToolPackPolicy {
             ToolPack::WinDiag => self.win_diag,
             ToolPack::WinAdmin => self.win_admin,
             ToolPack::Web => self.web,
+            ToolPack::Mcp => self.mcp,
+            ToolPack::Browser => self.browser,
             ToolPack::Swarm => self.swarm,
         }
     }
@@ -458,6 +467,7 @@ pub struct SecurityPolicy {
     mode: Mutex<PolicyMode>,
     packs: Mutex<ToolPackPolicy>,
     workspace: Mutex<WorkspacePolicy>,
+    planning_read_only: AtomicBool,
     rules_path: Option<PathBuf>,
     rules_cache: Mutex<CachedRules>,
     extra_protected_needles: HashSet<String>,
@@ -484,6 +494,7 @@ impl SecurityPolicy {
             mode: Mutex::new(PolicyMode::Ask),
             packs: Mutex::new(ToolPackPolicy::default()),
             workspace: Mutex::new(ws),
+            planning_read_only: AtomicBool::new(false),
             rules_path,
             rules_cache: Mutex::new(CachedRules {
                 mtime: None,
@@ -539,6 +550,14 @@ impl SecurityPolicy {
         self.workspace.lock().allow_external_reads = allow;
     }
 
+    pub fn set_planning_read_only(&self, active: bool) {
+        self.planning_read_only.store(active, Ordering::SeqCst);
+    }
+
+    pub fn is_planning_read_only(&self) -> bool {
+        self.planning_read_only.load(Ordering::SeqCst)
+    }
+
     pub fn rules_path(&self) -> Option<&Path> {
         self.rules_path.as_deref()
     }
@@ -577,6 +596,11 @@ impl SecurityPolicy {
 
     /// Evaluates a single shell/direct command for tamper + destructive patterns.
     pub fn check_command(&self, cmd: &str) -> PolicyDecision {
+        if self.is_planning_read_only() {
+            return PolicyDecision::Deny {
+                reason: "Command execution is disabled while in read-only Plan Mode".to_string(),
+            };
+        }
         let mode = self.mode();
         if mode == PolicyMode::ReadOnly {
             return PolicyDecision::Deny {
@@ -652,6 +676,11 @@ impl SecurityPolicy {
 
     /// Evaluates a workspace file write/edit against mode, workspace jail, and tamper guard.
     pub fn check_file_write(&self, raw_path: &str) -> Result<PathBuf, PolicyDecision> {
+        if self.is_planning_read_only() {
+            return Err(PolicyDecision::Deny {
+                reason: "File modification is disabled while in read-only Plan Mode".to_string(),
+            });
+        }
         if self.mode() == PolicyMode::ReadOnly {
             return Err(PolicyDecision::Deny {
                 reason: "File modification is disabled in Read-Only mode".to_string(),
@@ -722,6 +751,52 @@ mod tests {
             PolicyDecision::Deny { .. }
         ));
         assert!(policy.check_file_write("foo.rs").is_err());
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn planning_read_only_keeps_tool_visibility_unchanged_and_denies_writes_and_commands() {
+        let tmp = std::env::temp_dir().join(format!("bw-agent-plan-ro-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&tmp);
+        let policy = SecurityPolicy::new(WorkspacePolicy::single_root(&tmp), None);
+        policy.set_mode(PolicyMode::Allow);
+
+        let before_edit = policy.is_tool_visible(ToolPack::Edit, true);
+        let before_exec = policy.is_tool_visible(ToolPack::Exec, false);
+        let before_fs = policy.is_tool_visible(ToolPack::Fs, false);
+        let before_mcp = policy.is_tool_visible(ToolPack::Mcp, true);
+        let before_browser = policy.is_tool_visible(ToolPack::Browser, true);
+        assert!(before_edit);
+        assert!(before_exec);
+        assert!(before_fs);
+        assert!(before_mcp);
+        assert!(!before_browser);
+
+        policy.set_planning_read_only(true);
+        assert!(policy.is_planning_read_only());
+
+        // Tool visibility stays 100% immutable so llama-server KV prefix cache stays intact.
+        assert_eq!(policy.is_tool_visible(ToolPack::Edit, true), before_edit);
+        assert_eq!(policy.is_tool_visible(ToolPack::Exec, false), before_exec);
+        assert_eq!(policy.is_tool_visible(ToolPack::Fs, false), before_fs);
+        assert_eq!(policy.is_tool_visible(ToolPack::Mcp, true), before_mcp);
+        assert_eq!(policy.is_tool_visible(ToolPack::Browser, true), before_browser);
+
+        assert!(matches!(
+            policy.check_command("git status"),
+            PolicyDecision::Deny { .. }
+        ));
+        assert!(matches!(
+            policy.check_file_write("foo.rs"),
+            Err(PolicyDecision::Deny { .. })
+        ));
+        assert!(policy.resolve_file_read("foo.rs").is_ok());
+
+        policy.set_planning_read_only(false);
+        assert!(!policy.is_planning_read_only());
+        assert_eq!(policy.check_command("git status"), PolicyDecision::Allow);
+        assert!(policy.check_file_write("foo.rs").is_ok());
 
         let _ = std::fs::remove_dir_all(&tmp);
     }

@@ -26,7 +26,7 @@ impl SpawnAgentsTool {
 }
 
 impl Tool for SpawnAgentsTool {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "spawn_agents"
     }
 
@@ -125,7 +125,7 @@ impl WaitAgentsTool {
 }
 
 impl Tool for WaitAgentsTool {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "wait_agents"
     }
 
@@ -235,7 +235,7 @@ impl ControlAgentTool {
 }
 
 impl Tool for ControlAgentTool {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "control_agent"
     }
 

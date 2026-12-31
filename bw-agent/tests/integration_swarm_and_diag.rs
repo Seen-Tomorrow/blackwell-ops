@@ -344,7 +344,10 @@ async fn win_diag_batch_runs_native_win32_ops_in_parallel() {
         bundled_bin_dir: None,
         brave_api_key: None,
         elevated_executor: None,
-        };
+        artifacts_dir: None,
+        tasks: None,
+        interaction_gate: None,
+    };
 
     let out = diag
         .execute(

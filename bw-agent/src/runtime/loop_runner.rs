@@ -657,6 +657,7 @@ impl AgentRuntime {
                         tool_call_id: tc.id,
                         name: tc.name,
                         content: msg,
+                        attachments: Vec::new(),
                     };
                 };
 
@@ -687,6 +688,7 @@ impl AgentRuntime {
                             tool_call_id: tc.id,
                             name: tc.name,
                             content: msg,
+                            attachments: Vec::new(),
                         };
                     }
                 };
@@ -735,6 +737,7 @@ impl AgentRuntime {
                             tool_call_id: tc.id,
                             name: tc.name,
                             content,
+                            attachments: Vec::new(),
                         };
                     }
                     PolicyDecision::Ask {
@@ -774,6 +777,7 @@ impl AgentRuntime {
                                 tool_call_id: tc.id,
                                 name: tc.name,
                                 content,
+                                attachments: Vec::new(),
                             };
                         } else if turn_approved_tools.lock().contains(&tc.name) {
                             verdict_label = "turn_approved".to_string();
@@ -856,6 +860,7 @@ impl AgentRuntime {
                                     tool_call_id: tc.id,
                                     name: tc.name,
                                     content,
+                                    attachments: Vec::new(),
                                 };
                             }
                             if outcome.apply_to_turn {
@@ -916,6 +921,9 @@ impl AgentRuntime {
                     bundled_bin_dir: self.bundled_bin_dir.clone(),
                     brave_api_key: self.brave_api_key.clone(),
                     elevated_executor: self.elevated_executor.clone(),
+                    artifacts_dir: None,
+                    tasks: None,
+                    interaction_gate: None,
                 };
 
                 let output: ToolOutput = tool.execute(args, &ctx, cancel).await;
@@ -992,6 +1000,7 @@ impl AgentRuntime {
                     tool_call_id: tc.id,
                     name: tc.name,
                     content: output.content,
+                    attachments: output.attachments,
                 }
             });
         }

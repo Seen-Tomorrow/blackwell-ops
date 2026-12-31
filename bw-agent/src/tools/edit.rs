@@ -24,7 +24,7 @@ const START_LINE_HINT_WINDOW: usize = 25;
 pub struct EditFileTool;
 
 impl Tool for EditFileTool {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "edit_file"
     }
 
@@ -341,7 +341,7 @@ fn run_edit_file(args: &Value, ctx: &ToolContext) -> ToolOutput {
 pub struct WriteFileTool;
 
 impl Tool for WriteFileTool {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "write_file"
     }
 
@@ -663,6 +663,9 @@ mod tests {
             bundled_bin_dir: None,
             brave_api_key: None,
             elevated_executor: None,
+            artifacts_dir: None,
+            tasks: None,
+            interaction_gate: None,
         }
     }
 

@@ -11,10 +11,12 @@ export type NativeToolPackPolicy = {
   winDiag: boolean;
   winAdmin: boolean;
   web: boolean;
+  mcp: boolean;
+  browser: boolean;
   swarm: boolean;
 };
 
-export type NativeMediaKind = "image" | "video";
+export type NativeMediaKind = "image" | "video" | "audio";
 
 export type NativeMediaAttachment = {
   kind: NativeMediaKind;
@@ -163,7 +165,13 @@ export type NativeChatMessage =
       reasoning_content?: string | null;
       tool_calls?: Array<{ id: string; name: string; arguments: string }>;
     }
-  | { role: "tool"; tool_call_id: string; name: string; content: string };
+  | {
+      role: "tool";
+      tool_call_id: string;
+      name: string;
+      content: string;
+      attachments?: NativeMediaAttachment[];
+    };
 
 export type NativeSessionDetail = {
   meta: NativeSessionMeta;
@@ -177,6 +185,18 @@ export type NativePlanStepStatus = "pending" | "in_progress" | "completed" | "bl
 export type NativePlanStep = {
   title: string;
   status: NativePlanStepStatus;
+};
+
+export type NativeQuestionSpec = {
+  question: string;
+  options: string[];
+  multiSelect?: boolean;
+};
+
+export type NativeQuestionAnswer = {
+  question: string;
+  selected: string[];
+  otherText?: string | null;
 };
 
 export type NativeAgentEvent =
@@ -234,6 +254,48 @@ export type NativeAgentEvent =
   | { type: "steerInjected"; turnId: string; text: string }
   | { type: "fileCheckpointUpdated"; turnId: string; fileCount: number; relPath: string }
   | { type: "planUpdated"; turnId: string; explanation?: string | null; steps: NativePlanStep[] }
+  | { type: "planPhaseChanged"; turnId: string; phase: string; seatId: string }
+  | {
+      type: "planReadyForExecution";
+      turnId: string;
+      requestId: string;
+      plan: string;
+      summary: string;
+      targetSeatId: string;
+      requiresApproval: boolean;
+    }
+  | {
+      type: "planApprovalResolved";
+      requestId: string;
+      action: string;
+      feedback?: string | null;
+    }
+  | {
+      type: "backgroundTaskUpdated";
+      taskId: string;
+      cmd: string;
+      status: string;
+      isDaemon: boolean;
+      exitCode?: number | null;
+      elapsedMs: number;
+    }
+  | {
+      type: "questionRequested";
+      requestId: string;
+      turnId: string;
+      questions: NativeQuestionSpec[];
+    }
+  | {
+      type: "questionResolved";
+      requestId: string;
+      answers: NativeQuestionAnswer[];
+    }
+  | {
+      type: "stepLimitReached";
+      turnId: string;
+      steps: number;
+      maxSteps: number;
+    }
   | {
       type: "subagentSpawned";
       turnId: string;

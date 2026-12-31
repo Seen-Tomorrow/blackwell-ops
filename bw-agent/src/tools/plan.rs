@@ -30,7 +30,7 @@ fn parse_status(raw: &str) -> PlanStepStatus {
 }
 
 impl Tool for UpdatePlanTool {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "update_plan"
     }
 

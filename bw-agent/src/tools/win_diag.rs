@@ -18,7 +18,7 @@ const MAX_DIAG_BUDGET: usize = 64_000;
 pub struct WinDiagBatchTool;
 
 impl Tool for WinDiagBatchTool {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "win_diag_batch"
     }
 

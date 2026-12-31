@@ -370,6 +370,12 @@ fn encode_message(msg: &ChatMessage, is_latest_user: bool) -> Result<Value, LlmE
                                         "video_url": { "url": url },
                                     }));
                                 }
+                                MediaKind::Audio => {
+                                    meta_lines.push(format!(
+                                        "[audio input encoding pending: {}]",
+                                        att.name
+                                    ));
+                                }
                             }
                         }
                         Err(e) => {
@@ -445,6 +451,7 @@ fn encode_message(msg: &ChatMessage, is_latest_user: bool) -> Result<Value, LlmE
             tool_call_id,
             name,
             content,
+            ..
         } => Ok(json!({
             "role": "tool",
             "tool_call_id": tool_call_id,

@@ -45,6 +45,24 @@ pub struct PlanStep {
     pub status: PlanStepStatus,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuestionSpec {
+    pub question: String,
+    pub options: Vec<String>,
+    #[serde(default)]
+    pub multi_select: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuestionAnswer {
+    pub question: String,
+    pub selected: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other_text: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProposedToolCall {
@@ -155,6 +173,46 @@ pub enum AgentEvent {
         turn_id: String,
         explanation: Option<String>,
         steps: Vec<PlanStep>,
+    },
+    PlanPhaseChanged {
+        turn_id: String,
+        phase: String,
+        seat_id: String,
+    },
+    PlanReadyForExecution {
+        turn_id: String,
+        request_id: String,
+        plan: String,
+        summary: String,
+        target_seat_id: String,
+        requires_approval: bool,
+    },
+    PlanApprovalResolved {
+        request_id: String,
+        action: String,
+        feedback: Option<String>,
+    },
+    BackgroundTaskUpdated {
+        task_id: String,
+        cmd: String,
+        status: String,
+        is_daemon: bool,
+        exit_code: Option<i32>,
+        elapsed_ms: u64,
+    },
+    QuestionRequested {
+        request_id: String,
+        turn_id: String,
+        questions: Vec<QuestionSpec>,
+    },
+    QuestionResolved {
+        request_id: String,
+        answers: Vec<QuestionAnswer>,
+    },
+    StepLimitReached {
+        turn_id: String,
+        steps: u32,
+        max_steps: u32,
     },
     SubagentSpawned {
         turn_id: String,
@@ -307,5 +365,95 @@ mod tests {
         assert_eq!(started["type"], "turnStarted");
         assert_eq!(started["attachments"][0]["kind"], "video");
         assert_eq!(started["attachments"][0]["sizeBytes"], 1234);
+
+        let phase = serde_json::to_value(AgentEvent::PlanPhaseChanged {
+            turn_id: "t4".into(),
+            phase: "executing".into(),
+            seat_id: "seat:1".into(),
+        })
+        .unwrap();
+        assert_eq!(phase["type"], "planPhaseChanged");
+        assert_eq!(phase["turnId"], "t4");
+        assert_eq!(phase["phase"], "executing");
+        assert_eq!(phase["seatId"], "seat:1");
+
+        let ready = serde_json::to_value(AgentEvent::PlanReadyForExecution {
+            turn_id: "t4".into(),
+            request_id: "plan-1".into(),
+            plan: "1. Edit".into(),
+            summary: "Small change".into(),
+            target_seat_id: "seat:1".into(),
+            requires_approval: true,
+        })
+        .unwrap();
+        assert_eq!(ready["type"], "planReadyForExecution");
+        assert_eq!(ready["requestId"], "plan-1");
+        assert_eq!(ready["targetSeatId"], "seat:1");
+        assert_eq!(ready["requiresApproval"], true);
+
+        let resolved = serde_json::to_value(AgentEvent::PlanApprovalResolved {
+            request_id: "plan-1".into(),
+            action: "revise".into(),
+            feedback: Some("Keep it smaller".into()),
+        })
+        .unwrap();
+        assert_eq!(resolved["type"], "planApprovalResolved");
+        assert_eq!(resolved["requestId"], "plan-1");
+        assert_eq!(resolved["feedback"], "Keep it smaller");
+
+        let task = serde_json::to_value(AgentEvent::BackgroundTaskUpdated {
+            task_id: "task-1".into(),
+            cmd: "cargo test".into(),
+            status: "exited".into(),
+            is_daemon: false,
+            exit_code: Some(0),
+            elapsed_ms: 450,
+        })
+        .unwrap();
+        assert_eq!(task["type"], "backgroundTaskUpdated");
+        assert_eq!(task["taskId"], "task-1");
+        assert_eq!(task["isDaemon"], false);
+        assert_eq!(task["exitCode"], 0);
+        assert_eq!(task["elapsedMs"], 450);
+
+        let q_req = serde_json::to_value(AgentEvent::QuestionRequested {
+            request_id: "q-1".into(),
+            turn_id: "t5".into(),
+            questions: vec![QuestionSpec {
+                question: "Which target?".into(),
+                options: vec!["dev".into(), "rel".into()],
+                multi_select: true,
+            }],
+        })
+        .unwrap();
+        assert_eq!(q_req["type"], "questionRequested");
+        assert_eq!(q_req["requestId"], "q-1");
+        assert_eq!(q_req["turnId"], "t5");
+        assert_eq!(q_req["questions"][0]["multiSelect"], true);
+
+        let q_res = serde_json::to_value(AgentEvent::QuestionResolved {
+            request_id: "q-1".into(),
+            answers: vec![QuestionAnswer {
+                question: "Which target?".into(),
+                selected: vec!["dev".into()],
+                other_text: None,
+            }],
+        })
+        .unwrap();
+        assert_eq!(q_res["type"], "questionResolved");
+        assert_eq!(q_res["requestId"], "q-1");
+        assert_eq!(q_res["answers"][0]["selected"][0], "dev");
+        assert!(q_res["answers"][0].get("otherText").is_none());
+
+        let limit = serde_json::to_value(AgentEvent::StepLimitReached {
+            turn_id: "t6".into(),
+            steps: 32,
+            max_steps: 32,
+        })
+        .unwrap();
+        assert_eq!(limit["type"], "stepLimitReached");
+        assert_eq!(limit["turnId"], "t6");
+        assert_eq!(limit["steps"], 32);
+        assert_eq!(limit["maxSteps"], 32);
     }
 }

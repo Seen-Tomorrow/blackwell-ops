@@ -33,7 +33,7 @@ const MAX_BATCH_BUDGET: usize = 64_000;
 pub struct ExecBatchTool;
 
 impl Tool for ExecBatchTool {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "exec_batch"
     }
 
@@ -992,6 +992,9 @@ mod tests {
             bundled_bin_dir: None,
             brave_api_key: None,
             elevated_executor: None,
+            artifacts_dir: None,
+            tasks: None,
+            interaction_gate: None,
         };
 
         let tool = ExecBatchTool;

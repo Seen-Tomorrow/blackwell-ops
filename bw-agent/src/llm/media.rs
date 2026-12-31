@@ -18,6 +18,7 @@ pub const MAX_MEDIA_BYTES: u64 = 256 * 1024 * 1024;
 pub enum MediaKind {
     Image,
     Video,
+    Audio,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -160,6 +161,7 @@ pub fn format_attachment_metadata_line(att: &MediaAttachment) -> String {
     let kind_label = match att.kind {
         MediaKind::Image => "image",
         MediaKind::Video => "video",
+        MediaKind::Audio => "audio",
     };
     let loc = if att.source.starts_with("data:") {
         att.name.as_str()

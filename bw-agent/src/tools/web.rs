@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 pub struct WebSearchTool;
 
 impl Tool for WebSearchTool {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "web_search"
     }
 
@@ -67,7 +67,7 @@ impl Tool for WebSearchTool {
 pub struct WebFetchTool;
 
 impl Tool for WebFetchTool {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "web_fetch"
     }
 

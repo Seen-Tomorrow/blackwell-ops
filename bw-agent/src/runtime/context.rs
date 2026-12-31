@@ -312,6 +312,7 @@ mod tests {
                 tool_call_id: format!("c{i}"),
                 name: "read_file".into(),
                 content: format!("File: f{i}.rs\n{}", "a".repeat(4_000)),
+                attachments: Vec::new(),
             });
         }
 

@@ -60,7 +60,7 @@ fn find_rg_binary(ctx: &ToolContext) -> PathBuf {
 pub struct ReadFileTool;
 
 impl Tool for ReadFileTool {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "read_file"
     }
 
@@ -206,7 +206,7 @@ pub(crate) fn run_read_op(args: &Value, ctx: &ToolContext) -> Result<(String, Pa
 pub struct GrepSearchTool;
 
 impl Tool for GrepSearchTool {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "grep_search"
     }
 
@@ -866,7 +866,7 @@ fn collect_files_walk(
 pub struct FsBatchTool;
 
 impl Tool for FsBatchTool {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "fs_batch"
     }
 
@@ -976,6 +976,7 @@ impl Tool for FsBatchTool {
                 let symbol_index = ctx.symbol_index.clone();
                 let workspace_root = ctx.workspace_root.clone();
                 let bundled_bin_dir = ctx.bundled_bin_dir.clone();
+                let artifacts_dir = ctx.artifacts_dir.clone();
                 let rg_bin = rg.clone();
 
                 handles.push(tokio::task::spawn_blocking(move || {
@@ -989,6 +990,9 @@ impl Tool for FsBatchTool {
                         bundled_bin_dir,
                         brave_api_key: None,
                         elevated_executor: None,
+                        artifacts_dir,
+                        tasks: None,
+                        interaction_gate: None,
                     };
                     let kind = op_val
                         .get("op")

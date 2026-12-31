@@ -88,6 +88,8 @@ impl AgentRole {
                 win_diag: base.win_diag,
                 win_admin: false,
                 web: base.web,
+                mcp: false,
+                browser: false,
                 swarm: false,
             },
             Self::Worker => ToolPackPolicy {
@@ -97,6 +99,8 @@ impl AgentRole {
                 win_diag: false,
                 win_admin: false,
                 web: false,
+                mcp: false,
+                browser: false,
                 swarm: false,
             },
             Self::Specialist => ToolPackPolicy {
@@ -106,6 +110,8 @@ impl AgentRole {
                 win_diag: base.win_diag,
                 win_admin: base.win_admin,
                 web: base.web,
+                mcp: base.mcp,
+                browser: base.browser,
                 swarm: false,
             },
         }

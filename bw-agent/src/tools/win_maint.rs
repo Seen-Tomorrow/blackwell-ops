@@ -16,7 +16,7 @@ use tokio_util::sync::CancellationToken;
 pub struct WinMaintTool;
 
 impl Tool for WinMaintTool {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "win_maint"
     }
 

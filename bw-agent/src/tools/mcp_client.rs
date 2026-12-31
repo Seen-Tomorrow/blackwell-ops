@@ -26,20 +26,19 @@ struct ExternalMcpTool {
     server: Arc<ExternalMcpServer>,
     http: reqwest::Client,
     req_seq: Arc<AtomicU64>,
-    /// Leaked static name for `Tool::name(&self) -> &'static str` (bounded set of server tools).
-    qualified_name: &'static str,
+    qualified_name: String,
     remote_name: String,
     description: String,
     input_schema: Value,
 }
 
 impl Tool for ExternalMcpTool {
-    fn name(&self) -> &'static str {
-        self.qualified_name
+    fn name(&self) -> &str {
+        &self.qualified_name
     }
 
     fn pack(&self) -> ToolPack {
-        ToolPack::Web
+        ToolPack::Mcp
     }
 
     fn is_mutating(&self) -> bool {
@@ -225,8 +224,11 @@ pub async fn discover_http_mcp_tools(
             .get("inputSchema")
             .cloned()
             .unwrap_or_else(|| json!({ "type": "object", "properties": {} }));
-        let full_name = format!("mcp_{}_{}", sanitize_ident(&server_arc.id), sanitize_ident(remote_name));
-        let qualified_name: &'static str = Box::leak(full_name.into_boxed_str());
+        let qualified_name = format!(
+            "mcp_{}_{}",
+            sanitize_ident(&server_arc.id),
+            sanitize_ident(remote_name)
+        );
 
         out.push(Arc::new(ExternalMcpTool {
             server: server_arc.clone(),

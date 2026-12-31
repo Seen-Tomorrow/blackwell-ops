@@ -5,8 +5,10 @@ pub mod checkpoint;
 pub mod context;
 pub mod loop_runner;
 pub mod metrics;
+pub mod plan_mode;
 pub mod prompt;
 pub mod session;
+pub mod skills;
 
 pub use checkpoint::{
     CheckpointFileEntry, CheckpointManager, RevertReport, TurnCheckpointSummary,
