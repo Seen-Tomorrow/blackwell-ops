@@ -5,6 +5,7 @@
 //! Gemini Master Brain orchestrators) implement the same `ModelClient` trait
 //! without touching runtime, policy, tools, or swarm code.
 
+pub mod cloud;
 pub mod llama;
 pub mod media;
 pub mod normalize;

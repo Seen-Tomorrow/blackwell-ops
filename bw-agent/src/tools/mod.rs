@@ -1,5 +1,6 @@
 //! In-process Rust Tool trait & deterministic `ToolRegistry` (0 ms IPC).
 
+pub mod browser_cdp;
 pub mod cache;
 pub mod digest;
 #[allow(dead_code)]
