@@ -133,25 +133,59 @@ struct AgentHandle {
     delivered: Arc<AtomicBool>,
 }
 
-pub struct SwarmCoordinator {
-    parent_session_id: String,
-    workspace_root: PathBuf,
+/// Per-turn dependencies refreshed on a session-scoped `SwarmCoordinator`
+/// so the subagent registry and monotonic `sub-N` IDs persist across user turns.
+pub struct SwarmTurnRefresh {
+    pub pool: Arc<SlotLeasePool>,
+    pub base_registry: Arc<ToolRegistry>,
+    pub base_policy: Arc<SecurityPolicy>,
+    pub approval_gate: Arc<dyn ApprovalGate>,
+    pub brave_api_key: Option<String>,
+    pub elevated_executor: Option<Arc<dyn crate::tools::elevated::ElevatedToolExecutor>>,
+    pub root_reasoning_effort: Option<String>,
+    pub event_sink: EventSink,
+    pub root_cancel: CancellationToken,
+}
+
+struct SwarmTurnContext {
     pool: Arc<SlotLeasePool>,
-    client_factory: ModelClientFactory,
     base_registry: Arc<ToolRegistry>,
     base_policy: Arc<SecurityPolicy>,
     approval_gate: Arc<dyn ApprovalGate>,
+    brave_api_key: Option<String>,
+    elevated_executor: Option<Arc<dyn crate::tools::elevated::ElevatedToolExecutor>>,
+    root_reasoning_effort: Option<String>,
+    event_sink: EventSink,
+    root_cancel: CancellationToken,
+}
+
+impl SwarmTurnContext {
+    fn from_refresh(r: SwarmTurnRefresh) -> Self {
+        Self {
+            pool: r.pool,
+            base_registry: r.base_registry,
+            base_policy: r.base_policy,
+            approval_gate: r.approval_gate,
+            brave_api_key: r.brave_api_key,
+            elevated_executor: r.elevated_executor,
+            root_reasoning_effort: r.root_reasoning_effort,
+            event_sink: r.event_sink,
+            root_cancel: r.root_cancel,
+        }
+    }
+}
+
+pub struct SwarmCoordinator {
+    parent_session_id: String,
+    workspace_root: PathBuf,
+    client_factory: ModelClientFactory,
     audit_log: Option<Arc<AuditLog>>,
     read_cache: Arc<FileReadCache>,
     session_store: Option<SessionStore>,
     bundled_bin_dir: Option<PathBuf>,
-    brave_api_key: Option<String>,
-    elevated_executor: Option<Arc<dyn crate::tools::elevated::ElevatedToolExecutor>>,
-    root_reasoning_effort: Option<String>,
     checkpoints: Option<Arc<CheckpointManager>>,
     shared_file_locks: FileLockMap,
-    event_sink: EventSink,
-    root_cancel: CancellationToken,
+    turn_ctx: Mutex<SwarmTurnContext>,
     next_seq: AtomicU64,
     agents: Mutex<HashMap<String, AgentHandle>>,
 }
@@ -180,37 +214,137 @@ impl SwarmCoordinator {
         Self {
             parent_session_id,
             workspace_root,
-            pool,
             client_factory,
-            base_registry,
-            base_policy,
-            approval_gate,
             audit_log,
             read_cache,
             session_store,
             bundled_bin_dir,
-            brave_api_key,
-            elevated_executor: None,
-            root_reasoning_effort,
             checkpoints,
             shared_file_locks,
-            event_sink,
-            root_cancel,
+            turn_ctx: Mutex::new(SwarmTurnContext {
+                pool,
+                base_registry,
+                base_policy,
+                approval_gate,
+                brave_api_key,
+                elevated_executor: None,
+                root_reasoning_effort,
+                event_sink,
+                root_cancel,
+            }),
             next_seq: AtomicU64::new(1),
             agents: Mutex::new(HashMap::new()),
         }
     }
 
     pub fn with_elevated_executor(
-        mut self,
+        self,
         elevated_executor: Option<Arc<dyn crate::tools::elevated::ElevatedToolExecutor>>,
     ) -> Self {
-        self.elevated_executor = elevated_executor;
+        self.turn_ctx.lock().elevated_executor = elevated_executor;
         self
     }
 
+    /// Replaces per-turn dependencies while preserving all registered subagents,
+    /// retained conversation state, worktrees, and the monotonic `sub-N` counter.
+    pub fn refresh_for_turn(&self, ctx: SwarmTurnRefresh) {
+        *self.turn_ctx.lock() = SwarmTurnContext::from_refresh(ctx);
+    }
+
+    /// Restores idle, resumable subagent handles from persisted `<parent>__*.jsonl`
+    /// transcripts and advances `next_seq` past the highest restored `sub-N` ID.
+    pub fn hydrate_from_sessions(&self, persisted: Vec<SessionState>) {
+        let prefix = format!("{}__", self.parent_session_id);
+        let root_cancel = self.turn_ctx.lock().root_cancel.clone();
+        let mut map = self.agents.lock();
+        let mut max_seq = 0u64;
+
+        for session in persisted {
+            let Some(agent_id) = session.meta.id.strip_prefix(&prefix).map(str::to_string) else {
+                continue;
+            };
+            if agent_id.is_empty() || !agent_id.starts_with("sub-") {
+                continue;
+            }
+            let seq = parse_agent_seq(&agent_id);
+            if seq != u64::MAX && seq > max_seq {
+                max_seq = seq;
+            }
+            if map.contains_key(&agent_id) {
+                continue;
+            }
+
+            let (role, name) = parse_subagent_title(&session.meta.title, &agent_id);
+            let summary = session
+                .messages
+                .iter()
+                .rev()
+                .find_map(|m| match m {
+                    crate::llm::ChatMessage::Assistant {
+                        content: Some(text),
+                        ..
+                    } if !text.trim().is_empty() => Some(text.clone()),
+                    _ => None,
+                })
+                .unwrap_or_default();
+            let m = session.last_metrics.as_ref();
+            let report = SubagentReport {
+                agent_id: agent_id.clone(),
+                name: name.clone(),
+                role: role.as_str().to_string(),
+                seat_id: session.meta.seat_id.clone(),
+                seat_alias: String::new(),
+                slot_id: None,
+                status: "completed".to_string(),
+                summary,
+                files_read: Vec::new(),
+                files_modified: Vec::new(),
+                commands_run: Vec::new(),
+                diff_stat: None,
+                worktree_path: None,
+                prompt_tokens: m.map(|x| x.prompt_tokens).unwrap_or(0),
+                cached_tokens: m.map(|x| x.cached_tokens).unwrap_or(0),
+                completion_tokens: m.map(|x| x.completion_tokens).unwrap_or(0),
+                elapsed_ms: 0,
+                error: None,
+            };
+            let (_done_tx, done_rx) = watch::channel(Some(report));
+            let workspace_root = if session.meta.cwd.trim().is_empty() {
+                self.workspace_root.clone()
+            } else {
+                PathBuf::from(&session.meta.cwd)
+            };
+            map.insert(
+                agent_id.clone(),
+                AgentHandle {
+                    agent_id,
+                    name,
+                    role,
+                    cancel: Mutex::new(root_cancel.child_token()),
+                    done_rx: Mutex::new(done_rx),
+                    live_status: Arc::new(Mutex::new("completed".to_string())),
+                    retained: Arc::new(Mutex::new(Some(RetainedAgentState {
+                        session,
+                        workspace_root,
+                        worktree_path: None,
+                        read_tracker: Arc::new(ReadTracker::new()),
+                        reasoning_effort: None,
+                    }))),
+                    worktree_path: Arc::new(Mutex::new(None)),
+                    delivered: Arc::new(AtomicBool::new(true)),
+                },
+            );
+        }
+
+        if max_seq > 0 {
+            self.next_seq
+                .fetch_max(max_seq.saturating_add(1), Ordering::SeqCst);
+        }
+    }
+
     pub fn capacity(&self) -> SlotCapacitySnapshot {
-        self.pool.capacity_snapshot()
+        let pool = self.turn_ctx.lock().pool.clone();
+        pool.capacity_snapshot()
     }
 
     pub fn spawn_batch(
@@ -218,6 +352,10 @@ impl SwarmCoordinator {
         turn_id: String,
         specs: Vec<SpawnAgentSpec>,
     ) -> Vec<SpawnedHandleInfo> {
+        let (pool, root_cancel) = {
+            let ctx = self.turn_ctx.lock();
+            (ctx.pool.clone(), ctx.root_cancel.clone())
+        };
         let mut spawned = Vec::with_capacity(specs.len());
         for spec in specs {
             let seq = self.next_seq.fetch_add(1, Ordering::SeqCst);
@@ -230,9 +368,9 @@ impl SwarmCoordinator {
                 .map(str::to_string)
                 .unwrap_or_else(|| format!("{}-{seq}", role.as_str()));
             let agent_id = format!("sub-{seq}-{}", sanitize_id(&name));
-            let child_cancel = self.root_cancel.child_token();
+            let child_cancel = root_cancel.child_token();
             let (done_tx, done_rx) = watch::channel(None);
-            let reservation = self.pool.reserve_now(role);
+            let reservation = pool.reserve_now(role);
             let initial_live_status = match &reservation {
                 SlotReservation::Leased(_) => "running",
                 _ => "queued",
@@ -301,13 +439,14 @@ impl SwarmCoordinator {
             return Err("Message cannot be empty".to_string());
         }
 
+        let root_cancel = self.turn_ctx.lock().root_cancel.clone();
         let (name, role, retained_arc, worktree_arc, live_status, delivered_arc, done_tx, turn_cancel) = {
             let map = self.agents.lock();
             let Some(handle) = map.get(agent_id) else {
                 return Err(format!("Unknown subagent id: '{agent_id}'"));
             };
             let (tx, rx) = watch::channel(None);
-            let turn_cancel = self.root_cancel.child_token();
+            let turn_cancel = root_cancel.child_token();
             *handle.done_rx.lock() = rx;
             *handle.cancel.lock() = turn_cancel.clone();
             (
@@ -518,10 +657,33 @@ impl SwarmCoordinator {
             .as_ref()
             .map(|p| p.display().to_string());
 
+        let (
+            pool,
+            base_registry,
+            base_policy,
+            approval_gate,
+            brave_api_key,
+            elevated_executor,
+            root_reasoning_effort,
+            event_sink,
+        ) = {
+            let ctx = self.turn_ctx.lock();
+            (
+                ctx.pool.clone(),
+                ctx.base_registry.clone(),
+                ctx.base_policy.clone(),
+                ctx.approval_gate.clone(),
+                ctx.brave_api_key.clone(),
+                ctx.elevated_executor.clone(),
+                ctx.root_reasoning_effort.clone(),
+                ctx.event_sink.clone(),
+            )
+        };
+
         // Acquire sticky physical (engine, id_slot) lease — reuse synchronous pre-reservation if present.
         let mut on_queued = |queue_pos: usize| {
             *live_status.lock() = format!("queued(#{queue_pos})");
-            (self.event_sink)(EventEnvelope::now(
+            (event_sink)(EventEnvelope::now(
                 &self.parent_session_id,
                 &agent_id,
                 AgentEvent::SubagentQueued {
@@ -536,12 +698,11 @@ impl SwarmCoordinator {
         let lease_res = match reservation {
             Some(SlotReservation::Leased(l)) => Ok(l),
             Some(SlotReservation::Queued(qt)) => {
-                self.pool
-                    .acquire_with_ticket(role, cancel.clone(), Some(qt), &mut on_queued)
+                pool.acquire_with_ticket(role, cancel.clone(), Some(qt), &mut on_queued)
                     .await
             }
             Some(SlotReservation::NoSlots) | None => {
-                self.pool.acquire(role, cancel.clone(), &mut on_queued).await
+                pool.acquire(role, cancel.clone(), &mut on_queued).await
             }
         };
         let lease = match lease_res {
@@ -576,7 +737,7 @@ impl SwarmCoordinator {
         *live_status.lock() = "running".to_string();
 
         if is_initial_spawn {
-            (self.event_sink)(EventEnvelope::now(
+            (event_sink)(EventEnvelope::now(
                 &self.parent_session_id,
                 &agent_id,
                 AgentEvent::SubagentSpawned {
@@ -591,7 +752,7 @@ impl SwarmCoordinator {
                 },
             ));
         }
-        (self.event_sink)(EventEnvelope::now(
+        (event_sink)(EventEnvelope::now(
             &self.parent_session_id,
             &agent_id,
             AgentEvent::SubagentStatusChanged {
@@ -638,7 +799,7 @@ impl SwarmCoordinator {
                 workspace_root: &state.workspace_root,
                 seat_alias: &seat.alias,
                 slot_ctx: seat.slot_ctx,
-                read_only: role.forces_read_only() || self.base_policy.mode() == PolicyMode::ReadOnly,
+                read_only: role.forces_read_only() || base_policy.mode() == PolicyMode::ReadOnly,
                 swarm_capacity: None,
             });
             let role_sys = format!(
@@ -686,22 +847,22 @@ impl SwarmCoordinator {
         // Least-privilege policy scoped to this subagent role and workspace (inherit or worktree).
         let ws_policy = if state.worktree_path.is_some() {
             let mut wp = WorkspacePolicy::single_root(&state.workspace_root);
-            wp.allow_external_reads = self.base_policy.allow_external_reads();
+            wp.allow_external_reads = base_policy.allow_external_reads();
             wp
         } else {
-            self.base_policy.workspace()
+            base_policy.workspace()
         };
         let sub_policy = Arc::new(SecurityPolicy::new(
             ws_policy,
-            self.base_policy.rules_path().map(PathBuf::from),
+            base_policy.rules_path().map(PathBuf::from),
         ));
         let mode = if role.forces_read_only() {
             PolicyMode::ReadOnly
         } else {
-            self.base_policy.mode()
+            base_policy.mode()
         };
         sub_policy.set_mode(mode);
-        sub_policy.set_packs(role.effective_packs(&self.base_policy.packs()));
+        sub_policy.set_packs(role.effective_packs(&base_policy.packs()));
 
         // Tap subagent events to collect structured report facts while forwarding live to host.
         let files_read = Arc::new(Mutex::new(Vec::<String>::new()));
@@ -710,7 +871,7 @@ impl SwarmCoordinator {
         let fr = files_read.clone();
         let fm = files_modified.clone();
         let cr = commands_run.clone();
-        let parent_sink = self.event_sink.clone();
+        let parent_sink = event_sink.clone();
         let parent_sess = self.parent_session_id.clone();
 
         let tapped_sink: EventSink = Arc::new(move |mut env: EventEnvelope| {
@@ -754,16 +915,16 @@ impl SwarmCoordinator {
         });
 
         let runtime = AgentRuntime {
-            registry: self.base_registry.clone(),
+            registry: base_registry,
             policy: sub_policy,
-            approval_gate: self.approval_gate.clone(),
+            approval_gate,
             audit_log: self.audit_log.clone(),
             read_cache: self.read_cache.clone(),
             read_tracker: state.read_tracker.clone(),
             session_store: self.session_store.clone(),
             bundled_bin_dir: self.bundled_bin_dir.clone(),
-            brave_api_key: self.brave_api_key.clone(),
-            elevated_executor: self.elevated_executor.clone(),
+            brave_api_key,
+            elevated_executor,
             // Keep root workspace checkpoints clean when subagent edits an isolated worktree.
             checkpoints: if state.worktree_path.is_some() {
                 None
@@ -778,7 +939,7 @@ impl SwarmCoordinator {
         let effective_effort = resolve_reasoning_effort(
             state.reasoning_effort.as_deref(),
             role,
-            self.root_reasoning_effort.as_deref(),
+            root_reasoning_effort.as_deref(),
             &seat.reasoning_levels,
         );
 
@@ -875,7 +1036,8 @@ impl SwarmCoordinator {
     }
 
     fn emit_completed(&self, turn_id: &str, report: &SubagentReport) {
-        (self.event_sink)(EventEnvelope::now(
+        let sink = self.turn_ctx.lock().event_sink.clone();
+        (sink)(EventEnvelope::now(
             &self.parent_session_id,
             &report.agent_id,
             AgentEvent::SubagentCompleted {
@@ -1010,6 +1172,7 @@ impl SwarmCoordinator {
     }
 
     pub fn status_of(&self, agent_id: Option<&str>) -> serde_json::Value {
+        let pool = self.turn_ctx.lock().pool.clone();
         let map = self.agents.lock();
         let mut handles: Vec<&AgentHandle> = map
             .values()
@@ -1037,7 +1200,7 @@ impl SwarmCoordinator {
             })
             .collect();
         serde_json::json!({
-            "capacity": self.pool.capacity_snapshot(),
+            "capacity": pool.capacity_snapshot(),
             "agents": list,
         })
     }
@@ -1128,6 +1291,28 @@ fn parse_agent_seq(agent_id: &str) -> u64 {
         .and_then(|s| s.split('-').next())
         .and_then(|n| n.parse::<u64>().ok())
         .unwrap_or(u64::MAX)
+}
+
+fn parse_subagent_title(title: &str, fallback_name: &str) -> (AgentRole, String) {
+    let trimmed = title.trim();
+    if let Some(rest) = trimmed.strip_prefix('[') {
+        if let Some((role_str, name_part)) = rest.split_once(']') {
+            let role = AgentRole::parse_subagent(role_str);
+            let name = name_part.trim();
+            let resolved_name = if name.is_empty() {
+                fallback_name.to_string()
+            } else {
+                name.to_string()
+            };
+            return (role, resolved_name);
+        }
+    }
+    let resolved_name = if trimmed.is_empty() {
+        fallback_name.to_string()
+    } else {
+        trimmed.to_string()
+    };
+    (AgentRole::Explorer, resolved_name)
 }
 
 fn run_git_hidden(cwd: &Path, args: &[&str]) -> Result<String, String> {
@@ -1726,6 +1911,250 @@ mod tests {
             .unwrap();
         assert_eq!(replay_explicit.len(), 1);
         assert_eq!(replay_explicit[0].agent_id, wave1[0].agent_id);
+
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[tokio::test]
+    async fn refresh_for_turn_preserves_registry_monotonic_ids_and_resumability_across_turns() {
+        let ws = unique_tmp_dir("refresh-turn");
+        let seen_requests = Arc::new(Mutex::new(Vec::<Vec<ChatMessage>>::new()));
+        let factory: ModelClientFactory = {
+            let seen = seen_requests.clone();
+            Arc::new(move |_seat| {
+                let responses = Arc::new(Mutex::new(vec![vec![
+                    LlmEvent::TextDelta("turn reply".into()),
+                    LlmEvent::Done {
+                        finish_reason: Some("stop".into()),
+                    },
+                ]]));
+                Ok(Arc::new(ScriptedMockClient {
+                    caps: ModelCaps::default(),
+                    seen_requests: seen.clone(),
+                    responses,
+                }) as Arc<dyn ModelClient>)
+            })
+        };
+
+        let make_pool = || {
+            let mut seat = make_worker_seat();
+            seat.parallel = 2;
+            Arc::new(SlotLeasePool::new(vec![seat], SwarmMode::WorkerPool))
+        };
+        let policy = Arc::new(SecurityPolicy::new(WorkspacePolicy::single_root(&ws), None));
+        let events_turn1 = Arc::new(Mutex::new(Vec::<String>::new()));
+        let e1 = events_turn1.clone();
+        let sink1: EventSink = Arc::new(move |env| {
+            e1.lock().push(env.agent_id);
+        });
+        let cancel1 = CancellationToken::new();
+
+        let coord = Arc::new(SwarmCoordinator::new(
+            format!("sess-refresh-{}", std::process::id()),
+            ws.clone(),
+            make_pool(),
+            factory,
+            Arc::new(ToolRegistry::new()),
+            policy.clone(),
+            Arc::new(AutoDenyGate),
+            None,
+            Arc::new(FileReadCache::new()),
+            None,
+            None,
+            None,
+            None,
+            None,
+            Arc::new(tokio::sync::Mutex::new(HashMap::new())),
+            sink1,
+            cancel1.clone(),
+        ));
+
+        let wave1 = coord.spawn_batch(
+            "t1".into(),
+            vec![SpawnAgentSpec {
+                name: Some("alpha".into()),
+                role: Some("explorer".into()),
+                task: "first task".into(),
+                files: vec![],
+                reasoning_effort: None,
+                workspace: SubagentWorkspaceMode::Inherit,
+            }],
+        );
+        assert_eq!(wave1[0].agent_id, "sub-1-alpha");
+        let w1_reports = coord
+            .wait(vec![], false, Duration::from_secs(5), CancellationToken::new())
+            .await
+            .unwrap();
+        assert_eq!(w1_reports.len(), 1);
+        assert!(!events_turn1.lock().is_empty());
+
+        // Simulate Turn 1 ending and cancelling turn 1's root token, then Turn 2 refreshing.
+        cancel1.cancel();
+        let events_turn2 = Arc::new(Mutex::new(Vec::<String>::new()));
+        let e2 = events_turn2.clone();
+        let sink2: EventSink = Arc::new(move |env| {
+            e2.lock().push(env.agent_id);
+        });
+        let cancel2 = CancellationToken::new();
+        coord.refresh_for_turn(SwarmTurnRefresh {
+            pool: make_pool(),
+            base_registry: Arc::new(ToolRegistry::new()),
+            base_policy: policy,
+            approval_gate: Arc::new(AutoDenyGate),
+            brave_api_key: None,
+            elevated_executor: None,
+            root_reasoning_effort: None,
+            event_sink: sink2,
+            root_cancel: cancel2,
+        });
+
+        // Follow-up send_message to sub-1-alpha succeeds under the new turn token and sink.
+        let followup = coord
+            .send_message(
+                &wave1[0].agent_id,
+                "follow up".into(),
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(followup.status, "completed");
+        assert!(events_turn2.lock().iter().any(|id| id == "sub-1-alpha"));
+
+        // New spawn advances monotonically to sub-2 rather than resetting to sub-1.
+        let wave2 = coord.spawn_batch(
+            "t2".into(),
+            vec![SpawnAgentSpec {
+                name: Some("beta".into()),
+                role: Some("explorer".into()),
+                task: "second task".into(),
+                files: vec![],
+                reasoning_effort: None,
+                workspace: SubagentWorkspaceMode::Inherit,
+            }],
+        );
+        assert_eq!(wave2[0].agent_id, "sub-2-beta");
+        let w2_reports = coord
+            .wait(vec![], false, Duration::from_secs(5), CancellationToken::new())
+            .await
+            .unwrap();
+        assert_eq!(w2_reports.len(), 1);
+        assert_eq!(w2_reports[0].agent_id, "sub-2-beta");
+
+        let status = coord.status_of(None);
+        let agents = status["agents"].as_array().unwrap();
+        assert_eq!(agents.len(), 2);
+        assert_eq!(agents[0]["agentId"], "sub-1-alpha");
+        assert_eq!(agents[1]["agentId"], "sub-2-beta");
+
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[tokio::test]
+    async fn hydrate_from_sessions_advances_next_seq_and_enables_send_message_after_restart() {
+        let ws = unique_tmp_dir("hydrate-restart");
+        let sessions_dir = ws.join("sessions");
+        let store = SessionStore::new(&sessions_dir).unwrap();
+        let parent_id = format!("sess-hydrate-{}", std::process::id());
+        let sub_id = format!("{parent_id}__sub-4-surveyor");
+
+        let mut persisted_sub = store
+            .create(
+                sub_id,
+                "[explorer] surveyor".into(),
+                ws.display().to_string(),
+                "worker-0".into(),
+                "You are surveyor.".into(),
+                32_768,
+            )
+            .unwrap();
+        persisted_sub.messages.push(ChatMessage::User {
+            content: "initial task".into(),
+            attachments: vec![],
+        });
+        persisted_sub.messages.push(ChatMessage::Assistant {
+            content: Some("initial summary".into()),
+            reasoning_content: None,
+            tool_calls: vec![],
+        });
+
+        let seen_requests = Arc::new(Mutex::new(Vec::<Vec<ChatMessage>>::new()));
+        let factory: ModelClientFactory = {
+            let seen = seen_requests.clone();
+            Arc::new(move |_seat| {
+                let responses = Arc::new(Mutex::new(vec![vec![
+                    LlmEvent::TextDelta("resumed reply".into()),
+                    LlmEvent::Done {
+                        finish_reason: Some("stop".into()),
+                    },
+                ]]));
+                Ok(Arc::new(ScriptedMockClient {
+                    caps: ModelCaps::default(),
+                    seen_requests: seen.clone(),
+                    responses,
+                }) as Arc<dyn ModelClient>)
+            })
+        };
+
+        let mut seat = make_worker_seat();
+        seat.parallel = 2;
+        let pool = Arc::new(SlotLeasePool::new(vec![seat], SwarmMode::WorkerPool));
+        let policy = Arc::new(SecurityPolicy::new(WorkspacePolicy::single_root(&ws), None));
+        let coord = Arc::new(SwarmCoordinator::new(
+            parent_id,
+            ws.clone(),
+            pool,
+            factory,
+            Arc::new(ToolRegistry::new()),
+            policy,
+            Arc::new(AutoDenyGate),
+            None,
+            Arc::new(FileReadCache::new()),
+            Some(store),
+            None,
+            None,
+            None,
+            None,
+            Arc::new(tokio::sync::Mutex::new(HashMap::new())),
+            Arc::new(|_| {}),
+            CancellationToken::new(),
+        ));
+
+        coord.hydrate_from_sessions(vec![persisted_sub]);
+
+        let status = coord.status_of(None);
+        let agents = status["agents"].as_array().unwrap();
+        assert_eq!(agents.len(), 1);
+        assert_eq!(agents[0]["agentId"], "sub-4-surveyor");
+        assert_eq!(agents[0]["role"], "explorer");
+        assert_eq!(agents[0]["name"], "surveyor");
+        assert_eq!(agents[0]["delivered"], true);
+        assert_eq!(agents[0]["resumable"], true);
+
+        // Next spawn skips past restored sub-4 -> sub-5.
+        let spawned = coord.spawn_batch(
+            "t2".into(),
+            vec![SpawnAgentSpec {
+                name: Some("next".into()),
+                role: Some("explorer".into()),
+                task: "fresh task".into(),
+                files: vec![],
+                reasoning_effort: None,
+                workspace: SubagentWorkspaceMode::Inherit,
+            }],
+        );
+        assert_eq!(spawned[0].agent_id, "sub-5-next");
+
+        // Hydrated agent is immediately resumable via send_message with prior history intact.
+        let resumed = coord
+            .send_message(
+                "sub-4-surveyor",
+                "continue after restart".into(),
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resumed.status, "completed");
+        assert_eq!(resumed.summary, "resumed reply");
 
         let _ = std::fs::remove_dir_all(&ws);
     }

@@ -35,7 +35,7 @@ use bw_agent::runtime::{
     SteerQueue, TurnCheckpointSummary,
 };
 use bw_agent::swarm::coordinator::default_llama_client_factory;
-use bw_agent::swarm::{SeatSpec, SlotLeasePool, SwarmCoordinator, SwarmMode};
+use bw_agent::swarm::{SeatSpec, SlotLeasePool, SwarmCoordinator, SwarmMode, SwarmTurnRefresh};
 use bw_agent::tools::cache::{FileReadCache, ReadTracker};
 use bw_agent::tools::interaction::{InteractionGate, QuestionRequest, QuestionResponse};
 use bw_agent::tools::mcp_client::{McpManager, McpReloadReport, McpServerConfig};
@@ -332,6 +332,7 @@ pub struct NativeHarnessManager {
     checkpoints: SyncMutex<HashMap<String, Arc<CheckpointManager>>>,
     tasks: SyncMutex<HashMap<String, Arc<TaskManager>>>,
     seen_instruction_dirs: SyncMutex<HashMap<String, SeenInstructionDirs>>,
+    coordinators: SyncMutex<HashMap<String, Arc<SwarmCoordinator>>>,
     active_turns: SyncMutex<HashMap<String, ActiveTurnHandles>>,
     benchmarks: SyncMutex<HashMap<String, Arc<BenchmarkCollector>>>,
     pending_approvals: Arc<SyncMutex<HashMap<String, oneshot::Sender<ApprovalOutcome>>>>,
@@ -452,6 +453,7 @@ impl NativeHarnessManager {
             checkpoints: SyncMutex::new(HashMap::new()),
             tasks: SyncMutex::new(HashMap::new()),
             seen_instruction_dirs: SyncMutex::new(HashMap::new()),
+            coordinators: SyncMutex::new(HashMap::new()),
             active_turns: SyncMutex::new(HashMap::new()),
             benchmarks: SyncMutex::new(HashMap::new()),
             pending_approvals: Arc::new(SyncMutex::new(HashMap::new())),
@@ -669,6 +671,15 @@ impl NativeHarnessManager {
             if let Some(coord) = h.coordinator {
                 coord.cancel_all();
             }
+        }
+        let coords: Vec<Arc<SwarmCoordinator>> = self
+            .coordinators
+            .lock()
+            .drain()
+            .map(|(_, c)| c)
+            .collect();
+        for coord in coords {
+            coord.cancel_all();
         }
         self.drain_pending_gates("Application shutting down");
         let task_mgrs: Vec<Arc<TaskManager>> = self
@@ -1566,11 +1577,11 @@ pub async fn native_harness_session_create(
     })
 }
 
-fn load_subagent_transcripts(
+fn load_subagent_states(
     store: &SessionStore,
     sessions_dir: &Path,
     parent_session_id: &str,
-) -> Vec<NativeSubagentTranscript> {
+) -> Vec<SessionState> {
     let prefix = format!("{parent_session_id}__");
     let Ok(rd) = std::fs::read_dir(sessions_dir) else {
         return Vec::new();
@@ -1595,14 +1606,22 @@ fn load_subagent_transcripts(
     sub_ids.sort();
     sub_ids
         .into_iter()
-        .filter_map(|id| {
-            let st = store.load(&id).ok()?;
-            Some(NativeSubagentTranscript {
-                id: st.meta.id,
-                title: st.meta.title,
-                messages: st.messages,
-                last_metrics: st.last_metrics,
-            })
+        .filter_map(|id| store.load(&id).ok())
+        .collect()
+}
+
+fn load_subagent_transcripts(
+    store: &SessionStore,
+    sessions_dir: &Path,
+    parent_session_id: &str,
+) -> Vec<NativeSubagentTranscript> {
+    load_subagent_states(store, sessions_dir, parent_session_id)
+        .into_iter()
+        .map(|st| NativeSubagentTranscript {
+            id: st.meta.id,
+            title: st.meta.title,
+            messages: st.messages,
+            last_metrics: st.last_metrics,
         })
         .collect()
 }
@@ -1691,6 +1710,11 @@ pub async fn native_harness_session_delete(
     }
     if let Some(tm) = mgr.tasks.lock().remove(&session_id) {
         tm.shutdown_all();
+    }
+    let removed_coord = mgr.coordinators.lock().remove(&session_id);
+    if let Some(coord) = removed_coord {
+        coord.cancel_all();
+        let _ = tokio::task::spawn_blocking(move || coord.cleanup_worktrees()).await;
     }
     mgr.seen_instruction_dirs.lock().remove(&session_id);
     mgr.checkpoints.lock().remove(&session_id);
@@ -1975,28 +1999,62 @@ pub async fn native_harness_turn_start(
     let swarm_mode = *mgr.swarm_mode.lock();
     let seat_specs: Vec<SeatSpec> = seats.iter().map(SeatSpec::from).collect();
     let pool = Arc::new(SlotLeasePool::new(seat_specs, swarm_mode));
-    let coordinator = Arc::new(
-        SwarmCoordinator::new(
-            session_id.clone(),
-            PathBuf::from(&session.meta.cwd),
+    let existing_coord = mgr.coordinators.lock().get(&session_id).cloned();
+    let coordinator = if let Some(existing) = existing_coord {
+        existing.refresh_for_turn(SwarmTurnRefresh {
             pool,
-            default_llama_client_factory(),
-            base_registry.clone(),
-            turn_policy.clone(),
-            approval_gate.clone(),
-            mgr.audit_log.clone(),
-            mgr.read_cache.clone(),
-            Some(store.clone()),
-            bundled_bin.clone(),
-            brave_key.clone(),
-            reasoning_effort.clone(),
-            Some(checkpoints.clone()),
-            shared_file_locks.clone(),
-            event_sink.clone(),
-            cancel.clone(),
-        )
-        .with_elevated_executor(elevated_executor.clone()),
-    );
+            base_registry: base_registry.clone(),
+            base_policy: turn_policy.clone(),
+            approval_gate: approval_gate.clone(),
+            brave_api_key: brave_key.clone(),
+            elevated_executor: elevated_executor.clone(),
+            root_reasoning_effort: reasoning_effort.clone(),
+            event_sink: event_sink.clone(),
+            root_cancel: cancel.clone(),
+        });
+        existing
+    } else {
+        let store_for_hydrate = store.clone();
+        let sessions_dir_for_hydrate = mgr.sessions_dir.clone();
+        let sid_for_hydrate = session_id.clone();
+        let persisted_subs = tokio::task::spawn_blocking(move || {
+            load_subagent_states(
+                &store_for_hydrate,
+                &sessions_dir_for_hydrate,
+                &sid_for_hydrate,
+            )
+        })
+        .await
+        .unwrap_or_default();
+        let created = Arc::new(
+            SwarmCoordinator::new(
+                session_id.clone(),
+                PathBuf::from(&session.meta.cwd),
+                pool,
+                default_llama_client_factory(),
+                base_registry.clone(),
+                turn_policy.clone(),
+                approval_gate.clone(),
+                mgr.audit_log.clone(),
+                mgr.read_cache.clone(),
+                Some(store.clone()),
+                bundled_bin.clone(),
+                brave_key.clone(),
+                reasoning_effort.clone(),
+                Some(checkpoints.clone()),
+                shared_file_locks.clone(),
+                event_sink.clone(),
+                cancel.clone(),
+            )
+            .with_elevated_executor(elevated_executor.clone()),
+        );
+        created.hydrate_from_sessions(persisted_subs);
+        mgr.coordinators
+            .lock()
+            .entry(session_id.clone())
+            .or_insert_with(|| created.clone())
+            .clone()
+    };
     if let Some(h) = mgr.active_turns.lock().get_mut(&session_id) {
         h.coordinator = Some(coordinator.clone());
     }
@@ -2362,7 +2420,8 @@ pub async fn native_harness_subagent_cancel(
         .active_turns
         .lock()
         .get(&session_id)
-        .and_then(|h| h.coordinator.clone());
+        .and_then(|h| h.coordinator.clone())
+        .or_else(|| mgr.coordinators.lock().get(&session_id).cloned());
     let Some(coord) = coordinator else {
         return Ok(0);
     };
