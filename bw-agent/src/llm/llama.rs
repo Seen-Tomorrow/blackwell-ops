@@ -933,6 +933,10 @@ impl ModelClient for LlamaServerClient {
 
             let stream = futures_util::stream::unfold(state, |mut st| async move {
                 loop {
+                    if st.cancel.is_cancelled() {
+                        st.finished = true;
+                        return Some((Err(LlmError::cancelled()), st));
+                    }
                     if let Some(item) = st.pending.pop_front() {
                         return Some((item, st));
                     }

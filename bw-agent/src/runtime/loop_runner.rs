@@ -582,6 +582,27 @@ impl AgentRuntime {
                 }
             }
 
+            if cancel.is_cancelled() {
+                if let Some(slot_id) = cfg.id_slot {
+                    active_client.cancel_slot(slot_id).await;
+                }
+                self.emit(
+                    &session_id,
+                    agent_id,
+                    AgentEvent::TurnCancelled {
+                        turn_id: turn_id.clone(),
+                        reason: "Cancelled".into(),
+                    },
+                );
+                return Ok(TurnOutcome {
+                    turn_id,
+                    final_text,
+                    steps: steps_completed,
+                    cancelled: true,
+                    last_metrics,
+                });
+            }
+
             let mut tool_calls = tc_acc.finish(step_idx);
             let mut recovered_raw_tool_call = false;
             if tool_calls.is_empty() && finish_reason.as_deref() != Some("tool_calls") {

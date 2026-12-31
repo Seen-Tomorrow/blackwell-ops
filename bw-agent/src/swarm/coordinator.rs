@@ -24,7 +24,7 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
@@ -96,6 +96,20 @@ pub struct SubagentReport {
     pub completion_tokens: u64,
     pub elapsed_ms: u64,
     pub error: Option<String>,
+    #[serde(default)]
+    pub failed_tool_calls: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tool_errors: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CancelAgentResult {
+    pub agent_id: String,
+    pub cancelled: bool,
+    pub already_finished: bool,
+    pub status: String,
+    pub message: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -307,6 +321,8 @@ impl SwarmCoordinator {
                 completion_tokens: m.map(|x| x.completion_tokens).unwrap_or(0),
                 elapsed_ms: 0,
                 error: None,
+                failed_tool_calls: 0,
+                tool_errors: Vec::new(),
             };
             let (_done_tx, done_rx) = watch::channel(Some(report));
             let workspace_root = if session.meta.cwd.trim().is_empty() {
@@ -562,6 +578,8 @@ impl SwarmCoordinator {
                             completion_tokens: 0,
                             elapsed_ms: t0.elapsed().as_millis() as u64,
                             error: Some(err),
+                            failed_tool_calls: 0,
+                            tool_errors: Vec::new(),
                         };
                         self.emit_completed(&turn_id, &report);
                         let _ = done_tx.send(Some(report));
@@ -728,6 +746,8 @@ impl SwarmCoordinator {
                     completion_tokens: 0,
                     elapsed_ms: t0.elapsed().as_millis() as u64,
                     error: Some(err),
+                    failed_tool_calls: 0,
+                    tool_errors: Vec::new(),
                 };
             }
         };
@@ -789,6 +809,8 @@ impl SwarmCoordinator {
                     completion_tokens: 0,
                     elapsed_ms: t0.elapsed().as_millis() as u64,
                     error: Some(e.message),
+                    failed_tool_calls: 0,
+                    tool_errors: Vec::new(),
                 };
             }
         };
@@ -868,9 +890,13 @@ impl SwarmCoordinator {
         let files_read = Arc::new(Mutex::new(Vec::<String>::new()));
         let files_modified = Arc::new(Mutex::new(Vec::<String>::new()));
         let commands_run = Arc::new(Mutex::new(Vec::<String>::new()));
+        let failed_tool_calls = Arc::new(AtomicUsize::new(0));
+        let tool_errors = Arc::new(Mutex::new(Vec::<String>::new()));
         let fr = files_read.clone();
         let fm = files_modified.clone();
         let cr = commands_run.clone();
+        let ftc = failed_tool_calls.clone();
+        let te = tool_errors.clone();
         let parent_sink = event_sink.clone();
         let parent_sess = self.parent_session_id.clone();
 
@@ -881,6 +907,7 @@ impl SwarmCoordinator {
                 AgentEvent::ToolExecutionFinished {
                     tool_name,
                     ok,
+                    output,
                     file_path,
                     ..
                 } => {
@@ -897,6 +924,20 @@ impl SwarmCoordinator {
                                     list.push(fp.clone());
                                 }
                             }
+                        }
+                    } else {
+                        ftc.fetch_add(1, Ordering::Relaxed);
+                        let mut errs = te.lock();
+                        if errs.len() < 5 {
+                            let first_line: String = output
+                                .lines()
+                                .map(str::trim)
+                                .find(|l| !l.is_empty())
+                                .unwrap_or("tool error")
+                                .chars()
+                                .take(160)
+                                .collect();
+                            errs.push(format!("{tool_name}: {first_line}"));
                         }
                     }
                 }
@@ -1007,6 +1048,8 @@ impl SwarmCoordinator {
                     completion_tokens: m.as_ref().map(|x| x.completion_tokens).unwrap_or(0),
                     elapsed_ms,
                     error: None,
+                    failed_tool_calls: failed_tool_calls.load(Ordering::Relaxed),
+                    tool_errors: tool_errors.lock().clone(),
                 }
             }
             Err(err) => {
@@ -1030,6 +1073,8 @@ impl SwarmCoordinator {
                     completion_tokens: 0,
                     elapsed_ms,
                     error: Some(err),
+                    failed_tool_calls: failed_tool_calls.load(Ordering::Relaxed),
+                    tool_errors: tool_errors.lock().clone(),
                 }
             }
         }
@@ -1125,6 +1170,8 @@ impl SwarmCoordinator {
                             completion_tokens: 0,
                             elapsed_ms: 0,
                             error: Some("Channel closed".into()),
+                            failed_tool_calls: 0,
+                            tool_errors: Vec::new(),
                         }
                     }));
                 }
@@ -1205,13 +1252,55 @@ impl SwarmCoordinator {
         })
     }
 
-    pub fn cancel_agent(&self, agent_id: &str) -> Result<String, String> {
+    pub fn cancel_agent(&self, agent_id: &str) -> Result<CancelAgentResult, String> {
         let map = self.agents.lock();
         let Some(handle) = map.get(agent_id) else {
             return Err(format!("Unknown subagent id: '{agent_id}'"));
         };
-        handle.cancel.lock().cancel();
-        Ok(format!("Cancelled subagent '{agent_id}'"))
+        if let Some(status) = handle
+            .done_rx
+            .lock()
+            .borrow()
+            .as_ref()
+            .map(|r| r.status.clone())
+        {
+            return Ok(CancelAgentResult {
+                agent_id: agent_id.to_string(),
+                cancelled: false,
+                already_finished: true,
+                message: format!(
+                    "Subagent '{agent_id}' already finished with status '{status}' (nothing to cancel)"
+                ),
+                status,
+            });
+        }
+        let already_cancelled = {
+            let cancel = handle.cancel.lock();
+            if cancel.is_cancelled() {
+                true
+            } else {
+                cancel.cancel();
+                false
+            }
+        };
+        if already_cancelled {
+            let status = handle.live_status.lock().clone();
+            Ok(CancelAgentResult {
+                agent_id: agent_id.to_string(),
+                cancelled: false,
+                already_finished: false,
+                status,
+                message: format!("Cancellation already requested for subagent '{agent_id}'"),
+            })
+        } else {
+            Ok(CancelAgentResult {
+                agent_id: agent_id.to_string(),
+                cancelled: true,
+                already_finished: false,
+                status: "cancelling".to_string(),
+                message: format!("Cancellation requested for subagent '{agent_id}'"),
+            })
+        }
     }
 
     pub fn cancel_all(&self) -> usize {
@@ -2155,6 +2244,235 @@ mod tests {
             .unwrap();
         assert_eq!(resumed.status, "completed");
         assert_eq!(resumed.summary, "resumed reply");
+
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[tokio::test]
+    async fn cancel_agent_reports_already_finished_without_claiming_cancelled() {
+        let ws = unique_tmp_dir("cancel-status");
+        let gate = Arc::new(tokio::sync::Notify::new());
+        let seen_requests = Arc::new(Mutex::new(Vec::<Vec<ChatMessage>>::new()));
+        let use_gate = Arc::new(AtomicBool::new(false));
+        let factory: ModelClientFactory = {
+            let gate = gate.clone();
+            let seen = seen_requests.clone();
+            let use_gate = use_gate.clone();
+            Arc::new(move |_seat| {
+                let gate = gate.clone();
+                let seen = seen.clone();
+                let should_block = use_gate.load(Ordering::SeqCst);
+                struct ToggleClient {
+                    gate: Arc<tokio::sync::Notify>,
+                    seen: Arc<Mutex<Vec<Vec<ChatMessage>>>>,
+                    block: bool,
+                }
+                impl ModelClient for ToggleClient {
+                    fn capabilities(&self) -> ModelCaps {
+                        ModelCaps::default()
+                    }
+                    fn complete_stream<'a>(
+                        &'a self,
+                        req: LlmRequest,
+                        cancel: CancellationToken,
+                    ) -> BoxFuture<'a, Result<LlmEventStream, LlmError>> {
+                        self.seen.lock().push(req.messages);
+                        let gate = self.gate.clone();
+                        let block = self.block;
+                        Box::pin(async move {
+                            if block {
+                                tokio::select! {
+                                    _ = cancel.cancelled() => return Err(LlmError::cancelled()),
+                                    _ = gate.notified() => {}
+                                }
+                            }
+                            let events = vec![
+                                Ok(LlmEvent::TextDelta("done".into())),
+                                Ok(LlmEvent::Done {
+                                    finish_reason: Some("stop".into()),
+                                }),
+                            ];
+                            Ok(Box::pin(futures_util::stream::iter(events)) as LlmEventStream)
+                        })
+                    }
+                    fn cancel_slot<'a>(&'a self, _slot_id: i32) -> BoxFuture<'a, ()> {
+                        Box::pin(async {})
+                    }
+                }
+                Ok(Arc::new(ToggleClient {
+                    gate,
+                    seen,
+                    block: should_block,
+                }) as Arc<dyn ModelClient>)
+            })
+        };
+
+        let mut seat = make_worker_seat();
+        seat.parallel = 2;
+        let pool = Arc::new(SlotLeasePool::new(vec![seat], SwarmMode::WorkerPool));
+        let policy = Arc::new(SecurityPolicy::new(WorkspacePolicy::single_root(&ws), None));
+        let coord = Arc::new(SwarmCoordinator::new(
+            format!("sess-cancel-{}", std::process::id()),
+            ws.clone(),
+            pool,
+            factory,
+            Arc::new(ToolRegistry::new()),
+            policy,
+            Arc::new(AutoDenyGate),
+            None,
+            Arc::new(FileReadCache::new()),
+            None,
+            None,
+            None,
+            None,
+            None,
+            Arc::new(tokio::sync::Mutex::new(HashMap::new())),
+            Arc::new(|_| {}),
+            CancellationToken::new(),
+        ));
+
+        // Part 1: cancelling an already-finished agent must NOT claim cancelled.
+        let fast = coord.spawn_batch(
+            "t1".into(),
+            vec![SpawnAgentSpec {
+                name: Some("fast".into()),
+                role: Some("explorer".into()),
+                task: "quick".into(),
+                files: vec![],
+                reasoning_effort: None,
+                workspace: SubagentWorkspaceMode::Inherit,
+            }],
+        );
+        let fast_reports = coord
+            .wait(vec![], false, Duration::from_secs(5), CancellationToken::new())
+            .await
+            .unwrap();
+        assert_eq!(fast_reports[0].status, "completed");
+
+        let late_cancel = coord.cancel_agent(&fast[0].agent_id).unwrap();
+        assert!(!late_cancel.cancelled);
+        assert!(late_cancel.already_finished);
+        assert_eq!(late_cancel.status, "completed");
+
+        // Part 2: cancelling an in-flight agent returns cancelled=true and finishes as "cancelled".
+        use_gate.store(true, Ordering::SeqCst);
+        let slow = coord.spawn_batch(
+            "t2".into(),
+            vec![SpawnAgentSpec {
+                name: Some("slow".into()),
+                role: Some("explorer".into()),
+                task: "block".into(),
+                files: vec![],
+                reasoning_effort: None,
+                workspace: SubagentWorkspaceMode::Inherit,
+            }],
+        );
+        tokio::time::sleep(Duration::from_millis(25)).await;
+        let active_cancel = coord.cancel_agent(&slow[0].agent_id).unwrap();
+        assert!(active_cancel.cancelled);
+        assert!(!active_cancel.already_finished);
+        let slow_reports = coord
+            .wait(
+                vec![slow[0].agent_id.clone()],
+                false,
+                Duration::from_secs(5),
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(slow_reports[0].status, "cancelled");
+
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[tokio::test]
+    async fn subagent_report_records_failed_tool_calls_and_tool_errors() {
+        let ws = unique_tmp_dir("failed-tool-report");
+        let seen_requests = Arc::new(Mutex::new(Vec::<Vec<ChatMessage>>::new()));
+        let responses = Arc::new(Mutex::new(vec![
+            vec![
+                LlmEvent::ToolCallDelta {
+                    index: 0,
+                    id: Some("call-1".into()),
+                    name: Some("read_file".into()),
+                    arguments_chunk: Some(r#"{"path":"definitely_missing_probe.txt"}"#.into()),
+                },
+                LlmEvent::Done {
+                    finish_reason: Some("tool_calls".into()),
+                },
+            ],
+            vec![
+                LlmEvent::TextDelta("Target file does not exist.".into()),
+                LlmEvent::Done {
+                    finish_reason: Some("stop".into()),
+                },
+            ],
+        ]));
+        let factory: ModelClientFactory = {
+            let seen = seen_requests.clone();
+            let responses = responses.clone();
+            Arc::new(move |_seat| {
+                Ok(Arc::new(ScriptedMockClient {
+                    caps: ModelCaps::default(),
+                    seen_requests: seen.clone(),
+                    responses: responses.clone(),
+                }) as Arc<dyn ModelClient>)
+            })
+        };
+
+        let mut seat = make_worker_seat();
+        seat.parallel = 2;
+        let pool = Arc::new(SlotLeasePool::new(vec![seat], SwarmMode::WorkerPool));
+        let policy = Arc::new(SecurityPolicy::new(WorkspacePolicy::single_root(&ws), None));
+        let coord = Arc::new(SwarmCoordinator::new(
+            format!("sess-tool-err-{}", std::process::id()),
+            ws.clone(),
+            pool,
+            factory,
+            Arc::new(ToolRegistry::with_standard_tools()),
+            policy,
+            Arc::new(AutoDenyGate),
+            None,
+            Arc::new(FileReadCache::new()),
+            None,
+            None,
+            None,
+            None,
+            None,
+            Arc::new(tokio::sync::Mutex::new(HashMap::new())),
+            Arc::new(|_| {}),
+            CancellationToken::new(),
+        ));
+
+        let spawned = coord.spawn_batch(
+            "t1".into(),
+            vec![SpawnAgentSpec {
+                name: Some("missing-reader".into()),
+                role: Some("explorer".into()),
+                task: "open missing file".into(),
+                files: vec![],
+                reasoning_effort: None,
+                workspace: SubagentWorkspaceMode::Inherit,
+            }],
+        );
+        let reports = coord
+            .wait(
+                vec![spawned[0].agent_id.clone()],
+                false,
+                Duration::from_secs(5),
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(reports.len(), 1);
+        assert_eq!(reports[0].status, "completed");
+        assert_eq!(reports[0].failed_tool_calls, 1);
+        assert_eq!(reports[0].tool_errors.len(), 1);
+        assert!(
+            reports[0].tool_errors[0].contains("read_file"),
+            "expected tool name in tool_errors[0], got {:?}",
+            reports[0].tool_errors[0]
+        );
 
         let _ = std::fs::remove_dir_all(&ws);
     }

@@ -4,7 +4,8 @@ pub mod coordinator;
 pub mod slots;
 
 pub use coordinator::{
-    ModelClientFactory, SpawnAgentSpec, SubagentReport, SwarmCoordinator, SwarmTurnRefresh,
+    CancelAgentResult, ModelClientFactory, SpawnAgentSpec, SubagentReport, SwarmCoordinator,
+    SwarmTurnRefresh,
 };
 pub use slots::{
     AgentRole, SeatSpec, SlotCapacitySnapshot, SlotLease, SlotLeasePool, SwarmMode,

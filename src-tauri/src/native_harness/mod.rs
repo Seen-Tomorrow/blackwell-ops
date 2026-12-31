@@ -2427,8 +2427,8 @@ pub async fn native_harness_subagent_cancel(
     };
     match agent_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         Some(id) => {
-            coord.cancel_agent(id)?;
-            Ok(1)
+            let res = coord.cancel_agent(id)?;
+            Ok(usize::from(res.cancelled))
         }
         None => Ok(coord.cancel_all()),
     }

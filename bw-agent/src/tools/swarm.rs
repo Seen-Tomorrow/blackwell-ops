@@ -392,7 +392,10 @@ impl Tool for ControlAgentTool {
                         return ToolOutput::err("Missing required 'agent_id' for action='cancel'");
                     };
                     match coord.cancel_agent(id) {
-                        Ok(msg) => ToolOutput::ok(msg),
+                        Ok(res) => ToolOutput::ok(
+                            serde_json::to_string_pretty(&res)
+                                .unwrap_or_else(|_| res.message.clone()),
+                        ),
                         Err(e) => ToolOutput::err(e),
                     }
                 }
