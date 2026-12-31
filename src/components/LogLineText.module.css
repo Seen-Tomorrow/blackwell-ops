@@ -1,19 +1,108 @@
-/* Co-located styles for LogLineText (replaces .log-search-hit* from launch.css). */
+/* Co-located styles for LogLineText — theme-native llama.cpp log syntax colors.
+   Zero color literals, zero !important, zero opacity on token spans so search hits
+   never inherit dimming regardless of which token they overlap. */
 
 .inlineText {
   display: inline;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
+  color: color-mix(in srgb, var(--text) 78%, var(--text-muted) 22%);
+}
+
+.ts {
+  color: color-mix(in srgb, var(--text-muted) 72%, var(--surface-sunken) 28%);
+  font-variant-numeric: tabular-nums;
+}
+
+.lvlInfo {
+  color: color-mix(in srgb, var(--text-muted) 72%, var(--surface-sunken) 28%);
+}
+
+.lvlWarn {
+  color: var(--warn);
+  font-weight: 700;
+}
+
+.lvlError {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.catSrv {
+  color: color-mix(in srgb, var(--ctx-learned) 65%, var(--solid-ink) 35%);
+  font-weight: 500;
+}
+
+.catSlot {
+  color: color-mix(in srgb, var(--info) 78%, var(--text-muted) 22%);
+  font-weight: 500;
+}
+
+.catTiming {
+  color: color-mix(in srgb, var(--spec-mtp) 62%, var(--text) 38%);
+  font-weight: 500;
+}
+
+.catSched {
+  color: color-mix(in srgb, var(--tel-ram) 78%, var(--text) 22%);
+  font-weight: 500;
+}
+
+.catSpec {
+  color: color-mix(in srgb, var(--spec-dflash) 76%, var(--text) 24%);
+  font-weight: 500;
+}
+
+.catLoader {
+  color: color-mix(in srgb, var(--secondary) 60%, var(--text) 40%);
+  font-weight: 500;
+}
+
+.punct {
+  color: color-mix(in srgb, var(--text-muted) 60%, var(--surface-sunken) 40%);
+}
+
+.key {
+  color: color-mix(in srgb, var(--text-muted) 88%, var(--text) 12%);
+}
+
+.val {
+  color: color-mix(in srgb, var(--text) 92%, var(--text-muted) 8%);
+  font-variant-numeric: tabular-nums;
+}
+
+.valMem {
+  color: color-mix(in srgb, var(--tel-ram) 72%, var(--text) 28%);
+  font-variant-numeric: tabular-nums;
+}
+
+.valSpeed {
+  color: color-mix(in srgb, var(--spec-mtp) 62%, var(--text) 38%);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.valTime {
+  color: color-mix(in srgb, var(--info) 74%, var(--text) 26%);
+  font-variant-numeric: tabular-nums;
+}
+
+.valPath {
+  color: color-mix(in srgb, var(--ctx-learned) 58%, var(--text) 42%);
 }
 
 .hit {
-  background: rgba(255, 184, 0, 0.35);
-  color: #ffd966;
-  border-radius: 1px;
-  padding: 0 1px;
-  box-shadow: 0 0 6px rgba(255, 184, 0, 0.25);
+  background: var(--warn);
+  color: var(--on-warn);
+  font-weight: 700;
+  border-radius: 2px;
+  padding: 0 2px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--warn) 75%, var(--text) 25%);
 }
 
 .hitCurrent {
-  outline: 1px solid rgba(255, 220, 120, 0.9);
+  outline: 2px solid var(--text);
   outline-offset: 1px;
+  box-shadow:
+    0 0 0 2px var(--surface-sunken),
+    0 0 10px color-mix(in srgb, var(--warn) 80%, transparent);
 }

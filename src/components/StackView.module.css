@@ -304,7 +304,7 @@
   overflow: auto;
   border: 1px solid color-mix(in srgb, var(--border-subtle) 80%, transparent);
   border-radius: 2px;
-  background: color-mix(in srgb, #000000 45%, var(--surface));
+  background: var(--surface-sunken);
 }
 
 .detailLine {
@@ -313,6 +313,7 @@
   font-family: var(--font-mono);
   font-size: var(--type-label);
   line-height: 1.4;
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 

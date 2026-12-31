@@ -183,11 +183,34 @@
   font-size: var(--type-body);
   font-family: var(--font-mono);
   line-height: 1.625;
-  word-break: break-all;
-  color: var(--text-muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: color-mix(in srgb, var(--text) 78%, var(--text-muted) 22%);
+  border-left: 2px solid transparent;
+  padding: 0 0.35rem 0 0.45rem;
+  border-radius: 1px;
   content-visibility: auto;
   contain-intrinsic-size: auto 18px;
   contain: layout style;
+}
+
+.logLine:hover {
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+}
+
+.logLineWarn {
+  border-left-color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 6%, transparent);
+}
+
+.logLineError {
+  border-left-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 9%, transparent);
+}
+
+.logLineTiming {
+  border-left-color: color-mix(in srgb, var(--spec-mtp) 32%, transparent);
+  background: color-mix(in srgb, var(--spec-mtp) 3%, transparent);
 }
 
 .logAlias {

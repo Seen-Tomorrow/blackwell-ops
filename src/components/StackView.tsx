@@ -1,7 +1,7 @@
 import styles from "./StackView.module.css";
 import { useEffect, useRef, useState } from "react";
 import EngineBanner from "./EngineBanner";
-import AnsiText from "./AnsiText";
+import LogLineText from "./LogLineText";
 import TabPageHeader from "./TabPageHeader";
 import { ConnectClientModal } from "./ConnectClientPresets";
 
@@ -197,7 +197,7 @@ function StackLogTail({ idx, status }: { idx: number; status: string }) {
           ))}
           {visible.map((log) => (
             <p key={log.seq} className={styles.detailLine}>
-              <AnsiText text={log.text} />
+              <LogLineText text={log.text} />
             </p>
           ))}
         </>

@@ -11,7 +11,7 @@ import logLineStyles from "./LogLineText.module.css";
  * panel rather than Layout, ModelCatalog, EngineGpuForecast, VramBadge and
  * EngineConfigPanel.
  */
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, memo, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 
 import type { StackEntry } from "../lib/types";
 import { getActiveStackSlots, isActiveEngineSlot } from "../lib/engineStack";
@@ -31,6 +31,8 @@ import {
   hasLogSlot,
   useLogStoreRevision,
 } from "../lib/logSlotStore";
+import type { StoredLogEntry } from "../lib/logSlotStore";
+import { parseLlamaLogLine } from "../lib/llamaLogFormat";
 
 import TabPageHeader from "./TabPageHeader";
 import type { LogSlotMeta } from "./EngineLogsSwitcher";
@@ -44,6 +46,97 @@ function TabFallback() {
 
 /** Render window per slot — the store keeps a longer buffer for scroll-back. */
 const RENDER_WINDOW = 500;
+
+interface LogLineRowProps {
+  text: string;
+  alias?: string;
+  highlightQuery: string;
+  colorEnabled: boolean;
+}
+
+const LogLineRow = memo(function LogLineRow({
+  text,
+  alias,
+  highlightQuery,
+  colorEnabled,
+}: LogLineRowProps) {
+  const parsed = useMemo(
+    () => (colorEnabled && !text.includes("\x1b") ? parseLlamaLogLine(text) : undefined),
+    [text, colorEnabled],
+  );
+
+  const rowClass =
+    parsed?.severity === "error"
+      ? `${styles.logLine} ${styles.logLineError}`
+      : parsed?.severity === "warn"
+        ? `${styles.logLine} ${styles.logLineWarn}`
+        : parsed?.isTiming
+          ? `${styles.logLine} ${styles.logLineTiming}`
+          : styles.logLine;
+
+  return (
+    <p className={rowClass}>
+      {alias !== undefined && <span className={styles.logAlias}>[{alias}] </span>}
+      <LogLineText
+        text={text}
+        highlightQuery={highlightQuery}
+        ansiEnabled={colorEnabled}
+        parsed={parsed}
+      />
+    </p>
+  );
+});
+
+interface LogSlotSectionProps {
+  slot: number;
+  alias: string;
+  entries: readonly StoredLogEntry[];
+  showHeader: boolean;
+  isFirstHeader: boolean;
+  showAlias: boolean;
+  highlightQuery: string;
+  colorEnabled: boolean;
+}
+
+/**
+ * Memoized on the raw slot array reference from `logSlotStore`: when another engine
+ * streams a batch, untouched slots keep their array identity and skip slicing/rendering.
+ */
+const LogSlotSection = memo(function LogSlotSection({
+  slot,
+  alias,
+  entries,
+  showHeader,
+  isFirstHeader,
+  showAlias,
+  highlightQuery,
+  colorEnabled,
+}: LogSlotSectionProps) {
+  const visible = useMemo(() => entries.slice(-RENDER_WINDOW), [entries]);
+  return (
+    <div className={styles.slotGroup}>
+      {showHeader && (
+        <div className={`${styles.slotHeaderWrap}${isFirstHeader ? ` ${styles.slotHeaderWrapFirst}` : ""}`}>
+          <div className={styles.slotHeader}>
+            {alias} <span className={styles.slotCount}>({visible.length} lines)</span>
+          </div>
+        </div>
+      )}
+      {visible.map((entry) => (
+        <LogLineRow
+          // Keyed on the store's monotonic seq, not the index: once a slot passes the
+          // render window the slice slides from the front, so index keys stop identifying
+          // lines and every line in the window would re-parse on every batch.
+          key={`${slot}:${entry.seq}`}
+          text={entry.text}
+          alias={showAlias ? entry.alias : undefined}
+          highlightQuery={highlightQuery}
+          colorEnabled={colorEnabled}
+        />
+      ))}
+    </div>
+  );
+});
 
 /**
  * Selected slot, kept at module scope so it survives switching tabs and coming back.
@@ -232,21 +325,8 @@ export default function LogsPanel({ stack }: { stack: StackEntry[] }) {
         ? [activeLogSlot]
         : [];
 
-  /** Windowed lines per rendered slot, recomputed only when the store changes. */
-  const flatLogs = useMemo(() => {
-    const result = new Map<number, Array<{ text: string; alias: string; seq: number }>>();
-    for (const slot of slotKeys) {
-      result.set(
-        slot,
-        getSlotLogs(slot)
-          .slice(-RENDER_WINDOW)
-          .map((e) => ({ text: e.text, alias: e.alias, seq: e.seq })),
-      );
-    }
-    return result;
-  }, [revision, activeLogSlot]);
-
   const totalLogLines = getTotalLogLines();
+  const displayedLineCount = slotKeys.reduce((sum, s) => sum + getSlotLogs(s).length, 0);
   const hasAnySlot = slotSummaries.size > 0;
 
   // ALL view keeps one query under the synthetic key -1 so it can search across every slot.
@@ -255,26 +335,27 @@ export default function LogsPanel({ stack }: { stack: StackEntry[] }) {
     if (activeLogSlot !== "all" && typeof activeLogSlot !== "number") return "";
     return logSearchBySlot[logSearchKey]?.trim() ?? "";
   }, [activeLogSlot, logSearchKey, logSearchBySlot]);
+  const deferredSearchQuery = useDeferredValue(activeLogSearchQuery);
 
   const searchAll = activeLogSlot === "all";
   const searchValue = logSearchBySlot[logSearchKey] ?? "";
   const searchAvailable = searchAll || Boolean(activeSlotMeta);
 
-  // Auto-scroll to the bottom on new lines, unless the user scrolled up.
-  const prevLineCountRef = useRef(0);
+  // Auto-scroll to the bottom on new lines in the viewed slot(s), unless the user scrolled up.
+  const prevDisplayedLineCountRef = useRef(0);
   useEffect(() => {
     const root = logsScrollRef.current;
     if (!root) return;
-    if (totalLogLines > prevLineCountRef.current && autoScrollRef.current) {
+    if (displayedLineCount > prevDisplayedLineCountRef.current && autoScrollRef.current) {
       root.scrollTo({ top: root.scrollHeight });
     }
-    prevLineCountRef.current = totalLogLines;
-  }, [totalLogLines]);
+    prevDisplayedLineCountRef.current = displayedLineCount;
+  }, [displayedLineCount]);
 
-  // Re-anchor search highlights when the query changes.
+  // Re-anchor search highlights after deferred <mark> nodes commit.
   useEffect(() => {
     logSearchHitIndexRef.current = 0;
-    if (!activeLogSearchQuery) {
+    if (!deferredSearchQuery) {
       logsScrollRef.current
         ?.querySelectorAll("[data-log-search-hit]")
         .forEach((el) => el.classList.remove(logLineStyles.hitCurrent));
@@ -283,7 +364,7 @@ export default function LogsPanel({ stack }: { stack: StackEntry[] }) {
     autoScrollRef.current = false;
     const frame = requestAnimationFrame(() => scrollToLogSearchHit(0, "auto"));
     return () => cancelAnimationFrame(frame);
-  }, [activeLogSearchQuery, activeLogSlot, scrollToLogSearchHit]);
+  }, [deferredSearchQuery, activeLogSlot, logsAnsiEnabled, scrollToLogSearchHit]);
 
   return (
     <div className={styles.page}>
@@ -371,40 +452,21 @@ export default function LogsPanel({ stack }: { stack: StackEntry[] }) {
               <p className={styles.emptyLine}>NO LOGS FOR SELECTED SLOT</p>
             ) : (
               slotKeys.map((slot, slotIdx) => {
-                const entries = flatLogs.get(slot) ?? [];
+                const entries = getSlotLogs(slot);
                 const stackEntry = stack.find((s) => s.idx === slot);
                 const alias = stackEntry?.alias || entries[0]?.alias || `SLOT ${slot}`;
-                const lineQuery =
-                  activeLogSlot === "all"
-                    ? logSearchBySlot[-1] ?? ""
-                    : logSearchBySlot[activeLogSlot as number] ?? "";
                 return (
-                  <div key={`slot-${slot}`} className={styles.slotGroup}>
-                    {activeLogSlot === "all" && (
-                      <div className={`${styles.slotHeaderWrap}${slotIdx === 0 ? ` ${styles.slotHeaderWrapFirst}` : ""}`}>
-                        <div className={styles.slotHeader}>
-                          {alias} <span className={styles.slotCount}>({entries.length} lines)</span>
-                        </div>
-                      </div>
-                    )}
-                    {entries.map((entry) => (
-                      <p
-                        // Keyed on the store's monotonic seq, not the index: once a slot
-                        // passes the render window the slice slides from the front, so
-                        // index keys stop identifying lines and every line in the window
-                        // re-ran ANSI conversion on every batch.
-                        key={`${slot}:${entry.seq}`}
-                        className={styles.logLine}
-                      >
-                        {activeLogSlot === "all" && <span className={styles.logAlias}>[{entry.alias}] </span>}
-                        <LogLineText
-                          text={entry.text}
-                          highlightQuery={lineQuery}
-                          ansiEnabled={logsAnsiEnabled}
-                        />
-                      </p>
-                    ))}
-                  </div>
+                  <LogSlotSection
+                    key={`slot-${slot}`}
+                    slot={slot}
+                    alias={alias}
+                    entries={entries}
+                    showHeader={activeLogSlot === "all"}
+                    isFirstHeader={slotIdx === 0}
+                    showAlias={activeLogSlot === "all"}
+                    highlightQuery={deferredSearchQuery}
+                    colorEnabled={logsAnsiEnabled}
+                  />
                 );
               })
             )}

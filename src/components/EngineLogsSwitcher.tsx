@@ -129,9 +129,9 @@ export default function EngineLogsSwitcher({
           type="button"
           onClick={() => onAnsiEnabledChange(!ansiEnabled)}
           className={`${styles.ansiToggle}${ansiEnabled ? ` ${styles.ansiToggleOn}` : ""}`}
-          title={ansiEnabled ? "ANSI colors on — click for plain text" : "Plain text — click for ANSI colors"}
+          title={ansiEnabled ? "Styled log colors on — click for plain text" : "Plain text — click for styled log colors"}
         >
-          ANSI {ansiEnabled ? "ON" : "OFF"}
+          COLOR {ansiEnabled ? "ON" : "OFF"}
         </button>
         <button
           type="button"

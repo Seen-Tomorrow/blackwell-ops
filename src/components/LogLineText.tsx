@@ -1,116 +1,108 @@
-import { memo, useMemo, type ReactNode } from "react";
+import { memo, useMemo } from "react";
 import AnsiText from "./AnsiText";
 import { parseLogSearchTerms } from "../lib/logSearch";
+import {
+  overlayLogHighlights,
+  parseLlamaLogLine,
+  stripAllAnsi,
+} from "../lib/llamaLogFormat";
+import type { LogToken, LogTokenKind, ParsedLogLine } from "../lib/llamaLogFormat";
 import styles from "./LogLineText.module.css";
 
-const NON_SGR_RE = [
-  /\x1b\].*?\x07/g,
-  /\x1b\[[?0-9;]*[A-HJ-Kf]/g,
-  /\x1b\[\?[0-9;]*[hl]/g,
-];
-
-function stripNonSgr(text: string): string {
-  let result = text;
-  for (const re of NON_SGR_RE) {
-    result = result.replace(re, "");
-  }
-  return result;
-}
-
-function mergeRanges(ranges: Array<[number, number]>): Array<[number, number]> {
-  if (ranges.length === 0) return [];
-  const sorted = [...ranges].sort((a, b) => a[0] - b[0]);
-  const merged: Array<[number, number]> = [sorted[0]];
-  for (let i = 1; i < sorted.length; i++) {
-    const last = merged[merged.length - 1];
-    const cur = sorted[i];
-    if (cur[0] <= last[1]) {
-      last[1] = Math.max(last[1], cur[1]);
-    } else {
-      merged.push(cur);
-    }
-  }
-  return merged;
-}
-
-function findHighlightRanges(text: string, terms: string[]): Array<[number, number]> {
-  const lower = text.toLowerCase();
-  const ranges: Array<[number, number]> = [];
-
-  for (const term of terms) {
-    const qLower = term.toLowerCase();
-    let idx = lower.indexOf(qLower);
-    while (idx !== -1) {
-      ranges.push([idx, idx + term.length]);
-      idx = lower.indexOf(qLower, idx + term.length);
-    }
-  }
-
-  return mergeRanges(ranges);
-}
-
-function highlightPlainText(text: string, terms: string[]): ReactNode[] {
-  if (terms.length === 0) return [text];
-
-  const ranges = findHighlightRanges(text, terms);
-  if (ranges.length === 0) return [text];
-
-  const nodes: ReactNode[] = [];
-  let cursor = 0;
-  let key = 0;
-
-  for (const [start, end] of ranges) {
-    if (start > cursor) nodes.push(text.slice(cursor, start));
-    nodes.push(
-      <mark key={key++} data-log-search-hit className={styles.hit}>
-        {text.slice(start, end)}
-      </mark>,
-    );
-    cursor = end;
-  }
-
-  if (cursor < text.length) nodes.push(text.slice(cursor));
-  return nodes;
-}
+const TOKEN_CLASS: Record<Exclude<LogTokenKind, "plain">, string> = {
+  ts: styles.ts,
+  "lvl-info": styles.lvlInfo,
+  "lvl-warn": styles.lvlWarn,
+  "lvl-error": styles.lvlError,
+  "cat-srv": styles.catSrv,
+  "cat-slot": styles.catSlot,
+  "cat-timing": styles.catTiming,
+  "cat-sched": styles.catSched,
+  "cat-spec": styles.catSpec,
+  "cat-loader": styles.catLoader,
+  punct: styles.punct,
+  key: styles.key,
+  val: styles.val,
+  "val-mem": styles.valMem,
+  "val-speed": styles.valSpeed,
+  "val-time": styles.valTime,
+  "val-path": styles.valPath,
+};
 
 interface LogLineTextProps {
   text: string;
   highlightQuery?: string;
   ansiEnabled?: boolean;
+  parsed?: ParsedLogLine;
 }
 
-/** Log line with optional multi-term highlight; ANSI rendering is toggleable. */
+/** Log line with structured llama.cpp styling, optional ANSI passthrough, and dominant search hits. */
 export default memo(function LogLineText({
   text,
   highlightQuery,
   ansiEnabled = true,
+  parsed,
 }: LogLineTextProps) {
+  const hasAnsi = text.includes("\x1b");
   const terms = useMemo(
     () => parseLogSearchTerms(highlightQuery ?? ""),
     [highlightQuery],
   );
-  const plainText = useMemo(() => stripNonSgr(text), [text]);
+  const useAnsiPassthrough = ansiEnabled && hasAnsi && terms.length === 0;
 
-  const highlighted = useMemo(() => {
-    if (terms.length === 0) return null;
-    return highlightPlainText(plainText, terms);
-  }, [plainText, terms]);
+  const plainText = useMemo(
+    () => (useAnsiPassthrough || !hasAnsi ? text : stripAllAnsi(text)),
+    [text, hasAnsi, useAnsiPassthrough],
+  );
 
-  if (terms.length > 0) {
+  const tokens = useMemo<readonly LogToken[]>(() => {
+    if (useAnsiPassthrough) return [];
+    if (!ansiEnabled) return [{ kind: "plain", text: plainText }];
+    return parsed?.tokens ?? parseLlamaLogLine(plainText).tokens;
+  }, [useAnsiPassthrough, ansiEnabled, parsed, plainText]);
+
+  const segments = useMemo(() => {
+    if (useAnsiPassthrough || terms.length === 0) return null;
+    return overlayLogHighlights(tokens, plainText, terms);
+  }, [useAnsiPassthrough, tokens, plainText, terms]);
+
+  if (useAnsiPassthrough) {
+    return <AnsiText text={text} />;
+  }
+
+  if (segments) {
     return (
       <span className={styles.inlineText}>
-        {highlighted}
+        {segments.map((seg, i) => {
+          if (seg.isHit) {
+            return (
+              <mark key={i} data-log-search-hit className={styles.hit}>
+                {seg.text}
+              </mark>
+            );
+          }
+          if (seg.kind === "plain") return seg.text;
+          return (
+            <span key={i} className={TOKEN_CLASS[seg.kind]}>
+              {seg.text}
+            </span>
+          );
+        })}
       </span>
     );
   }
 
-  if (ansiEnabled) {
-    return <AnsiText text={text} />;
-  }
-
   return (
     <span className={styles.inlineText}>
-      {plainText}
+      {tokens.map((tok, i) =>
+        tok.kind === "plain" ? (
+          tok.text
+        ) : (
+          <span key={i} className={TOKEN_CLASS[tok.kind]}>
+            {tok.text}
+          </span>
+        ),
+      )}
     </span>
   );
 });

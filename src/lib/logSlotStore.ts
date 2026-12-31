@@ -198,9 +198,22 @@ export function useSlotLogStore(slot: number): {
   return { logs: getSlotLogs(slot), events: getSlotEvents(slot) };
 }
 
-/** Global revision for the LOGS tab, which renders every slot. */
+/** Global revision for the LOGS tab, coalesced to one update per animation frame. */
 export function useLogStoreRevision(): number {
   const [revision, setRevision] = useState(0);
-  useEffect(() => subscribeAllLogs(() => setRevision((r) => r + 1)), []);
+  useEffect(() => {
+    let rafId: number | null = null;
+    const unsubscribe = subscribeAllLogs(() => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        setRevision((r) => r + 1);
+      });
+    });
+    return () => {
+      unsubscribe();
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
+  }, []);
   return revision;
 }
