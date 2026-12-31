@@ -189,6 +189,45 @@ impl Drop for SlotLease {
     }
 }
 
+/// RAII reservation in the FIFO admission queue so overflow spawns immediately
+/// reflect accurate `queued_count` and never leak tickets if cancelled/dropped early.
+pub struct QueueTicket {
+    pool_state: Arc<Mutex<PoolState>>,
+    notify: Arc<Notify>,
+    ticket: u64,
+    initial_pos: usize,
+    consumed: bool,
+}
+
+impl QueueTicket {
+    pub fn initial_position(&self) -> usize {
+        self.initial_pos
+    }
+
+    fn into_ticket(mut self) -> u64 {
+        self.consumed = true;
+        self.ticket
+    }
+}
+
+impl Drop for QueueTicket {
+    fn drop(&mut self) {
+        if !self.consumed {
+            {
+                let mut st = self.pool_state.lock();
+                st.wait_queue.retain(|&x| x != self.ticket);
+            }
+            self.notify.notify_waiters();
+        }
+    }
+}
+
+pub enum SlotReservation {
+    Leased(SlotLease),
+    Queued(QueueTicket),
+    NoSlots,
+}
+
 impl SlotLeasePool {
     /// Builds the physical subagent slot table from live `SeatSpec`s.
     ///
@@ -268,6 +307,40 @@ impl SlotLeasePool {
         }
     }
 
+    /// Synchronously claims a free slot or enqueues a FIFO ticket so callers such as
+    /// `spawn_agents` report accurate `active_leases` / `queued_count` immediately.
+    pub fn reserve_now(&self, role: AgentRole) -> SlotReservation {
+        let mut st = self.state.lock();
+        if st.slots.is_empty() {
+            return SlotReservation::NoSlots;
+        }
+        if st.wait_queue.is_empty() {
+            if let Some(idx) = pick_free_slot_index(&st.slots, st.mode, role) {
+                st.slots[idx].leased = true;
+                let seat = st.slots[idx].seat.clone();
+                let slot_id = st.slots[idx].slot_id;
+                return SlotReservation::Leased(SlotLease {
+                    pool_state: self.state.clone(),
+                    notify: self.notify.clone(),
+                    slot_idx: idx,
+                    seat,
+                    slot_id,
+                });
+            }
+        }
+        let ticket = st.next_ticket;
+        st.next_ticket += 1;
+        st.wait_queue.push_back(ticket);
+        let pos = st.wait_queue.len();
+        SlotReservation::Queued(QueueTicket {
+            pool_state: self.state.clone(),
+            notify: self.notify.clone(),
+            ticket,
+            initial_pos: pos,
+            consumed: false,
+        })
+    }
+
     /// Acquires a sticky physical `(SeatSpec, id_slot)` lease for `role`.
     /// Calls `on_queued(position)` once if the subagent must wait in the wave
     /// admission queue until a physical slot frees up.
@@ -275,12 +348,31 @@ impl SlotLeasePool {
         &self,
         role: AgentRole,
         cancel: CancellationToken,
+        on_queued: F,
+    ) -> Result<SlotLease, String>
+    where
+        F: FnMut(usize),
+    {
+        self.acquire_with_ticket(role, cancel, None, on_queued).await
+    }
+
+    /// Same as `acquire`, continuing an already-reserved FIFO `QueueTicket`.
+    pub async fn acquire_with_ticket<F>(
+        &self,
+        role: AgentRole,
+        cancel: CancellationToken,
+        pre_ticket: Option<QueueTicket>,
         mut on_queued: F,
     ) -> Result<SlotLease, String>
     where
         F: FnMut(usize),
     {
         let mut my_ticket: Option<u64> = None;
+        if let Some(qt) = pre_ticket {
+            let pos = qt.initial_position();
+            my_ticket = Some(qt.into_ticket());
+            on_queued(pos);
+        }
 
         loop {
             if cancel.is_cancelled() {
@@ -294,6 +386,11 @@ impl SlotLeasePool {
             {
                 let mut st = self.state.lock();
                 if st.slots.is_empty() {
+                    if let Some(t) = my_ticket {
+                        st.wait_queue.retain(|&x| x != t);
+                        drop(st);
+                        self.notify.notify_waiters();
+                    }
                     return Err("No running llama-server engine slots available for swarm".to_string());
                 }
 
@@ -346,8 +443,11 @@ impl SlotLeasePool {
     }
 
     fn remove_ticket(&self, ticket: u64) {
-        let mut st = self.state.lock();
-        st.wait_queue.retain(|&x| x != ticket);
+        {
+            let mut st = self.state.lock();
+            st.wait_queue.retain(|&x| x != ticket);
+        }
+        self.notify.notify_waiters();
     }
 }
 
@@ -581,5 +681,29 @@ mod tests {
             resolve_reasoning_effort(Some("low"), AgentRole::Worker, None, &[]),
             None
         );
+    }
+
+    #[test]
+    fn reserve_now_reports_immediate_active_leases_and_queued_count_with_raii_cleanup() {
+        let pool = SlotLeasePool::new(
+            vec![seat("seat:0", "brain", 8080, 1), seat("seat:1", "worker", 8081, 2)],
+            SwarmMode::WorkerPool,
+        );
+        let r1 = pool.reserve_now(AgentRole::Worker);
+        let r2 = pool.reserve_now(AgentRole::Worker);
+        let r3 = pool.reserve_now(AgentRole::Worker);
+        assert!(matches!(r1, SlotReservation::Leased(_)));
+        assert!(matches!(r2, SlotReservation::Leased(_)));
+        assert!(matches!(r3, SlotReservation::Queued(_)));
+
+        let snap = pool.capacity_snapshot();
+        assert_eq!(snap.active_leases, 2);
+        assert_eq!(snap.queued_count, 1);
+
+        drop(r3);
+        assert_eq!(pool.capacity_snapshot().queued_count, 0);
+        drop(r1);
+        drop(r2);
+        assert_eq!(pool.capacity_snapshot().active_leases, 0);
     }
 }

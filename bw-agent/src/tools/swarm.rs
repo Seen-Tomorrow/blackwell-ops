@@ -153,7 +153,7 @@ impl Tool for WaitAgentsTool {
                     "agent_ids": {
                         "type": "array",
                         "items": { "type": "string" },
-                        "description": "Specific subagent IDs to wait for (omit or pass [] to wait for all active subagents)"
+                        "description": "Specific subagent IDs to wait for (omit or pass [] to collect only undelivered/pending subagents without replaying earlier waves)"
                     },
                     "mode": {
                         "type": "string",

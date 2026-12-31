@@ -16,7 +16,7 @@ use crate::runtime::{
 };
 use crate::swarm::slots::{
     default_reasoning_budget_tokens, resolve_reasoning_effort, AgentRole, SeatSpec,
-    SlotCapacitySnapshot, SlotLeasePool,
+    SlotCapacitySnapshot, SlotLeasePool, SlotReservation,
 };
 use crate::tools::cache::{FileReadCache, ReadTracker};
 use crate::tools::ToolRegistry;
@@ -24,7 +24,7 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
@@ -128,6 +128,9 @@ struct AgentHandle {
     retained: Arc<Mutex<Option<RetainedAgentState>>>,
     /// Tracked independently so worktree cleanup stays safe and inspectable.
     worktree_path: Arc<Mutex<Option<PathBuf>>>,
+    /// True once this handle's latest report has been collected via `wait_agents` or `send_message`,
+    /// preventing subsequent `wait_agents()` calls without `agent_ids` from replaying prior waves.
+    delivered: Arc<AtomicBool>,
 }
 
 pub struct SwarmCoordinator {
@@ -229,9 +232,15 @@ impl SwarmCoordinator {
             let agent_id = format!("sub-{seq}-{}", sanitize_id(&name));
             let child_cancel = self.root_cancel.child_token();
             let (done_tx, done_rx) = watch::channel(None);
-            let live_status = Arc::new(Mutex::new("queued".to_string()));
+            let reservation = self.pool.reserve_now(role);
+            let initial_live_status = match &reservation {
+                SlotReservation::Leased(_) => "running",
+                _ => "queued",
+            };
+            let live_status = Arc::new(Mutex::new(initial_live_status.to_string()));
             let retained = Arc::new(Mutex::new(None));
             let worktree_path = Arc::new(Mutex::new(None));
+            let delivered = Arc::new(AtomicBool::new(false));
 
             self.agents.lock().insert(
                 agent_id.clone(),
@@ -244,6 +253,7 @@ impl SwarmCoordinator {
                     live_status: live_status.clone(),
                     retained: retained.clone(),
                     worktree_path: worktree_path.clone(),
+                    delivered,
                 },
             );
 
@@ -264,6 +274,7 @@ impl SwarmCoordinator {
                         name,
                         role,
                         spec,
+                        reservation,
                         child_cancel,
                         done_tx,
                         live_status,
@@ -290,7 +301,7 @@ impl SwarmCoordinator {
             return Err("Message cannot be empty".to_string());
         }
 
-        let (name, role, retained_arc, worktree_arc, live_status, done_tx, turn_cancel) = {
+        let (name, role, retained_arc, worktree_arc, live_status, delivered_arc, done_tx, turn_cancel) = {
             let map = self.agents.lock();
             let Some(handle) = map.get(agent_id) else {
                 return Err(format!("Unknown subagent id: '{agent_id}'"));
@@ -305,6 +316,7 @@ impl SwarmCoordinator {
                 handle.retained.clone(),
                 handle.worktree_path.clone(),
                 handle.live_status.clone(),
+                handle.delivered.clone(),
                 tx,
                 turn_cancel,
             )
@@ -340,6 +352,7 @@ impl SwarmCoordinator {
                 turn_cancel,
                 &live_status,
                 false,
+                None,
             )
             .await;
 
@@ -348,6 +361,7 @@ impl SwarmCoordinator {
         // Keep worktree pointer synced and restore retained state BEFORE notifying waiters.
         *worktree_arc.lock() = state.worktree_path.clone();
         *retained_arc.lock() = Some(state);
+        delivered_arc.store(true, Ordering::SeqCst);
 
         self.emit_completed(&turn_id, &report);
         let _ = done_tx.send(Some(report.clone()));
@@ -362,6 +376,7 @@ impl SwarmCoordinator {
         name: String,
         role: AgentRole,
         spec: SpawnAgentSpec,
+        reservation: SlotReservation,
         cancel: CancellationToken,
         done_tx: watch::Sender<Option<SubagentReport>>,
         live_status: Arc<Mutex<String>>,
@@ -454,6 +469,7 @@ impl SwarmCoordinator {
                 cancel,
                 &live_status,
                 true,
+                Some(reservation),
             )
             .await;
 
@@ -486,6 +502,7 @@ impl SwarmCoordinator {
         cancel: CancellationToken,
         live_status: &Arc<Mutex<String>>,
         is_initial_spawn: bool,
+        reservation: Option<SlotReservation>,
     ) -> SubagentReport {
         let t0 = Instant::now();
         let task_preview: String = prompt
@@ -501,25 +518,33 @@ impl SwarmCoordinator {
             .as_ref()
             .map(|p| p.display().to_string());
 
-        // Acquire sticky physical (engine, id_slot) lease — waits in wave admission queue if busy.
-        let lease = match self
-            .pool
-            .acquire(role, cancel.clone(), |queue_pos| {
-                *live_status.lock() = format!("queued(#{queue_pos})");
-                (self.event_sink)(EventEnvelope::now(
-                    &self.parent_session_id,
-                    &agent_id,
-                    AgentEvent::SubagentQueued {
-                        turn_id: turn_id.clone(),
-                        subagent_id: agent_id.clone(),
-                        name: name.clone(),
-                        role: role.as_str().to_string(),
-                        queue_position: queue_pos,
-                    },
-                ));
-            })
-            .await
-        {
+        // Acquire sticky physical (engine, id_slot) lease — reuse synchronous pre-reservation if present.
+        let mut on_queued = |queue_pos: usize| {
+            *live_status.lock() = format!("queued(#{queue_pos})");
+            (self.event_sink)(EventEnvelope::now(
+                &self.parent_session_id,
+                &agent_id,
+                AgentEvent::SubagentQueued {
+                    turn_id: turn_id.clone(),
+                    subagent_id: agent_id.clone(),
+                    name: name.clone(),
+                    role: role.as_str().to_string(),
+                    queue_position: queue_pos,
+                },
+            ));
+        };
+        let lease_res = match reservation {
+            Some(SlotReservation::Leased(l)) => Ok(l),
+            Some(SlotReservation::Queued(qt)) => {
+                self.pool
+                    .acquire_with_ticket(role, cancel.clone(), Some(qt), &mut on_queued)
+                    .await
+            }
+            Some(SlotReservation::NoSlots) | None => {
+                self.pool.acquire(role, cancel.clone(), &mut on_queued).await
+            }
+        };
+        let lease = match lease_res {
             Ok(l) => l,
             Err(err) => {
                 *live_status.lock() = "cancelled".to_string();
@@ -880,7 +905,13 @@ impl SwarmCoordinator {
         let receivers: Vec<(String, watch::Receiver<Option<SubagentReport>>)> = {
             let map = self.agents.lock();
             if agent_ids.is_empty() {
-                map.values()
+                let mut pending: Vec<&AgentHandle> = map
+                    .values()
+                    .filter(|h| !h.delivered.load(Ordering::SeqCst))
+                    .collect();
+                pending.sort_by_key(|h| (parse_agent_seq(&h.agent_id), h.agent_id.clone()));
+                pending
+                    .into_iter()
                     .map(|h| (h.agent_id.clone(), h.done_rx.lock().clone()))
                     .collect()
             } else {
@@ -963,7 +994,15 @@ impl SwarmCoordinator {
             _ = cancel.cancelled() => Err("wait_agents cancelled".to_string()),
             res = tokio::time::timeout(timeout, wait_fut) => {
                 match res {
-                    Ok(reports) => Ok(reports),
+                    Ok(reports) => {
+                        let map = self.agents.lock();
+                        for rep in &reports {
+                            if let Some(h) = map.get(&rep.agent_id) {
+                                h.delivered.store(true, Ordering::SeqCst);
+                            }
+                        }
+                        Ok(reports)
+                    }
                     Err(_) => Err(format!("wait_agents timed out after {}ms", timeout.as_millis())),
                 }
             }
@@ -978,15 +1017,7 @@ impl SwarmCoordinator {
             .collect();
         // Sort deterministically by numeric spawn sequence (`sub-<seq>-...`) so status
         // matches spawn order instead of HashMap iteration order.
-        handles.sort_by_key(|h| {
-            let seq = h
-                .agent_id
-                .strip_prefix("sub-")
-                .and_then(|s| s.split('-').next())
-                .and_then(|n| n.parse::<u64>().ok())
-                .unwrap_or(u64::MAX);
-            (seq, h.agent_id.clone())
-        });
+        handles.sort_by_key(|h| (parse_agent_seq(&h.agent_id), h.agent_id.clone()));
         let list: Vec<serde_json::Value> = handles
             .into_iter()
             .map(|h| {
@@ -996,6 +1027,7 @@ impl SwarmCoordinator {
                     "role": h.role.as_str(),
                     "status": h.live_status.lock().clone(),
                     "completed": h.done_rx.lock().borrow().is_some(),
+                    "delivered": h.delivered.load(Ordering::SeqCst),
                     "resumable": h.retained.lock().is_some(),
                 });
                 if let Some(wt) = h.worktree_path.lock().as_ref() {
@@ -1088,6 +1120,14 @@ impl SwarmCoordinator {
         }
         removed
     }
+}
+
+fn parse_agent_seq(agent_id: &str) -> u64 {
+    agent_id
+        .strip_prefix("sub-")
+        .and_then(|s| s.split('-').next())
+        .and_then(|n| n.parse::<u64>().ok())
+        .unwrap_or(u64::MAX)
 }
 
 fn run_git_hidden(cwd: &Path, args: &[&str]) -> Result<String, String> {
@@ -1506,5 +1546,187 @@ mod tests {
         assert_eq!(pool.capacity_snapshot().active_leases, 0);
 
         let _ = std::fs::remove_dir_all(&non_git);
+    }
+
+    #[tokio::test]
+    async fn spawn_reports_live_active_leases_and_wait_does_not_replay_prior_wave_reports() {
+        struct GatedMockClient {
+            gate: Arc<tokio::sync::Notify>,
+        }
+        impl ModelClient for GatedMockClient {
+            fn capabilities(&self) -> ModelCaps {
+                ModelCaps {
+                    max_ctx: 32_768,
+                    ..Default::default()
+                }
+            }
+            fn complete_stream<'a>(
+                &'a self,
+                _req: LlmRequest,
+                _cancel: CancellationToken,
+            ) -> BoxFuture<'a, Result<LlmEventStream, LlmError>> {
+                let gate = self.gate.clone();
+                Box::pin(async move {
+                    gate.notified().await;
+                    let stream = futures_util::stream::iter([
+                        Ok(LlmEvent::TextDelta("done".into())),
+                        Ok(LlmEvent::Done {
+                            finish_reason: Some("stop".into()),
+                        }),
+                    ]);
+                    Ok(Box::pin(stream) as LlmEventStream)
+                })
+            }
+            fn cancel_slot<'a>(&'a self, _slot_id: i32) -> BoxFuture<'a, ()> {
+                Box::pin(async {})
+            }
+        }
+
+        let ws = unique_tmp_dir("wave-replay");
+        let gate = Arc::new(tokio::sync::Notify::new());
+        let gate_c = gate.clone();
+        let factory: ModelClientFactory = Arc::new(move |_| {
+            Ok(Arc::new(GatedMockClient {
+                gate: gate_c.clone(),
+            }) as Arc<dyn ModelClient>)
+        });
+
+        let brain_seat = SeatSpec {
+            seat_id: "seat:0".into(),
+            alias: "BRAIN".into(),
+            role: "brain".into(),
+            port: 0,
+            model_name: "mock-brain".into(),
+            parallel: 1,
+            slot_ctx: 32_768,
+            reasoning_levels: vec![],
+            vision: false,
+            video: false,
+            audio: false,
+        };
+        let mut seat = make_worker_seat();
+        seat.parallel = 2;
+        let pool = Arc::new(SlotLeasePool::new(vec![brain_seat, seat], SwarmMode::WorkerPool));
+        let policy = Arc::new(SecurityPolicy::new(WorkspacePolicy::single_root(&ws), None));
+        let coord = Arc::new(SwarmCoordinator::new(
+            format!("sess-wave-{}", std::process::id()),
+            ws.clone(),
+            pool.clone(),
+            factory,
+            Arc::new(ToolRegistry::new()),
+            policy,
+            Arc::new(AutoDenyGate),
+            None,
+            Arc::new(FileReadCache::new()),
+            None,
+            None,
+            None,
+            None,
+            None,
+            Arc::new(tokio::sync::Mutex::new(HashMap::new())),
+            Arc::new(|_| {}),
+            CancellationToken::new(),
+        ));
+
+        // Wave 1: active_leases must be 2 immediately before any async yield.
+        let wave1 = coord.spawn_batch(
+            "w1".into(),
+            vec![
+                SpawnAgentSpec {
+                    name: Some("w1-a".into()),
+                    role: Some("worker".into()),
+                    task: "a".into(),
+                    files: vec![],
+                    reasoning_effort: None,
+                    workspace: SubagentWorkspaceMode::Inherit,
+                },
+                SpawnAgentSpec {
+                    name: Some("w1-b".into()),
+                    role: Some("worker".into()),
+                    task: "b".into(),
+                    files: vec![],
+                    reasoning_effort: None,
+                    workspace: SubagentWorkspaceMode::Inherit,
+                },
+            ],
+        );
+        assert_eq!(coord.capacity().active_leases, 2);
+
+        let w1_wait = {
+            let c = coord.clone();
+            tokio::spawn(async move {
+                c.wait(vec![], false, Duration::from_secs(5), CancellationToken::new())
+                    .await
+                    .unwrap()
+            })
+        };
+        tokio::time::sleep(Duration::from_millis(25)).await;
+        gate.notify_waiters();
+        let w1_reports = w1_wait.await.unwrap();
+        assert_eq!(w1_reports.len(), 2);
+        assert_eq!(w1_reports[0].agent_id, wave1[0].agent_id);
+        assert_eq!(w1_reports[1].agent_id, wave1[1].agent_id);
+        assert_eq!(coord.capacity().active_leases, 0);
+
+        // Second wait with no agent_ids must return empty (no replay).
+        let empty = coord
+            .wait(vec![], false, Duration::from_secs(5), CancellationToken::new())
+            .await
+            .unwrap();
+        assert!(empty.is_empty(), "expected no replayed reports, got {empty:?}");
+
+        // Wave 2: active_leases must be 2 immediately and wait() must return ONLY wave 2.
+        let wave2 = coord.spawn_batch(
+            "w2".into(),
+            vec![
+                SpawnAgentSpec {
+                    name: Some("w2-a".into()),
+                    role: Some("worker".into()),
+                    task: "c".into(),
+                    files: vec![],
+                    reasoning_effort: None,
+                    workspace: SubagentWorkspaceMode::Inherit,
+                },
+                SpawnAgentSpec {
+                    name: Some("w2-b".into()),
+                    role: Some("worker".into()),
+                    task: "d".into(),
+                    files: vec![],
+                    reasoning_effort: None,
+                    workspace: SubagentWorkspaceMode::Inherit,
+                },
+            ],
+        );
+        assert_eq!(coord.capacity().active_leases, 2);
+
+        let w2_wait = {
+            let c = coord.clone();
+            tokio::spawn(async move {
+                c.wait(vec![], false, Duration::from_secs(5), CancellationToken::new())
+                    .await
+                    .unwrap()
+            })
+        };
+        tokio::time::sleep(Duration::from_millis(25)).await;
+        gate.notify_waiters();
+        let w2_reports = w2_wait.await.unwrap();
+        assert_eq!(w2_reports.len(), 2, "must not replay wave 1 reports");
+        assert_eq!(w2_reports[0].agent_id, wave2[0].agent_id);
+        assert_eq!(w2_reports[1].agent_id, wave2[1].agent_id);
+
+        // Explicit lookup by agent_id still works after delivery.
+        let replay_explicit = coord
+            .wait(
+                vec![wave1[0].agent_id.clone()],
+                false,
+                Duration::from_secs(5),
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(replay_explicit.len(), 1);
+        assert_eq!(replay_explicit[0].agent_id, wave1[0].agent_id);
+
+        let _ = std::fs::remove_dir_all(&ws);
     }
 }
