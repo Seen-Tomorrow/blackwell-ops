@@ -412,6 +412,7 @@ async fn run_cli(cli: CliArgs) -> Result<(), String> {
         session_store: Some(store.clone()),
         bundled_bin_dir: None,
         brave_api_key: brave_key,
+        elevated_executor: None,
         checkpoints: Some(checkpoints),
         steer_queue: None,
         shared_file_locks: Some(shared_file_locks),

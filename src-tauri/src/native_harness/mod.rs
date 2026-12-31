@@ -93,10 +93,68 @@ pub struct NativeHarnessStatus {
     pub packs: ToolPackPolicy,
     pub allow_external_reads: bool,
     pub brave_key_configured: bool,
+    pub elevated: bool,
+    pub elevated_inherited: bool,
     pub guard_rules_path: String,
     pub audit_log_path: String,
     pub sessions_dir: String,
     pub active_turns: usize,
+}
+
+/// CLI entrypoint for the elevated UAC worker (`blackwell-ops.exe --elevated-worker --port <P> [--parent-pid <PID>]`).
+pub async fn run_elevated_worker_cli() -> Option<i32> {
+    let args: Vec<String> = std::env::args().collect();
+    if !args.iter().any(|a| a == "--elevated-worker") {
+        return None;
+    }
+    let port = args
+        .windows(2)
+        .find(|w| w[0] == "--port")
+        .and_then(|w| w[1].parse::<u16>().ok())
+        .filter(|&p| p > 0);
+    let Some(port) = port else {
+        eprintln!("[elevated-worker] missing or invalid --port");
+        return Some(2);
+    };
+    let parent_pid = args
+        .windows(2)
+        .find(|w| w[0] == "--parent-pid")
+        .and_then(|w| w[1].parse::<u32>().ok())
+        .filter(|&p| p > 0);
+    let token = std::env::var("BLACKWELL_ELEVATED_TOKEN")
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    if token.is_empty() {
+        eprintln!("[elevated-worker] missing BLACKWELL_ELEVATED_TOKEN");
+        return Some(2);
+    }
+    let bin_dir = crate::config::app_root_dir().join("bin");
+    if bin_dir.is_dir() {
+        let mut path_parts = vec![bin_dir];
+        if let Some(existing) = std::env::var_os("PATH") {
+            path_parts.extend(std::env::split_paths(&existing));
+        }
+        if let Ok(joined) = std::env::join_paths(path_parts) {
+            std::env::set_var("PATH", joined);
+        }
+    }
+    if let Err(e) =
+        bw_agent::tools::elevated::serve_elevated_worker(port, token, parent_pid).await
+    {
+        eprintln!("[elevated-worker] error: {e}");
+        return Some(1);
+    }
+    Some(0)
+}
+
+fn generate_elevated_token() -> Result<String, String> {
+    use ring::rand::{SecureRandom, SystemRandom};
+    let rng = SystemRandom::new();
+    let mut bytes = [0u8; 32];
+    rng.fill(&mut bytes)
+        .map_err(|_| "Failed to generate random session token".to_string())?;
+    Ok(hex::encode(bytes))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -144,6 +202,11 @@ struct ActiveTurnHandles {
     coordinator: Option<Arc<SwarmCoordinator>>,
 }
 
+struct ElevatedWorkerHandle {
+    pid: u32,
+    executor: Arc<bw_agent::tools::elevated::TcpElevatedExecutor>,
+}
+
 pub struct NativeHarnessManager {
     policy: Arc<SecurityPolicy>,
     swarm_mode: SyncMutex<SwarmMode>,
@@ -159,6 +222,7 @@ pub struct NativeHarnessManager {
     active_turns: SyncMutex<HashMap<String, ActiveTurnHandles>>,
     benchmarks: SyncMutex<HashMap<String, Arc<BenchmarkCollector>>>,
     pending_approvals: Arc<SyncMutex<HashMap<String, oneshot::Sender<ApprovalOutcome>>>>,
+    elevated_worker: SyncMutex<Option<ElevatedWorkerHandle>>,
 }
 
 impl NativeHarnessManager {
@@ -206,7 +270,28 @@ impl NativeHarnessManager {
             active_turns: SyncMutex::new(HashMap::new()),
             benchmarks: SyncMutex::new(HashMap::new()),
             pending_approvals: Arc::new(SyncMutex::new(HashMap::new())),
+            elevated_worker: SyncMutex::new(None),
         }
+    }
+
+    fn active_elevated_executor(
+        &self,
+    ) -> Option<Arc<dyn bw_agent::tools::elevated::ElevatedToolExecutor>> {
+        if crate::sidecar_elevate::is_process_elevated() {
+            return None;
+        }
+        let mut guard = self.elevated_worker.lock();
+        if let Some(ref h) = *guard {
+            if crate::engine_utils::is_process_alive(h.pid) {
+                return Some(h.executor.clone());
+            }
+            *guard = None;
+        }
+        None
+    }
+
+    fn is_elevated(&self) -> bool {
+        crate::sidecar_elevate::is_process_elevated() || self.active_elevated_executor().is_some()
     }
 
     fn store(&self) -> Result<SessionStore, String> {
@@ -275,6 +360,9 @@ impl NativeHarnessManager {
                 reason: Some("Application shutting down".to_string()),
                 apply_to_turn: false,
             });
+        }
+        if let Some(h) = self.elevated_worker.lock().take() {
+            h.executor.request_shutdown_blocking();
         }
     }
 }
@@ -389,11 +477,105 @@ pub async fn native_harness_status(
         packs: mgr.policy.packs(),
         allow_external_reads: mgr.policy.allow_external_reads(),
         brave_key_configured: NativeHarnessManager::load_brave_api_key().is_some(),
+        elevated: mgr.is_elevated(),
+        elevated_inherited: crate::sidecar_elevate::is_process_elevated(),
         guard_rules_path: mgr.guard_rules_path.display().to_string(),
         audit_log_path: mgr.audit_log_path.display().to_string(),
         sessions_dir: mgr.sessions_dir.display().to_string(),
         active_turns: mgr.active_turns.lock().len(),
     })
+}
+
+#[tauri::command]
+pub async fn native_harness_set_elevated(
+    app: AppHandle,
+    mgr: State<'_, NativeHarnessManager>,
+    elevated: bool,
+) -> Result<NativeHarnessStatus, String> {
+    if crate::sidecar_elevate::is_process_elevated() {
+        if !elevated {
+            return Err(
+                "Blackwell Ops itself is running as Administrator — restart normally to use Standard privileges."
+                    .to_string(),
+            );
+        }
+        return native_harness_status(mgr).await;
+    }
+
+    if !elevated {
+        let old = mgr.elevated_worker.lock().take();
+        if let Some(h) = old {
+            h.executor.request_shutdown().await;
+            let _ = crate::engine_utils::kill_process_by_pid(h.pid).await;
+        }
+        return native_harness_status(mgr).await;
+    }
+
+    if mgr.active_elevated_executor().is_some() {
+        return native_harness_status(mgr).await;
+    }
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0")
+        .map_err(|e| format!("allocate elevated worker port: {e}"))?;
+    let port = listener
+        .local_addr()
+        .map_err(|e| format!("elevated worker local_addr: {e}"))?
+        .port();
+    drop(listener);
+
+    let token = generate_elevated_token()?;
+    let gsudo = crate::sidecar_elevate::stage_gsudo(&app)?;
+    let exe = std::env::current_exe().map_err(|e| format!("current_exe: {e}"))?;
+
+    let mut cmd = std::process::Command::new(&gsudo);
+    cmd.args(["--direct", "-w", "--loglevel", "Error"])
+        .arg(&exe)
+        .args([
+            "--elevated-worker",
+            "--port",
+            &port.to_string(),
+            "--parent-pid",
+            &std::process::id().to_string(),
+        ])
+        .env("BLACKWELL_ELEVATED_TOKEN", &token)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    crate::engine_utils::apply_create_no_window(&mut cmd);
+
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("spawn elevated worker via gsudo: {e}"))?;
+
+    let executor = Arc::new(bw_agent::tools::elevated::TcpElevatedExecutor::new(
+        port, token,
+    ));
+
+    // Wait up to 30 s so the user has time to click the Windows UAC prompt.
+    for _ in 0..300 {
+        if let Ok((worker_pid, is_elev)) = executor.ping(Duration::from_millis(200)).await {
+            if !is_elev {
+                executor.request_shutdown().await;
+                return Err(
+                    "Admin worker launched without an Administrator token.".to_string(),
+                );
+            }
+            *mgr.elevated_worker.lock() = Some(ElevatedWorkerHandle {
+                pid: worker_pid,
+                executor,
+            });
+            return native_harness_status(mgr).await;
+        }
+        if child.try_wait().ok().flatten().is_some() {
+            return Err(
+                "Elevation cancelled (UAC declined) or Admin worker failed to start.".to_string(),
+            );
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    let _ = child.kill();
+    Err("Timed out waiting for UAC approval / Admin worker startup.".to_string())
 }
 
 #[tauri::command]
@@ -783,31 +965,35 @@ pub async fn native_harness_turn_start(
     });
     let bundled_bin = NativeHarnessManager::bundled_bin_dir();
     let brave_key = NativeHarnessManager::load_brave_api_key();
+    let elevated_executor = mgr.active_elevated_executor();
     let checkpoints = mgr.checkpoints_for(&session_id, &session.meta.cwd);
     let shared_file_locks: FileLockMap = Arc::new(tokio::sync::Mutex::new(HashMap::new()));
 
     let swarm_mode = *mgr.swarm_mode.lock();
     let seat_specs: Vec<SeatSpec> = seats.iter().map(SeatSpec::from).collect();
     let pool = Arc::new(SlotLeasePool::new(seat_specs, swarm_mode));
-    let coordinator = Arc::new(SwarmCoordinator::new(
-        session_id.clone(),
-        PathBuf::from(&session.meta.cwd),
-        pool,
-        default_llama_client_factory(),
-        mgr.registry.clone(),
-        mgr.policy.clone(),
-        approval_gate.clone(),
-        mgr.audit_log.clone(),
-        mgr.read_cache.clone(),
-        Some(store.clone()),
-        bundled_bin.clone(),
-        brave_key.clone(),
-        reasoning_effort.clone(),
-        Some(checkpoints.clone()),
-        shared_file_locks.clone(),
-        event_sink.clone(),
-        cancel.clone(),
-    ));
+    let coordinator = Arc::new(
+        SwarmCoordinator::new(
+            session_id.clone(),
+            PathBuf::from(&session.meta.cwd),
+            pool,
+            default_llama_client_factory(),
+            mgr.registry.clone(),
+            mgr.policy.clone(),
+            approval_gate.clone(),
+            mgr.audit_log.clone(),
+            mgr.read_cache.clone(),
+            Some(store.clone()),
+            bundled_bin.clone(),
+            brave_key.clone(),
+            reasoning_effort.clone(),
+            Some(checkpoints.clone()),
+            shared_file_locks.clone(),
+            event_sink.clone(),
+            cancel.clone(),
+        )
+        .with_elevated_executor(elevated_executor.clone()),
+    );
     if let Some(h) = mgr.active_turns.lock().get_mut(&session_id) {
         h.coordinator = Some(coordinator.clone());
     }
@@ -828,6 +1014,7 @@ pub async fn native_harness_turn_start(
         session_store: Some(store),
         bundled_bin_dir: bundled_bin,
         brave_api_key: brave_key,
+        elevated_executor,
         checkpoints: Some(checkpoints),
         steer_queue: Some(steer_queue),
         shared_file_locks: Some(shared_file_locks),

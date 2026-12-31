@@ -5,6 +5,7 @@ pub mod digest;
 #[allow(dead_code)]
 pub mod digest_full;
 pub mod edit;
+pub mod elevated;
 pub mod exec;
 pub mod fs;
 pub mod mcp_client;
@@ -83,6 +84,8 @@ pub struct ToolContext {
     pub bundled_bin_dir: Option<PathBuf>,
     /// Optional Brave Search API key for `web_search`.
     pub brave_api_key: Option<String>,
+    /// Optional authenticated elevated worker for Windows Admin execution.
+    pub elevated_executor: Option<Arc<dyn elevated::ElevatedToolExecutor>>,
 }
 
 pub trait Tool: Send + Sync {

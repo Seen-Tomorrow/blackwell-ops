@@ -117,27 +117,46 @@ impl Tool for WinMaintTool {
         &'a self,
         args: Value,
         ctx: &'a ToolContext,
-        _cancel: CancellationToken,
+        cancel: CancellationToken,
     ) -> BoxFuture<'a, ToolOutput> {
         Box::pin(async move {
-            let action = args
-                .get("action")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string();
-            let ws_root = ctx.workspace_root.clone();
-            let res = tokio::task::spawn_blocking(move || match action.as_str() {
-                "recycle" => win_core::run_win_recycle(&args, Some(&ws_root)),
-                "reg_snapshot" => win_core::run_win_reg_snapshot(&args),
-                other => Err(format!("Unsupported win_maint action '{other}'")),
-            })
-            .await
-            .unwrap_or_else(|e| Err(format!("win_maint task panicked: {e}")));
-
-            match res {
-                Ok(out) => ToolOutput::ok(out),
-                Err(e) => ToolOutput::err(e),
+            if let Some(ref elev) = ctx.elevated_executor {
+                return elev
+                    .execute(
+                        "win_maint",
+                        args,
+                        &ctx.workspace_root,
+                        None,
+                        None,
+                        cancel,
+                    )
+                    .await;
             }
+            execute_win_maint_local(args, &ctx.workspace_root).await
         })
+    }
+}
+
+pub(crate) async fn execute_win_maint_local(
+    args: Value,
+    workspace_root: &std::path::Path,
+) -> ToolOutput {
+    let action = args
+        .get("action")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let ws_root = workspace_root.to_path_buf();
+    let res = tokio::task::spawn_blocking(move || match action.as_str() {
+        "recycle" => win_core::run_win_recycle(&args, Some(&ws_root)),
+        "reg_snapshot" => win_core::run_win_reg_snapshot(&args),
+        other => Err(format!("Unsupported win_maint action '{other}'")),
+    })
+    .await
+    .unwrap_or_else(|e| Err(format!("win_maint task panicked: {e}")));
+
+    match res {
+        Ok(out) => ToolOutput::ok(out),
+        Err(e) => ToolOutput::err(e),
     }
 }

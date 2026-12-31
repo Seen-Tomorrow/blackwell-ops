@@ -127,25 +127,6 @@ impl Tool for ExecBatchTool {
         cancel: CancellationToken,
     ) -> BoxFuture<'a, ToolOutput> {
         Box::pin(async move {
-            let Some(cmds_val) = args.get("cmds").and_then(Value::as_array) else {
-                return ToolOutput::err("Missing required array parameter 'cmds'");
-            };
-            if cmds_val.is_empty() {
-                return ToolOutput::err("'cmds' must contain at least 1 command");
-            }
-            if cmds_val.len() > MAX_BATCH_CMDS {
-                return ToolOutput::err(format!(
-                    "'cmds' exceeds maximum of {MAX_BATCH_CMDS} commands per batch"
-                ));
-            }
-            let mut cmds = Vec::with_capacity(cmds_val.len());
-            for item in cmds_val {
-                match item.as_str().map(str::trim).filter(|s| !s.is_empty()) {
-                    Some(s) => cmds.push(s.to_string()),
-                    None => return ToolOutput::err("All entries in 'cmds' must be non-empty strings"),
-                }
-            }
-
             let cwd = match args.get("cwd").and_then(Value::as_str) {
                 Some(raw) if !raw.trim().is_empty() => match ctx.policy.resolve_file_read(raw) {
                     Ok(p) => p,
@@ -153,92 +134,132 @@ impl Tool for ExecBatchTool {
                 },
                 _ => ctx.workspace_root.clone(),
             };
-            let sequential = args.get("sequential").and_then(Value::as_bool).unwrap_or(false);
-            let compact = args.get("compact").and_then(Value::as_bool).unwrap_or(true);
-            let timeout = Duration::from_millis(
-                args.get("timeout_ms")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(DEFAULT_TIMEOUT_MS)
-                    .clamp(MIN_TIMEOUT_MS, MAX_TIMEOUT_MS),
-            );
-            let budget = args
-                .get("max_output_bytes")
-                .and_then(Value::as_u64)
-                .unwrap_or(DEFAULT_BATCH_BUDGET as u64)
-                .clamp(1_000, MAX_BATCH_BUDGET as u64) as usize;
-            let bundled_bin = ctx.bundled_bin_dir.clone();
-
-            let mut results: Vec<CmdRunResult> = Vec::with_capacity(cmds.len());
-            if sequential {
-                for cmd_str in cmds {
-                    if cancel.is_cancelled() {
-                        return ToolOutput::err("Command batch cancelled");
-                    }
-                    let c_cwd = cwd.clone();
-                    let c_bin = bundled_bin.clone();
-                    let c_tok = cancel.clone();
-                    let res = tokio::task::spawn_blocking(move || {
-                        run_single_command(&cmd_str, &c_cwd, c_bin.as_deref(), timeout, compact, &c_tok)
-                    })
-                    .await
-                    .unwrap_or_else(|e| CmdRunResult::spawn_err("cmd", format!("task panic: {e}")));
-                    let failed = res.exit_code != Some(0);
-                    results.push(res);
-                    if failed {
-                        break;
-                    }
-                }
-            } else {
-                let mut handles = Vec::with_capacity(cmds.len());
-                for cmd_str in cmds {
-                    let c_cwd = cwd.clone();
-                    let c_bin = bundled_bin.clone();
-                    let c_tok = cancel.clone();
-                    handles.push(tokio::task::spawn_blocking(move || {
-                        run_single_command(&cmd_str, &c_cwd, c_bin.as_deref(), timeout, compact, &c_tok)
-                    }));
-                }
-                for h in handles {
-                    let res = h
-                        .await
-                        .unwrap_or_else(|e| CmdRunResult::spawn_err("cmd", format!("task panic: {e}")));
-                    results.push(res);
-                }
+            if let Some(ref elev) = ctx.elevated_executor {
+                return elev
+                    .execute(
+                        "exec_batch",
+                        args,
+                        &ctx.workspace_root,
+                        Some(&cwd),
+                        ctx.bundled_bin_dir.as_deref(),
+                        cancel,
+                    )
+                    .await;
             }
-
-            let all_ok = results.iter().all(|r| r.exit_code == Some(0));
-            let last_exit = results.last().and_then(|r| r.exit_code);
-            let entries: Vec<BatchEntry> = results
-                .into_iter()
-                .enumerate()
-                .map(|(idx, r)| {
-                    let mode_tag = r.spawn_mode;
-                    let status_str = match (r.timed_out, r.cancelled, r.exit_code) {
-                        (true, _, _) => "TIMEOUT".to_string(),
-                        (_, true, _) => "CANCELLED".to_string(),
-                        (_, _, Some(c)) => format!("exit={c}"),
-                        _ => "spawn-error".to_string(),
-                    };
-                    let header = format!(
-                        "=== [{idx}] `{}` ({status_str}, {}ms, {mode_tag}) ===",
-                        r.cmd, r.duration_ms
-                    );
-                    let body = if r.output.trim().is_empty() {
-                        "[no output]".to_string()
-                    } else {
-                        r.output
-                    };
-                    BatchEntry { header, body }
-                })
-                .collect();
-
-            ToolOutput {
-                ok: all_ok,
-                content: digest::format_batch_waterfill(entries, budget),
-                exit_code: last_exit,
-                ..Default::default()
-            }
+            execute_exec_batch_local(args, cwd, ctx.bundled_bin_dir.as_deref(), cancel).await
         })
+    }
+}
+
+pub(crate) async fn execute_exec_batch_local(
+    args: Value,
+    cwd: PathBuf,
+    bundled_bin_dir: Option<&Path>,
+    cancel: CancellationToken,
+) -> ToolOutput {
+    let Some(cmds_val) = args.get("cmds").and_then(Value::as_array) else {
+        return ToolOutput::err("Missing required array parameter 'cmds'");
+    };
+    if cmds_val.is_empty() {
+        return ToolOutput::err("'cmds' must contain at least 1 command");
+    }
+    if cmds_val.len() > MAX_BATCH_CMDS {
+        return ToolOutput::err(format!(
+            "'cmds' exceeds maximum of {MAX_BATCH_CMDS} commands per batch"
+        ));
+    }
+    let mut cmds = Vec::with_capacity(cmds_val.len());
+    for item in cmds_val {
+        match item.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+            Some(s) => cmds.push(s.to_string()),
+            None => return ToolOutput::err("All entries in 'cmds' must be non-empty strings"),
+        }
+    }
+
+    let sequential = args.get("sequential").and_then(Value::as_bool).unwrap_or(false);
+    let compact = args.get("compact").and_then(Value::as_bool).unwrap_or(true);
+    let timeout = Duration::from_millis(
+        args.get("timeout_ms")
+            .and_then(Value::as_u64)
+            .unwrap_or(DEFAULT_TIMEOUT_MS)
+            .clamp(MIN_TIMEOUT_MS, MAX_TIMEOUT_MS),
+    );
+    let budget = args
+        .get("max_output_bytes")
+        .and_then(Value::as_u64)
+        .unwrap_or(DEFAULT_BATCH_BUDGET as u64)
+        .clamp(1_000, MAX_BATCH_BUDGET as u64) as usize;
+    let bundled_bin = bundled_bin_dir.map(Path::to_path_buf);
+
+    let mut results: Vec<CmdRunResult> = Vec::with_capacity(cmds.len());
+    if sequential {
+        for cmd_str in cmds {
+            if cancel.is_cancelled() {
+                return ToolOutput::err("Command batch cancelled");
+            }
+            let c_cwd = cwd.clone();
+            let c_bin = bundled_bin.clone();
+            let c_tok = cancel.clone();
+            let res = tokio::task::spawn_blocking(move || {
+                run_single_command(&cmd_str, &c_cwd, c_bin.as_deref(), timeout, compact, &c_tok)
+            })
+            .await
+            .unwrap_or_else(|e| CmdRunResult::spawn_err("cmd", format!("task panic: {e}")));
+            let failed = res.exit_code != Some(0);
+            results.push(res);
+            if failed {
+                break;
+            }
+        }
+    } else {
+        let mut handles = Vec::with_capacity(cmds.len());
+        for cmd_str in cmds {
+            let c_cwd = cwd.clone();
+            let c_bin = bundled_bin.clone();
+            let c_tok = cancel.clone();
+            handles.push(tokio::task::spawn_blocking(move || {
+                run_single_command(&cmd_str, &c_cwd, c_bin.as_deref(), timeout, compact, &c_tok)
+            }));
+        }
+        for h in handles {
+            let res = h
+                .await
+                .unwrap_or_else(|e| CmdRunResult::spawn_err("cmd", format!("task panic: {e}")));
+            results.push(res);
+        }
+    }
+
+    let all_ok = results.iter().all(|r| r.exit_code == Some(0));
+    let last_exit = results.last().and_then(|r| r.exit_code);
+    let entries: Vec<BatchEntry> = results
+        .into_iter()
+        .enumerate()
+        .map(|(idx, r)| {
+            let mode_tag = r.spawn_mode;
+            let status_str = match (r.timed_out, r.cancelled, r.exit_code) {
+                (true, _, _) => "TIMEOUT".to_string(),
+                (_, true, _) => "CANCELLED".to_string(),
+                (_, _, Some(c)) => format!("exit={c}"),
+                _ => "spawn-error".to_string(),
+            };
+            let header = format!(
+                "=== [{idx}] `{}` ({status_str}, {}ms, {mode_tag}) ===",
+                r.cmd, r.duration_ms
+            );
+            let body = if r.output.trim().is_empty() {
+                "[no output]".to_string()
+            } else {
+                r.output
+            };
+            BatchEntry { header, body }
+        })
+        .collect();
+
+    ToolOutput {
+        ok: all_ok,
+        content: digest::format_batch_waterfill(entries, budget),
+        exit_code: last_exit,
+        ..Default::default()
     }
 }
 
@@ -970,6 +991,7 @@ mod tests {
             symbol_index: Arc::new(crate::tools::symbols::SymbolIndex::new()),
             bundled_bin_dir: None,
             brave_api_key: None,
+            elevated_executor: None,
         };
 
         let tool = ExecBatchTool;

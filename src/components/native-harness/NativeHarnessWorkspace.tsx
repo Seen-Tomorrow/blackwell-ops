@@ -42,6 +42,7 @@ import {
   nativeHarnessSessionFork,
   nativeHarnessSessionList,
   nativeHarnessSessionLoad,
+  nativeHarnessSetElevated,
   nativeHarnessSetPolicy,
   nativeHarnessSetSwarmMode,
   nativeHarnessStageClipboardBytes,
@@ -102,6 +103,7 @@ const SLASH_COMMANDS: SlashCommand[] = [
   { cmd: "/fork", desc: "Fork the active session into a new branch" },
   { cmd: "/plan", desc: "Plan step-by-step with update_plan before editing" },
   { cmd: "/flux", desc: "Fan out parallel subtasks across subagent slots" },
+  { cmd: "/admin", desc: "Toggle Administrator elevation (gsudo UAC) for Win32/exec tools" },
   { cmd: "/compact", desc: "Run KV-aware context compaction on the active session" },
   { cmd: "/diff", desc: "Toggle zero-git Checkpoints & Diffs drawer" },
   { cmd: "/undo", desc: "Revert the latest file-editing turn checkpoint" },
@@ -558,6 +560,7 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
 
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [infoBanner, setInfoBanner] = useState<string | null>(null);
+  const [elevating, setElevating] = useState(false);
   const [startingFfmpeg, setStartingFfmpeg] = useState(false);
 
   const { toolchain } = useSoftwareUpdates();
@@ -1217,8 +1220,40 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
     }
   };
 
+  const handleToggleElevated = async () => {
+    if (elevating) return;
+    if (status?.elevatedInherited) {
+      setInfoBanner(
+        "Blackwell Ops itself is running as Administrator — restart normally to drop to Standard privileges.",
+      );
+      return;
+    }
+    const wantElevated = !status?.elevated;
+    setErrorBanner(null);
+    setInfoBanner(null);
+    setElevating(true);
+    try {
+      const updated = await nativeHarnessSetElevated(wantElevated);
+      setStatus(updated);
+      setInfoBanner(
+        updated.elevated
+          ? "Admin mode enabled — win_diag_batch, win_maint, and exec_batch run elevated."
+          : "Admin mode disabled — elevated worker stopped.",
+      );
+    } catch (err) {
+      setErrorBanner(typeof err === "string" ? err : String(err));
+    } finally {
+      setElevating(false);
+    }
+  };
+
   const executeSlashCommand = async (cmd: string): Promise<boolean> => {
     const clean = cmd.trim().toLowerCase();
+    if (clean === "/admin") {
+      setDraft("");
+      await handleToggleElevated();
+      return true;
+    }
     if (clean === "/diag") {
       setDraft("");
       await startTurnWithText(WIN_DIAG_PROMPT, []);
@@ -1728,6 +1763,36 @@ export default function NativeHarnessWorkspace({ stack, visible = true }: Props)
           >
             {policyShortLabel}
           </span>
+
+          <button
+            type="button"
+            className={`${styles.elevatedBtn} ${status?.elevated ? styles.elevatedBtnActive : ""}`}
+            data-native-elevated-toggle=""
+            disabled={elevating || Boolean(status?.elevatedInherited)}
+            title={
+              status?.elevatedInherited
+                ? "Blackwell Ops itself is running as Administrator"
+                : status?.elevated
+                  ? "Admin worker active — click to drop back to Standard privileges"
+                  : "Elevate win_diag_batch, win_maint, and exec_batch via gsudo (UAC)"
+            }
+            onClick={() => void handleToggleElevated()}
+          >
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+            </svg>
+            <span>{elevating ? "UAC…" : status?.elevated ? "ADMIN" : "STD"}</span>
+          </button>
         </div>
 
         <div className={styles.headerCluster}>

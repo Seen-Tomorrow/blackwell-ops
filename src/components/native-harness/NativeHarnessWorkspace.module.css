@@ -76,6 +76,38 @@
   color: var(--accent-bright);
 }
 
+.elevatedBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  padding: 3px 7px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 75%, transparent);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.elevatedBtn:hover:not(:disabled) {
+  border-color: var(--warn);
+  color: var(--text);
+}
+
+.elevatedBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.elevatedBtnActive {
+  border-color: color-mix(in srgb, var(--warn) 75%, transparent);
+  background: color-mix(in srgb, var(--warn) 16%, transparent);
+  color: var(--warn);
+}
+
 .controlSelect {
   font-family: var(--font-mono);
   font-size: var(--type-micro);

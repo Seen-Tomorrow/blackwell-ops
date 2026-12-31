@@ -90,6 +90,7 @@ pub struct AgentRuntime {
     pub session_store: Option<SessionStore>,
     pub bundled_bin_dir: Option<PathBuf>,
     pub brave_api_key: Option<String>,
+    pub elevated_executor: Option<Arc<dyn crate::tools::elevated::ElevatedToolExecutor>>,
     pub checkpoints: Option<Arc<CheckpointManager>>,
     pub steer_queue: Option<SteerQueue>,
     pub shared_file_locks: Option<FileLockMap>,
@@ -914,6 +915,7 @@ impl AgentRuntime {
                     symbol_index: crate::tools::symbols::SymbolIndex::shared(),
                     bundled_bin_dir: self.bundled_bin_dir.clone(),
                     brave_api_key: self.brave_api_key.clone(),
+                    elevated_executor: self.elevated_executor.clone(),
                 };
 
                 let output: ToolOutput = tool.execute(args, &ctx, cancel).await;

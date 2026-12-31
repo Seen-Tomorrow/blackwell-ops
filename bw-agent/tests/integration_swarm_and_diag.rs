@@ -249,6 +249,7 @@ async fn native_swarm_pins_root_s0_specialist_s1_and_workers_on_worker_engine() 
         session_store: Some(store.clone()),
         bundled_bin_dir: None,
         brave_api_key: None,
+        elevated_executor: None,
         checkpoints: None,
         steer_queue: None,
         shared_file_locks: Some(shared_locks),
@@ -342,7 +343,8 @@ async fn win_diag_batch_runs_native_win32_ops_in_parallel() {
         symbol_index: Arc::new(bw_agent::tools::symbols::SymbolIndex::new()),
         bundled_bin_dir: None,
         brave_api_key: None,
-    };
+        elevated_executor: None,
+        };
 
     let out = diag
         .execute(

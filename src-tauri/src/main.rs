@@ -192,6 +192,9 @@ async fn main() {
     if let Some(code) = nvml_oc::run_cli() {
         std::process::exit(code);
     }
+    if let Some(code) = native_harness::run_elevated_worker_cli().await {
+        std::process::exit(code);
+    }
     if let Some(code) = vendor_toolchain::run_cli().await {
         std::process::exit(code);
     }
@@ -678,6 +681,7 @@ async fn main() {
             native_harness::native_harness_list_seats,
             native_harness::native_harness_set_policy,
             native_harness::native_harness_set_swarm_mode,
+            native_harness::native_harness_set_elevated,
             native_harness::native_harness_session_list,
             native_harness::native_harness_session_create,
             native_harness::native_harness_session_load,

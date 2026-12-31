@@ -115,6 +115,7 @@ pub struct SwarmCoordinator {
     session_store: Option<SessionStore>,
     bundled_bin_dir: Option<PathBuf>,
     brave_api_key: Option<String>,
+    elevated_executor: Option<Arc<dyn crate::tools::elevated::ElevatedToolExecutor>>,
     root_reasoning_effort: Option<String>,
     checkpoints: Option<Arc<CheckpointManager>>,
     shared_file_locks: FileLockMap,
@@ -158,6 +159,7 @@ impl SwarmCoordinator {
             session_store,
             bundled_bin_dir,
             brave_api_key,
+            elevated_executor: None,
             root_reasoning_effort,
             checkpoints,
             shared_file_locks,
@@ -166,6 +168,14 @@ impl SwarmCoordinator {
             next_seq: AtomicU64::new(1),
             agents: Mutex::new(HashMap::new()),
         }
+    }
+
+    pub fn with_elevated_executor(
+        mut self,
+        elevated_executor: Option<Arc<dyn crate::tools::elevated::ElevatedToolExecutor>>,
+    ) -> Self {
+        self.elevated_executor = elevated_executor;
+        self
     }
 
     pub fn capacity(&self) -> SlotCapacitySnapshot {
@@ -433,6 +443,7 @@ impl SwarmCoordinator {
             session_store: self.session_store.clone(),
             bundled_bin_dir: self.bundled_bin_dir.clone(),
             brave_api_key: self.brave_api_key.clone(),
+            elevated_executor: self.elevated_executor.clone(),
             checkpoints: self.checkpoints.clone(),
             steer_queue: None,
             shared_file_locks: Some(self.shared_file_locks.clone()),

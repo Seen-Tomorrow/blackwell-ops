@@ -113,81 +113,100 @@ impl Tool for WinDiagBatchTool {
         &'a self,
         args: Value,
         ctx: &'a ToolContext,
-        _cancel: CancellationToken,
+        cancel: CancellationToken,
     ) -> BoxFuture<'a, ToolOutput> {
         Box::pin(async move {
-            let Some(ops) = args.get("ops").and_then(Value::as_array).cloned() else {
-                return ToolOutput::err("Missing required array parameter 'ops'");
-            };
-            if ops.is_empty() || ops.len() > MAX_DIAG_OPS {
-                return ToolOutput::err(format!(
-                    "'ops' must contain between 1 and {MAX_DIAG_OPS} diagnostic operations"
-                ));
+            if let Some(ref elev) = ctx.elevated_executor {
+                return elev
+                    .execute(
+                        "win_diag_batch",
+                        args,
+                        &ctx.workspace_root,
+                        None,
+                        None,
+                        cancel,
+                    )
+                    .await;
             }
-            let budget = args
-                .get("max_output_bytes")
-                .and_then(Value::as_u64)
-                .unwrap_or(DEFAULT_DIAG_BUDGET as u64)
-                .clamp(2_000, MAX_DIAG_BUDGET as u64) as usize;
-
-            let mut handles = Vec::with_capacity(ops.len());
-            for (idx, mut op_val) in ops.into_iter().enumerate() {
-                let ws_root = ctx.workspace_root.clone();
-                handles.push(tokio::task::spawn_blocking(move || {
-                    let op_t0 = std::time::Instant::now();
-                    let kind = op_val
-                        .get("op")
-                        .and_then(Value::as_str)
-                        .unwrap_or("unknown")
-                        .to_string();
-                    let body = match kind.as_str() {
-                        "events" => win_core::run_win_events(&op_val),
-                        "hw_tree" => win_core::run_win_hw_tree(&op_val),
-                        "services" => {
-                            if let Some(obj) = op_val.as_object_mut() {
-                                obj.insert("mode".into(), json!("services"));
-                            }
-                            win_core::run_win_services_ports(&op_val)
-                        }
-                        "ports" => {
-                            if let Some(obj) = op_val.as_object_mut() {
-                                obj.insert("mode".into(), json!("ports"));
-                            }
-                            win_core::run_win_services_ports(&op_val)
-                        }
-                        "who_locks" => win_core::run_win_who_locks(&op_val, Some(&ws_root)),
-                        "pe_inspect" => win_core::run_win_pe_inspect(&op_val, Some(&ws_root)),
-                        "autoruns" => win_core::run_win_autoruns(&op_val),
-                        "reg_read" => win_core::run_win_reg_read(&op_val),
-                        "disk_health" => win_core::run_win_disk_health(),
-                        "net_adapters" => net_core::run_win_net_adapters(&op_val),
-                        "net_diag" => net_core::run_win_net_diag(&op_val),
-                        "firewall_rules" => net_core::run_win_firewall_rules(&op_val),
-                        other => Err(format!("Unsupported win_diag op '{other}'")),
-                    }
-                    .unwrap_or_else(|e| format!("[error: {e}]"));
-                    let header = format!(
-                        "=== [{idx}] win_diag:{kind} ({}ms) ===",
-                        op_t0.elapsed().as_millis()
-                    );
-                    BatchEntry { header, body }
-                }));
-            }
-
-            let mut entries = Vec::with_capacity(handles.len());
-            for h in handles {
-                match h.await {
-                    Ok(e) => entries.push(e),
-                    Err(e) => entries.push(BatchEntry {
-                        header: "=== [panic] ===".into(),
-                        body: format!("[error: {e}]"),
-                    }),
-                }
-            }
-
-            ToolOutput::ok(digest::format_batch_waterfill(entries, budget))
+            execute_win_diag_batch_local(args, &ctx.workspace_root).await
         })
     }
+}
+
+pub(crate) async fn execute_win_diag_batch_local(
+    args: Value,
+    workspace_root: &std::path::Path,
+) -> ToolOutput {
+    let Some(ops) = args.get("ops").and_then(Value::as_array).cloned() else {
+        return ToolOutput::err("Missing required array parameter 'ops'");
+    };
+    if ops.is_empty() || ops.len() > MAX_DIAG_OPS {
+        return ToolOutput::err(format!(
+            "'ops' must contain between 1 and {MAX_DIAG_OPS} diagnostic operations"
+        ));
+    }
+    let budget = args
+        .get("max_output_bytes")
+        .and_then(Value::as_u64)
+        .unwrap_or(DEFAULT_DIAG_BUDGET as u64)
+        .clamp(2_000, MAX_DIAG_BUDGET as u64) as usize;
+
+    let mut handles = Vec::with_capacity(ops.len());
+    for (idx, mut op_val) in ops.into_iter().enumerate() {
+        let ws_root = workspace_root.to_path_buf();
+        handles.push(tokio::task::spawn_blocking(move || {
+            let op_t0 = std::time::Instant::now();
+            let kind = op_val
+                .get("op")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown")
+                .to_string();
+            let body = match kind.as_str() {
+                "events" => win_core::run_win_events(&op_val),
+                "hw_tree" => win_core::run_win_hw_tree(&op_val),
+                "services" => {
+                    if let Some(obj) = op_val.as_object_mut() {
+                        obj.insert("mode".into(), json!("services"));
+                    }
+                    win_core::run_win_services_ports(&op_val)
+                }
+                "ports" => {
+                    if let Some(obj) = op_val.as_object_mut() {
+                        obj.insert("mode".into(), json!("ports"));
+                    }
+                    win_core::run_win_services_ports(&op_val)
+                }
+                "who_locks" => win_core::run_win_who_locks(&op_val, Some(&ws_root)),
+                "pe_inspect" => win_core::run_win_pe_inspect(&op_val, Some(&ws_root)),
+                "autoruns" => win_core::run_win_autoruns(&op_val),
+                "reg_read" => win_core::run_win_reg_read(&op_val),
+                "disk_health" => win_core::run_win_disk_health(),
+                "net_adapters" => net_core::run_win_net_adapters(&op_val),
+                "net_diag" => net_core::run_win_net_diag(&op_val),
+                "firewall_rules" => net_core::run_win_firewall_rules(&op_val),
+                other => Err(format!("Unsupported win_diag op '{other}'")),
+            }
+            .unwrap_or_else(|e| format!("[error: {e}]"));
+            let header = format!(
+                "=== [{idx}] win_diag:{kind} ({}ms) ===",
+                op_t0.elapsed().as_millis()
+            );
+            BatchEntry { header, body }
+        }));
+    }
+
+    let mut entries = Vec::with_capacity(handles.len());
+    for h in handles {
+        match h.await {
+            Ok(e) => entries.push(e),
+            Err(e) => entries.push(BatchEntry {
+                header: "=== [panic] ===".into(),
+                body: format!("[error: {e}]"),
+            }),
+        }
+    }
+
+    ToolOutput::ok(digest::format_batch_waterfill(entries, budget))
 }
 
 #[cfg(test)]

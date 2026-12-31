@@ -55,6 +55,8 @@ export type NativeHarnessStatus = {
   packs: NativeToolPackPolicy;
   allowExternalReads: boolean;
   braveKeyConfigured: boolean;
+  elevated: boolean;
+  elevatedInherited?: boolean;
   guardRulesPath: string;
   auditLogPath: string;
   sessionsDir: string;
@@ -369,6 +371,9 @@ export const nativeHarnessSetPolicy = (args: {
 
 export const nativeHarnessSetSwarmMode = (mode: NativeSwarmMode) =>
   invoke<NativeHarnessStatus>("native_harness_set_swarm_mode", { mode });
+
+export const nativeHarnessSetElevated = (elevated: boolean) =>
+  invoke<NativeHarnessStatus>("native_harness_set_elevated", { elevated });
 
 export const nativeHarnessSessionList = () =>
   invoke<NativeSessionMeta[]>("native_harness_session_list");

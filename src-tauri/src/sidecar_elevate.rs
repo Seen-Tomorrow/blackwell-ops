@@ -457,7 +457,7 @@ pub fn apply_cmd_script_raw_arg(cmd: &mut std::process::Command, batch_path: &Pa
 ///
 /// Foundry configure/build **must** stay non-elevated: wrapping cmake in gsudo breaks
 /// CMake 4.3 CUDA link-line probing (nvcc ABI check) and forces a UAC prompt for every build.
-/// gsudo is for GPU control (NVML OC) and optional elevated Codex harness sessions — not Foundry.
+/// gsudo is for GPU control (NVML OC) and optional elevated Harness sessions — not Foundry.
 ///
 /// Prefer [`apply_cmd_script_raw_arg`] when building a `Command` directly so spaced
 /// install paths (e.g. `Blackwell OPS portable`) work. This tuple form returns the

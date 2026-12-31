@@ -988,6 +988,7 @@ impl Tool for FsBatchTool {
                         symbol_index,
                         bundled_bin_dir,
                         brave_api_key: None,
+                        elevated_executor: None,
                     };
                     let kind = op_val
                         .get("op")

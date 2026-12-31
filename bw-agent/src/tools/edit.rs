@@ -662,6 +662,7 @@ mod tests {
             symbol_index: Arc::new(crate::tools::symbols::SymbolIndex::new()),
             bundled_bin_dir: None,
             brave_api_key: None,
+            elevated_executor: None,
         }
     }
 
