@@ -15,6 +15,7 @@ pub mod mcp_stdio;
 #[allow(dead_code)]
 mod net_core;
 pub mod plan;
+pub mod schedule;
 pub mod swarm;
 pub mod symbols;
 pub mod tasks;
@@ -238,6 +239,17 @@ impl ToolRegistry {
     pub fn with_interaction_tool(&self) -> Self {
         let mut next = self.clone();
         next.register(Arc::new(interaction::AskQuestionTool));
+        next
+    }
+
+    /// Returns a copy of this registry augmented with `schedule` for
+    /// persistent one-shot timers and 5-field cron automations.
+    pub fn with_schedule_tool(
+        &self,
+        scheduler: Arc<crate::runtime::scheduler::AutomationScheduler>,
+    ) -> Self {
+        let mut next = self.clone();
+        next.register(Arc::new(schedule::ScheduleTool::new(scheduler)));
         next
     }
 
