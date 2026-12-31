@@ -1,25 +1,27 @@
+/* Optical multi-channel oscilloscope & profiler for Fusion FLUX mode.
+ * Seamless layout directly on .phosphor-display-surface glass — tokens only. */
+
 .swarmStrip {
-  display: flex;
-  align-items: stretch;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: 204px minmax(0, 1fr);
   width: 100%;
   height: 100%;
   min-height: 0;
-  padding: 6px 8px;
   font-family: var(--font-mono);
+  color: var(--glass-text);
 }
 
-.heroCard {
-  flex: 0 0 198px;
-  min-width: 184px;
+/* ── Left Telemetry Bay ───────────────────────────────────────────── */
+
+.heroBay {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   gap: 4px;
-  padding: 6px 8px;
-  border-radius: 6px;
-  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
-  background: color-mix(in srgb, var(--surface) 55%, transparent);
+  padding: 9px 12px 8px;
+  border-right: 1px solid var(--glass-border);
+  min-width: 0;
+  min-height: 0;
 }
 
 .heroTop {
@@ -29,63 +31,117 @@
   gap: 6px;
 }
 
-.heroTitle {
+.heroTitleGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-size: var(--type-micro);
   font-weight: 700;
-  letter-spacing: 0.08em;
-  color: var(--text-muted);
+  letter-spacing: 0.1em;
+  color: var(--glass-muted);
 }
 
-.heroSlotsPill {
+.heroLiveDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--glass-track);
+  flex-shrink: 0;
+}
+
+.heroLiveTg {
+  background: var(--accent-bright);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent-bright) 70%, transparent);
+}
+
+.heroLivePp {
+  background: var(--warn);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--warn) 65%, transparent);
+}
+
+.heroLiveTool {
+  background: var(--info);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--info) 65%, transparent);
+}
+
+.slotLedRack {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.slotLed {
+  width: 4px;
+  height: 9px;
+  border-radius: 1px;
+  background: var(--glass-track);
+  border: 1px solid color-mix(in srgb, var(--glass-border) 70%, transparent);
+}
+
+.slotLedTg {
+  background: var(--accent-bright);
+  border-color: var(--accent-bright);
+}
+
+.slotLedPp {
+  background: var(--warn);
+  border-color: var(--warn);
+}
+
+.slotLedTool {
+  background: var(--info);
+  border-color: var(--info);
+}
+
+.slotCount {
+  margin-left: 4px;
   font-size: var(--type-hairline);
   font-weight: 600;
-  padding: 1px 5px;
-  border-radius: 3px;
-  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
-  color: var(--text-muted);
   font-variant-numeric: tabular-nums;
-}
-
-.heroSlotsPillActive {
-  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: var(--accent-bright);
+  color: var(--glass-muted);
 }
 
 .heroFigureRow {
   display: flex;
   align-items: baseline;
-  gap: 4px;
+  gap: 5px;
   line-height: 1;
 }
 
 .heroValue {
-  font-size: 28px;
+  font-size: 30px;
   font-weight: 700;
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
-  color: color-mix(in srgb, var(--text-muted) 65%, transparent);
+  color: color-mix(in srgb, var(--glass-muted) 65%, transparent);
 }
 
 .heroValueActive {
   color: var(--accent-bright);
-  text-shadow: 0 0 12px color-mix(in srgb, var(--accent) 42%, transparent);
+  text-shadow: 0 0 14px color-mix(in srgb, var(--accent) 44%, transparent);
 }
 
 .heroUnit {
   font-size: var(--type-hairline);
-  color: var(--text-muted);
+  color: var(--glass-muted);
   text-transform: lowercase;
+}
+
+.heroPeak {
+  margin-left: auto;
+  font-size: var(--type-hairline);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--glass-muted);
+  letter-spacing: 0.04em;
 }
 
 .heroSpark {
   position: relative;
-  height: 26px;
+  height: 36px;
   width: 100%;
-  border-radius: 3px;
-  overflow: hidden;
-  background: color-mix(in srgb, var(--bg) 55%, transparent);
-  border: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
+  min-height: 0;
 }
 
 .heroSparkCanvas {
@@ -98,10 +154,26 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   font-size: var(--type-hairline);
   font-variant-numeric: tabular-nums;
-  color: var(--text-muted);
+  color: var(--glass-muted);
+  padding-top: 2px;
+  border-top: 1px solid color-mix(in srgb, var(--glass-border) 60%, transparent);
+}
+
+.breakdownItem {
+  white-space: nowrap;
+}
+
+.breakdownAccent {
+  color: var(--accent-bright);
+  font-weight: 600;
+}
+
+.breakdownWorker {
+  color: var(--role-worker);
+  font-weight: 600;
 }
 
 .breakdownWarn {
@@ -109,47 +181,74 @@
   font-weight: 600;
 }
 
-.breakdownAccent {
-  color: var(--accent-bright);
+.breakdownKv {
+  color: var(--ctx-learned);
+  font-weight: 600;
 }
 
-.analyzerWrap {
-  flex: 1 1 0%;
-  min-width: 0;
+/* ── Right Multi-Channel Scope Bay ────────────────────────────────── */
+
+.scopeBay {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 5px 7px;
-  border-radius: 6px;
-  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
-  background: color-mix(in srgb, var(--bg) 72%, transparent);
+  min-width: 0;
+  min-height: 0;
 }
 
-.analyzerHeader {
+.scopeHeader {
+  display: grid;
+  grid-template-columns: 108px minmax(0, 1fr) 118px;
+  align-items: center;
+  height: 24px;
+  border-bottom: 1px solid var(--glass-border);
+  font-size: var(--type-hairline);
+  color: var(--glass-muted);
+  flex-shrink: 0;
+}
+
+.scopeHeaderLabel {
+  padding: 0 8px 0 10px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+}
+
+.timeAxis {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  font-size: var(--type-hairline);
-  color: var(--text-muted);
-  flex-shrink: 0;
+  padding: 0 4px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+}
+
+.hoverReadout {
+  padding: 0 6px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--glass-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .legend {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
+  padding: 0 10px 0 6px;
 }
 
 .legendItem {
   display: inline-flex;
   align-items: center;
   gap: 3px;
+  letter-spacing: 0.04em;
 }
 
-.legendDot {
-  width: 6px;
-  height: 6px;
+.legendChip {
+  width: 7px;
+  height: 4px;
   border-radius: 1px;
 }
 
@@ -165,72 +264,91 @@
   background: var(--info);
 }
 
-.analyzerBody {
+.scopeMatrixWrap {
   flex: 1 1 0%;
   min-height: 0;
-  display: flex;
-  gap: 8px;
-}
-
-.canvasHost {
-  flex: 1 1 0%;
-  min-width: 0;
-  min-height: 0;
-  position: relative;
-}
-
-.analyzerCanvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.inspectorCol {
-  flex: 0 0 232px;
-  min-width: 210px;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 1px;
   overflow-y: auto;
+  overflow-x: hidden;
 }
 
-.laneRow {
-  flex: 1 1 0%;
-  min-height: 16px;
-  max-height: 24px;
+.scopeMatrix {
+  display: grid;
+  grid-template-columns: 108px minmax(0, 1fr) 118px;
+  height: 100%;
+  min-width: 0;
+}
+
+.channelCol {
+  display: grid;
+  grid-template-rows: repeat(var(--lane-count, 1), minmax(0, 1fr));
+  border-right: 1px solid var(--glass-border);
+  min-width: 0;
+}
+
+.channelRow {
   display: flex;
   align-items: center;
   gap: 5px;
-  padding: 0 5px;
-  border-radius: 3px;
-  border: 1px solid transparent;
+  padding: 0 6px 0 8px;
+  border: none;
   background: transparent;
-  color: var(--text);
+  color: var(--glass-text);
   text-align: left;
   font-family: var(--font-mono);
   font-size: var(--type-hairline);
-  font-variant-numeric: tabular-nums;
+  min-width: 0;
+  position: relative;
 }
 
-.laneRowButton {
+.channelRowButton {
   cursor: pointer;
 }
 
-.laneRowButton:hover {
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
+.channelRowButton:hover {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.laneGroupDivider {
+  border-top: 1px solid color-mix(in srgb, var(--glass-border) 95%, transparent);
+}
+
+.laneHovered {
+  background: color-mix(in srgb, var(--glass-text) 6%, transparent);
+}
+
+.channelLed {
+  width: 2.5px;
+  height: 11px;
+  border-radius: 2px;
+  background: var(--glass-track);
+  flex-shrink: 0;
+}
+
+.channelLedTg {
+  background: var(--accent-bright);
+}
+
+.channelLedPp {
+  background: var(--warn);
+}
+
+.channelLedTool {
+  background: var(--info);
 }
 
 .laneTag {
-  flex: 0 0 34px;
+  flex: 0 0 32px;
   font-weight: 700;
-  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  color: var(--glass-muted);
 }
 
 .laneTagRoot {
   color: var(--accent-bright);
+}
+
+.laneTagWorker {
+  color: var(--role-worker);
 }
 
 .laneAgent {
@@ -239,17 +357,53 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--text);
+  color: var(--glass-text);
 }
 
 .laneAgentIdle {
-  color: color-mix(in srgb, var(--text-muted) 65%, transparent);
+  color: color-mix(in srgb, var(--glass-muted) 62%, transparent);
+}
+
+.canvasHost {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+}
+
+.analyzerCanvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+
+.liveCol {
+  display: grid;
+  grid-template-rows: repeat(var(--lane-count, 1), minmax(0, 1fr));
+  border-left: 1px solid var(--glass-border);
+  min-width: 0;
+}
+
+.liveRow {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 0 10px 0 6px;
+  font-family: var(--font-mono);
+  font-size: var(--type-hairline);
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
 }
 
 .laneBadge {
-  flex: 0 0 46px;
+  flex: 1 1 0%;
+  min-width: 0;
   text-align: right;
   font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .laneBadgeTg {
@@ -265,22 +419,22 @@
 }
 
 .laneBadgeIdle {
-  color: color-mix(in srgb, var(--text-muted) 55%, transparent);
+  color: color-mix(in srgb, var(--glass-muted) 55%, transparent);
 }
 
 .laneCtxTrack {
-  flex: 0 0 28px;
+  flex: 0 0 32px;
   height: 4px;
-  border-radius: 2px;
+  border-radius: 999px;
   overflow: hidden;
-  background: color-mix(in srgb, var(--border) 60%, transparent);
+  background: var(--glass-track);
 }
 
 .laneCtxFill {
   display: block;
   width: 100%;
   height: 100%;
-  border-radius: 2px;
+  border-radius: 999px;
   background: var(--accent);
   transform-origin: left center;
   transition: transform 0.2s ease;

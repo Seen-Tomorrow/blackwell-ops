@@ -5,6 +5,7 @@ export interface SwarmTraceSample {
   phase: SwarmLanePhase;
   intensity: number;
   cacheRatio: number;
+  tps?: number;
 }
 
 export interface SwarmPulseEvent {
@@ -104,10 +105,13 @@ export function sampleSwarmHistory(summary: SwarmSummary, nowMs: number): void {
           : lane.phase === "TOOL"
             ? 0.45
             : 0;
+    const tps =
+      lane.phase === "TG" ? lane.genTps : lane.phase === "PP" ? lane.ppTps : 0;
     buf.push({
       phase: lane.phase,
       intensity,
       cacheRatio: lane.cacheRatio,
+      tps,
     });
     if (buf.length > SWARM_HISTORY_COLS) {
       buf.shift();

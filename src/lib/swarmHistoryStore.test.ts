@@ -100,6 +100,8 @@ describe("swarmHistoryStore", () => {
     const hist = getSwarmHistory();
     expect(hist.laneHistory.get("0:0")?.length).toBe(SWARM_HISTORY_COLS);
     expect(hist.laneHistory.get("1:0")?.length).toBe(SWARM_HISTORY_COLS);
+    expect(hist.laneHistory.get("0:0")?.[SWARM_HISTORY_COLS - 1]?.tps).toBe(64);
+    expect(hist.laneHistory.get("1:0")?.[SWARM_HISTORY_COLS - 1]?.tps).toBe(2100);
     expect(hist.sparkHistory.length).toBe(SWARM_SPARK_HISTORY);
     expect(hist.heldHero.value).toBe(100 + totalSamples - 1);
   });
